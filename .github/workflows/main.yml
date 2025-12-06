@@ -1,0 +1,28 @@
+name: Deploy Personal Portfolio
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "personal-portfolio/**"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          script: |
+            cd /opt/projects/static-sites/personal-portfolio
+            git pull origin main
+            cd /opt/projects/static-sites
+            docker compose build personal_portfolio
+            docker compose up -d personal_portfolio

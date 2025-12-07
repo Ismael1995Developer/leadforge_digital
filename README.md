@@ -1,4 +1,4 @@
-# Portfólio José Ismael Correia
+# Portfólio José Ismael Correia -  dev
 
 Portfólio profissional desenvolvido em Next.js 15 com TypeScript, apresentando serviços de desenvolvimento front-end, marketing digital e projetos de engenharia.
 

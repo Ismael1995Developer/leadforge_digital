@@ -12,7 +12,7 @@ Portfólio profissional desenvolvido em Next.js 15 com TypeScript, apresentando 
 - **React Hook Form** - Formulários
 - **Zod** - Validação de dados
 
-## 📁 Estrutura do Projeto
+## 📁 Estrutura do Projeto teste
 
 ```
 src/

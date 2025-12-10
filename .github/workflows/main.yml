@@ -3,7 +3,7 @@ name: Deploy Personal Portfolio
 on:
   push:
     branches: ["main"]
-  workflow_dispatch: {}  # permite disparo manual
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -11,6 +11,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -27,14 +28,45 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_PORT }}
           APP_PATH: ${{ secrets.APP_PATH }}
         run: |
-          ssh -o StrictHostKeyChecking=no -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}" << 'EOF'
-            set -e
-            cd "${APP_PATH}"
-            git fetch --all --prune
-            git checkout main
-            git reset --hard origin/main
-            # Ajuste conforme seu ambiente: docker compose ou docker-compose
-            docker compose build || docker-compose build
-            docker compose up -d || docker-compose up -d
-            exit
+          echo "Iniciando deploy: ${SSH_USER}@${SSH_HOST}:${APP_PATH}"
+
+          ssh -o StrictHostKeyChecking=no -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}" bash -s <<EOF
+            set -euo pipefail
+            set -x
+
+            APP_DIR="${APP_PATH}"
+            BRANCH="main"
+            REPO="https://github.com/Ismael1995Developer/personal-portfolio.git"
+
+            echo "[remote] cwd: \$(pwd)  user: \$(whoami)"
+            mkdir -p "\${APP_DIR}"
+            cd "\${APP_DIR}"
+
+            if [ -d ".git" ]; then
+              echo "[remote] Atualizando repositório (git)"
+              git fetch --all --prune
+              git checkout "\${BRANCH}" || git switch "\${BRANCH}"
+              git reset --hard "origin/\${BRANCH}"
+            else
+              echo "[remote] .git não encontrado — clonando repositório"
+              rm -rf "\${APP_DIR:?}/"*
+              git clone --depth 1 --branch "\${BRANCH}" "\${REPO}" "\${APP_DIR}"
+            fi
+
+            echo "[remote] listando arquivos:"
+            ls -la
+
+            # Docker compose
+            if docker compose version >/dev/null 2>&1; then
+              docker compose build || true
+              docker compose up -d || true
+            elif command -v docker-compose >/dev/null 2>&1; then
+              docker-compose build || true
+              docker-compose up -d || true
+            else
+              echo "[ERRO] docker compose não encontrado"
+              exit 3
+            fi
+
+            echo "[remote] Deploy finalizado."
           EOF

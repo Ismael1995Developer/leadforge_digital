@@ -2,28 +2,39 @@ name: Deploy Personal Portfolio
 
 on:
   push:
-    branches: [ "main" ]
-    paths:
-      - "personal-portfolio/**"
+    branches: ["main"]
+  workflow_dispatch: {}  # permite disparo manual
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Start SSH agent and add private key
+        uses: webfactory/ssh-agent@v0.5.4
         with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT }}
-          script: |
-            cd /opt/projects/static-sites/personal-portfolio
-            git pull origin main
-            cd /opt/projects/static-sites
-            docker compose build personal_portfolio
-            docker compose up -d personal_portfolio
+          ssh-private-key: ${{ secrets.SSH_KEY }}
+
+      - name: Deploy to server via SSH
+        env:
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          APP_PATH: ${{ secrets.APP_PATH }}
+        run: |
+          ssh -o StrictHostKeyChecking=no -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}" << 'EOF'
+            set -e
+            cd "${APP_PATH}"
+            git fetch --all --prune
+            git checkout main
+            git reset --hard origin/main
+            # Ajuste conforme seu ambiente: docker compose ou docker-compose
+            docker compose build || docker-compose build
+            docker compose up -d || docker-compose up -d
+            exit
+          EOF

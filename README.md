@@ -13,7 +13,7 @@ Portfólio profissional desenvolvido em Next.js 15 com TypeScript, apresentando 
 - **Zod** - Validação de dados
 
 ## 📁 Estrutura do Projeto 
-
+5
 ```
 src/
 ├── app/

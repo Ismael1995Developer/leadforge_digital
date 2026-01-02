@@ -11,6 +11,8 @@ RUN npm ci --prefer-offline --no-audit --maxsockets=1
 
 # copy sources and build
 COPY . .
+# Definir variável para indicar que estamos em Docker durante o build
+ENV DOCKER=true
 RUN npm run build
 
 # -------- runtime image --------

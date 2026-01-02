@@ -12,8 +12,23 @@ console.log("🔍 Verificando configuração do Stripe...\n");
 // Verificar se existe .env.local
 const envPath = path.join(process.cwd(), ".env.local");
 const envExamplePath = path.join(process.cwd(), ".env.local.example");
+let envContent = "";
 
-if (!fs.existsSync(envPath)) {
+// Se estiver rodando em Docker ou CI, verificar variáveis de ambiente primeiro
+const isDocker = process.env.DOCKER === "true" || process.env.CI === "true";
+const hasEnvVars =
+  process.env.STRIPE_SECRET_KEY &&
+  process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY &&
+  process.env.NEXT_PUBLIC_BASE_URL;
+
+if (isDocker || hasEnvVars) {
+  console.log("📦 Modo Docker/CI detectado - verificando variáveis de ambiente\n");
+  // Usar variáveis de ambiente diretamente
+  envContent = "";
+} else if (fs.existsSync(envPath)) {
+  // Ler .env.local se existir
+  envContent = fs.readFileSync(envPath, "utf-8");
+} else {
   console.log("❌ Arquivo .env.local não encontrado!");
   console.log(
     "📝 Copie o arquivo .env.local.example para .env.local e preencha com suas chaves.",
@@ -23,9 +38,6 @@ if (!fs.existsSync(envPath)) {
   }
   process.exit(1);
 }
-
-// Ler .env.local
-const envContent = fs.readFileSync(envPath, "utf-8");
 
 // Verificar variáveis necessárias
 const requiredVars = [
@@ -38,12 +50,21 @@ const missing = [];
 const found = {};
 
 requiredVars.forEach((varName) => {
-  // Regex melhorada para capturar o valor, mas parar em quebras de linha ou outras variáveis
-  const regex = new RegExp(`^${varName}=([^\\r\\n]+)`, "m");
-  const match = envContent.match(regex);
-  if (match && match[1] && match[1].trim() && !match[1].includes("SUA_CHAVE")) {
-    let value = match[1].trim();
-
+  let value = null;
+  
+  // Primeiro verificar variáveis de ambiente (Docker/CI)
+  if (process.env[varName]) {
+    value = process.env[varName].trim();
+  } else if (envContent) {
+    // Se não estiver em Docker, ler do .env.local
+    const regex = new RegExp(`^${varName}=([^\\r\\n]+)`, "m");
+    const match = envContent.match(regex);
+    if (match && match[1] && match[1].trim() && !match[1].includes("SUA_CHAVE")) {
+      value = match[1].trim();
+    }
+  }
+  
+  if (value) {
     // Remover possíveis espaços extras ou caracteres especiais
     value = value.replace(/^["']|["']$/g, ""); // Remove aspas se houver
 
@@ -135,13 +156,25 @@ requiredVars.forEach((varName) => {
 });
 
 if (missing.length > 0) {
-  console.log("\n❌ Faltam variáveis de ambiente!");
-  console.log("   Configure as seguintes variáveis no arquivo .env.local:\n");
-  missing.forEach((varName) => {
-    console.log(`   - ${varName}`);
-  });
-  console.log("\n📖 Veja CONFIGURACAO_STRIPE.md para instruções detalhadas.\n");
-  process.exit(1);
+  // Se estiver em Docker/CI, apenas avisar mas não falhar
+  if (isDocker || process.env.CI === "true") {
+    console.log("\n⚠️  Variáveis de ambiente não encontradas durante o build.");
+    console.log("   Isso é normal em builds Docker - as variáveis devem ser fornecidas em runtime.");
+    console.log("   Variáveis faltantes:\n");
+    missing.forEach((varName) => {
+      console.log(`   - ${varName}`);
+    });
+    console.log("\n✅ Build continuará - configure as variáveis no ambiente de produção.\n");
+    process.exit(0); // Não falhar em Docker/CI
+  } else {
+    console.log("\n❌ Faltam variáveis de ambiente!");
+    console.log("   Configure as seguintes variáveis no arquivo .env.local:\n");
+    missing.forEach((varName) => {
+      console.log(`   - ${varName}`);
+    });
+    console.log("\n📖 Veja CONFIGURACAO_STRIPE.md para instruções detalhadas.\n");
+    process.exit(1);
+  }
 }
 
 console.log("\n✅ Todas as variáveis estão configuradas!");

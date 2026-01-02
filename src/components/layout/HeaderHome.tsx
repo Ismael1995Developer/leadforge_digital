@@ -36,7 +36,8 @@ export function HeaderHome() {
         if (element) {
           const headerOffset = 80; // Altura do header fixo
           const elementPosition = element.getBoundingClientRect().top;
-          const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
+          const offsetPosition =
+            elementPosition + window.pageYOffset - headerOffset;
 
           window.scrollTo({
             top: offsetPosition,
@@ -67,7 +68,7 @@ export function HeaderHome() {
 
           {/* Desktop Navigation */}
           <div className="hidden md:flex items-center space-x-8">
-            {navigation.map((item) => (
+            {navigation.map((item) =>
               item.anchor ? (
                 <a
                   key={item.name}
@@ -86,8 +87,8 @@ export function HeaderHome() {
                 >
                   {item.name}
                 </Link>
-              )
-            ))}
+              ),
+            )}
             {userName && (
               <span className="text-sm text-zinc-500 dark:text-zinc-400">
                 Olá, {userName}! 👋
@@ -113,7 +114,7 @@ export function HeaderHome() {
         {mobileMenuOpen && (
           <div className="md:hidden py-4 border-t border-zinc-200 dark:border-zinc-700">
             <div className="flex flex-col space-y-4">
-              {navigation.map((item) => (
+              {navigation.map((item) =>
                 item.anchor ? (
                   <a
                     key={item.name}
@@ -132,8 +133,8 @@ export function HeaderHome() {
                   >
                     {item.name}
                   </Link>
-                )
-              ))}
+                ),
+              )}
               {userName && (
                 <span className="text-sm text-zinc-500 dark:text-zinc-400 pt-2 border-t border-zinc-200 dark:border-zinc-700">
                   Olá, {userName}! 👋
@@ -146,4 +147,3 @@ export function HeaderHome() {
     </header>
   );
 }
-

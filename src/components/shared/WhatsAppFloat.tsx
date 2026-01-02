@@ -6,7 +6,8 @@ import { useState, useEffect } from "react";
 export function WhatsAppFloat() {
   const [isVisible, setIsVisible] = useState(false);
   const phoneNumber = "5554999614877";
-  const defaultMessage = "Olá! Gostaria de saber mais sobre seus serviços de desenvolvimento web.";
+  const defaultMessage =
+    "Olá! Gostaria de saber mais sobre seus serviços de desenvolvimento web.";
 
   useEffect(() => {
     // Mostrar o botão após 2 segundos
@@ -34,4 +35,3 @@ export function WhatsAppFloat() {
     </a>
   );
 }
-

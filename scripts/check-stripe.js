@@ -15,7 +15,9 @@ const envExamplePath = path.join(process.cwd(), ".env.local.example");
 
 if (!fs.existsSync(envPath)) {
   console.log("❌ Arquivo .env.local não encontrado!");
-  console.log("📝 Copie o arquivo .env.local.example para .env.local e preencha com suas chaves.");
+  console.log(
+    "📝 Copie o arquivo .env.local.example para .env.local e preencha com suas chaves.",
+  );
   if (fs.existsSync(envExamplePath)) {
     console.log("   Exemplo disponível em: .env.local.example");
   }
@@ -41,10 +43,10 @@ requiredVars.forEach((varName) => {
   const match = envContent.match(regex);
   if (match && match[1] && match[1].trim() && !match[1].includes("SUA_CHAVE")) {
     let value = match[1].trim();
-    
+
     // Remover possíveis espaços extras ou caracteres especiais
     value = value.replace(/^["']|["']$/g, ""); // Remove aspas se houver
-    
+
     // Verificar se o valor contém o padrão de outra variável (ex: NEXT_PUBLIC_BASE_URL=...)
     if (value.includes("=") && value.match(/^[A-Z_]+=/)) {
       console.log(`\n❌ ERRO CRÍTICO DETECTADO em ${varName}:`);
@@ -64,10 +66,14 @@ requiredVars.forEach((varName) => {
       missing.push(varName);
       return;
     }
-    
+
     // Verificar se está usando o nome de outra variável como valor
-    if (value === "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY" || 
-        (value.includes("NEXT_PUBLIC") && !value.startsWith("pk_") && !value.startsWith("sk_"))) {
+    if (
+      value === "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY" ||
+      (value.includes("NEXT_PUBLIC") &&
+        !value.startsWith("pk_") &&
+        !value.startsWith("sk_"))
+    ) {
       console.log(`\n❌ ERRO DETECTADO em ${varName}:`);
       console.log(`   Você está usando o NOME da variável como VALOR!`);
       console.log(`   Valor encontrado: "${value}"`);
@@ -79,7 +85,9 @@ requiredVars.forEach((varName) => {
       } else {
         console.log(`   ${varName}=pk_test_51...sua_chave_publica_completa...`);
       }
-      console.log(`\n   Use a CHAVE REAL do painel do Stripe, não o nome da variável!\n`);
+      console.log(
+        `\n   Use a CHAVE REAL do painel do Stripe, não o nome da variável!\n`,
+      );
       missing.push(varName);
     } else if (varName === "STRIPE_SECRET_KEY" && !value.startsWith("sk_")) {
       console.log(`\n⚠️ AVISO em ${varName}:`);
@@ -87,7 +95,9 @@ requiredVars.forEach((varName) => {
       console.log(`   Tamanho: ${value.length} caracteres`);
       console.log(`   Deve começar com "sk_test_" ou "sk_live_"`);
       if (value.startsWith("pk_")) {
-        console.log(`   ⚠️ Você está usando a chave PÚBLICA (pk_) na variável SECRETA!`);
+        console.log(
+          `   ⚠️ Você está usando a chave PÚBLICA (pk_) na variável SECRETA!`,
+        );
         console.log(`   Use a chave SECRETA (sk_) no .env.local\n`);
       }
       found[varName] = value;
@@ -110,7 +120,7 @@ requiredVars.forEach((varName) => {
       ? value.substring(0, 12) + "..." + value.substring(value.length - 4)
       : value.substring(0, 12) + "...";
     console.log(`   ✅ ${varName}: ${masked}`);
-    
+
     // Verificar se é chave de teste ou produção
     if (varName.includes("STRIPE")) {
       if (value.includes("test_")) {
@@ -140,4 +150,3 @@ console.log("   1. Instale o Stripe CLI: Veja INSTALACAO_STRIPE_CLI.md");
 console.log("   2. Teste localmente: npm run dev");
 console.log("   3. Verifique o checkout funcionando");
 console.log("\n");
-

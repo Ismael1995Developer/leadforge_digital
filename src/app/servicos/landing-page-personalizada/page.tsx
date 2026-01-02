@@ -1341,10 +1341,12 @@ export default function LandingPagePersonalizada() {
       period?: string;
     }
     const cartItems: CartItem[] = [];
-    
+
     // Adicionar plano base (se não for customização completa)
     if (customizationType !== "full") {
-      const selectedPlanData = basePlans.find((plan) => plan.id === selectedPlan);
+      const selectedPlanData = basePlans.find(
+        (plan) => plan.id === selectedPlan,
+      );
       if (selectedPlanData) {
         cartItems.push({
           id: `plan-${selectedPlanData.id}`,
@@ -1356,7 +1358,7 @@ export default function LandingPagePersonalizada() {
         });
       }
     }
-    
+
     // Adicionar páginas selecionadas
     const selectedPagesData = getSelectedPagesData();
     selectedPagesData.forEach((page) => {
@@ -1369,7 +1371,7 @@ export default function LandingPagePersonalizada() {
         type: "custom",
       });
     });
-    
+
     // Adicionar funcionalidades selecionadas
     const selectedFeaturesData = getSelectedFeaturesData();
     selectedFeaturesData.forEach((feature) => {
@@ -1383,23 +1385,29 @@ export default function LandingPagePersonalizada() {
         period: feature.period,
       });
     });
-    
+
     // Adicionar funcionalidades extras selecionadas
     const selectedExtraFeaturesData = getSelectedExtraFeaturesData();
-    const extraFeaturesTotal = selectedExtraFeaturesData.reduce((sum, f) => sum + f.price, 0);
-    const extraFeaturesDiscount = selectedExtraFeatures.size >= 3 ? extraFeaturesTotal * 0.1 : 0;
-    
+    const extraFeaturesTotal = selectedExtraFeaturesData.reduce(
+      (sum, f) => sum + f.price,
+      0,
+    );
+    const extraFeaturesDiscount =
+      selectedExtraFeatures.size >= 3 ? extraFeaturesTotal * 0.1 : 0;
+
     selectedExtraFeaturesData.forEach((feature) => {
       let itemPrice = feature.price;
       let description = feature.description || "";
-      
+
       // Aplicar desconto proporcional se houver 3+ funcionalidades extras
       if (selectedExtraFeatures.size >= 3 && extraFeaturesDiscount > 0) {
-        const discountPerItem = (extraFeaturesDiscount / selectedExtraFeatures.size);
+        const discountPerItem =
+          extraFeaturesDiscount / selectedExtraFeatures.size;
         itemPrice = Math.round((feature.price - discountPerItem) * 100) / 100;
-        description = `${feature.description || ""} (Desconto aplicado: 10% na compra de 3+ itens)`.trim();
+        description =
+          `${feature.description || ""} (Desconto aplicado: 10% na compra de 3+ itens)`.trim();
       }
-      
+
       cartItems.push({
         id: `extra-${feature.id}`,
         name: feature.name,
@@ -1410,7 +1418,7 @@ export default function LandingPagePersonalizada() {
         period: feature.period,
       });
     });
-    
+
     return cartItems;
   };
 
@@ -1676,7 +1684,8 @@ Gostaria de receber mais informações sobre o desenvolvimento da minha Landing 
 
                           <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400 mb-1">
                             {(() => {
-                              const installmentValue = Math.round((plan.basePrice / 12) * 100) / 100;
+                              const installmentValue =
+                                Math.round((plan.basePrice / 12) * 100) / 100;
                               return `12x de R$ ${installmentValue.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                             })()}
                           </div>
@@ -1685,7 +1694,10 @@ Gostaria de receber mais informações sobre o desenvolvimento da minha Landing 
                           </div>
                           <div className="text-sm text-zinc-500 dark:text-zinc-400">
                             Valor à vista: R${" "}
-                            {plan.basePrice.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            {plan.basePrice.toLocaleString("pt-BR", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
                           </div>
                         </div>
                       </CardHeader>
@@ -1704,31 +1716,28 @@ Gostaria de receber mais informações sobre o desenvolvimento da minha Landing 
                           ))}
                         </ul>
                         <div className="space-y-2 mt-auto">
-                          <Button
-                            variant="gradient"
-                            className="w-full"
-                            asChild
-                          >
+                          <Button variant="gradient" className="w-full" asChild>
                             <Link
                               href={`/servicos/checkout?item=${plan.id}&name=${encodeURIComponent(plan.name)}&description=${encodeURIComponent(plan.description)}&price=${plan.basePrice}&type=service&paymentType=parcelado&installments=12`}
                             >
                               <MessageCircle className="h-5 w-5 mr-2" />
                               {(() => {
-                                const installmentValue = Math.round((plan.basePrice / 12) * 100) / 100;
+                                const installmentValue =
+                                  Math.round((plan.basePrice / 12) * 100) / 100;
                                 return `12x de R$ ${installmentValue.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                               })()}
                             </Link>
                           </Button>
-                          <Button
-                            variant="outline"
-                            className="w-full"
-                            asChild
-                          >
+                          <Button variant="outline" className="w-full" asChild>
                             <Link
                               href={`/servicos/checkout?item=${plan.id}&name=${encodeURIComponent(plan.name)}&description=${encodeURIComponent(plan.description)}&price=${plan.basePrice}&type=service&paymentType=avista`}
                             >
-                              <MessageCircle className="h-5 w-5 mr-2" />
-                              À Vista: R$ {plan.basePrice.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              <MessageCircle className="h-5 w-5 mr-2" />À Vista:
+                              R${" "}
+                              {plan.basePrice.toLocaleString("pt-BR", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
                             </Link>
                           </Button>
                         </div>

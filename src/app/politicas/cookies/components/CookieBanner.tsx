@@ -25,7 +25,7 @@ export function CookieBanner() {
   useEffect(() => {
     // Marcar como montado no cliente
     setIsMounted(true);
-    
+
     // Verificar se estamos no cliente antes de acessar localStorage
     if (typeof window !== "undefined") {
       // Verificar se o usuário já fez uma escolha
@@ -287,4 +287,3 @@ export function CookieBanner() {
     </div>
   );
 }
-

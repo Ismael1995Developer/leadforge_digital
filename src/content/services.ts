@@ -172,7 +172,7 @@ export const services = {
       condicaoPagamento: "PIX",
       descontoAnual: "10% desconto no pagamento anual",
       precoAnual: "R$ 1.079,91/mês",
-      precoMensal: 1199.90, // Valor mensal
+      precoMensal: 1199.9, // Valor mensal
       precoAnualValor: 1079.91, // Valor mensal quando pago anualmente
       tipoPagamento: "mensal", // Este serviço pode ser mensal ou anual
     },

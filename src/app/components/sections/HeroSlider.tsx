@@ -3,7 +3,15 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
-import { ChevronLeft, ChevronRight, Globe, ShoppingBag, BookOpen, ArrowRight, User } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Globe,
+  ShoppingBag,
+  BookOpen,
+  ArrowRight,
+  User,
+} from "lucide-react";
 import Image from "next/image";
 
 interface Slide {
@@ -22,89 +30,95 @@ interface Slide {
 const slides: Slide[] = [
   {
     id: "principal",
-    title: "Soluções digitais e tecnológicas para transformar ideias em negócios reais",
-    description: "Desenvolvimento web, e-commerce, automações e projetos técnicos com foco em resultado, escala e confiabilidade.",
+    title:
+      "Soluções digitais e tecnológicas para transformar ideias em negócios reais",
+    description:
+      "Desenvolvimento web, e-commerce, automações e projetos técnicos com foco em resultado, escala e confiabilidade.",
     features: [
       "Desenvolvimento web profissional",
       "E-commerce e soluções digitais",
       "Projetos técnicos especializados",
-      "Suporte e acompanhamento contínuo"
+      "Suporte e acompanhamento contínuo",
     ],
     cta: {
       text: "Conhecer Serviços",
-      href: "/servicos"
+      href: "/servicos",
     },
     icon: Globe,
-    gradient: "from-indigo-600 via-purple-600 to-indigo-800"
+    gradient: "from-indigo-600 via-purple-600 to-indigo-800",
   },
   {
     id: "pessoal",
     title: "Portfólio Pessoal",
-    description: "Conheça meus projetos, experiência e habilidades como desenvolvedor front-end e analista de sistemas.",
+    description:
+      "Conheça meus projetos, experiência e habilidades como desenvolvedor front-end e analista de sistemas.",
     features: [
       "Projetos realizados",
       "Tecnologias dominadas",
       "Experiência profissional",
-      "Casos de sucesso"
+      "Casos de sucesso",
     ],
     cta: {
       text: "Ver Meu Portfólio",
-      href: "/personal"
+      href: "/personal",
     },
     icon: User,
-    gradient: "from-blue-600 via-cyan-600 to-blue-800"
+    gradient: "from-blue-600 via-cyan-600 to-blue-800",
   },
   {
     id: "sites",
     title: "Criação de Sites Profissionais",
-    description: "Desenvolvo sites que geram resultados, com performance, segurança e infraestrutura escalável.",
+    description:
+      "Desenvolvo sites que geram resultados, com performance, segurança e infraestrutura escalável.",
     features: [
       "WordPress e Next.js",
       "Performance otimizada",
       "SEO técnico avançado",
-      "Hospedagem VPS com Docker"
+      "Hospedagem VPS com Docker",
     ],
     cta: {
       text: "Ver Serviços de Sites",
-      href: "/servicos/landing-page-personalizada"
+      href: "/servicos/landing-page-personalizada",
     },
     icon: Globe,
-    gradient: "from-indigo-600 via-purple-600 to-indigo-800"
+    gradient: "from-indigo-600 via-purple-600 to-indigo-800",
   },
   {
     id: "ecommerce",
     title: "E-commerce e Dropshipping",
-    description: "Lojas virtuais completas e otimizadas para conversão, integradas com as melhores plataformas.",
+    description:
+      "Lojas virtuais completas e otimizadas para conversão, integradas com as melhores plataformas.",
     features: [
       "WooCommerce integrado",
       "Checkout otimizado",
       "Gestão de produtos",
-      "Relatórios e analytics"
+      "Relatórios e analytics",
     ],
     cta: {
       text: "Explorar Loja",
-      href: "/loja"
+      href: "/loja",
     },
     icon: ShoppingBag,
-    gradient: "from-emerald-600 via-teal-600 to-emerald-800"
+    gradient: "from-emerald-600 via-teal-600 to-emerald-800",
   },
   {
     id: "produtos-digitais",
     title: "Produtos Digitais e Infoprodutos",
-    description: "Plataforma completa para venda de cursos, e-books, templates e materiais digitais.",
+    description:
+      "Plataforma completa para venda de cursos, e-books, templates e materiais digitais.",
     features: [
       "Integração Hotmart",
       "Entrega automática",
       "Área de membros",
-      "Gestão de acesso"
+      "Gestão de acesso",
     ],
     cta: {
       text: "Ver Produtos Digitais",
-      href: "/produtos-digitais"
+      href: "/produtos-digitais",
     },
     icon: BookOpen,
-    gradient: "from-purple-600 via-pink-600 to-purple-800"
-  }
+    gradient: "from-purple-600 via-pink-600 to-purple-800",
+  },
 ];
 
 export function HeroSlider() {
@@ -140,9 +154,14 @@ export function HeroSlider() {
   const Icon = currentSlideData.icon;
 
   return (
-    <section id="inicio" className="relative min-h-screen flex items-center justify-center overflow-hidden">
+    <section
+      id="inicio"
+      className="relative min-h-screen flex items-center justify-center overflow-hidden"
+    >
       {/* Background Gradient */}
-      <div className={`absolute inset-0 bg-gradient-to-br ${currentSlideData.gradient} transition-all duration-1000`} />
+      <div
+        className={`absolute inset-0 bg-gradient-to-br ${currentSlideData.gradient} transition-all duration-1000`}
+      />
 
       {/* Background Pattern */}
       <div
@@ -295,4 +314,3 @@ export function HeroSlider() {
     </section>
   );
 }
-

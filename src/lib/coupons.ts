@@ -41,9 +41,13 @@ export const coupons: Coupon[] = [
 /**
  * Valida um cupom de desconto
  */
-export function validateCoupon(code: string): { valid: boolean; coupon?: Coupon; error?: string } {
+export function validateCoupon(code: string): {
+  valid: boolean;
+  coupon?: Coupon;
+  error?: string;
+} {
   const coupon = coupons.find(
-    (c) => c.code.toUpperCase() === code.toUpperCase() && c.active
+    (c) => c.code.toUpperCase() === code.toUpperCase() && c.active,
   );
 
   if (!coupon) {
@@ -52,7 +56,7 @@ export function validateCoupon(code: string): { valid: boolean; coupon?: Coupon;
 
   // Verificar validade
   const today = new Date().toISOString().split("T")[0];
-  
+
   if (coupon.validFrom && today < coupon.validFrom) {
     return { valid: false, error: "Cupom ainda não está válido" };
   }
@@ -74,7 +78,7 @@ export function validateCoupon(code: string): { valid: boolean; coupon?: Coupon;
  */
 export function applyCouponDiscount(
   value: number,
-  coupon: Coupon
+  coupon: Coupon,
 ): { discount: number; finalValue: number } {
   let discount = (value * coupon.discount) / 100;
 
@@ -95,7 +99,7 @@ export function applyCouponDiscount(
  */
 export function isFirstVisit(): boolean {
   if (typeof window === "undefined") return false;
-  
+
   const hasVisited = localStorage.getItem("hasVisited");
   if (!hasVisited) {
     localStorage.setItem("hasVisited", "true");
@@ -107,7 +111,10 @@ export function isFirstVisit(): boolean {
 /**
  * Aplica desconto de primeiro acesso (10%)
  */
-export function applyFirstVisitDiscount(value: number): { discount: number; finalValue: number } {
+export function applyFirstVisitDiscount(value: number): {
+  discount: number;
+  finalValue: number;
+} {
   if (!isFirstVisit()) {
     return { discount: 0, finalValue: value };
   }
@@ -120,4 +127,3 @@ export function applyFirstVisitDiscount(value: number): { discount: number; fina
     finalValue: Math.round(finalValue * 100) / 100,
   };
 }
-

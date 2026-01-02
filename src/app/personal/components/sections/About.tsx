@@ -72,14 +72,18 @@ const formations = [
 
 export function About() {
   return (
-    <Section background="default" className="py-16 !bg-transparent dark:!bg-transparent">
+    <Section
+      background="default"
+      className="py-16 !bg-transparent dark:!bg-transparent"
+    >
       <Container>
         <div className="text-center mb-12">
           <h1 className="text-4xl sm:text-5xl font-bold text-zinc-900 dark:text-white mb-4">
             Sobre Mim
           </h1>
           <p className="text-xl text-zinc-600 dark:text-zinc-400 max-w-3xl mx-auto">
-            Desenvolvedor Front-end e Analista de Sistemas com formação sólida e experiência em projetos reais
+            Desenvolvedor Front-end e Analista de Sistemas com formação sólida e
+            experiência em projetos reais
           </p>
         </div>
 
@@ -107,20 +111,26 @@ export function About() {
                         </p>
                         <div className="flex items-center space-x-2">
                           <Badge
-                            variant={formation.status === "Concluído" ? "default" : "secondary"}
+                            variant={
+                              formation.status === "Concluído"
+                                ? "default"
+                                : "secondary"
+                            }
                           >
                             {formation.status}
                           </Badge>
-                          {formation.status === "Concluído" && formation.year && (
-                            <span className="text-sm text-zinc-500 dark:text-zinc-400">
-                              {formation.year}
-                            </span>
-                          )}
-                          {formation.status === "Em andamento" && formation.semester && (
-                            <span className="text-sm text-zinc-500 dark:text-zinc-400">
-                              {formation.semester}
-                            </span>
-                          )}
+                          {formation.status === "Concluído" &&
+                            formation.year && (
+                              <span className="text-sm text-zinc-500 dark:text-zinc-400">
+                                {formation.year}
+                              </span>
+                            )}
+                          {formation.status === "Em andamento" &&
+                            formation.semester && (
+                              <span className="text-sm text-zinc-500 dark:text-zinc-400">
+                                {formation.semester}
+                              </span>
+                            )}
                         </div>
                       </div>
                     </div>
@@ -138,7 +148,11 @@ export function About() {
           </h2>
           <div className="flex flex-wrap gap-3 justify-center">
             {skills.map((skill) => (
-              <Badge key={skill} variant="secondary" className="text-sm py-2 px-4">
+              <Badge
+                key={skill}
+                variant="secondary"
+                className="text-sm py-2 px-4"
+              >
                 {skill}
               </Badge>
             ))}
@@ -148,4 +162,3 @@ export function About() {
     </Section>
   );
 }
-

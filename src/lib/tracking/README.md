@@ -114,11 +114,11 @@ Todas as funções de tracking estão em `src/lib/tracking/analytics.ts`:
 Use o export centralizado para importar tudo de uma vez:
 
 ```tsx
-import { 
+import {
   GoogleAnalytics,
   GA_TRACKING_ID,
   pageview,
-  event 
+  event,
 } from "@/components/tracking";
 ```
 
@@ -128,4 +128,3 @@ Ou importe diretamente:
 import { GoogleAnalytics } from "@/components/tracking";
 import { pageview, event } from "@/lib/tracking";
 ```
-

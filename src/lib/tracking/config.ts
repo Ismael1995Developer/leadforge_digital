@@ -1,6 +1,6 @@
 /**
  * Configurações de Tracking e Analytics
- * 
+ *
  * Configure as variáveis de ambiente no arquivo .env.local:
  * - NEXT_PUBLIC_GA_ID: Google Analytics ID (ex: G-XXXXXXXXXX)
  * - NEXT_PUBLIC_GOOGLE_SEARCH_CONSOLE: Código de verificação do Google Search Console
@@ -10,8 +10,7 @@
  */
 
 // Google Analytics
-export const GA_TRACKING_ID =
-  process.env.NEXT_PUBLIC_GA_ID || "G-VENQQQCS1N";
+export const GA_TRACKING_ID = process.env.NEXT_PUBLIC_GA_ID || "G-VENQQQCS1N";
 
 // Google Search Console (alias para compatibilidade)
 export const GOOGLE_SEARCH_CONSOLE_VERIFICATION =
@@ -32,4 +31,3 @@ export const isTrackingConfigured = () => {
     Object.values(META_VERIFICATIONS).some((v) => v !== "")
   );
 };
-

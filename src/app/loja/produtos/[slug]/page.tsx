@@ -16,7 +16,9 @@ async function getProduct(slug: string) {
   return null;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
   const { slug } = await params;
   // TODO: Buscar metadata do produto
   return {
@@ -35,31 +37,31 @@ export default async function ProdutoPage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen">
-        <Section className="pt-32">
-          <Container>
-            <div className="max-w-4xl mx-auto">
-              <Card>
-                <CardContent className="p-8">
-                  <div className="text-center">
-                    <h1 className="text-3xl font-bold text-zinc-900 dark:text-white mb-4">
-                      Produto: {slug}
-                    </h1>
-                    <p className="text-zinc-600 dark:text-zinc-400 mb-6">
-                      Em breve, esta página exibirá os detalhes do produto com integração WooCommerce.
-                    </p>
-                    <Button variant="primary" asChild>
-                      <a href="/loja">
-                        <ShoppingCart className="h-4 w-4 mr-2" />
-                        Voltar para Loja
-                      </a>
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          </Container>
-        </Section>
+      <Section className="pt-32">
+        <Container>
+          <div className="max-w-4xl mx-auto">
+            <Card>
+              <CardContent className="p-8">
+                <div className="text-center">
+                  <h1 className="text-3xl font-bold text-zinc-900 dark:text-white mb-4">
+                    Produto: {slug}
+                  </h1>
+                  <p className="text-zinc-600 dark:text-zinc-400 mb-6">
+                    Em breve, esta página exibirá os detalhes do produto com
+                    integração WooCommerce.
+                  </p>
+                  <Button variant="primary" asChild>
+                    <a href="/loja">
+                      <ShoppingCart className="h-4 w-4 mr-2" />
+                      Voltar para Loja
+                    </a>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </Container>
+      </Section>
     </div>
   );
 }
-

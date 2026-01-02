@@ -4,10 +4,12 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Contato | José Ismael Correia",
-  description: "Entre em contato com José Ismael Correia para projetos de desenvolvimento web, front-end e sistemas.",
+  description:
+    "Entre em contato com José Ismael Correia para projetos de desenvolvimento web, front-end e sistemas.",
   openGraph: {
     title: "Contato | José Ismael Correia",
-    description: "Entre em contato com José Ismael Correia para projetos de desenvolvimento web, front-end e sistemas.",
+    description:
+      "Entre em contato com José Ismael Correia para projetos de desenvolvimento web, front-end e sistemas.",
   },
 };
 
@@ -21,4 +23,3 @@ export default function ContatoPage() {
     </div>
   );
 }
-

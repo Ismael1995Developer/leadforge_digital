@@ -5,7 +5,8 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
-  description: "Desenvolvedor Front-end com foco em performance e conversão. Trabalho com JavaScript, TypeScript, Next.js, React e Node.js.",
+  description:
+    "Desenvolvedor Front-end com foco em performance e conversão. Trabalho com JavaScript, TypeScript, Next.js, React e Node.js.",
 };
 
 export default function PersonalHomePage() {
@@ -17,4 +18,3 @@ export default function PersonalHomePage() {
     </div>
   );
 }
-

@@ -1,61 +1,132 @@
 export const services = {
   desenvolvimento: [
     {
-      slug: "lp-essencial",
-      titulo: "Landing Page Essencial",
-      descricao: "One-page otimizada para captação e SEO técnico básico.",
-      features: [
-        "Página única / seções: Hero, Serviços, Benefícios, Depoimentos, CTA",
-        "Design responsivo e moderno",
-        "Formulário de contato (envio por email) + reCAPTCHA",
-        "Footer com Política de Privacidade, link de contato e link para redes sociais",
-        "Robots.txt + sitemap + meta tags básicas",
-        "HTTPS, compressão de imagens, lazy-loading",
-        "Analytics básico (somente se cumprir cookie consent mínimo)",
-        "SEO técnico otimizado (sem acesso a analytics)",
-        "Velocidade de carregamento otimizada",
-        "Certificado SSL",
+      slug: "site-wordpress",
+      titulo: "Criação de Sites WordPress",
+      descricao: "Sites rápidos, seguros e fáceis de gerenciar.",
+      paraQuem: "Empresas, profissionais autônomos e landing pages",
+      beneficios: [
+        "Site rápido e otimizado para SEO",
+        "SEO técnico aplicado desde o início",
+        "Fácil manutenção e atualização de conteúdo",
+        "Design responsivo para todos os dispositivos",
+        "Formulários de contato integrados",
+        "Backup automático e segurança",
       ],
-      preco: "R$ 799,00",
-      precoOriginal: "R$ 1.199,00",
-      precoParcelado: "12x de R$ 66,58",
+      features: [
+        "Instalação e configuração do WordPress",
+        "Tema premium customizado",
+        "Otimização de performance (cache, CDN)",
+        "SEO técnico básico",
+        "Formulários de contato",
+        "Integração com Google Analytics",
+        "Certificado SSL incluso",
+        "Treinamento básico incluído",
+      ],
+      preco: "A partir de R$ 1.299,00",
+      precoOriginal: "R$ 1.899,00",
+      precoParcelado: "12x de R$ 158,25",
       condicaoPagamento: "Cartão",
-      tecnologias: ["Next.js", "React", "TypeScript", "Tailwind CSS"],
+      tecnologias: ["WordPress", "PHP", "MySQL", "SEO"],
+      cta: "Comprar Agora",
     },
     {
-      slug: "lp-pro",
-      titulo: "Landing Page Pro",
-      descricao: "Mais seções, testes A/B simples e tags de conversão.",
+      slug: "site-nextjs",
+      titulo: "Sites em Next.js",
+      descricao: "Performance máxima e SEO avançado para escala.",
+      paraQuem: "Empresas que precisam de alta performance e escala",
+      beneficios: [
+        "SEO avançado com server-side rendering",
+        "Alta velocidade de carregamento",
+        "Arquitetura moderna e escalável",
+        "Melhor experiência do usuário",
+        "Pronto para crescer com seu negócio",
+        "Performance superior ao WordPress",
+      ],
       features: [
-        "Todas as features da LP Essencial",
-        "Cookie banner com bloqueio de scripts até consentimento + registros",
-        "Structured Data (Produto, LocalBusiness, FAQ)",
-        "Página de Termos de Uso e política de devolução, FAQ detalhado",
-        "Formulários avançados / formulários com tracking de conversão + eventos para GA4",
-        "A/B testing simples (páginas de variação)",
-        "Integração com CRM/Email Marketing (ex.: RD Station, Mailchimp, Zapier, etc.)",
-        "Relatórios de conversão detalhados",
-        "Otimização avançada de performance (CDN, critical CSS, tree-shaking)",
-        "Suporte técnico por 30 dias",
-        "+3 seções (Ex.: FAQ, Depoimentos, CTA)",
+        "Desenvolvimento em Next.js e React",
+        "Server-Side Rendering (SSR)",
+        "Otimização de imagens automática",
+        "SEO técnico avançado",
+        "Performance Lighthouse 90+",
+        "Responsivo e acessível",
+        "Integração com APIs",
+        "Código limpo e manutenível",
       ],
-      preco: "R$ 2.299,00",
+      preco: "A partir de R$ 2.299,00",
       precoOriginal: "R$ 3.399,00",
-      precoParcelado: "12x de R$ 191,58",
+      precoParcelado: "12x de R$ 283,25",
       condicaoPagamento: "Cartão",
-      tecnologias: [
-        "Next.js",
-        "React",
-        "TypeScript",
-        "Tailwind CSS",
-        "Framer Motion",
+      tecnologias: ["Next.js", "React", "TypeScript", "Tailwind CSS"],
+      cta: "Comprar Agora",
+    },
+    {
+      slug: "sistemas-apis",
+      titulo: "Sistemas e APIs (Nest.js)",
+      descricao: "Soluções sob medida com arquitetura robusta.",
+      paraQuem: "Empresas que precisam de sistemas personalizados",
+      beneficios: [
+        "Solução 100% personalizada para seu negócio",
+        "Integração com sistemas existentes",
+        "Segurança de dados em primeiro lugar",
+        "Escalabilidade para crescimento futuro",
+        "API RESTful bem documentada",
+        "Suporte técnico especializado",
       ],
+      features: [
+        "Desenvolvimento backend em Nest.js",
+        "API RESTful documentada",
+        "Autenticação e autorização",
+        "Integração com banco de dados",
+        "Testes automatizados",
+        "Documentação técnica completa",
+        "Deploy e configuração",
+        "Suporte pós-lançamento",
+      ],
+      preco: "Sob consulta",
+      tecnologias: ["Nest.js", "Node.js", "TypeScript", "PostgreSQL/MongoDB"],
+      cta: "Solicitar Orçamento",
+    },
+    {
+      slug: "hospedagem-vps",
+      titulo: "Hospedagem VPS com Docker",
+      descricao: "Infraestrutura de alta performance e controle total.",
+      paraQuem: "Quem busca performance superior e controle da infraestrutura",
+      beneficios: [
+        "Performance superior à hospedagem compartilhada",
+        "Controle total do servidor",
+        "Escalabilidade ilimitada",
+        "Suporte técnico especializado",
+        "Segurança reforçada",
+        "Backup automático diário",
+      ],
+      features: [
+        "VPS otimizado com Docker",
+        "SSL/HTTPS configurado",
+        "Backup automático diário",
+        "Monitoramento 24/7",
+        "Suporte técnico especializado",
+        "Atualizações de segurança",
+        "Firewall configurado",
+        "Painel de controle",
+      ],
+      preco: "R$ 60,00/mês",
+      tecnologias: ["Docker", "Linux", "Nginx", "SSL"],
+      cta: "Adquirir Hospedagem",
     },
     {
       slug: "manutencao",
       titulo: "Manutenção de Sites",
       descricao:
         "Atualizações, correções, monitoramento e melhorias contínuas.",
+      paraQuem: "Quem já tem site e precisa de manutenção contínua",
+      beneficios: [
+        "Site sempre atualizado e seguro",
+        "Sem preocupação com backups",
+        "Performance monitorada constantemente",
+        "Suporte rápido para problemas",
+        "Relatórios mensais de performance",
+      ],
       features: [
         "Atualizações mensais de segurança",
         "Correções de bugs e problemas",
@@ -63,8 +134,9 @@ export const services = {
         "Backups automáticos + verificação de integridade",
         "Relatórios mensais (vendas, visitas, taxa de conversão)",
       ],
-      preco: "A partir de R$ 299,90/mês",
+      preco: "R$ 199,00/mês",
       tecnologias: ["Linux", "Windows", "Server", "Backup"],
+      cta: "Adquirir Manutenção",
     },
   ],
   marketing: [
@@ -81,7 +153,7 @@ export const services = {
       ],
       preco: "R$ 799,90",
       precoOriginal: "R$ 1.299,90",
-      precoParcelado: "12x de R$ 66,66",
+      precoParcelado: "12x de R$ 108,33",
       condicaoPagamento: "Cartão",
     },
     {
@@ -100,6 +172,9 @@ export const services = {
       condicaoPagamento: "PIX",
       descontoAnual: "10% desconto no pagamento anual",
       precoAnual: "R$ 1.079,91/mês",
+      precoMensal: 1199.90, // Valor mensal
+      precoAnualValor: 1079.91, // Valor mensal quando pago anualmente
+      tipoPagamento: "mensal", // Este serviço pode ser mensal ou anual
     },
   ],
   engenharia: [
@@ -136,6 +211,8 @@ export type Service = {
   slug: string;
   titulo: string;
   descricao: string;
+  paraQuem?: string;
+  beneficios?: string[];
   features: string[];
   preco: string;
   precoOriginal?: string;
@@ -143,5 +220,9 @@ export type Service = {
   condicaoPagamento?: string;
   descontoAnual?: string;
   precoAnual?: string;
+  precoMensal?: number; // Preço mensal em número (para cálculos)
+  precoAnualValor?: number; // Preço anual em número (para cálculos)
+  tipoPagamento?: "mensal" | "anual" | "unico"; // Tipo de pagamento
   tecnologias?: string[];
+  cta?: string;
 };

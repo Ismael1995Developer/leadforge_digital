@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
-import { GoogleAnalytics } from "@next/third-parties/google";
 import "./globals.css";
 import { baseMetadata } from "@/lib/seo";
-import { GA_TRACKING_ID } from "@/lib/analytics";
-import { StructuredData } from "@/components/common/StructuredData";
-import { CookieBanner } from "@/components/common/CookieBanner";
-import { WelcomePopup } from "@/components/common/WelcomePopup";
+import { StructuredData } from "@/components/shared/StructuredData";
+import { CookieBanner } from "@/app/politicas/cookies/components";
+import { WelcomePopup } from "@/components/shared/WelcomePopup";
+import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
+import { GoogleAnalytics } from "@/lib/tracking";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -36,13 +36,15 @@ export default function RootLayout({
         <meta name="msapplication-TileImage" content="/faicon192.png" />
         <link rel="author" href="/humans.txt" />
         <link rel="security" href="/.well-known/security.txt" />
+
       </head>
       <body className="font-sans antialiased">
         <StructuredData />
         {children}
-        <GoogleAnalytics gaId={GA_TRACKING_ID} />
+        <GoogleAnalytics />
         <CookieBanner />
         <WelcomePopup />
+        <WhatsAppFloat />
       </body>
     </html>
   );

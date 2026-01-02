@@ -1,0 +1,25 @@
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Backups
+*.sql
+*.tar.gz
+*.zip
+backups/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+

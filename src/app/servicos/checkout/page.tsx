@@ -13,19 +13,13 @@ import {
   isFirstVisit,
   type Coupon,
 } from "@/lib/coupons";
-import {
-  Sparkles,
-  Check,
-  X,
-  Tag,
-  Gift,
-  Loader2,
-  ShoppingCart,
-} from "lucide-react";
+import { Sparkles, X, Tag, Gift, Loader2, ShoppingCart } from "lucide-react";
 
 // Stripe será carregado dinamicamente
+
 declare global {
   interface Window {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     Stripe?: any;
   }
 }
@@ -64,7 +58,6 @@ export default function ServicosCheckoutPage() {
     const price = params.get("price");
     const name = params.get("name");
     const period = params.get("period");
-    const quantity = params.get("quantity");
 
     if (item && price && name) {
       // O preço vem na URL como string (pode ser já processado ou não)
@@ -111,8 +104,14 @@ export default function ServicosCheckoutPage() {
 
       let itemDescription = description;
       let itemName = decodeURIComponent(name);
-      let finalPrice = priceValue;
+      const finalPrice = priceValue;
       let installmentValue: number | undefined;
+
+      // Validar e converter period para o tipo correto
+      const validPeriod =
+        period && ["anual", "mensal", "parcelado", "avista"].includes(period)
+          ? (period as "anual" | "mensal" | "parcelado" | "avista")
+          : undefined;
 
       if (period === "anual") {
         itemDescription = `${description} - Pagamento Anual (12 meses - Economia de 10%)`;
@@ -139,8 +138,8 @@ export default function ServicosCheckoutPage() {
         description: itemDescription,
         price: finalPrice,
         quantity: 1,
-        type: (params.get("type") as any) || "service",
-        paymentType: paymentType || (period ? period : undefined),
+        type: (params.get("type") as CartItem["type"]) || "service",
+        paymentType: paymentType || validPeriod,
         installments: installments,
         installmentValue: installmentValue,
       };
@@ -273,15 +272,17 @@ export default function ServicosCheckoutPage() {
             "A API não retornou a URL de checkout. Verifique se o Stripe está configurado corretamente.",
         );
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Erro completo no checkout:", error);
-      console.error("Stack trace:", error.stack);
+      if (error instanceof Error) {
+        console.error("Stack trace:", error.stack);
+      }
 
       // Mensagem de erro mais detalhada e útil
       let errorMessage = "Erro ao processar pagamento. Tente novamente.";
       let showDetails = false;
 
-      if (error.message) {
+      if (error instanceof Error && error.message) {
         if (error.message.includes("Stripe não configurado")) {
           errorMessage =
             "⚠️ Stripe não está configurado.\n\nConfigure o arquivo .env.local com:\n- STRIPE_SECRET_KEY\n- NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY\n\nVeja CONFIGURACAO_STRIPE.md para mais informações.";
@@ -420,10 +421,13 @@ export default function ServicosCheckoutPage() {
                                     {item.description}
                                   </p>
                                 )}
-                                {item.period && (
+                                {(item.paymentType === "mensal" ||
+                                  item.paymentType === "anual") && (
                                   <p className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">
                                     Recorrência:{" "}
-                                    {item.period === "mês" ? "Mensal" : "Anual"}
+                                    {item.paymentType === "mensal"
+                                      ? "Mensal"
+                                      : "Anual"}
                                   </p>
                                 )}
                                 {item.paymentType === "parcelado" &&

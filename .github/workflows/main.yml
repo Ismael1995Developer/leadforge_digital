@@ -2,7 +2,8 @@ name: Deploy Personal Portfolio
 
 on:
   push:
-    branches: ["main"]
+    branches:
+      - main
   workflow_dispatch: {}
 
 permissions:
@@ -28,35 +29,64 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_PORT }}
           APP_PATH: ${{ secrets.APP_PATH }}
         run: |
+          echo "Iniciando deploy para ${SSH_USER}@${SSH_HOST}:${APP_PATH}"
+
           ssh -o StrictHostKeyChecking=no -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}" <<'EOF'
             set -e
             set -o pipefail
 
+            # ================================
+            # Variáveis
+            # ================================
             APP_DIR="${APP_PATH}"
             BRANCH="main"
             REPO="https://github.com/Ismael1995Developer/personal-portfolio.git"
 
-            echo "[remote] user=$(whoami) pwd=$(pwd)"
-            mkdir -p "$APP_DIR"
-            cd "$APP_DIR"
+            # Validação defensiva
+            : "${APP_DIR:?APP_PATH não definido}"
 
+            echo "[remote] user=$(whoami)"
+            echo "[remote] app_dir=${APP_DIR}"
+            echo "[remote] pwd=$(pwd)"
+
+            # ================================
+            # Preparação do diretório
+            # ================================
+            mkdir -p "${APP_DIR}"
+            cd "${APP_DIR}"
+
+            # ================================
+            # Atualização do código
+            # ================================
             if [ -d ".git" ]; then
-              echo "[remote] Atualizando repositório"
+              echo "[remote] Atualizando repositório existente"
               git fetch origin
-              git checkout "$BRANCH"
-              git reset --hard "origin/$BRANCH"
+              git checkout "${BRANCH}"
+              git reset --hard "origin/${BRANCH}"
             else
               echo "[remote] Clonando repositório"
-              rm -rf "$APP_DIR"/*
-              git clone --depth 1 --branch "$BRANCH" "$REPO" "$APP_DIR"
+              rm -rf "${APP_DIR:?}/"*
+              git clone --depth 1 --branch "${BRANCH}" "${REPO}" "${APP_DIR}"
             fi
 
             echo "[remote] Arquivos atuais:"
             ls -la
 
-            echo "[remote] Recriando containers"
-            docker compose down
-            docker compose up -d --build
+            # ================================
+            # Docker Compose (build + recreate)
+            # ================================
+            echo "[remote] Recriando containers Docker"
 
-            echo "[remote] Deploy finalizado com sucesso"
+            if docker compose version >/dev/null 2>&1; then
+              docker compose down
+              docker compose up -d --build
+            elif command -v docker-compose >/dev/null 2>&1; then
+              docker-compose down
+              docker-compose up -d --build
+            else
+              echo "[ERRO] Docker Compose não encontrado"
+              exit 3
+            fi
+
+            echo "[remote] Deploy finalizado com sucesso 🚀"
           EOF

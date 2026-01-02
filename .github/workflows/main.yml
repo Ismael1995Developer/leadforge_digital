@@ -28,45 +28,35 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_PORT }}
           APP_PATH: ${{ secrets.APP_PATH }}
         run: |
-          echo "Iniciando deploy: ${SSH_USER}@${SSH_HOST}:${APP_PATH}"
-
-          ssh -o StrictHostKeyChecking=no -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}" bash -s <<EOF
-            set -euo pipefail
-            set -x
+          ssh -o StrictHostKeyChecking=no -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}" <<'EOF'
+            set -e
+            set -o pipefail
 
             APP_DIR="${APP_PATH}"
             BRANCH="main"
             REPO="https://github.com/Ismael1995Developer/personal-portfolio.git"
 
-            echo "[remote] cwd: \$(pwd)  user: \$(whoami)"
-            mkdir -p "\${APP_DIR}"
-            cd "\${APP_DIR}"
+            echo "[remote] user=$(whoami) pwd=$(pwd)"
+            mkdir -p "$APP_DIR"
+            cd "$APP_DIR"
 
             if [ -d ".git" ]; then
-              echo "[remote] Atualizando repositório (git)"
-              git fetch --all --prune
-              git checkout "\${BRANCH}" || git switch "\${BRANCH}"
-              git reset --hard "origin/\${BRANCH}"
+              echo "[remote] Atualizando repositório"
+              git fetch origin
+              git checkout "$BRANCH"
+              git reset --hard "origin/$BRANCH"
             else
-              echo "[remote] .git não encontrado — clonando repositório"
-              rm -rf "\${APP_DIR:?}/"*
-              git clone --depth 1 --branch "\${BRANCH}" "\${REPO}" "\${APP_DIR}"
+              echo "[remote] Clonando repositório"
+              rm -rf "$APP_DIR"/*
+              git clone --depth 1 --branch "$BRANCH" "$REPO" "$APP_DIR"
             fi
 
-            echo "[remote] listando arquivos:"
+            echo "[remote] Arquivos atuais:"
             ls -la
 
-            # Docker compose
-            if docker compose version >/dev/null 2>&1; then
-              docker compose build || true
-              docker compose up -d || true
-            elif command -v docker-compose >/dev/null 2>&1; then
-              docker-compose build || true
-              docker-compose up -d || true
-            else
-              echo "[ERRO] docker compose não encontrado"
-              exit 3
-            fi
+            echo "[remote] Recriando containers"
+            docker compose down
+            docker compose up -d --build
 
-            echo "[remote] Deploy finalizado."
+            echo "[remote] Deploy finalizado com sucesso"
           EOF

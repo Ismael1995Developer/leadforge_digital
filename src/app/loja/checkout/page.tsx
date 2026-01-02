@@ -13,19 +13,13 @@ import {
   isFirstVisit,
   type Coupon,
 } from "@/lib/coupons";
-import {
-  CreditCard,
-  Check,
-  X,
-  Tag,
-  Gift,
-  Loader2,
-  ShoppingCart,
-} from "lucide-react";
+import { CreditCard, X, Tag, Gift, Loader2, ShoppingCart } from "lucide-react";
 
 // Stripe será carregado dinamicamente
+
 declare global {
   interface Window {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     Stripe?: any;
   }
 }
@@ -64,7 +58,6 @@ export default function CheckoutPage() {
     const price = params.get("price");
     const name = params.get("name");
     const period = params.get("period");
-    const quantity = params.get("quantity");
 
     if (item && price && name) {
       // Extrair apenas números e converter para float
@@ -88,8 +81,14 @@ export default function CheckoutPage() {
 
       let itemDescription = description;
       let itemName = decodeURIComponent(name);
-      let finalPrice = priceValue;
+      const finalPrice = priceValue;
       let installmentValue: number | undefined;
+
+      // Validar e converter period para o tipo correto
+      const validPeriod =
+        period && ["anual", "mensal", "parcelado", "avista"].includes(period)
+          ? (period as "anual" | "mensal" | "parcelado" | "avista")
+          : undefined;
 
       if (period === "anual") {
         itemDescription = `${description} - Pagamento Anual (12 meses - Economia de 10%)`;
@@ -116,8 +115,8 @@ export default function CheckoutPage() {
         description: itemDescription,
         price: finalPrice,
         quantity: 1,
-        type: (params.get("type") as any) || "service",
-        paymentType: paymentType || (period ? period : undefined),
+        type: (params.get("type") as CartItem["type"]) || "service",
+        paymentType: paymentType || validPeriod,
         installments: installments,
         installmentValue: installmentValue,
       };
@@ -250,15 +249,17 @@ export default function CheckoutPage() {
             "A API não retornou a URL de checkout. Verifique se o Stripe está configurado corretamente.",
         );
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Erro completo no checkout:", error);
-      console.error("Stack trace:", error.stack);
+      if (error instanceof Error) {
+        console.error("Stack trace:", error.stack);
+      }
 
       // Mensagem de erro mais detalhada e útil
       let errorMessage = "Erro ao processar pagamento. Tente novamente.";
       let showDetails = false;
 
-      if (error.message) {
+      if (error instanceof Error && error.message) {
         if (error.message.includes("Stripe não configurado")) {
           errorMessage =
             "⚠️ Stripe não está configurado.\n\nConfigure o arquivo .env.local com:\n- STRIPE_SECRET_KEY\n- NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY\n\nVeja CONFIGURACAO_STRIPE.md para mais informações.";

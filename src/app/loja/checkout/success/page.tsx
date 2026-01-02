@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
@@ -9,16 +9,29 @@ import { Button } from "@/components/ui/Button";
 import { CheckCircle, Home, FileText } from "lucide-react";
 import Link from "next/link";
 
-export default function CheckoutSuccessPage() {
+function SessionIdDisplay() {
   const searchParams = useSearchParams();
   const sessionId = searchParams.get("session_id");
-  const [loading, setLoading] = useState(true);
 
+  if (!sessionId) return null;
+
+  return (
+    <div className="mb-8 p-4 bg-zinc-50 dark:bg-zinc-900 rounded-lg">
+      <p className="text-sm text-zinc-600 dark:text-zinc-400 mb-2">
+        ID da Sessão:
+      </p>
+      <p className="text-sm font-mono text-zinc-900 dark:text-white break-all">
+        {sessionId}
+      </p>
+    </div>
+  );
+}
+
+export default function CheckoutSuccessPage() {
   useEffect(() => {
     // Limpar carrinho após compra bem-sucedida
     if (typeof window !== "undefined") {
       localStorage.removeItem("checkoutCart");
-      setLoading(false);
     }
   }, []);
 
@@ -44,16 +57,9 @@ export default function CheckoutSuccessPage() {
                   sucesso.
                 </p>
 
-                {sessionId && (
-                  <div className="mb-8 p-4 bg-zinc-50 dark:bg-zinc-900 rounded-lg">
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400 mb-2">
-                      ID da Sessão:
-                    </p>
-                    <p className="text-sm font-mono text-zinc-900 dark:text-white break-all">
-                      {sessionId}
-                    </p>
-                  </div>
-                )}
+                <Suspense fallback={null}>
+                  <SessionIdDisplay />
+                </Suspense>
 
                 <div className="space-y-4">
                   <p className="text-zinc-600 dark:text-zinc-400">

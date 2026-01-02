@@ -32,7 +32,8 @@ export async function POST(request: NextRequest) {
     const { type, to, subject, data, html, replyTo } = body;
 
     // Validações básicas
-    if (!to) {
+    // Para tipo "contact", o destinatário é definido por EMAIL_ADMIN, então não precisa de "to"
+    if (!to && type !== "contact") {
       return NextResponse.json(
         {
           success: false,
@@ -69,12 +70,25 @@ export async function POST(request: NextRequest) {
           );
         }
 
+        // Verificar se EMAIL_ADMIN está configurado
+        const adminEmail = process.env.EMAIL_ADMIN;
+        if (!adminEmail) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                "EMAIL_ADMIN não configurado. Configure a variável de ambiente EMAIL_ADMIN.",
+            },
+            { status: 500 },
+          );
+        }
+
         emailSubject = `Nova Mensagem de Contato: ${data.servico || "Sem categoria"}`;
         emailHtml = emailTemplates.contactForm(data);
 
         // Enviar e-mail para o administrador
         const adminResult = await sendEmail({
-          to: process.env.EMAIL_ADMIN || "contato@ismaelcode.dev.br",
+          to: adminEmail,
           subject: emailSubject,
           html: emailHtml,
           replyTo: data.email,
@@ -199,13 +213,15 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Erro ao processar requisição de e-mail:", error);
+    const errorMessage =
+      error instanceof Error ? error.message : "Erro desconhecido";
     return NextResponse.json(
       {
         success: false,
         error: "Erro interno do servidor",
-        message: error.message,
+        message: errorMessage,
       },
       { status: 500 },
     );
@@ -227,11 +243,13 @@ export async function GET() {
         ? "Configuração de e-mail válida"
         : "Configuração de e-mail inválida ou incompleta",
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Erro desconhecido";
     return NextResponse.json(
       {
         configured: false,
-        error: error.message,
+        error: errorMessage,
         message: "Erro ao verificar configuração de e-mail",
       },
       { status: 500 },

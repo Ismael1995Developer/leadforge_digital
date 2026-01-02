@@ -1,0 +1,16 @@
+version: "3.9"
+
+services:
+  personal_portfolio:
+    build: .
+    container_name: personal_portfolio
+    restart: always
+    expose:
+      - "3000" # porta INTERNA usada pelo app
+    networks:
+      - npm_default
+
+networks:
+  npm_default
+    external: true
+

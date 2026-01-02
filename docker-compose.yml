@@ -1,0 +1,17 @@
+version: "3.9"
+
+services:
+  personal_portfolio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: personal_portfolio
+    restart: always
+    ports:
+      - "3000:80"   # host:container -> aqui expõe 3000 no host e nginx serve em 80 no container
+    networks:
+      - npm_default
+
+networks:
+  npm_default:
+    external: true

@@ -36,6 +36,7 @@
     "analyze": "ANALYZE=true next build",
     "check:stripe": "node scripts/check-stripe.js",
     "prebuild": "npm run check:stripe"
+    "export": "next export"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

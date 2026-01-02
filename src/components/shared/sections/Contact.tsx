@@ -28,11 +28,29 @@ export function Contact() {
     setIsSubmitting(true);
 
     try {
-      // Simular envio do formulário
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // Enviar e-mail através da API
+      const response = await fetch("/api/email/send", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          type: "contact",
+          data: {
+            nome: data.nome,
+            email: data.email,
+            telefone: data.telefone,
+            servico: data.servico,
+            mensagem: data.mensagem,
+          },
+        }),
+      });
 
-      // Aqui você implementaria o envio real do formulário
-      console.log("Formulário enviado:", data);
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Erro ao enviar mensagem");
+      }
 
       // Track form submission
       event({
@@ -46,9 +64,11 @@ export function Contact() {
 
       // Resetar mensagem de sucesso após 5 segundos
       setTimeout(() => setIsSubmitted(false), 5000);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Erro ao enviar formulário:", error);
-      alert("Erro ao enviar mensagem. Tente novamente.");
+      alert(
+        error.message || "Erro ao enviar mensagem. Tente novamente ou entre em contato pelo WhatsApp."
+      );
     } finally {
       setIsSubmitting(false);
     }

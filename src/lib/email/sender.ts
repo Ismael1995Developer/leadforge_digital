@@ -1,0 +1,241 @@
+import nodemailer from "nodemailer";
+import { getEmailConfig } from "./config";
+
+/**
+ * Tipos para envio de e-mail
+ */
+export interface EmailOptions {
+  to: string | string[];
+  subject: string;
+  html?: string;
+  text?: string;
+  replyTo?: string;
+  cc?: string | string[];
+  bcc?: string | string[];
+  attachments?: Array<{
+    filename: string;
+    content?: string;
+    path?: string;
+    contentType?: string;
+  }>;
+}
+
+export interface EmailResult {
+  success: boolean;
+  messageId?: string;
+  error?: string;
+}
+
+/**
+ * Classe para envio de e-mails via SMTP
+ */
+class EmailSender {
+  private transporter: nodemailer.Transporter | null = null;
+
+  /**
+   * Inicializar o transporter de e-mail
+   */
+  private async getTransporter(): Promise<nodemailer.Transporter> {
+    if (this.transporter) {
+      return this.transporter;
+    }
+
+    const config = getEmailConfig();
+
+    this.transporter = nodemailer.createTransport({
+      host: config.host,
+      port: config.port,
+      secure: config.secure,
+      auth: config.auth,
+      tls: {
+        rejectUnauthorized: false, // Aceitar certificados auto-assinados se necessário
+      },
+    });
+
+    // Verificar conexão
+    try {
+      await this.transporter.verify();
+      console.log("✅ Servidor SMTP conectado com sucesso");
+    } catch (error) {
+      console.error("❌ Erro ao verificar conexão SMTP:", error);
+      throw new Error("Não foi possível conectar ao servidor de e-mail");
+    }
+
+    return this.transporter;
+  }
+
+  /**
+   * Enviar e-mail
+   */
+  async sendEmail(options: EmailOptions): Promise<EmailResult> {
+    try {
+      const transporter = await this.getTransporter();
+      const config = getEmailConfig();
+
+      const mailOptions: nodemailer.SendMailOptions = {
+        from: `${config.from.name} <${config.from.address}>`,
+        to: Array.isArray(options.to) ? options.to.join(", ") : options.to,
+        subject: options.subject,
+        html: options.html,
+        text: options.text || this.htmlToText(options.html || ""),
+        replyTo: options.replyTo || config.from.address,
+        cc: options.cc ? (Array.isArray(options.cc) ? options.cc.join(", ") : options.cc) : undefined,
+        bcc: options.bcc ? (Array.isArray(options.bcc) ? options.bcc.join(", ") : options.bcc) : undefined,
+        attachments: options.attachments,
+      };
+
+      const info = await transporter.sendMail(mailOptions);
+
+      return {
+        success: true,
+        messageId: info.messageId,
+      };
+    } catch (error: any) {
+      console.error("Erro ao enviar e-mail:", error);
+      return {
+        success: false,
+        error: error.message || "Erro desconhecido ao enviar e-mail",
+      };
+    }
+  }
+
+  /**
+   * Converter HTML para texto simples (fallback)
+   */
+  private htmlToText(html: string): string {
+    return html
+      .replace(/<[^>]*>/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .trim();
+  }
+}
+
+// Instância singleton
+const emailSender = new EmailSender();
+
+/**
+ * Função helper para enviar e-mail
+ */
+export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
+  return emailSender.sendEmail(options);
+}
+
+/**
+ * Templates de e-mail pré-formatados
+ */
+export const emailTemplates = {
+  /**
+   * Template para formulário de contato
+   */
+  contactForm(data: {
+    nome: string;
+    email: string;
+    telefone?: string;
+    servico: string;
+    mensagem: string;
+  }): string {
+    return `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Nova Mensagem de Contato</title>
+        </head>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+          <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0;">
+            <h1 style="margin: 0; font-size: 24px;">Nova Mensagem de Contato</h1>
+          </div>
+          
+          <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
+            <h2 style="color: #667eea; margin-top: 0;">Informações do Cliente</h2>
+            
+            <table style="width: 100%; border-collapse: collapse;">
+              <tr>
+                <td style="padding: 10px; font-weight: bold; color: #555; width: 150px;">Nome:</td>
+                <td style="padding: 10px; color: #333;">${data.nome}</td>
+              </tr>
+              <tr style="background: #fff;">
+                <td style="padding: 10px; font-weight: bold; color: #555;">E-mail:</td>
+                <td style="padding: 10px; color: #333;">
+                  <a href="mailto:${data.email}" style="color: #667eea; text-decoration: none;">${data.email}</a>
+                </td>
+              </tr>
+              ${data.telefone ? `
+              <tr>
+                <td style="padding: 10px; font-weight: bold; color: #555;">Telefone:</td>
+                <td style="padding: 10px; color: #333;">
+                  <a href="tel:${data.telefone}" style="color: #667eea; text-decoration: none;">${data.telefone}</a>
+                </td>
+              </tr>
+              ` : ""}
+              <tr style="background: #fff;">
+                <td style="padding: 10px; font-weight: bold; color: #555;">Tipo de Serviço:</td>
+                <td style="padding: 10px; color: #333;">${data.servico}</td>
+              </tr>
+            </table>
+            
+            <h2 style="color: #667eea; margin-top: 30px;">Mensagem</h2>
+            <div style="background: #fff; padding: 20px; border-radius: 5px; border-left: 4px solid #667eea;">
+              <p style="margin: 0; white-space: pre-wrap; color: #555;">${data.mensagem}</p>
+            </div>
+            
+            <div style="margin-top: 30px; padding: 15px; background: #fff; border-radius: 5px; text-align: center;">
+              <p style="margin: 0; color: #777; font-size: 12px;">
+                Esta mensagem foi enviada através do formulário de contato do site ismaelcode.dev.br
+              </p>
+            </div>
+          </div>
+        </body>
+      </html>
+    `;
+  },
+
+  /**
+   * Template para confirmação de recebimento
+   */
+  contactConfirmation(data: { nome: string }): string {
+    return `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Mensagem Recebida</title>
+        </head>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+          <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0;">
+            <h1 style="margin: 0; font-size: 24px;">Mensagem Recebida! ✅</h1>
+          </div>
+          
+          <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
+            <p style="color: #333; font-size: 16px;">Olá <strong>${data.nome}</strong>,</p>
+            
+            <p style="color: #555;">
+              Recebemos sua mensagem e entraremos em contato em até 24 horas úteis.
+            </p>
+            
+            <p style="color: #555;">
+              Enquanto isso, você pode nos contatar diretamente pelo WhatsApp:
+              <a href="https://wa.me/555499961487" style="color: #667eea; text-decoration: none;">(54) 99996-1487</a>
+            </p>
+            
+            <div style="margin-top: 30px; padding: 15px; background: #fff; border-radius: 5px; text-align: center;">
+              <p style="margin: 0; color: #777; font-size: 12px;">
+                Atenciosamente,<br>
+                <strong>José Ismael Correia</strong><br>
+                Desenvolvedor Front-end & Analista de Sistemas
+              </p>
+            </div>
+          </div>
+        </body>
+      </html>
+    `;
+  },
+};
+

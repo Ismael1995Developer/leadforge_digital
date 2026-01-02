@@ -60,7 +60,7 @@ wordpress-cms/
 
 ## 🔐 Segurança
 
-⚠️ **IMPORTANTE**: 
+⚠️ **IMPORTANTE**:
 
 1. Altere as senhas padrão no arquivo `.env`
 2. Não commite o arquivo `.env` no Git
@@ -157,4 +157,3 @@ docker network inspect npm_default
 - Verifique no Nginx Proxy Manager se o proxy está configurado corretamente
 - Verifique se o container está expondo a porta 80
 - Verifique os logs: `docker-compose logs wordpress_cms`
-

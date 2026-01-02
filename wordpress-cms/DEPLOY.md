@@ -218,4 +218,3 @@ Adicione ao crontab para executar diariamente:
 ```bash
 0 2 * * * /opt/projects/wordpress-cms/backup.sh
 ```
-

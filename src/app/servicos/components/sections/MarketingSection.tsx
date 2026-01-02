@@ -37,12 +37,14 @@ export function MarketingSection() {
         <div className="grid md:grid-cols-2 gap-8">
           {services.marketing.map((service) => {
             // Determinar o preço base para o checkout
-            const basePrice = service.precoOriginal 
+            const basePrice = service.precoOriginal
               ? extractPrice(service.precoOriginal.replace("/mês", "").trim())
               : extractPrice(service.preco.replace("/mês", "").trim());
-            
+
             // Verificar se é serviço mensal recorrente
-            const isMensal = service.preco.includes("/mês") || service.tipoPagamento === "mensal";
+            const isMensal =
+              service.preco.includes("/mês") ||
+              service.tipoPagamento === "mensal";
 
             return (
               <Card
@@ -152,4 +154,3 @@ export function MarketingSection() {
     </Section>
   );
 }
-

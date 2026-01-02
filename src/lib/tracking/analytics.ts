@@ -1,6 +1,6 @@
 /**
  * Funções de tracking para Google Analytics
- * 
+ *
  * Move as funções de analytics para esta pasta organizada
  */
 
@@ -96,4 +96,3 @@ declare global {
     ) => void;
   }
 }
-

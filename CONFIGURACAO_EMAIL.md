@@ -70,4 +70,3 @@ Veja o arquivo `src/lib/email/README.md` para exemplos de uso programático da b
 - **NUNCA** commite o arquivo `.env.local` no Git
 - Use variáveis de ambiente diferentes para desenvolvimento e produção
 - Mantenha as senhas seguras e use credenciais de produção apenas no servidor
-

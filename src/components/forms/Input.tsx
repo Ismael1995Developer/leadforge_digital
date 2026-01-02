@@ -23,7 +23,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             "border-zinc-300 dark:border-zinc-700",
             "focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent",
             error && "border-red-500 dark:border-red-500",
-            className
+            className,
           )}
           ref={ref}
           {...props}
@@ -33,8 +33,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         )}
       </div>
     );
-  }
+  },
 );
 
 Input.displayName = "Input";
-

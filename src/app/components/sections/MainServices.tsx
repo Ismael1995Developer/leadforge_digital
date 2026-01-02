@@ -4,14 +4,23 @@ import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { Globe, ShoppingCart, Wrench, Target, Sun, Zap, ArrowRight } from "lucide-react";
+import {
+  Globe,
+  ShoppingCart,
+  Wrench,
+  Target,
+  Sun,
+  Zap,
+  ArrowRight,
+} from "lucide-react";
 import Link from "next/link";
 
 const mainServices = [
   {
     icon: Globe,
     title: "Desenvolvimento Web",
-    description: "Sites profissionais com WordPress e Next.js, focados em performance e SEO",
+    description:
+      "Sites profissionais com WordPress e Next.js, focados em performance e SEO",
     href: "/servicos",
     color: "indigo",
   },
@@ -39,7 +48,8 @@ const mainServices = [
   {
     icon: Sun,
     title: "Energia Solar",
-    description: "Projetos fotovoltaicos e elétricos com conformidade normativa",
+    description:
+      "Projetos fotovoltaicos e elétricos com conformidade normativa",
     href: "/servicos/energia-solar",
     color: "sky",
   },
@@ -77,7 +87,8 @@ export function MainServices() {
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {mainServices.map((service) => {
             const Icon = service.icon;
-            const gradient = colorClasses[service.color as keyof typeof colorClasses];
+            const gradient =
+              colorClasses[service.color as keyof typeof colorClasses];
             return (
               <Card
                 key={service.title}
@@ -98,7 +109,11 @@ export function MainServices() {
                   </p>
                 </CardHeader>
                 <CardContent className="pt-0 mt-auto">
-                  <Button variant="outline" className="w-full cursor-pointer" asChild>
+                  <Button
+                    variant="outline"
+                    className="w-full cursor-pointer"
+                    asChild
+                  >
                     <Link href={service.href} className="cursor-pointer">
                       Saber mais
                       <ArrowRight className="ml-2 h-4 w-4" />
@@ -113,4 +128,3 @@ export function MainServices() {
     </Section>
   );
 }
-

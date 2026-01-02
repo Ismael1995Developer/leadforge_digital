@@ -4,10 +4,12 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Desenvolvimento Web | Criação de Sites WordPress e Next.js",
-  description: "Desenvolvimento de sites profissionais com WordPress e Next.js. Performance, SEO e design responsivo.",
+  description:
+    "Desenvolvimento de sites profissionais com WordPress e Next.js. Performance, SEO e design responsivo.",
   openGraph: {
     title: "Desenvolvimento Web | Criação de Sites WordPress e Next.js",
-    description: "Desenvolvimento de sites profissionais com WordPress e Next.js.",
+    description:
+      "Desenvolvimento de sites profissionais com WordPress e Next.js.",
   },
 };
 
@@ -19,4 +21,3 @@ export default function DesenvolvimentoWebPage() {
     </div>
   );
 }
-

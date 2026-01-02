@@ -3,7 +3,7 @@ import { GA_TRACKING_ID } from "@/lib/tracking/config";
 
 /**
  * Google Analytics Component
- * 
+ *
  * Carrega o Google Analytics usando gtag.js de forma otimizada.
  * O componente @next/third-parties/google é equivalente, mas implementamos
  * manualmente para maior controle.
@@ -35,4 +35,3 @@ export function GoogleAnalytics() {
     </>
   );
 }
-

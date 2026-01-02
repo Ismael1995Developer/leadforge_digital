@@ -37,13 +37,13 @@ export function DesenvolvimentoSection() {
   const extractPrice = (priceString: string): string => {
     // Remove tudo exceto dígitos, pontos e vírgulas
     let cleaned = priceString.replace(/[^\d,.]/g, "");
-    
+
     // Se tem vírgula, assumir que é formato brasileiro (1.299,00)
     if (cleaned.includes(",")) {
       // Remover pontos (separadores de milhar) e substituir vírgula por ponto
       return cleaned.replace(/\./g, "").replace(",", ".");
     }
-    
+
     // Se não tem vírgula, pode ser formato americano (1299.00) ou apenas números
     return cleaned.replace(/\./g, "");
   };
@@ -133,19 +133,17 @@ export function DesenvolvimentoSection() {
                       <>
                         {expandedCards.has(service.slug) && (
                           <>
-                            {service.features
-                              .slice(5)
-                              .map((feature, index) => (
-                                <li
-                                  key={index + 5}
-                                  className="flex items-start space-x-3"
-                                >
-                                  <Check className="h-5 w-5 text-emerald-500 flex-shrink-0 mt-0.5" />
-                                  <span className="text-sm text-zinc-600 dark:text-zinc-400">
-                                    {feature}
-                                  </span>
-                                </li>
-                              ))}
+                            {service.features.slice(5).map((feature, index) => (
+                              <li
+                                key={index + 5}
+                                className="flex items-start space-x-3"
+                              >
+                                <Check className="h-5 w-5 text-emerald-500 flex-shrink-0 mt-0.5" />
+                                <span className="text-sm text-zinc-600 dark:text-zinc-400">
+                                  {feature}
+                                </span>
+                              </li>
+                            ))}
                           </>
                         )}
 
@@ -186,7 +184,11 @@ export function DesenvolvimentoSection() {
                         <>
                           {/* Serviços únicos com opção parcelado/à vista */}
                           {service.precoParcelado && (
-                            <Button variant="primary" className="w-full" asChild>
+                            <Button
+                              variant="primary"
+                              className="w-full"
+                              asChild
+                            >
                               <Link
                                 href={`/servicos/checkout?item=${service.slug}&name=${encodeURIComponent(service.titulo)}&description=${encodeURIComponent(service.descricao)}&price=${service.precoOriginal ? extractPrice(service.precoOriginal) : extractPrice(service.preco)}&type=service&paymentType=parcelado&installments=12`}
                               >
@@ -236,7 +238,7 @@ export function PersonalizedProjectSection() {
           <Card className="relative overflow-hidden border-2 border-dashed border-indigo-400/50 dark:border-indigo-500/50 bg-gradient-to-br from-indigo-50 via-purple-50 to-blue-50 dark:from-indigo-950/50 dark:via-purple-950/50 dark:to-blue-950/50 hover:border-indigo-500 dark:hover:border-indigo-400 hover:shadow-2xl hover:shadow-indigo-500/20 transition-all duration-500 group">
             {/* Background gradient effect */}
             <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/10 via-purple-500/10 to-blue-500/10 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-            
+
             <CardContent className="relative text-center py-16 px-8">
               <div className="flex flex-col items-center space-y-8">
                 {/* Icon with animation */}
@@ -294,7 +296,10 @@ export function PersonalizedProjectSection() {
                   className="text-lg px-12 py-6 mt-4 bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 hover:from-orange-600 hover:via-amber-600 hover:to-orange-700 shadow-xl shadow-orange-500/30 hover:shadow-2xl hover:shadow-orange-500/50 hover:scale-105 transition-all duration-300 group/button"
                   asChild
                 >
-                  <a href="/servicos/landing-page-personalizada" className="flex items-center">
+                  <a
+                    href="/servicos/landing-page-personalizada"
+                    className="flex items-center"
+                  >
                     <Target className="h-6 w-6 mr-2 group-hover/button:rotate-12 transition-transform duration-300" />
                     Personalizar Projeto
                   </a>
@@ -307,4 +312,3 @@ export function PersonalizedProjectSection() {
     </Section>
   );
 }
-

@@ -4,7 +4,13 @@ import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { Code2, Settings, ShoppingCart, FileText, ArrowRight } from "lucide-react";
+import {
+  Code2,
+  Settings,
+  ShoppingCart,
+  FileText,
+  ArrowRight,
+} from "lucide-react";
 import Link from "next/link";
 
 const options = [
@@ -96,4 +102,3 @@ export function WhatAreYouLookingFor() {
     </Section>
   );
 }
-

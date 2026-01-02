@@ -57,7 +57,8 @@ export const baseMetadata: Metadata = {
     type: "website",
     locale: "pt_BR",
     url: "https://ismael-correia.dev/",
-    title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
+    title:
+      "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
     description:
       "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
     siteName: "José Ismael Correia - Portfólio",
@@ -72,7 +73,8 @@ export const baseMetadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
+    title:
+      "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
     description:
       "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
     images: ["/og-image.jpg"],

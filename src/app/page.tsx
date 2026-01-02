@@ -9,7 +9,8 @@ import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
   title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
-  description: "Soluções digitais e tecnológicas para transformar ideias em negócios reais. Desenvolvimento web, e-commerce, automações e projetos técnicos.",
+  description:
+    "Soluções digitais e tecnológicas para transformar ideias em negócios reais. Desenvolvimento web, e-commerce, automações e projetos técnicos.",
 };
 
 export default function HomePage() {
@@ -25,4 +26,3 @@ export default function HomePage() {
     </div>
   );
 }
-

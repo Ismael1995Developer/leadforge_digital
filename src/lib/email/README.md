@@ -29,6 +29,7 @@ EMAIL_ADMIN=contato@ismaelcode.dev.br
 ### Configurações do Hostinger
 
 Baseado nas configurações do Hostinger:
+
 - **SMTP**: `smtp.hostinger.com:465` (SSL/TLS)
 - **IMAP**: `imap.hostinger.com:993` (SSL/TLS)
 - **POP**: `pop.hostinger.com:995` (SSL/TLS)
@@ -138,6 +139,7 @@ curl http://localhost:3000/api/email/send
 ```
 
 Retorna:
+
 ```json
 {
   "configured": true,
@@ -169,4 +171,3 @@ Retorna:
 - O sistema envia automaticamente uma confirmação para o cliente quando o tipo é `contact`
 - O campo `replyTo` é configurado automaticamente para o e-mail do cliente
 - Todos os e-mails são enviados com formato HTML e texto plano (fallback)
-

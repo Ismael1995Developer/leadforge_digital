@@ -21,7 +21,8 @@ export function ProjectsPreview() {
             Projetos e Resultados
           </h2>
           <p className="text-lg text-zinc-600 dark:text-zinc-400 max-w-2xl mx-auto">
-            Alguns dos projetos que desenvolvi com foco em performance e resultados
+            Alguns dos projetos que desenvolvi com foco em performance e
+            resultados
           </p>
         </div>
 
@@ -77,7 +78,12 @@ export function ProjectsPreview() {
 
                 <div className="mt-auto flex gap-2">
                   {project.demo && (
-                    <Button variant="outline" size="sm" className="flex-1" asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1"
+                      asChild
+                    >
                       <a
                         href={project.demo}
                         target="_blank"
@@ -89,7 +95,12 @@ export function ProjectsPreview() {
                     </Button>
                   )}
                   {project.github && (
-                    <Button variant="outline" size="sm" className="flex-1" asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1"
+                      asChild
+                    >
                       <a
                         href={project.github}
                         target="_blank"
@@ -118,4 +129,3 @@ export function ProjectsPreview() {
     </Section>
   );
 }
-

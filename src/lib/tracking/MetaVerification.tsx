@@ -1,10 +1,10 @@
 /**
  * MetaVerification Component
- * 
+ *
  * Este componente não pode ser usado diretamente como JSX no Next.js.
  * As meta tags devem ser adicionadas via metadata ou através de um componente
  * que retorna null mas exporta as tags para serem usadas no head.
- * 
+ *
  * Para uso, importe getMetaVerifications() e adicione ao metadata do layout.
  */
 import { META_VERIFICATIONS } from "@/lib/tracking/config";
@@ -47,4 +47,3 @@ export function getMetaVerifications() {
 export function MetaVerification() {
   return null;
 }
-

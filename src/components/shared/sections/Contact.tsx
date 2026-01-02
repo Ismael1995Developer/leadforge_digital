@@ -67,7 +67,8 @@ export function Contact() {
     } catch (error: any) {
       console.error("Erro ao enviar formulário:", error);
       alert(
-        error.message || "Erro ao enviar mensagem. Tente novamente ou entre em contato pelo WhatsApp."
+        error.message ||
+          "Erro ao enviar mensagem. Tente novamente ou entre em contato pelo WhatsApp.",
       );
     } finally {
       setIsSubmitting(false);

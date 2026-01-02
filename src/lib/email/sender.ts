@@ -79,8 +79,16 @@ class EmailSender {
         html: options.html,
         text: options.text || this.htmlToText(options.html || ""),
         replyTo: options.replyTo || config.from.address,
-        cc: options.cc ? (Array.isArray(options.cc) ? options.cc.join(", ") : options.cc) : undefined,
-        bcc: options.bcc ? (Array.isArray(options.bcc) ? options.bcc.join(", ") : options.bcc) : undefined,
+        cc: options.cc
+          ? Array.isArray(options.cc)
+            ? options.cc.join(", ")
+            : options.cc
+          : undefined,
+        bcc: options.bcc
+          ? Array.isArray(options.bcc)
+            ? options.bcc.join(", ")
+            : options.bcc
+          : undefined,
         attachments: options.attachments,
       };
 
@@ -166,14 +174,18 @@ export const emailTemplates = {
                   <a href="mailto:${data.email}" style="color: #667eea; text-decoration: none;">${data.email}</a>
                 </td>
               </tr>
-              ${data.telefone ? `
+              ${
+                data.telefone
+                  ? `
               <tr>
                 <td style="padding: 10px; font-weight: bold; color: #555;">Telefone:</td>
                 <td style="padding: 10px; color: #333;">
                   <a href="tel:${data.telefone}" style="color: #667eea; text-decoration: none;">${data.telefone}</a>
                 </td>
               </tr>
-              ` : ""}
+              `
+                  : ""
+              }
               <tr style="background: #fff;">
                 <td style="padding: 10px; font-weight: bold; color: #555;">Tipo de Serviço:</td>
                 <td style="padding: 10px; color: #333;">${data.servico}</td>
@@ -238,4 +250,3 @@ export const emailTemplates = {
     `;
   },
 };
-

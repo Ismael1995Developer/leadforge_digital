@@ -9,12 +9,14 @@ const advantages = [
   {
     icon: GraduationCap,
     title: "Formação Técnica + Engenharia",
-    description: "Conhecimento sólido em desenvolvimento e engenharia de software",
+    description:
+      "Conhecimento sólido em desenvolvimento e engenharia de software",
   },
   {
     icon: Briefcase,
     title: "Experiência com Projetos Reais",
-    description: "Trabalho com projetos reais, desde pequenos sites até sistemas complexos",
+    description:
+      "Trabalho com projetos reais, desde pequenos sites até sistemas complexos",
   },
   {
     icon: Eye,
@@ -24,13 +26,18 @@ const advantages = [
   {
     icon: HeadphonesIcon,
     title: "Suporte e Acompanhamento",
-    description: "Acompanhamento contínuo e suporte para garantir o sucesso do projeto",
+    description:
+      "Acompanhamento contínuo e suporte para garantir o sucesso do projeto",
   },
 ];
 
 export function Authority() {
   return (
-    <Section id="sobre" background="gradient" className="bg-gradient-to-br from-indigo-600 via-purple-600 to-indigo-800">
+    <Section
+      id="sobre"
+      background="gradient"
+      className="bg-gradient-to-br from-indigo-600 via-purple-600 to-indigo-800"
+    >
       <Container>
         <div className="text-center mb-12">
           <h2 className="text-3xl sm:text-4xl font-bold text-white mb-4">
@@ -68,4 +75,3 @@ export function Authority() {
     </Section>
   );
 }
-

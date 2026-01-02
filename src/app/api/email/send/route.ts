@@ -3,9 +3,9 @@ import { sendEmail, emailTemplates, validateEmailConfig } from "@/lib/email";
 
 /**
  * POST /api/email/send
- * 
+ *
  * Endpoint para envio de e-mails através do servidor SMTP
- * 
+ *
  * Body:
  * - type: tipo de e-mail ('contact', 'notification', 'custom')
  * - to: destinatário (string ou array)
@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
           error: "Configuração de e-mail não encontrada",
           message: configValidation.error,
         },
-        { status: 500 }
+        { status: 500 },
       );
     }
 
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
           success: false,
           error: "Destinatário não informado",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
           success: false,
           error: "Assunto não informado",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
               success: false,
               error: "Dados incompletos para formulário de contato",
             },
-            { status: 400 }
+            { status: 400 },
           );
         }
 
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
               error: "Erro ao enviar e-mail",
               details: adminResult.error,
             },
-            { status: 500 }
+            { status: 500 },
           );
         }
 
@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
               success: false,
               error: "Conteúdo do e-mail não informado",
             },
-            { status: 400 }
+            { status: 400 },
           );
         }
 
@@ -138,7 +138,7 @@ export async function POST(request: NextRequest) {
               error: "Erro ao enviar e-mail",
               details: result.error,
             },
-            { status: 500 }
+            { status: 500 },
           );
         }
 
@@ -157,7 +157,7 @@ export async function POST(request: NextRequest) {
               success: false,
               error: "HTML do e-mail não informado",
             },
-            { status: 400 }
+            { status: 400 },
           );
         }
 
@@ -178,7 +178,7 @@ export async function POST(request: NextRequest) {
               error: "Erro ao enviar e-mail",
               details: result.error,
             },
-            { status: 500 }
+            { status: 500 },
           );
         }
 
@@ -196,7 +196,7 @@ export async function POST(request: NextRequest) {
             error: "Tipo de e-mail não reconhecido",
             validTypes: ["contact", "notification", "custom"],
           },
-          { status: 400 }
+          { status: 400 },
         );
     }
   } catch (error: any) {
@@ -207,7 +207,7 @@ export async function POST(request: NextRequest) {
         error: "Erro interno do servidor",
         message: error.message,
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -219,7 +219,7 @@ export async function POST(request: NextRequest) {
 export async function GET() {
   try {
     const validation = validateEmailConfig();
-    
+
     return NextResponse.json({
       configured: validation.valid,
       error: validation.error,
@@ -234,8 +234,7 @@ export async function GET() {
         error: error.message,
         message: "Erro ao verificar configuração de e-mail",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
-

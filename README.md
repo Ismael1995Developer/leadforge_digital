@@ -63,6 +63,7 @@ Para começar com tudo funcionando (incluindo Stripe), veja: **[SETUP_COMPLETO.m
 ### Passo a Passo Rápido
 
 1. **Instalar dependências:**
+
    ```bash
    npm install
    ```
@@ -73,11 +74,13 @@ Para começar com tudo funcionando (incluindo Stripe), veja: **[SETUP_COMPLETO.m
    - Verificar: `npm run check:stripe`
 
 3. **Executar em desenvolvimento:**
+
    ```bash
    npm run dev
    ```
 
 4. **Build para produção:**
+
    ```bash
    npm run build
    ```

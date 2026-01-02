@@ -7,7 +7,7 @@ RUN apk add --no-cache python3 make g++ bash
 
 # copy lockfiles first for caching
 COPY package*.json ./
-RUN npm ci --prefer-offline --no-audit
+RUN npm ci --prefer-offline --no-audit --maxsockets=1
 
 # copy sources and build
 COPY . .

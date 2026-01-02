@@ -1,10 +1,11 @@
 import { type Metadata } from "next";
+import { META_VERIFICATIONS } from "./tracking/config";
 
 export const baseMetadata: Metadata = {
   metadataBase: new URL("https://ismael-correia.dev/"),
-  title: "José Ismael Correia — Desenvolvedor Front-end & Engenheiro",
+  title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
   description:
-    "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js em Caxias do Sul, RS. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital (Google/Meta Ads) e Projetos Fotovoltaicos/Elétricos.",
+    "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital (Google/Meta Ads) e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
   keywords: [
     "desenvolvedor front-end",
     "JavaScript",
@@ -56,9 +57,9 @@ export const baseMetadata: Metadata = {
     type: "website",
     locale: "pt_BR",
     url: "https://ismael-correia.dev/",
-    title: "José Ismael Correia — Desenvolvedor Front-end & Engenheiro",
+    title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
     description:
-      "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js em Caxias do Sul, RS. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos.",
+      "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
     siteName: "José Ismael Correia - Portfólio",
     images: [
       {
@@ -71,9 +72,9 @@ export const baseMetadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "José Ismael Correia — Desenvolvedor Front-end & Engenheiro",
+    title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
     description:
-      "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js em Caxias do Sul, RS. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos.",
+      "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
     images: ["/og-image.jpg"],
   },
   robots: {
@@ -88,7 +89,10 @@ export const baseMetadata: Metadata = {
     },
   },
   verification: {
-    google: "google-site-verification-code",
+    google: META_VERIFICATIONS.google || undefined,
+    // Adicionar outras verificações se necessário
+    // bing: META_VERIFICATIONS.bing || undefined,
+    // yandex: META_VERIFICATIONS.yandex || undefined,
   },
 };
 
@@ -96,9 +100,9 @@ export const structuredData = {
   "@context": "https://schema.org",
   "@type": "Person",
   name: "José Ismael Correia",
-  jobTitle: "Desenvolvedor Front-end & Engenheiro",
+  jobTitle: "Desenvolvedor Front-end & Analista de Sistemas",
   description:
-    "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Também atuo com Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
+    "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Também atuo com Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
   url: "https://ismael-correia.dev/",
   email: "ismael1995internacional.com.br",
   address: {
@@ -140,17 +144,18 @@ export const structuredData = {
       addressCountry: "BR",
     },
   },
-  worksFor: {
-    "@type": "Organization",
-    name: "Freelancer",
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: "Rua Henrique Leonard, 645",
-      addressLocality: "Caxias do Sul",
-      addressRegion: "Rio Grande do Sul",
-      addressCountry: "BR",
+  worksFor: [
+    {
+      "@type": "Organization",
+      name: "MyFamily Brasil",
+      address: {
+        "@type": "PostalAddress",
+        addressLocality: "Caxias do Sul",
+        addressRegion: "Rio Grande do Sul",
+        addressCountry: "BR",
+      },
     },
-  },
+  ],
   alumniOf: [
     {
       "@type": "EducationalOrganization",

@@ -1,6 +1,6 @@
 {
   "name": "personal-portfolio",
-  "version": "1.2.2",
+  "version": "2.3.1",
   "private": true,
   "author": {
     "name": "José Ismael Correia",
@@ -33,7 +33,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "analyze": "ANALYZE=true next build"
+    "analyze": "ANALYZE=true next build",
+    "check:stripe": "node scripts/check-stripe.js",
+    "prebuild": "npm run check:stripe"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
@@ -51,6 +53,7 @@
     "react-dom": "19.1.0",
     "react-hook-form": "^7.63.0",
     "react-icons": "^5.5.0",
+    "stripe": "^17.7.0",
     "tailwind-merge": "^3.3.1",
     "zod": "^4.1.11"
   },

@@ -11,6 +11,7 @@ Portfólio profissional desenvolvido em Next.js 15 com TypeScript, apresentando 
 - **Framer Motion** - Animações (opcional)
 - **React Hook Form** - Formulários
 - **Zod** - Validação de dados
+- **Stripe** - Pagamentos online e checkout
 
 ## 📁 Estrutura do Projeto
 
@@ -55,25 +56,33 @@ src/
 
 ## 🚀 Como Executar
 
-1. **Instalar dependências:**
+### Setup Inicial Completo
 
+Para começar com tudo funcionando (incluindo Stripe), veja: **[SETUP_COMPLETO.md](SETUP_COMPLETO.md)**
+
+### Passo a Passo Rápido
+
+1. **Instalar dependências:**
    ```bash
    npm install
    ```
 
-2. **Executar em desenvolvimento:**
+2. **Configurar Stripe:**
+   - Instalar Stripe CLI: Veja [INSTALACAO_STRIPE_CLI.md](INSTALACAO_STRIPE_CLI.md)
+   - Criar arquivo `.env.local` com suas chaves do Stripe
+   - Verificar: `npm run check:stripe`
 
+3. **Executar em desenvolvimento:**
    ```bash
    npm run dev
    ```
 
-3. **Build para produção:**
-
+4. **Build para produção:**
    ```bash
    npm run build
    ```
 
-4. **Executar em produção:**
+5. **Executar em produção:**
    ```bash
    npm start
    ```
@@ -88,6 +97,25 @@ src/
 - `npm run format` - Formatar código com Prettier
 - `npm run typecheck` - Verificar tipos TypeScript
 - `npm run test` - Executar testes
+- `npm run check:stripe` - Verificar configuração do Stripe
+
+## 💳 Integração com Stripe
+
+O projeto inclui sistema completo de checkout com Stripe:
+
+- ✅ Página de checkout unificada
+- ✅ Sistema de cupons (10%, 15%, 25%)
+- ✅ Desconto automático de 10% para primeiro acesso
+- ✅ Seleção mensal/anual para serviços recorrentes
+- ✅ Integração completa com Stripe Checkout
+
+### 📚 Documentação Stripe
+
+- **[SETUP_COMPLETO.md](SETUP_COMPLETO.md)** - Setup completo passo a passo
+- **[INSTALACAO_STRIPE_CLI.md](INSTALACAO_STRIPE_CLI.md)** - Como instalar Stripe CLI
+- **[CONFIGURACAO_STRIPE.md](CONFIGURACAO_STRIPE.md)** - Configuração detalhada
+- **[DEPLOY.md](DEPLOY.md)** - Guia completo de deploy
+- **[README_DEPLOY.md](README_DEPLOY.md)** - Guia rápido de deploy
 
 ## 🔧 Configurações
 
@@ -122,15 +150,22 @@ O portfólio é totalmente responsivo e otimizado para:
 
 ## 🎯 Seções da Página
 
-1. **Hero** - Apresentação principal com CTAs
-2. **Sobre** - Formação e diferenciais
-3. **Projetos** - Portfólio de trabalhos
-4. **Loja** - Landing Pages e Manutenção
-5. **Marketing** - Google Ads e Meta Ads
-6. **Engenharia** - Projetos Fotovoltaicos e Elétricos
-7. **Depoimentos** - Testemunhos de clientes
-8. **FAQ** - Perguntas frequentes
-9. **Contato** - Formulário e informações
+1. **Hero** - Apresentação principal com proposta de valor e CTAs
+2. **Sobre** - Formação, experiência e diferenciais
+3. **Serviços** - Cards orientados a benefícios com preços
+   - Criação de Sites WordPress
+   - Sites em Next.js
+   - Sistemas e APIs (Nest.js)
+   - Hospedagem VPS com Docker (R$ 60/mês)
+   - Manutenção de Sites (R$ 199/mês)
+4. **Marketing** - Google Ads & Meta Ads (com seleção mensal/anual)
+5. **Projetos** - Portfólio de trabalhos realizados
+6. **Hospedagem VPS** - Página dedicada com planos e comparativos
+7. **Personalização** - Wizard para criar landing pages customizadas
+8. **Checkout** - Página unificada de checkout com Stripe
+9. **Depoimentos** - Testemunhos de clientes
+10. **FAQ** - Perguntas frequentes
+11. **Contato** - Formulário e informações
 
 ## 📞 Contato
 

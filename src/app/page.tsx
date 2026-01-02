@@ -1,27 +1,28 @@
-import { Header } from "@/components/common/Header";
-import { Hero } from "@/components/sections/Hero";
-import { About } from "@/components/sections/About";
-import { Projects } from "@/components/sections/Projects";
-import { Services } from "@/components/sections/Services";
-import { Testimonials } from "@/components/sections/Testimonials";
-import { FAQ } from "@/components/sections/FAQ";
-import { Contact } from "@/components/sections/Contact";
-import { Footer } from "@/components/common/Footer";
+import { HeaderHome } from "@/components/layout/HeaderHome";
+import { HeroSlider } from "./components/sections/HeroSlider";
+import { WhatAreYouLookingFor } from "./components/sections/WhatAreYouLookingFor";
+import { MainServices } from "./components/sections/MainServices";
+import { Authority } from "./components/sections/Authority";
+import { FinalCTA } from "./components/sections/FinalCTA";
+import type { Metadata } from "next";
+import { Footer } from "@/components/layout/Footer";
 
-export default function Home() {
+export const metadata: Metadata = {
+  title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
+  description: "Soluções digitais e tecnológicas para transformar ideias em negócios reais. Desenvolvimento web, e-commerce, automações e projetos técnicos.",
+};
+
+export default function HomePage() {
   return (
     <div className="min-h-screen">
-      <Header />
-      <main>
-        <Hero />
-        <About />
-        <Projects />
-        <Services />
-        <Testimonials />
-        <FAQ />
-        <Contact />
-      </main>
+      <HeaderHome />
+      <HeroSlider />
+      <WhatAreYouLookingFor />
+      <MainServices />
+      <Authority />
+      <FinalCTA />
       <Footer />
     </div>
   );
 }
+

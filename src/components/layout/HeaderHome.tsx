@@ -11,7 +11,7 @@ const navigation = [
   { name: "Contato", href: "#contato", anchor: true },
 ];
 
-export function HeaderHome() {
+function HeaderHomeComponent() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userName, setUserName] = useState<string | null>(null);
 
@@ -147,3 +147,7 @@ export function HeaderHome() {
     </header>
   );
 }
+
+// Preferir default export para evitar edge-cases de interop em Client Components.
+export default HeaderHomeComponent;
+export { HeaderHomeComponent as HeaderHome };

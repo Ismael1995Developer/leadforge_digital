@@ -22,7 +22,8 @@
   ],
   "homepage": "https://ismael-correia.dev/",
   "scripts": {
-    "dev": "next dev -p 3000",
+    "dev": "next dev --turbo -p 3000",
+    "dev:webpack": "next dev -p 3000",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",

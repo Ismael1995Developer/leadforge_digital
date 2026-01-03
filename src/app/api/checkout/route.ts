@@ -106,11 +106,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Verificar se o pacote stripe está instalado
-    let stripe;
+    let stripe: import("stripe").Stripe;
     try {
-      const stripeModule = await import("stripe");
-      stripe = stripeModule.default(secretKey);
-    } catch (importError: any) {
+      // Importação dinâmica do Stripe
+      const { default: Stripe } = await import("stripe");
+      stripe = new Stripe(secretKey, {
+        apiVersion: "2024-12-18.acacia",
+      });
+    } catch (importError: unknown) {
       console.error("Erro ao importar Stripe:", importError);
       return NextResponse.json(
         {
@@ -121,8 +124,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Tipo para item do carrinho
+    interface CartItem {
+      name: string;
+      description?: string;
+      price: number;
+      quantity: number;
+      paymentType?: string;
+      installments?: number;
+      installmentValue?: number;
+    }
+
     // Preparar itens para o Stripe
-    const lineItems = items.map((item: any) => {
+    const lineItems = items.map((item: CartItem) => {
       // Para pagamentos parcelados, incluir informação no nome do produto
       let productName = item.name;
       if (
@@ -175,7 +189,7 @@ export async function POST(request: NextRequest) {
     // IMPORTANTE: SEMPRE usamos modo "payment" porque não temos price_ids do Stripe configurados
     // Para recorrências reais, seria necessário criar Prices no Stripe e usar price_id
     const hasRecurringItems = items.some(
-      (item: any) =>
+      (item: CartItem & { type?: string }) =>
         item.paymentType === "mensal" ||
         item.type === "maintenance" ||
         item.type === "hosting" ||
@@ -183,14 +197,15 @@ export async function POST(request: NextRequest) {
         item.description?.includes("Recorrente"),
     );
     const isAnual = items.some(
-      (item: any) =>
+      (item: CartItem) =>
         item.paymentType === "anual" || item.description?.includes("Anual"),
     );
 
     // Criar sessão de checkout
     // FORÇAR modo "payment" - NUNCA usar "subscription" sem price_ids válidos do Stripe
-    const checkoutMode = "payment"; // SEMPRE payment - não usar subscription sem price_ids
+    const checkoutMode = "payment" as const; // SEMPRE payment - não usar subscription sem price_ids
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const sessionParams: any = {
       payment_method_types: ["card"],
       line_items: lineItems,
@@ -212,13 +227,15 @@ export async function POST(request: NextRequest) {
     if (coupon) {
       try {
         // Tentar aplicar cupom do Stripe
-        const couponObject = await stripe.coupons.retrieve(coupon);
+        await stripe.coupons.retrieve(coupon);
         sessionParams.discounts = [{ coupon: coupon }];
         console.log(`Cupom ${coupon} aplicado no Stripe`);
-      } catch (error: any) {
+      } catch (error: unknown) {
+        const errorMessage =
+          error instanceof Error ? error.message : "Erro desconhecido";
         console.warn(
           `Cupom ${coupon} não encontrado no Stripe, aplicando apenas localmente:`,
-          error.message,
+          errorMessage,
         );
       }
     }
@@ -263,28 +280,32 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ url: session.url });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Erro ao criar sessão de checkout:", error);
 
     // Mensagens de erro mais específicas
     let errorMessage = "Erro ao processar pagamento";
-    let statusCode = 500;
+    const statusCode = 500;
 
-    if (error.type === "StripeInvalidRequestError") {
-      errorMessage = `Erro na requisição do Stripe: ${error.message}`;
-      if (error.message.includes("Invalid API Key")) {
-        errorMessage =
-          "Chave do Stripe inválida. Verifique STRIPE_SECRET_KEY no .env.local";
+    if (error instanceof Error) {
+      if ("type" in error && error.type === "StripeInvalidRequestError") {
+        errorMessage = `Erro na requisição do Stripe: ${error.message}`;
+        if (error.message.includes("Invalid API Key")) {
+          errorMessage =
+            "Chave do Stripe inválida. Verifique STRIPE_SECRET_KEY no .env.local";
+        }
+      } else {
+        errorMessage = error.message;
       }
-    } else if (error.message) {
-      errorMessage = error.message;
     }
 
     return NextResponse.json(
       {
         error: errorMessage,
         details:
-          process.env.NODE_ENV === "development" ? error.stack : undefined,
+          process.env.NODE_ENV === "development" && error instanceof Error
+            ? error.stack
+            : undefined,
       },
       { status: statusCode },
     );

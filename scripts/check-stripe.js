@@ -22,7 +22,9 @@ const hasEnvVars =
   process.env.NEXT_PUBLIC_BASE_URL;
 
 if (isDocker || hasEnvVars) {
-  console.log("📦 Modo Docker/CI detectado - verificando variáveis de ambiente\n");
+  console.log(
+    "📦 Modo Docker/CI detectado - verificando variáveis de ambiente\n",
+  );
   // Usar variáveis de ambiente diretamente
   envContent = "";
 } else if (fs.existsSync(envPath)) {
@@ -51,7 +53,7 @@ const found = {};
 
 requiredVars.forEach((varName) => {
   let value = null;
-  
+
   // Primeiro verificar variáveis de ambiente (Docker/CI)
   if (process.env[varName]) {
     value = process.env[varName].trim();
@@ -59,11 +61,16 @@ requiredVars.forEach((varName) => {
     // Se não estiver em Docker, ler do .env.local
     const regex = new RegExp(`^${varName}=([^\\r\\n]+)`, "m");
     const match = envContent.match(regex);
-    if (match && match[1] && match[1].trim() && !match[1].includes("SUA_CHAVE")) {
+    if (
+      match &&
+      match[1] &&
+      match[1].trim() &&
+      !match[1].includes("SUA_CHAVE")
+    ) {
       value = match[1].trim();
     }
   }
-  
+
   if (value) {
     // Remover possíveis espaços extras ou caracteres especiais
     value = value.replace(/^["']|["']$/g, ""); // Remove aspas se houver
@@ -159,12 +166,16 @@ if (missing.length > 0) {
   // Se estiver em Docker/CI, apenas avisar mas não falhar
   if (isDocker || process.env.CI === "true") {
     console.log("\n⚠️  Variáveis de ambiente não encontradas durante o build.");
-    console.log("   Isso é normal em builds Docker - as variáveis devem ser fornecidas em runtime.");
+    console.log(
+      "   Isso é normal em builds Docker - as variáveis devem ser fornecidas em runtime.",
+    );
     console.log("   Variáveis faltantes:\n");
     missing.forEach((varName) => {
       console.log(`   - ${varName}`);
     });
-    console.log("\n✅ Build continuará - configure as variáveis no ambiente de produção.\n");
+    console.log(
+      "\n✅ Build continuará - configure as variáveis no ambiente de produção.\n",
+    );
     process.exit(0); // Não falhar em Docker/CI
   } else {
     console.log("\n❌ Faltam variáveis de ambiente!");
@@ -172,7 +183,9 @@ if (missing.length > 0) {
     missing.forEach((varName) => {
       console.log(`   - ${varName}`);
     });
-    console.log("\n📖 Veja CONFIGURACAO_STRIPE.md para instruções detalhadas.\n");
+    console.log(
+      "\n📖 Veja CONFIGURACAO_STRIPE.md para instruções detalhadas.\n",
+    );
     process.exit(1);
   }
 }

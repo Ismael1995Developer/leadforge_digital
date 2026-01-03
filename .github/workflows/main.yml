@@ -1,7 +1,14 @@
-main:
-  needs: build-and-push
-  runs-on: ubuntu-latest
-  timeout-minutes: 45
+name: Main Deploy Portfolio
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
 
   steps:
     - name: Start SSH agent

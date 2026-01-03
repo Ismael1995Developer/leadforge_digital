@@ -1,105 +1,63 @@
-name: Deploy Personal Portfolio
+deploy:
+  needs: build-and-push
+  runs-on: ubuntu-latest
+  timeout-minutes: 45
 
-on:
-  push:
-    branches:
-      - main
-  workflow_dispatch: {}
+  steps:
+    - name: Start SSH agent
+      uses: webfactory/ssh-agent@v0.5.4
+      with:
+        ssh-private-key: ${{ secrets.SSH_KEY }}
 
-permissions:
-  contents: read
+    - name: Deploy na VPS
+      run: |
+        echo "🚀 Iniciando deploy remoto"
 
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
+        ssh -o StrictHostKeyChecking=no \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=10 \
+            -o ConnectTimeout=60 \
+            -p "${{ secrets.SSH_PORT }}" \
+            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" <<'EOF'
+          
+          set -euo pipefail
+          set -x
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+          echo "[remote] Usuário: $(whoami)"
+          echo "[remote] Host: $(hostname)"
+          echo "[remote] Indo para APP_PATH"
 
-      - name: Start SSH agent and add private key
-        uses: webfactory/ssh-agent@v0.5.4
-        with:
-          ssh-private-key: ${{ secrets.SSH_KEY }}
+          cd "${{ secrets.APP_PATH }}"
 
-      - name: Deploy to server via SSH
-        timeout-minutes: 45
-        env:
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-          APP_PATH: ${{ secrets.APP_PATH }}
-        run: |
-          echo "Iniciando deploy para ${SSH_USER}@${SSH_HOST}:${APP_PATH}"
+          echo "[remote] Listando arquivos"
+          ls -la
 
-          ssh -o StrictHostKeyChecking=no \
-              -o ServerAliveInterval=30 \
-              -o ServerAliveCountMax=10 \
-              -o ConnectTimeout=60 \
-              -o TCPKeepAlive=yes \
-              -o BatchMode=yes \
-              -o LogLevel=ERROR \
-              -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}" bash -s -- "${APP_PATH}" <<'EOF'
-            set -euo pipefail
-            set -x
+          echo "[remote] Validando docker-compose.yml"
+          if [ ! -f docker-compose.yml ]; then
+            echo "[ERRO] docker-compose.yml não encontrado em $(pwd)"
+            exit 1
+          fi
 
-            # ================================
-            # Variáveis
-            # ================================
-            APP_DIR="$1"
-            BRANCH="main"
-            REPO="https://github.com/Ismael1995Developer/personal-portfolio.git"
+          echo "[remote] Pull da imagem Docker"
+          docker pull ismaelcodedev/personal-portifolio:latest
 
-            if [ -z "${APP_DIR}" ]; then
-              echo "[ERRO] APP_PATH não foi fornecido"
-              exit 1
-            fi
+          echo "[remote] Recriando containers"
+          if docker compose version >/dev/null 2>&1; then
+            docker compose down
+            docker compose up -d --pull always
+          elif command -v docker-compose >/dev/null 2>&1; then
+            docker-compose down
+            docker-compose up -d --pull always
+          else
+            echo "[ERRO] Docker Compose não encontrado"
+            exit 1
+          fi
 
-            echo "[remote] user=$(whoami)"
-            echo "[remote] app_dir=${APP_DIR}"
-            echo "[remote] pwd=$(pwd)"
+          echo "[remote] Aguardando containers subirem"
+          sleep 5
 
-            # ================================
-            # Preparação do diretório
-            # ================================
-            mkdir -p "${APP_DIR}"
-            cd "${APP_DIR}"
+          echo "[remote] Status final"
+          docker compose ps || docker-compose ps
 
-            # ================================
-            # Código
-            # ================================
-            if [ -d ".git" ]; then
-              echo "[remote] Atualizando repositório"
-              git fetch origin
-              git checkout main
-              git reset --hard origin/main
-            else
-              echo "[remote] Clonando repositório"
-              rm -rf "${APP_DIR:?}/"*
-              git clone --depth 1 --branch main \
-                "${REPO}" "${APP_DIR}"
-            fi
-
-            echo "[remote] Arquivos:"
-            ls -la
-
-            # Docker compose
-            echo "[remote] Recriando containers"
-            if docker compose version >/dev/null 2>&1; then
-              docker compose down || true
-              docker compose build --no-cache || docker compose build
-              docker compose up -d
-            elif command -v docker-compose >/dev/null 2>&1; then
-              docker-compose down || true
-              docker-compose build --no-cache || docker-compose build
-              docker-compose up -d
-            else
-              docker-compose down
-              docker-compose up -d --build
-            fi
-            
-            echo "[remote] Verificando status dos containers"
-            docker compose ps || docker-compose ps
-
-            echo "[remote] Deploy finalizado com sucesso 🚀"
-          EOF
+          echo "[remote] Deploy finalizado com sucesso 🚀"
+        EOF

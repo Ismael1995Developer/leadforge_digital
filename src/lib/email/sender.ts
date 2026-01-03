@@ -98,11 +98,15 @@ class EmailSender {
         success: true,
         messageId: info.messageId,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Erro ao enviar e-mail:", error);
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Erro desconhecido ao enviar e-mail";
       return {
         success: false,
-        error: error.message || "Erro desconhecido ao enviar e-mail",
+        error: errorMessage,
       };
     }
   }

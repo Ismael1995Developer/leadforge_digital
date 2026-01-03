@@ -3,6 +3,7 @@ import { Section } from "@/components/ui/Section";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Lock, BookOpen } from "lucide-react";
+import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -35,10 +36,10 @@ export default function AcessoPage() {
                     Hotmart para entrega automática de produtos.
                   </p>
                   <Button variant="primary" className="w-full" asChild>
-                    <a href="/produtos-digitais">
+                    <Link href="/produtos-digitais">
                       <BookOpen className="h-4 w-4 mr-2" />
                       Ver Produtos Disponíveis
-                    </a>
+                    </Link>
                   </Button>
                 </div>
               </CardContent>

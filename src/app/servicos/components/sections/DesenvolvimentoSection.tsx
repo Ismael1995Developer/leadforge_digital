@@ -36,7 +36,7 @@ export function DesenvolvimentoSection() {
   // Função para extrair valor numérico do preço
   const extractPrice = (priceString: string): string => {
     // Remove tudo exceto dígitos, pontos e vírgulas
-    let cleaned = priceString.replace(/[^\d,.]/g, "");
+    const cleaned = priceString.replace(/[^\d,.]/g, "");
 
     // Se tem vírgula, assumir que é formato brasileiro (1.299,00)
     if (cleaned.includes(",")) {

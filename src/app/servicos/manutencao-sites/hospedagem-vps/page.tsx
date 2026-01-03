@@ -2,15 +2,7 @@ import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import {
-  Check,
-  Zap,
-  Shield,
-  TrendingUp,
-  Server,
-  MessageCircle,
-  Sparkles,
-} from "lucide-react";
+import { Check, Zap, Shield, TrendingUp, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 export default function HospedagemVPSPage() {

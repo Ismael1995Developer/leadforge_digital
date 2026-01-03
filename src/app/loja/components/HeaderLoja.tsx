@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Menu, X, Code2, Heart, ShoppingCart } from "lucide-react";
+import { Menu, X, Code2, Heart } from "lucide-react";
 
 const navigation = [
   { name: "Produtos", href: "/loja" },
@@ -23,7 +23,7 @@ export function HeaderLoja() {
           try {
             const items = JSON.parse(cart);
             setCartItemsCount(items.length);
-          } catch (e) {
+          } catch {
             setCartItemsCount(0);
           }
         } else {

@@ -3,6 +3,7 @@ import { Section } from "@/components/ui/Section";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ShoppingCart } from "lucide-react";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -11,7 +12,8 @@ interface PageProps {
 }
 
 // Esta função será implementada quando houver integração com WooCommerce
-async function getProduct(slug: string) {
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+async function getProduct(_slug: string) {
   // TODO: Buscar produto do WooCommerce
   return null;
 }
@@ -19,17 +21,17 @@ async function getProduct(slug: string) {
 export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+  const { slug: productSlug } = await params;
   // TODO: Buscar metadata do produto
   return {
-    title: `Produto ${slug} | Loja`,
-    description: `Confira os detalhes do produto ${slug}`,
+    title: `Produto ${productSlug} | Loja`,
+    description: `Confira os detalhes do produto ${productSlug}`,
   };
 }
 
 export default async function ProdutoPage({ params }: PageProps) {
-  const { slug } = await params;
-  const product = await getProduct(slug);
+  const { slug: productSlug } = await params;
+  const product = await getProduct(productSlug);
 
   if (!product) {
     notFound();
@@ -44,17 +46,17 @@ export default async function ProdutoPage({ params }: PageProps) {
               <CardContent className="p-8">
                 <div className="text-center">
                   <h1 className="text-3xl font-bold text-zinc-900 dark:text-white mb-4">
-                    Produto: {slug}
+                    Produto: {productSlug}
                   </h1>
                   <p className="text-zinc-600 dark:text-zinc-400 mb-6">
                     Em breve, esta página exibirá os detalhes do produto com
                     integração WooCommerce.
                   </p>
                   <Button variant="primary" asChild>
-                    <a href="/loja">
+                    <Link href="/loja">
                       <ShoppingCart className="h-4 w-4 mr-2" />
                       Voltar para Loja
-                    </a>
+                    </Link>
                   </Button>
                 </div>
               </CardContent>

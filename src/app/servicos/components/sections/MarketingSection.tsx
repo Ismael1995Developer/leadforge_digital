@@ -10,7 +10,7 @@ import Link from "next/link";
 
 // Função para extrair valor numérico do preço
 const extractPrice = (priceString: string): string => {
-  let cleaned = priceString.replace(/[^\d,.]/g, "");
+  const cleaned = priceString.replace(/[^\d,.]/g, "");
   if (cleaned.includes(",")) {
     return cleaned.replace(/\./g, "").replace(",", ".");
   }

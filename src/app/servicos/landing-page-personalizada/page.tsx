@@ -1430,6 +1430,7 @@ export default function LandingPagePersonalizada() {
     window.location.href = "/servicos/checkout";
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const generateWhatsAppMessage = () => {
     const selectedPlanData = basePlans.find((plan) => plan.id === selectedPlan);
     const selectedFeaturesData = getSelectedFeaturesData();

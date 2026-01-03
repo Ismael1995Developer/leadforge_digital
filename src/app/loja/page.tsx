@@ -1,8 +1,9 @@
 import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
-import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { Card, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ShoppingBag, Package, Truck, Shield } from "lucide-react";
+import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -74,7 +75,7 @@ export default function LojaPage() {
               Em breve, nossa loja estará disponível com produtos selecionados.
             </p>
             <Button variant="gradient" size="lg" asChild>
-              <a href="/#contato">Entre em Contato</a>
+              <Link href="/#contato">Entre em Contato</Link>
             </Button>
           </div>
         </Container>

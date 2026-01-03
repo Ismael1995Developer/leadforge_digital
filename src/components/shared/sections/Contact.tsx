@@ -64,12 +64,13 @@ export function Contact() {
 
       // Resetar mensagem de sucesso após 5 segundos
       setTimeout(() => setIsSubmitted(false), 5000);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Erro ao enviar formulário:", error);
-      alert(
-        error.message ||
-          "Erro ao enviar mensagem. Tente novamente ou entre em contato pelo WhatsApp.",
-      );
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Erro ao enviar mensagem. Tente novamente ou entre em contato pelo WhatsApp.";
+      alert(errorMessage);
     } finally {
       setIsSubmitting(false);
     }

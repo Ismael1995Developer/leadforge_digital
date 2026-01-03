@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
       // Importação dinâmica do Stripe
       const { default: Stripe } = await import("stripe");
       stripe = new Stripe(secretKey, {
-        apiVersion: "2024-12-18.acacia",
+        apiVersion: "2025-02-24.acacia",
       });
     } catch (importError: unknown) {
       console.error("Erro ao importar Stripe:", importError);

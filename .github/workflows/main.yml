@@ -1,63 +1,82 @@
-main:
-  needs: build-and-push
-  runs-on: ubuntu-latest
-  timeout-minutes: 45
+name: Build & Deploy Personal Portfolio
 
-  steps:
-    - name: Start SSH agent
-      uses: webfactory/ssh-agent@v0.5.4
-      with:
-        ssh-private-key: ${{ secrets.SSH_KEY }}
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
 
-    - name: Deploy na VPS
-      run: |
-        echo "🚀 Iniciando deploy remoto"
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
-        ssh -o StrictHostKeyChecking=no \
-            -o ServerAliveInterval=30 \
-            -o ServerAliveCountMax=10 \
-            -o ConnectTimeout=60 \
-            -p "${{ secrets.SSH_PORT }}" \
-            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" <<'EOF'
-          
-          set -euo pipefail
-          set -x
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
 
-          echo "[remote] Usuário: $(whoami)"
-          echo "[remote] Host: $(hostname)"
-          echo "[remote] Indo para APP_PATH"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-          cd "${{ secrets.APP_PATH }}"
+      - name: Login no Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-          echo "[remote] Listando arquivos"
-          ls -la
+      - name: Build & Push da imagem Docker
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ismaelcodedev/personal-portifolio:latest
+          cache-from: type=registry,ref=ismaelcodedev/personal-portifolio:latest
+          cache-to: type=inline
 
-          echo "[remote] Validando docker-compose.yml"
-          if [ ! -f docker-compose.yml ]; then
-            echo "[ERRO] docker-compose.yml não encontrado em $(pwd)"
-            exit 1
-          fi
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
 
-          echo "[remote] Pull da imagem Docker"
-          docker pull ismaelcodedev/personal-portifolio:latest
+    steps:
+      - name: Start SSH agent
+        uses: webfactory/ssh-agent@v0.5.4
+        with:
+          ssh-private-key: ${{ secrets.SSH_KEY }}
 
-          echo "[remote] Recriando containers"
-          if docker compose version >/dev/null 2>&1; then
+      - name: Deploy na VPS
+        run: |
+          echo "🚀 Iniciando deploy remoto"
+
+          ssh -o StrictHostKeyChecking=no \
+              -o ServerAliveInterval=30 \
+              -o ServerAliveCountMax=10 \
+              -o ConnectTimeout=60 \
+              -p "${{ secrets.SSH_PORT }}" \
+              "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" << 'EOF'
+
+            set -euo pipefail
+            set -x
+
+            echo "[remote] Usuário: $(whoami)"
+            echo "[remote] Host: $(hostname)"
+
+            cd "${{ secrets.APP_PATH }}"
+
+            if [ ! -f docker-compose.yml ]; then
+              echo "[ERRO] docker-compose.yml não encontrado"
+              exit 1
+            fi
+
+            echo "[remote] Pull da imagem"
+            docker pull ismaelcodedev/personal-portifolio:latest
+
+            echo "[remote] Recriando containers"
             docker compose down
             docker compose up -d --pull always
-          elif command -v docker-compose >/dev/null 2>&1; then
-            docker-compose down
-            docker-compose up -d --pull always
-          else
-            echo "[ERRO] Docker Compose não encontrado"
-            exit 1
-          fi
 
-          echo "[remote] Aguardando containers subirem"
-          sleep 5
+            sleep 5
+            docker compose ps
 
-          echo "[remote] Status final"
-          docker compose ps || docker-compose ps
-
-          echo "[remote] Deploy finalizado com sucesso 🚀"
-        EOF
+            echo "[remote] Deploy finalizado com sucesso 🚀"
+          EOF

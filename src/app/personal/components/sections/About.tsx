@@ -2,15 +2,7 @@ import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
-import {
-  GraduationCap,
-  Code,
-  Wrench,
-  Zap,
-  Building2,
-  Briefcase,
-  BookOpen,
-} from "lucide-react";
+import { GraduationCap, Code, Wrench, Zap } from "lucide-react";
 
 const skills = [
   "JavaScript",

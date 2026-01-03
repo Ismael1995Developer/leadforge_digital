@@ -75,7 +75,9 @@ export function validateEmailConfig(): { valid: boolean; error?: string } {
     }
 
     return { valid: true };
-  } catch (error: any) {
-    return { valid: false, error: error.message };
+  } catch (error: unknown) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Erro desconhecido";
+    return { valid: false, error: errorMessage };
   }
 }

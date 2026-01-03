@@ -22,6 +22,13 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 
+# Variáveis de ambiente para otimização
+ENV NEXT_PRIVATE_BUILD_WORKER_COUNT=1
+ENV NODE_OPTIONS="--max-old-space-size=256"
+
+# Instalar wget para healthcheck
+RUN apk add --no-cache wget
+
 # copy production-needed artifacts from builder
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/.next ./.next

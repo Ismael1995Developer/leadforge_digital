@@ -9,7 +9,6 @@ import {
   XCircle,
   Sparkles,
 } from "lucide-react";
-import Link from "next/link";
 import {
   validateCoupon,
   applyDiscount,

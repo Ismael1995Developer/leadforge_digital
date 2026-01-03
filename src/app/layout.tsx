@@ -36,9 +36,10 @@ export default function RootLayout({
         <meta name="msapplication-TileImage" content="/faicon192.png" />
         <link rel="author" href="/humans.txt" />
         <link rel="security" href="/.well-known/security.txt" />
+
+        <StructuredData />
       </head>
       <body className="font-sans antialiased">
-        <StructuredData />
         {children}
         <GoogleAnalytics />
         <CookieBanner />

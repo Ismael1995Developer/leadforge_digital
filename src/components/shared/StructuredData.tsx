@@ -1,33 +1,15 @@
-"use client";
-
-import { useEffect } from "react";
 import { structuredData } from "@/lib/seo";
 
 export function StructuredData() {
-  useEffect(() => {
-    // Criar o script apenas no cliente para evitar erros de hidratação
-    const script = document.createElement("script");
-    script.type = "application/ld+json";
-    script.text = JSON.stringify(structuredData);
-    script.id = "structured-data";
-
-    // Remover script anterior se existir
-    const existingScript = document.getElementById("structured-data");
-    if (existingScript) {
-      existingScript.remove();
-    }
-
-    // Adicionar o novo script
-    document.head.appendChild(script);
-
-    // Cleanup
-    return () => {
-      const scriptToRemove = document.getElementById("structured-data");
-      if (scriptToRemove) {
-        scriptToRemove.remove();
-      }
-    };
-  }, []);
-
-  return null;
+  return (
+    <script
+      id="structured-data"
+      type="application/ld+json"
+      // Extensões do navegador podem injetar/alterar scripts no <head> antes da hidratação,
+      // causando warning de mismatch. Isso suprime a checagem apenas para este nó.
+      suppressHydrationWarning
+      // JSON-LD deve ser string crua dentro do script.
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+    />
+  );
 }

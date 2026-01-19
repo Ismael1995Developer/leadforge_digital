@@ -1,0 +1,32 @@
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Start SSH agent
+        uses: webfactory/ssh-agent@v0.5.4
+        with:
+          ssh-private-key: ${{ secrets.SSH_KEY }}
+
+      - name: Deploy na VPS
+        run: |
+          ssh -o StrictHostKeyChecking=no \
+              -p "${{ secrets.SSH_PORT }}" \
+              "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" << 'EOF'
+
+            set -e
+
+            cd "${{ secrets.APP_PATH }}"
+
+            echo "[remote] Atualizando imagem"
+            docker pull ismaelcodedev/personal-portifolio:latest
+
+            echo "[remote] Subindo aplicação"
+            docker compose up -d --pull always --remove-orphans
+
+            echo "[remote] Status"
+            docker compose ps
+
+            echo "[remote] Deploy finalizado 🚀"
+          EOF

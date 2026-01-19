@@ -5,6 +5,9 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
+env:
+  IMAGE_NAME: ismaelcodedev/personal-portifolio
+
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
@@ -23,60 +26,14 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build & Push da imagem Docker
+      - name: Build & Push da imagem
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./Dockerfile
           push: true
-          tags: ismaelcodedev/personal-portifolio:latest
-          cache-from: type=registry,ref=ismaelcodedev/personal-portifolio:latest
+          tags: |
+            ${{ env.IMAGE_NAME }}:latest
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
           cache-to: type=inline
-
-  deploy:
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-
-    steps:
-      - name: Start SSH agent
-        uses: webfactory/ssh-agent@v0.5.4
-        with:
-          ssh-private-key: ${{ secrets.SSH_KEY }}
-
-      - name: Deploy na VPS
-        run: |
-          echo "🚀 Iniciando deploy remoto"
-
-          ssh -o StrictHostKeyChecking=no \
-              -o ServerAliveInterval=30 \
-              -o ServerAliveCountMax=10 \
-              -o ConnectTimeout=60 \
-              -p "${{ secrets.SSH_PORT }}" \
-              "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" << 'EOF'
-
-            set -euo pipefail
-            set -x
-
-            echo "[remote] Usuário: $(whoami)"
-            echo "[remote] Host: $(hostname)"
-
-            cd "${{ secrets.APP_PATH }}"
-
-            if [ ! -f docker-compose.yml ]; then
-              echo "[ERRO] docker-compose.yml não encontrado"
-              exit 1
-            fi
-
-            echo "[remote] Pull da imagem"
-            docker pull ismaelcodedev/personal-portifolio:latest
-
-            echo "[remote] Recriando containers"
-            docker compose down
-            docker compose up -d --pull always
-
-            sleep 5
-            docker compose ps
-
-            echo "[remote] Deploy finalizado com sucesso 🚀"
-          EOF

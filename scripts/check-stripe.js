@@ -41,7 +41,7 @@ if (isDocker || hasEnvVars) {
 } else {
   console.log("❌ Arquivo de variáveis de ambiente não encontrado!");
   console.log(
-    "📝 Crie um arquivo .env.local (desenvolvimento) ou .env (Docker/produção) com suas chaves.",
+    "📝 Crie um arquivo .env (desenvolvimento) ou .env (Docker/produção) com suas chaves.",
   );
   if (fs.existsSync(envExamplePath)) {
     console.log("   Exemplo disponível em: .env.local.example");

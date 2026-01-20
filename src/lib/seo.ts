@@ -64,7 +64,13 @@ export const baseMetadata: Metadata = {
     siteName: "José Ismael Correia - Portfólio",
     images: [
       {
-        url: "/og-image.jpg",
+        url: "/frontlogo.png", // Logo principal para aparecer no Google
+        width: 1200,
+        height: 630,
+        alt: "José Ismael Correia - Logo",
+      },
+      {
+        url: "/og-image.jpg", // Fallback para imagem OG
         width: 1200,
         height: 630,
         alt: "José Ismael Correia - Desenvolvedor Front-end",
@@ -77,7 +83,7 @@ export const baseMetadata: Metadata = {
       "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
     description:
       "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
-    images: ["/og-image.jpg"],
+    images: ["/frontlogo.png"], // Logo no Twitter também
   },
   robots: {
     index: true,
@@ -106,6 +112,7 @@ export const structuredData = {
   description:
     "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Também atuo com Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
   url: "https://ismael-correia.dev/",
+  image: "https://ismael-correia.dev/frontlogo.png", // Logo para aparecer no Google
   email: "ismael1995internacional.com.br",
   address: {
     "@type": "PostalAddress",
@@ -169,5 +176,35 @@ export const structuredData = {
       name: "Uniftec",
       description: "Eletrotécnica",
     },
+  ],
+};
+
+// Dados estruturados da Organization com logo para aparecer no Google
+export const organizationStructuredData = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "José Ismael Correia - Desenvolvedor Front-end",
+  url: "https://ismael-correia.dev/",
+  logo: "https://ismael-correia.dev/frontlogo.png", // Logo da organização
+  image: "https://ismael-correia.dev/frontlogo.png",
+  description:
+    "Desenvolvedor Front-end especializado em JavaScript, TypeScript, React e Next.js. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
+  address: {
+    "@type": "PostalAddress",
+    streetAddress: "Rua Henrique Leonard, 645",
+    addressLocality: "Caxias do Sul",
+    addressRegion: "Rio Grande do Sul",
+    addressCountry: "BR",
+    postalCode: "95020-000",
+  },
+  contactPoint: {
+    "@type": "ContactPoint",
+    contactType: "customer service",
+    areaServed: "BR",
+    availableLanguage: ["pt-BR"],
+  },
+  sameAs: [
+    "https://github.com/Ismael1995Developer",
+    "https://www.linkedin.com/in/joseismaelcorreia/",
   ],
 };

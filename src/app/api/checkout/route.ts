@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getEnvFileName } from "@/lib/env";
 
 // Esta é uma rota de API que cria a sessão de checkout do Stripe
 // Instale: npm install stripe
@@ -11,6 +12,7 @@ export async function POST(request: NextRequest) {
 
     // Verificar se o Stripe está configurado
     const secretKey = process.env.STRIPE_SECRET_KEY;
+    const envFileName = getEnvFileName();
 
     if (!secretKey) {
       console.error(
@@ -20,8 +22,7 @@ export async function POST(request: NextRequest) {
         {
           error:
             "Stripe não configurado. Configure STRIPE_SECRET_KEY nas variáveis de ambiente.",
-          message:
-            "Crie o arquivo .env.local com STRIPE_SECRET_KEY. Veja CONFIGURACAO_STRIPE.md para mais informações.",
+          message: `Crie o arquivo ${envFileName} com STRIPE_SECRET_KEY. Veja CONFIGURACAO_STRIPE.md para mais informações.`,
         },
         { status: 500 },
       );
@@ -45,12 +46,12 @@ export async function POST(request: NextRequest) {
       ) {
         return NextResponse.json(
           {
-            error: "⚠️ Configuração incorreta no .env.local",
+            error: "⚠️ Configuração incorreta",
             message:
               `Você está usando o NOME da variável como VALOR!\n\n` +
-              `❌ ERRADO no .env.local:\n` +
+              `❌ ERRADO no ${envFileName}:\n` +
               `STRIPE_SECRET_KEY=NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY\n\n` +
-              `✅ CORRETO no .env.local:\n` +
+              `✅ CORRETO no ${envFileName}:\n` +
               `STRIPE_SECRET_KEY=sk_test_51...sua_chave_secreta_completa...\n\n` +
               `A chave secreta (sk_test_...) deve vir do painel do Stripe: https://dashboard.stripe.com/apikeys`,
             details: {
@@ -70,9 +71,9 @@ export async function POST(request: NextRequest) {
             error: "⚠️ Chave pública usada no lugar da secreta",
             message:
               `Você está usando a chave PÚBLICA (pk_) na variável SECRETA!\n\n` +
-              `❌ ERRADO no .env.local:\n` +
+              `❌ ERRADO no ${envFileName}:\n` +
               `STRIPE_SECRET_KEY=pk_test_51...\n\n` +
-              `✅ CORRETO no .env.local:\n` +
+              `✅ CORRETO no ${envFileName}:\n` +
               `STRIPE_SECRET_KEY=sk_test_51...\n\n` +
               `STRIPE_SECRET_KEY deve começar com "sk_" (não "pk_")`,
             details: {
@@ -91,7 +92,7 @@ export async function POST(request: NextRequest) {
           message:
             `STRIPE_SECRET_KEY deve começar com 'sk_test_' (desenvolvimento) ou 'sk_live_' (produção).\n\n` +
             `Valor recebido começa com: ${secretKey.substring(0, 20)}...\n\n` +
-            `Verifique o arquivo .env.local e certifique-se de que:\n` +
+            `Verifique o arquivo ${envFileName} e certifique-se de que:\n` +
             `1. A chave começa com "sk_test_" ou "sk_live_"\n` +
             `2. Não há espaços antes ou depois da chave\n` +
             `3. A chave está completa (sem cortes)`,
@@ -291,8 +292,8 @@ export async function POST(request: NextRequest) {
       if ("type" in error && error.type === "StripeInvalidRequestError") {
         errorMessage = `Erro na requisição do Stripe: ${error.message}`;
         if (error.message.includes("Invalid API Key")) {
-          errorMessage =
-            "Chave do Stripe inválida. Verifique STRIPE_SECRET_KEY no .env.local";
+          const envFileName = getEnvFileName();
+          errorMessage = `Chave do Stripe inválida. Verifique STRIPE_SECRET_KEY no ${envFileName}`;
         }
       } else {
         errorMessage = error.message;

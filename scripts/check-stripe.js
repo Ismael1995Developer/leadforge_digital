@@ -9,10 +9,12 @@ const path = require("path");
 
 console.log("🔍 Verificando configuração do Stripe...\n");
 
-// Verificar se existe .env.local
-const envPath = path.join(process.cwd(), ".env.local");
+// Verificar se existe .env.local ou .env
+const envLocalPath = path.join(process.cwd(), ".env.local");
+const envPath = path.join(process.cwd(), ".env");
 const envExamplePath = path.join(process.cwd(), ".env.local.example");
 let envContent = "";
+let envFileName = "";
 
 // Se estiver rodando em Docker ou CI, verificar variáveis de ambiente primeiro
 const isDocker = process.env.DOCKER === "true" || process.env.CI === "true";
@@ -27,13 +29,19 @@ if (isDocker || hasEnvVars) {
   );
   // Usar variáveis de ambiente diretamente
   envContent = "";
+  envFileName = ".env";
+} else if (fs.existsSync(envLocalPath)) {
+  // Ler .env.local se existir (desenvolvimento)
+  envContent = fs.readFileSync(envLocalPath, "utf-8");
+  envFileName = ".env.local";
 } else if (fs.existsSync(envPath)) {
-  // Ler .env.local se existir
+  // Ler .env se existir (produção/Docker local)
   envContent = fs.readFileSync(envPath, "utf-8");
+  envFileName = ".env";
 } else {
-  console.log("❌ Arquivo .env.local não encontrado!");
+  console.log("❌ Arquivo de variáveis de ambiente não encontrado!");
   console.log(
-    "📝 Copie o arquivo .env.local.example para .env.local e preencha com suas chaves.",
+    "📝 Crie um arquivo .env.local (desenvolvimento) ou .env (Docker/produção) com suas chaves.",
   );
   if (fs.existsSync(envExamplePath)) {
     console.log("   Exemplo disponível em: .env.local.example");
@@ -83,8 +91,12 @@ requiredVars.forEach((varName) => {
       console.log(`\n   Isso geralmente acontece quando:`);
       console.log(`   1. Você copiou várias linhas juntas`);
       console.log(`   2. Há uma quebra de linha faltando`);
-      console.log(`   3. O arquivo .env.local está mal formatado`);
-      console.log(`\n   Exemplo do problema no .env.local:`);
+      console.log(
+        `   3. O arquivo ${envFileName || ".env.local"} está mal formatado`,
+      );
+      console.log(
+        `\n   Exemplo do problema no ${envFileName || ".env.local"}:`,
+      );
       console.log(`   ❌ ERRADO:`);
       console.log(`   STRIPE_SECRET_KEY=NEXT_PUBLIC_BASE_URL=sk_test_...`);
       console.log(`\n   ✅ CORRETO:`);
@@ -105,9 +117,9 @@ requiredVars.forEach((varName) => {
       console.log(`\n❌ ERRO DETECTADO em ${varName}:`);
       console.log(`   Você está usando o NOME da variável como VALOR!`);
       console.log(`   Valor encontrado: "${value}"`);
-      console.log(`\n   ❌ ERRADO no .env.local:`);
+      console.log(`\n   ❌ ERRADO no ${envFileName || ".env.local"}:`);
       console.log(`   ${varName}=NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`);
-      console.log(`\n   ✅ CORRETO no .env.local:`);
+      console.log(`\n   ✅ CORRETO no ${envFileName || ".env.local"}:`);
       if (varName === "STRIPE_SECRET_KEY") {
         console.log(`   ${varName}=sk_test_51...sua_chave_secreta_completa...`);
       } else {
@@ -126,7 +138,9 @@ requiredVars.forEach((varName) => {
         console.log(
           `   ⚠️ Você está usando a chave PÚBLICA (pk_) na variável SECRETA!`,
         );
-        console.log(`   Use a chave SECRETA (sk_) no .env.local\n`);
+        console.log(
+          `   Use a chave SECRETA (sk_) no ${envFileName || ".env.local"}\n`,
+        );
       }
       found[varName] = value;
     } else {
@@ -179,7 +193,8 @@ if (missing.length > 0) {
     process.exit(0); // Não falhar em Docker/CI
   } else {
     console.log("\n❌ Faltam variáveis de ambiente!");
-    console.log("   Configure as seguintes variáveis no arquivo .env.local:\n");
+    const envFile = envFileName || ".env.local";
+    console.log(`   Configure as seguintes variáveis no arquivo ${envFile}:\n`);
     missing.forEach((varName) => {
       console.log(`   - ${varName}`);
     });

@@ -72,7 +72,7 @@ Para começar com tudo funcionando (incluindo Stripe), veja: **[SETUP_COMPLETO.m
 
 2. **Configurar Stripe:**
    - Instalar Stripe CLI: Veja [INSTALACAO_STRIPE_CLI.md](INSTALACAO_STRIPE_CLI.md)
-   - Criar arquivo `.env.local` com suas chaves do Stripe
+   - Criar arquivo `.env.local` (desenvolvimento) ou `.env` (Docker/produção) com suas chaves do Stripe
    - Verificar: `npm run check:stripe`
 
 3. **Executar em desenvolvimento:**

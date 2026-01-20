@@ -2,7 +2,12 @@
 
 ## Variáveis de Ambiente Necessárias
 
-Crie um arquivo `.env.local` na raiz do projeto com as seguintes variáveis:
+**Importante**:
+
+- Em **desenvolvimento local**: use o arquivo `.env.local`
+- Em **produção/Docker**: use o arquivo `.env`
+
+Crie o arquivo apropriado na raiz do projeto com as seguintes variáveis:
 
 ```env
 # ============================================
@@ -67,6 +72,8 @@ Veja o arquivo `src/lib/email/README.md` para exemplos de uso programático da b
 
 ## ⚠️ Importante
 
-- **NUNCA** commite o arquivo `.env.local` no Git
+- **NUNCA** commite os arquivos `.env.local` ou `.env` no Git
+- Use `.env.local` para desenvolvimento local
+- Use `.env` para produção/Docker (conforme configurado no docker-compose.yml)
 - Use variáveis de ambiente diferentes para desenvolvimento e produção
 - Mantenha as senhas seguras e use credenciais de produção apenas no servidor

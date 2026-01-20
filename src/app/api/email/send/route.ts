@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sendEmail, emailTemplates, validateEmailConfig } from "@/lib/email";
+import { getEnvFileName } from "@/lib/env";
 
 /**
  * POST /api/email/send
@@ -15,6 +16,8 @@ import { sendEmail, emailTemplates, validateEmailConfig } from "@/lib/email";
  */
 export async function POST(request: NextRequest) {
   try {
+    const envFileName = getEnvFileName();
+
     // Validar configurações de e-mail
     const configValidation = validateEmailConfig();
     if (!configValidation.valid) {
@@ -22,7 +25,7 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           error: "Configuração de e-mail não encontrada",
-          message: configValidation.error,
+          message: `${configValidation.error}. Configure as variáveis no arquivo ${envFileName}.`,
         },
         { status: 500 },
       );
@@ -76,8 +79,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(
             {
               success: false,
-              error:
-                "EMAIL_ADMIN não configurado. Configure a variável de ambiente EMAIL_ADMIN.",
+              error: `EMAIL_ADMIN não configurado. Configure a variável de ambiente EMAIL_ADMIN no arquivo ${envFileName}.`,
             },
             { status: 500 },
           );

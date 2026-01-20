@@ -26,7 +26,9 @@ if (secretKey) {
     console.log(
       "   Isso significa que provavelmente você está usando o nome da variável errada.",
     );
-    console.log("\n   Verifique seu arquivo .env.local:");
+    console.log(
+      "\n   Verifique seu arquivo de variáveis de ambiente (.env.local ou .env):",
+    );
     console.log(
       "   ❌ ERRADO: STRIPE_SECRET_KEY=NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
     );
@@ -68,7 +70,9 @@ if (stripeVars.length > 0) {
   console.log("   Nenhuma variável encontrada!");
 }
 
-console.log("\n💡 Dica: Este script não carrega o .env.local automaticamente.");
+console.log(
+  "\n💡 Dica: Este script não carrega os arquivos .env.local ou .env automaticamente.",
+);
 console.log(
   "   Execute no ambiente do Next.js ou verifique o arquivo manualmente.\n",
 );

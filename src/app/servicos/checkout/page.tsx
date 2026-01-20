@@ -285,7 +285,7 @@ export default function ServicosCheckoutPage() {
       if (error instanceof Error && error.message) {
         if (error.message.includes("Stripe não configurado")) {
           errorMessage =
-            "⚠️ Stripe não está configurado.\n\nConfigure o arquivo .env.local com:\n- STRIPE_SECRET_KEY\n- NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY\n\nVeja CONFIGURACAO_STRIPE.md para mais informações.";
+            "⚠️ Stripe não está configurado.\n\nConfigure as variáveis de ambiente (.env.local em desenvolvimento ou .env em Docker/produção) com:\n- STRIPE_SECRET_KEY\n- NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY\n\nVeja CONFIGURACAO_STRIPE.md para mais informações.";
           showDetails = true;
         } else if (error.message.includes("Pacote Stripe não instalado")) {
           errorMessage =
@@ -293,7 +293,7 @@ export default function ServicosCheckoutPage() {
           showDetails = true;
         } else if (error.message.includes("Invalid API Key")) {
           errorMessage =
-            "⚠️ Chave do Stripe inválida.\n\nVerifique se as chaves no arquivo .env.local estão corretas e completas.";
+            "⚠️ Chave do Stripe inválida.\n\nVerifique se as chaves no arquivo de variáveis de ambiente (.env.local ou .env) estão corretas e completas.";
           showDetails = true;
         } else if (error.message.includes("A API não retornou")) {
           errorMessage = `⚠️ ${error.message}\n\nVerifique:\n1. Se o Stripe está instalado (npm install stripe)\n2. Se as variáveis de ambiente estão configuradas\n3. Os logs do servidor para mais detalhes`;

@@ -17,7 +17,17 @@ const nextConfig: NextConfig = {
   // Força a raiz correta do projeto para tracing/watcher.
   outputFileTracingRoot: __dirname,
   images: {
-    domains: ["ismael-correia.dev"],
+    domains: ["ismael-correia.dev", "word.ismaelcode.dev.br"],
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "**", // Permite qualquer domínio HTTPS
+      },
+      {
+        protocol: "http",
+        hostname: "**", // Permite qualquer domínio HTTP
+      },
+    ],
     formats: ["image/webp", "image/avif"],
   },
   typescript: {

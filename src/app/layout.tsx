@@ -37,6 +37,13 @@ export default function RootLayout({
         <link rel="author" href="/humans.txt" />
         <link rel="security" href="/.well-known/security.txt" />
 
+        {/* Google AdSense */}
+        <script
+          async
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2168289191342379"
+          crossOrigin="anonymous"
+        ></script>
+
         <StructuredData />
       </head>
       <body className="font-sans antialiased">

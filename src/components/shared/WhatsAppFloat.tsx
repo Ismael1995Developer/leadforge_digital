@@ -2,9 +2,11 @@
 
 import { MessageCircle } from "lucide-react";
 import { useState, useEffect } from "react";
+import { usePathname } from "next/navigation";
 
 export function WhatsAppFloat() {
   const [isVisible, setIsVisible] = useState(false);
+  const pathname = usePathname();
   const phoneNumber = "5554999614877";
   const defaultMessage =
     "Olá! Gostaria de saber mais sobre seus serviços de desenvolvimento web.";
@@ -20,7 +22,8 @@ export function WhatsAppFloat() {
 
   const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(defaultMessage)}`;
 
-  if (!isVisible) return null;
+  // Não mostrar na página /loja
+  if (!isVisible || pathname?.startsWith("/loja")) return null;
 
   return (
     <a

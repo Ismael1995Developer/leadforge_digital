@@ -2,28 +2,72 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Cores da identidade visual - Laranja/Azul */
+:root {
+  --color-primary: #f97316; /* Orange-500 */
+  --color-primary-dark: #ea580c; /* Orange-600 */
+  --color-primary-light: #fb923c; /* Orange-400 */
+  --color-secondary: #1e40af; /* Blue-800 */
+  --color-secondary-dark: #1e3a8a; /* Blue-900 */
+  --color-secondary-light: #3b82f6; /* Blue-500 */
+}
+
 /* Gradientes personalizados */
 .gradient-brand {
-  background: linear-gradient(135deg, #4f46e5 0%, #0ea5e9 50%, #10b981 100%);
+  background: linear-gradient(135deg, #1e40af 0%, #3b82f6 50%, #f97316 100%);
 }
 
 .gradient-cta {
-  background: linear-gradient(135deg, #f59e0b 0%, #f97316 100%);
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
 }
 
 .gradient-hero {
-  background: linear-gradient(135deg, #18181b 0%, #4f46e5 30%, #18181b 100%);
+  background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 30%, #1e3a8a 100%);
 }
 
 .gradient-about {
-  background: linear-gradient(135deg, #18181b 0%, #4f46e5 30%, #18181b 100%);
+  background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 30%, #1e3a8a 100%);
+}
+
+/* Microinterações suaves */
+.transition-smooth {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.transition-smooth-slow {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Hover effects para cards */
+.card-hover {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    0 20px 25px -5px rgba(0, 0, 0, 0.1),
+    0 10px 10px -5px rgba(0, 0, 0, 0.04);
+}
+
+/* Hover effects para botões */
+.btn-hover {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.btn-hover:hover {
+  transform: scale(1.02);
+}
+
+.btn-hover:active {
+  transform: scale(0.98);
 }
 
 /* Animações personalizadas */
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(30px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -54,7 +98,22 @@
 }
 
 .animate-fade-in-up {
-  animation: fadeInUp 0.6s ease-out;
+  animation: fadeInUp 0.3s ease-out;
+}
+
+/* Animação de bounce suave para carrinho */
+@keyframes bounce-soft {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.2);
+  }
+}
+
+.animate-bounce-soft {
+  animation: bounce-soft 0.6s ease-in-out;
 }
 
 .animate-fade-in-left {

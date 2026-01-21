@@ -1108,12 +1108,23 @@ const extraFeatures: ExtraFeature[] = [
   },
 ];
 
-const basePlans = [
+interface BasePlan {
+  id: string;
+  name: string;
+  description: string;
+  basePrice: number;
+  cashPrice?: number;
+  features: string[];
+  popular?: boolean;
+}
+
+const basePlans: BasePlan[] = [
   {
     id: "start",
     name: "Landing Page Start",
     description: "One-page simples para presença digital básica",
-    basePrice: 799.9,
+    basePrice: 540, // 12x de R$ 45,00
+    cashPrice: 480, // Valor à vista com desconto
     features: [
       "Estrutura básica de uma página (Home + Produto + Sobre + Contato + CTA)",
       "Design responsivo simples (atende mobile e desktop)",
@@ -1669,7 +1680,7 @@ Gostaria de receber mais informações sobre o desenvolvimento da minha Landing 
                         <div className="text-center mb-3">
                           {plan.id === "start" && (
                             <div className="text-sm text-zinc-500 dark:text-zinc-400 line-through mb-1">
-                              R$ 999,90
+                              R$ 799,90
                             </div>
                           )}
                           {plan.id === "essential" && (
@@ -1695,10 +1706,15 @@ Gostaria de receber mais informações sobre o desenvolvimento da minha Landing 
                           </div>
                           <div className="text-sm text-zinc-500 dark:text-zinc-400">
                             Valor à vista: R${" "}
-                            {plan.basePrice.toLocaleString("pt-BR", {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
+                            {plan.cashPrice
+                              ? plan.cashPrice.toLocaleString("pt-BR", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })
+                              : plan.basePrice.toLocaleString("pt-BR", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
                           </div>
                         </div>
                       </CardHeader>
@@ -1731,14 +1747,19 @@ Gostaria de receber mais informações sobre o desenvolvimento da minha Landing 
                           </Button>
                           <Button variant="outline" className="w-full" asChild>
                             <Link
-                              href={`/servicos/checkout?item=${plan.id}&name=${encodeURIComponent(plan.name)}&description=${encodeURIComponent(plan.description)}&price=${plan.basePrice}&type=service&paymentType=avista`}
+                              href={`/servicos/checkout?item=${plan.id}&name=${encodeURIComponent(plan.name)}&description=${encodeURIComponent(plan.description)}&price=${plan.cashPrice || plan.basePrice}&type=service&paymentType=avista`}
                             >
                               <MessageCircle className="h-5 w-5 mr-2" />À Vista:
                               R${" "}
-                              {plan.basePrice.toLocaleString("pt-BR", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
+                              {plan.cashPrice
+                                ? plan.cashPrice.toLocaleString("pt-BR", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })
+                                : plan.basePrice.toLocaleString("pt-BR", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
                             </Link>
                           </Button>
                         </div>

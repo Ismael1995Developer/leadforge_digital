@@ -52,8 +52,54 @@ export default function CheckoutPage() {
 
   // Carregar carrinho do localStorage ou query params
   useEffect(() => {
-    // Verificar se há dados na URL (vindo de outra página)
+    // Verificar se há produto WooCommerce na URL
     const params = new URLSearchParams(window.location.search);
+    const productId = params.get("product_id");
+    const variationId = params.get("variation_id");
+
+    if (productId) {
+      // Buscar produto WooCommerce via API
+      fetch(`/api/woocommerce/products/${productId}`)
+        .then((res) => res.json())
+        .then((product) => {
+          if (product && !product.error) {
+            const price = parseFloat(product.sale_price || product.price);
+            const regularPrice = product.regular_price
+              ? parseFloat(product.regular_price)
+              : undefined;
+            const cartItem: CartItem & {
+              regularPrice?: number;
+              image?: string;
+            } = {
+              id: `wc-${product.id}${variationId ? `-${variationId}` : ""}`,
+              name: product.name,
+              description: product.short_description || "",
+              price: price,
+              regularPrice:
+                regularPrice && regularPrice > price ? regularPrice : undefined,
+              image: product.images?.[0]?.src || "",
+              quantity: 1,
+              type: "custom",
+            };
+            setCart([cartItem]);
+            localStorage.setItem("checkoutCart", JSON.stringify([cartItem]));
+            // Salvar dados do produto WooCommerce para checkout
+            localStorage.setItem(
+              "woocommerce_checkout_data",
+              JSON.stringify({
+                productId: product.id,
+                variationId: variationId ? parseInt(variationId) : null,
+              }),
+            );
+          }
+        })
+        .catch((error) => {
+          console.error("Erro ao buscar produto WooCommerce:", error);
+        });
+      return;
+    }
+
+    // Verificar se há dados na URL (vindo de outra página)
     const item = params.get("item");
     const price = params.get("price");
     const name = params.get("name");
@@ -191,7 +237,7 @@ export default function CheckoutPage() {
     setCouponError("");
   };
 
-  // Processar pagamento com Stripe
+  // Processar pagamento
   const handleCheckout = async () => {
     if (!customerData.name || !customerData.email || !customerData.phone) {
       alert("Por favor, preencha todos os dados do cliente");
@@ -206,48 +252,97 @@ export default function CheckoutPage() {
     setLoading(true);
 
     try {
-      const response = await fetch("/api/checkout", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          items: cart,
-          customer: customerData,
-          coupon: appliedCoupon?.code,
-          firstVisitDiscount: isFirstVisitDiscount,
-          total: total,
-          discount: totalDiscount,
-        }),
-      });
+      // Verificar se há produtos WooCommerce no carrinho
+      const hasWooCommerceProducts = cart.some((item) =>
+        item.id.toString().startsWith("wc-"),
+      );
 
-      // Verificar se a resposta foi bem-sucedida
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(
-          errorData.error ||
-            `Erro HTTP: ${response.status} ${response.statusText}`,
+      if (hasWooCommerceProducts) {
+        // Processar checkout via WooCommerce
+        const woocommerceData = localStorage.getItem(
+          "woocommerce_checkout_data",
         );
-      }
+        const checkoutData = woocommerceData
+          ? JSON.parse(woocommerceData)
+          : null;
 
-      const data = await response.json();
+        const response = await fetch("/api/woocommerce/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            items: cart,
+            customer: customerData,
+            coupon: appliedCoupon?.code,
+            checkoutData: checkoutData,
+          }),
+        });
 
-      // Verificar se há erro na resposta
-      if (data.error) {
-        throw new Error(data.error);
-      }
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(
+            errorData.error || "Erro ao processar checkout no WooCommerce",
+          );
+        }
 
-      // Verificar se a URL foi retornada
-      if (data.url) {
-        // Redirecionar para Stripe Checkout
-        window.location.href = data.url;
+        const data = await response.json();
+
+        if (data.error) {
+          throw new Error(data.error);
+        }
+
+        // Redirecionar para checkout do WooCommerce ou página de sucesso
+        if (data.checkout_url) {
+          window.location.href = data.checkout_url;
+        } else {
+          window.location.href = "/loja/checkout/success";
+        }
       } else {
-        // Log detalhado para debug
-        console.error("Resposta da API sem URL:", data);
-        throw new Error(
-          data.message ||
-            "A API não retornou a URL de checkout. Verifique se o Stripe está configurado corretamente.",
-        );
+        // Processar checkout via Stripe (código existente)
+        const response = await fetch("/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            items: cart,
+            customer: customerData,
+            coupon: appliedCoupon?.code,
+            firstVisitDiscount: isFirstVisitDiscount,
+            total: total,
+            discount: totalDiscount,
+          }),
+        });
+
+        // Verificar se a resposta foi bem-sucedida
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(
+            errorData.error ||
+              `Erro HTTP: ${response.status} ${response.statusText}`,
+          );
+        }
+
+        const data = await response.json();
+
+        // Verificar se há erro na resposta
+        if (data.error) {
+          throw new Error(data.error);
+        }
+
+        // Verificar se a URL foi retornada
+        if (data.url) {
+          // Redirecionar para Stripe Checkout
+          window.location.href = data.url;
+        } else {
+          // Log detalhado para debug
+          console.error("Resposta da API sem URL:", data);
+          throw new Error(
+            data.message ||
+              "A API não retornou a URL de checkout. Verifique se o Stripe está configurado corretamente.",
+          );
+        }
       }
     } catch (error: unknown) {
       console.error("Erro completo no checkout:", error);

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { trackClick, trackItemView } from "@/lib/tracking/userInteractions";
 import {
   Percent,
   Sparkles,
@@ -187,6 +188,23 @@ export function ProductsList({ products }: ProductsListProps) {
             : null;
           const hasActiveCountdown = saleEndDate && saleEndDate > new Date();
 
+          const handleProductClick = () => {
+            trackClick('ecommerce', `/loja/produtos/${product.slug}`);
+          };
+
+          const handleBuyClick = () => {
+            trackClick('ecommerce', `/loja`);
+            trackItemView('ecommerce', `/loja`, price);
+          };
+
+          // Track item view quando o produto é renderizado (usar useEffect no componente pai ou aqui com key)
+          if (typeof window !== 'undefined') {
+            // Usar setTimeout para evitar múltiplos tracks no mesmo render
+            setTimeout(() => {
+              trackItemView('ecommerce', `/loja`, price);
+            }, 100);
+          }
+
           return (
             <Card
               key={product.id}
@@ -366,21 +384,23 @@ export function ProductsList({ products }: ProductsListProps) {
                     className="flex-1 border-2 border-orange-500 text-orange-600 hover:bg-orange-500 hover:text-white hover:border-orange-600 font-semibold"
                     asChild
                   >
-                    <Link href={`/loja/produtos/${product.slug}`}>
+                    <Link href={`/loja/produtos/${product.slug}`} onClick={handleProductClick}>
                       <Eye className="h-4 w-4 mr-1" />
                       Ver detalhes
                     </Link>
                   </Button>
-                  <BuyButton
-                    productId={product.id}
-                    size="sm"
-                    className="flex-1 font-bold shadow-lg hover:shadow-xl"
-                    disabled={product.stock_status === "outofstock"}
-                  >
-                    {product.stock_status === "outofstock"
-                      ? "Indisponível"
-                      : "Comprar"}
-                  </BuyButton>
+                  <div onClick={handleBuyClick} className="flex-1">
+                    <BuyButton
+                      productId={product.id}
+                      size="sm"
+                      className="w-full font-bold shadow-lg hover:shadow-xl"
+                      disabled={product.stock_status === "outofstock"}
+                    >
+                      {product.stock_status === "outofstock"
+                        ? "Indisponível"
+                        : "Comprar"}
+                    </BuyButton>
+                  </div>
                 </div>
 
                 {/* Benefícios - Melhor contraste */}

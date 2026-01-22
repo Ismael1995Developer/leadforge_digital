@@ -1,49 +1,54 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Gift, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import type { GeneratedCoupon } from "@/lib/coupons/generator";
 
 interface CouponPopupProps {
   isOpen: boolean;
   onClose: () => void;
-  onUseCoupon: (couponCode: string, discount: number) => void;
+  onUseCoupon: () => void;
+  coupon: GeneratedCoupon;
 }
 
 export function CouponPopup({
   isOpen,
   onClose,
   onUseCoupon,
+  coupon,
 }: CouponPopupProps) {
-  const [couponCode, setCouponCode] = useState("");
-  const [discount, setDiscount] = useState(0);
   const [isCopied, setIsCopied] = useState(false);
 
-  useEffect(() => {
-    if (isOpen) {
-      // Gerar cupom aleatório entre 5% e 15%
-      const randomDiscount = Math.floor(Math.random() * 11) + 5; // 5 a 15%
-      const code = `DESC${randomDiscount}${Math.random().toString(36).substr(2, 4).toUpperCase()}`;
-
-      setDiscount(randomDiscount);
-      setCouponCode(code);
-      setIsCopied(false);
+  const getPageTypeLabel = () => {
+    switch (coupon.pageType) {
+      case "ecommerce":
+        return "sua compra";
+      case "servicos":
+        return "sua Landing Page";
+      case "produtos-digitais":
+        return "produtos digitais";
+      default:
+        return "sua compra";
     }
-  }, [isOpen]);
+  };
+
+  const getValidDays = () => {
+    const now = new Date();
+    const validUntil = new Date(coupon.validUntil);
+    const diffTime = validUntil.getTime() - now.getTime();
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    return diffDays > 0 ? diffDays : 0;
+  };
 
   const handleCopyCoupon = async () => {
     try {
-      await navigator.clipboard.writeText(couponCode);
+      await navigator.clipboard.writeText(coupon.code);
       setIsCopied(true);
       setTimeout(() => setIsCopied(false), 2000);
     } catch (err) {
       console.error("Erro ao copiar cupom:", err);
     }
-  };
-
-  const handleUseCoupon = () => {
-    onUseCoupon(couponCode, discount);
-    onClose();
   };
 
   if (!isOpen) return null;
@@ -65,9 +70,9 @@ export function CouponPopup({
           <p className="text-zinc-600 dark:text-zinc-400 mb-6">
             Você ganhou um desconto especial de{" "}
             <span className="font-bold text-green-600 dark:text-green-400">
-              {discount}%
+              {coupon.discount}%
             </span>{" "}
-            para sua Landing Page!
+            para {getPageTypeLabel()}!
           </p>
 
           {/* Cupom */}
@@ -76,10 +81,11 @@ export function CouponPopup({
               Seu cupom de desconto:
             </div>
             <div className="text-2xl font-bold text-green-600 dark:text-green-400 mb-2 font-mono">
-              {couponCode}
+              {coupon.code}
             </div>
             <div className="text-sm text-zinc-500 dark:text-zinc-400">
-              Válido por 7 dias
+              Válido por {getValidDays()}{" "}
+              {getValidDays() === 1 ? "dia" : "dias"}
             </div>
           </div>
 
@@ -109,7 +115,7 @@ export function CouponPopup({
             </Button>
             <Button
               variant="gradient"
-              onClick={handleUseCoupon}
+              onClick={onUseCoupon}
               className="flex-1"
             >
               Usar Cupom

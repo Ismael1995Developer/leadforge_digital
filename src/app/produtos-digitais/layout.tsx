@@ -1,5 +1,6 @@
 import { HeaderProdutosDigitais } from "./components/HeaderProdutosDigitais";
 import { Footer } from "@/components/layout/Footer";
+import { CouponPopupManager } from "@/components/shared/CouponPopupManager";
 
 export default function ProdutosDigitaisLayout({
   children,
@@ -11,6 +12,7 @@ export default function ProdutosDigitaisLayout({
       <HeaderProdutosDigitais />
       <main>{children}</main>
       <Footer />
+      <CouponPopupManager />
     </>
   );
 }

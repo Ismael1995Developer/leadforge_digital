@@ -1,5 +1,6 @@
 import { HeaderServicos } from "./components/HeaderServicos";
 import { Footer } from "@/components/layout/Footer";
+import { CouponPopupManager } from "@/components/shared/CouponPopupManager";
 
 export default function ServicosLayout({
   children,
@@ -11,6 +12,7 @@ export default function ServicosLayout({
       <HeaderServicos />
       <main>{children}</main>
       <Footer />
+      <CouponPopupManager />
     </>
   );
 }

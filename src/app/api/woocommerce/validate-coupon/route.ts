@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getWooCommerceConfig } from "@/lib/woocommerce";
 
+// Forçar execução apenas em runtime, não durante build
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 export async function POST(request: NextRequest) {
   try {
     const { code, discount } = await request.json();

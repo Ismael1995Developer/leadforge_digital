@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
-  apiVersion: "2025-02-24.acacia",
-});
+// Forçar execução apenas em runtime, não durante build
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
@@ -16,12 +16,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Validar variável de ambiente antes de inicializar Stripe
     if (!process.env.STRIPE_SECRET_KEY) {
       return NextResponse.json(
         { valid: false, error: "Stripe não configurado" },
         { status: 500 },
       );
     }
+
+    // Inicializar Stripe apenas dentro do handler (runtime)
+    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+      apiVersion: "2025-02-24.acacia",
+    });
 
     // Criar cupom no Stripe
     // Usar código em minúsculas e sem caracteres especiais para ID do Stripe

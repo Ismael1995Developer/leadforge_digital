@@ -278,6 +278,8 @@ export async function getWooCommerceProducts(options?: {
     const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 segundos de timeout
 
     try {
+      console.error("[WOOCOMMERCE DEBUG] Fetching products from:", urlForLog);
+
       const response = await fetch(url, {
         method: "GET",
         headers: {
@@ -286,6 +288,12 @@ export async function getWooCommerceProducts(options?: {
         signal: controller.signal,
         // Cache por 5 minutos em produção
         next: { revalidate: 300 },
+      });
+
+      console.error("[WOOCOMMERCE DEBUG] Response received:", {
+        status: response.status,
+        statusText: response.statusText,
+        ok: response.ok,
       });
 
       // #region agent log
@@ -342,7 +350,15 @@ export async function getWooCommerceProducts(options?: {
       }
 
       const products: WooCommerceProduct[] = await response.json();
-      console.log(`✅ ${products.length} produtos encontrados`);
+      console.error(
+        `[WOOCOMMERCE DEBUG] ✅ ${products.length} produtos encontrados`,
+      );
+      console.error("[WOOCOMMERCE DEBUG] Products details:", {
+        count: products.length,
+        firstProductId: products[0]?.id,
+        firstProductName: products[0]?.name,
+        isArray: Array.isArray(products),
+      });
 
       // #region agent log
       fetch(
@@ -475,7 +491,21 @@ export async function getWooCommerceProducts(options?: {
       throw new Error("Erro desconhecido ao buscar produtos");
     }
   } catch (error) {
-    console.error("❌ Erro na integração WooCommerce:", error);
+    console.error(
+      "[WOOCOMMERCE DEBUG] ❌ ERROR in getWooCommerceProducts:",
+      error,
+    );
+    console.error("[WOOCOMMERCE DEBUG] Error details:", {
+      message: error instanceof Error ? error.message : "unknown",
+      name: error instanceof Error ? error.name : "unknown",
+      stack:
+        error instanceof Error ? error.stack?.substring(0, 1000) : "no stack",
+      isConfigError:
+        error instanceof Error && error.message.includes("não configurada"),
+      willReturnEmpty: !(
+        error instanceof Error && error.message.includes("não configurada")
+      ),
+    });
 
     // #region agent log
     fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
@@ -487,10 +517,15 @@ export async function getWooCommerceProducts(options?: {
         data: {
           errorMessage: error instanceof Error ? error.message : "unknown",
           errorName: error instanceof Error ? error.name : "unknown",
-          errorStack: error instanceof Error ? error.stack?.substring(0, 1000) : "no stack",
+          errorStack:
+            error instanceof Error
+              ? error.stack?.substring(0, 1000)
+              : "no stack",
           isConfigError:
             error instanceof Error && error.message.includes("não configurada"),
-          willReturnEmpty: !(error instanceof Error && error.message.includes("não configurada")),
+          willReturnEmpty: !(
+            error instanceof Error && error.message.includes("não configurada")
+          ),
         },
         timestamp: Date.now(),
         sessionId: "debug-session",
@@ -504,6 +539,10 @@ export async function getWooCommerceProducts(options?: {
     if (error instanceof Error && error.message.includes("não configurada")) {
       throw error;
     }
+
+    console.error(
+      "[WOOCOMMERCE DEBUG] ⚠️ Returning EMPTY array due to error (non-config error)",
+    );
 
     // #region agent log
     fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {

@@ -38,11 +38,24 @@ import {
 
 export const metadata: Metadata = lojaPageMetadata;
 
+// Forçar renderização dinâmica para evitar cache estático que pode mostrar versão antiga
+export const dynamic = 'force-dynamic';
+export const revalidate = 0; // Desabilitar cache
+
 export default async function LojaPage() {
   // Buscar produtos e categorias do WooCommerce
   let products: Awaited<ReturnType<typeof getWooCommerceProducts>> = [];
   let categories: Awaited<ReturnType<typeof getWooCommerceCategories>> = [];
   let errorMessage: string | null = null;
+
+  // Logs para servidor (aparecem em docker logs)
+  console.error("[LOJA DEBUG] LojaPage entry - NODE_ENV:", process.env.NODE_ENV);
+  console.error("[LOJA DEBUG] Env vars check:", {
+    WC_API_URL: !!process.env.WC_API_URL,
+    WC_CONSUMER_KEY: !!process.env.WC_CONSUMER_KEY,
+    WC_CONSUMER_SECRET: !!process.env.WC_CONSUMER_SECRET,
+    WC_API_URL_VALUE: process.env.WC_API_URL ? `${process.env.WC_API_URL.substring(0, 20)}...` : "undefined",
+  });
 
   // #region agent log
   fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
@@ -83,6 +96,8 @@ export default async function LojaPage() {
     }).catch(() => {});
     // #endregion
 
+    console.error("[LOJA DEBUG] Before Promise.all - fetching products and categories");
+    
     [products, categories] = await Promise.all([
       getWooCommerceProducts({
         perPage: 100, // Buscar mais produtos para filtragem
@@ -92,6 +107,13 @@ export default async function LojaPage() {
       }),
       getWooCommerceCategories(),
     ]);
+
+    console.error("[LOJA DEBUG] Promise.all success:", {
+      productsCount: products.length,
+      categoriesCount: categories.length,
+      productsIsArray: Array.isArray(products),
+      firstProductId: products[0]?.id,
+    });
 
     // #region agent log
     fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
@@ -113,7 +135,12 @@ export default async function LojaPage() {
     // #endregion
   } catch (error) {
     // Erro já é tratado dentro da função, retorna array vazio
-    console.error("Erro ao carregar dados:", error);
+    console.error("[LOJA DEBUG] ERROR in catch block:", error);
+    console.error("[LOJA DEBUG] Error details:", {
+      message: error instanceof Error ? error.message : "unknown",
+      name: error instanceof Error ? error.name : "unknown",
+      stack: error instanceof Error ? error.stack?.substring(0, 500) : "no stack",
+    });
     errorMessage = error instanceof Error ? error.message : "Erro desconhecido";
 
     // #region agent log
@@ -139,6 +166,15 @@ export default async function LojaPage() {
     }).catch(() => {});
     // #endregion
   }
+
+  console.error("[LOJA DEBUG] After try-catch:", {
+    productsCount: products.length,
+    hasError: !!errorMessage,
+    willShowError: products.length === 0,
+    errorMessage: errorMessage || null,
+    productsIsArray: Array.isArray(products),
+    nodeEnv: process.env.NODE_ENV,
+  });
 
   // #region agent log
   fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
@@ -191,6 +227,14 @@ export default async function LojaPage() {
 
   // Log adicional quando products.length === 0
   if (products.length === 0) {
+    console.error("[LOJA DEBUG] ⚠️ Products array is EMPTY - will show error message");
+    console.error("[LOJA DEBUG] Empty products details:", {
+      productsLength: products.length,
+      errorMessage: errorMessage || null,
+      errorIncludesNotConfigured: errorMessage?.includes("não configurada") || false,
+      willShowConfigMessage: errorMessage?.includes("não configurada") || false,
+    });
+    
     // #region agent log
     fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
       method: "POST",
@@ -211,6 +255,8 @@ export default async function LojaPage() {
       }),
     }).catch(() => {});
     // #endregion
+  } else {
+    console.error("[LOJA DEBUG] ✅ Products found:", products.length);
   }
 
   return (

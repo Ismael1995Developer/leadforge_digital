@@ -1,11 +1,21 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { ProductFilters } from "./ProductFilters";
 import { ProductsList } from "./ProductsList";
 import { useProducts } from "./ProductsContext";
 import type { Product, Category } from "../types";
+
+type SortOption =
+  | "default"
+  | "price-asc"
+  | "price-desc"
+  | "name-asc"
+  | "name-desc"
+  | "bestseller"
+  | "newest"
+  | "on-sale";
 
 interface LojaContentProps {
   products: Product[];
@@ -22,6 +32,7 @@ export function LojaContent({
 }: LojaContentProps) {
   const searchParams = useSearchParams();
   const [localFilteredProducts, setLocalFilteredProducts] = useState(products);
+  const [sortOption, setSortOption] = useState<SortOption>("default");
 
   // Tentar usar contexto se disponível
   let filteredProducts = localFilteredProducts;
@@ -78,6 +89,60 @@ export function LojaContent({
     }
   };
 
+  // Ordenar produtos
+  const sortedProducts = useMemo(() => {
+    const productsToSort = [...filteredProducts];
+
+    switch (sortOption) {
+      case "price-asc":
+        return productsToSort.sort((a, b) => {
+          const priceA = parseFloat(a.sale_price || a.price || "0");
+          const priceB = parseFloat(b.sale_price || b.price || "0");
+          return priceA - priceB;
+        });
+      case "price-desc":
+        return productsToSort.sort((a, b) => {
+          const priceA = parseFloat(a.sale_price || a.price || "0");
+          const priceB = parseFloat(b.sale_price || b.price || "0");
+          return priceB - priceA;
+        });
+      case "name-asc":
+        return productsToSort.sort((a, b) => a.name.localeCompare(b.name));
+      case "name-desc":
+        return productsToSort.sort((a, b) => b.name.localeCompare(a.name));
+      case "bestseller":
+        return productsToSort.sort((a, b) => {
+          const aIsBestseller =
+            a.meta_data?.some(
+              (m) => m.key === "_is_bestseller" && m.value === "yes",
+            ) ||
+            a.tags?.some((t) => t.name.toLowerCase().includes("mais vendido"));
+          const bIsBestseller =
+            b.meta_data?.some(
+              (m) => m.key === "_is_bestseller" && m.value === "yes",
+            ) ||
+            b.tags?.some((t) => t.name.toLowerCase().includes("mais vendido"));
+          if (aIsBestseller && !bIsBestseller) return -1;
+          if (!aIsBestseller && bIsBestseller) return 1;
+          return 0;
+        });
+      case "newest":
+        return productsToSort.sort((a, b) => {
+          const dateA = a.date_created ? new Date(a.date_created).getTime() : 0;
+          const dateB = b.date_created ? new Date(b.date_created).getTime() : 0;
+          return dateB - dateA;
+        });
+      case "on-sale":
+        return productsToSort.sort((a, b) => {
+          if (a.on_sale && !b.on_sale) return -1;
+          if (!a.on_sale && b.on_sale) return 1;
+          return 0;
+        });
+      default:
+        return productsToSort;
+    }
+  }, [filteredProducts, sortOption]);
+
   // Se mostrar apenas filtros (na sidebar)
   if (showFiltersOnly) {
     return (
@@ -93,15 +158,38 @@ export function LojaContent({
   if (showProductsOnly) {
     return (
       <div className="w-full">
-        <ProductsList products={filteredProducts} />
+        {/* Toolbar de Ordenação e Visualização */}
+        <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 bg-white rounded-lg border-2 border-zinc-200 shadow-sm">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-sm font-semibold text-zinc-700">
+              Ordenar por:
+            </span>
+            <select
+              value={sortOption}
+              onChange={(e) => setSortOption(e.target.value as SortOption)}
+              className="px-3 py-2 border-2 border-zinc-300 rounded-lg bg-white text-zinc-900 font-medium focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+            >
+              <option value="default">Padrão</option>
+              <option value="price-asc">Preço: Menor para Maior</option>
+              <option value="price-desc">Preço: Maior para Menor</option>
+              <option value="name-asc">Nome: A-Z</option>
+              <option value="name-desc">Nome: Z-A</option>
+              <option value="bestseller">Mais Vendidos</option>
+              <option value="newest">Mais Recentes</option>
+              <option value="on-sale">Em Oferta</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-zinc-700">
+              {sortedProducts.length}{" "}
+              {sortedProducts.length === 1 ? "produto" : "produtos"}
+            </span>
+          </div>
+        </div>
+        <ProductsList products={sortedProducts} />
       </div>
     );
   }
-
-  // Para mobile, usar produtos locais
-  const productsToShow = showProductsOnly
-    ? filteredProducts
-    : localFilteredProducts;
 
   // Layout padrão (para mobile ou fallback)
   return (
@@ -117,7 +205,35 @@ export function LojaContent({
 
       {/* Área de Produtos */}
       <div className="flex-1 w-full min-w-0">
-        <ProductsList products={productsToShow} />
+        {/* Toolbar de Ordenação */}
+        <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 bg-white rounded-lg border-2 border-zinc-200 shadow-sm">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-sm font-semibold text-zinc-700">
+              Ordenar por:
+            </span>
+            <select
+              value={sortOption}
+              onChange={(e) => setSortOption(e.target.value as SortOption)}
+              className="px-3 py-2 border-2 border-zinc-300 rounded-lg bg-white text-zinc-900 font-medium focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+            >
+              <option value="default">Padrão</option>
+              <option value="price-asc">Preço: Menor para Maior</option>
+              <option value="price-desc">Preço: Maior para Menor</option>
+              <option value="name-asc">Nome: A-Z</option>
+              <option value="name-desc">Nome: Z-A</option>
+              <option value="bestseller">Mais Vendidos</option>
+              <option value="newest">Mais Recentes</option>
+              <option value="on-sale">Em Oferta</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-zinc-700">
+              {sortedProducts.length}{" "}
+              {sortedProducts.length === 1 ? "produto" : "produtos"}
+            </span>
+          </div>
+        </div>
+        <ProductsList products={sortedProducts} />
       </div>
     </div>
   );

@@ -30,7 +30,11 @@ import { ProductFilters } from "./components/ProductFilters";
 import { ProductsProvider } from "./components/ProductsContext";
 import { LeadCapture } from "./components/LeadCapture";
 import { CountdownTimer } from "@/components/shared/CountdownTimer";
-import { lojaPageMetadata, generateStoreSchema, generateWebsiteSchema } from "@/lib/ecommerce-seo";
+import {
+  lojaPageMetadata,
+  generateStoreSchema,
+  generateWebsiteSchema,
+} from "@/lib/ecommerce-seo";
 
 export const metadata: Metadata = lojaPageMetadata;
 
@@ -40,7 +44,45 @@ export default async function LojaPage() {
   let categories: Awaited<ReturnType<typeof getWooCommerceCategories>> = [];
   let errorMessage: string | null = null;
 
+  // #region agent log
+  fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      location: "loja/page.tsx:37",
+      message: "LojaPage entry",
+      data: {
+        envCheck: {
+          wcApiUrl: !!process.env.WC_API_URL,
+          wcConsumerKey: !!process.env.WC_CONSUMER_KEY,
+          wcConsumerSecret: !!process.env.WC_CONSUMER_SECRET,
+        },
+      },
+      timestamp: Date.now(),
+      sessionId: "debug-session",
+      runId: "run1",
+      hypothesisId: "A",
+    }),
+  }).catch(() => {});
+  // #endregion
+
   try {
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "loja/page.tsx:44",
+        message: "Before Promise.all",
+        data: {},
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "B",
+      }),
+    }).catch(() => {});
+    // #endregion
+
     [products, categories] = await Promise.all([
       getWooCommerceProducts({
         perPage: 100, // Buscar mais produtos para filtragem
@@ -50,11 +92,73 @@ export default async function LojaPage() {
       }),
       getWooCommerceCategories(),
     ]);
+
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "loja/page.tsx:53",
+        message: "Promise.all success",
+        data: {
+          productsCount: products.length,
+          categoriesCount: categories.length,
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "B",
+      }),
+    }).catch(() => {});
+    // #endregion
   } catch (error) {
     // Erro já é tratado dentro da função, retorna array vazio
     console.error("Erro ao carregar dados:", error);
     errorMessage = error instanceof Error ? error.message : "Erro desconhecido";
+
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "loja/page.tsx:57",
+        message: "Catch block executed",
+        data: {
+          errorMessage,
+          errorName: error instanceof Error ? error.name : "unknown",
+          errorStack:
+            error instanceof Error
+              ? error.stack?.substring(0, 500)
+              : "no stack",
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "B",
+      }),
+    }).catch(() => {});
+    // #endregion
   }
+
+  // #region agent log
+  fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      location: "loja/page.tsx:62",
+      message: "After try-catch",
+      data: {
+        productsCount: products.length,
+        hasError: !!errorMessage,
+        willShowError: products.length === 0,
+      },
+      timestamp: Date.now(),
+      sessionId: "debug-session",
+      runId: "run1",
+      hypothesisId: "C",
+    }),
+  }).catch(() => {});
+  // #endregion
 
   // Schema.org para Store e Website
   const storeSchema = generateStoreSchema();

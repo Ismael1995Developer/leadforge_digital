@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Truck,
   Shield,
+  Clock,
 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
@@ -102,7 +103,7 @@ export function ProductsList({ products }: ProductsListProps) {
 
   // Adicionar skeletons se tiver menos produtos que o mínimo
   while (displayProducts.length < minGridSlots && displayProducts.length > 0) {
-    displayProducts.push(null as unknown as typeof products[0]); // Placeholder para skeleton
+    displayProducts.push(null as unknown as (typeof products)[0]); // Placeholder para skeleton
   }
 
   return (
@@ -190,7 +191,7 @@ export function ProductsList({ products }: ProductsListProps) {
             <Card
               key={product.id}
               hover
-              className="group flex flex-col overflow-hidden bg-white border-2 border-zinc-300 shadow-md hover:shadow-xl hover:border-orange-300 transition-all duration-300 card-hover rounded-xl"
+              className="group flex flex-col overflow-hidden bg-white border-2 border-zinc-200 shadow-lg hover:shadow-2xl hover:border-orange-400 transition-all duration-300 card-hover rounded-xl"
             >
               {/* Imagem do Produto */}
               <div className="relative w-full aspect-square bg-gradient-to-br from-zinc-50 to-zinc-100 overflow-hidden rounded-t-xl">
@@ -227,15 +228,16 @@ export function ProductsList({ products }: ProductsListProps) {
                       ÚLTIMAS UNIDADES
                     </div>
                   )}
-                  {isOnSale && discountPercent > 0 && (
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center gap-1 bg-gradient-to-r from-red-600 to-red-700 text-white px-3 py-1.5 rounded-full text-xs font-bold shadow-xl backdrop-blur-sm border border-red-400/30">
-                        <Percent className="h-3.5 w-3.5" />
-                        {discountPercent} OFF
-                      </div>
-                      <div className="bg-gradient-to-r from-amber-600 to-orange-600 text-white px-3 py-1.5 rounded-full text-xs font-bold shadow-xl text-center backdrop-blur-sm border border-orange-400/30">
-                        IMPERDÍVEL
-                      </div>
+                  {isOnSale && discountPercent > 0 && !hasActiveCountdown && (
+                    <div className="bg-gradient-to-r from-red-600 to-red-700 text-white px-3 py-1.5 rounded-full text-xs font-bold shadow-xl backdrop-blur-sm border border-red-400/30 flex items-center gap-1">
+                      <Percent className="h-3.5 w-3.5" />
+                      {discountPercent}% OFF
+                    </div>
+                  )}
+                  {isOnSale && discountPercent > 0 && hasActiveCountdown && (
+                    <div className="bg-gradient-to-r from-red-600 to-red-700 text-white px-3 py-1.5 rounded-full text-xs font-bold shadow-xl backdrop-blur-sm border border-red-400/30 flex items-center gap-1">
+                      <Percent className="h-3.5 w-3.5" />
+                      {discountPercent}% OFF
                     </div>
                   )}
                   {product.stock_status === "outofstock" && (
@@ -264,11 +266,25 @@ export function ProductsList({ products }: ProductsListProps) {
                   isNewProduct={isNewProduct}
                 />
 
-                {/* Countdown Timer (se houver oferta ativa) - Na parte inferior da imagem */}
+                {/* Countdown Timer e Badge OFERTA IMPERDÍVEL (se houver oferta ativa) - Na parte inferior da imagem */}
                 {hasActiveCountdown && (
-                  <div className="absolute bottom-3 left-3 right-3 z-10">
-                    <div className="bg-black/80 backdrop-blur-sm rounded-lg p-2 border border-red-500/50 shadow-lg">
-                      <CountdownTimer endDate={saleEndDate!} />
+                  <div className="absolute bottom-3 left-3 right-3 z-10 space-y-2">
+                    {/* Badge OFERTA IMPERDÍVEL */}
+                    <div className="bg-gradient-to-r from-amber-600 to-orange-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold text-center shadow-xl backdrop-blur-sm border border-orange-400/30">
+                      OFERTA IMPERDÍVEL
+                    </div>
+                    {/* Countdown Timer */}
+                    <div className="bg-black/85 backdrop-blur-sm rounded-lg p-2.5 border-2 border-orange-500/60 shadow-xl">
+                      <div className="flex items-center justify-center gap-2 mb-1">
+                        <Clock className="h-3.5 w-3.5 text-orange-400 animate-pulse" />
+                        <span className="text-[10px] font-bold text-white uppercase tracking-wide">
+                          Termina em
+                        </span>
+                      </div>
+                      <CountdownTimer
+                        endDate={saleEndDate!}
+                        variant="compact"
+                      />
                     </div>
                   </div>
                 )}
@@ -307,7 +323,7 @@ export function ProductsList({ products }: ProductsListProps) {
                 <div className="mb-4">
                   <div className="flex items-baseline gap-2 flex-wrap mb-1.5">
                     {isOnSale && regularPrice && (
-                      <span className="text-sm text-zinc-500 line-through font-medium">
+                      <span className="text-sm text-zinc-500 line-through font-semibold">
                         R${" "}
                         {regularPrice.toLocaleString("pt-BR", {
                           minimumFractionDigits: 2,
@@ -323,7 +339,7 @@ export function ProductsList({ products }: ProductsListProps) {
                       })}
                     </span>
                   </div>
-                  <p className="text-sm text-zinc-700 font-medium">
+                  <p className="text-sm text-zinc-800 font-semibold">
                     ou 12x de R${" "}
                     {installmentValue.toLocaleString("pt-BR", {
                       minimumFractionDigits: 2,

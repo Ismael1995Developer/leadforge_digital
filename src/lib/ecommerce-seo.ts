@@ -35,7 +35,8 @@ export function generateStoreSchema() {
     "@context": "https://schema.org",
     "@type": "Store",
     name: "Code Dev - Loja Online",
-    description: "Loja online com produtos premium, entrega rápida e garantia de qualidade",
+    description:
+      "Loja online com produtos premium, entrega rápida e garantia de qualidade",
     url: "https://ismael-correia.dev/loja",
     image: "https://ismael-correia.dev/Online_shop.png",
     logo: "https://ismael-correia.dev/Online_shop.png",
@@ -84,7 +85,9 @@ export function generateProductSchema(product: {
   date_modified?: string;
 }) {
   const price = parseFloat(product.sale_price || product.price);
-  const regularPrice = product.regular_price ? parseFloat(product.regular_price) : null;
+  const regularPrice = product.regular_price
+    ? parseFloat(product.regular_price)
+    : null;
   const isOnSale = product.sale_price && regularPrice && regularPrice > price;
 
   const baseOffer = {
@@ -92,10 +95,13 @@ export function generateProductSchema(product: {
     url: product.permalink,
     priceCurrency: "BRL",
     price: price.toFixed(2),
-    priceValidUntil: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    availability: product.stock_status === "instock"
-      ? "https://schema.org/InStock"
-      : "https://schema.org/OutOfStock",
+    priceValidUntil: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split("T")[0],
+    availability:
+      product.stock_status === "instock"
+        ? "https://schema.org/InStock"
+        : "https://schema.org/OutOfStock",
     itemCondition: "https://schema.org/NewCondition",
     seller: {
       "@type": "Organization",
@@ -108,8 +114,9 @@ export function generateProductSchema(product: {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
-    description: product.short_description.replace(/<[^>]*>/g, "") || 
-                 product.description.replace(/<[^>]*>/g, "").substring(0, 500),
+    description:
+      product.short_description.replace(/<[^>]*>/g, "") ||
+      product.description.replace(/<[^>]*>/g, "").substring(0, 500),
     image: product.images?.map((img) => img.src) || [],
     sku: product.sku || `PROD-${product.id}`,
     mpn: product.sku || `PROD-${product.id}`,
@@ -118,14 +125,17 @@ export function generateProductSchema(product: {
       name: "Code Dev",
     },
     category: product.categories?.[0]?.name || "Produtos",
-    offers: isOnSale && regularPrice ? {
-      "@type": "AggregateOffer",
-      lowPrice: price.toFixed(2),
-      highPrice: regularPrice.toFixed(2),
-      priceCurrency: "BRL",
-      offerCount: "1",
-      offers: [baseOffer],
-    } : baseOffer,
+    offers:
+      isOnSale && regularPrice
+        ? {
+            "@type": "AggregateOffer",
+            lowPrice: price.toFixed(2),
+            highPrice: regularPrice.toFixed(2),
+            priceCurrency: "BRL",
+            offerCount: "1",
+            offers: [baseOffer],
+          }
+        : baseOffer,
     aggregateRating: {
       "@type": "AggregateRating",
       ratingValue: "4.9",
@@ -141,7 +151,8 @@ export function generateProductSchema(product: {
           name: "Cliente Verificado",
         },
         datePublished: product.date_created || new Date().toISOString(),
-        reviewBody: "Produto de excelente qualidade, entrega rápida e conforme o esperado.",
+        reviewBody:
+          "Produto de excelente qualidade, entrega rápida e conforme o esperado.",
         reviewRating: {
           "@type": "Rating",
           ratingValue: "5",
@@ -149,17 +160,23 @@ export function generateProductSchema(product: {
         },
       },
     ],
-    ...(product.date_created ? {
-      releaseDate: product.date_created,
-    } : {}),
-    ...(product.date_modified ? {
-      dateModified: product.date_modified,
-    } : {}),
+    ...(product.date_created
+      ? {
+          releaseDate: product.date_created,
+        }
+      : {}),
+    ...(product.date_modified
+      ? {
+          dateModified: product.date_modified,
+        }
+      : {}),
   };
 }
 
 // Schema.org para BreadcrumbList
-export function generateBreadcrumbSchema(items: Array<{ name: string; url: string }>) {
+export function generateBreadcrumbSchema(
+  items: Array<{ name: string; url: string }>,
+) {
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -183,7 +200,8 @@ export function generateWebsiteSchema() {
       "@type": "SearchAction",
       target: {
         "@type": "EntryPoint",
-        urlTemplate: "https://ismael-correia.dev/loja?search={search_term_string}",
+        urlTemplate:
+          "https://ismael-correia.dev/loja?search={search_term_string}",
       },
       "query-input": "required name=search_term_string",
     },
@@ -248,34 +266,38 @@ export function generateProductMetadata(product: {
   sale_price: string;
   categories: Array<{ name: string }>;
 }) {
-  const description = product.short_description.replace(/<[^>]*>/g, "") || 
-                      product.description.replace(/<[^>]*>/g, "").substring(0, 160);
+  const description =
+    product.short_description.replace(/<[^>]*>/g, "") ||
+    product.description.replace(/<[^>]*>/g, "").substring(0, 160);
 
   return {
     ...ecommerceBaseMetadata,
     title: `${product.name} | Compre Online | Code Dev`,
-    description: description || `Compre ${product.name} na nossa loja online. Entrega rápida e garantia de qualidade.`,
+    description:
+      description ||
+      `Compre ${product.name} na nossa loja online. Entrega rápida e garantia de qualidade.`,
     keywords: [
       product.name,
-      ...(product.categories?.map(c => c.name) || []),
+      ...(product.categories?.map((c) => c.name) || []),
       "comprar online",
       "loja online",
       "entrega rápida",
       "garantia",
     ],
     openGraph: {
-      type: "product",
+      type: "website",
       locale: "pt_BR",
       url: `https://ismael-correia.dev/loja/produtos/${product.slug}`,
       title: product.name,
       description: description,
       siteName: "Code Dev - Loja Online",
-      images: product.images?.map(img => ({
-        url: img.src,
-        width: 1200,
-        height: 630,
-        alt: img.alt || product.name,
-      })) || [],
+      images:
+        product.images?.map((img) => ({
+          url: img.src,
+          width: 1200,
+          height: 630,
+          alt: img.alt || product.name,
+        })) || [],
     },
     twitter: {
       card: "summary_large_image",

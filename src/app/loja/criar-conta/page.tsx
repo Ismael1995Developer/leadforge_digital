@@ -104,7 +104,10 @@ export default function CriarContaPage() {
         window.location.href = "/loja/conta";
       }, 2000);
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : "Erro ao criar conta. Tente novamente.";
+      const errorMessage =
+        err instanceof Error
+          ? err.message
+          : "Erro ao criar conta. Tente novamente.";
       setError(errorMessage);
     } finally {
       setLoading(false);

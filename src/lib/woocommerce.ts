@@ -82,7 +82,49 @@ export function getWooCommerceConfig(): WooCommerceApiConfig {
   const consumerKey = process.env.WC_CONSUMER_KEY;
   const consumerSecret = process.env.WC_CONSUMER_SECRET;
 
+  // #region agent log
+  fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      location: "woocommerce.ts:80",
+      message: "getWooCommerceConfig entry",
+      data: {
+        hasUrl: !!url,
+        hasKey: !!consumerKey,
+        hasSecret: !!consumerSecret,
+        urlLength: url?.length || 0,
+        keyLength: consumerKey?.length || 0,
+        secretLength: consumerSecret?.length || 0,
+      },
+      timestamp: Date.now(),
+      sessionId: "debug-session",
+      runId: "run1",
+      hypothesisId: "A",
+    }),
+  }).catch(() => {});
+  // #endregion
+
   if (!url || !consumerKey || !consumerSecret) {
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:86",
+        message: "Config validation failed",
+        data: {
+          missingUrl: !url,
+          missingKey: !consumerKey,
+          missingSecret: !consumerSecret,
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "A",
+      }),
+    }).catch(() => {});
+    // #endregion
     throw new Error(
       "WooCommerce API não configurada. Configure WC_API_URL, WC_CONSUMER_KEY e WC_CONSUMER_SECRET nas variáveis de ambiente.",
     );
@@ -117,6 +159,22 @@ export function getWooCommerceConfig(): WooCommerceApiConfig {
   if (process.env.NODE_ENV === "development") {
     console.log("🔧 URL WooCommerce normalizada:", normalizedUrl);
   }
+
+  // #region agent log
+  fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      location: "woocommerce.ts:125",
+      message: "getWooCommerceConfig success",
+      data: { normalizedUrl, urlLength: normalizedUrl.length },
+      timestamp: Date.now(),
+      sessionId: "debug-session",
+      runId: "run1",
+      hypothesisId: "C",
+    }),
+  }).catch(() => {});
+  // #endregion
 
   return {
     url: normalizedUrl,
@@ -199,6 +257,22 @@ export async function getWooCommerceProducts(options?: {
       .replace(/consumer_secret=[^&]*/, "consumer_secret=***");
     console.log("🔍 Buscando produtos WooCommerce:", urlForLog);
 
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:200",
+        message: "Before fetch",
+        data: { urlForLog, urlLength: url.length },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "C",
+      }),
+    }).catch(() => {});
+    // #endregion
+
     // Criar AbortController para timeout
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 segundos de timeout
@@ -213,6 +287,29 @@ export async function getWooCommerceProducts(options?: {
         // Cache por 5 minutos em produção
         next: { revalidate: 300 },
       });
+
+      // #region agent log
+      fetch(
+        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            location: "woocommerce.ts:217",
+            message: "Fetch response received",
+            data: {
+              status: response.status,
+              statusText: response.statusText,
+              ok: response.ok,
+            },
+            timestamp: Date.now(),
+            sessionId: "debug-session",
+            runId: "run1",
+            hypothesisId: "D",
+          }),
+        },
+      ).catch(() => {});
+      // #endregion
 
       clearTimeout(timeoutId);
 
@@ -246,13 +343,77 @@ export async function getWooCommerceProducts(options?: {
 
       const products: WooCommerceProduct[] = await response.json();
       console.log(`✅ ${products.length} produtos encontrados`);
+
+      // #region agent log
+      fetch(
+        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            location: "woocommerce.ts:249",
+            message: "Products fetched successfully",
+            data: { productsCount: products.length },
+            timestamp: Date.now(),
+            sessionId: "debug-session",
+            runId: "run1",
+            hypothesisId: "D",
+          }),
+        },
+      ).catch(() => {});
+      // #endregion
+
       return products;
     } catch (fetchError: unknown) {
       clearTimeout(timeoutId);
 
+      // #region agent log
+      fetch(
+        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            location: "woocommerce.ts:250",
+            message: "Fetch error caught",
+            data: {
+              errorName:
+                fetchError instanceof Error ? fetchError.name : "unknown",
+              errorMessage:
+                fetchError instanceof Error ? fetchError.message : "unknown",
+              isAbortError:
+                fetchError instanceof Error && fetchError.name === "AbortError",
+            },
+            timestamp: Date.now(),
+            sessionId: "debug-session",
+            runId: "run1",
+            hypothesisId: "E",
+          }),
+        },
+      ).catch(() => {});
+      // #endregion
+
       if (fetchError instanceof Error) {
         // Verificar se foi timeout
         if (fetchError.name === "AbortError") {
+          // #region agent log
+          fetch(
+            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                location: "woocommerce.ts:256",
+                message: "Timeout error",
+                data: {},
+                timestamp: Date.now(),
+                sessionId: "debug-session",
+                runId: "run1",
+                hypothesisId: "E",
+              }),
+            },
+          ).catch(() => {});
+          // #endregion
           throw new Error(
             "Timeout ao conectar com WooCommerce. Verifique se o servidor está acessível.",
           );
@@ -264,11 +425,50 @@ export async function getWooCommerceProducts(options?: {
           fetchError.message.includes("ECONNREFUSED") ||
           fetchError.message.includes("ENOTFOUND")
         ) {
+          // #region agent log
+          fetch(
+            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                location: "woocommerce.ts:267",
+                message: "Network error",
+                data: {
+                  errorMessage: fetchError.message,
+                  configUrl: config.url,
+                },
+                timestamp: Date.now(),
+                sessionId: "debug-session",
+                runId: "run1",
+                hypothesisId: "E",
+              }),
+            },
+          ).catch(() => {});
+          // #endregion
           throw new Error(
             `Não foi possível conectar ao servidor WooCommerce. Verifique se a URL ${config.url} está correta e acessível.`,
           );
         }
 
+        // #region agent log
+        fetch(
+          "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              location: "woocommerce.ts:272",
+              message: "Other error thrown",
+              data: { errorMessage: fetchError.message },
+              timestamp: Date.now(),
+              sessionId: "debug-session",
+              runId: "run1",
+              hypothesisId: "E",
+            }),
+          },
+        ).catch(() => {});
+        // #endregion
         throw fetchError;
       }
 
@@ -276,6 +476,26 @@ export async function getWooCommerceProducts(options?: {
     }
   } catch (error) {
     console.error("❌ Erro na integração WooCommerce:", error);
+
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:277",
+        message: "Outer catch block",
+        data: {
+          errorMessage: error instanceof Error ? error.message : "unknown",
+          isConfigError:
+            error instanceof Error && error.message.includes("não configurada"),
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "B",
+      }),
+    }).catch(() => {});
+    // #endregion
 
     // Se for erro de configuração, não retornar array vazio (para mostrar erro)
     if (error instanceof Error && error.message.includes("não configurada")) {

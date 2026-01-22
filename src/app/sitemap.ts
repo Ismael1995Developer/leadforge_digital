@@ -132,8 +132,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Produtos individuais - Alta prioridade
   const productPages: MetadataRoute.Sitemap = products.map((product) => ({
     url: `${baseUrl}/loja/produtos/${product.slug}`,
-    lastModified: product.date_modified 
-      ? new Date(product.date_modified) 
+    lastModified: product.date_modified
+      ? new Date(product.date_modified)
       : currentDate,
     changeFrequency: "weekly" as const,
     priority: 0.9,
@@ -179,10 +179,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ];
 
-  return [
-    ...staticPages,
-    ...ecommercePages,
-    ...productPages,
-    ...policyPages,
-  ];
+  return [...staticPages, ...ecommercePages, ...productPages, ...policyPages];
 }

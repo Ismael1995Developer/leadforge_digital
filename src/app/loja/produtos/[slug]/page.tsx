@@ -21,7 +21,11 @@ import Link from "next/link";
 import { ShippingCalculator } from "./components/ShippingCalculator";
 import { ProductVariations } from "./components/ProductVariations";
 import { BuyButton } from "./components/BuyButton";
-import { generateProductMetadata, generateProductSchema, generateBreadcrumbSchema } from "@/lib/ecommerce-seo";
+import {
+  generateProductMetadata,
+  generateProductSchema,
+  generateBreadcrumbSchema,
+} from "@/lib/ecommerce-seo";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -83,15 +87,19 @@ export default async function ProdutoPage({ params }: PageProps) {
 
   // Schema.org completo para SEO
   const productSchema = generateProductSchema(product);
-  
+
   // Breadcrumbs para SEO
   const breadcrumbSchema = generateBreadcrumbSchema([
     { name: "Início", url: "https://ismael-correia.dev" },
     { name: "Loja", url: "https://ismael-correia.dev/loja" },
-    ...(product.categories?.length > 0 ? [{
-      name: product.categories[0].name,
-      url: `https://ismael-correia.dev/loja?categoria=${product.categories[0].slug}`,
-    }] : []),
+    ...(product.categories?.length > 0
+      ? [
+          {
+            name: product.categories[0].name,
+            url: `https://ismael-correia.dev/loja?categoria=${product.categories[0].slug}`,
+          },
+        ]
+      : []),
     { name: product.name, url: product.permalink },
   ]);
 
@@ -139,10 +147,10 @@ export default async function ProdutoPage({ params }: PageProps) {
               <span className="text-zinc-900 font-medium">{product.name}</span>
             </nav>
 
-            <div className="grid lg:grid-cols-2 gap-8 mb-12">
+            <div className="grid lg:grid-cols-2 gap-8 lg:gap-12 mb-12">
               {/* Galeria de Imagens */}
               <div className="space-y-4">
-                <div className="relative w-full aspect-square bg-zinc-900 rounded-lg overflow-hidden">
+                <div className="relative w-full aspect-square bg-gradient-to-br from-zinc-50 to-zinc-100 rounded-xl overflow-hidden shadow-xl border-2 border-zinc-200">
                   {product.images?.[0]?.src ? (
                     <Image
                       src={product.images[0].src}
@@ -160,12 +168,12 @@ export default async function ProdutoPage({ params }: PageProps) {
                   )}
                   {isOnSale && discountPercent > 0 && (
                     <div className="absolute top-4 left-4 flex flex-col gap-2 z-10">
-                      <div className="flex items-center gap-1 bg-gradient-to-r from-red-500 to-red-600 text-white px-3 py-1.5 rounded-full text-sm font-bold shadow-lg">
+                      <div className="flex items-center gap-1 bg-gradient-to-r from-red-600 to-red-700 text-white px-4 py-2 rounded-full text-sm font-bold shadow-xl backdrop-blur-sm border border-red-400/30">
                         <Percent className="h-4 w-4" />
-                        {discountPercent} OFF
+                        {discountPercent}% OFF
                       </div>
-                      <div className="bg-gradient-to-r from-amber-500 to-orange-500 text-white px-3 py-1.5 rounded-full text-sm font-bold shadow-lg text-center">
-                        IMPERDÍVEL
+                      <div className="bg-gradient-to-r from-amber-600 to-orange-600 text-white px-4 py-2 rounded-full text-sm font-bold shadow-xl text-center backdrop-blur-sm border border-orange-400/30">
+                        OFERTA IMPERDÍVEL
                       </div>
                     </div>
                   )}
@@ -173,11 +181,11 @@ export default async function ProdutoPage({ params }: PageProps) {
 
                 {/* Miniaturas (se houver mais imagens) */}
                 {product.images && product.images.length > 1 && (
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-4 gap-3">
                     {product.images.slice(1, 5).map((image, index) => (
                       <div
                         key={index}
-                        className="relative aspect-square bg-zinc-100 rounded-lg overflow-hidden"
+                        className="relative aspect-square bg-gradient-to-br from-zinc-50 to-zinc-100 rounded-lg overflow-hidden border-2 border-zinc-200 shadow-md hover:shadow-lg transition-all duration-200 cursor-pointer hover:border-orange-400"
                       >
                         <Image
                           src={image.src}
@@ -198,35 +206,39 @@ export default async function ProdutoPage({ params }: PageProps) {
               {/* Informações do Produto */}
               <div className="space-y-6">
                 {product.categories && product.categories.length > 0 && (
-                  <span className="inline-block text-sm text-orange-500 font-medium">
+                  <span className="inline-block text-sm text-orange-600 font-semibold uppercase tracking-wide">
                     {product.categories[0].name}
                   </span>
                 )}
 
-                <h1 className="text-3xl sm:text-4xl font-bold text-zinc-900">
+                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-zinc-900 leading-tight">
                   {product.name}
                 </h1>
 
                 {/* Avaliação */}
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
                   <div className="flex items-center gap-1">
                     {[...Array(5)].map((_, i) => (
                       <Star
                         key={i}
-                        className="h-5 w-5 fill-orange-400 text-orange-400"
+                        className="h-5 w-5 fill-orange-500 text-orange-500"
                       />
                     ))}
                   </div>
-                  <span className="text-sm text-zinc-600">(4.9/5.0)</span>
-                  <span className="text-sm text-zinc-400">•</span>
-                  <span className="text-sm text-zinc-600">12 avaliações</span>
+                  <span className="text-base text-zinc-800 font-semibold">
+                    (4.9/5.0)
+                  </span>
+                  <span className="text-zinc-400">•</span>
+                  <span className="text-base text-zinc-700 font-medium">
+                    12 avaliações
+                  </span>
                 </div>
 
                 {/* Preço */}
-                <div className="space-y-2">
-                  <div className="flex items-baseline gap-3">
+                <div className="space-y-3 p-6 bg-gradient-to-br from-orange-50 to-orange-100 rounded-xl border-2 border-orange-200">
+                  <div className="flex items-baseline gap-3 flex-wrap">
                     {isOnSale && regularPrice && (
-                      <span className="text-xl text-zinc-400 line-through">
+                      <span className="text-xl text-zinc-500 line-through font-semibold">
                         R${" "}
                         {regularPrice.toLocaleString("pt-BR", {
                           minimumFractionDigits: 2,
@@ -234,7 +246,7 @@ export default async function ProdutoPage({ params }: PageProps) {
                         })}
                       </span>
                     )}
-                    <span className="text-4xl font-bold text-orange-500">
+                    <span className="text-4xl lg:text-5xl font-extrabold text-orange-600">
                       R${" "}
                       {price.toLocaleString("pt-BR", {
                         minimumFractionDigits: 2,
@@ -242,16 +254,16 @@ export default async function ProdutoPage({ params }: PageProps) {
                       })}
                     </span>
                   </div>
-                  <p className="text-lg text-zinc-600">
+                  <p className="text-base text-zinc-800 font-semibold">
                     ou 12x de R${" "}
                     {installmentValue.toLocaleString("pt-BR", {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}{" "}
-                    <span className="text-orange-500">sem juros</span>
+                    <span className="text-orange-600 font-bold">sem juros</span>
                   </p>
                   {isOnSale && regularPrice && (
-                    <p className="text-sm text-orange-500">
+                    <p className="text-sm text-orange-600 font-bold">
                       Economize R${" "}
                       {(regularPrice - price).toLocaleString("pt-BR", {
                         minimumFractionDigits: 2,

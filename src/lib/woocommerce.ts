@@ -486,8 +486,11 @@ export async function getWooCommerceProducts(options?: {
         message: "Outer catch block",
         data: {
           errorMessage: error instanceof Error ? error.message : "unknown",
+          errorName: error instanceof Error ? error.name : "unknown",
+          errorStack: error instanceof Error ? error.stack?.substring(0, 1000) : "no stack",
           isConfigError:
             error instanceof Error && error.message.includes("não configurada"),
+          willReturnEmpty: !(error instanceof Error && error.message.includes("não configurada")),
         },
         timestamp: Date.now(),
         sessionId: "debug-session",
@@ -501,6 +504,24 @@ export async function getWooCommerceProducts(options?: {
     if (error instanceof Error && error.message.includes("não configurada")) {
       throw error;
     }
+
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:506",
+        message: "Returning empty array due to error",
+        data: {
+          errorMessage: error instanceof Error ? error.message : "unknown",
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "B",
+      }),
+    }).catch(() => {});
+    // #endregion
 
     // Retornar array vazio em caso de erro para não quebrar a página
     return [];

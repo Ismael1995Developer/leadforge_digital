@@ -151,6 +151,9 @@ export default async function LojaPage() {
         productsCount: products.length,
         hasError: !!errorMessage,
         willShowError: products.length === 0,
+        errorMessage: errorMessage || null,
+        productsIsArray: Array.isArray(products),
+        nodeEnv: process.env.NODE_ENV,
       },
       timestamp: Date.now(),
       sessionId: "debug-session",
@@ -163,6 +166,52 @@ export default async function LojaPage() {
   // Schema.org para Store e Website
   const storeSchema = generateStoreSchema();
   const websiteSchema = generateWebsiteSchema();
+
+  // #region agent log
+  fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      location: "loja/page.tsx:180",
+      message: "Before render condition check",
+      data: {
+        productsLength: products.length,
+        willRenderProducts: products.length > 0,
+        errorMessage: errorMessage || null,
+        productsType: typeof products,
+        productsConstructor: products?.constructor?.name,
+      },
+      timestamp: Date.now(),
+      sessionId: "debug-session",
+      runId: "run1",
+      hypothesisId: "F",
+    }),
+  }).catch(() => {});
+  // #endregion
+
+  // Log adicional quando products.length === 0
+  if (products.length === 0) {
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "loja/page.tsx:195",
+        message: "Products array is empty - will show error",
+        data: {
+          productsLength: products.length,
+          errorMessage: errorMessage || null,
+          errorIncludesNotConfigured: errorMessage?.includes("não configurada") || false,
+          willShowConfigMessage: errorMessage?.includes("não configurada") || false,
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "F",
+      }),
+    }).catch(() => {});
+    // #endregion
+  }
 
   return (
     <div className="min-h-screen bg-white flex flex-col">

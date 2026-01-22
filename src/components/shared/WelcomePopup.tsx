@@ -3,41 +3,116 @@
 import { useState, useEffect } from "react";
 import { User, Heart } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+
+interface UserData {
+  name: string;
+  firstVisitDate: string; // ISO string
+  lastActivityDate: string; // ISO string
+}
+
 export function WelcomePopup() {
   const [isOpen, setIsOpen] = useState(false);
   const [name, setName] = useState("");
   const [isReturning, setIsReturning] = useState(false);
 
   useEffect(() => {
-    // Verificar se estamos no cliente antes de acessar localStorage
-    if (typeof window !== "undefined") {
-      // Verificar se já existe um nome salvo no localStorage
-      const savedName = localStorage.getItem("userName");
-      const hasVisited = localStorage.getItem("hasVisited");
+    if (typeof window === "undefined") return;
 
-      if (savedName) {
-        setIsReturning(true);
-        setName(savedName);
+    const userDataStr = localStorage.getItem("userData");
+    const now = new Date();
+    
+    // Verificar se é primeiro acesso ou cookies expiraram (3 meses)
+    let shouldShowFirstVisit = false;
+    let userData: UserData | null = null;
+
+    if (userDataStr) {
+      try {
+        const parsedData = JSON.parse(userDataStr) as UserData;
+        if (parsedData && parsedData.firstVisitDate) {
+          const firstVisitDate = new Date(parsedData.firstVisitDate);
+          const monthsSinceFirstVisit = 
+            (now.getTime() - firstVisitDate.getTime()) / (1000 * 60 * 60 * 24 * 30);
+          
+          // Se passou 3 meses desde o primeiro acesso, considerar como novo acesso
+          if (monthsSinceFirstVisit >= 3) {
+            shouldShowFirstVisit = true;
+            // Limpar dados antigos
+            localStorage.removeItem("userData");
+            localStorage.removeItem("hasVisited");
+            userData = null;
+          } else {
+            // Dados válidos e dentro do período de 3 meses
+            userData = parsedData;
+          }
+        } else {
+          // Dados inválidos, considerar como primeiro acesso
+          shouldShowFirstVisit = true;
+          userData = null;
+        }
+      } catch {
+        // Se houver erro ao parsear, considerar como primeiro acesso
+        shouldShowFirstVisit = true;
+        userData = null;
       }
+    } else {
+      // Primeiro acesso - não existe userData
+      shouldShowFirstVisit = true;
+    }
 
-      // Mostrar popup apenas se não tiver visitado antes ou se for retorno
-      if (!hasVisited || savedName) {
+    // Se é primeiro acesso (ou após 3 meses)
+    if (shouldShowFirstVisit) {
+      const timer = setTimeout(() => {
+        setIsOpen(true);
+        setIsReturning(false);
+      }, 1000);
+      return () => clearTimeout(timer);
+    }
+
+    // Se já tem dados do usuário, verificar inatividade
+    if (userData && userData.name) {
+      const lastActivityDate = new Date(userData.lastActivityDate);
+      const monthsSinceLastActivity = 
+        (now.getTime() - lastActivityDate.getTime()) / (1000 * 60 * 60 * 24 * 30);
+      
+      // Se ficou inativo por 2 meses ou mais, mostrar popup de retorno
+      if (monthsSinceLastActivity >= 2) {
+        setName(userData.name);
+        setIsReturning(true);
         const timer = setTimeout(() => {
           setIsOpen(true);
-        }, 1000); // Delay de 1 segundo para melhor UX
-
+        }, 1000);
         return () => clearTimeout(timer);
+      }
+    }
+  }, []);
+
+  // Atualizar última atividade quando o componente monta
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    
+    const userDataStr = localStorage.getItem("userData");
+    if (userDataStr) {
+      try {
+        const userData: UserData = JSON.parse(userDataStr);
+        userData.lastActivityDate = new Date().toISOString();
+        localStorage.setItem("userData", JSON.stringify(userData));
+      } catch {
+        // Ignorar erro
       }
     }
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (name.trim()) {
-      if (typeof window !== "undefined") {
-        localStorage.setItem("userName", name.trim());
-        localStorage.setItem("hasVisited", "true");
-      }
+    if (name.trim() && typeof window !== "undefined") {
+      const userData: UserData = {
+        name: name.trim(),
+        firstVisitDate: new Date().toISOString(),
+        lastActivityDate: new Date().toISOString(),
+      };
+      
+      localStorage.setItem("userData", JSON.stringify(userData));
+      localStorage.setItem("hasVisited", "true");
       setIsOpen(false);
     }
   };
@@ -45,7 +120,20 @@ export function WelcomePopup() {
   const handleClose = () => {
     setIsOpen(false);
     if (typeof window !== "undefined") {
-      localStorage.setItem("hasVisited", "true");
+      // Se já tem userData, apenas atualizar última atividade
+      const userDataStr = localStorage.getItem("userData");
+      if (userDataStr) {
+        try {
+          const userData: UserData = JSON.parse(userDataStr);
+          userData.lastActivityDate = new Date().toISOString();
+          localStorage.setItem("userData", JSON.stringify(userData));
+        } catch {
+          // Se não tem userData, criar registro básico
+          localStorage.setItem("hasVisited", "true");
+        }
+      } else {
+        localStorage.setItem("hasVisited", "true");
+      }
     }
   };
 
@@ -56,6 +144,21 @@ export function WelcomePopup() {
       `https://wa.me/5554999961487?text=${encodeURIComponent(whatsappMessage)}`,
       "_blank",
     );
+    
+    // Atualizar última atividade
+    if (typeof window !== "undefined") {
+      const userDataStr = localStorage.getItem("userData");
+      if (userDataStr) {
+        try {
+          const userData: UserData = JSON.parse(userDataStr);
+          userData.lastActivityDate = new Date().toISOString();
+          localStorage.setItem("userData", JSON.stringify(userData));
+        } catch {
+          // Ignorar erro
+        }
+      }
+    }
+    
     handleClose();
   };
 

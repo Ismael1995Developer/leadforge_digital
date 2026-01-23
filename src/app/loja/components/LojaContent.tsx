@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { ProductFilters } from "./ProductFilters";
 import { ProductsList } from "./ProductsList";
 import { useProducts } from "./ProductsContext";
+import { useHeaderHeight } from "@/hooks/useHeaderHeight";
 import type { Product, Category } from "../types";
 
 type SortOption =
@@ -33,6 +34,8 @@ export function LojaContent({
   const searchParams = useSearchParams();
   const [localFilteredProducts, setLocalFilteredProducts] = useState(products);
   const [sortOption, setSortOption] = useState<SortOption>("default");
+  const filterContainerRef = useRef<HTMLDivElement>(null);
+  const headerHeight = useHeaderHeight();
 
   // Tentar usar contexto se disponível
   let filteredProducts = localFilteredProducts;
@@ -143,6 +146,49 @@ export function LojaContent({
     }
   }, [filteredProducts, sortOption]);
 
+  // Instrumentação para verificar layout do container de filtros
+  useEffect(() => {
+    if (filterContainerRef.current && typeof window !== "undefined") {
+      const el = filterContainerRef.current;
+      const rect = el.getBoundingClientRect();
+      const computedStyle = window.getComputedStyle(el);
+      const header = document.querySelector("header");
+      const headerRect = header?.getBoundingClientRect();
+      // #region agent log
+      fetch(
+        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            location: "LojaContent.tsx:useEffect",
+            message: "Filter container rendered - checking layout",
+            data: {
+              position: computedStyle.position,
+              top: computedStyle.top,
+              height: computedStyle.height,
+              width: computedStyle.width,
+              rectTop: rect.top,
+              rectHeight: rect.height,
+              classes: el.className,
+              headerHeight: headerRect?.height || 0,
+              calculatedHeaderHeight: headerHeight,
+              headerTop: headerRect?.top || 0,
+              viewportHeight: window.innerHeight,
+              expectedTop: `${headerHeight}px`,
+              isLgBreakpoint: window.innerWidth >= 1024,
+            },
+            timestamp: Date.now(),
+            sessionId: "debug-session",
+            runId: "run1",
+            hypothesisId: "B",
+          }),
+        },
+      ).catch(() => {});
+      // #endregion
+    }
+  }, [sortedProducts, headerHeight]);
+
   // Se mostrar apenas filtros (na sidebar)
   if (showFiltersOnly) {
     return (
@@ -193,9 +239,20 @@ export function LojaContent({
 
   // Layout padrão (para mobile ou fallback)
   return (
-    <div className="flex flex-col lg:flex-row gap-6 w-full">
-      {/* Sidebar de Filtros - Mobile */}
-      <div className="w-full lg:w-72 xl:w-80 flex-shrink-0 lg:sticky lg:top-16 lg:self-start lg:h-[calc(100vh-4rem)]">
+    <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 w-full">
+      {/* Sidebar de Filtros - Ajustado para melhor encaixe */}
+      <div
+        className="w-full lg:w-72 xl:w-80 flex-shrink-0 lg:sticky lg:self-start"
+        style={{
+          ...(typeof window !== "undefined" && window.innerWidth >= 1024
+            ? {
+                top: `${headerHeight}px`,
+                height: `calc(100vh - ${headerHeight}px)`,
+              }
+            : {}),
+        }}
+        ref={filterContainerRef}
+      >
         <ProductFilters
           products={products}
           categories={categories}

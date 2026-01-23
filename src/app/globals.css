@@ -155,3 +155,107 @@
     animation-duration: 25s;
   }
 }
+
+/* Esconder scrollbar horizontal para categorias */
+.scrollbar-hide {
+  -ms-overflow-style: none; /* IE and Edge */
+  scrollbar-width: none; /* Firefox */
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none; /* Chrome, Safari and Opera */
+}
+
+/* Scrollbar customizado para filtros (opcional) */
+.scrollbar-custom::-webkit-scrollbar {
+  width: 6px;
+}
+
+.scrollbar-custom::-webkit-scrollbar-track {
+  background: rgba(30, 58, 138, 0.3);
+  border-radius: 3px;
+}
+
+.scrollbar-custom::-webkit-scrollbar-thumb {
+  background: rgba(249, 115, 22, 0.6);
+  border-radius: 3px;
+}
+
+.scrollbar-custom::-webkit-scrollbar-thumb:hover {
+  background: rgba(249, 115, 22, 0.8);
+}
+
+/* Scrollbar à esquerda para sidebar moderna */
+.sidebar-scroll-left {
+  direction: rtl; /* Inverte a direção para scrollbar à esquerda */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(249, 115, 22, 0.6) rgba(39, 39, 42, 0.3);
+}
+
+.sidebar-scroll-left > * {
+  direction: ltr; /* Restaura direção normal do conteúdo */
+}
+
+/* Estilização customizada do scrollbar à esquerda */
+.sidebar-scroll-left::-webkit-scrollbar {
+  width: 8px;
+}
+
+.sidebar-scroll-left::-webkit-scrollbar-track {
+  background: rgba(39, 39, 42, 0.3);
+  border-radius: 4px;
+  margin: 8px 0;
+}
+
+.sidebar-scroll-left::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    rgba(249, 115, 22, 0.8) 0%,
+    rgba(249, 115, 22, 0.6) 100%
+  );
+  border-radius: 4px;
+  border: 1px solid rgba(249, 115, 22, 0.2);
+}
+
+.sidebar-scroll-left::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(249, 115, 22, 1) 0%,
+    rgba(249, 115, 22, 0.8) 100%
+  );
+}
+
+/* Animação lenta para categorias - movimento infinito com borda infinita ocupando toda a página */
+@keyframes scroll-slow {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    /* Mover exatamente uma "cópia" do conjunto para criar loop perfeito */
+    /* Se duplicar 2x, move -50%; se 3x, move -33.33%; se 4x, move -25%; se 6x, move -16.66%; se 8x, move -12.5%; se 10x, move -10% */
+    transform: translateX(calc(-100% / var(--duplication-count, 4)));
+  }
+}
+
+.animate-scroll-slow {
+  animation: scroll-slow 60s linear infinite;
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  gap: 0.75rem; /* Gap médio para distribuir melhor */
+  flex-shrink: 0;
+  /* Garantir que ocupe pelo menos 100vw para preencher toda a página */
+  min-width: 100vw;
+}
+
+/* Pausar animação no hover */
+.animate-scroll-slow:hover {
+  animation-play-state: paused;
+}
+
+/* Garantir que os ícones sejam visíveis */
+.animate-scroll-slow svg {
+  display: block !important;
+  flex-shrink: 0;
+  visibility: visible !important;
+}

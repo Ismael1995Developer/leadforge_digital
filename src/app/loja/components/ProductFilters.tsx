@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useProducts } from "./ProductsContext";
 import {
   Filter,
@@ -8,7 +8,6 @@ import {
   Search,
   Star,
   DollarSign,
-  Tag,
   Package,
   TrendingUp,
   Sparkles,
@@ -40,6 +39,7 @@ export function ProductFilters({
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategories, setSelectedCategories] = useState<number[]>([]);
+  const asideRef = useRef<HTMLElement>(null);
 
   // Ler busca da URL
   useEffect(() => {
@@ -60,12 +60,47 @@ export function ProductFilters({
       }
     }
   }, [categories]);
-  const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
+
+  interface Brand {
+    id: number;
+    name: string;
+    slug: string;
+    count: number;
+  }
+
+  const [selectedBrands, setSelectedBrands] = useState<number[]>([]);
+  const [brands, setBrands] = useState<Brand[]>([]);
+  const [isLoadingBrands, setIsLoadingBrands] = useState(true);
   const [priceRange, setPriceRange] = useState<[number, number]>([0, 10000]);
   const [minRating, setMinRating] = useState(0);
   const [inStockOnly, setInStockOnly] = useState(false);
   const [onSaleOnly, setOnSaleOnly] = useState(false);
   const [newProductsOnly, setNewProductsOnly] = useState(false);
+
+  // Buscar marcas da API do WordPress
+  useEffect(() => {
+    const fetchBrands = async () => {
+      try {
+        setIsLoadingBrands(true);
+        const response = await fetch("/api/woocommerce/brands", {
+          cache: "no-store",
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.brands && Array.isArray(data.brands)) {
+            setBrands(data.brands);
+          }
+        }
+      } catch (error) {
+        console.error("Erro ao buscar marcas:", error);
+      } finally {
+        setIsLoadingBrands(false);
+      }
+    };
+
+    fetchBrands();
+  }, []);
 
   // Calcular range de preços
   const priceRangeData = useMemo(() => {
@@ -86,34 +121,6 @@ export function ProductFilters({
     }
   }, [priceRangeData]);
 
-  // Extrair marcas dos atributos/tags
-  const brands = useMemo(() => {
-    const brandSet = new Set<string>();
-    products.forEach((product) => {
-      // Buscar marca em attributes
-      const brandAttr = product.attributes?.find(
-        (attr) =>
-          attr.name.toLowerCase() === "marca" ||
-          attr.name.toLowerCase() === "brand" ||
-          attr.name.toLowerCase() === "fabricante" ||
-          attr.name.toLowerCase() === "manufacturer",
-      );
-      if (brandAttr?.options) {
-        brandAttr.options.forEach((opt) => brandSet.add(opt));
-      }
-      // Buscar marca em tags
-      product.tags?.forEach((tag) => {
-        if (
-          tag.name.toLowerCase().includes("marca") ||
-          tag.name.toLowerCase().includes("brand")
-        ) {
-          brandSet.add(tag.name);
-        }
-      });
-    });
-    return Array.from(brandSet).sort();
-  }, [products]);
-
   // Aplicar filtros
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
@@ -133,24 +140,30 @@ export function ProductFilters({
         }
       }
 
-      // Filtro de marca
+      // Filtro de marca - atualizado para usar IDs
       if (selectedBrands.length > 0) {
         let hasBrand = false;
+        const selectedBrandNames = brands
+          .filter((b) => selectedBrands.includes(b.id))
+          .map((b) => b.name.toLowerCase());
+
         const brandAttr = product.attributes?.find(
           (attr) =>
             attr.name.toLowerCase() === "marca" ||
             attr.name.toLowerCase() === "brand" ||
-            attr.name.toLowerCase() === "fabricante",
+            attr.name.toLowerCase() === "fabricante" ||
+            attr.name.toLowerCase() === "manufacturer",
         );
         if (brandAttr?.options) {
           hasBrand = brandAttr.options.some((opt) =>
-            selectedBrands.includes(opt),
+            selectedBrandNames.includes(opt.toLowerCase()),
           );
         }
         if (!hasBrand) {
+          // Verificar em tags como fallback
           const brandTag = product.tags?.find((tag) =>
-            selectedBrands.some((brand) =>
-              tag.name.toLowerCase().includes(brand.toLowerCase()),
+            selectedBrandNames.some((brandName) =>
+              tag.name.toLowerCase().includes(brandName),
             ),
           );
           if (!brandTag) return false;
@@ -207,6 +220,7 @@ export function ProductFilters({
     searchTerm,
     selectedCategories,
     selectedBrands,
+    brands,
     priceRange,
     minRating,
     inStockOnly,
@@ -223,6 +237,44 @@ export function ProductFilters({
       onFilterChange(filteredProducts);
     }
   }, [filteredProducts, onFilterChange, setFilteredProductsContext]);
+
+  // Instrumentação para debug - verificar estilos aplicados
+  useEffect(() => {
+    if (asideRef.current && typeof window !== "undefined") {
+      const el = asideRef.current;
+      const rect = el.getBoundingClientRect();
+      const computedStyle = window.getComputedStyle(el);
+      // #region agent log
+      fetch(
+        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            location: "ProductFilters.tsx:useEffect",
+            message: "Aside element rendered - checking styles",
+            data: {
+              position: computedStyle.position,
+              top: computedStyle.top,
+              height: computedStyle.height,
+              width: computedStyle.width,
+              rectTop: rect.top,
+              rectHeight: rect.height,
+              classes: el.className,
+              isSticky: computedStyle.position === "sticky",
+              viewportHeight: window.innerHeight,
+              isLgBreakpoint: window.innerWidth >= 1024,
+            },
+            timestamp: Date.now(),
+            sessionId: "debug-session",
+            runId: "run1",
+            hypothesisId: "A",
+          }),
+        },
+      ).catch(() => {});
+      // #endregion
+    }
+  }, [isOpen]);
 
   const clearFilters = () => {
     setSearchTerm("");
@@ -265,7 +317,7 @@ export function ProductFilters({
       <div className="lg:hidden mb-4">
         <Button
           variant="outline"
-          className="w-full flex items-center justify-center gap-2 border-blue-600 text-blue-600 hover:bg-blue-50"
+          className="w-full flex items-center justify-center gap-2 border-orange-500 text-orange-500 hover:bg-orange-50 bg-white"
           onClick={() => setIsOpen(!isOpen)}
         >
           <SlidersHorizontal className="h-4 w-4" />
@@ -281,21 +333,22 @@ export function ProductFilters({
       {/* Sidebar de Filtros - Fixa, não rola com o scroll */}
       <aside
         className={`
-          fixed lg:relative left-0 z-40
-          h-[calc(100vh-3.5rem)] lg:h-full
+          fixed lg:sticky lg:top-28 left-0 z-40
+          h-[calc(100vh-3.5rem)] lg:h-[calc(100vh-9rem)]
           w-80 max-w-[90vw] lg:w-full
-          bg-blue-900 text-white
+          bg-gradient-to-b from-zinc-900 via-zinc-800 to-zinc-900 text-white
           transform transition-transform duration-300 ease-in-out
           overflow-hidden
           ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}
           shadow-xl lg:shadow-none
         `}
+        ref={asideRef}
       >
         <Card className="h-full bg-transparent border-0 rounded-none flex flex-col">
-          <CardHeader className="sticky top-0 bg-blue-900 z-10 border-b border-blue-800 p-4 flex-shrink-0">
+          <CardHeader className="sticky top-0 bg-gradient-to-r from-zinc-900 to-zinc-800 z-10 border-b border-zinc-700/50 p-5 flex-shrink-0 backdrop-blur-sm">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold flex items-center gap-2">
-                <Filter className="h-5 w-5" />
+              <h3 className="text-lg font-bold flex items-center gap-2 text-white">
+                <Filter className="h-5 w-5 text-orange-400" />
                 Filtros
               </h3>
               <div className="flex items-center gap-2">
@@ -304,14 +357,14 @@ export function ProductFilters({
                     variant="ghost"
                     size="sm"
                     onClick={clearFilters}
-                    className="text-white hover:bg-blue-800 text-xs"
+                    className="text-white hover:bg-zinc-700/50 text-xs border border-zinc-600/50"
                   >
                     Limpar
                   </Button>
                 )}
                 <button
                   onClick={() => setIsOpen(false)}
-                  className="lg:hidden p-1 rounded hover:bg-blue-800"
+                  className="lg:hidden p-1 rounded hover:bg-zinc-700/50 transition-colors"
                   aria-label="Fechar filtros"
                 >
                   <X className="h-5 w-5" />
@@ -320,7 +373,7 @@ export function ProductFilters({
             </div>
           </CardHeader>
 
-          <CardContent className="p-4 space-y-6 flex-1 overflow-y-auto">
+          <CardContent className="p-5 space-y-6 flex-1 overflow-y-auto">
             {/* Busca por Nome */}
             <div>
               <label className="flex items-center gap-2 text-sm font-semibold mb-2">
@@ -332,7 +385,7 @@ export function ProductFilters({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Digite o nome do produto..."
-                className="w-full px-3 py-2 rounded-lg bg-blue-800/50 border border-blue-700 text-white placeholder:text-blue-300 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                className="w-full px-4 py-2.5 rounded-lg bg-zinc-800/60 border border-zinc-700/50 text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all"
               />
             </div>
 
@@ -352,10 +405,10 @@ export function ProductFilters({
                     onChange={(e) =>
                       setPriceRange([Number(e.target.value), priceRange[1]])
                     }
-                    className="w-full px-2 py-1.5 rounded bg-blue-800/50 border border-blue-700 text-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-800/60 border border-zinc-700/50 text-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all"
                     placeholder="Mín"
                   />
-                  <span className="text-blue-300">-</span>
+                  <span className="text-zinc-400">-</span>
                   <input
                     type="number"
                     min={priceRangeData.min}
@@ -364,7 +417,7 @@ export function ProductFilters({
                     onChange={(e) =>
                       setPriceRange([priceRange[0], Number(e.target.value)])
                     }
-                    className="w-full px-2 py-1.5 rounded bg-blue-800/50 border border-blue-700 text-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-800/60 border border-zinc-700/50 text-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all"
                     placeholder="Máx"
                   />
                 </div>
@@ -377,7 +430,7 @@ export function ProductFilters({
                     onChange={(e) =>
                       setPriceRange([Number(e.target.value), priceRange[1]])
                     }
-                    className="w-full h-2 bg-blue-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
+                    className="w-full h-2 bg-zinc-700/50 rounded-lg appearance-none cursor-pointer accent-orange-500"
                   />
                   <input
                     type="range"
@@ -387,10 +440,10 @@ export function ProductFilters({
                     onChange={(e) =>
                       setPriceRange([priceRange[0], Number(e.target.value)])
                     }
-                    className="w-full h-2 bg-blue-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
+                    className="w-full h-2 bg-zinc-700/50 rounded-lg appearance-none cursor-pointer accent-orange-500"
                   />
                 </div>
-                <div className="flex justify-between text-xs text-blue-300">
+                <div className="flex justify-between text-xs text-zinc-400">
                   <span>
                     R${" "}
                     {priceRange[0].toLocaleString("pt-BR", {
@@ -409,78 +462,59 @@ export function ProductFilters({
               </div>
             </div>
 
-            {/* Filtro de Categoria */}
-            {categories.length > 0 && (
+            {/* Filtro de Marcas - Substituído de Categorias */}
+            {isLoadingBrands ? (
               <div>
                 <label className="flex items-center gap-2 text-sm font-semibold mb-2">
-                  <Tag className="h-4 w-4" />
-                  Categorias
+                  <Package className="h-4 w-4" />
+                  Marcas
+                </label>
+                <div className="text-sm text-zinc-400">
+                  Carregando marcas...
+                </div>
+              </div>
+            ) : brands.length > 0 ? (
+              <div>
+                <label className="flex items-center gap-2 text-sm font-semibold mb-2">
+                  <Package className="h-4 w-4" />
+                  Marcas
                 </label>
                 <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {categories.map((category) => (
+                  {brands.map((brand) => (
                     <label
-                      key={category.id}
-                      className="flex items-center gap-2 p-2 rounded hover:bg-blue-800/50 cursor-pointer"
+                      key={brand.id}
+                      className="flex items-center gap-2 p-2 rounded-lg hover:bg-zinc-700/50 cursor-pointer transition-colors"
                     >
                       <input
                         type="checkbox"
-                        checked={selectedCategories.includes(category.id)}
+                        checked={selectedBrands.includes(brand.id)}
                         onChange={(e) => {
                           if (e.target.checked) {
-                            setSelectedCategories([
-                              ...selectedCategories,
-                              category.id,
-                            ]);
+                            setSelectedBrands([...selectedBrands, brand.id]);
                           } else {
-                            setSelectedCategories(
-                              selectedCategories.filter(
-                                (id) => id !== category.id,
-                              ),
+                            setSelectedBrands(
+                              selectedBrands.filter((id) => id !== brand.id),
                             );
                           }
                         }}
                         className="w-4 h-4 rounded border-blue-700 text-orange-500 focus:ring-orange-500 focus:ring-2"
                       />
-                      <span className="text-sm flex-1">{category.name}</span>
-                      <span className="text-xs text-blue-300">
-                        ({category.count})
+                      <span className="text-sm flex-1">{brand.name}</span>
+                      <span className="text-xs text-zinc-400">
+                        ({brand.count})
                       </span>
                     </label>
                   ))}
                 </div>
               </div>
-            )}
-
-            {/* Filtro de Marca */}
-            {brands.length > 0 && (
+            ) : (
               <div>
                 <label className="flex items-center gap-2 text-sm font-semibold mb-2">
                   <Package className="h-4 w-4" />
-                  Marca
+                  Marcas
                 </label>
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {brands.map((brand) => (
-                    <label
-                      key={brand}
-                      className="flex items-center gap-2 p-2 rounded hover:bg-blue-800/50 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedBrands.includes(brand)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedBrands([...selectedBrands, brand]);
-                          } else {
-                            setSelectedBrands(
-                              selectedBrands.filter((b) => b !== brand),
-                            );
-                          }
-                        }}
-                        className="w-4 h-4 rounded border-blue-700 text-orange-500 focus:ring-orange-500 focus:ring-2"
-                      />
-                      <span className="text-sm">{brand}</span>
-                    </label>
-                  ))}
+                <div className="text-sm text-zinc-400">
+                  Nenhuma marca disponível
                 </div>
               </div>
             )}

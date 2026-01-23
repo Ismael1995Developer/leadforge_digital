@@ -26,8 +26,9 @@ import {
   getWooCommerceCategories,
 } from "@/lib/woocommerce";
 import { LojaContent } from "./components/LojaContent";
-import { ProductFilters } from "./components/ProductFilters";
 import { ProductsProvider } from "./components/ProductsContext";
+import { LojaPageWrapper } from "./components/LojaPageWrapper";
+import { SidebarFilters } from "./components/SidebarFilters";
 import { LeadCapture } from "./components/LeadCapture";
 import { CountdownTimer } from "@/components/shared/CountdownTimer";
 import {
@@ -35,6 +36,8 @@ import {
   generateStoreSchema,
   generateWebsiteSchema,
 } from "@/lib/ecommerce-seo";
+import { BannerCarousel } from "@/app/components/sections/BannerCarousel";
+import { getWordPressPosts, type WordPressPost } from "@/lib/wordpress";
 
 export const metadata: Metadata = lojaPageMetadata;
 
@@ -48,19 +51,17 @@ export default async function LojaPage() {
   let categories: Awaited<ReturnType<typeof getWooCommerceCategories>> = [];
   let errorMessage: string | null = null;
 
-  // Logs para servidor (aparecem em docker logs)
-  console.error(
-    "[LOJA DEBUG] LojaPage entry - NODE_ENV:",
-    process.env.NODE_ENV,
-  );
-  console.error("[LOJA DEBUG] Env vars check:", {
-    WC_API_URL: !!process.env.WC_API_URL,
-    WC_CONSUMER_KEY: !!process.env.WC_CONSUMER_KEY,
-    WC_CONSUMER_SECRET: !!process.env.WC_CONSUMER_SECRET,
-    WC_API_URL_VALUE: process.env.WC_API_URL
-      ? `${process.env.WC_API_URL.substring(0, 20)}...`
-      : "undefined",
-  });
+  // Buscar posts do WordPress para o banner carrossel
+  let posts: WordPressPost[] = [];
+  try {
+    posts = await getWordPressPosts({
+      perPage: 5,
+      orderby: "date",
+      order: "desc",
+    });
+  } catch (error) {
+    console.error("Erro ao buscar posts do WordPress:", error);
+  }
 
   // #region agent log
   fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
@@ -101,10 +102,6 @@ export default async function LojaPage() {
     }).catch(() => {});
     // #endregion
 
-    console.error(
-      "[LOJA DEBUG] Before Promise.all - fetching products and categories",
-    );
-
     [products, categories] = await Promise.all([
       getWooCommerceProducts({
         perPage: 100, // Buscar mais produtos para filtragem
@@ -114,13 +111,6 @@ export default async function LojaPage() {
       }),
       getWooCommerceCategories(),
     ]);
-
-    console.error("[LOJA DEBUG] Promise.all success:", {
-      productsCount: products.length,
-      categoriesCount: categories.length,
-      productsIsArray: Array.isArray(products),
-      firstProductId: products[0]?.id,
-    });
 
     // #region agent log
     fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
@@ -142,13 +132,6 @@ export default async function LojaPage() {
     // #endregion
   } catch (error) {
     // Erro já é tratado dentro da função, retorna array vazio
-    console.error("[LOJA DEBUG] ERROR in catch block:", error);
-    console.error("[LOJA DEBUG] Error details:", {
-      message: error instanceof Error ? error.message : "unknown",
-      name: error instanceof Error ? error.name : "unknown",
-      stack:
-        error instanceof Error ? error.stack?.substring(0, 500) : "no stack",
-    });
     errorMessage = error instanceof Error ? error.message : "Erro desconhecido";
 
     // #region agent log
@@ -174,15 +157,6 @@ export default async function LojaPage() {
     }).catch(() => {});
     // #endregion
   }
-
-  console.error("[LOJA DEBUG] After try-catch:", {
-    productsCount: products.length,
-    hasError: !!errorMessage,
-    willShowError: products.length === 0,
-    errorMessage: errorMessage || null,
-    productsIsArray: Array.isArray(products),
-    nodeEnv: process.env.NODE_ENV,
-  });
 
   // #region agent log
   fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
@@ -235,17 +209,6 @@ export default async function LojaPage() {
 
   // Log adicional quando products.length === 0
   if (products.length === 0) {
-    console.error(
-      "[LOJA DEBUG] ⚠️ Products array is EMPTY - will show error message",
-    );
-    console.error("[LOJA DEBUG] Empty products details:", {
-      productsLength: products.length,
-      errorMessage: errorMessage || null,
-      errorIncludesNotConfigured:
-        errorMessage?.includes("não configurada") || false,
-      willShowConfigMessage: errorMessage?.includes("não configurada") || false,
-    });
-
     // #region agent log
     fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
       method: "POST",
@@ -268,8 +231,6 @@ export default async function LojaPage() {
       }),
     }).catch(() => {});
     // #endregion
-  } else {
-    console.error("[LOJA DEBUG] ✅ Products found:", products.length);
   }
 
   return (
@@ -286,24 +247,23 @@ export default async function LojaPage() {
       {/* Container Principal: Sidebar Fixa + Conteúdo Rolável */}
       <ProductsProvider initialProducts={products}>
         {products.length > 0 ? (
-          <div className="flex flex-1 pt-14 sm:pt-16">
+          <LojaPageWrapper>
             {/* Sidebar de Filtros - Ocupa toda altura da tela */}
-            <div className="hidden lg:block w-72 xl:w-80 flex-shrink-0 h-[calc(100vh-3.5rem)] sticky top-14 overflow-hidden">
-              <div className="h-full overflow-y-auto">
-                <Suspense
-                  fallback={
-                    <div className="p-4 text-zinc-600">
-                      Carregando filtros...
-                    </div>
-                  }
-                >
-                  <ProductFilters products={products} categories={categories} />
-                </Suspense>
-              </div>
-            </div>
+            <SidebarFilters products={products} categories={categories} />
 
             {/* Container de Conteúdo - Rola independentemente */}
-            <div className="flex-1 min-w-0 overflow-y-auto">
+            <div className="flex-1 min-w-0">
+              {/* Banner Carrossel - Adicionado acima das Ofertas da Semana */}
+              {posts.length > 0 && (
+                <div className="mb-0 w-full">
+                  <BannerCarousel
+                    posts={posts}
+                    autoPlayInterval={5000}
+                    fullWidth
+                  />
+                </div>
+              )}
+
               {/* Seção de Ofertas em Destaque - Mais urgente */}
               {products.filter((p) => p.on_sale).length > 0 &&
                 (() => {
@@ -681,7 +641,7 @@ export default async function LojaPage() {
                 </Container>
               </Section>
             </div>
-          </div>
+          </LojaPageWrapper>
         ) : (
           <Section className="!bg-transparent">
             <Container size="2xl">

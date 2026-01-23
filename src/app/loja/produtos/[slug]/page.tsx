@@ -16,11 +16,13 @@ import {
   Package,
   Percent,
   Star,
+  ArrowLeft,
 } from "lucide-react";
 import Link from "next/link";
 import { ShippingCalculator } from "./components/ShippingCalculator";
 import { ProductVariations } from "./components/ProductVariations";
 import { BuyButton } from "./components/BuyButton";
+import { Button } from "@/components/ui/Button";
 import {
   generateProductMetadata,
   generateProductSchema,
@@ -117,6 +119,16 @@ export default async function ProdutoPage({ params }: PageProps) {
       <Section className="pt-24 !bg-transparent pb-20 lg:pb-12">
         <Container>
           <div className="max-w-6xl mx-auto">
+            {/* Botão Voltar */}
+            <div className="mb-4">
+              <Button variant="outline" asChild>
+                <Link href="/loja">
+                  <ArrowLeft className="h-4 w-4 mr-2" />
+                  Voltar para Loja
+                </Link>
+              </Button>
+            </div>
+
             {/* Breadcrumb */}
             <nav className="mb-6 text-sm text-zinc-600 flex items-center gap-2 flex-wrap">
               <Link

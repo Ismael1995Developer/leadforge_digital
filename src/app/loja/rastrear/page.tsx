@@ -6,7 +6,8 @@ import { Section } from "@/components/ui/Section";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { HeaderLoja } from "@/app/loja/components/HeaderLoja";
-import { Package, Search } from "lucide-react";
+import { Package, Search, ArrowLeft } from "lucide-react";
+import Link from "next/link";
 
 interface OrderItem {
   id: number;
@@ -95,6 +96,16 @@ export default function RastrearEncomendaPage() {
       <Section className="pt-24 !bg-transparent pb-20">
         <Container>
           <div className="max-w-4xl mx-auto">
+            {/* Botão Voltar */}
+            <div className="mb-6">
+              <Button variant="outline" asChild>
+                <Link href="/loja">
+                  <ArrowLeft className="h-4 w-4 mr-2" />
+                  Voltar para Loja
+                </Link>
+              </Button>
+            </div>
+
             <div className="text-center mb-8">
               <Package className="h-16 w-16 text-orange-500 mx-auto mb-4" />
               <h1 className="text-3xl font-bold text-zinc-900 mb-2">

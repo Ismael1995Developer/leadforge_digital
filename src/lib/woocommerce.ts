@@ -251,13 +251,10 @@ export async function getWooCommerceProducts(options?: {
 
     const url = createAuthenticatedUrl(config, "products", params);
 
-    // Log da URL (sem credenciais) para debug
+    // #region agent log
     const urlForLog = url
       .replace(/consumer_key=[^&]*/, "consumer_key=***")
       .replace(/consumer_secret=[^&]*/, "consumer_secret=***");
-    console.log("🔍 Buscando produtos WooCommerce:", urlForLog);
-
-    // #region agent log
     fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -278,8 +275,6 @@ export async function getWooCommerceProducts(options?: {
     const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 segundos de timeout
 
     try {
-      console.error("[WOOCOMMERCE DEBUG] Fetching products from:", urlForLog);
-
       const response = await fetch(url, {
         method: "GET",
         headers: {
@@ -288,12 +283,6 @@ export async function getWooCommerceProducts(options?: {
         signal: controller.signal,
         // Cache por 5 minutos em produção
         next: { revalidate: 300 },
-      });
-
-      console.error("[WOOCOMMERCE DEBUG] Response received:", {
-        status: response.status,
-        statusText: response.statusText,
-        ok: response.ok,
       });
 
       // #region agent log
@@ -350,15 +339,6 @@ export async function getWooCommerceProducts(options?: {
       }
 
       const products: WooCommerceProduct[] = await response.json();
-      console.error(
-        `[WOOCOMMERCE DEBUG] ✅ ${products.length} produtos encontrados`,
-      );
-      console.error("[WOOCOMMERCE DEBUG] Products details:", {
-        count: products.length,
-        firstProductId: products[0]?.id,
-        firstProductName: products[0]?.name,
-        isArray: Array.isArray(products),
-      });
 
       // #region agent log
       fetch(
@@ -491,21 +471,10 @@ export async function getWooCommerceProducts(options?: {
       throw new Error("Erro desconhecido ao buscar produtos");
     }
   } catch (error) {
-    console.error(
-      "[WOOCOMMERCE DEBUG] ❌ ERROR in getWooCommerceProducts:",
-      error,
-    );
-    console.error("[WOOCOMMERCE DEBUG] Error details:", {
-      message: error instanceof Error ? error.message : "unknown",
-      name: error instanceof Error ? error.name : "unknown",
-      stack:
-        error instanceof Error ? error.stack?.substring(0, 1000) : "no stack",
-      isConfigError:
-        error instanceof Error && error.message.includes("não configurada"),
-      willReturnEmpty: !(
-        error instanceof Error && error.message.includes("não configurada")
-      ),
-    });
+    // Log apenas erros reais, não debug
+    if (error instanceof Error && !error.message.includes("não configurada")) {
+      console.error("Erro ao buscar produtos WooCommerce:", error);
+    }
 
     // #region agent log
     fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
@@ -539,10 +508,6 @@ export async function getWooCommerceProducts(options?: {
     if (error instanceof Error && error.message.includes("não configurada")) {
       throw error;
     }
-
-    console.error(
-      "[WOOCOMMERCE DEBUG] ⚠️ Returning EMPTY array due to error (non-config error)",
-    );
 
     // #region agent log
     fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
@@ -613,40 +578,350 @@ export async function getWooCommerceCategories(): Promise<
   }>
 > {
   try {
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:580",
+        message: "getWooCommerceCategories iniciada",
+        data: {},
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "Q",
+      }),
+    }).catch(() => {});
+    // #endregion
+
     const config = getWooCommerceConfig();
 
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:585",
+        message: "Config obtida",
+        data: {
+          hasUrl: !!config.url,
+          hasKey: !!config.consumerKey,
+          hasSecret: !!config.consumerSecret,
+          urlLength: config.url?.length || 0,
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "R",
+      }),
+    }).catch(() => {});
+    // #endregion
+
+    // Construir URL sem cache
     const url = createAuthenticatedUrl(config, "products/categories", {
       per_page: 100,
-      hide_empty: "1",
     });
+
+    // Log da URL (sem credenciais) para debug
+    const urlForLog = url
+      .replace(/consumer_key=[^&]*/, "consumer_key=***")
+      .replace(/consumer_secret=[^&]*/, "consumer_secret=***");
+    console.log("[WooCommerce Categories] URL:", urlForLog);
+
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:594",
+        message: "Antes de fazer fetch",
+        data: { urlForLog, urlLength: url.length },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "S",
+      }),
+    }).catch(() => {});
+    // #endregion
 
     const response = await fetch(url, {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
       },
-      next: { revalidate: 600 }, // Cache por 10 minutos
+      // Remover cache para garantir busca sempre atualizada
+      cache: "no-store",
     });
 
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:603",
+        message: "Resposta recebida",
+        data: {
+          status: response.status,
+          ok: response.ok,
+          statusText: response.statusText,
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "T",
+      }),
+    }).catch(() => {});
+    // #endregion
+
+    console.log(
+      "[WooCommerce Categories] Status:",
+      response.status,
+      response.statusText,
+    );
+
     if (!response.ok) {
+      const errorText = await response.text();
+      console.error("[WooCommerce Categories] Erro na resposta:", {
+        status: response.status,
+        statusText: response.statusText,
+        error: errorText,
+      });
       return [];
     }
 
     const categories = await response.json();
+
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:620",
+        message: "JSON parseado",
+        data: {
+          type: Array.isArray(categories) ? "array" : typeof categories,
+          length: Array.isArray(categories) ? categories.length : "N/A",
+          firstItem:
+            Array.isArray(categories) && categories.length > 0
+              ? categories[0]
+              : null,
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "U",
+      }),
+    }).catch(() => {});
+    // #endregion
+
+    console.log("[WooCommerce Categories] Resposta bruta:", {
+      type: Array.isArray(categories) ? "array" : typeof categories,
+      length: Array.isArray(categories) ? categories.length : "N/A",
+      firstItem:
+        Array.isArray(categories) && categories.length > 0
+          ? categories[0]
+          : null,
+    });
+
+    if (!Array.isArray(categories)) {
+      console.error(
+        "[WooCommerce Categories] Resposta não é um array:",
+        categories,
+      );
+
+      // #region agent log
+      fetch(
+        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            location: "woocommerce.ts:635",
+            message: "Resposta não é array",
+            data: {
+              responseType: typeof categories,
+              responseValue: JSON.stringify(categories).substring(0, 200),
+            },
+            timestamp: Date.now(),
+            sessionId: "debug-session",
+            runId: "run1",
+            hypothesisId: "V",
+          }),
+        },
+      ).catch(() => {});
+      // #endregion
+
+      return [];
+    }
+
     interface WooCommerceCategory {
       id: number;
       name: string;
       slug: string;
       count?: number;
     }
-    return (categories as WooCommerceCategory[]).map((cat) => ({
-      id: cat.id,
-      name: cat.name,
-      slug: cat.slug,
-      count: cat.count ?? 0,
-    }));
+
+    const mappedCategories = (categories as WooCommerceCategory[]).map(
+      (cat) => ({
+        id: cat.id,
+        name: cat.name,
+        slug: cat.slug,
+        count: cat.count ?? 0,
+      }),
+    );
+
+    // #region agent log
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:655",
+        message: "Categorias mapeadas",
+        data: {
+          mappedCount: mappedCategories.length,
+          firstMapped: mappedCategories[0] || null,
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "W",
+      }),
+    }).catch(() => {});
+    // #endregion
+
+    console.log(
+      "[WooCommerce Categories] Categorias mapeadas:",
+      mappedCategories.length,
+    );
+    if (mappedCategories.length > 0) {
+      console.log(
+        "[WooCommerce Categories] Primeiras 3 categorias:",
+        mappedCategories.slice(0, 3),
+      );
+    }
+
+    return mappedCategories;
   } catch (error) {
-    console.error("Erro ao buscar categorias WooCommerce:", error);
+    console.error("[WooCommerce Categories] Erro na função:", error);
+    if (error instanceof Error) {
+      console.error("[WooCommerce Categories] Mensagem:", error.message);
+      console.error("[WooCommerce Categories] Stack:", error.stack);
+    }
+    return [];
+  }
+}
+
+/**
+ * Buscar marcas do WooCommerce através de atributos de produto
+ */
+export async function getWooCommerceBrands(): Promise<
+  Array<{
+    id: number;
+    name: string;
+    slug: string;
+    count: number;
+  }>
+> {
+  try {
+    const config = getWooCommerceConfig();
+
+    // Buscar atributos de produto
+    const attributesUrl = createAuthenticatedUrl(
+      config,
+      "products/attributes",
+      {
+        per_page: 100,
+      },
+    );
+
+    const attributesResponse = await fetch(attributesUrl, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      cache: "no-store",
+    });
+
+    if (!attributesResponse.ok) {
+      console.error(
+        "[WooCommerce Brands] Erro ao buscar atributos:",
+        attributesResponse.status,
+      );
+      return [];
+    }
+
+    const attributes = await attributesResponse.json();
+
+    // Procurar atributo de marca (brand, marca, fabricante, manufacturer)
+    const brandAttribute = attributes.find(
+      (attr: { name: string; slug: string }) =>
+        attr.slug.toLowerCase() === "pa_brand" ||
+        attr.slug.toLowerCase() === "brand" ||
+        attr.slug.toLowerCase() === "marca" ||
+        attr.slug.toLowerCase() === "pa_marca" ||
+        attr.slug.toLowerCase() === "fabricante" ||
+        attr.slug.toLowerCase() === "manufacturer" ||
+        attr.name.toLowerCase() === "marca" ||
+        attr.name.toLowerCase() === "brand" ||
+        attr.name.toLowerCase() === "fabricante",
+    );
+
+    if (!brandAttribute) {
+      console.warn(
+        "[WooCommerce Brands] Atributo de marca não encontrado no WooCommerce",
+      );
+      return [];
+    }
+
+    // Buscar termos do atributo de marca
+    const termsUrl = createAuthenticatedUrl(
+      config,
+      `products/attributes/${brandAttribute.id}/terms`,
+      {
+        per_page: 100,
+      },
+    );
+
+    const termsResponse = await fetch(termsUrl, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      cache: "no-store",
+    });
+
+    if (!termsResponse.ok) {
+      console.error(
+        "[WooCommerce Brands] Erro ao buscar termos de marca:",
+        termsResponse.status,
+      );
+      return [];
+    }
+
+    const terms = await termsResponse.json();
+
+    // Mapear termos para o formato esperado
+    interface WooCommerceTerm {
+      id: number;
+      name: string;
+      slug: string;
+      count?: number;
+    }
+
+    const brands = (terms as WooCommerceTerm[]).map((term) => ({
+      id: term.id,
+      name: term.name,
+      slug: term.slug,
+      count: term.count || 0,
+    }));
+
+    return brands.sort((a, b) => a.name.localeCompare(b.name));
+  } catch (error) {
+    console.error("[WooCommerce Brands] Erro ao buscar marcas:", error);
+    if (error instanceof Error) {
+      console.error("[WooCommerce Brands] Mensagem:", error.message);
+      console.error("[WooCommerce Brands] Stack:", error.stack);
+    }
     return [];
   }
 }
@@ -693,6 +968,81 @@ export async function getWooCommerceProductVariations(
     return variations;
   } catch (error) {
     console.error("Erro ao buscar variações do produto:", error);
+    return [];
+  }
+}
+
+/**
+ * Buscar produtos descontinuados (com tag "descontinuado")
+ */
+export async function getWooCommerceDiscontinuedProducts(options?: {
+  perPage?: number;
+  page?: number;
+}): Promise<WooCommerceProduct[]> {
+  try {
+    const config = getWooCommerceConfig();
+
+    // Primeiro, buscar a tag "descontinuado" pelo slug
+    const tagsUrl = createAuthenticatedUrl(config, "products/tags", {
+      slug: "descontinuado",
+    });
+
+    const tagsResponse = await fetch(tagsUrl, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      next: { revalidate: 60 },
+    });
+
+    if (!tagsResponse.ok) {
+      console.error(
+        "Erro ao buscar tag descontinuado:",
+        tagsResponse.status,
+        tagsResponse.statusText,
+      );
+      return [];
+    }
+
+    const tags = await tagsResponse.json();
+    const discontinuedTag = Array.isArray(tags) ? tags[0] : tags;
+
+    if (!discontinuedTag || !discontinuedTag.id) {
+      // Tag não existe, retornar vazio
+      return [];
+    }
+
+    // Buscar produtos com essa tag
+    const params: Record<string, string | number> = {
+      per_page: options?.perPage || 20,
+      page: options?.page || 1,
+      status: "publish",
+      tag: discontinuedTag.id,
+    };
+
+    const url = createAuthenticatedUrl(config, "products", params);
+
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      next: { revalidate: 60 },
+    });
+
+    if (!response.ok) {
+      console.error(
+        "Erro ao buscar produtos descontinuados:",
+        response.status,
+        response.statusText,
+      );
+      return [];
+    }
+
+    const products: WooCommerceProduct[] = await response.json();
+    return products;
+  } catch (error) {
+    console.error("Erro ao buscar produtos descontinuados:", error);
     return [];
   }
 }

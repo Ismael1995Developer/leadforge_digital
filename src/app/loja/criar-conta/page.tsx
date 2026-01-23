@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { HeaderLoja } from "@/app/loja/components/HeaderLoja";
-import { UserPlus, Mail, Lock, Phone, MapPin } from "lucide-react";
+import { UserPlus, Mail, Lock, Phone, MapPin, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { useUserAuth } from "@/hooks/useUserAuth";
 
 export default function CriarContaPage() {
   const [formData, setFormData] = useState({
@@ -25,6 +26,15 @@ export default function CriarContaPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [wcUrl, setWcUrl] = useState<string>("");
+  const { login } = useUserAuth();
+
+  useEffect(() => {
+    // Buscar URL do WooCommerce das variáveis de ambiente
+    const url =
+      process.env.NEXT_PUBLIC_WC_URL || "https://word.ismaelcode.dev.br";
+    setWcUrl(url);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +92,16 @@ export default function CriarContaPage() {
         throw new Error(data.error || "Erro ao criar conta");
       }
 
-      // Salvar email no localStorage
+      // Salvar dados do usuário no localStorage
+      const userData = {
+        id: data.customer.id,
+        email: data.customer.email,
+        firstName: formData.firstName,
+        lastName: formData.lastName,
+        name: `${formData.firstName} ${formData.lastName}`,
+      };
+
+      login(userData);
       localStorage.setItem("customer_email", formData.email);
 
       setSuccess(true);
@@ -99,9 +118,9 @@ export default function CriarContaPage() {
         postcode: "",
       });
 
-      // Redirecionar após 2 segundos
+      // Redirecionar para página de login do WordPress após 2 segundos
       setTimeout(() => {
-        window.location.href = "/loja/conta";
+        window.location.href = `${wcUrl}/minha-conta`;
       }, 2000);
     } catch (err) {
       const errorMessage =
@@ -120,6 +139,16 @@ export default function CriarContaPage() {
       <Section className="pt-24 !bg-transparent pb-20">
         <Container>
           <div className="max-w-2xl mx-auto">
+            {/* Botão Voltar */}
+            <div className="mb-6">
+              <Button variant="outline" asChild>
+                <Link href="/loja">
+                  <ArrowLeft className="h-4 w-4 mr-2" />
+                  Voltar para Loja
+                </Link>
+              </Button>
+            </div>
+
             <div className="text-center mb-8">
               <UserPlus className="h-16 w-16 text-orange-500 mx-auto mb-4" />
               <h1 className="text-3xl font-bold text-zinc-900 mb-2">
@@ -146,7 +175,7 @@ export default function CriarContaPage() {
                 {success && (
                   <div className="mb-4 p-4 bg-green-50 border-2 border-green-300 rounded-lg">
                     <p className="text-green-700 font-semibold">
-                      Conta criada com sucesso! Redirecionando...
+                      Conta criada com sucesso! Redirecionando para login...
                     </p>
                   </div>
                 )}
@@ -339,12 +368,14 @@ export default function CriarContaPage() {
 
                   <p className="text-center text-sm text-zinc-700 font-medium">
                     Já tem uma conta?{" "}
-                    <Link
-                      href="/loja/conta"
-                      className="text-orange-600 font-semibold hover:text-orange-700"
+                    <a
+                      href={`${wcUrl}/minha-conta`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-orange-600 font-semibold hover:text-orange-700 inline-flex items-center gap-1"
                     >
-                      Fazer login
-                    </Link>
+                      Fazer login no WordPress
+                    </a>
                   </p>
                 </form>
               </CardContent>

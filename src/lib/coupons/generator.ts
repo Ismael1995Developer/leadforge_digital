@@ -23,6 +23,26 @@ export function checkCouponEligibility(pageType: PageType): {
   const interactions = getUserInteractions();
   const rules = COUPON_RULES.filter((r) => r.pageType === pageType);
 
+  // Verificar se já existe um cupom ativo que foi usado
+  const activeCoupon = localStorage.getItem(`activeCoupon_${pageType}`);
+  if (activeCoupon) {
+    try {
+      const coupon = JSON.parse(activeCoupon);
+      const couponUsed = localStorage.getItem(`couponUsed_${coupon.code}`);
+      if (couponUsed === "true") {
+        // Cupom já foi usado, não mostrar mais
+        return { eligible: false };
+      }
+      const couponShown = localStorage.getItem(`couponShown_${coupon.code}`);
+      if (couponShown === "true") {
+        // Cupom já foi mostrado uma vez, não mostrar novamente
+        return { eligible: false };
+      }
+    } catch {
+      // Ignorar erro de parsing
+    }
+  }
+
   // Verificar cooldown geral por tipo de página
   const lastCouponTime = localStorage.getItem(`lastCoupon_${pageType}`);
   if (lastCouponTime) {
@@ -105,6 +125,8 @@ function generateCoupon(rule: CouponRule, pageType: PageType): GeneratedCoupon {
         ruleId: rule.id,
       }),
     );
+    // Marcar que o cupom foi gerado (mas ainda não mostrado)
+    localStorage.setItem(`couponGenerated_${code}`, "true");
   }
 
   return {
@@ -115,6 +137,40 @@ function generateCoupon(rule: CouponRule, pageType: PageType): GeneratedCoupon {
     pageType,
     ruleId: rule.id,
   };
+}
+
+/**
+ * Marca um cupom como usado (não pode ser usado novamente)
+ */
+export function markCouponAsUsed(couponCode: string) {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(`couponUsed_${couponCode}`, "true");
+  }
+}
+
+/**
+ * Marca um cupom como já mostrado (não mostrar novamente)
+ */
+export function markCouponAsShown(couponCode: string) {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(`couponShown_${couponCode}`, "true");
+  }
+}
+
+/**
+ * Verifica se um cupom já foi usado
+ */
+export function isCouponUsed(couponCode: string): boolean {
+  if (typeof window === "undefined") return false;
+  return localStorage.getItem(`couponUsed_${couponCode}`) === "true";
+}
+
+/**
+ * Verifica se um cupom já foi mostrado
+ */
+export function isCouponShown(couponCode: string): boolean {
+  if (typeof window === "undefined") return false;
+  return localStorage.getItem(`couponShown_${couponCode}`) === "true";
 }
 
 function generateCouponCode(pageType: PageType, discount: number): string {

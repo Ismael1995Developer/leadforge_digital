@@ -189,19 +189,19 @@ export function ProductsList({ products }: ProductsListProps) {
           const hasActiveCountdown = saleEndDate && saleEndDate > new Date();
 
           const handleProductClick = () => {
-            trackClick('ecommerce', `/loja/produtos/${product.slug}`);
+            trackClick("ecommerce", `/loja/produtos/${product.slug}`);
           };
 
           const handleBuyClick = () => {
-            trackClick('ecommerce', `/loja`);
-            trackItemView('ecommerce', `/loja`, price);
+            trackClick("ecommerce", `/loja`);
+            trackItemView("ecommerce", `/loja`, price);
           };
 
           // Track item view quando o produto é renderizado (usar useEffect no componente pai ou aqui com key)
-          if (typeof window !== 'undefined') {
+          if (typeof window !== "undefined") {
             // Usar setTimeout para evitar múltiplos tracks no mesmo render
             setTimeout(() => {
-              trackItemView('ecommerce', `/loja`, price);
+              trackItemView("ecommerce", `/loja`, price);
             }, 100);
           }
 
@@ -384,7 +384,10 @@ export function ProductsList({ products }: ProductsListProps) {
                     className="flex-1 border-2 border-orange-500 text-orange-600 hover:bg-orange-500 hover:text-white hover:border-orange-600 font-semibold"
                     asChild
                   >
-                    <Link href={`/loja/produtos/${product.slug}`} onClick={handleProductClick}>
+                    <Link
+                      href={`/loja/produtos/${product.slug}`}
+                      onClick={handleProductClick}
+                    >
                       <Eye className="h-4 w-4 mr-1" />
                       Ver detalhes
                     </Link>

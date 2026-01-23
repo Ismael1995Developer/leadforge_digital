@@ -63,7 +63,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ valid: true, couponId: coupon.id });
   } catch (error: unknown) {
     console.error("Erro ao validar cupom WooCommerce:", error);
-    const errorMessage = error instanceof Error ? error.message : "Erro interno";
+    const errorMessage =
+      error instanceof Error ? error.message : "Erro interno";
     return NextResponse.json(
       { valid: false, error: errorMessage },
       { status: 500 },

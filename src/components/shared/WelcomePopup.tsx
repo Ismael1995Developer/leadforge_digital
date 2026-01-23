@@ -20,7 +20,7 @@ export function WelcomePopup() {
 
     const userDataStr = localStorage.getItem("userData");
     const now = new Date();
-    
+
     // Verificar se é primeiro acesso ou cookies expiraram (3 meses)
     let shouldShowFirstVisit = false;
     let userData: UserData | null = null;
@@ -30,9 +30,10 @@ export function WelcomePopup() {
         const parsedData = JSON.parse(userDataStr) as UserData;
         if (parsedData && parsedData.firstVisitDate) {
           const firstVisitDate = new Date(parsedData.firstVisitDate);
-          const monthsSinceFirstVisit = 
-            (now.getTime() - firstVisitDate.getTime()) / (1000 * 60 * 60 * 24 * 30);
-          
+          const monthsSinceFirstVisit =
+            (now.getTime() - firstVisitDate.getTime()) /
+            (1000 * 60 * 60 * 24 * 30);
+
           // Se passou 3 meses desde o primeiro acesso, considerar como novo acesso
           if (monthsSinceFirstVisit >= 3) {
             shouldShowFirstVisit = true;
@@ -71,9 +72,10 @@ export function WelcomePopup() {
     // Se já tem dados do usuário, verificar inatividade
     if (userData && userData.name) {
       const lastActivityDate = new Date(userData.lastActivityDate);
-      const monthsSinceLastActivity = 
-        (now.getTime() - lastActivityDate.getTime()) / (1000 * 60 * 60 * 24 * 30);
-      
+      const monthsSinceLastActivity =
+        (now.getTime() - lastActivityDate.getTime()) /
+        (1000 * 60 * 60 * 24 * 30);
+
       // Se ficou inativo por 2 meses ou mais, mostrar popup de retorno
       if (monthsSinceLastActivity >= 2) {
         setName(userData.name);
@@ -89,7 +91,7 @@ export function WelcomePopup() {
   // Atualizar última atividade quando o componente monta
   useEffect(() => {
     if (typeof window === "undefined") return;
-    
+
     const userDataStr = localStorage.getItem("userData");
     if (userDataStr) {
       try {
@@ -110,7 +112,7 @@ export function WelcomePopup() {
         firstVisitDate: new Date().toISOString(),
         lastActivityDate: new Date().toISOString(),
       };
-      
+
       localStorage.setItem("userData", JSON.stringify(userData));
       localStorage.setItem("hasVisited", "true");
       setIsOpen(false);
@@ -144,7 +146,7 @@ export function WelcomePopup() {
       `https://wa.me/5554999961487?text=${encodeURIComponent(whatsappMessage)}`,
       "_blank",
     );
-    
+
     // Atualizar última atividade
     if (typeof window !== "undefined") {
       const userDataStr = localStorage.getItem("userData");
@@ -158,7 +160,7 @@ export function WelcomePopup() {
         }
       }
     }
-    
+
     handleClose();
   };
 
@@ -235,7 +237,6 @@ export function WelcomePopup() {
           )}
         </div>
       </div>
-
     </div>
   );
 }

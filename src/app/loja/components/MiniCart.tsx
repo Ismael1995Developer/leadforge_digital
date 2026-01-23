@@ -121,38 +121,30 @@ export function MiniCart({ isOpen, onClose }: MiniCartProps) {
   const handleCheckout = async () => {
     setLoading(true);
     try {
-      // Verificar se há produtos WooCommerce no carrinho
-      const hasWooCommerceProducts = cart.some((item) =>
-        item.id.toString().startsWith("wc-"),
-      );
+      // Sempre redirecionar para checkout do WordPress
+      // Construir URL de checkout do WooCommerce com todos os produtos
+      const cartParams: string[] = [];
 
-      if (hasWooCommerceProducts) {
-        // Construir URL de checkout do WooCommerce
-        const cartParams: string[] = [];
+      cart.forEach((item) => {
+        // Extrair product_id e variation_id do ID do item
+        const itemId = item.id.toString().replace("wc-", "");
+        const parts = itemId.split("-");
+        const productId = parts[0];
+        const variationId = parts.length > 1 ? parts[1] : null;
 
-        cart.forEach((item) => {
-          // Extrair product_id e variation_id do ID do item
-          const itemId = item.id.toString().replace("wc-", "");
-          const parts = itemId.split("-");
-          const productId = parts[0];
-          const variationId = parts.length > 1 ? parts[1] : null;
+        if (variationId) {
+          cartParams.push(`add-to-cart=${productId}`);
+          cartParams.push(`variation_id[${productId}]=${variationId}`);
+          cartParams.push(`quantity[${productId}]=${item.quantity}`);
+        } else {
+          cartParams.push(`add-to-cart=${productId}`);
+          cartParams.push(`quantity[${productId}]=${item.quantity}`);
+        }
+      });
 
-          if (variationId) {
-            cartParams.push(`add-to-cart=${productId}`);
-            cartParams.push(`variation_id[${productId}]=${variationId}`);
-            cartParams.push(`quantity[${productId}]=${item.quantity}`);
-          } else {
-            cartParams.push(`add-to-cart=${productId}`);
-            cartParams.push(`quantity[${productId}]=${item.quantity}`);
-          }
-        });
-
-        const checkoutUrl = `${wcUrl}/checkout/?${cartParams.join("&")}`;
-        window.location.href = checkoutUrl;
-      } else {
-        // Para produtos não-WooCommerce, usar checkout padrão
-        window.location.href = "/loja/checkout";
-      }
+      // Redirecionar para checkout do WordPress
+      const checkoutUrl = `${wcUrl}/checkout/?${cartParams.join("&")}`;
+      window.location.href = checkoutUrl;
     } catch (error) {
       console.error("Erro ao processar checkout:", error);
       alert("Erro ao processar checkout. Tente novamente.");
@@ -429,7 +421,13 @@ export function MiniCart({ isOpen, onClose }: MiniCartProps) {
                   asChild
                   onClick={onClose}
                 >
-                  <Link href="/loja/carrinho">Ver Carrinho Completo</Link>
+                  <a
+                    href={`${wcUrl}/carrinho`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Ver Carrinho Completo no WordPress
+                  </a>
                 </Button>
               </div>
             </div>

@@ -50,7 +50,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ valid: true, couponId: coupon.id });
     } catch (error: unknown) {
       // Se o cupom já existe, considerar válido
-      if (error && typeof error === 'object' && 'code' in error && error.code === "resource_already_exists") {
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === "resource_already_exists"
+      ) {
         return NextResponse.json({ valid: true, couponId: couponId });
       }
 
@@ -58,7 +63,8 @@ export async function POST(request: NextRequest) {
     }
   } catch (error: unknown) {
     console.error("Erro ao validar cupom Stripe:", error);
-    const errorMessage = error instanceof Error ? error.message : "Erro interno";
+    const errorMessage =
+      error instanceof Error ? error.message : "Erro interno";
     return NextResponse.json(
       { valid: false, error: errorMessage },
       { status: 400 },

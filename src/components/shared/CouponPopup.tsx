@@ -113,11 +113,7 @@ export function CouponPopup({
             <Button variant="outline" onClick={onClose} className="flex-1">
               Fechar
             </Button>
-            <Button
-              variant="gradient"
-              onClick={onUseCoupon}
-              className="flex-1"
-            >
+            <Button variant="gradient" onClick={onUseCoupon} className="flex-1">
               Usar Cupom
             </Button>
           </div>

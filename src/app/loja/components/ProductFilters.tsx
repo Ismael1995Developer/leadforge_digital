@@ -86,7 +86,22 @@ export function ProductFilters({
   useEffect(() => {
     const fetchBrands = async () => {
       // #region agent log
-      fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:87',message:'Fetch brands started',data:{},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+      fetch(
+        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            location: "ProductFilters.tsx:87",
+            message: "Fetch brands started",
+            data: {},
+            timestamp: Date.now(),
+            sessionId: "debug-session",
+            runId: "run1",
+            hypothesisId: "C",
+          }),
+        },
+      ).catch(() => {});
       // #endregion
       try {
         setIsLoadingBrands(true);
@@ -96,7 +111,26 @@ export function ProductFilters({
           cache: "no-store",
         });
         // #region agent log
-        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:94',message:'Fetch response received',data:{status:response.status,ok:response.ok,statusText:response.statusText},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+        fetch(
+          "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              location: "ProductFilters.tsx:94",
+              message: "Fetch response received",
+              data: {
+                status: response.status,
+                ok: response.ok,
+                statusText: response.statusText,
+              },
+              timestamp: Date.now(),
+              sessionId: "debug-session",
+              runId: "run1",
+              hypothesisId: "C",
+            }),
+          },
+        ).catch(() => {});
         // #endregion
 
         console.log(
@@ -122,7 +156,30 @@ export function ProductFilters({
         const data = await response.json();
         console.log("[ProductFilters] Dados recebidos:", data);
         // #region agent log
-        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:116',message:'Data parsed',data:{hasBrands:!!data.brands,isArray:Array.isArray(data.brands),brandsCount:Array.isArray(data.brands)?data.brands.length:0,success:data.success,dataKeys:Object.keys(data)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+        fetch(
+          "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              location: "ProductFilters.tsx:116",
+              message: "Data parsed",
+              data: {
+                hasBrands: !!data.brands,
+                isArray: Array.isArray(data.brands),
+                brandsCount: Array.isArray(data.brands)
+                  ? data.brands.length
+                  : 0,
+                success: data.success,
+                dataKeys: Object.keys(data),
+              },
+              timestamp: Date.now(),
+              sessionId: "debug-session",
+              runId: "run1",
+              hypothesisId: "C",
+            }),
+          },
+        ).catch(() => {});
         // #endregion
 
         // Tratar tanto sucesso quanto erro, mas sempre tentar usar os dados se existirem
@@ -133,7 +190,25 @@ export function ProductFilters({
             data.brands,
           );
           // #region agent log
-          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:120',message:'Setting brands state',data:{count:data.brands.length,brands:data.brands.slice(0,5)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+          fetch(
+            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                location: "ProductFilters.tsx:120",
+                message: "Setting brands state",
+                data: {
+                  count: data.brands.length,
+                  brands: data.brands.slice(0, 5),
+                },
+                timestamp: Date.now(),
+                sessionId: "debug-session",
+                runId: "run1",
+                hypothesisId: "C",
+              }),
+            },
+          ).catch(() => {});
           // #endregion
           setBrands(data.brands);
         } else if (response.ok && data.success) {
@@ -142,7 +217,22 @@ export function ProductFilters({
             "[ProductFilters] Nenhuma marca retornada, mas resposta OK",
           );
           // #region agent log
-          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:128',message:'No brands but OK response',data:{},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+          fetch(
+            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                location: "ProductFilters.tsx:128",
+                message: "No brands but OK response",
+                data: {},
+                timestamp: Date.now(),
+                sessionId: "debug-session",
+                runId: "run1",
+                hypothesisId: "C",
+              }),
+            },
+          ).catch(() => {});
           // #endregion
           setBrands([]);
         } else {
@@ -151,7 +241,22 @@ export function ProductFilters({
             data,
           );
           // #region agent log
-          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:134',message:'Unexpected format',data:{data},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+          fetch(
+            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                location: "ProductFilters.tsx:134",
+                message: "Unexpected format",
+                data: { data },
+                timestamp: Date.now(),
+                sessionId: "debug-session",
+                runId: "run1",
+                hypothesisId: "C",
+              }),
+            },
+          ).catch(() => {});
           // #endregion
           setBrands([]);
         }
@@ -503,7 +608,26 @@ export function ProductFilters({
             {/* Filtro de Marcas - Substituído de Categorias */}
             {/* #region agent log */}
             {(() => {
-              fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:503',message:'Render brands section',data:{isLoadingBrands,brandsCount:brands.length,brands:brands.slice(0,3)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'})}).catch(()=>{});
+              fetch(
+                "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    location: "ProductFilters.tsx:503",
+                    message: "Render brands section",
+                    data: {
+                      isLoadingBrands,
+                      brandsCount: brands.length,
+                      brands: brands.slice(0, 3),
+                    },
+                    timestamp: Date.now(),
+                    sessionId: "debug-session",
+                    runId: "run1",
+                    hypothesisId: "D",
+                  }),
+                },
+              ).catch(() => {});
               return null;
             })()}
             {/* #endregion */}

@@ -13,9 +13,7 @@ import {
   AlertCircle,
   Star,
   Eye,
-  CheckCircle2,
   Truck,
-  Shield,
   Clock,
 } from "lucide-react";
 import Link from "next/link";
@@ -157,6 +155,75 @@ export function ProductsList({ products }: ProductsListProps) {
             const meta = product.meta_data?.find((m) => m.key === key);
             return meta ? String(meta.value) : null;
           };
+
+          const fastDelivery =
+            getMetaValue("fast_delivery") ||
+            getMetaValue("entrega_rapida") ||
+            getMetaValue("_fast_delivery");
+          const deliveryTime =
+            getMetaValue("delivery_time") ||
+            getMetaValue("prazo_entrega") ||
+            getMetaValue("_delivery_time");
+          const deliveryText = deliveryTime
+            ? `Entrega em ${deliveryTime}`
+            : fastDelivery === "yes" || fastDelivery === "true"
+              ? "Entrega rápida"
+              : getMetaValue("delivery_text") ||
+                getMetaValue("_delivery_text") ||
+                "Entrega rápida";
+
+          // Buscar avaliações dinamicamente - tentar múltiplas fontes
+          // Type para acessar campos opcionais de rating que podem vir da API
+          type ProductWithRating = Product & {
+            average_rating?: string | number;
+            rating_average?: string | number;
+            rating_count?: string | number;
+            total_sales?: string | number;
+            review_count?: string | number;
+            reviews_count?: string | number;
+          };
+
+          const productWithRating = product as ProductWithRating;
+
+          // 1. Direto do produto (se disponível) - campos padrão WooCommerce
+          // Usar product.rating (já definido como number) ou campos adicionais
+          const productRating =
+            productWithRating.average_rating ||
+            (product.rating !== undefined ? String(product.rating) : null) ||
+            productWithRating.rating_average;
+          // 2. Do meta_data - vários campos possíveis
+          const metaRating =
+            getMetaValue("average_rating") ||
+            getMetaValue("_average_rating") ||
+            getMetaValue("rating") ||
+            getMetaValue("_wc_average_rating") ||
+            getMetaValue("_wc_rating_count") ||
+            getMetaValue("rating_average");
+          const averageRating = productRating || metaRating;
+          const ratingValue = averageRating
+            ? parseFloat(String(averageRating))
+            : 0;
+
+          // Buscar contador de avaliações - múltiplas fontes
+          const productRatingCount =
+            productWithRating.rating_count ||
+            productWithRating.total_sales ||
+            productWithRating.review_count ||
+            productWithRating.reviews_count;
+          const metaRatingCount =
+            getMetaValue("rating_count") ||
+            getMetaValue("_rating_count") ||
+            getMetaValue("total_ratings") ||
+            getMetaValue("_wc_rating_count") ||
+            getMetaValue("review_count") ||
+            getMetaValue("_wc_review_count");
+          const ratingCount = productRatingCount || metaRatingCount;
+          const ratingCountValue = ratingCount
+            ? parseInt(String(ratingCount))
+            : 0;
+
+          // Se não encontrou avaliações, mas tem pelo menos uma avaliação, mostrar estrelas padrão
+          const hasAnyRating = ratingValue > 0 || ratingCountValue > 0;
 
           // Verificar se é produto novo (via meta_data ou data de criação)
           const isNewProduct =
@@ -318,7 +385,7 @@ export function ProductsList({ products }: ProductsListProps) {
                 )}
               </div>
 
-              {/* Conteúdo do Card - Melhor contraste */}
+              {/* Conteúdo do Card */}
               <CardContent className="flex flex-col flex-grow p-5 bg-white rounded-b-xl">
                 {/* Categoria */}
                 {product.categories && product.categories.length > 0 && (
@@ -327,25 +394,38 @@ export function ProductsList({ products }: ProductsListProps) {
                   </span>
                 )}
 
-                {/* Nome do Produto - Mais destaque */}
+                {/* Nome do Produto */}
                 <h3 className="text-base sm:text-lg font-bold text-zinc-900 mb-2.5 line-clamp-2 min-h-[3rem] group-hover:text-orange-600 transition-colors">
                   {product.name}
                 </h3>
 
-                {/* Avaliações - Melhor contraste */}
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="flex items-center gap-0.5">
-                    {[...Array(5)].map((_, i) => (
-                      <Star
-                        key={i}
-                        className="h-3.5 w-3.5 fill-orange-500 text-orange-500"
-                      />
-                    ))}
+                {/* Avaliações - Dinâmicas */}
+                {hasAnyRating && (
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="flex items-center gap-0.5">
+                      {[...Array(5)].map((_, i) => (
+                        <Star
+                          key={i}
+                          className={`h-3.5 w-3.5 ${
+                            i < Math.floor(ratingValue || 0)
+                              ? "fill-orange-500 text-orange-500"
+                              : "fill-zinc-300 text-zinc-300"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-xs text-zinc-700 font-medium">
+                      {ratingValue > 0 ? ratingValue.toFixed(1) : "0.0"}
+                      {ratingCountValue > 0 && (
+                        <span className="text-zinc-500">
+                          {" "}
+                          ({ratingCountValue}{" "}
+                          {ratingCountValue === 1 ? "avaliação" : "avaliações"})
+                        </span>
+                      )}
+                    </span>
                   </div>
-                  <span className="text-xs text-zinc-700 font-medium">
-                    (12 avaliações)
-                  </span>
-                </div>
+                )}
 
                 {/* Preço - Mais destaque */}
                 <div className="mb-4">
@@ -432,21 +512,37 @@ export function ProductsList({ products }: ProductsListProps) {
                   </div>
                 </div>
 
-                {/* Benefícios - Melhor contraste */}
+                {/* Benefícios - Dinâmicos do WordPress */}
                 <div className="pt-3 border-t-2 border-zinc-200">
                   <div className="flex flex-col gap-2">
-                    <div className="flex items-center gap-2 text-xs text-zinc-700 font-medium">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-green-600 flex-shrink-0" />
-                      <span>Garantia de 12 meses</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs text-zinc-700 font-medium">
-                      <Truck className="h-3.5 w-3.5 text-blue-600 flex-shrink-0" />
-                      <span>Entrega rápida</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs text-zinc-700 font-medium">
-                      <Shield className="h-3.5 w-3.5 text-orange-600 flex-shrink-0" />
-                      <span>Suporte técnico especializado</span>
-                    </div>
+                    {/* Avaliações - Estrelas */}
+                    {hasAnyRating && (
+                      <div className="flex items-center gap-2 text-xs text-zinc-700 font-medium">
+                        <div className="flex items-center gap-0.5">
+                          {[...Array(5)].map((_, i) => (
+                            <Star
+                              key={i}
+                              className={`h-3.5 w-3.5 ${
+                                i < Math.floor(ratingValue || 0)
+                                  ? "fill-orange-500 text-orange-500"
+                                  : "fill-zinc-300 text-zinc-300"
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-zinc-600">
+                          {ratingValue > 0 ? ratingValue.toFixed(1) : "0.0"}{" "}
+                          {ratingCountValue > 0 &&
+                            `(${ratingCountValue} ${ratingCountValue === 1 ? "avaliação" : "avaliações"})`}
+                        </span>
+                      </div>
+                    )}
+                    {deliveryText && (
+                      <div className="flex items-center gap-2 text-xs text-zinc-700 font-medium">
+                        <Truck className="h-3.5 w-3.5 text-blue-600 flex-shrink-0" />
+                        <span>{deliveryText}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </CardContent>

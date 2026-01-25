@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Inter, Playfair_Display } from "next/font/google";
 import "./globals.css";
 import { baseMetadata } from "@/lib/seo";
 import { StructuredData } from "@/components/shared/StructuredData";
@@ -14,6 +14,13 @@ const inter = Inter({
   display: "swap",
 });
 
+const playfair = Playfair_Display({
+  subsets: ["latin"],
+  weight: ["400", "600", "700", "900"],
+  variable: "--font-playfair",
+  display: "swap",
+});
+
 export const metadata: Metadata = baseMetadata;
 
 export default function RootLayout({
@@ -22,7 +29,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR" className={inter.variable}>
+    <html lang="pt-BR" className={`${inter.variable} ${playfair.variable}`}>
       <head>
         {/* Favicon e ícones */}
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />

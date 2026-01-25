@@ -50,6 +50,40 @@
     0 10px 10px -5px rgba(0, 0, 0, 0.04);
 }
 
+/* Tipografia Elegante para Produtos */
+.font-serif {
+  font-family: var(--font-playfair), Georgia, serif;
+}
+
+/* Melhorias de legibilidade */
+.letter-spacing-wider {
+  letter-spacing: 0.15em;
+}
+
+/* Estilos para descrições de produtos */
+.product-description {
+  line-height: 1.8;
+  font-size: 1.125rem;
+}
+
+.product-description p {
+  margin-bottom: 1.5rem;
+  color: #3f3f46;
+}
+
+.product-description strong {
+  font-weight: 700;
+  color: #18181b;
+}
+
+.product-description h2,
+.product-description h3 {
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+  font-weight: 700;
+  color: #18181b;
+}
+
 /* Hover effects para botões */
 .btn-hover {
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);

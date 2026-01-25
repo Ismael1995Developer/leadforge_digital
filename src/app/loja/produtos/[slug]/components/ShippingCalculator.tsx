@@ -8,12 +8,16 @@ interface ShippingCalculatorProps {
   productId: number;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+interface ShippingOption {
+  name: string;
+  price: number;
+  days: number;
+  method_id?: string;
+}
+
 export function ShippingCalculator({ productId }: ShippingCalculatorProps) {
   const [cep, setCep] = useState("");
-  const [shippingOptions, setShippingOptions] = useState<
-    Array<{ name: string; price: number; days: number }>
-  >([]);
+  const [shippingOptions, setShippingOptions] = useState<ShippingOption[]>([]);
   const [loadingShipping, setLoadingShipping] = useState(false);
   const [error, setError] = useState("");
 
@@ -33,22 +37,48 @@ export function ShippingCalculator({ productId }: ShippingCalculatorProps) {
     setError("");
     setShippingOptions([]);
 
-    // Simular cálculo de frete (futuro: integrar com API do WooCommerce)
-    setTimeout(() => {
-      setShippingOptions([
-        { name: "PAC", price: 15.9, days: 10 },
-        { name: "SEDEX", price: 25.9, days: 5 },
-        { name: "SEDEX 10", price: 35.9, days: 1 },
-      ]);
+    try {
+      const response = await fetch("/api/woocommerce/shipping", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          cep: cep.replace(/\D/g, ""),
+          productId,
+          quantity: 1,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Erro ao calcular frete");
+      }
+
+      const data = await response.json();
+
+      if (data.success && data.shippingOptions) {
+        setShippingOptions(data.shippingOptions);
+      } else {
+        throw new Error("Resposta inválida da API");
+      }
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao calcular frete. Tente novamente.",
+      );
+      console.error("Erro ao calcular frete:", err);
+    } finally {
       setLoadingShipping(false);
-    }, 1500);
+    }
   };
 
   return (
-    <div className="border-t border-zinc-200 pt-6 mt-6">
-      <div className="flex items-center gap-2 mb-3">
-        <Truck className="h-5 w-5 text-orange-500" />
-        <h3 className="text-lg font-semibold text-zinc-900">Calcular Frete</h3>
+    <div className="mt-6">
+      <div className="flex items-center gap-2 mb-4">
+        <Truck className="h-5 w-5 text-cyan-600" />
+        <h4 className="text-base font-bold text-zinc-900">Calcular Frete</h4>
       </div>
       <div className="space-y-3">
         <div className="flex gap-2">
@@ -61,14 +91,18 @@ export function ShippingCalculator({ productId }: ShippingCalculatorProps) {
               setCep(value);
               setError("");
             }}
-            className="flex-1 px-3 py-2 rounded-lg bg-white border border-zinc-300 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-orange-500"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                calculateShipping();
+              }
+            }}
+            className="flex-1 px-4 py-3 rounded-lg bg-white border-2 border-cyan-200 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
             maxLength={9}
           />
           <Button
             onClick={calculateShipping}
             disabled={cep.replace(/\D/g, "").length !== 8 || loadingShipping}
-            variant="outline"
-            className="border-orange-500 text-orange-500 hover:bg-orange-500 hover:text-white"
+            className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-cyan-600 hover:from-cyan-600 hover:to-cyan-700 text-white font-semibold border-0"
           >
             {loadingShipping ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -77,24 +111,28 @@ export function ShippingCalculator({ productId }: ShippingCalculatorProps) {
             )}
           </Button>
         </div>
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && (
+          <p className="text-sm text-red-500 bg-red-50 p-2 rounded-lg">
+            {error}
+          </p>
+        )}
         {shippingOptions.length > 0 && (
           <div className="space-y-2 mt-4">
             {shippingOptions.map((option, idx) => (
               <div
                 key={idx}
-                className="flex justify-between items-center p-3 bg-orange-50 rounded-lg border border-orange-200"
+                className="flex justify-between items-center p-4 bg-gradient-to-r from-cyan-50 to-cyan-100/50 rounded-xl border-2 border-cyan-200 hover:border-cyan-300 hover:shadow-md transition-all"
               >
                 <div>
-                  <span className="text-zinc-900 font-medium">
+                  <span className="text-zinc-900 font-bold text-base">
                     {option.name}
                   </span>
-                  <p className="text-xs text-zinc-600">
+                  <p className="text-xs text-zinc-600 mt-1">
                     {option.days}{" "}
                     {option.days === 1 ? "dia útil" : "dias úteis"}
                   </p>
                 </div>
-                <span className="text-orange-500 font-bold">
+                <span className="text-cyan-600 font-bold text-lg">
                   R$ {option.price.toFixed(2).replace(".", ",")}
                 </span>
               </div>

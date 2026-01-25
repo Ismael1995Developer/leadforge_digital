@@ -823,12 +823,36 @@ export async function getWooCommerceBrands(): Promise<
   }>
 > {
   // #region agent log
-  fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:817',message:'getWooCommerceBrands entry',data:{},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+  fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      location: "woocommerce.ts:817",
+      message: "getWooCommerceBrands entry",
+      data: {},
+      timestamp: Date.now(),
+      sessionId: "debug-session",
+      runId: "run1",
+      hypothesisId: "A",
+    }),
+  }).catch(() => {});
   // #endregion
   try {
     const config = getWooCommerceConfig();
     // #region agent log
-    fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:826',message:'Config loaded',data:{hasUrl:!!config.url},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:826",
+        message: "Config loaded",
+        data: { hasUrl: !!config.url },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "A",
+      }),
+    }).catch(() => {});
     // #endregion
     const brands: Array<{
       id: number;
@@ -856,7 +880,25 @@ export async function getWooCommerceBrands(): Promise<
       });
 
       // #region agent log
-      fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:844',message:'Attributes response',data:{status:attributesResponse.status,ok:attributesResponse.ok},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+      fetch(
+        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            location: "woocommerce.ts:844",
+            message: "Attributes response",
+            data: {
+              status: attributesResponse.status,
+              ok: attributesResponse.ok,
+            },
+            timestamp: Date.now(),
+            sessionId: "debug-session",
+            runId: "run1",
+            hypothesisId: "A",
+          }),
+        },
+      ).catch(() => {});
       // #endregion
 
       if (attributesResponse.ok) {
@@ -867,34 +909,80 @@ export async function getWooCommerceBrands(): Promise<
           name: string;
           slug: string;
         }
-        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:853',message:'Attributes parsed',data:{count:Array.isArray(attributes)?attributes.length:0,attributes:Array.isArray(attributes)?(attributes as Attribute[]).map((a)=>({id:a.id,name:a.name,slug:a.slug})):[]},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+        fetch(
+          "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              location: "woocommerce.ts:853",
+              message: "Attributes parsed",
+              data: {
+                count: Array.isArray(attributes) ? attributes.length : 0,
+                attributes: Array.isArray(attributes)
+                  ? (attributes as Attribute[]).map((a) => ({
+                      id: a.id,
+                      name: a.name,
+                      slug: a.slug,
+                    }))
+                  : [],
+              },
+              timestamp: Date.now(),
+              sessionId: "debug-session",
+              runId: "run1",
+              hypothesisId: "A",
+            }),
+          },
+        ).catch(() => {});
         // #endregion
 
         // Procurar atributo de marca (brand, marca, fabricante, manufacturer)
-        const brandAttribute = attributes.find(
-          (attr: Attribute) => {
-            const slugLower = attr.slug.toLowerCase();
-            const nameLower = attr.name.toLowerCase();
-            return (
-              slugLower === "pa_brand" ||
-              slugLower === "brand" ||
-              slugLower === "marca" ||
-              slugLower === "pa_marca" ||
-              slugLower === "fabricante" ||
-              slugLower === "manufacturer" ||
-              slugLower.includes("brand") ||
-              slugLower.includes("marca") ||
-              nameLower === "marca" ||
-              nameLower === "brand" ||
-              nameLower === "fabricante" ||
-              nameLower.includes("marca") ||
-              nameLower.includes("brand")
-            );
-          },
-        );
+        const brandAttribute = attributes.find((attr: Attribute) => {
+          const slugLower = attr.slug.toLowerCase();
+          const nameLower = attr.name.toLowerCase();
+          return (
+            slugLower === "pa_brand" ||
+            slugLower === "brand" ||
+            slugLower === "marca" ||
+            slugLower === "pa_marca" ||
+            slugLower === "fabricante" ||
+            slugLower === "manufacturer" ||
+            slugLower.includes("brand") ||
+            slugLower.includes("marca") ||
+            nameLower === "marca" ||
+            nameLower === "brand" ||
+            nameLower === "fabricante" ||
+            nameLower.includes("marca") ||
+            nameLower.includes("brand")
+          );
+        });
 
         // #region agent log
-        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:878',message:'Brand attribute search result',data:{found:!!brandAttribute,brandAttribute:brandAttribute?{id:brandAttribute.id,name:brandAttribute.name,slug:brandAttribute.slug}:null},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+        fetch(
+          "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              location: "woocommerce.ts:878",
+              message: "Brand attribute search result",
+              data: {
+                found: !!brandAttribute,
+                brandAttribute: brandAttribute
+                  ? {
+                      id: brandAttribute.id,
+                      name: brandAttribute.name,
+                      slug: brandAttribute.slug,
+                    }
+                  : null,
+              },
+              timestamp: Date.now(),
+              sessionId: "debug-session",
+              runId: "run1",
+              hypothesisId: "A",
+            }),
+          },
+        ).catch(() => {});
         // #endregion
 
         if (brandAttribute) {
@@ -916,7 +1004,22 @@ export async function getWooCommerceBrands(): Promise<
           });
 
           // #region agent log
-          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:896',message:'Terms response',data:{status:termsResponse.status,ok:termsResponse.ok},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+          fetch(
+            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                location: "woocommerce.ts:896",
+                message: "Terms response",
+                data: { status: termsResponse.status, ok: termsResponse.ok },
+                timestamp: Date.now(),
+                sessionId: "debug-session",
+                runId: "run1",
+                hypothesisId: "A",
+              }),
+            },
+          ).catch(() => {});
           // #endregion
 
           if (termsResponse.ok) {
@@ -939,7 +1042,25 @@ export async function getWooCommerceBrands(): Promise<
             );
 
             // #region agent log
-            fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:915',message:'Attribute brands found',data:{count:attributeBrands.length,brands:attributeBrands},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+            fetch(
+              "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  location: "woocommerce.ts:915",
+                  message: "Attribute brands found",
+                  data: {
+                    count: attributeBrands.length,
+                    brands: attributeBrands,
+                  },
+                  timestamp: Date.now(),
+                  sessionId: "debug-session",
+                  runId: "run1",
+                  hypothesisId: "A",
+                }),
+              },
+            ).catch(() => {});
             // #endregion
 
             brands.push(...attributeBrands);
@@ -982,14 +1103,54 @@ export async function getWooCommerceBrands(): Promise<
         });
 
         // #region agent log
-        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:954',message:'Taxonomy response',data:{taxonomySlug,status:taxonomyResponse.status,ok:taxonomyResponse.ok},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
+        fetch(
+          "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              location: "woocommerce.ts:954",
+              message: "Taxonomy response",
+              data: {
+                taxonomySlug,
+                status: taxonomyResponse.status,
+                ok: taxonomyResponse.ok,
+              },
+              timestamp: Date.now(),
+              sessionId: "debug-session",
+              runId: "run1",
+              hypothesisId: "E",
+            }),
+          },
+        ).catch(() => {});
         // #endregion
 
         if (taxonomyResponse.ok) {
           const taxonomyTerms = await taxonomyResponse.json();
 
           // #region agent log
-          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:957',message:'Taxonomy terms parsed',data:{taxonomySlug,isArray:Array.isArray(taxonomyTerms),count:Array.isArray(taxonomyTerms)?taxonomyTerms.length:0},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
+          fetch(
+            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                location: "woocommerce.ts:957",
+                message: "Taxonomy terms parsed",
+                data: {
+                  taxonomySlug,
+                  isArray: Array.isArray(taxonomyTerms),
+                  count: Array.isArray(taxonomyTerms)
+                    ? taxonomyTerms.length
+                    : 0,
+                },
+                timestamp: Date.now(),
+                sessionId: "debug-session",
+                runId: "run1",
+                hypothesisId: "E",
+              }),
+            },
+          ).catch(() => {});
           // #endregion
 
           if (Array.isArray(taxonomyTerms) && taxonomyTerms.length > 0) {
@@ -1000,14 +1161,12 @@ export async function getWooCommerceBrands(): Promise<
               count?: number;
             }
 
-            const taxonomyBrands = (taxonomyTerms as WPTerm[]).map(
-              (term) => ({
-                id: term.id,
-                name: term.name,
-                slug: term.slug,
-                count: term.count || 0,
-              }),
-            );
+            const taxonomyBrands = (taxonomyTerms as WPTerm[]).map((term) => ({
+              id: term.id,
+              name: term.name,
+              slug: term.slug,
+              count: term.count || 0,
+            }));
 
             // Evitar duplicatas
             const newBrands = taxonomyBrands.filter(
@@ -1049,7 +1208,19 @@ export async function getWooCommerceBrands(): Promise<
     );
 
     // #region agent log
-    fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:1000',message:'Final brands result',data:{total:uniqueBrands.length,brands:uniqueBrands},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "woocommerce.ts:1000",
+        message: "Final brands result",
+        data: { total: uniqueBrands.length, brands: uniqueBrands },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "A",
+      }),
+    }).catch(() => {});
     // #endregion
 
     return uniqueBrands.sort((a, b) => a.name.localeCompare(b.name));
@@ -1284,6 +1455,124 @@ export async function getWooCommerceCustomerOrders(
     return await response.json();
   } catch (error) {
     console.error("Erro ao buscar pedidos do cliente:", error);
+    return [];
+  }
+}
+
+/**
+ * Interface para avaliações/reviews do WooCommerce
+ */
+export interface WooCommerceReview {
+  id: number;
+  date_created: string;
+  date_created_gmt: string;
+  product_id: number;
+  product_name: string;
+  product_permalink: string;
+  status: "approved" | "hold" | "spam" | "unspam" | "trash" | "untrash";
+  reviewer: string;
+  reviewer_email: string;
+  review: string;
+  rating: number;
+  verified: boolean;
+  reviewer_avatar_urls?: {
+    "24": string;
+    "48": string;
+    "96": string;
+  };
+}
+
+/**
+ * Buscar avaliações/reviews de um produto
+ */
+export async function getWooCommerceProductReviews(
+  productId: number,
+  options?: {
+    perPage?: number;
+    page?: number;
+    status?: "approved" | "hold" | "spam" | "all";
+  },
+): Promise<WooCommerceReview[]> {
+  try {
+    const config = getWooCommerceConfig();
+
+    // Construir URL corretamente - endpoint pode ser products/reviews com parâmetro product
+    // OU products/{id}/reviews
+    const params: Record<string, string | number> = {
+      product: productId,
+      per_page: options?.perPage || 10,
+      page: options?.page || 1,
+    };
+
+    if (options?.status && options.status !== "all") {
+      params.status = options.status;
+    } else {
+      params.status = "approved"; // Por padrão, apenas aprovadas
+    }
+
+    // Tentar primeiro o endpoint padrão
+    let url = createAuthenticatedUrl(config, "products/reviews", params);
+
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      cache: "no-store",
+    });
+
+    // Se falhar, tentar endpoint alternativo
+    if (!response.ok) {
+      console.warn(
+        `Endpoint products/reviews falhou (${response.status}), tentando endpoint alternativo...`,
+      );
+
+      // Tentar endpoint alternativo: products/{id}/reviews
+      const altParams: Record<string, string | number> = {
+        per_page: options?.perPage || 10,
+        page: options?.page || 1,
+      };
+
+      if (options?.status && options.status !== "all") {
+        altParams.status = options.status;
+      } else {
+        altParams.status = "approved";
+      }
+
+      url = createAuthenticatedUrl(
+        config,
+        `products/${productId}/reviews`,
+        altParams,
+      );
+
+      const altResponse = await fetch(url, {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        cache: "no-store",
+      });
+
+      if (!altResponse.ok) {
+        console.error(
+          `Erro ao buscar reviews: ${altResponse.status} ${altResponse.statusText}`,
+        );
+        const errorText = await altResponse.text();
+        console.error("Resposta de erro:", errorText);
+        return [];
+      }
+
+      const reviews = await altResponse.json();
+      return Array.isArray(reviews) ? reviews : [];
+    }
+
+    const reviews = await response.json();
+    return Array.isArray(reviews) ? reviews : [];
+  } catch (error) {
+    console.error("Erro ao buscar reviews do produto:", error);
+    if (error instanceof Error) {
+      console.error("Detalhes do erro:", error.message);
+    }
     return [];
   }
 }

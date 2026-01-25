@@ -6,7 +6,19 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   // #region agent log
-  fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'api/woocommerce/brands/route.ts:7',message:'API GET entry',data:{},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+  fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      location: "api/woocommerce/brands/route.ts:7",
+      message: "API GET entry",
+      data: {},
+      timestamp: Date.now(),
+      sessionId: "debug-session",
+      runId: "run1",
+      hypothesisId: "B",
+    }),
+  }).catch(() => {});
   // #endregion
   try {
     console.log("[API Brands] Iniciando busca de marcas...");
@@ -14,7 +26,23 @@ export async function GET() {
     const brands = await getWooCommerceBrands();
 
     // #region agent log
-    fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'api/woocommerce/brands/route.ts:11',message:'Brands received from function',data:{count:brands.length,isArray:Array.isArray(brands),brands:brands.slice(0,5)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "api/woocommerce/brands/route.ts:11",
+        message: "Brands received from function",
+        data: {
+          count: brands.length,
+          isArray: Array.isArray(brands),
+          brands: brands.slice(0, 5),
+        },
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "B",
+      }),
+    }).catch(() => {});
     // #endregion
 
     console.log("[API Brands] Marcas recebidas:", brands.length);
@@ -31,7 +59,19 @@ export async function GET() {
       count: brands.length,
     };
     // #region agent log
-    fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'api/woocommerce/brands/route.ts:21',message:'API response prepared',data:response,timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location: "api/woocommerce/brands/route.ts:21",
+        message: "API response prepared",
+        data: response,
+        timestamp: Date.now(),
+        sessionId: "debug-session",
+        runId: "run1",
+        hypothesisId: "B",
+      }),
+    }).catch(() => {});
     // #endregion
     return NextResponse.json(response);
   } catch (error) {

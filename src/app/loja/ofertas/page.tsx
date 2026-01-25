@@ -36,6 +36,40 @@ export default async function OfertasPage() {
   // Filtrar apenas produtos em oferta
   const saleProducts = products.filter((p) => p.on_sale);
 
+  // Calcular o maior desconto percentual entre os produtos em oferta
+  let maxDiscount = 0;
+  if (saleProducts.length > 0) {
+    saleProducts.forEach((product) => {
+      const price = parseFloat(product.sale_price || product.price || "0");
+      const regularPrice = product.regular_price
+        ? parseFloat(product.regular_price)
+        : null;
+
+      if (
+        product.on_sale &&
+        regularPrice !== null &&
+        !isNaN(regularPrice) &&
+        regularPrice > 0 &&
+        !isNaN(price) &&
+        price > 0 &&
+        regularPrice > price
+      ) {
+        const discount = Math.round(
+          ((regularPrice - price) / regularPrice) * 100,
+        );
+        if (discount > maxDiscount) {
+          maxDiscount = discount;
+        }
+      }
+    });
+  }
+
+  // Texto dinâmico baseado no maior desconto encontrado
+  const discountText =
+    maxDiscount > 0
+      ? `Descontos de até ${maxDiscount}% OFF`
+      : "Ofertas especiais imperdíveis";
+
   return (
     <div className="min-h-screen bg-white flex flex-col">
       <ProductsProvider initialProducts={saleProducts}>
@@ -65,11 +99,15 @@ export default async function OfertasPage() {
                   </div>
 
                   <div className="flex items-center justify-center gap-2 mb-6">
-                    <Percent className="h-6 w-6 md:h-8 md:w-8 text-yellow-300" />
+                    {maxDiscount > 0 && (
+                      <Percent className="h-6 w-6 md:h-8 md:w-8 text-yellow-300" />
+                    )}
                     <p className="text-xl md:text-3xl font-bold text-white drop-shadow-lg">
-                      Descontos de até 70% OFF
+                      {discountText}
                     </p>
-                    <Percent className="h-6 w-6 md:h-8 md:w-8 text-yellow-300" />
+                    {maxDiscount > 0 && (
+                      <Percent className="h-6 w-6 md:h-8 md:w-8 text-yellow-300" />
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-center gap-4 md:gap-6 text-white/90">

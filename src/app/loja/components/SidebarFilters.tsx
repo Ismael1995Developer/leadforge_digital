@@ -13,27 +13,7 @@ interface SidebarFiltersProps {
 export function SidebarFilters({ products, categories }: SidebarFiltersProps) {
   const headerHeight = useHeaderHeight();
 
-  // #region agent log
-  if (typeof window !== "undefined") {
-    fetch("http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        location: "SidebarFilters.tsx:render",
-        message: "SidebarFilters rendered",
-        data: {
-          headerHeight,
-          top: `${headerHeight}px`,
-          height: `calc(100vh - ${headerHeight}px)`,
-        },
-        timestamp: Date.now(),
-        sessionId: "debug-session",
-        runId: "run1",
-        hypothesisId: "D",
-      }),
-    }).catch(() => {});
-  }
-  // #endregion
+  // Logs de debug removidos para evitar erros de conexão
 
   return (
     <div

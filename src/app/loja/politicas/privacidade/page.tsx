@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function PoliticaPrivacidadePage() {
   return (
     <div className="min-h-screen bg-white">
-      <Section className="pt-24 !bg-transparent pb-20">
+      <Section className="!bg-transparent pb-20">
         <Container>
           <div className="max-w-4xl mx-auto">
             <h1 className="text-3xl font-bold text-zinc-900 mb-8">

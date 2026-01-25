@@ -100,7 +100,7 @@ export function BannerCarousel({
         <div className="relative w-full">
           <div className="relative overflow-hidden bg-white">
             {/* Slide */}
-            <div className="relative aspect-[16/6] min-h-[300px] sm:min-h-[400px] lg:min-h-[500px]">
+            <div className="relative aspect-[16/6] min-h-[300px] sm:min-h-[350px] lg:min-h-[400px] xl:min-h-[450px]">
               {featuredImage ? (
                 <Image
                   src={featuredImage.src}

@@ -93,7 +93,7 @@ export default function RastrearEncomendaPage() {
   return (
     <div className="min-h-screen bg-white">
       <HeaderLoja />
-      <Section className="pt-24 !bg-transparent pb-20">
+      <Section className="!bg-transparent pb-20">
         <Container>
           <div className="max-w-4xl mx-auto">
             {/* Botão Voltar */}

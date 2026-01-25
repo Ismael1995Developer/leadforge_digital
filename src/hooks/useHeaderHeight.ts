@@ -44,14 +44,21 @@ export function useHeaderHeight() {
         }
       };
 
-      // Calcular na montagem e quando a janela redimensionar
-      updateHeaderHeight();
+      // Aguardar um frame para garantir que o DOM está totalmente renderizado
+      requestAnimationFrame(() => {
+        updateHeaderHeight();
+      });
+
+      // Calcular quando a janela redimensionar
       window.addEventListener("resize", updateHeaderHeight);
 
       // Observar mudanças no header (ex: quando categorias carregam)
       const header = document.querySelector("header");
       if (header) {
-        const resizeObserver = new ResizeObserver(updateHeaderHeight);
+        const resizeObserver = new ResizeObserver(() => {
+          // Usar um pequeno delay para garantir que todas as mudanças foram aplicadas
+          setTimeout(updateHeaderHeight, 50);
+        });
         resizeObserver.observe(header);
 
         return () => {

@@ -812,7 +812,7 @@ export async function getWooCommerceCategories(): Promise<
 }
 
 /**
- * Buscar marcas do WooCommerce através de atributos de produto
+ * Buscar marcas do WooCommerce através de atributos de produto ou taxonomias customizadas
  */
 export async function getWooCommerceBrands(): Promise<
   Array<{
@@ -822,100 +822,237 @@ export async function getWooCommerceBrands(): Promise<
     count: number;
   }>
 > {
+  // #region agent log
+  fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:817',message:'getWooCommerceBrands entry',data:{},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+  // #endregion
   try {
     const config = getWooCommerceConfig();
-
-    // Buscar atributos de produto
-    const attributesUrl = createAuthenticatedUrl(
-      config,
-      "products/attributes",
-      {
-        per_page: 100,
-      },
-    );
-
-    const attributesResponse = await fetch(attributesUrl, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      cache: "no-store",
-    });
-
-    if (!attributesResponse.ok) {
-      console.error(
-        "[WooCommerce Brands] Erro ao buscar atributos:",
-        attributesResponse.status,
-      );
-      return [];
-    }
-
-    const attributes = await attributesResponse.json();
-
-    // Procurar atributo de marca (brand, marca, fabricante, manufacturer)
-    const brandAttribute = attributes.find(
-      (attr: { name: string; slug: string }) =>
-        attr.slug.toLowerCase() === "pa_brand" ||
-        attr.slug.toLowerCase() === "brand" ||
-        attr.slug.toLowerCase() === "marca" ||
-        attr.slug.toLowerCase() === "pa_marca" ||
-        attr.slug.toLowerCase() === "fabricante" ||
-        attr.slug.toLowerCase() === "manufacturer" ||
-        attr.name.toLowerCase() === "marca" ||
-        attr.name.toLowerCase() === "brand" ||
-        attr.name.toLowerCase() === "fabricante",
-    );
-
-    if (!brandAttribute) {
-      console.warn(
-        "[WooCommerce Brands] Atributo de marca não encontrado no WooCommerce",
-      );
-      return [];
-    }
-
-    // Buscar termos do atributo de marca
-    const termsUrl = createAuthenticatedUrl(
-      config,
-      `products/attributes/${brandAttribute.id}/terms`,
-      {
-        per_page: 100,
-      },
-    );
-
-    const termsResponse = await fetch(termsUrl, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      cache: "no-store",
-    });
-
-    if (!termsResponse.ok) {
-      console.error(
-        "[WooCommerce Brands] Erro ao buscar termos de marca:",
-        termsResponse.status,
-      );
-      return [];
-    }
-
-    const terms = await termsResponse.json();
-
-    // Mapear termos para o formato esperado
-    interface WooCommerceTerm {
+    // #region agent log
+    fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:826',message:'Config loaded',data:{hasUrl:!!config.url},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+    // #endregion
+    const brands: Array<{
       id: number;
       name: string;
       slug: string;
-      count?: number;
+      count: number;
+    }> = [];
+
+    // Método 1: Buscar através de atributos de produto
+    try {
+      const attributesUrl = createAuthenticatedUrl(
+        config,
+        "products/attributes",
+        {
+          per_page: 100,
+        },
+      );
+
+      const attributesResponse = await fetch(attributesUrl, {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        cache: "no-store",
+      });
+
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:844',message:'Attributes response',data:{status:attributesResponse.status,ok:attributesResponse.ok},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+      // #endregion
+
+      if (attributesResponse.ok) {
+        const attributes = await attributesResponse.json();
+        // #region agent log
+        interface Attribute {
+          id: number;
+          name: string;
+          slug: string;
+        }
+        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:853',message:'Attributes parsed',data:{count:Array.isArray(attributes)?attributes.length:0,attributes:Array.isArray(attributes)?(attributes as Attribute[]).map((a)=>({id:a.id,name:a.name,slug:a.slug})):[]},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+        // #endregion
+
+        // Procurar atributo de marca (brand, marca, fabricante, manufacturer)
+        const brandAttribute = attributes.find(
+          (attr: Attribute) => {
+            const slugLower = attr.slug.toLowerCase();
+            const nameLower = attr.name.toLowerCase();
+            return (
+              slugLower === "pa_brand" ||
+              slugLower === "brand" ||
+              slugLower === "marca" ||
+              slugLower === "pa_marca" ||
+              slugLower === "fabricante" ||
+              slugLower === "manufacturer" ||
+              slugLower.includes("brand") ||
+              slugLower.includes("marca") ||
+              nameLower === "marca" ||
+              nameLower === "brand" ||
+              nameLower === "fabricante" ||
+              nameLower.includes("marca") ||
+              nameLower.includes("brand")
+            );
+          },
+        );
+
+        // #region agent log
+        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:878',message:'Brand attribute search result',data:{found:!!brandAttribute,brandAttribute:brandAttribute?{id:brandAttribute.id,name:brandAttribute.name,slug:brandAttribute.slug}:null},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+        // #endregion
+
+        if (brandAttribute) {
+          // Buscar termos do atributo de marca
+          const termsUrl = createAuthenticatedUrl(
+            config,
+            `products/attributes/${brandAttribute.id}/terms`,
+            {
+              per_page: 100,
+            },
+          );
+
+          const termsResponse = await fetch(termsUrl, {
+            method: "GET",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            cache: "no-store",
+          });
+
+          // #region agent log
+          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:896',message:'Terms response',data:{status:termsResponse.status,ok:termsResponse.ok},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+          // #endregion
+
+          if (termsResponse.ok) {
+            const terms = await termsResponse.json();
+
+            interface WooCommerceTerm {
+              id: number;
+              name: string;
+              slug: string;
+              count?: number;
+            }
+
+            const attributeBrands = (terms as WooCommerceTerm[]).map(
+              (term) => ({
+                id: term.id,
+                name: term.name,
+                slug: term.slug,
+                count: term.count || 0,
+              }),
+            );
+
+            // #region agent log
+            fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:915',message:'Attribute brands found',data:{count:attributeBrands.length,brands:attributeBrands},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+            // #endregion
+
+            brands.push(...attributeBrands);
+            console.log(
+              `[WooCommerce Brands] ${attributeBrands.length} marcas encontradas via atributos`,
+            );
+          }
+        }
+      }
+    } catch (error) {
+      console.warn(
+        "[WooCommerce Brands] Erro ao buscar marcas via atributos:",
+        error,
+      );
     }
 
-    const brands = (terms as WooCommerceTerm[]).map((term) => ({
-      id: term.id,
-      name: term.name,
-      slug: term.slug,
-      count: term.count || 0,
-    }));
+    // Método 2: Buscar através de taxonomias customizadas (plugins de marca)
+    const taxonomySlugs = [
+      "product_brand",
+      "pwb-brand",
+      "yith_product_brand",
+      "product-brand",
+      "brand",
+      "marca",
+      "p-brand",
+    ];
 
-    return brands.sort((a, b) => a.name.localeCompare(b.name));
+    for (const taxonomySlug of taxonomySlugs) {
+      try {
+        // Tentar buscar via WP REST API diretamente
+        const wpBaseUrl = config.url.replace("/wp-json/wc/v3", "");
+        const taxonomyTermsUrl = `${wpBaseUrl}/wp-json/wp/v2/${taxonomySlug}?per_page=100`;
+
+        const taxonomyResponse = await fetch(taxonomyTermsUrl, {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          cache: "no-store",
+        });
+
+        // #region agent log
+        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:954',message:'Taxonomy response',data:{taxonomySlug,status:taxonomyResponse.status,ok:taxonomyResponse.ok},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
+        // #endregion
+
+        if (taxonomyResponse.ok) {
+          const taxonomyTerms = await taxonomyResponse.json();
+
+          // #region agent log
+          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:957',message:'Taxonomy terms parsed',data:{taxonomySlug,isArray:Array.isArray(taxonomyTerms),count:Array.isArray(taxonomyTerms)?taxonomyTerms.length:0},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
+          // #endregion
+
+          if (Array.isArray(taxonomyTerms) && taxonomyTerms.length > 0) {
+            interface WPTerm {
+              id: number;
+              name: string;
+              slug: string;
+              count?: number;
+            }
+
+            const taxonomyBrands = (taxonomyTerms as WPTerm[]).map(
+              (term) => ({
+                id: term.id,
+                name: term.name,
+                slug: term.slug,
+                count: term.count || 0,
+              }),
+            );
+
+            // Evitar duplicatas
+            const newBrands = taxonomyBrands.filter(
+              (brand) =>
+                !brands.some(
+                  (existing) =>
+                    existing.id === brand.id ||
+                    existing.slug === brand.slug ||
+                    existing.name.toLowerCase() === brand.name.toLowerCase(),
+                ),
+            );
+
+            brands.push(...newBrands);
+            console.log(
+              `[WooCommerce Brands] ${newBrands.length} marcas encontradas via taxonomia ${taxonomySlug}`,
+            );
+          }
+        }
+      } catch {
+        // Continuar tentando outras taxonomias
+        continue;
+      }
+    }
+
+    // Remover duplicatas e ordenar
+    const uniqueBrands = brands.filter(
+      (brand, index, self) =>
+        index ===
+        self.findIndex(
+          (b) =>
+            b.id === brand.id ||
+            b.slug === brand.slug ||
+            b.name.toLowerCase() === brand.name.toLowerCase(),
+        ),
+    );
+
+    console.log(
+      `[WooCommerce Brands] Total de ${uniqueBrands.length} marcas únicas encontradas`,
+    );
+
+    // #region agent log
+    fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'woocommerce.ts:1000',message:'Final brands result',data:{total:uniqueBrands.length,brands:uniqueBrands},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+    // #endregion
+
+    return uniqueBrands.sort((a, b) => a.name.localeCompare(b.name));
   } catch (error) {
     console.error("[WooCommerce Brands] Erro ao buscar marcas:", error);
     if (error instanceof Error) {

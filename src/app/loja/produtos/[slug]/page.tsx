@@ -60,16 +60,26 @@ export default async function ProdutoPage({ params }: PageProps) {
   // Buscar variações do produto
   const variations = await getWooCommerceProductVariations(product.id);
 
-  const price = parseFloat(product.sale_price || product.price);
+  const price = parseFloat(product.sale_price || product.price || "0");
   const regularPrice = product.regular_price
     ? parseFloat(product.regular_price)
     : null;
-  const isOnSale = product.on_sale && product.sale_price;
+
+  // Verificar se o preço é válido
+  const isValidPrice = !isNaN(price) && price > 0;
+  const isValidRegularPrice =
+    regularPrice !== null && !isNaN(regularPrice) && regularPrice > 0;
+
+  const isOnSale =
+    product.on_sale &&
+    product.sale_price &&
+    isValidPrice &&
+    isValidRegularPrice;
   const discountPercent =
-    isOnSale && regularPrice
+    isOnSale && isValidRegularPrice && isValidPrice
       ? Math.round(((regularPrice - price) / regularPrice) * 100)
       : 0;
-  const installmentValue = price / 12;
+  const installmentValue = isValidPrice ? price / 12 : 0;
 
   // Extrair benefícios da descrição (bullet points)
   const benefits = product.description
@@ -116,7 +126,7 @@ export default async function ProdutoPage({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
-      <Section className="pt-24 !bg-transparent pb-20 lg:pb-12">
+      <Section className="!bg-transparent pb-20 lg:pb-12">
         <Container>
           <div className="max-w-6xl mx-auto">
             {/* Botão Voltar */}
@@ -248,40 +258,52 @@ export default async function ProdutoPage({ params }: PageProps) {
 
                 {/* Preço */}
                 <div className="space-y-3 p-6 bg-gradient-to-br from-orange-50 to-orange-100 rounded-xl border-2 border-orange-200">
-                  <div className="flex items-baseline gap-3 flex-wrap">
-                    {isOnSale && regularPrice && (
-                      <span className="text-xl text-zinc-500 line-through font-semibold">
-                        R${" "}
-                        {regularPrice.toLocaleString("pt-BR", {
+                  {isValidPrice ? (
+                    <>
+                      <div className="flex items-baseline gap-3 flex-wrap">
+                        {isOnSale && isValidRegularPrice && (
+                          <span className="text-xl text-zinc-500 line-through font-semibold">
+                            R${" "}
+                            {regularPrice.toLocaleString("pt-BR", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                        )}
+                        <span className="text-4xl lg:text-5xl font-extrabold text-orange-600">
+                          R${" "}
+                          {price.toLocaleString("pt-BR", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </div>
+                      <p className="text-base text-zinc-800 font-semibold">
+                        ou 12x de R${" "}
+                        {installmentValue.toLocaleString("pt-BR", {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
-                        })}
+                        })}{" "}
+                        <span className="text-orange-600 font-bold">
+                          sem juros
+                        </span>
+                      </p>
+                      {isOnSale && isValidRegularPrice && (
+                        <p className="text-sm text-orange-600 font-bold">
+                          Economize R${" "}
+                          {(regularPrice - price).toLocaleString("pt-BR", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <div className="text-center py-4">
+                      <span className="text-2xl font-semibold text-zinc-500">
+                        Produto sem venda
                       </span>
-                    )}
-                    <span className="text-4xl lg:text-5xl font-extrabold text-orange-600">
-                      R${" "}
-                      {price.toLocaleString("pt-BR", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </span>
-                  </div>
-                  <p className="text-base text-zinc-800 font-semibold">
-                    ou 12x de R${" "}
-                    {installmentValue.toLocaleString("pt-BR", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}{" "}
-                    <span className="text-orange-600 font-bold">sem juros</span>
-                  </p>
-                  {isOnSale && regularPrice && (
-                    <p className="text-sm text-orange-600 font-bold">
-                      Economize R${" "}
-                      {(regularPrice - price).toLocaleString("pt-BR", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </p>
+                    </div>
                   )}
                 </div>
 
@@ -353,19 +375,32 @@ export default async function ProdutoPage({ params }: PageProps) {
                       <BuyButton
                         productId={product.id}
                         className="flex-1 text-lg"
+                        disabled={
+                          product.stock_status === "outofstock" || !isValidPrice
+                        }
                       >
                         {product.stock_status === "outofstock"
                           ? "Indisponível"
-                          : "Comprar Agora"}
+                          : !isValidPrice
+                            ? "Produto sem venda"
+                            : "Comprar Agora"}
                       </BuyButton>
                     </div>
 
                     {/* Botão Fixo Mobile */}
                     <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-zinc-200 shadow-lg z-50 p-4">
-                      <BuyButton productId={product.id} className="w-full">
+                      <BuyButton
+                        productId={product.id}
+                        className="w-full"
+                        disabled={
+                          product.stock_status === "outofstock" || !isValidPrice
+                        }
+                      >
                         {product.stock_status === "outofstock"
                           ? "Indisponível"
-                          : "Comprar Agora"}
+                          : !isValidPrice
+                            ? "Produto sem venda"
+                            : "Comprar Agora"}
                       </BuyButton>
                     </div>
                   </>

@@ -38,6 +38,7 @@ import {
 } from "@/lib/ecommerce-seo";
 import { BannerCarousel } from "@/app/components/sections/BannerCarousel";
 import { getWordPressPosts, type WordPressPost } from "@/lib/wordpress";
+import { PromotionalProductAd } from "./components/PromotionalProductAd";
 
 export const metadata: Metadata = lojaPageMetadata;
 
@@ -263,6 +264,11 @@ export default async function LojaPage() {
                   />
                 </div>
               )}
+
+              {/* Anúncio de Produto Promocional - Entre banner e categorias */}
+              <div className="w-full px-4 md:px-6 lg:px-8 pt-4 pb-4">
+                <PromotionalProductAd products={products} />
+              </div>
 
               {/* Seção de Ofertas em Destaque - Mais urgente */}
               {products.filter((p) => p.on_sale).length > 0 &&

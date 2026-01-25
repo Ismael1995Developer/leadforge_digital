@@ -26,13 +26,24 @@ import {
   Headphones,
   Camera,
   Package2,
+  // Novos ícones para categorias
+  ShoppingBag,
+  Wallet,
+  Battery,
+  Zap,
+  Lightbulb,
+  Mic,
+  Gem,
+  Dog,
+  Pill,
+  Shield,
 } from "lucide-react";
 import { MiniCart } from "./MiniCart";
 import { useUserAuth } from "@/hooks/useUserAuth";
 
 const navigation = [
   { name: "Produtos", href: "/loja" },
-  { name: "Ofertas", href: "/loja?ofertas=true" },
+  { name: "Ofertas", href: "/loja/ofertas" },
   { name: "InfoProdutos", href: "/produtos-digitais" },
   { name: "Rastrear", href: "/loja/rastrear" },
 ];
@@ -124,6 +135,98 @@ function getCategoryIcon(slug: string) {
     return { icon: Camera, color: "text-orange-300 hover:text-orange-200" };
   }
 
+  // Novos mapeamentos para categorias adicionais
+  if (
+    slugLower.includes("acessorios") &&
+    (slugLower.includes("celular") || slugLower.includes("smartphone"))
+  ) {
+    return { icon: Shield, color: "text-blue-400 hover:text-blue-300" };
+  }
+  if (slugLower.includes("acessorios") && slugLower.includes("pet")) {
+    return { icon: Dog, color: "text-amber-400 hover:text-amber-300" };
+  }
+  if (slugLower.includes("bolsa") || slugLower.includes("mochila")) {
+    return { icon: ShoppingBag, color: "text-pink-400 hover:text-pink-300" };
+  }
+  if (
+    slugLower.includes("bone") ||
+    slugLower.includes("chapeu") ||
+    slugLower.includes("gorro")
+  ) {
+    return { icon: Package, color: "text-sky-300 hover:text-sky-200" };
+  }
+  if (slugLower.includes("brinquedo") && slugLower.includes("animal")) {
+    return { icon: Dog, color: "text-yellow-400 hover:text-yellow-300" };
+  }
+  if (
+    slugLower.includes("calcado") ||
+    slugLower.includes("sapato") ||
+    slugLower.includes("tenis")
+  ) {
+    return { icon: Package, color: "text-emerald-400 hover:text-emerald-300" };
+  }
+  if (
+    slugLower.includes("capa") ||
+    slugLower.includes("pelicula") ||
+    slugLower.includes("protecao")
+  ) {
+    return { icon: Shield, color: "text-indigo-400 hover:text-indigo-300" };
+  }
+  if (slugLower.includes("carregador") || slugLower.includes("charger")) {
+    return { icon: Battery, color: "text-green-400 hover:text-green-300" };
+  }
+  if (slugLower.includes("carteira") || slugLower.includes("wallet")) {
+    return { icon: Wallet, color: "text-amber-500 hover:text-amber-400" };
+  }
+  if (
+    slugLower.includes("gadget") ||
+    slugLower.includes("inteligente") ||
+    (slugLower.includes("smart") && !slugLower.includes("watch"))
+  ) {
+    return { icon: Zap, color: "text-yellow-300 hover:text-yellow-200" };
+  }
+  if (slugLower.includes("higiene") && slugLower.includes("pet")) {
+    return { icon: Heart, color: "text-pink-400 hover:text-pink-300" };
+  }
+  if (
+    slugLower.includes("iluminacao") ||
+    slugLower.includes("luz") ||
+    slugLower.includes("lampada")
+  ) {
+    return { icon: Lightbulb, color: "text-yellow-400 hover:text-yellow-300" };
+  }
+  if (
+    slugLower.includes("joia") ||
+    slugLower.includes("bijuteria") ||
+    slugLower.includes("bijou")
+  ) {
+    return { icon: Gem, color: "text-purple-400 hover:text-purple-300" };
+  }
+  if (slugLower.includes("microfone") || slugLower.includes("mic")) {
+    return { icon: Mic, color: "text-red-400 hover:text-red-300" };
+  }
+  if (slugLower.includes("oculos") || slugLower.includes("lente")) {
+    return { icon: Package, color: "text-cyan-400 hover:text-cyan-300" };
+  }
+  if (slugLower.includes("power") && slugLower.includes("bank")) {
+    return { icon: Battery, color: "text-blue-400 hover:text-blue-300" };
+  }
+  if (slugLower.includes("produto") && slugLower.includes("pet")) {
+    return { icon: Dog, color: "text-amber-400 hover:text-amber-300" };
+  }
+  if (
+    slugLower.includes("smartwatch") ||
+    (slugLower.includes("watch") && slugLower.includes("smart"))
+  ) {
+    return { icon: Watch, color: "text-teal-400 hover:text-teal-300" };
+  }
+  if (slugLower.includes("suplemento") || slugLower.includes("vitamina")) {
+    return { icon: Pill, color: "text-green-400 hover:text-green-300" };
+  }
+  if (slugLower.includes("tripe") || slugLower.includes("tripes")) {
+    return { icon: Camera, color: "text-gray-400 hover:text-gray-300" };
+  }
+
   // Ícone padrão
   return { icon: Package2, color: "text-white/70 hover:text-white" };
 }
@@ -206,74 +309,19 @@ export function HeaderLoja() {
   // Buscar categorias do WordPress
   useEffect(() => {
     const fetchCategories = async () => {
-      // #region agent log
-      fetch(
-        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            location: "HeaderLoja.tsx:161",
-            message: "useEffect iniciado - buscando categorias",
-            data: { isLoadingCategories },
-            timestamp: Date.now(),
-            sessionId: "debug-session",
-            runId: "run1",
-            hypothesisId: "A",
-          }),
-        },
-      ).catch(() => {});
-      // #endregion
+      // Logs de debug removidos para evitar erros de conexão
 
       try {
         setIsLoadingCategories(true);
         console.log("[HeaderLoja] Iniciando busca de categorias...");
 
-        // #region agent log
-        fetch(
-          "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              location: "HeaderLoja.tsx:167",
-              message: "Antes de chamar API",
-              data: { apiUrl: "/api/woocommerce/categories" },
-              timestamp: Date.now(),
-              sessionId: "debug-session",
-              runId: "run1",
-              hypothesisId: "B",
-            }),
-          },
-        ).catch(() => {});
-        // #endregion
+        // Logs de debug removidos
 
         const response = await fetch("/api/woocommerce/categories", {
           cache: "no-store", // Forçar busca sempre
         });
 
-        // #region agent log
-        fetch(
-          "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              location: "HeaderLoja.tsx:172",
-              message: "Resposta recebida",
-              data: {
-                status: response.status,
-                ok: response.ok,
-                statusText: response.statusText,
-              },
-              timestamp: Date.now(),
-              sessionId: "debug-session",
-              runId: "run1",
-              hypothesisId: "C",
-            }),
-          },
-        ).catch(() => {});
-        // #endregion
+        // Logs de debug removidos
 
         console.log("[HeaderLoja] Status da resposta:", response.status);
 
@@ -285,27 +333,7 @@ export function HeaderLoja() {
             errorText,
           );
 
-          // #region agent log
-          fetch(
-            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                location: "HeaderLoja.tsx:178",
-                message: "Erro na resposta",
-                data: {
-                  status: response.status,
-                  errorText: errorText.substring(0, 200),
-                },
-                timestamp: Date.now(),
-                sessionId: "debug-session",
-                runId: "run1",
-                hypothesisId: "D",
-              }),
-            },
-          ).catch(() => {});
-          // #endregion
+          // Logs de debug removidos
 
           return;
         }
@@ -361,28 +389,7 @@ export function HeaderLoja() {
             return isValid;
           });
 
-          // #region agent log
-          fetch(
-            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                location: "HeaderLoja.tsx:210",
-                message: "Categorias validadas",
-                data: {
-                  validCount: validCategories.length,
-                  originalCount: data.categories.length,
-                  firstValid: validCategories[0] || null,
-                },
-                timestamp: Date.now(),
-                sessionId: "debug-session",
-                runId: "run1",
-                hypothesisId: "F",
-              }),
-            },
-          ).catch(() => {});
-          // #endregion
+          // Logs de debug removidos
 
           console.log(
             "[HeaderLoja] Categorias válidas encontradas:",
@@ -390,54 +397,13 @@ export function HeaderLoja() {
             validCategories,
           );
           setCategories(validCategories);
-
-          // #region agent log
-          fetch(
-            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                location: "HeaderLoja.tsx:218",
-                message: "setCategories chamado",
-                data: { categoriesCount: validCategories.length },
-                timestamp: Date.now(),
-                sessionId: "debug-session",
-                runId: "run1",
-                hypothesisId: "G",
-              }),
-            },
-          ).catch(() => {});
-          // #endregion
         } else {
           console.warn(
             "[HeaderLoja] Formato de dados inválido ou sem categorias:",
             data,
           );
 
-          // #region agent log
-          fetch(
-            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                location: "HeaderLoja.tsx:222",
-                message: "Dados inválidos",
-                data: {
-                  hasData: !!data,
-                  hasCategories: !!(data && data.categories),
-                  isArray: Array.isArray(data?.categories),
-                  dataType: typeof data,
-                },
-                timestamp: Date.now(),
-                sessionId: "debug-session",
-                runId: "run1",
-                hypothesisId: "H",
-              }),
-            },
-          ).catch(() => {});
-          // #endregion
+          // Logs de debug removidos
         }
       } catch (error) {
         console.error("[HeaderLoja] Erro ao buscar categorias:", error);
@@ -445,55 +411,15 @@ export function HeaderLoja() {
           console.error("[HeaderLoja] Mensagem de erro:", error.message);
           console.error("[HeaderLoja] Stack:", error.stack);
 
-          // #region agent log
-          fetch(
-            "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                location: "HeaderLoja.tsx:232",
-                message: "Erro capturado",
-                data: {
-                  errorMessage: error.message,
-                  errorName: error.name,
-                  errorStack: error.stack?.substring(0, 300),
-                },
-                timestamp: Date.now(),
-                sessionId: "debug-session",
-                runId: "run1",
-                hypothesisId: "I",
-              }),
-            },
-          ).catch(() => {});
-          // #endregion
+          // Logs de debug removidos
         }
       } finally {
         setIsLoadingCategories(false);
-
-        // #region agent log
-        fetch(
-          "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              location: "HeaderLoja.tsx:248",
-              message: "useEffect finalizado",
-              data: { isLoadingCategories: false },
-              timestamp: Date.now(),
-              sessionId: "debug-session",
-              runId: "run1",
-              hypothesisId: "J",
-            }),
-          },
-        ).catch(() => {});
-        // #endregion
+        // Logs de debug removidos
       }
     };
 
     fetchCategories();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Instrumentação para medir altura do header

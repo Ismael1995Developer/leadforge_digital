@@ -28,6 +28,11 @@ export function ProductFilters({
   categories,
   onFilterChange,
 }: ProductFiltersProps) {
+  // Log para verificar se o componente está sendo renderizado
+  useEffect(() => {
+    console.log("[ProductFilters] Componente renderizado");
+  }, []);
+
   let setFilteredProductsContext: ((products: Product[]) => void) | null = null;
   try {
     const context = useProducts();
@@ -80,22 +85,89 @@ export function ProductFilters({
   // Buscar marcas da API do WordPress
   useEffect(() => {
     const fetchBrands = async () => {
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:87',message:'Fetch brands started',data:{},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+      // #endregion
       try {
         setIsLoadingBrands(true);
+        console.log("[ProductFilters] Buscando marcas...");
+
         const response = await fetch("/api/woocommerce/brands", {
           cache: "no-store",
         });
+        // #region agent log
+        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:94',message:'Fetch response received',data:{status:response.status,ok:response.ok,statusText:response.statusText},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+        // #endregion
 
-        if (response.ok) {
-          const data = await response.json();
-          if (data.brands && Array.isArray(data.brands)) {
-            setBrands(data.brands);
-          }
+        console.log(
+          "[ProductFilters] Resposta da API:",
+          response.status,
+          response.statusText,
+        );
+
+        if (!response.ok) {
+          console.error(
+            "[ProductFilters] Erro na resposta:",
+            response.status,
+            response.statusText,
+          );
+          const errorText = await response
+            .text()
+            .catch(() => "Erro desconhecido");
+          console.error("[ProductFilters] Detalhes do erro:", errorText);
+          setBrands([]);
+          return;
+        }
+
+        const data = await response.json();
+        console.log("[ProductFilters] Dados recebidos:", data);
+        // #region agent log
+        fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:116',message:'Data parsed',data:{hasBrands:!!data.brands,isArray:Array.isArray(data.brands),brandsCount:Array.isArray(data.brands)?data.brands.length:0,success:data.success,dataKeys:Object.keys(data)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+        // #endregion
+
+        // Tratar tanto sucesso quanto erro, mas sempre tentar usar os dados se existirem
+        if (data.brands && Array.isArray(data.brands)) {
+          console.log(
+            "[ProductFilters] Marcas encontradas:",
+            data.brands.length,
+            data.brands,
+          );
+          // #region agent log
+          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:120',message:'Setting brands state',data:{count:data.brands.length,brands:data.brands.slice(0,5)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+          // #endregion
+          setBrands(data.brands);
+        } else if (response.ok && data.success) {
+          // Se a resposta foi ok mas não tem brands, pode ser array vazio
+          console.log(
+            "[ProductFilters] Nenhuma marca retornada, mas resposta OK",
+          );
+          // #region agent log
+          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:128',message:'No brands but OK response',data:{},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+          // #endregion
+          setBrands([]);
+        } else {
+          console.warn(
+            "[ProductFilters] Formato de resposta inesperado:",
+            data,
+          );
+          // #region agent log
+          fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:134',message:'Unexpected format',data:{data},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+          // #endregion
+          setBrands([]);
         }
       } catch (error) {
-        console.error("Erro ao buscar marcas:", error);
+        console.error("[ProductFilters] Erro ao buscar marcas:", error);
+        if (error instanceof Error) {
+          console.error("[ProductFilters] Mensagem de erro:", error.message);
+          console.error("[ProductFilters] Stack:", error.stack);
+        }
+        setBrands([]);
       } finally {
         setIsLoadingBrands(false);
+        console.log(
+          "[ProductFilters] Busca de marcas finalizada, isLoadingBrands:",
+          false,
+        );
       }
     };
 
@@ -238,43 +310,9 @@ export function ProductFilters({
     }
   }, [filteredProducts, onFilterChange, setFilteredProductsContext]);
 
-  // Instrumentação para debug - verificar estilos aplicados
-  useEffect(() => {
-    if (asideRef.current && typeof window !== "undefined") {
-      const el = asideRef.current;
-      const rect = el.getBoundingClientRect();
-      const computedStyle = window.getComputedStyle(el);
-      // #region agent log
-      fetch(
-        "http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            location: "ProductFilters.tsx:useEffect",
-            message: "Aside element rendered - checking styles",
-            data: {
-              position: computedStyle.position,
-              top: computedStyle.top,
-              height: computedStyle.height,
-              width: computedStyle.width,
-              rectTop: rect.top,
-              rectHeight: rect.height,
-              classes: el.className,
-              isSticky: computedStyle.position === "sticky",
-              viewportHeight: window.innerHeight,
-              isLgBreakpoint: window.innerWidth >= 1024,
-            },
-            timestamp: Date.now(),
-            sessionId: "debug-session",
-            runId: "run1",
-            hypothesisId: "A",
-          }),
-        },
-      ).catch(() => {});
-      // #endregion
-    }
-  }, [isOpen]);
+  // Instrumentação para debug removida para evitar erros de conexão
+  // Os logs de debug foram removidos pois causavam erros de conexão
+  // Se necessário para debug, usar console.log diretamente apenas em desenvolvimento
 
   const clearFilters = () => {
     setSearchTerm("");
@@ -463,6 +501,12 @@ export function ProductFilters({
             </div>
 
             {/* Filtro de Marcas - Substituído de Categorias */}
+            {/* #region agent log */}
+            {(() => {
+              fetch('http://127.0.0.1:7243/ingest/40b390d5-3ddb-4659-a756-e8ea464909b5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'ProductFilters.tsx:503',message:'Render brands section',data:{isLoadingBrands,brandsCount:brands.length,brands:brands.slice(0,3)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'})}).catch(()=>{});
+              return null;
+            })()}
+            {/* #endregion */}
             {isLoadingBrands ? (
               <div>
                 <label className="flex items-center gap-2 text-sm font-semibold mb-2">
@@ -479,7 +523,7 @@ export function ProductFilters({
                   <Package className="h-4 w-4" />
                   Marcas
                 </label>
-                <div className="space-y-2 max-h-48 overflow-y-auto">
+                <div className="space-y-2 max-h-96 overflow-y-auto">
                   {brands.map((brand) => (
                     <label
                       key={brand.id}
@@ -499,9 +543,11 @@ export function ProductFilters({
                         }}
                         className="w-4 h-4 rounded border-blue-700 text-orange-500 focus:ring-orange-500 focus:ring-2"
                       />
-                      <span className="text-sm flex-1">{brand.name}</span>
+                      <span className="text-sm flex-1">
+                        {brand.name || "Marca sem nome"}
+                      </span>
                       <span className="text-xs text-zinc-400">
-                        ({brand.count})
+                        ({brand.count ?? 0})
                       </span>
                     </label>
                   ))}

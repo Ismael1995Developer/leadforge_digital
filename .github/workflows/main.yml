@@ -1,4 +1,9 @@
-name: Build & Deploy Personal Portfolio
+name: CD - Build & Push Personal Portfolio
+
+# Deploy pull-based: apenas builda e pusha :latest no Docker Hub.
+# O Watchtower na VPS detecta a nova imagem e recria o container em ~2 min.
+# Sem SSH de entrada (Hostinger bloqueia IPs de datacenter).
+# Ver: Skills/Projetos/DEPLOY-CICD.md
 
 on:
   push:
@@ -37,3 +42,6 @@ jobs:
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
           cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
           cache-to: type=inline
+
+      - name: Resumo
+        run: echo "✅ Imagem publicada. Watchtower na VPS fará o redeploy em ~2 min."

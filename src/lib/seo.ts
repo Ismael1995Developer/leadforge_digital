@@ -2,7 +2,7 @@ import { type Metadata } from "next";
 import { META_VERIFICATIONS } from "../../src/lib/tracking/config";
 
 export const baseMetadata: Metadata = {
-  metadataBase: new URL("https://ismael-correia.dev/"),
+  metadataBase: new URL("https://ismaelcode.dev.br/"),
   title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
   description:
     "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital (Google/Meta Ads) e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
@@ -56,7 +56,7 @@ export const baseMetadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "pt_BR",
-    url: "https://ismael-correia.dev/",
+    url: "https://ismaelcode.dev.br/",
     title:
       "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
     description:
@@ -111,8 +111,8 @@ export const structuredData = {
   jobTitle: "Desenvolvedor Front-end & Analista de Sistemas",
   description:
     "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Também atuo com Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
-  url: "https://ismael-correia.dev/",
-  image: "https://ismael-correia.dev/frontlogo.png", // Logo para aparecer no Google
+  url: "https://ismaelcode.dev.br/",
+  image: "https://ismaelcode.dev.br/frontlogo.png", // Logo para aparecer no Google
   email: "ismael1995internacional.com.br",
   address: {
     "@type": "PostalAddress",
@@ -184,9 +184,9 @@ export const organizationStructuredData = {
   "@context": "https://schema.org",
   "@type": "Organization",
   name: "José Ismael Correia - Desenvolvedor Front-end",
-  url: "https://ismael-correia.dev/",
-  logo: "https://ismael-correia.dev/frontlogo.png", // Logo da organização
-  image: "https://ismael-correia.dev/frontlogo.png",
+  url: "https://ismaelcode.dev.br/",
+  logo: "https://ismaelcode.dev.br/frontlogo.png", // Logo da organização
+  image: "https://ismaelcode.dev.br/frontlogo.png",
   description:
     "Desenvolvedor Front-end especializado em JavaScript, TypeScript, React e Next.js. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
   address: {

@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { cn } from "../../../src/utils/utils";
 import { forwardRef } from "react";
 import React from "react";
 

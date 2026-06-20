@@ -1,5 +1,5 @@
 import Script from "next/script";
-import { GA_TRACKING_ID } from "@/lib/tracking/config";
+import { GA_TRACKING_ID } from "./config";
 
 /**
  * Google Analytics Component

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Code2, Github, Linkedin, Mail } from "lucide-react";
-import { CookiePreferences } from "@/app/politicas/cookies/components";
+import { CookiePreferences } from "../../features/cookies/components";
 
 const footerLinks = {
   servicos: [

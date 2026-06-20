@@ -2,14 +2,17 @@
 
 import { useState } from "react";
 import { Gift, Copy, Check } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import type { GeneratedCoupon } from "@/lib/coupons/generator";
-
+import { Button } from "../../components/ui/Button";
 interface CouponPopupProps {
   isOpen: boolean;
   onClose: () => void;
   onUseCoupon: () => void;
-  coupon: GeneratedCoupon;
+  coupon: {
+    code: string;
+    discount: number;
+    validUntil: string | Date;
+    pageType?: "ecommerce" | "servicos";
+  };
 }
 
 export function CouponPopup({
@@ -23,11 +26,9 @@ export function CouponPopup({
   const getPageTypeLabel = () => {
     switch (coupon.pageType) {
       case "ecommerce":
-        return "sua compra";
+        return "seu projeto";
       case "servicos":
         return "sua Landing Page";
-      case "produtos-digitais":
-        return "produtos digitais";
       default:
         return "sua compra";
     }

@@ -1,5 +1,5 @@
 import { type Metadata } from "next";
-import { META_VERIFICATIONS } from "./tracking/config";
+import { META_VERIFICATIONS } from "../../src/lib/tracking/config";
 
 export const baseMetadata: Metadata = {
   metadataBase: new URL("https://ismael-correia.dev/"),

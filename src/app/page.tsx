@@ -1,43 +1,36 @@
-import HeaderHome from "../components/layout/HeaderHome";
-import { HeroSlider } from "./components/sections/HeroSlider";
-import { BannerCarousel } from "./components/sections/BannerCarousel";
-import { WhatAreYouLookingFor } from "./components/sections/WhatAreYouLookingFor";
-import { MainServices } from "./components/sections/MainServices";
-import { Authority } from "./components/sections/Authority";
-import { FinalCTA } from "./components/sections/FinalCTA";
 import type { Metadata } from "next";
+import HeaderHome from "../components/layout/HeaderHome";
 import { Footer } from "../components/layout/Footer";
-import { getWordPressPosts, type WordPressPost } from "@/lib/wordpress";
+import { HeroSection } from "../components/sections/HeroSection";
+import { MarketingSection } from "../components/sections/MarketingSection";
+import { DesenvolvimentoSection } from "../components/sections/DesenvolvimentoSection";
+import { BeyondWebsiteSection } from "../components/sections/BeyondWebsiteSection";
+import { ProcessSection } from "../components/sections/ProcessSection";
+import { Projects } from "../components/sections/Projects";
+import { FAQ } from "../components/sections/FAQ";
+import { Contact } from "../components/sections/Contact";
 
 export const metadata: Metadata = {
-  title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
+  title: "LeadForge Digital — Agência de Marketing e Desenvolvimento",
   description:
-    "Soluções digitais e tecnológicas para transformar ideias em negócios reais. Desenvolvimento web, e-commerce, automações e projetos técnicos.",
+    "Geração de leads, gestão de tráfego, criação de sites e automações para transformar sua presença digital em resultados reais.",
 };
 
-export default async function HomePage() {
-  // Buscar posts do WordPress para o banner carrossel
-  let posts: WordPressPost[] = [];
-  try {
-    posts = await getWordPressPosts({
-      perPage: 5,
-      orderby: "date",
-      order: "desc",
-    });
-  } catch (error) {
-    console.error("Erro ao buscar posts do WordPress:", error);
-  }
-
+export default function HomePage() {
   return (
-    <div className="min-h-screen">
+    <>
       <HeaderHome />
-      <HeroSlider />
-      {posts.length > 0 && <BannerCarousel posts={posts} />}
-      <WhatAreYouLookingFor />
-      <MainServices />
-      <Authority />
-      <FinalCTA />
+      <main>
+        <HeroSection />
+        <MarketingSection />
+        <DesenvolvimentoSection />
+        <BeyondWebsiteSection />
+        <ProcessSection />
+        <Projects />
+        <FAQ />
+        <Contact />
+      </main>
       <Footer />
-    </div>
+    </>
   );
 }

@@ -1,6 +1,6 @@
 import { Metadata } from "next";
-import { Container } from "@/components/ui/Container";
-import { Section } from "@/components/ui/Section";
+import { Container } from "../../../components/ui/Container";
+import { Section } from "../../../components/ui/Section";
 
 export const metadata: Metadata = {
   title: "Política de Cookies - José Ismael Correia",

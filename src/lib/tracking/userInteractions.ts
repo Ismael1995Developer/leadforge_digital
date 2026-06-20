@@ -13,7 +13,7 @@ export interface UserInteraction {
   };
 }
 
-export type PageType = "ecommerce" | "servicos" | "produtos-digitais";
+export type PageType = "ecommerce" | "servicos";
 
 export function getUserInteractions(): UserInteraction {
   if (typeof window === "undefined") {

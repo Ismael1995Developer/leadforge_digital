@@ -6,7 +6,7 @@
 export * from "./config";
 
 // Funções de analytics
-export * from "./analytics";
+export * from "../analytics";
 
 // Componentes
 export { GoogleAnalytics } from "./GoogleAnalytics";

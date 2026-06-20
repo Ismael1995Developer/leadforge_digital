@@ -5,10 +5,12 @@ import Link from "next/link";
 import { Menu, X, Code2, Heart } from "lucide-react";
 
 const navigation = [
-  { name: "Início", href: "#inicio", anchor: true },
-  { name: "Serviços", href: "#servicos", anchor: true },
-  { name: "Sobre", href: "#sobre", anchor: true },
-  { name: "Contato", href: "#contato", anchor: true },
+  { name: "Início", href: "/", anchor: false },
+  { name: "Criação de Sites", href: "/criacao-de-sites", anchor: false },
+  { name: "Serviços de Dev", href: "/servicos-dev", anchor: false },
+  { name: "Portfólio", href: "/portfolio", anchor: false },
+  { name: "Sobre", href: "/portfolio/sobre", anchor: false },
+  { name: "Contato", href: "/portfolio/contato", anchor: false },
 ];
 
 function HeaderHomeComponent() {

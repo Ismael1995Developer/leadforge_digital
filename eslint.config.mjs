@@ -18,6 +18,8 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      // Sandbox de testes — não vai para produção (ver src/app/_dev/README.md)
+      "src/app/_dev/**",
     ],
   },
   {

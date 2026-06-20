@@ -1,0 +1,51 @@
+name: CI - Build, Format, Typecheck, Lint & Test
+
+# Gate de qualidade que roda em TODA branch e PR (não publica nada).
+# Garante que o código compila, está formatado, tipado, sem erros de lint
+# e com os testes passando antes de chegar na main (onde o deploy dispara).
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+# Cancela execuções antigas da mesma branch quando chega um push novo.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Verificar formatação (Prettier)
+        run: npm run format:check
+
+      - name: Verificar tipos (TypeScript)
+        run: npm run typecheck
+
+      - name: Executar ESLint
+        run: npm run lint
+
+      - name: Build da aplicação
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+
+      - name: Rodar testes (Vitest)
+        run: npm test

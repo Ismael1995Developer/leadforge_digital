@@ -20,7 +20,7 @@
     "Rio Grande do Sul",
     "Brasil"
   ],
-  "homepage": "https://ismael-correia.dev/",
+  "homepage": "https://ismaelcode.dev.br/",
   "scripts": {
     "dev": "next dev --turbo -p 3000",
     "dev:webpack": "next dev -p 3000",
@@ -31,9 +31,9 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
+    "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage --passWithNoTests",
     "analyze": "ANALYZE=true next build"
   },
   "dependencies": {

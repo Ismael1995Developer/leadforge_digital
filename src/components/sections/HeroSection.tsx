@@ -168,7 +168,7 @@ function AnimatedCodeLines() {
 }
 
 export function HeroSection() {
-  const [isPopupOpen, setIsPopupOpen] = useState(false);
+  const [, setIsPopupOpen] = useState(false);
 
   return (
     <>

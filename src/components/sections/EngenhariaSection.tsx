@@ -9,7 +9,7 @@ import { services } from "../../content/services";
 import { Check, Wrench, MessageCircle, Calculator } from "lucide-react";
 
 export function EngenhariaSection() {
-  const [isPriceTableOpen, setIsPriceTableOpen] = useState(false);
+  const [, setIsPriceTableOpen] = useState(false);
 
   return (
     <>

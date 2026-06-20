@@ -1,5 +1,5 @@
-import { HeaderPessoal } from "../personal/components/HeaderPessoal";
-import { Footer } from "@/components/layout/Footer";
+import { HeaderHome } from "../../components/layout/HeaderHome";
+import { Footer } from "../../components/layout/Footer";
 
 export default function PoliticasLayout({
   children,
@@ -8,7 +8,7 @@ export default function PoliticasLayout({
 }) {
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-zinc-900">
-      <HeaderPessoal />
+      <HeaderHome />
       <main className="flex-1">
         <section className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-16 pt-32">
           <article className="text-zinc-900 dark:text-zinc-100">

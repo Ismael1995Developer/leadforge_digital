@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { User, Heart } from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import { Button } from "../../components/ui/Button";
 
 interface UserData {
   name: string;

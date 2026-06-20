@@ -7,7 +7,7 @@
  *
  * Para uso, importe getMetaVerifications() e adicione ao metadata do layout.
  */
-import { META_VERIFICATIONS } from "@/lib/tracking/config";
+import { META_VERIFICATIONS } from "./config";
 
 export function getMetaVerifications() {
   const tags: Array<{ name: string; content: string }> = [];

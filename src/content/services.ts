@@ -138,6 +138,41 @@ export const services = {
       tecnologias: ["Linux", "Windows", "Server", "Backup"],
       cta: "Adquirir Manutenção",
     },
+    {
+      slug: "autoridade-local-360",
+      titulo: "Autoridade Local 360",
+      descricao: "Sistema completo de geração de clientes locais.",
+      paraQuem:
+        "Advogados, eletricistas, prestadores de serviço, autônomos e pequenas empresas locais",
+      beneficios: [
+        "Sistema estruturado para gerar leads na sua região",
+        "SEO + GEO otimizado para sua cidade/estado",
+        "Relatórios mensais de performance e leads",
+        "Google Meu Negócio configurado",
+        "Rastreamento completo de origem dos clientes",
+        "WhatsApp rastreável com métricas",
+      ],
+      features: [
+        "Landing Page Estratégica (4 seções otimizadas)",
+        "Sistema de Inteligência de Leads (Analytics + Search Console)",
+        "SEO + GEO Estratégico (otimização regional)",
+        "Performance e Acessibilidade (Pagespeed otimizado)",
+        "WhatsApp rastreável com monitoramento",
+        "Relatório mensal por e-mail",
+        "Protótipo inicial cortesia",
+        "Google Meu Negócio configurado",
+      ],
+      preco: "R$ 450,00",
+      precoParcelado: "12x de R$ 59,90",
+      condicaoPagamento: "Cartão de Crédito",
+      tecnologias: [
+        "Next.js",
+        "SEO",
+        "Google Analytics",
+        "Google Search Console",
+      ],
+      cta: "Ver Detalhes",
+    },
   ],
   marketing: [
     {

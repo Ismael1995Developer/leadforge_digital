@@ -1,4 +1,4 @@
-import { structuredData, organizationStructuredData } from "@/lib/seo";
+import { structuredData, organizationStructuredData } from "../../lib/seo";
 
 export function StructuredData() {
   return (

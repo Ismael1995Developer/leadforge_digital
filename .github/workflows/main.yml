@@ -1,8 +1,9 @@
-name: CD - Build & Push Personal Portfolio
+name: CD - Build & Push LeadForge Digital
 
-# Deploy pull-based: apenas builda e pusha :latest no Docker Hub.
-# O Watchtower na VPS detecta a nova imagem e recria o container em ~2 min.
-# Sem SSH de entrada (Hostinger bloqueia IPs de datacenter).
+# Deploy pull-based: o CI valida (typecheck/lint/format/build) e, se passar,
+# builda e pusha a imagem :latest no Docker Hub. O Watchtower na VPS detecta
+# a nova imagem e recria o container em ~2 min.
+# Sem SSH de entrada (a Hostinger bloqueia IPs de datacenter).
 # Ver: Skills/Projetos/DEPLOY-CICD.md
 
 on:
@@ -11,10 +12,40 @@ on:
   workflow_dispatch:
 
 env:
-  IMAGE_NAME: ismaelcodedev/personal-portifolio
+  IMAGE_NAME: ismaelcodedev/leadforge-digital
 
 jobs:
+  # Gate de qualidade — não publica imagem se algo quebrar.
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Verificar formatação (Prettier)
+        run: npm run format:check
+
+      - name: Verificar tipos (TypeScript)
+        run: npm run typecheck
+
+      - name: Build da aplicação
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+
   build-and-push:
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 30
 

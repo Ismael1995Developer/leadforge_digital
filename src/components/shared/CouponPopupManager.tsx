@@ -1,22 +1,7 @@
 "use client";
 
-import { CouponPopup } from "./CouponPopup";
-import { useCouponPopup } from "@/hooks/useCouponPopup";
-
+// Gerenciador de popup de cupom removido junto com a lógica de cupons ligada a ecommerce.
+// Mantido apenas como componente vazio para não quebrar imports existentes.
 export function CouponPopupManager() {
-  const { showPopup, generatedCoupon, handleClose, handleUseCoupon } =
-    useCouponPopup();
-
-  if (!showPopup || !generatedCoupon) {
-    return null;
-  }
-
-  return (
-    <CouponPopup
-      isOpen={showPopup}
-      onClose={handleClose}
-      onUseCoupon={handleUseCoupon}
-      coupon={generatedCoupon}
-    />
-  );
+  return null;
 }

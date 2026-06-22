@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Montserrat } from "next/font/google";
 import "../styles/globals.css";
 
-// Tipografia da marca (Doc 03): Montserrat — ExtraBold em títulos, Light em apoio.
 const montserrat = Montserrat({
   subsets: ["latin"],
   weight: ["300", "400", "500", "600", "700", "800"],
@@ -14,17 +13,91 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://ismaelcode.dev.br"),
   title: {
     default:
-      "LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios",
+      "LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios em Caxias do Sul",
     template: "%s | LeadForge Digital",
   },
   description:
-    "Agência de marketing, automação e tecnologia para pequenos negócios: tráfego pago, sites, CRM, presença local e processos comerciais que geram leads e organizam o atendimento.",
+    "Agência de marketing digital em Caxias do Sul (RS): tráfego pago, criação de sites, CRM, automação e SEO local para pequenos negócios da Serra Gaúcha gerarem leads e organizarem o atendimento.",
+  keywords: [
+    "agência de marketing digital Caxias do Sul",
+    "criação de sites Caxias do Sul",
+    "tráfego pago Caxias do Sul",
+    "Google Ads Caxias do Sul",
+    "Meta Ads Serra Gaúcha",
+    "SEO local Caxias do Sul",
+    "automação de marketing",
+    "CRM para pequenos negócios",
+    "site para advogado Caxias do Sul",
+    "marketing digital RS",
+    "LeadForge Digital",
+  ],
   openGraph: {
     type: "website",
     locale: "pt_BR",
     siteName: "LeadForge Digital",
     url: "https://ismaelcode.dev.br",
   },
+  other: {
+    "geo.region": "BR-RS",
+    "geo.placename": "Caxias do Sul",
+    "geo.position": "-29.1678;-51.1794",
+    ICBM: "-29.1678, -51.1794",
+  },
+};
+
+const localBusinessSchema = {
+  "@context": "https://schema.org",
+  "@type": ["LocalBusiness", "MarketingAgency"],
+  name: "LeadForge Digital",
+  url: "https://ismaelcode.dev.br",
+  email: "contato@ismaelcode.dev.br",
+  description:
+    "Agência de marketing digital especializada em pequenos negócios: tráfego pago, sites, CRM, automação e SEO local em Caxias do Sul e Serra Gaúcha.",
+  address: {
+    "@type": "PostalAddress",
+    streetAddress: "Rua Santo Dalfovo",
+    addressLocality: "Caxias do Sul",
+    addressRegion: "RS",
+    postalCode: "95080-330",
+    addressCountry: "BR",
+  },
+  geo: {
+    "@type": "GeoCoordinates",
+    latitude: -29.1678,
+    longitude: -51.1794,
+  },
+  areaServed: [
+    {
+      "@type": "City",
+      name: "Caxias do Sul",
+    },
+    {
+      "@type": "State",
+      name: "Rio Grande do Sul",
+    },
+    {
+      "@type": "Country",
+      name: "Brasil",
+    },
+  ],
+  priceRange: "$$",
+  openingHoursSpecification: [
+    {
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+      opens: "08:00",
+      closes: "18:00",
+    },
+  ],
+  knowsAbout: [
+    "Marketing Digital",
+    "Google Ads",
+    "Meta Ads",
+    "SEO Local",
+    "Criação de Sites",
+    "CRM",
+    "Automação de Marketing",
+  ],
 };
 
 export default function RootLayout({
@@ -34,7 +107,15 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt-BR" className={montserrat.variable}>
-      <body className="font-sans antialiased">{children}</body>
+      <body className="font-sans antialiased">
+        {children}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(localBusinessSchema),
+          }}
+        />
+      </body>
     </html>
   );
 }

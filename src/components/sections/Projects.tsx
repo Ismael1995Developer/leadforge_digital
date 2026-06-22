@@ -1,11 +1,53 @@
+"use client";
+
+import { useState } from "react";
 import { Container } from "../ui/Container";
 import { Section } from "../ui/Section";
 import { Card, CardContent, CardHeader } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { projects } from "../../content/projects";
-import { ExternalLink, TrendingUp, ArrowRight, Zap } from "lucide-react";
-import Image from "next/image";
+import { ExternalLink, TrendingUp, ArrowRight, Globe } from "lucide-react";
 import Link from "next/link";
+
+function ProjectImage({
+  imagem,
+  demo,
+  titulo,
+}: {
+  imagem?: string;
+  demo?: string;
+  titulo: string;
+}) {
+  const [errored, setErrored] = useState(false);
+
+  const src = imagem
+    ? imagem
+    : demo
+      ? `https://api.microlink.io/?url=${encodeURIComponent(demo)}&screenshot=true&meta=false&embed=screenshot.url`
+      : null;
+
+  if (!src || errored) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-white/60">
+        <Globe className="h-10 w-10" />
+        <span className="px-4 text-center text-sm font-semibold text-white/80">
+          {titulo}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={titulo}
+      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+      loading="lazy"
+      onError={() => setErrored(true)}
+    />
+  );
+}
 
 export function Projects() {
   return (
@@ -26,25 +68,15 @@ export function Projects() {
             <Card
               key={project.slug}
               hover
-              className="flex h-full flex-col overflow-hidden"
+              className="group flex h-full flex-col overflow-hidden"
             >
               <CardHeader className="pb-4">
                 <div className="relative mb-4 flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-navy-600 to-cyan-600">
-                  {project.imagem ? (
-                    <Image
-                      src={project.imagem}
-                      alt={project.titulo}
-                      fill
-                      className="object-cover"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-white">
-                      <Zap className="mb-2 h-12 w-12" />
-                      <span className="text-sm font-medium">
-                        {project.titulo}
-                      </span>
-                    </div>
-                  )}
+                  <ProjectImage
+                    imagem={project.imagem}
+                    demo={project.demo}
+                    titulo={project.titulo}
+                  />
                 </div>
                 <h3 className="mb-2 text-xl font-bold text-zinc-900 dark:text-white">
                   {project.titulo}

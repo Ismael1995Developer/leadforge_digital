@@ -15,10 +15,10 @@ import { Contact } from "../components/sections/Contact";
 export const metadata: Metadata = {
   title: {
     absolute:
-      "LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios",
+      "LeadForge Digital — Marketing Digital, Sites e Automação em Caxias do Sul",
   },
   description:
-    "Agência de marketing, automação e tecnologia para pequenos negócios: tráfego pago, sites, CRM, presença local e processos comerciais que geram leads e organizam o atendimento.",
+    "Agência de marketing digital em Caxias do Sul (RS): tráfego pago, criação de sites, CRM e automação para pequenos negócios da Serra Gaúcha que querem gerar leads e organizar o atendimento.",
 };
 
 export default function HomePage() {

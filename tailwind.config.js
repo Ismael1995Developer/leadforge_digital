@@ -19,25 +19,25 @@ module.exports = {
       // =====================================================================
       colors: {
         navy: {
-          50:  "#EEF6FF",
+          50: "#EEF6FF",
           100: "#D1E9FF",
           200: "#A3D1FF",
           300: "#66B3FF",
           400: "#3B8FE8",
-          500: "#2563EB",  // Azul Estratégico — botões, links
+          500: "#2563EB", // Azul Estratégico — botões, links
           600: "#1D4ED8",
           700: "#1A3F99",
           800: "#1E3A8A",
-          900: "#123A63",  // Azul Autoridade — seções accent dark
-          950: "#0F172A",  // Muito escuro — rodapé, texto forte
+          900: "#123A63", // Azul Autoridade — seções accent dark
+          950: "#0F172A", // Muito escuro — rodapé, texto forte
         },
         orange: {
-          50:  "#FFF7ED",
+          50: "#FFF7ED",
           100: "#FFEDD5",
           200: "#FED7AA",
           300: "#FDC06E",
-          400: "#FFB347",  // gradiente CTA claro
-          500: "#FF7A1A",  // Laranja Energia — CTA principal
+          400: "#FFB347", // gradiente CTA claro
+          500: "#FF7A1A", // Laranja Energia — CTA principal
           600: "#E5640A",
           700: "#C2570A",
           800: "#9A4508",
@@ -45,12 +45,12 @@ module.exports = {
           950: "#431407",
         },
         cyan: {
-          50:  "#ECFEFF",
+          50: "#ECFEFF",
           100: "#CFFAFE",
           200: "#A5F3FC",
           300: "#67E8F9",
           400: "#22D3EE",
-          500: "#00B8D9",  // Ciano Tecnologia — ícones, detalhes
+          500: "#00B8D9", // Ciano Tecnologia — ícones, detalhes
           600: "#0891B2",
           700: "#0E7490",
           800: "#155E75",
@@ -59,26 +59,29 @@ module.exports = {
         },
         teal: {
           400: "#2DD4BF",
-          500: "#14B8A6",  // Verde Conhecimento — selos, indicadores
+          500: "#14B8A6", // Verde Conhecimento — selos, indicadores
           600: "#0D9488",
         },
         brand: {
-          navy:   "#123A63",
-          blue:   "#2563EB",
+          navy: "#123A63",
+          blue: "#2563EB",
           orange: "#FF7A1A",
-          cyan:   "#00B8D9",
-          teal:   "#14B8A6",
+          cyan: "#00B8D9",
+          teal: "#14B8A6",
         },
       },
       fontFamily: {
-        sans:        ["var(--font-montserrat)", "system-ui", "sans-serif"],
-        montserrat:  ["var(--font-montserrat)", "system-ui", "sans-serif"],
+        sans: ["var(--font-montserrat)", "system-ui", "sans-serif"],
+        montserrat: ["var(--font-montserrat)", "system-ui", "sans-serif"],
       },
       backgroundImage: {
-        "gradient-brand": "linear-gradient(135deg, #123A63 0%, #2563EB 50%, #00B8D9 100%)",
-        "gradient-cta":   "linear-gradient(135deg, #FF7A1A 0%, #FFB347 100%)",
-        "gradient-hero":  "linear-gradient(135deg, #0F172A 0%, #123A63 60%, #1E3A8A 100%)",
-        "gradient-light": "linear-gradient(135deg, #FFFFFF 0%, #EEF6FF 50%, #F4F7FB 100%)",
+        "gradient-brand":
+          "linear-gradient(135deg, #123A63 0%, #2563EB 50%, #00B8D9 100%)",
+        "gradient-cta": "linear-gradient(135deg, #FF7A1A 0%, #FFB347 100%)",
+        "gradient-hero":
+          "linear-gradient(135deg, #0F172A 0%, #123A63 60%, #1E3A8A 100%)",
+        "gradient-light":
+          "linear-gradient(135deg, #FFFFFF 0%, #EEF6FF 50%, #F4F7FB 100%)",
       },
     },
   },

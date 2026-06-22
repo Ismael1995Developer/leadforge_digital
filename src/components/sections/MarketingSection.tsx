@@ -55,7 +55,7 @@ const processSteps = [
 
 export function MarketingSection() {
   return (
-    <Section id="solucoes" className="bg-navy-950">
+    <Section id="solucoes" background="dark">
       <Container>
         <div className="mb-16 text-center">
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-orange-400/30 bg-orange-400/10 px-4 py-2">

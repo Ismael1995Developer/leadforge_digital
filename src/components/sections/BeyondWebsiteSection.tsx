@@ -63,7 +63,7 @@ const differentiators = [
 
 export function BeyondWebsiteSection() {
   return (
-    <Section background="navy" className="py-20">
+    <Section background="dark" className="py-20">
       <Container>
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16 animate-fade-in-up">

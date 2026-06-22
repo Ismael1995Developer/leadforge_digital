@@ -5,29 +5,29 @@
 /* Identidade LeadForge Digital (Doc 03) — navy / laranja / ciano.
    NUNCA preto puro como base; o escuro de base é o navy. */
 :root {
-  --color-primary: #f2531b; /* Orange (energia/ação — CTA) */
-  --color-primary-dark: #d23f10;
-  --color-primary-light: #ff8a00; /* Amber (fim do gradiente) */
-  --color-secondary: #0b1f66; /* Navy (base de confiança/tecnologia) */
-  --color-secondary-dark: #081449;
-  --color-secondary-light: #1fa9e6; /* Cyan (inovação/digital) */
+  --color-primary: #FF7A1A; /* Orange (energia/ação — CTA) */
+  --color-primary-dark: #E5640A;
+  --color-primary-light: #FFB347; /* Amber (fim do gradiente) */
+  --color-secondary: #123A63; /* Navy (base de confiança/tecnologia) */
+  --color-secondary-dark: #0F172A;
+  --color-secondary-light: #00B8D9; /* Cyan (inovação/digital) */
 }
 
 /* Gradientes personalizados */
 .gradient-brand {
-  background: linear-gradient(135deg, #0b1f66 0%, #1fa9e6 100%);
+  background: linear-gradient(135deg, #123A63 0%, #2563EB 50%, #00B8D9 100%);
 }
 
 .gradient-cta {
-  background: linear-gradient(135deg, #f2531b 0%, #ff8a00 100%);
+  background: linear-gradient(135deg, #FF7A1A 0%, #FFB347 100%);
 }
 
 .gradient-hero {
-  background: linear-gradient(135deg, #081449 0%, #0b1f66 60%, #16245c 100%);
+  background: linear-gradient(135deg, #0F172A 0%, #123A63 60%, #1E3A8A 100%);
 }
 
 .gradient-about {
-  background: linear-gradient(135deg, #081449 0%, #0b1f66 60%, #16245c 100%);
+  background: linear-gradient(135deg, #0F172A 0%, #123A63 60%, #1E3A8A 100%);
 }
 
 /* Microinterações suaves */

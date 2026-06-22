@@ -138,7 +138,7 @@ export function FAQ() {
         }}
       />
 
-      <Section id="faq" background="navy">
+      <Section id="faq" background="default">
         <Container>
           <div className="text-center mb-16">
             <h2 className="text-3xl sm:text-4xl font-bold text-zinc-900 dark:text-white mb-4">

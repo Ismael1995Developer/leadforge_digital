@@ -43,19 +43,19 @@ export function DesenvolvimentoSection() {
   const isNew = (slug: string) => slug === "autoridade-local-360";
 
   return (
-    <Section background="dark">
+    <Section background="muted">
       <Container>
-        <div className="mb-20 pt-20 text-center">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-orange-400/30 bg-orange-400/10 px-4 py-2">
-            <Code2 className="h-4 w-4 text-orange-400" />
-            <span className="text-sm font-semibold text-orange-400">
+        <div className="mb-12 text-center">
+          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-orange-400/40 bg-orange-400/10 px-4 py-2">
+            <Code2 className="h-4 w-4 text-orange-500" />
+            <span className="text-sm font-semibold text-orange-500">
               Desenvolvimento Web
             </span>
           </div>
-          <h2 className="mb-6 text-3xl font-bold text-white sm:text-4xl">
+          <h2 className="mb-4 text-3xl font-bold text-navy-950 sm:text-4xl">
             Criação de Sites e Sistemas
           </h2>
-          <p className="mx-auto mb-8 max-w-3xl text-xl leading-relaxed text-navy-100/70">
+          <p className="mx-auto max-w-3xl text-xl leading-relaxed text-slate-600">
             Soluções completas para presença digital com foco em conversão e
             performance.
           </p>
@@ -66,10 +66,10 @@ export function DesenvolvimentoSection() {
             <Card
               key={service.slug}
               hover
-              className={`group relative flex h-full flex-col border-white/10 bg-white/5 backdrop-blur-xl hover:bg-white/10 ${
+              className={`group relative flex h-full flex-col transition-all duration-300 ${
                 isRecommended(service.slug)
-                  ? "border-2 border-cyan-500/60 shadow-xl shadow-cyan-500/10"
-                  : ""
+                  ? "border-2 border-cyan-500 shadow-xl shadow-cyan-500/10 hover:shadow-cyan-500/20"
+                  : "border border-slate-200 bg-white hover:border-navy-300 hover:shadow-md"
               }`}
             >
               <div className="absolute right-4 top-4 z-10 flex flex-col gap-2">
@@ -99,8 +99,8 @@ export function DesenvolvimentoSection() {
                 {service.slug === "autoridade-local-360" ? (
                   <div className="absolute -top-4 left-1/2 z-10 -translate-x-1/2 transform">
                     <div className="flex items-center justify-center gap-2">
-                      <MapPin className="h-6 w-6 text-orange-400" />
-                      <Target className="h-6 w-6 text-cyan-400" />
+                      <MapPin className="h-6 w-6 text-orange-500" />
+                      <Target className="h-6 w-6 text-cyan-500" />
                     </div>
                   </div>
                 ) : service.tecnologias ? (
@@ -108,10 +108,10 @@ export function DesenvolvimentoSection() {
                     <TechIcons technologies={service.tecnologias} />
                   </div>
                 ) : null}
-                <h3 className="mb-2 text-xl font-bold text-white">
+                <h3 className="mb-2 text-xl font-bold text-navy-950">
                   {service.titulo}
                 </h3>
-                <p className="text-sm text-navy-100/70">{service.descricao}</p>
+                <p className="text-sm text-slate-600">{service.descricao}</p>
               </CardHeader>
 
               <CardContent className="flex flex-grow flex-col pt-0">
@@ -119,8 +119,8 @@ export function DesenvolvimentoSection() {
                   <ul className="space-y-3">
                     {service.features.slice(0, 5).map((feature, index) => (
                       <li key={index} className="flex items-start space-x-3">
-                        <Check className="mt-0.5 h-5 w-5 flex-shrink-0 text-cyan-400" />
-                        <span className="text-sm text-navy-100/80">
+                        <Check className="mt-0.5 h-5 w-5 flex-shrink-0 text-cyan-600" />
+                        <span className="text-sm text-slate-700">
                           {feature}
                         </span>
                       </li>
@@ -134,8 +134,8 @@ export function DesenvolvimentoSection() {
                               key={index + 5}
                               className="flex items-start space-x-3"
                             >
-                              <Check className="mt-0.5 h-5 w-5 flex-shrink-0 text-cyan-400" />
-                              <span className="text-sm text-navy-100/80">
+                              <Check className="mt-0.5 h-5 w-5 flex-shrink-0 text-cyan-600" />
+                              <span className="text-sm text-slate-700">
                                 {feature}
                               </span>
                             </li>
@@ -144,7 +144,7 @@ export function DesenvolvimentoSection() {
                         <button
                           type="button"
                           onClick={() => toggleExpanded(service.slug)}
-                          className="flex items-center space-x-2 text-sm text-cyan-400 transition-colors hover:text-cyan-300"
+                          className="flex items-center space-x-2 text-sm text-cyan-600 transition-colors hover:text-cyan-700"
                         >
                           <span>
                             {expandedCards.has(service.slug)

@@ -34,7 +34,7 @@ const publicos = [
 
 export function Publico() {
   return (
-    <Section background="dark">
+    <Section background="muted">
       <Container>
         <div className="mb-12 text-center">
           <h2 className="mb-4 text-3xl font-bold text-zinc-900 dark:text-white sm:text-4xl">

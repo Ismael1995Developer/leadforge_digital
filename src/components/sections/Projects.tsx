@@ -72,7 +72,7 @@ function ProjectImage({
 
 export function Projects() {
   return (
-    <Section id="cases" background="dark" className="pt-32">
+    <Section id="cases" background="muted" className="pt-32">
       <Container>
         <div className="mb-20 text-center">
           <h2 className="mb-6 text-3xl font-bold text-zinc-900 dark:text-white sm:text-4xl">

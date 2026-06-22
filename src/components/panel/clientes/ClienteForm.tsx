@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createClientSchema } from "@/lib/clientes/validation";
+import { maskPhone } from "@/utils/masks";
 import {
   CLIENT_STATUSES,
   CLIENT_STATUS_LABELS,
@@ -45,7 +46,7 @@ function dtoToForm(c: ClientDTO): FormValues {
   return {
     companyName: c.companyName,
     contactName: c.contactName ?? "",
-    whatsapp: c.whatsapp ?? "",
+    whatsapp: c.whatsapp ? maskPhone(c.whatsapp) : "",
     email: c.email ?? "",
     website: c.website ?? "",
     instagram: c.instagram ?? "",
@@ -79,10 +80,13 @@ export function ClienteForm({
     register,
     handleSubmit,
     setError,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
   });
+
+  const whatsappReg = register("whatsapp");
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
@@ -154,7 +158,14 @@ export function ClienteForm({
             id="whatsapp"
             className={inputCls}
             placeholder="(54) 99999-9999"
-            {...register("whatsapp")}
+            inputMode="numeric"
+            {...whatsappReg}
+            onChange={(e) => {
+              const masked = maskPhone(e.target.value);
+              setValue("whatsapp", masked);
+              e.target.value = masked;
+              whatsappReg.onChange(e);
+            }}
           />
         </div>
       </div>

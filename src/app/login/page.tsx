@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useForm } from "react-hook-form";
@@ -15,21 +15,45 @@ const schema = z.object({
 
 type FormData = z.infer<typeof schema>;
 
+const REMEMBER_KEY = "leadforge_remembered_email";
+
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(true);
 
   const {
     register,
     handleSubmit,
+    setValue,
+    setFocus,
     formState: { errors },
   } = useForm<FormData>({ resolver: zodResolver(schema) });
+
+  // Pré-preenche o e-mail lembrado e foca direto na senha no 2º acesso.
+  useEffect(() => {
+    const saved =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(REMEMBER_KEY)
+        : null;
+    if (saved) {
+      setValue("email", saved);
+      setRemember(true);
+      setFocus("password");
+    }
+  }, [setValue, setFocus]);
 
   const onSubmit = async (data: FormData) => {
     setLoading(true);
     setError(null);
+
+    if (remember) {
+      window.localStorage.setItem(REMEMBER_KEY, data.email);
+    } else {
+      window.localStorage.removeItem(REMEMBER_KEY);
+    }
 
     const result = await signIn("credentials", {
       email: data.email,
@@ -124,6 +148,17 @@ export default function LoginPage() {
                 </p>
               )}
             </div>
+
+            {/* Lembrar de mim */}
+            <label className="flex cursor-pointer select-none items-center gap-2.5 text-sm text-navy-100/70">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+                className="h-4 w-4 cursor-pointer rounded border-white/20 bg-white/5 accent-orange-500"
+              />
+              Lembrar meu e-mail neste dispositivo
+            </label>
 
             {/* Erro de autenticação */}
             {error && (

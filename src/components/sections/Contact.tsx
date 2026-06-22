@@ -181,13 +181,19 @@ export function Contact() {
                       className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-navy-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
                     >
                       <option value="">Selecione um serviço</option>
-                      <option value="landing-page">Landing Page</option>
-                      <option value="manutencao">Manutenção de Site</option>
-                      <option value="marketing">Marketing Digital</option>
-                      <option value="projeto-fotovoltaico">
-                        Projeto Fotovoltaico
+                      <option value="diagnostico">Diagnóstico Digital</option>
+                      <option value="marketing-mensal">
+                        Gestão de Marketing Mensal
                       </option>
-                      <option value="projeto-eletrico">Projeto Elétrico</option>
+                      <option value="trafego-pago">Tráfego Pago</option>
+                      <option value="site-landing">Site / Landing Page</option>
+                      <option value="automacao">
+                        Automação de Atendimento
+                      </option>
+                      <option value="crm">CRM / Organização Comercial</option>
+                      <option value="seo-local">
+                        Google Meu Negócio / SEO Local
+                      </option>
                       <option value="outros">Outros</option>
                     </select>
                     {errors.servico && (

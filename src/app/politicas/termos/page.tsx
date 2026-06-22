@@ -42,7 +42,7 @@ export default function TermosDeUso() {
               <li>
                 <strong>
                   &ldquo;Nós&rdquo;, &ldquo;Nossa empresa&rdquo;,
-                  &ldquo;Ultratech Sistemas&rdquo;:
+                  &ldquo;LeadForge Digital&rdquo;:
                 </strong>{" "}
                 Refere-se à empresa prestadora dos serviços
               </li>
@@ -52,8 +52,9 @@ export default function TermosDeUso() {
                 serviços
               </li>
               <li>
-                <strong>&ldquo;Serviços&rdquo;:</strong> Incluem desenvolvimento
-                web, marketing digital e projetos de engenharia
+                <strong>&ldquo;Serviços&rdquo;:</strong> Incluem marketing
+                digital, tráfego pago, automação e CRM, desenvolvimento web e
+                presença digital
               </li>
               <li>
                 <strong>&ldquo;Site&rdquo;:</strong> Refere-se ao website e
@@ -88,13 +89,13 @@ export default function TermosDeUso() {
             </ul>
 
             <h3 className="text-xl font-semibold text-zinc-800 dark:text-zinc-200 mb-3">
-              2.3 Projetos de Engenharia
+              2.3 Automação, CRM e Presença Local
             </h3>
             <ul className="list-disc pl-6 mb-4 text-zinc-700 dark:text-zinc-300">
-              <li>Projetos fotovoltaicos e elétricos</li>
-              <li>Memoriais descritivos e ART</li>
-              <li>Documentação para homologação</li>
-              <li>Consultoria técnica especializada</li>
+              <li>Automação de atendimento e follow-up</li>
+              <li>Organização comercial em CRM</li>
+              <li>Google Meu Negócio e SEO local</li>
+              <li>Relatórios e acompanhamento de resultados</li>
             </ul>
           </section>
 

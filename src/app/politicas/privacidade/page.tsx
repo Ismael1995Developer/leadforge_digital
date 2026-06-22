@@ -204,7 +204,7 @@ export default function PoliticaPrivacidade() {
                 <div className="flex items-center gap-2">
                   <Mail className="h-5 w-5 text-blue-600 dark:text-blue-400" />
                   <span className="text-zinc-700 dark:text-zinc-300">
-                    E-mail: ismael1995internacional@gmail.com
+                    E-mail: contato@ismaelcode.dev.br
                   </span>
                 </div>
                 <div className="flex items-center gap-2">

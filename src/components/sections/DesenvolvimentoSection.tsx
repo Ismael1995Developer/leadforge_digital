@@ -72,28 +72,35 @@ export function DesenvolvimentoSection() {
                   : "border border-slate-200 bg-white hover:border-navy-300 hover:shadow-md"
               }`}
             >
-              <div className="absolute right-4 top-4 z-10 flex flex-col gap-2">
-                {isNew(service.slug) && (
-                  <Badge className="bg-gradient-to-r from-cyan-500 to-cyan-600 px-3 py-1 text-xs text-white">
-                    <Sparkles className="mr-1 inline h-3 w-3" />
-                    Novo
-                  </Badge>
-                )}
-                {isRecommended(service.slug) && !isNew(service.slug) && (
+              {/* Recomendado: centrado no topo (destaque visual diferenciado) */}
+              {isRecommended(service.slug) && !isNew(service.slug) && (
+                <div className="absolute -top-3 left-1/2 z-10 -translate-x-1/2">
                   <Badge className="bg-gradient-to-r from-cyan-500 to-navy-500 px-3 py-1 text-xs text-white">
                     <Star className="mr-1 inline h-3 w-3" />
                     Recomendado
                   </Badge>
-                )}
-                {isPopular(service.slug) &&
-                  !isRecommended(service.slug) &&
-                  !isNew(service.slug) && (
-                    <Badge className="bg-gradient-to-r from-orange-500 to-orange-400 px-3 py-1 text-xs text-white">
-                      <TrendingUp className="mr-1 inline h-3 w-3" />
-                      Popular
+                </div>
+              )}
+              {/* Popular / Novo: canto superior direito */}
+              {(isNew(service.slug) ||
+                (isPopular(service.slug) && !isRecommended(service.slug))) && (
+                <div className="absolute right-4 top-4 z-10">
+                  {isNew(service.slug) && (
+                    <Badge className="bg-gradient-to-r from-cyan-500 to-cyan-600 px-3 py-1 text-xs text-white">
+                      <Sparkles className="mr-1 inline h-3 w-3" />
+                      Novo
                     </Badge>
                   )}
-              </div>
+                  {isPopular(service.slug) &&
+                    !isRecommended(service.slug) &&
+                    !isNew(service.slug) && (
+                      <Badge className="bg-gradient-to-r from-orange-500 to-orange-400 px-3 py-1 text-xs text-white">
+                        <TrendingUp className="mr-1 inline h-3 w-3" />
+                        Popular
+                      </Badge>
+                    )}
+                </div>
+              )}
 
               <CardHeader className="relative pb-4 text-center">
                 {service.slug === "autoridade-local-360" ? (

@@ -20,7 +20,7 @@ const differentiators = [
     title: "Estratégia",
     description:
       "Planejamento focado em resultados e crescimento do seu negócio",
-    color: "from-indigo-500 to-purple-600",
+    color: "from-navy-500 to-cyan-600",
   },
   {
     icon: Search,
@@ -32,7 +32,7 @@ const differentiators = [
     icon: Gauge,
     title: "Performance",
     description: "Sites ultrarrápidos que convertem mais e ranqueiam melhor",
-    color: "from-emerald-500 to-teal-600",
+    color: "from-cyan-500 to-cyan-600",
   },
   {
     icon: Plug,
@@ -44,14 +44,14 @@ const differentiators = [
     icon: TrendingUp,
     title: "Funil",
     description: "Estrutura completa de conversão desde o primeiro contato",
-    color: "from-purple-500 to-pink-600",
+    color: "from-cyan-500 to-orange-600",
   },
   {
     icon: Workflow,
     title: "Automação",
     description:
       "Automatize processos e economize tempo com workflows inteligentes",
-    color: "from-pink-500 to-rose-600",
+    color: "from-orange-500 to-orange-600",
   },
   {
     icon: BarChart3,
@@ -67,16 +67,16 @@ export function BeyondWebsiteSection() {
       <Container>
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16 animate-fade-in-up">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-indigo-500/10 border border-indigo-500/20 mb-6 backdrop-blur-sm">
-              <Sparkles className="h-4 w-4 text-indigo-400" />
-              <span className="text-sm font-semibold text-indigo-400">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-navy-500/10 border border-navy-500/20 mb-6 backdrop-blur-sm">
+              <Sparkles className="h-4 w-4 text-navy-400" />
+              <span className="text-sm font-semibold text-navy-400">
                 Muito além de um site
               </span>
             </div>
-            <h2 className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6 bg-gradient-to-r from-white via-indigo-100 to-purple-100 bg-clip-text text-transparent">
+            <h2 className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6 bg-gradient-to-r from-white via-navy-100 to-cyan-100 bg-clip-text text-transparent">
               Desenvolvedor com visão de
               <br />
-              <span className="bg-gradient-to-r from-indigo-300 via-purple-300 to-pink-300 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-navy-300 via-cyan-300 to-orange-300 bg-clip-text text-transparent">
                 crescimento digital
               </span>
             </h2>
@@ -95,7 +95,7 @@ export function BeyondWebsiteSection() {
                   className="animate-fade-in-up"
                   style={{ animationDelay: `${index * 0.1}s` }}
                 >
-                  <Card className="group relative overflow-hidden bg-white/5 backdrop-blur-xl border-zinc-700/50 hover:border-indigo-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.02] hover:shadow-xl hover:shadow-indigo-500/10">
+                  <Card className="group relative overflow-hidden bg-white/5 backdrop-blur-xl border-zinc-700/50 hover:border-navy-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.02] hover:shadow-xl hover:shadow-navy-500/10">
                     <CardContent className="p-6">
                       <div
                         className={`inline-flex items-center justify-center w-14 h-14 rounded-xl bg-gradient-to-br ${item.color} mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300`}
@@ -122,9 +122,9 @@ export function BeyondWebsiteSection() {
             <p className="text-lg text-zinc-400 mb-6">
               Pronto para transformar sua presença digital?
             </p>
-            <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-indigo-500/20 to-purple-500/20 border border-indigo-500/30 backdrop-blur-sm">
-              <Target className="h-5 w-5 text-indigo-400" />
-              <span className="text-sm font-semibold text-indigo-300">
+            <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-navy-500/20 to-cyan-500/20 border border-navy-500/30 backdrop-blur-sm">
+              <Target className="h-5 w-5 text-navy-400" />
+              <span className="text-sm font-semibold text-navy-300">
                 Vamos conversar sobre seu projeto
               </span>
             </div>

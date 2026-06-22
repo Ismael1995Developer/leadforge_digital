@@ -29,7 +29,7 @@ export function ServiceSalesTemplate({
 }: ServiceSalesTemplateProps) {
   return (
     <>
-      <Section className="bg-gradient-to-br from-indigo-900 via-purple-900 to-zinc-900 text-white">
+      <Section className="bg-gradient-to-br from-navy-900 via-cyan-900 to-zinc-900 text-white">
         <Container className="py-16 space-y-4">
           {heroBadge && (
             <span className="inline-flex px-3 py-1 rounded-full bg-white/10 text-xs font-semibold uppercase tracking-wide">
@@ -39,7 +39,7 @@ export function ServiceSalesTemplate({
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold">
             {title}
           </h1>
-          <p className="text-lg sm:text-xl text-indigo-100 max-w-3xl">
+          <p className="text-lg sm:text-xl text-navy-100 max-w-3xl">
             {subtitle}
           </p>
         </Container>

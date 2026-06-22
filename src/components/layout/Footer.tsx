@@ -1,69 +1,75 @@
 import Link from "next/link";
-import { Code2, Github, Linkedin, Mail } from "lucide-react";
+import Image from "next/image";
+import { Instagram, Linkedin, Mail } from "lucide-react";
 import { CookiePreferences } from "../../features/cookies/components";
 
 const footerLinks = {
   servicos: [
-    { name: "Landing Pages", href: "#desenvolvimento" },
-    { name: "Manutenção de Sites", href: "#desenvolvimento" },
-    { name: "Marketing Digital", href: "#marketing" },
-    { name: "Projetos Fotovoltaicos", href: "#engenharia" },
-    { name: "Projetos Elétricos", href: "#engenharia" },
+    { name: "Gestão de Tráfego", href: "/servicos/gestor-trafego" },
+    { name: "Desenvolvimento Web", href: "/servicos/desenvolvimento-moderno" },
+    { name: "Sites WordPress", href: "/servicos/wordpress" },
   ],
   links: [
-    { name: "Sobre", href: "#sobre" },
-    { name: "Projetos", href: "#projetos" },
-    { name: "FAQ", href: "#faq" },
-    { name: "Contato", href: "#contato" },
+    { name: "Início", href: "/" },
+    { name: "Portfólio", href: "/portfolio" },
+    { name: "Contato", href: "/#contato" },
   ],
   legal: [
     { name: "Política de Privacidade", href: "/politicas/privacidade" },
     { name: "Termos de Uso", href: "/politicas/termos" },
     { name: "Política de Cookies", href: "/politicas/cookies" },
-    { name: "Devolução e Reembolso", href: "/politicas/devolucao-reembolso" },
   ],
 };
 
 export function Footer() {
   return (
-    <footer className="bg-zinc-900 text-white">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
+    <footer className="bg-navy-950 text-white">
+      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+        <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
           {/* Logo e descrição */}
           <div className="lg:col-span-1">
-            <Link href="/" className="flex items-center space-x-2 mb-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-600">
-                <Code2 className="h-6 w-6 text-white" />
-              </div>
-              <span className="text-xl font-bold">José Ismael</span>
+            <Link href="/" className="mb-4 flex items-center gap-2.5">
+              <Image
+                src="/logo-leadforge.png"
+                alt="LeadForge Digital"
+                width={40}
+                height={40}
+                className="h-10 w-10 object-contain"
+              />
+              <span className="text-xl font-extrabold">
+                LeadForge{" "}
+                <span className="bg-gradient-to-r from-orange-500 to-orange-400 bg-clip-text text-transparent">
+                  Digital
+                </span>
+              </span>
             </Link>
-            <p className="text-zinc-400 mb-6 max-w-sm">
-              Desenvolvedor Front-end em JavaScript, TypeScript, React e
-              Next.js. Também atuo com Marketing Digital e Projetos
-              Fotovoltaicos/Elétricos.
+            <p className="mb-6 max-w-sm text-navy-100/70">
+              Agência de marketing e desenvolvimento: geração de leads, gestão
+              de tráfego, criação de sites e automações para transformar
+              presença digital em resultado.
             </p>
             <div className="flex space-x-4">
               <a
-                href="https://github.com/Ismael1995Developer"
+                href="https://www.instagram.com/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-zinc-400 hover:text-white transition-colors"
-                aria-label="GitHub"
+                className="text-navy-100/70 transition-colors hover:text-cyan-400"
+                aria-label="Instagram"
               >
-                <Github className="h-5 w-5" />
+                <Instagram className="h-5 w-5" />
               </a>
               <a
                 href="https://www.linkedin.com/in/joseismaelcorreia/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-zinc-400 hover:text-white transition-colors"
+                className="text-navy-100/70 transition-colors hover:text-cyan-400"
                 aria-label="LinkedIn"
               >
                 <Linkedin className="h-5 w-5" />
               </a>
               <a
-                href="mailto:ismael1995internacional@gmail.com"
-                className="text-zinc-400 hover:text-white transition-colors"
+                href="mailto:contato@ismaelcode.dev.br"
+                className="text-navy-100/70 transition-colors hover:text-cyan-400"
                 aria-label="E-mail"
               >
                 <Mail className="h-5 w-5" />
@@ -73,13 +79,13 @@ export function Footer() {
 
           {/* Serviços */}
           <div>
-            <h3 className="text-lg font-semibold mb-4">Serviços</h3>
+            <h3 className="mb-4 text-lg font-semibold">Serviços</h3>
             <ul className="space-y-2">
               {footerLinks.servicos.map((link) => (
                 <li key={link.name}>
                   <Link
                     href={link.href}
-                    className="text-zinc-400 hover:text-white transition-colors"
+                    className="text-navy-100/70 transition-colors hover:text-cyan-400"
                   >
                     {link.name}
                   </Link>
@@ -90,13 +96,13 @@ export function Footer() {
 
           {/* Links */}
           <div>
-            <h3 className="text-lg font-semibold mb-4">Links</h3>
+            <h3 className="mb-4 text-lg font-semibold">Navegação</h3>
             <ul className="space-y-2">
               {footerLinks.links.map((link) => (
                 <li key={link.name}>
                   <Link
                     href={link.href}
-                    className="text-zinc-400 hover:text-white transition-colors"
+                    className="text-navy-100/70 transition-colors hover:text-cyan-400"
                   >
                     {link.name}
                   </Link>
@@ -107,27 +113,34 @@ export function Footer() {
 
           {/* Contato */}
           <div>
-            <h3 className="text-lg font-semibold mb-4">Vamos conversar?</h3>
-            <p className="text-zinc-400 mb-6">
-              Pronto para começar seu projeto? Entre em contato agora mesmo!
+            <h3 className="mb-4 text-lg font-semibold">Vamos conversar?</h3>
+            <p className="mb-6 text-navy-100/70">
+              Pronto para crescer no digital? Fale com a gente e receba um
+              diagnóstico do seu momento.
             </p>
+            <Link
+              href="/#contato"
+              className="inline-flex rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white transition-transform hover:scale-[1.03]"
+            >
+              Falar agora
+            </Link>
           </div>
         </div>
 
         {/* Bottom bar */}
-        <div className="border-t border-zinc-800 mt-12 pt-8">
-          <div className="flex flex-col md:flex-row justify-between items-center">
-            <div className="text-zinc-400 text-sm mb-4 md:mb-0">
-              © {new Date().getFullYear()} José Ismael Correia. Todos os
-              direitos reservados.
+        <div className="mt-12 border-t border-white/10 pt-8">
+          <div className="flex flex-col items-center justify-between md:flex-row">
+            <div className="mb-4 text-sm text-navy-100/60 md:mb-0">
+              © {new Date().getFullYear()} LeadForge Digital. Todos os direitos
+              reservados.
             </div>
-            <div className="flex flex-col sm:flex-row items-center gap-4">
+            <div className="flex flex-col items-center gap-4 sm:flex-row">
               <div className="flex space-x-6">
                 {footerLinks.legal.map((link) => (
                   <Link
                     key={link.name}
                     href={link.href}
-                    className="text-zinc-400 hover:text-white text-sm transition-colors"
+                    className="text-sm text-navy-100/60 transition-colors hover:text-cyan-400"
                   >
                     {link.name}
                   </Link>

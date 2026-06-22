@@ -27,7 +27,7 @@ const languages = [
   { name: "React", color: "text-cyan-500" },
   { name: "Next.js", color: "text-black dark:text-white" },
   { name: "Node.js", color: "text-green-500" },
-  { name: "PHP", color: "text-indigo-500" },
+  { name: "PHP", color: "text-navy-500" },
   { name: "Python", color: "text-yellow-500" },
 ];
 
@@ -36,7 +36,7 @@ const integrations = [
     icon: Globe,
     title: "PIX",
     description: "Integração de pagamentos",
-    color: "from-green-500 to-emerald-600",
+    color: "from-green-500 to-cyan-600",
   },
   {
     icon: MessageSquare,
@@ -63,13 +63,13 @@ const automations = [
     icon: Workflow,
     title: "n8n",
     description: "Automações avançadas",
-    color: "from-purple-500 to-purple-600",
+    color: "from-cyan-500 to-cyan-600",
   },
   {
     icon: MessageSquare,
     title: "ManyChat",
     description: "Chatbots inteligentes",
-    color: "from-pink-500 to-pink-600",
+    color: "from-orange-500 to-orange-600",
   },
   {
     icon: Target,
@@ -81,7 +81,7 @@ const automations = [
     icon: Mail,
     title: "Mailchimp",
     description: "E-mail marketing",
-    color: "from-yellow-500 to-amber-600",
+    color: "from-yellow-500 to-orange-600",
   },
   {
     icon: Send,
@@ -93,7 +93,7 @@ const automations = [
     icon: Mail,
     title: "Brevo",
     description: "E-mail e SMS marketing",
-    color: "from-indigo-500 to-blue-600",
+    color: "from-navy-500 to-blue-600",
   },
 ];
 
@@ -177,9 +177,9 @@ export function HeroSection() {
           <div className="absolute inset-0 bg-gradient-to-br from-zinc-950 via-zinc-900 to-black" />
           <AnimatedStars />
           <AnimatedCodeLines />
-          <div className="absolute top-0 left-1/4 w-[600px] h-[600px] bg-indigo-500/5 rounded-full blur-[100px] animate-pulse" />
+          <div className="absolute top-0 left-1/4 w-[600px] h-[600px] bg-navy-500/5 rounded-full blur-[100px] animate-pulse" />
           <div
-            className="absolute top-1/3 right-1/4 w-[500px] h-[500px] bg-purple-500/5 rounded-full blur-[120px] animate-pulse"
+            className="absolute top-1/3 right-1/4 w-[500px] h-[500px] bg-cyan-500/5 rounded-full blur-[120px] animate-pulse"
             style={{ animationDelay: "1s" }}
           />
           <div
@@ -201,9 +201,9 @@ export function HeroSection() {
         <Container>
           <div className="max-w-7xl mx-auto relative z-10">
             <div className="text-center mb-16 animate-fade-in-up">
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-indigo-500/10 border border-indigo-500/20 mb-6 backdrop-blur-sm">
-                <Gauge className="h-4 w-4 text-indigo-400 animate-pulse" />
-                <span className="text-sm font-semibold text-indigo-400">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-navy-500/10 border border-navy-500/20 mb-6 backdrop-blur-sm">
+                <Gauge className="h-4 w-4 text-navy-400 animate-pulse" />
+                <span className="text-sm font-semibold text-navy-400">
                   Sites rápidos que geram vendas
                 </span>
               </div>
@@ -221,10 +221,10 @@ export function HeroSection() {
                     </div>
                     <div className="font-mono text-sm text-left space-y-2">
                       <div>
-                        <span className="text-purple-400">const</span>{" "}
+                        <span className="text-cyan-400">const</span>{" "}
                         <span className="text-blue-400">projeto</span>{" "}
                         <span className="text-zinc-400">=</span>{" "}
-                        <span className="text-emerald-400">{"{"}</span>
+                        <span className="text-cyan-400">{"{"}</span>
                       </div>
                       <div className="pl-4">
                         <span className="text-blue-400">tecnologia</span>
@@ -239,7 +239,7 @@ export function HeroSection() {
                         <span className="text-zinc-400">,</span>
                       </div>
                       <div>
-                        <span className="text-emerald-400">{"}"}</span>
+                        <span className="text-cyan-400">{"}"}</span>
                         <span className="text-zinc-400">;</span>
                       </div>
                     </div>
@@ -248,12 +248,12 @@ export function HeroSection() {
               </div>
 
               <h1
-                className="text-5xl sm:text-6xl lg:text-7xl font-bold mb-6 bg-gradient-to-r from-white via-indigo-100 to-purple-100 bg-clip-text text-transparent leading-tight animate-fade-in-up"
+                className="text-5xl sm:text-6xl lg:text-7xl font-bold mb-6 bg-gradient-to-r from-white via-navy-100 to-cyan-100 bg-clip-text text-transparent leading-tight animate-fade-in-up"
                 style={{ animationDelay: "0.1s" }}
               >
                 Aplicações web de alta
                 <br />
-                <span className="bg-gradient-to-r from-indigo-300 via-purple-300 to-pink-300 bg-clip-text text-transparent">
+                <span className="bg-gradient-to-r from-navy-300 via-cyan-300 to-orange-300 bg-clip-text text-transparent">
                   performance e conversão
                 </span>
               </h1>
@@ -270,9 +270,9 @@ export function HeroSection() {
                 className="flex flex-wrap items-center justify-center gap-4 mb-8 animate-fade-in-up"
                 style={{ animationDelay: "0.3s" }}
               >
-                <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-500/10 border border-emerald-500/30 backdrop-blur-sm">
-                  <Gauge className="h-4 w-4 text-emerald-400" />
-                  <span className="text-sm font-semibold text-emerald-400">
+                <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-cyan-500/10 border border-cyan-500/30 backdrop-blur-sm">
+                  <Gauge className="h-4 w-4 text-cyan-400" />
+                  <span className="text-sm font-semibold text-cyan-400">
                     Performance 100
                   </span>
                 </div>
@@ -282,9 +282,9 @@ export function HeroSection() {
                     Carregamento &lt; 1s
                   </span>
                 </div>
-                <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-purple-500/10 border border-purple-500/30 backdrop-blur-sm">
-                  <TrendingUp className="h-4 w-4 text-purple-400" />
-                  <span className="text-sm font-semibold text-purple-400">
+                <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-cyan-500/10 border border-cyan-500/30 backdrop-blur-sm">
+                  <TrendingUp className="h-4 w-4 text-cyan-400" />
+                  <span className="text-sm font-semibold text-cyan-400">
                     SEO Otimizado
                   </span>
                 </div>
@@ -300,7 +300,7 @@ export function HeroSection() {
                     {lang.name}
                   </span>
                 ))}
-                <span className="px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-500/30 text-sm font-medium text-indigo-400 backdrop-blur-sm">
+                <span className="px-3 py-1 rounded-full bg-navy-500/20 border border-navy-500/30 text-sm font-medium text-navy-400 backdrop-blur-sm">
                   WordPress
                 </span>
               </div>
@@ -308,7 +308,7 @@ export function HeroSection() {
               <Button
                 variant="gradient"
                 size="lg"
-                className="text-lg px-8 py-6 bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-700 hover:via-purple-700 hover:to-pink-700 shadow-lg shadow-indigo-500/20 hover:shadow-xl hover:shadow-indigo-500/30 hover:scale-[1.02] transition-all duration-300 group animate-fade-in-up"
+                className="text-lg px-8 py-6 bg-gradient-to-r from-navy-600 via-cyan-600 to-orange-600 hover:from-navy-700 hover:via-cyan-700 hover:to-orange-700 shadow-lg shadow-navy-500/20 hover:shadow-xl hover:shadow-navy-500/30 hover:scale-[1.02] transition-all duration-300 group animate-fade-in-up"
                 style={{ animationDelay: "0.4s" }}
                 onClick={() => setIsPopupOpen(true)}
               >
@@ -323,10 +323,10 @@ export function HeroSection() {
                 className="animate-fade-in-up"
                 style={{ animationDelay: "0.1s" }}
               >
-                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-indigo-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-indigo-500/10">
+                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-navy-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-navy-500/10">
                   <CardContent className="p-6 text-center">
-                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-purple-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
-                      <RefreshCw className="h-8 w-8 text-indigo-400" />
+                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-navy-500/20 to-cyan-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
+                      <RefreshCw className="h-8 w-8 text-navy-400" />
                     </div>
                     <h3 className="text-lg font-bold text-white mb-2">
                       Atualizações Seguras
@@ -343,10 +343,10 @@ export function HeroSection() {
                 className="animate-fade-in-up"
                 style={{ animationDelay: "0.2s" }}
               >
-                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-purple-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-purple-500/10">
+                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-cyan-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-cyan-500/10">
                   <CardContent className="p-6 text-center">
-                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-500/20 to-pink-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
-                      <Globe className="h-8 w-8 text-purple-400" />
+                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-orange-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
+                      <Globe className="h-8 w-8 text-cyan-400" />
                     </div>
                     <h3 className="text-lg font-bold text-white mb-2">
                       Validação Completa
@@ -383,10 +383,10 @@ export function HeroSection() {
                 className="animate-fade-in-up"
                 style={{ animationDelay: "0.4s" }}
               >
-                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-pink-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-pink-500/10">
+                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-orange-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-orange-500/10">
                   <CardContent className="p-6 text-center">
-                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-pink-500/20 to-rose-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
-                      <Workflow className="h-8 w-8 text-pink-400" />
+                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-orange-500/20 to-orange-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
+                      <Workflow className="h-8 w-8 text-orange-400" />
                     </div>
                     <h3 className="text-lg font-bold text-white mb-2">
                       Automatize Processos
@@ -435,7 +435,7 @@ export function HeroSection() {
 
               <div>
                 <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-                  <Workflow className="h-5 w-5 text-pink-400" />
+                  <Workflow className="h-5 w-5 text-orange-400" />
                   Automações e Hubs
                 </h3>
                 <div className="grid grid-cols-2 gap-4">
@@ -444,7 +444,7 @@ export function HeroSection() {
                     return (
                       <Card
                         key={index}
-                        className="bg-white/5 backdrop-blur-xl border-zinc-700/50 hover:border-pink-500/50 transition-all duration-300"
+                        className="bg-white/5 backdrop-blur-xl border-zinc-700/50 hover:border-orange-500/50 transition-all duration-300"
                       >
                         <CardContent className="p-4">
                           <div

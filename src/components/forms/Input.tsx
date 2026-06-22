@@ -21,7 +21,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             "bg-white dark:bg-zinc-800",
             "text-zinc-900 dark:text-white",
             "border-zinc-300 dark:border-zinc-700",
-            "focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent",
+            "focus:outline-none focus:ring-2 focus:ring-navy-500 focus:border-transparent",
             error && "border-red-500 dark:border-red-500",
             className,
           )}

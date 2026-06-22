@@ -32,13 +32,11 @@ export function ProductLandingTemplate({
 }: ProductLandingTemplateProps) {
   return (
     <>
-      <Section className="bg-gradient-to-br from-indigo-900 via-purple-900 to-zinc-900 text-white">
+      <Section className="bg-gradient-to-br from-navy-900 via-cyan-900 to-zinc-900 text-white">
         <Container className="py-20">
           <div className="max-w-3xl">
             <h1 className="text-4xl sm:text-5xl font-bold mb-4">{title}</h1>
-            <p className="text-lg sm:text-xl text-indigo-100 mb-8">
-              {subtitle}
-            </p>
+            <p className="text-lg sm:text-xl text-navy-100 mb-8">{subtitle}</p>
             <Button size="lg" variant="gradient" onClick={onPrimaryCta}>
               {primaryCtaLabel}
             </Button>

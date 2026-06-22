@@ -46,7 +46,7 @@ const processSteps = [
     title: "Análise de Comportamento",
     description:
       "Monitoramos métricas, padrões de navegação e comportamento do usuário para otimizar conversões",
-    color: "from-purple-500 to-pink-500",
+    color: "from-cyan-500 to-orange-500",
   },
   {
     icon: FileText,
@@ -60,14 +60,14 @@ const processSteps = [
     title: "Campanhas Facebook/Instagram",
     description:
       "Desenvolvemos e gerenciamos campanhas estratégicas no Facebook e Instagram",
-    color: "from-indigo-500 to-blue-500",
+    color: "from-navy-500 to-blue-500",
   },
   {
     icon: Search,
     title: "Otimização Google Ads",
     description:
       "Criamos campanhas inteligentes no Google Ads com foco em ROI e conversões",
-    color: "from-green-500 to-emerald-500",
+    color: "from-green-500 to-cyan-500",
   },
 ];
 
@@ -80,8 +80,8 @@ export function MarketingSection() {
     <Section className="!bg-transparent dark:!bg-transparent">
       <Container>
         <div className="text-center mb-16">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-amber-100 dark:bg-amber-900 rounded-2xl mb-6">
-            <Target className="h-8 w-8 text-amber-600 dark:text-amber-400" />
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-orange-100 dark:bg-orange-900 rounded-2xl mb-6">
+            <Target className="h-8 w-8 text-orange-600 dark:text-orange-400" />
           </div>
           <h2 className="text-3xl sm:text-4xl font-bold text-zinc-900 dark:text-white mb-4">
             Marketing — Google Ads & Meta Ads
@@ -102,7 +102,7 @@ export function MarketingSection() {
               return (
                 <Card
                   key={index}
-                  className="group relative overflow-hidden bg-white/50 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-200 dark:border-zinc-800 hover:border-amber-400 dark:hover:border-amber-500 transition-all duration-300 hover:scale-105"
+                  className="group relative overflow-hidden bg-white/50 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-200 dark:border-zinc-800 hover:border-orange-400 dark:hover:border-orange-500 transition-all duration-300 hover:scale-105"
                 >
                   <CardContent className="p-6 text-center">
                     <div
@@ -116,7 +116,7 @@ export function MarketingSection() {
                     <p className="text-sm text-zinc-600 dark:text-zinc-400">
                       {step.description}
                     </p>
-                    <div className="mt-4 text-2xl font-bold text-amber-600 dark:text-amber-400">
+                    <div className="mt-4 text-2xl font-bold text-orange-600 dark:text-orange-400">
                       {index + 1}
                     </div>
                   </CardContent>
@@ -139,7 +139,7 @@ export function MarketingSection() {
               <Card
                 key={service.slug}
                 hover
-                className="relative flex flex-col h-full group border-2 border-amber-200 dark:border-amber-800 hover:border-amber-400 dark:hover:border-amber-500 transition-all duration-300"
+                className="relative flex flex-col h-full group border-2 border-orange-200 dark:border-orange-800 hover:border-orange-400 dark:hover:border-orange-500 transition-all duration-300"
               >
                 <CardHeader className="text-center pb-4">
                   <h3 className="text-xl font-bold text-zinc-900 dark:text-white mb-2">
@@ -165,7 +165,7 @@ export function MarketingSection() {
                               onClick={() => setPaymentType("monthly")}
                               className={`px-4 py-2 rounded-md font-semibold text-sm transition-all ${
                                 paymentType === "monthly"
-                                  ? "bg-amber-600 text-white shadow-md"
+                                  ? "bg-orange-600 text-white shadow-md"
                                   : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
                               }`}
                             >
@@ -176,13 +176,13 @@ export function MarketingSection() {
                               onClick={() => setPaymentType("annual")}
                               className={`px-4 py-2 rounded-md font-semibold text-sm transition-all relative ${
                                 paymentType === "annual"
-                                  ? "bg-amber-600 text-white shadow-md"
+                                  ? "bg-orange-600 text-white shadow-md"
                                   : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
                               }`}
                             >
                               Anual
                               {paymentType === "annual" && (
-                                <span className="ml-2 text-xs bg-emerald-500 text-white px-2 py-0.5 rounded-full">
+                                <span className="ml-2 text-xs bg-cyan-500 text-white px-2 py-0.5 rounded-full">
                                   10% OFF
                                 </span>
                               )}
@@ -193,7 +193,7 @@ export function MarketingSection() {
                               {formatPrice(pricing.monthlyPrice * 12)}
                             </div>
                           )}
-                          <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 mb-1">
+                          <div className="text-2xl font-bold text-orange-600 dark:text-orange-400 mb-1">
                             {formatPrice(priceValue)}
                           </div>
                           {paymentType === "annual" ? (
@@ -218,11 +218,11 @@ export function MarketingSection() {
                           </div>
                         )}
                       {service.precoParcelado ? (
-                        <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 mb-1">
+                        <div className="text-2xl font-bold text-orange-600 dark:text-orange-400 mb-1">
                           {service.precoParcelado}
                         </div>
                       ) : (
-                        <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 mb-1">
+                        <div className="text-2xl font-bold text-orange-600 dark:text-orange-400 mb-1">
                           {service.preco}
                         </div>
                       )}
@@ -254,7 +254,7 @@ export function MarketingSection() {
                   <ul className="space-y-3 mb-6 flex-grow">
                     {service.features.map((feature, index) => (
                       <li key={index} className="flex items-start space-x-3">
-                        <Check className="h-5 w-5 text-emerald-500 flex-shrink-0 mt-0.5" />
+                        <Check className="h-5 w-5 text-cyan-500 flex-shrink-0 mt-0.5" />
                         <span className="text-sm text-zinc-600 dark:text-zinc-400">
                           {feature}
                         </span>
@@ -266,7 +266,7 @@ export function MarketingSection() {
                     {showPaymentSelector ? (
                       <Button
                         variant="gradient"
-                        className="w-full bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 shadow-lg hover:shadow-xl transition-all duration-300 group/btn"
+                        className="w-full bg-gradient-to-r from-orange-600 to-orange-600 hover:from-orange-700 hover:to-orange-700 shadow-lg hover:shadow-xl transition-all duration-300 group/btn"
                         asChild
                       >
                         <Link
@@ -299,7 +299,7 @@ export function MarketingSection() {
                         {service.precoParcelado && (
                           <Button
                             variant="gradient"
-                            className="w-full bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 shadow-lg hover:shadow-xl transition-all duration-300"
+                            className="w-full bg-gradient-to-r from-orange-600 to-orange-600 hover:from-orange-700 hover:to-orange-700 shadow-lg hover:shadow-xl transition-all duration-300"
                             asChild
                           >
                             <Link
@@ -321,7 +321,7 @@ export function MarketingSection() {
                         {isMensal ? (
                           <Button
                             variant="gradient"
-                            className="w-full bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 shadow-lg hover:shadow-xl transition-all duration-300"
+                            className="w-full bg-gradient-to-r from-orange-600 to-orange-600 hover:from-orange-700 hover:to-orange-700 shadow-lg hover:shadow-xl transition-all duration-300"
                             asChild
                           >
                             <Link
@@ -342,7 +342,7 @@ export function MarketingSection() {
                         ) : (
                           <Button
                             variant="outline"
-                            className="w-full border-2 border-amber-500 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950 transition-all duration-300"
+                            className="w-full border-2 border-orange-500 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950 transition-all duration-300"
                             asChild
                           >
                             <Link

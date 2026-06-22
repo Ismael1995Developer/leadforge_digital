@@ -28,13 +28,13 @@ export function HeroPersonal() {
               <div className="text-lg sm:text-xl lg:text-2xl text-zinc-200 mb-12 leading-relaxed animate-fade-in-up">
                 <p className="mb-6">
                   Trabalho com{" "}
-                  <strong className="text-amber-400">JavaScript</strong>,{" "}
-                  <strong className="text-amber-400">TypeScript</strong>,{" "}
-                  <strong className="text-amber-400">Next.js</strong>,{" "}
-                  <strong className="text-amber-400">React</strong>,{" "}
-                  <strong className="text-amber-400">Node.js</strong>,{" "}
-                  <strong className="text-amber-400">HTML/CSS</strong> e{" "}
-                  <strong className="text-amber-400">MongoDB</strong>.
+                  <strong className="text-orange-400">JavaScript</strong>,{" "}
+                  <strong className="text-orange-400">TypeScript</strong>,{" "}
+                  <strong className="text-orange-400">Next.js</strong>,{" "}
+                  <strong className="text-orange-400">React</strong>,{" "}
+                  <strong className="text-orange-400">Node.js</strong>,{" "}
+                  <strong className="text-orange-400">HTML/CSS</strong> e{" "}
+                  <strong className="text-orange-400">MongoDB</strong>.
                 </p>
                 <p>
                   Código limpo com{" "}
@@ -78,7 +78,7 @@ export function HeroPersonal() {
                     priority
                   />
                 </div>
-                <div className="absolute -top-4 -right-4 w-8 h-8 bg-amber-400 rounded-full animate-pulse"></div>
+                <div className="absolute -top-4 -right-4 w-8 h-8 bg-orange-400 rounded-full animate-pulse"></div>
                 <div className="absolute -bottom-4 -left-4 w-6 h-6 bg-blue-400 rounded-full animate-pulse delay-1000"></div>
               </div>
             </div>

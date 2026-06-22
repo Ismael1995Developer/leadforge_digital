@@ -29,15 +29,15 @@ export function CityServiceTemplate({
 }: CityServiceTemplateProps) {
   return (
     <>
-      <Section className="bg-gradient-to-br from-indigo-900 via-purple-900 to-zinc-900 text-white">
+      <Section className="bg-gradient-to-br from-navy-900 via-cyan-900 to-zinc-900 text-white">
         <Container className="py-16">
-          <p className="text-sm uppercase tracking-wide text-indigo-200 mb-2">
+          <p className="text-sm uppercase tracking-wide text-navy-200 mb-2">
             {regionLabel} — {cityName}
           </p>
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-4">
             {title}
           </h1>
-          <p className="text-lg text-indigo-100 max-w-3xl">{subtitle}</p>
+          <p className="text-lg text-navy-100 max-w-3xl">{subtitle}</p>
         </Container>
       </Section>
 

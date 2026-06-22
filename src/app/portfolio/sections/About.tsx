@@ -90,8 +90,8 @@ export function About() {
                 <Card key={index} hover>
                   <CardContent className="p-6">
                     <div className="flex items-start space-x-4">
-                      <div className="p-3 bg-indigo-100 dark:bg-indigo-900 rounded-lg">
-                        <Icon className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
+                      <div className="p-3 bg-navy-100 dark:bg-navy-900 rounded-lg">
+                        <Icon className="h-6 w-6 text-navy-600 dark:text-navy-400" />
                       </div>
                       <div className="flex-1">
                         <h3 className="text-lg font-bold text-zinc-900 dark:text-white mb-1">

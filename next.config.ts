@@ -38,6 +38,63 @@ const nextConfig: NextConfig = {
     // Os erros ainda serão mostrados, mas não vão bloquear o build
     ignoreDuringBuilds: true,
   },
+  // Redireciona URLs antigas (portfólio/e-commerce/serviços-dev) para as
+  // páginas reais da LeadForge — evita 404 de links já indexados no Google.
+  async redirects() {
+    return [
+      { source: "/servicos", destination: "/#solucoes", permanent: true },
+      {
+        source: "/servicos-dev",
+        destination: "/servicos/desenvolvimento-moderno",
+        permanent: true,
+      },
+      {
+        source: "/servicos-dev/:path*",
+        destination: "/servicos/desenvolvimento-moderno",
+        permanent: true,
+      },
+      {
+        source: "/criacao-de-sites",
+        destination: "/servicos/desenvolvimento-moderno",
+        permanent: true,
+      },
+      {
+        source: "/servicos/desenvolvimento-web",
+        destination: "/servicos/desenvolvimento-moderno",
+        permanent: true,
+      },
+      {
+        source: "/servicos/manutencao-sites",
+        destination: "/servicos/wordpress",
+        permanent: true,
+      },
+      {
+        source: "/servicos/landing-page-personalizada",
+        destination: "/servicos/desenvolvimento-moderno",
+        permanent: true,
+      },
+      {
+        source: "/servicos/autoridade-local-360",
+        destination: "/servicos/gestor-trafego",
+        permanent: true,
+      },
+      {
+        source: "/servicos/consultoria",
+        destination: "/#contato",
+        permanent: true,
+      },
+      { source: "/servicos/energia-solar", destination: "/", permanent: true },
+      { source: "/personal", destination: "/portfolio", permanent: true },
+      {
+        source: "/personal/:path*",
+        destination: "/portfolio",
+        permanent: true,
+      },
+      { source: "/loja", destination: "/", permanent: true },
+      { source: "/loja/:path*", destination: "/", permanent: true },
+      { source: "/produtos-digitais", destination: "/", permanent: true },
+    ];
+  },
 };
 
 export default bundleAnalyzer(nextConfig);

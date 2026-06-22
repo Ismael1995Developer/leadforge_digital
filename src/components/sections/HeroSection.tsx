@@ -1,473 +1,116 @@
-"use client";
-
-import { useState, useMemo } from "react";
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import { Button } from "../../components/ui/Button";
 import { Card, CardContent } from "../../components/ui/Card";
-import {
-  Zap,
-  Globe,
-  BarChart3,
-  Search,
-  MessageSquare,
-  Workflow,
-  Target,
-  ArrowRight,
-  Mail,
-  Send,
-  Gauge,
-  TrendingUp,
-  RefreshCw,
-  Plug,
-} from "lucide-react";
+import { Target, Globe, Workflow, Search, ArrowRight } from "lucide-react";
+import Link from "next/link";
 
-const languages = [
-  { name: "TypeScript", color: "text-blue-500" },
-  { name: "React", color: "text-cyan-500" },
-  { name: "Next.js", color: "text-black dark:text-white" },
-  { name: "Node.js", color: "text-green-500" },
-  { name: "PHP", color: "text-navy-500" },
-  { name: "Python", color: "text-yellow-500" },
-];
-
-const integrations = [
+const pillars = [
+  {
+    icon: Target,
+    title: "Tráfego que gera leads",
+    description:
+      "Google Ads e Meta Ads focados em contatos qualificados, não em curtidas.",
+  },
   {
     icon: Globe,
-    title: "PIX",
-    description: "Integração de pagamentos",
-    color: "from-green-500 to-cyan-600",
+    title: "Sites e landing pages",
+    description:
+      "Páginas rápidas e otimizadas para o cliente encontrar, chamar e comprar.",
   },
   {
-    icon: MessageSquare,
-    title: "Facebook Pixel",
-    description: "Rastreamento e conversões",
-    color: "from-blue-500 to-blue-600",
-  },
-  {
-    icon: BarChart3,
-    title: "Google Analytics",
-    description: "Análise de comportamento",
-    color: "from-orange-500 to-orange-600",
+    icon: Workflow,
+    title: "Automação e CRM",
+    description:
+      "Atendimento organizado, follow-up automático e menos retrabalho no dia a dia.",
   },
   {
     icon: Search,
-    title: "Google Search",
-    description: "Otimização e indexação",
-    color: "from-blue-400 to-blue-500",
+    title: "Presença local e SEO",
+    description:
+      "Google Meu Negócio e SEO local para o seu negócio aparecer na sua região.",
   },
 ];
-
-const automations = [
-  {
-    icon: Workflow,
-    title: "n8n",
-    description: "Automações avançadas",
-    color: "from-cyan-500 to-cyan-600",
-  },
-  {
-    icon: MessageSquare,
-    title: "ManyChat",
-    description: "Chatbots inteligentes",
-    color: "from-orange-500 to-orange-600",
-  },
-  {
-    icon: Target,
-    title: "RDstation",
-    description: "Marketing automation",
-    color: "from-red-500 to-red-600",
-  },
-  {
-    icon: Mail,
-    title: "Mailchimp",
-    description: "E-mail marketing",
-    color: "from-yellow-500 to-orange-600",
-  },
-  {
-    icon: Send,
-    title: "SendGrid",
-    description: "Transacional e marketing",
-    color: "from-blue-500 to-cyan-600",
-  },
-  {
-    icon: Mail,
-    title: "Brevo",
-    description: "E-mail e SMS marketing",
-    color: "from-navy-500 to-blue-600",
-  },
-];
-
-function seededRandom(seed: number) {
-  const x = Math.sin(seed) * 10000;
-  return x - Math.floor(x);
-}
-
-function AnimatedStars() {
-  const stars = useMemo(() => {
-    return Array.from({ length: 100 }).map((_, i) => {
-      const seed = i * 0.1;
-      const leftVal = seededRandom(seed) * 100;
-      const topVal = seededRandom(seed + 1) * 100;
-      const widthVal = seededRandom(seed + 2) * 3 + 1;
-      const heightVal = seededRandom(seed + 3) * 3 + 1;
-      const opacityVal = seededRandom(seed + 4) * 0.8 + 0.2;
-      const delayVal = seededRandom(seed + 5) * 3;
-      const durationVal = seededRandom(seed + 6) * 2 + 1;
-
-      return {
-        left: `${Number(leftVal.toFixed(4))}%`,
-        top: `${Number(topVal.toFixed(4))}%`,
-        width: `${Number(widthVal.toFixed(4))}px`,
-        height: `${Number(heightVal.toFixed(4))}px`,
-        opacity: Number(opacityVal.toFixed(6)),
-        animationDelay: `${Number(delayVal.toFixed(4))}s`,
-        animationDuration: `${Number(durationVal.toFixed(4))}s`,
-      };
-    });
-  }, []);
-
-  return (
-    <div className="absolute inset-0 overflow-hidden">
-      {stars.map((star, i) => (
-        <div
-          key={i}
-          className="absolute rounded-full bg-white animate-pulse"
-          style={star}
-        />
-      ))}
-    </div>
-  );
-}
-
-function AnimatedCodeLines() {
-  const codeLines = [
-    { text: "const future = await build();", delay: 0 },
-    { text: "function innovate() { return 'success'; }", delay: 0.5 },
-    { text: "const code = { clean: true, modern: true };", delay: 1 },
-    { text: "export default NextGen;", delay: 1.5 },
-    { text: "async function deploy() { return 'live'; }", delay: 2 },
-  ];
-
-  return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-20">
-      {codeLines.map((line, i) => (
-        <div
-          key={i}
-          className="absolute font-mono text-xs text-cyan-400 whitespace-nowrap animate-scroll-code"
-          style={{
-            top: `${15 + i * 12}%`,
-            animationDelay: `${line.delay}s`,
-            animationDuration: `${15 + i * 2}s`,
-          }}
-        >
-          {line.text}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 export function HeroSection() {
-  const [, setIsPopupOpen] = useState(false);
-
   return (
-    <>
-      <Section className="relative !bg-transparent pt-32 pb-24 overflow-hidden">
-        <div className="absolute inset-0 -z-10">
-          <div className="absolute inset-0 bg-gradient-to-br from-zinc-950 via-zinc-900 to-black" />
-          <AnimatedStars />
-          <AnimatedCodeLines />
-          <div className="absolute top-0 left-1/4 w-[600px] h-[600px] bg-navy-500/5 rounded-full blur-[100px] animate-pulse" />
-          <div
-            className="absolute top-1/3 right-1/4 w-[500px] h-[500px] bg-cyan-500/5 rounded-full blur-[120px] animate-pulse"
-            style={{ animationDelay: "1s" }}
-          />
-          <div
-            className="absolute bottom-1/4 left-1/3 w-[400px] h-[400px] bg-cyan-500/5 rounded-full blur-[80px] animate-pulse"
-            style={{ animationDelay: "2s" }}
-          />
-          <div
-            className="absolute inset-0 opacity-10"
-            style={{
-              backgroundImage: `
-                 linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px),
-                 linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)
-               `,
-              backgroundSize: "50px 50px",
-            }}
-          />
+    <Section className="relative overflow-hidden bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 pt-28">
+      {/* malha sutil de fundo */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.06]"
+        style={{
+          backgroundImage:
+            "linear-gradient(to right, #fff 1px, transparent 1px), linear-gradient(to bottom, #fff 1px, transparent 1px)",
+          backgroundSize: "48px 48px",
+        }}
+      />
+      <Container className="relative z-10">
+        <div className="mx-auto max-w-3xl text-center">
+          <span className="mb-6 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-2 text-sm font-semibold text-cyan-300">
+            Marketing • Automação • Tecnologia para pequenos negócios
+          </span>
+
+          <h1 className="mb-6 text-4xl font-extrabold leading-tight text-white sm:text-5xl lg:text-6xl">
+            Marketing, automação e sites inteligentes para{" "}
+            <span className="bg-gradient-to-r from-orange-400 to-orange-500 bg-clip-text text-transparent">
+              pequenos negócios venderem com mais organização
+            </span>
+          </h1>
+
+          <p className="mx-auto mb-8 max-w-2xl text-lg text-navy-100/80 sm:text-xl">
+            A LeadForge Digital une tráfego pago, presença digital, CRM,
+            automação e desenvolvimento web para transformar atendimento,
+            captação de leads e processos comerciais em uma operação mais
+            eficiente.
+          </p>
+
+          <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
+            <Button
+              variant="gradient"
+              size="lg"
+              className="w-full bg-gradient-to-r from-orange-500 to-orange-400 px-8 text-lg shadow-lg transition-transform hover:scale-[1.03] sm:w-auto"
+              asChild
+            >
+              <Link href="/#contato">
+                Solicitar diagnóstico digital
+                <ArrowRight className="ml-2 h-5 w-5" />
+              </Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              className="w-full border-white/30 px-8 text-lg text-white hover:bg-white/10 sm:w-auto"
+              asChild
+            >
+              <Link href="/#solucoes">Conhecer soluções</Link>
+            </Button>
+          </div>
         </div>
 
-        <Container>
-          <div className="max-w-7xl mx-auto relative z-10">
-            <div className="text-center mb-16 animate-fade-in-up">
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-navy-500/10 border border-navy-500/20 mb-6 backdrop-blur-sm">
-                <Gauge className="h-4 w-4 text-navy-400 animate-pulse" />
-                <span className="text-sm font-semibold text-navy-400">
-                  Sites rápidos que geram vendas
-                </span>
-              </div>
-
-              <div className="mb-8 max-w-2xl mx-auto">
-                <Card className="bg-zinc-800/50 backdrop-blur-xl border-zinc-700/50">
-                  <CardContent className="p-6">
-                    <div className="flex items-center gap-2 mb-4">
-                      <div className="w-3 h-3 rounded-full bg-red-500" />
-                      <div className="w-3 h-3 rounded-full bg-yellow-500" />
-                      <div className="w-3 h-3 rounded-full bg-green-500" />
-                      <span className="ml-4 text-xs text-zinc-400 font-mono">
-                        desenvolvimento.tsx
-                      </span>
-                    </div>
-                    <div className="font-mono text-sm text-left space-y-2">
-                      <div>
-                        <span className="text-cyan-400">const</span>{" "}
-                        <span className="text-blue-400">projeto</span>{" "}
-                        <span className="text-zinc-400">=</span>{" "}
-                        <span className="text-cyan-400">{"{"}</span>
-                      </div>
-                      <div className="pl-4">
-                        <span className="text-blue-400">tecnologia</span>
-                        <span className="text-zinc-400">:</span>{" "}
-                        <span className="text-yellow-400">Next.js</span>
-                        <span className="text-zinc-400">,</span>
-                      </div>
-                      <div className="pl-4">
-                        <span className="text-blue-400">performance</span>
-                        <span className="text-zinc-400">:</span>{" "}
-                        <span className="text-cyan-400">100</span>
-                        <span className="text-zinc-400">,</span>
-                      </div>
-                      <div>
-                        <span className="text-cyan-400">{"}"}</span>
-                        <span className="text-zinc-400">;</span>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <h1
-                className="text-5xl sm:text-6xl lg:text-7xl font-bold mb-6 bg-gradient-to-r from-white via-navy-100 to-cyan-100 bg-clip-text text-transparent leading-tight animate-fade-in-up"
-                style={{ animationDelay: "0.1s" }}
+        <div className="mx-auto mt-16 grid max-w-6xl gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {pillars.map((p) => {
+            const Icon = p.icon;
+            return (
+              <Card
+                key={p.title}
+                className="border-white/10 bg-white/5 backdrop-blur-xl transition-all duration-300 hover:scale-[1.03] hover:border-cyan-400/40"
               >
-                Aplicações web de alta
-                <br />
-                <span className="bg-gradient-to-r from-navy-300 via-cyan-300 to-orange-300 bg-clip-text text-transparent">
-                  performance e conversão
-                </span>
-              </h1>
-
-              <p
-                className="text-xl sm:text-2xl text-zinc-300 max-w-3xl mx-auto leading-relaxed mb-8 animate-fade-in-up"
-                style={{ animationDelay: "0.2s" }}
-              >
-                Sistemas web sob medida para escalar seu negócio. Performance
-                otimizada, SEO técnico e integrações que geram resultados reais.
-              </p>
-
-              <div
-                className="flex flex-wrap items-center justify-center gap-4 mb-8 animate-fade-in-up"
-                style={{ animationDelay: "0.3s" }}
-              >
-                <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-cyan-500/10 border border-cyan-500/30 backdrop-blur-sm">
-                  <Gauge className="h-4 w-4 text-cyan-400" />
-                  <span className="text-sm font-semibold text-cyan-400">
-                    Performance 100
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/30 backdrop-blur-sm">
-                  <Zap className="h-4 w-4 text-blue-400" />
-                  <span className="text-sm font-semibold text-blue-400">
-                    Carregamento &lt; 1s
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-cyan-500/10 border border-cyan-500/30 backdrop-blur-sm">
-                  <TrendingUp className="h-4 w-4 text-cyan-400" />
-                  <span className="text-sm font-semibold text-cyan-400">
-                    SEO Otimizado
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-4 mb-8">
-                <span className="text-sm text-zinc-500">Linguagens:</span>
-                {languages.map((lang) => (
-                  <span
-                    key={lang.name}
-                    className={`px-3 py-1 rounded-full bg-zinc-800/50 border border-zinc-700/50 text-sm font-medium ${lang.color} backdrop-blur-sm`}
-                  >
-                    {lang.name}
-                  </span>
-                ))}
-                <span className="px-3 py-1 rounded-full bg-navy-500/20 border border-navy-500/30 text-sm font-medium text-navy-400 backdrop-blur-sm">
-                  WordPress
-                </span>
-              </div>
-
-              <Button
-                variant="gradient"
-                size="lg"
-                className="text-lg px-8 py-6 bg-gradient-to-r from-navy-600 via-cyan-600 to-orange-600 hover:from-navy-700 hover:via-cyan-700 hover:to-orange-700 shadow-lg shadow-navy-500/20 hover:shadow-xl hover:shadow-navy-500/30 hover:scale-[1.02] transition-all duration-300 group animate-fade-in-up"
-                style={{ animationDelay: "0.4s" }}
-                onClick={() => setIsPopupOpen(true)}
-              >
-                <Target className="h-6 w-6 mr-2 group-hover:rotate-12 transition-transform duration-300" />
-                Criar Projeto Personalizado
-                <ArrowRight className="h-5 w-5 ml-2 group-hover:translate-x-1 transition-transform duration-300" />
-              </Button>
-            </div>
-
-            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mt-20">
-              <div
-                className="animate-fade-in-up"
-                style={{ animationDelay: "0.1s" }}
-              >
-                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-navy-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-navy-500/10">
-                  <CardContent className="p-6 text-center">
-                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-navy-500/20 to-cyan-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
-                      <RefreshCw className="h-8 w-8 text-navy-400" />
-                    </div>
-                    <h3 className="text-lg font-bold text-white mb-2">
-                      Atualizações Seguras
-                    </h3>
-                    <p className="text-sm text-zinc-300 leading-relaxed">
-                      Seu sistema evolui sem parar ou quebrar. Deploy contínuo e
-                      versionamento profissional.
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <div
-                className="animate-fade-in-up"
-                style={{ animationDelay: "0.2s" }}
-              >
-                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-cyan-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-cyan-500/10">
-                  <CardContent className="p-6 text-center">
-                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-orange-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
-                      <Globe className="h-8 w-8 text-cyan-400" />
-                    </div>
-                    <h3 className="text-lg font-bold text-white mb-2">
-                      Validação Completa
-                    </h3>
-                    <p className="text-sm text-zinc-300 leading-relaxed">
-                      Teste tudo antes do lançamento. Domínio de teste para
-                      validação sem riscos.
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <div
-                className="animate-fade-in-up"
-                style={{ animationDelay: "0.3s" }}
-              >
-                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-orange-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-orange-500/10">
-                  <CardContent className="p-6 text-center">
-                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-orange-500/20 to-red-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
-                      <Plug className="h-8 w-8 text-orange-400" />
-                    </div>
-                    <h3 className="text-lg font-bold text-white mb-2">
-                      Conecte Ferramentas
-                    </h3>
-                    <p className="text-sm text-zinc-300 leading-relaxed">
-                      PIX, Facebook Pixel, Google Analytics e muito mais.
-                      Integrações que geram resultados.
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <div
-                className="animate-fade-in-up"
-                style={{ animationDelay: "0.4s" }}
-              >
-                <Card className="group relative overflow-hidden bg-white/5 dark:bg-zinc-900/50 backdrop-blur-xl border-zinc-700/50 hover:border-orange-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-orange-500/10">
-                  <CardContent className="p-6 text-center">
-                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-orange-500/20 to-orange-500/20 mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
-                      <Workflow className="h-8 w-8 text-orange-400" />
-                    </div>
-                    <h3 className="text-lg font-bold text-white mb-2">
-                      Automatize Processos
-                    </h3>
-                    <p className="text-sm text-zinc-300 leading-relaxed">
-                      Economize tempo com automações inteligentes. n8n,
-                      ManyChat, RDstation e outros hubs.
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
-
-            <div className="mt-12 grid md:grid-cols-2 gap-8">
-              <div>
-                <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-                  <Zap className="h-5 w-5 text-orange-400" />
-                  Integrações Disponíveis
-                </h3>
-                <div className="grid grid-cols-2 gap-4">
-                  {integrations.map((integration, index) => {
-                    const Icon = integration.icon;
-                    return (
-                      <Card
-                        key={index}
-                        className="bg-white/5 backdrop-blur-xl border-zinc-700/50 hover:border-orange-500/50 transition-all duration-300"
-                      >
-                        <CardContent className="p-4">
-                          <div
-                            className={`inline-flex items-center justify-center w-12 h-12 rounded-xl bg-gradient-to-br ${integration.color} mb-3`}
-                          >
-                            <Icon className="h-6 w-6 text-white" />
-                          </div>
-                          <h4 className="text-sm font-bold text-white mb-1">
-                            {integration.title}
-                          </h4>
-                          <p className="text-xs text-zinc-400">
-                            {integration.description}
-                          </p>
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-                  <Workflow className="h-5 w-5 text-orange-400" />
-                  Automações e Hubs
-                </h3>
-                <div className="grid grid-cols-2 gap-4">
-                  {automations.map((automation, index) => {
-                    const Icon = automation.icon;
-                    return (
-                      <Card
-                        key={index}
-                        className="bg-white/5 backdrop-blur-xl border-zinc-700/50 hover:border-orange-500/50 transition-all duration-300"
-                      >
-                        <CardContent className="p-4">
-                          <div
-                            className={`inline-flex items-center justify-center w-12 h-12 rounded-xl bg-gradient-to-br ${automation.color} mb-3`}
-                          >
-                            <Icon className="h-6 w-6 text-white" />
-                          </div>
-                          <h4 className="text-sm font-bold text-white mb-1">
-                            {automation.title}
-                          </h4>
-                          <p className="text-xs text-zinc-400">
-                            {automation.description}
-                          </p>
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        </Container>
-      </Section>
-    </>
+                <CardContent className="p-6 text-center">
+                  <div className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500/20 to-orange-500/20">
+                    <Icon className="h-7 w-7 text-cyan-300" />
+                  </div>
+                  <h3 className="mb-2 text-lg font-bold text-white">
+                    {p.title}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-navy-100/70">
+                    {p.description}
+                  </p>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      </Container>
+    </Section>
   );
 }

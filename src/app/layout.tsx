@@ -13,11 +13,12 @@ const montserrat = Montserrat({
 export const metadata: Metadata = {
   metadataBase: new URL("https://ismaelcode.dev.br"),
   title: {
-    default: "LeadForge Digital — Agência de Marketing e Desenvolvimento",
+    default:
+      "LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios",
     template: "%s | LeadForge Digital",
   },
   description:
-    "Geração de leads, gestão de tráfego, criação de sites e automações para transformar sua presença digital em resultados reais.",
+    "Agência de marketing, automação e tecnologia para pequenos negócios: tráfego pago, sites, CRM, presença local e processos comerciais que geram leads e organizam o atendimento.",
   openGraph: {
     type: "website",
     locale: "pt_BR",

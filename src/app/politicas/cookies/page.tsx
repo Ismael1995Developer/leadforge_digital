@@ -197,7 +197,7 @@ export default function PoliticaCookies() {
               </p>
               <div className="bg-zinc-50 dark:bg-zinc-800 p-6 rounded-lg">
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  <strong>Email:</strong> ismael1995internacional.com.br
+                  <strong>Email:</strong> contato@ismaelcode.dev.br
                 </p>
                 <p className="text-zinc-600 dark:text-zinc-400">
                   <strong>WhatsApp:</strong> (54) 99996-1487

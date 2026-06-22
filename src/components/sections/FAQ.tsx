@@ -9,64 +9,54 @@ import { cn } from "../../utils/utils";
 
 const faqs = [
   {
-    question: "Qual é o prazo médio para uma landing page?",
+    question: "Com o que a LeadForge Digital trabalha?",
     answer:
-      "O prazo varia conforme a complexidade do projeto. Uma Landing Page Essencial leva de 7 a 10 dias úteis, enquanto uma Landing Page Pro pode levar de 15 a 20 dias úteis. Sempre entregamos dentro do prazo acordado.",
+      "Somos uma agência de marketing, automação e tecnologia para pequenos negócios. Unimos tráfego pago, sites e landing pages, CRM, automação de atendimento e presença local (Google Meu Negócio e SEO) para gerar leads e organizar o comercial.",
   },
   {
-    question: "O que está incluso na manutenção de sites?",
+    question: "Para que tipo de negócio vocês são indicados?",
     answer:
-      "A manutenção inclui atualizações de segurança mensais, correções de bugs, monitoramento de performance, backup automático e relatórios mensais de status. Também fazemos pequenos ajustes e melhorias conforme necessário.",
+      "Pequenos negócios locais e prestadores de serviço — salões, barbearias e estética, clínicas e saúde, advocacia, pet shops, comércio local e profissionais que precisam atrair clientes e organizar o atendimento.",
   },
   {
-    question: "Como funciona a gestão de anúncios?",
+    question: "O que é o diagnóstico digital?",
     answer:
-      "Fazemos a configuração completa das contas, criação e otimização de campanhas, análise de performance e relatórios detalhados. Trabalhamos com Google Ads, Meta Ads e outras plataformas conforme a necessidade do cliente.",
+      "É uma análise do seu momento digital: presença online, captação de leads, atendimento e processos comerciais. A partir dele indicamos o caminho mais eficiente para o seu negócio, sem compromisso.",
   },
   {
-    question: "Quais documentos preciso para projeto fotovoltaico?",
+    question: "Como funciona a gestão de tráfego pago?",
     answer:
-      "Para projetos fotovoltaicos, precisamos da conta de energia dos últimos 12 meses, planta baixa da residência/empresa, foto do telhado e área disponível. Para projetos elétricos, a planta baixa e especificações dos equipamentos.",
+      "Cuidamos da configuração das contas, criação e otimização das campanhas no Google Ads e Meta Ads, e acompanhamento dos resultados com foco em leads qualificados e retorno — não em métricas de vaidade.",
   },
   {
-    question: "Vocês oferecem suporte após a entrega?",
+    question: "Como a automação e o CRM ajudam meu atendimento?",
     answer:
-      "Sim! Oferecemos 30 dias de suporte gratuito para landing pages e suporte contínuo para clientes de manutenção. Para projetos de engenharia, oferecemos suporte durante todo o processo de homologação.",
+      "Organizamos os contatos em um funil, automatizamos respostas e follow-ups e centralizamos as oportunidades. O resultado é menos retrabalho, nenhum lead esquecido e um comercial mais previsível.",
   },
   {
-    question: "Como funciona o pagamento?",
+    question: "Vocês criam o site e as landing pages?",
     answer:
-      "Para desenvolvimento, cobramos 50% na assinatura do contrato e 50% na entrega. Para manutenção e marketing, cobrança mensal. Para projetos de engenharia, parcelamos conforme cronograma de entrega. Aceitamos PIX, boleto e cartão.",
+      "Sim. Desenvolvemos sites institucionais e landing pages rápidos, responsivos e otimizados para SEO e conversão — feitos para o cliente encontrar, chamar e comprar com mais facilidade.",
   },
   {
-    question: "Posso alterar o design durante o desenvolvimento?",
+    question: "Trabalham com presença local (Google Meu Negócio)?",
     answer:
-      "Sim! Durante o desenvolvimento, você pode solicitar alterações no design. Incluímos 2 revisões gratuitas no projeto. Alterações adicionais podem ser cobradas conforme complexidade.",
+      "Sim. Estruturamos e otimizamos o perfil do Google Meu Negócio e o SEO local para o seu negócio aparecer quando as pessoas pesquisam por serviços na sua região.",
   },
   {
-    question: "O site será responsivo para mobile?",
+    question: "Como acompanho os resultados?",
     answer:
-      "Sim! Todos os nossos sites são desenvolvidos com design responsivo, garantindo perfeita visualização em desktop, tablet e smartphone. Testamos em diferentes dispositivos antes da entrega.",
+      "Você recebe relatórios periódicos e reuniões de acompanhamento com a leitura do que foi feito, dos resultados e dos próximos passos — em linguagem clara, sem jargão técnico.",
   },
   {
-    question: "Quanto tempo leva para um projeto fotovoltaico ser aprovado?",
+    question: "Preciso de contrato longo? Posso cancelar?",
     answer:
-      "Após a entrega do projeto, o prazo de aprovação pela concessionária varia de 15 a 45 dias úteis, dependendo da região e complexidade. Acompanhamos todo o processo junto ao cliente.",
+      "Os serviços recorrentes são mensais e podem ser encerrados com aviso prévio combinado em contrato. Trabalhamos para entregar resultado e manter a parceria pela entrega, não pela amarração.",
   },
   {
-    question: "Vocês trabalham com SEO?",
+    question: "Posso contratar só um serviço, sem o pacote completo?",
     answer:
-      "Sim! Todos os sites incluem SEO técnico básico. Para Landing Page Pro, incluímos SEO avançado com structured data, meta tags otimizadas e configuração de Google Search Console.",
-  },
-  {
-    question: "Posso cancelar a manutenção a qualquer momento?",
-    answer:
-      "Sim! A manutenção é mensal e pode ser cancelada a qualquer momento. Basta avisar com 7 dias de antecedência. Não há multa ou taxa de cancelamento.",
-  },
-  {
-    question: "Fazem integração com sistemas de terceiros?",
-    answer:
-      "Sim! Fazemos integrações com CRMs (RD Station, HubSpot), sistemas de pagamento, WhatsApp Business, Google Analytics e outras ferramentas conforme necessidade do projeto.",
+      "Sim. Além dos pacotes (Presença, Crescimento e Operação Digital), você pode contratar serviços avulsos como landing page, setup de anúncios, Google Meu Negócio ou automação de atendimento.",
   },
 ];
 

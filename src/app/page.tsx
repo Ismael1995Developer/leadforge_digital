@@ -11,9 +11,12 @@ import { FAQ } from "../components/sections/FAQ";
 import { Contact } from "../components/sections/Contact";
 
 export const metadata: Metadata = {
-  title: "LeadForge Digital — Agência de Marketing e Desenvolvimento",
+  title: {
+    absolute:
+      "LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios",
+  },
   description:
-    "Geração de leads, gestão de tráfego, criação de sites e automações para transformar sua presença digital em resultados reais.",
+    "Agência de marketing, automação e tecnologia para pequenos negócios: tráfego pago, sites, CRM, presença local e processos comerciais que geram leads e organizam o atendimento.",
 };
 
 export default function HomePage() {

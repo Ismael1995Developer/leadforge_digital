@@ -80,7 +80,6 @@ export const projects: Project[] = [
       "Sistema completo para gestão de barbearia com agendamentos, controle de clientes, vendas e relatórios financeiros.",
     stack: ["Next.js", "TypeScript", "Tailwind CSS", "React", "SEO"],
     imagem: "/projetos/sistema-vendas.svg",
-    demo: "https://demo-sistema-vendas.ismael-correia.dev",
     resultado: "Redução de 60% no tempo de gestão",
   },
   {
@@ -90,7 +89,6 @@ export const projects: Project[] = [
       "Landing page especializada em produtos e serviços de beleza feminina com design elegante e foco em conversão.",
     stack: ["Next.js", "TypeScript", "Tailwind CSS", "React", "SEO"],
     imagem: "/projetos/landing-conversao.svg",
-    demo: "https://demo-landing-conversao.ismael-correia.dev",
     resultado: "Taxa de conversão 25% acima da média",
   },
 ];

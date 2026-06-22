@@ -46,6 +46,7 @@ jobs:
         run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: 1
+          DATABASE_URL: postgresql://dummy:dummy@localhost:5432/dummy
 
       - name: Rodar testes (Vitest)
         run: npm test

@@ -57,7 +57,7 @@ const steps = [
 
 export function ProcessSection() {
   return (
-    <Section id="como-funciona" className="py-20 bg-navy-950">
+    <Section id="como-funciona" background="navy" className="py-20">
       <Container>
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16 animate-fade-in-up">

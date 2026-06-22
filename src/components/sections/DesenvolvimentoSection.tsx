@@ -43,7 +43,7 @@ export function DesenvolvimentoSection() {
   const isNew = (slug: string) => slug === "autoridade-local-360";
 
   return (
-    <Section className="bg-navy-950">
+    <Section background="dark">
       <Container>
         <div className="mb-20 pt-20 text-center">
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-orange-400/30 bg-orange-400/10 px-4 py-2">

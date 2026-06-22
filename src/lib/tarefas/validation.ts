@@ -1,0 +1,74 @@
+/**
+ * Schemas de validação (Zod) do módulo de Tarefas — fonte única para API e form.
+ */
+
+import { z } from "zod";
+
+const emptyToUndef = (v: unknown): unknown =>
+  typeof v === "string" && v.trim() === "" ? undefined : v;
+
+const optStr = (max = 255) =>
+  z.preprocess(emptyToUndef, z.string().trim().max(max).optional());
+
+/** Data opcional YYYY-MM-DD (input type=date); "" vira undefined. */
+const optDateTime = z.preprocess(
+  emptyToUndef,
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida")
+    .optional(),
+);
+
+const checklistItem = z.object({
+  text: z.string().trim().min(1).max(280),
+  done: z.boolean(),
+});
+
+const taskObject = z.object({
+  title: z.string().trim().min(2, "Informe um título").max(255),
+  description: optStr(5000),
+  clientId: optStr(40),
+  status: z.preprocess(
+    emptyToUndef,
+    z
+      .enum([
+        "BACKLOG",
+        "TODO",
+        "IN_PROGRESS",
+        "WAITING_CLIENT",
+        "REVIEW",
+        "DONE",
+        "CANCELLED",
+      ])
+      .optional(),
+  ),
+  priority: z.preprocess(
+    emptyToUndef,
+    z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
+  ),
+  dueDate: optDateTime,
+  nextAction: optStr(280),
+  nextActionAt: optDateTime,
+  checklist: z.array(checklistItem).optional(),
+});
+
+export const createTaskSchema = taskObject;
+export const updateTaskSchema = taskObject.partial();
+
+/** Mover card no Kanban: troca de coluna + posição (drag-and-drop). */
+export const moveTaskSchema = z.object({
+  status: z.enum([
+    "BACKLOG",
+    "TODO",
+    "IN_PROGRESS",
+    "WAITING_CLIENT",
+    "REVIEW",
+    "DONE",
+    "CANCELLED",
+  ]),
+  position: z.number().int().nonnegative(),
+});
+
+export type TaskCreateInput = z.infer<typeof createTaskSchema>;
+export type TaskUpdateInput = z.infer<typeof updateTaskSchema>;
+export type TaskMoveInput = z.infer<typeof moveTaskSchema>;

@@ -1,0 +1,51 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import { getBoard, createTask } from "@/lib/tarefas/repository";
+import { createTaskSchema } from "@/lib/tarefas/validation";
+import type { Priority } from "@/lib/tarefas/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** GET /api/painel/tarefas — board agrupado por status (+ filtros opcionais). */
+export async function GET(req: NextRequest) {
+  try {
+    await requireAuth();
+    const { searchParams } = new URL(req.url);
+    const q = searchParams.get("q")?.trim() || undefined;
+    const clientId = searchParams.get("clientId")?.trim() || undefined;
+    const priorityParam = searchParams.get("priority");
+    const priority = (
+      ["LOW", "MEDIUM", "HIGH", "URGENT"] as Priority[]
+    ).includes(priorityParam as Priority)
+      ? (priorityParam as Priority)
+      : undefined;
+
+    const board = await getBoard({ q, clientId, priority });
+    return NextResponse.json({ board });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+/** POST /api/painel/tarefas — cria uma nova tarefa. */
+export async function POST(req: NextRequest) {
+  try {
+    const user = await requireAuth();
+    const body = await req.json();
+
+    const parsed = createTaskSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+
+    const task = await createTask(parsed.data, user.id);
+    return NextResponse.json({ task }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

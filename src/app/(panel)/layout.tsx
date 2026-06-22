@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { LayoutDashboard, Users } from "lucide-react";
+import { LayoutDashboard, Users, ListTodo } from "lucide-react";
 import { SignOutButton } from "@/components/panel/SignOutButton";
 
 export default async function PanelLayout({
@@ -52,6 +52,15 @@ export default async function PanelLayout({
               >
                 <Users className="h-4 w-4" />
                 Clientes
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/dashboard/tarefas"
+                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
+              >
+                <ListTodo className="h-4 w-4" />
+                Tarefas
               </Link>
             </li>
           </ul>

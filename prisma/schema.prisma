@@ -39,6 +39,8 @@ model Client {
   updatedAt   DateTime     @updatedAt
   deletedAt   DateTime? // soft delete (nunca apagar histórico)
 
+  tasks Task[]
+
   @@index([tenantId, status])
 }
 
@@ -48,4 +50,46 @@ enum ClientStatus {
   ACTIVE
   PAUSED
   CANCELLED
+}
+
+// ---------- TAREFAS / KANBAN (LeadForge OS — Fase 1) ----------
+// Núcleo do "sair do ClickUp": quadro Kanban + próxima ação obrigatória.
+model Task {
+  id           String     @id @default(cuid())
+  tenantId     String     @default("leadforge")
+  title        String
+  description  String?
+  clientId     String?
+  status       TaskStatus @default(BACKLOG)
+  priority     Priority   @default(MEDIUM)
+  dueDate      DateTime?
+  nextAction   String? // "próxima ação obrigatória"
+  nextActionAt DateTime?
+  checklist    Json? // [{ text, done }]
+  position     Int        @default(0) // ordem dentro da coluna (drag-and-drop)
+  createdById  String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  deletedAt    DateTime?
+
+  client Client? @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId, status, position])
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  WAITING_CLIENT
+  REVIEW
+  DONE
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
 }

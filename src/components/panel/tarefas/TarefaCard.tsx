@@ -1,0 +1,79 @@
+import { CalendarClock, CheckSquare, Building2 } from "lucide-react";
+import {
+  PRIORITY_LABELS,
+  type Priority,
+  type TaskDTO,
+} from "@/lib/tarefas/types";
+
+const PRIORITY_STYLES: Record<Priority, string> = {
+  LOW: "bg-navy-100/10 text-navy-100/60",
+  MEDIUM: "bg-cyan-500/15 text-cyan-300",
+  HIGH: "bg-orange-500/15 text-orange-300",
+  URGENT: "bg-red-500/20 text-red-300",
+};
+
+function formatDue(iso: string): { label: string; overdue: boolean } {
+  const d = new Date(iso);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const overdue = d < today;
+  return {
+    label: d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
+    overdue,
+  };
+}
+
+/** Card visual de uma tarefa (usado dentro do Kanban). */
+export function TarefaCard({
+  task,
+  onClick,
+}: {
+  task: TaskDTO;
+  onClick?: () => void;
+}) {
+  const done = task.checklist.filter((i) => i.done).length;
+  const total = task.checklist.length;
+  const due = task.dueDate ? formatDue(task.dueDate) : null;
+
+  return (
+    <div
+      onClick={onClick}
+      className="cursor-pointer rounded-lg border border-white/10 bg-navy-900/80 p-3 shadow-sm transition-colors hover:border-orange-400/40"
+    >
+      <div className="mb-2 flex items-start justify-between gap-2">
+        <p className="text-sm font-medium leading-snug text-white">
+          {task.title}
+        </p>
+        <span
+          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${PRIORITY_STYLES[task.priority]}`}
+        >
+          {PRIORITY_LABELS[task.priority]}
+        </span>
+      </div>
+
+      {task.clientName && (
+        <div className="mb-2 flex items-center gap-1.5 text-xs text-navy-100/50">
+          <Building2 className="h-3 w-3" />
+          {task.clientName}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3 text-[11px] text-navy-100/50">
+        {due && (
+          <span
+            className={`inline-flex items-center gap-1 ${due.overdue ? "text-red-300" : ""}`}
+          >
+            <CalendarClock className="h-3 w-3" />
+            {due.label}
+          </span>
+        )}
+        {total > 0 && (
+          <span className="inline-flex items-center gap-1">
+            <CheckSquare className="h-3 w-3" />
+            {done}/{total}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

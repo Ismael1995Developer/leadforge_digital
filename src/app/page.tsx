@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import HeaderHome from "../components/layout/HeaderHome";
 import { Footer } from "../components/layout/Footer";
 import { HeroSection } from "../components/sections/HeroSection";
+import { Publico } from "../components/sections/Publico";
 import { MarketingSection } from "../components/sections/MarketingSection";
 import { DesenvolvimentoSection } from "../components/sections/DesenvolvimentoSection";
 import { BeyondWebsiteSection } from "../components/sections/BeyondWebsiteSection";
+import { Pacotes } from "../components/sections/Pacotes";
 import { ProcessSection } from "../components/sections/ProcessSection";
 import { Projects } from "../components/sections/Projects";
 import { FAQ } from "../components/sections/FAQ";
@@ -25,9 +27,11 @@ export default function HomePage() {
       <HeaderHome />
       <main>
         <HeroSection />
+        <Publico />
         <MarketingSection />
         <DesenvolvimentoSection />
         <BeyondWebsiteSection />
+        <Pacotes />
         <ProcessSection />
         <Projects />
         <FAQ />

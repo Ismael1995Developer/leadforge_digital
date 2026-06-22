@@ -1,35 +1,35 @@
 import { Container } from "../ui/Container";
 import { Section } from "../ui/Section";
 import { Card, CardContent, CardHeader } from "../ui/Card";
-import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { projects } from "../../content/projects";
-import { ExternalLink, Github, Zap } from "lucide-react";
+import { ExternalLink, TrendingUp, ArrowRight, Zap } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 
 export function Projects() {
   return (
-    <Section id="portfolio" className="pt-32">
+    <Section id="cases" className="pt-32">
       <Container>
-        <div className="text-center mb-20">
-          <h2 className="text-3xl sm:text-4xl font-bold text-zinc-900 dark:text-white mb-6">
-            Meus Projetos
+        <div className="mb-20 text-center">
+          <h2 className="mb-6 text-3xl font-bold text-zinc-900 dark:text-white sm:text-4xl">
+            Cases que geram resultado
           </h2>
-          <p className="text-xl text-zinc-600 dark:text-zinc-400 max-w-3xl mx-auto leading-relaxed">
-            Projetos desenvolvidos com foco em performance, acessibilidade e
-            experiência do usuário
+          <p className="mx-auto max-w-3xl text-xl leading-relaxed text-zinc-600 dark:text-zinc-400">
+            Negócios reais que ganharam presença, organização e clientes com
+            sites, campanhas e automação.
           </p>
         </div>
 
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-10">
+        <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
             <Card
               key={project.slug}
               hover
-              className="overflow-hidden flex flex-col h-full"
+              className="flex h-full flex-col overflow-hidden"
             >
               <CardHeader className="pb-4">
-                <div className="aspect-video bg-gradient-to-br from-navy-500 to-cyan-600 rounded-lg mb-4 flex items-center justify-center relative overflow-hidden">
+                <div className="relative mb-4 flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-navy-600 to-cyan-600">
                   {project.imagem ? (
                     <Image
                       src={project.imagem}
@@ -39,35 +39,39 @@ export function Projects() {
                     />
                   ) : (
                     <div className="flex flex-col items-center justify-center text-white">
-                      <Zap className="h-12 w-12 mb-2" />
+                      <Zap className="mb-2 h-12 w-12" />
                       <span className="text-sm font-medium">
-                        Projeto {project.titulo}
+                        {project.titulo}
                       </span>
                     </div>
                   )}
                 </div>
-                <h3 className="text-xl font-bold text-zinc-900 dark:text-white mb-2">
+                <h3 className="mb-2 text-xl font-bold text-zinc-900 dark:text-white">
                   {project.titulo}
                 </h3>
-                <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed flex-grow">
+                <p className="flex-grow text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                   {project.resumo}
                 </p>
               </CardHeader>
-              <CardContent className="pt-0 flex flex-col flex-grow">
-                <div className="flex flex-wrap gap-2 mb-4 mt-auto">
-                  {project.stack.map((tech) => (
-                    <Badge key={tech} variant="secondary">
-                      {tech}
-                    </Badge>
-                  ))}
-                </div>
+              <CardContent className="flex flex-grow flex-col pt-0">
                 {project.resultado && (
-                  <div className="flex items-center text-sm text-cyan-600 dark:text-cyan-400 mb-4">
-                    <Zap className="h-4 w-4 mr-2" />
+                  <div className="mb-4 flex items-center gap-2 rounded-lg bg-cyan-50 p-3 text-sm font-semibold text-cyan-700 dark:bg-cyan-900/20 dark:text-cyan-300">
+                    <TrendingUp className="h-4 w-4 flex-shrink-0" />
                     <span>{project.resultado}</span>
                   </div>
                 )}
-                <div className="flex gap-2 mt-auto">
+                {project.stack?.length > 0 && (
+                  <p className="mb-4 text-xs text-zinc-400 dark:text-zinc-500">
+                    {project.stack.slice(0, 4).join(" · ")}
+                  </p>
+                )}
+                <div className="mt-auto flex flex-wrap gap-2">
+                  <Button variant="gradient" size="sm" asChild>
+                    <Link href="/#contato">
+                      Quero algo parecido
+                      <ArrowRight className="ml-2 h-4 w-4" />
+                    </Link>
+                  </Button>
                   {project.demo && (
                     <Button variant="outline" size="sm" asChild>
                       <a
@@ -75,20 +79,8 @@ export function Projects() {
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        <ExternalLink className="h-4 w-4 mr-2" />
-                        Ver Projeto
-                      </a>
-                    </Button>
-                  )}
-                  {project.github && (
-                    <Button variant="outline" size="sm" asChild>
-                      <a
-                        href={project.github}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <Github className="h-4 w-4 mr-2" />
-                        GitHub
+                        <ExternalLink className="mr-2 h-4 w-4" />
+                        Ver site
                       </a>
                     </Button>
                   )}

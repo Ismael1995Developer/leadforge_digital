@@ -7,10 +7,9 @@ import { Menu, X } from "lucide-react";
 
 const navigation = [
   { name: "Início", href: "/" },
-  { name: "Gestão de Tráfego", href: "/servicos/gestor-trafego" },
-  { name: "Desenvolvimento", href: "/servicos/desenvolvimento-moderno" },
-  { name: "WordPress", href: "/servicos/wordpress" },
-  { name: "Portfólio", href: "/portfolio" },
+  { name: "Soluções", href: "/#solucoes" },
+  { name: "Pacotes", href: "/#pacotes" },
+  { name: "Cases", href: "/#cases" },
   { name: "Contato", href: "/#contato" },
 ];
 

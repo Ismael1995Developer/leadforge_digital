@@ -16,48 +16,48 @@ const steps = [
   {
     number: "01",
     icon: Search,
-    title: "Diagnóstico Estratégico",
+    title: "Diagnóstico do negócio",
     description:
-      "Analisamos seu negócio, público-alvo e objetivos para criar uma estratégia digital personalizada.",
+      "Entendemos seu negócio, público e objetivos para traçar o caminho digital mais eficiente.",
     color: "from-navy-500 to-cyan-600",
   },
   {
     number: "02",
     icon: Layout,
-    title: "Arquitetura e Planejamento",
+    title: "Planejamento da presença digital",
     description:
-      "Estruturação técnica completa: arquitetura, design, funcionalidades e cronograma detalhado.",
+      "Definimos canais, oferta, conteúdo e estrutura de captação alinhados à sua meta.",
     color: "from-cyan-500 to-orange-600",
   },
   {
     number: "03",
     icon: Code2,
-    title: "Desenvolvimento",
+    title: "Criação dos ativos",
     description:
-      "Código limpo, moderno e otimizado. Desenvolvimento ágil com entregas incrementais e feedback contínuo.",
+      "Site, campanhas, CRM e automações: montamos tudo o que o negócio precisa para vender.",
     color: "from-orange-500 to-orange-600",
   },
   {
     number: "04",
     icon: TestTube,
-    title: "Testes e Performance",
+    title: "Publicação, testes e rastreamento",
     description:
-      "Testes rigorosos, otimização de performance e validação em ambiente de testes antes do lançamento.",
-    color: "from-orange-500 to-red-600",
+      "Colocamos no ar com rastreamento de leads e medição de cada etapa do funil.",
+    color: "from-orange-500 to-cyan-600",
   },
   {
     number: "05",
     icon: Rocket,
-    title: "Entrega e Acompanhamento",
+    title: "Otimização e melhoria contínua",
     description:
-      "Lançamento oficial, treinamento completo e suporte contínuo para garantir o sucesso do projeto.",
+      "Acompanhamento mensal: lemos os dados, ajustamos as campanhas e melhoramos os resultados.",
     color: "from-cyan-500 to-cyan-600",
   },
 ];
 
 export function ProcessSection() {
   return (
-    <Section className="py-20 bg-zinc-950">
+    <Section id="como-funciona" className="py-20 bg-navy-950">
       <Container>
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16 animate-fade-in-up">
@@ -75,8 +75,8 @@ export function ProcessSection() {
               </span>
             </h2>
             <p className="text-xl text-zinc-400 max-w-3xl mx-auto leading-relaxed">
-              Um processo estruturado em 5 etapas que garante qualidade,
-              transparência e resultados desde o primeiro contato.
+              Um processo de crescimento digital em 5 etapas: do diagnóstico à
+              otimização contínua, com transparência e resultados a cada mês.
             </p>
           </div>
 
@@ -94,7 +94,7 @@ export function ProcessSection() {
                   >
                     <div className="absolute -top-4 left-1/2 transform -translate-x-1/2 z-10 lg:relative lg:top-0 lg:left-0 lg:transform-none lg:mb-4">
                       <div
-                        className={`w-12 h-12 rounded-full bg-gradient-to-br ${step.color} flex items-center justify-center border-4 border-zinc-950 shadow-lg`}
+                        className={`w-12 h-12 rounded-full bg-gradient-to-br ${step.color} flex items-center justify-center border-4 border-navy-950 shadow-lg`}
                       >
                         <span className="text-sm font-bold text-white">
                           {step.number}

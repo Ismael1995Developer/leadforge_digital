@@ -22,7 +22,7 @@ export function Section({
   const backgroundClasses = {
     default: "bg-white dark:bg-zinc-900",
     muted: "bg-zinc-50 dark:bg-zinc-800",
-    dark: "bg-zinc-950",
+    dark: "bg-amber-950",
     navy: "bg-navy-950",
     gradient: "gradient-hero",
     "gradient-about": "gradient-about",

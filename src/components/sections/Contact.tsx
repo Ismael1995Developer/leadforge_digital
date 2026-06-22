@@ -293,10 +293,10 @@ export function Contact() {
                       Resposta em até 24h
                     </p>
                     <a
-                      href="mailto:ismael1995internacional@gmail.com"
+                      href="mailto:contato@ismaelcode.dev.br"
                       className="text-navy-600 dark:text-navy-400 hover:underline"
                     >
-                      ismael1995internacional@gmail.com
+                      contato@ismaelcode.dev.br
                     </a>
                   </div>
                 </div>

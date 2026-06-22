@@ -26,8 +26,8 @@ ENV PORT=3000
 ENV NEXT_PRIVATE_BUILD_WORKER_COUNT=1
 ENV NODE_OPTIONS="--max-old-space-size=256"
 
-# Instalar wget para healthcheck
-RUN apk add --no-cache wget
+# wget para healthcheck + openssl para o Prisma detectar a versão correta
+RUN apk add --no-cache wget openssl
 
 # copy production-needed artifacts from builder
 COPY --from=builder /app/package*.json ./

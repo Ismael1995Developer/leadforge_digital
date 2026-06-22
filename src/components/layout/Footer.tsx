@@ -1,6 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
-import { Instagram, Linkedin, Mail, Lock } from "lucide-react";
+import { Instagram, Linkedin, Mail } from "lucide-react";
 import { CookiePreferences } from "../../features/cookies/components";
 
 const footerLinks = {
@@ -130,18 +130,9 @@ export function Footer() {
         {/* Bottom bar */}
         <div className="mt-12 border-t border-white/10 pt-8">
           <div className="flex flex-col items-center justify-between md:flex-row">
-            <div className="mb-4 flex items-center gap-3 text-sm text-navy-100/60 md:mb-0">
-              <span>
-                © {new Date().getFullYear()} LeadForge Digital. Todos os
-                direitos reservados.
-              </span>
-              <Link
-                href="/login"
-                className="text-navy-100/20 transition-colors hover:text-navy-100/50"
-                aria-label="Acesso administrativo"
-              >
-                <Lock className="h-3 w-3" />
-              </Link>
+            <div className="mb-4 text-sm text-navy-100/60 md:mb-0">
+              © {new Date().getFullYear()} LeadForge Digital. Todos os direitos
+              reservados.
             </div>
             <div className="flex flex-col items-center gap-4 sm:flex-row">
               <div className="flex space-x-6">

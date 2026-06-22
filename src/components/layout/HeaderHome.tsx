@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Menu, X } from "lucide-react";
+import { Menu, X, UserCircle } from "lucide-react";
 
 const navigation = [
   { name: "Início", href: "/" },
@@ -50,6 +50,14 @@ function HeaderHomeComponent() {
               </Link>
             ))}
             <Link
+              href="/login"
+              className="flex items-center gap-1.5 rounded-lg border border-navy-200 px-3 py-2 text-sm font-medium text-navy-700 transition-colors hover:border-navy-400 hover:text-navy-900"
+              aria-label="Área restrita"
+            >
+              <UserCircle className="h-4 w-4" />
+              Entrar
+            </Link>
+            <Link
               href="/#contato"
               className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.03]"
             >
@@ -86,6 +94,14 @@ function HeaderHomeComponent() {
                   {item.name}
                 </Link>
               ))}
+              <Link
+                href="/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center justify-center gap-2 rounded-lg border border-navy-200 px-4 py-2 text-sm font-medium text-navy-700 hover:border-navy-400"
+              >
+                <UserCircle className="h-4 w-4" />
+                Entrar
+              </Link>
               <Link
                 href="/#contato"
                 onClick={() => setMobileMenuOpen(false)}

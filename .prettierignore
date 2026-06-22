@@ -9,3 +9,6 @@ src/app/_dev/
 
 # Lockfiles
 package-lock.json
+
+# Documentação autoral (plano de engenharia etc.) — não reformatar
+docs/

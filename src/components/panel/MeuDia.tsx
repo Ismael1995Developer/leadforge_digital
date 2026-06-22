@@ -1,0 +1,230 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Sun,
+  AlertTriangle,
+  CalendarDays,
+  ArrowRightCircle,
+  Building2,
+  ListTodo,
+} from "lucide-react";
+import {
+  TASK_STATUS_LABELS,
+  PRIORITY_LABELS,
+  type Priority,
+  type TaskDTO,
+} from "@/lib/tarefas/types";
+import type { MeuDiaResult } from "@/lib/dashboard/repository";
+
+const PRIORITY_DOT: Record<Priority, string> = {
+  LOW: "bg-navy-100/40",
+  MEDIUM: "bg-cyan-400",
+  HIGH: "bg-orange-400",
+  URGENT: "bg-red-400",
+};
+
+function fmt(iso: string | null): string | null {
+  if (!iso) return null;
+  return new Date(iso).toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+  });
+}
+
+function TaskRow({
+  task,
+  dateField,
+  onClick,
+}: {
+  task: TaskDTO;
+  dateField: "dueDate" | "nextActionAt";
+  onClick: () => void;
+}) {
+  const date = fmt(task[dateField]);
+  const extra =
+    dateField === "nextActionAt" && task.nextAction ? task.nextAction : null;
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-3 rounded-lg border border-white/5 bg-navy-950/40 px-3 py-2.5 text-left transition-colors hover:border-orange-400/40 hover:bg-white/5"
+    >
+      <span
+        className={`h-2 w-2 shrink-0 rounded-full ${PRIORITY_DOT[task.priority]}`}
+        title={PRIORITY_LABELS[task.priority]}
+      />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-white">{task.title}</p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-navy-100/50">
+          {task.clientName && (
+            <span className="inline-flex items-center gap-1">
+              <Building2 className="h-3 w-3" />
+              {task.clientName}
+            </span>
+          )}
+          <span>{TASK_STATUS_LABELS[task.status]}</span>
+          {extra && <span className="text-navy-100/40">· {extra}</span>}
+        </div>
+      </div>
+      {date && (
+        <span className="shrink-0 text-xs font-medium text-navy-100/60">
+          {date}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function Section({
+  icon: Icon,
+  title,
+  accent,
+  tasks,
+  dateField,
+  emptyText,
+  onTaskClick,
+}: {
+  icon: React.ElementType;
+  title: string;
+  accent: string;
+  tasks: TaskDTO[];
+  dateField: "dueDate" | "nextActionAt";
+  emptyText: string;
+  onTaskClick: () => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+      <div className="mb-3 flex items-center gap-2">
+        <Icon className={`h-4 w-4 ${accent}`} />
+        <h2 className="text-sm font-semibold text-white">{title}</h2>
+        <span className="ml-auto rounded-full bg-white/5 px-2 py-0.5 text-xs text-navy-100/40">
+          {tasks.length}
+        </span>
+      </div>
+      {tasks.length === 0 ? (
+        <p className="py-4 text-center text-xs text-navy-100/30">{emptyText}</p>
+      ) : (
+        <div className="space-y-2">
+          {tasks.map((t) => (
+            <TaskRow
+              key={`${t.id}-${dateField}`}
+              task={t}
+              dateField={dateField}
+              onClick={onTaskClick}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MeuDia({ userName }: { userName: string }) {
+  const router = useRouter();
+  const [data, setData] = useState<MeuDiaResult | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/painel/meu-dia")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setData(j))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const goToBoard = () => router.push("/dashboard/tarefas");
+
+  const stats = data?.stats;
+  const kpis = [
+    {
+      label: "Tarefas ativas",
+      value: stats?.ativas ?? 0,
+      accent: "text-white",
+    },
+    {
+      label: "Atrasadas",
+      value: stats?.atrasadas ?? 0,
+      accent: "text-red-300",
+    },
+    { label: "Para hoje", value: stats?.hoje ?? 0, accent: "text-cyan-300" },
+    {
+      label: "Próximas ações",
+      value: stats?.proximasAcoes ?? 0,
+      accent: "text-orange-300",
+    },
+  ];
+
+  return (
+    <div className="p-8">
+      <div className="mb-6">
+        <div className="mb-1 flex items-center gap-3">
+          <Sun className="h-6 w-6 text-orange-400" />
+          <h1 className="text-2xl font-bold text-white">Meu Dia</h1>
+        </div>
+        <p className="ml-9 text-sm text-navy-100/50">
+          Bom trabalho, {userName} — aqui está o foco de hoje.
+        </p>
+      </div>
+
+      {/* KPIs */}
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {kpis.map((k) => (
+          <div
+            key={k.label}
+            className="rounded-xl border border-white/10 bg-white/5 px-4 py-3"
+          >
+            <p className={`text-2xl font-bold ${k.accent}`}>
+              {loading ? "—" : k.value}
+            </p>
+            <p className="text-xs text-navy-100/50">{k.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {loading ? (
+        <p className="text-sm text-navy-100/40">Carregando seu dia...</p>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Section
+            icon={AlertTriangle}
+            title="Atrasadas"
+            accent="text-red-300"
+            tasks={data?.overdue ?? []}
+            dateField="dueDate"
+            emptyText="Nada atrasado 🎉"
+            onTaskClick={goToBoard}
+          />
+          <Section
+            icon={CalendarDays}
+            title="Para hoje"
+            accent="text-cyan-300"
+            tasks={data?.today ?? []}
+            dateField="dueDate"
+            emptyText="Sem prazos para hoje"
+            onTaskClick={goToBoard}
+          />
+          <Section
+            icon={ArrowRightCircle}
+            title="Próximas ações"
+            accent="text-orange-300"
+            tasks={data?.nextActions ?? []}
+            dateField="nextActionAt"
+            emptyText="Nenhuma ação pendente"
+            onTaskClick={goToBoard}
+          />
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={goToBoard}
+        className="mt-6 inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+      >
+        <ListTodo className="h-4 w-4" />
+        Abrir quadro de tarefas
+      </button>
+    </div>
+  );
+}

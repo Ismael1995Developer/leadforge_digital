@@ -1,0 +1,273 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  Pencil,
+  Trash2,
+  Mail,
+  Phone,
+  Globe,
+  Instagram,
+} from "lucide-react";
+import { Modal } from "@/components/panel/Modal";
+import { ClienteForm } from "./ClienteForm";
+import { ClientStatusBadge } from "./ClientStatusBadge";
+import type { ClientDTO } from "@/lib/clientes/types";
+
+function Field({
+  icon: Icon,
+  label,
+  value,
+  href,
+}: {
+  icon?: React.ElementType;
+  label: string;
+  value?: string | null;
+  href?: string;
+}) {
+  if (!value) return null;
+  return (
+    <div className="flex items-start gap-3 py-2">
+      {Icon && <Icon className="mt-0.5 h-4 w-4 shrink-0 text-orange-400/70" />}
+      <div>
+        <p className="text-xs text-navy-100/40">{label}</p>
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm text-cyan-300 hover:underline"
+          >
+            {value}
+          </a>
+        ) : (
+          <p className="text-sm text-white">{value}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ClienteDetail({ id }: { id: string }) {
+  const router = useRouter();
+  const [client, setClient] = useState<ClientDTO | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchClient = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/painel/clientes/${id}`);
+      if (res.status === 404) {
+        setNotFound(true);
+        return;
+      }
+      if (res.ok) {
+        const json = await res.json();
+        setClient(json.client);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchClient();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/painel/clientes/${id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) router.push("/dashboard/clientes");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (loading) {
+    return <div className="p-8 text-sm text-navy-100/40">Carregando...</div>;
+  }
+
+  if (notFound || !client) {
+    return (
+      <div className="p-8">
+        <Link
+          href="/dashboard/clientes"
+          className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Voltar
+        </Link>
+        <p className="text-navy-100/50">Cliente não encontrado.</p>
+      </div>
+    );
+  }
+
+  const waLink = client.whatsapp
+    ? `https://wa.me/${client.whatsapp.replace(/\D/g, "")}`
+    : undefined;
+  const igLink = client.instagram
+    ? `https://instagram.com/${client.instagram.replace(/^@/, "")}`
+    : undefined;
+  const siteLink = client.website
+    ? client.website.startsWith("http")
+      ? client.website
+      : `https://${client.website}`
+    : undefined;
+
+  return (
+    <div className="p-8">
+      <Link
+        href="/dashboard/clientes"
+        className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Voltar para clientes
+      </Link>
+
+      {/* Cabeçalho */}
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="mb-2 flex items-center gap-3">
+            <h1 className="text-2xl font-bold text-white">
+              {client.companyName}
+            </h1>
+            <ClientStatusBadge status={client.status} />
+          </div>
+          {client.segment && (
+            <p className="text-sm text-navy-100/50">{client.segment}</p>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <Pencil className="h-4 w-4" />
+            Editar
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-red-500/30 px-3 py-2 text-sm font-medium text-red-300 transition-colors hover:bg-red-500/10"
+          >
+            <Trash2 className="h-4 w-4" />
+            Excluir
+          </button>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Contato */}
+        <div className="rounded-xl border border-white/10 bg-white/5 p-6">
+          <h2 className="mb-2 text-sm font-semibold text-white">Contato</h2>
+          <Field
+            icon={Phone}
+            label="WhatsApp"
+            value={client.whatsapp}
+            href={waLink}
+          />
+          <Field
+            icon={Mail}
+            label="E-mail"
+            value={client.email}
+            href={client.email ? `mailto:${client.email}` : undefined}
+          />
+          <Field
+            icon={Globe}
+            label="Site"
+            value={client.website}
+            href={siteLink}
+          />
+          <Field
+            icon={Instagram}
+            label="Instagram"
+            value={client.instagram}
+            href={igLink}
+          />
+          {client.contactName && (
+            <Field label="Pessoa de contato" value={client.contactName} />
+          )}
+        </div>
+
+        {/* Detalhes */}
+        <div className="rounded-xl border border-white/10 bg-white/5 p-6">
+          <h2 className="mb-2 text-sm font-semibold text-white">Detalhes</h2>
+          <Field
+            label="Início do contrato"
+            value={
+              client.startDate
+                ? new Date(client.startDate).toLocaleDateString("pt-BR")
+                : null
+            }
+          />
+          <Field
+            label="Cadastrado em"
+            value={new Date(client.createdAt).toLocaleDateString("pt-BR")}
+          />
+          {client.notes && (
+            <div className="py-2">
+              <p className="text-xs text-navy-100/40">Observações</p>
+              <p className="whitespace-pre-wrap text-sm text-white">
+                {client.notes}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Modal de edição */}
+      {editing && (
+        <Modal title="Editar cliente" onClose={() => setEditing(false)}>
+          <ClienteForm
+            initial={client}
+            onCancel={() => setEditing(false)}
+            onSuccess={(updated) => {
+              setClient(updated);
+              setEditing(false);
+            }}
+          />
+        </Modal>
+      )}
+
+      {/* Confirmação de exclusão */}
+      {confirmDelete && (
+        <Modal title="Excluir cliente" onClose={() => setConfirmDelete(false)}>
+          <p className="text-sm text-navy-100/70">
+            Tem certeza que deseja excluir{" "}
+            <strong className="text-white">{client.companyName}</strong>? O
+            registro sai da lista, mas o histórico é preservado.
+          </p>
+          <div className="mt-6 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(false)}
+              className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 hover:text-white"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className="rounded-lg bg-red-500 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-600 disabled:opacity-50"
+            >
+              {deleting ? "Excluindo..." : "Excluir"}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

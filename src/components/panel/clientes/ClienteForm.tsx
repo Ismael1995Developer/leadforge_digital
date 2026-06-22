@@ -1,0 +1,294 @@
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { createClientSchema } from "@/lib/clientes/validation";
+import { maskPhone } from "@/utils/masks";
+import {
+  CLIENT_STATUSES,
+  CLIENT_STATUS_LABELS,
+  type ClientStatus,
+  type ClientDTO,
+} from "@/lib/clientes/types";
+
+/**
+ * Valores do formulário — todos string (inputs controlados). A validação/
+ * normalização ("" → undefined) acontece via `createClientSchema.safeParse`
+ * no submit, evitando o conflito de tipos input/output do z.preprocess com RHF.
+ */
+interface FormValues {
+  companyName: string;
+  contactName: string;
+  whatsapp: string;
+  email: string;
+  website: string;
+  instagram: string;
+  segment: string;
+  status: ClientStatus;
+  startDate: string;
+  notes: string;
+}
+
+const EMPTY: FormValues = {
+  companyName: "",
+  contactName: "",
+  whatsapp: "",
+  email: "",
+  website: "",
+  instagram: "",
+  segment: "",
+  status: "LEAD",
+  startDate: "",
+  notes: "",
+};
+
+function dtoToForm(c: ClientDTO): FormValues {
+  return {
+    companyName: c.companyName,
+    contactName: c.contactName ?? "",
+    whatsapp: c.whatsapp ? maskPhone(c.whatsapp) : "",
+    email: c.email ?? "",
+    website: c.website ?? "",
+    instagram: c.instagram ?? "",
+    segment: c.segment ?? "",
+    status: c.status,
+    startDate: c.startDate ? c.startDate.slice(0, 10) : "",
+    notes: c.notes ?? "",
+  };
+}
+
+interface ClienteFormProps {
+  /** Quando presente, o form opera em modo edição (PATCH). */
+  initial?: ClientDTO;
+  onSuccess: (client: ClientDTO) => void;
+  onCancel: () => void;
+}
+
+const inputCls =
+  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
+const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
+
+export function ClienteForm({
+  initial,
+  onSuccess,
+  onCancel,
+}: ClienteFormProps) {
+  const isEdit = Boolean(initial);
+  const [serverError, setServerError] = useState<string | null>(null);
+
+  const {
+    register,
+    handleSubmit,
+    setError,
+    setValue,
+    formState: { errors, isSubmitting },
+  } = useForm<FormValues>({
+    defaultValues: initial ? dtoToForm(initial) : EMPTY,
+  });
+
+  const whatsappReg = register("whatsapp");
+
+  const onSubmit = async (values: FormValues) => {
+    setServerError(null);
+
+    const parsed = createClientSchema.safeParse(values);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0];
+        if (typeof key === "string") {
+          setError(key as keyof FormValues, { message: issue.message });
+        }
+      }
+      return;
+    }
+
+    try {
+      const res = await fetch(
+        isEdit ? `/api/painel/clientes/${initial!.id}` : "/api/painel/clientes",
+        {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(parsed.data),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Erro ao salvar cliente");
+      onSuccess(json.client);
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : "Erro ao salvar");
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <div>
+        <label className={labelCls} htmlFor="companyName">
+          Nome do negócio *
+        </label>
+        <input
+          id="companyName"
+          className={inputCls}
+          placeholder="Ex.: Salão da Ana"
+          {...register("companyName")}
+        />
+        {errors.companyName && (
+          <p className="mt-1 text-xs text-red-400">
+            {errors.companyName.message}
+          </p>
+        )}
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="contactName">
+            Contato
+          </label>
+          <input
+            id="contactName"
+            className={inputCls}
+            placeholder="Nome da pessoa"
+            {...register("contactName")}
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="whatsapp">
+            WhatsApp
+          </label>
+          <input
+            id="whatsapp"
+            className={inputCls}
+            placeholder="(54) 99999-9999"
+            inputMode="numeric"
+            {...whatsappReg}
+            onChange={(e) => {
+              const masked = maskPhone(e.target.value);
+              setValue("whatsapp", masked);
+              e.target.value = masked;
+              whatsappReg.onChange(e);
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="email">
+            E-mail
+          </label>
+          <input
+            id="email"
+            className={inputCls}
+            placeholder="contato@negocio.com"
+            {...register("email")}
+          />
+          {errors.email && (
+            <p className="mt-1 text-xs text-red-400">{errors.email.message}</p>
+          )}
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="segment">
+            Segmento
+          </label>
+          <input
+            id="segment"
+            className={inputCls}
+            placeholder="beleza, advocacia, pet..."
+            {...register("segment")}
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="website">
+            Site
+          </label>
+          <input
+            id="website"
+            className={inputCls}
+            placeholder="https://..."
+            {...register("website")}
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="instagram">
+            Instagram
+          </label>
+          <input
+            id="instagram"
+            className={inputCls}
+            placeholder="@perfil"
+            {...register("instagram")}
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="status">
+            Status
+          </label>
+          <select id="status" className={inputCls} {...register("status")}>
+            {CLIENT_STATUSES.map((s) => (
+              <option key={s} value={s} className="bg-navy-950">
+                {CLIENT_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="startDate">
+            Início do contrato
+          </label>
+          <input
+            id="startDate"
+            type="date"
+            className={inputCls}
+            {...register("startDate")}
+          />
+          {errors.startDate && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.startDate.message}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <label className={labelCls} htmlFor="notes">
+          Observações
+        </label>
+        <textarea
+          id="notes"
+          rows={3}
+          className={`${inputCls} resize-none`}
+          placeholder="Anotações internas sobre o cliente..."
+          {...register("notes")}
+        />
+      </div>
+
+      {serverError && (
+        <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">
+          {serverError}
+        </p>
+      )}
+
+      <div className="flex justify-end gap-3 pt-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
+        >
+          {isSubmitting ? "Salvando..." : isEdit ? "Salvar" : "Criar cliente"}
+        </button>
+      </div>
+    </form>
+  );
+}

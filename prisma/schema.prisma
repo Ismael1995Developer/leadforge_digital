@@ -17,3 +17,35 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+// ---------- CLIENTES (LeadForge OS — Fase 1) ----------
+// Entidade-âncora: tarefas, CRM e financeiro se ligam a ela.
+// tenantId fixo por ora (seguro barato p/ multi-tenant futuro — PLANO §2.3).
+model Client {
+  id          String       @id @default(cuid())
+  tenantId    String       @default("leadforge")
+  companyName String
+  contactName String?
+  whatsapp    String?
+  email       String?
+  website     String?
+  instagram   String?
+  segment     String? // beleza, advocacia, petshop...
+  status      ClientStatus @default(LEAD)
+  startDate   DateTime?
+  notes       String?
+  createdById String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  deletedAt   DateTime? // soft delete (nunca apagar histórico)
+
+  @@index([tenantId, status])
+}
+
+enum ClientStatus {
+  LEAD
+  NEGOTIATION
+  ACTIVE
+  PAUSED
+  CANCELLED
+}

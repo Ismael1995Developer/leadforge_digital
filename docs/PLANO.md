@@ -43,12 +43,12 @@ A LeadForge **já opera** (clientes ativos, ClickUp estruturado, combos precific
 
 Você definiu a ordem de prioridade do MVP assim:
 
-| Prioridade | Objetivo | Vira qual bloco do roadmap |
-|---|---|---|
-| 1º | Substituir o ClickUp no dia a dia | **Fase 1 — Núcleo Operacional** (Clientes, Tarefas/Kanban, Meu Dia, Captura Rápida) |
-| 2º | Site + login pronto para captar clientes | **Fase 2 — Site público + Login seguro** |
-| 3º | Automatizar prospecção (Radar de Oportunidades) | **Fase 6 — Prospecção** (mais complexa; entra depois da base) |
-| 4º | CRM + financeiro para organizar a operação | **Fase 3 (CRM)** + **Fase 4 (Financeiro)** |
+| Prioridade | Objetivo                                        | Vira qual bloco do roadmap                                                          |
+| ---------- | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 1º         | Substituir o ClickUp no dia a dia               | **Fase 1 — Núcleo Operacional** (Clientes, Tarefas/Kanban, Meu Dia, Captura Rápida) |
+| 2º         | Site + login pronto para captar clientes        | **Fase 2 — Site público + Login seguro**                                            |
+| 3º         | Automatizar prospecção (Radar de Oportunidades) | **Fase 6 — Prospecção** (mais complexa; entra depois da base)                       |
+| 4º         | CRM + financeiro para organizar a operação      | **Fase 3 (CRM)** + **Fase 4 (Financeiro)**                                          |
 
 > **Decisão importante de sequência:** o Radar de Oportunidades é o seu 3º desejo, mas é tecnicamente o item mais pesado (scraping/APIs externas, anti-bot, serviço Python, custo de API). Construí-lo cedo, antes de ter clientes/CRM/tarefas no sistema, gera um módulo "solto" sem onde registrar o lead encontrado. Por isso ele entra na **Fase 6** — mas com uma **versão MVP simples já na Fase 5** (busca via Google Places API + score manual), para você começar a colher valor antes da automação completa. Detalho na seção 7.
 
@@ -58,17 +58,17 @@ Você definiu a ordem de prioridade do MVP assim:
 
 ### 2.1 Stack confirmada
 
-| Camada | Tecnologia | Por quê |
-|---|---|---|
-| Frontend | **Next.js 15 (App Router) + TypeScript** | SSR/SSG para o site público (SEO), client components para o app. Um framework só para site + app. |
-| Estilo/UI | **Tailwind CSS + shadcn/ui** | shadcn dá componentes acessíveis e editáveis (você é dono do código), e casa com a identidade da marca. |
-| Backend | **NestJS + TypeScript** | Estrutura opinativa (módulos, guards, pipes) que organiza bem um sistema que vai crescer muito. Compartilha tipos com o front. |
-| Banco | **PostgreSQL 16** | Relacional, robusto, JSONB para campos flexíveis, ótimo para financeiro/CRM. |
-| ORM | **Prisma** | Migrations versionadas, type-safety ponta a ponta, schema legível. |
-| Serviço pesado | **Python + FastAPI** | Prospecção, auditoria de site, análise de dados, orquestração de IA. Roda separado do app TS. |
-| Automação | **N8N** (já na VPS) | Motor de automação visual. O OS decide, o N8N executa, o OS registra. |
-| Fila/Jobs | **BullMQ + Redis** | Tarefas assíncronas (envio de e-mail, geração de relatório, disparo de webhook). |
-| Infra | **Docker + Docker Compose** na VPS | Tudo isolado em containers; fácil subir/derrubar. |
+| Camada         | Tecnologia                               | Por quê                                                                                                                        |
+| -------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Frontend       | **Next.js 15 (App Router) + TypeScript** | SSR/SSG para o site público (SEO), client components para o app. Um framework só para site + app.                              |
+| Estilo/UI      | **Tailwind CSS + shadcn/ui**             | shadcn dá componentes acessíveis e editáveis (você é dono do código), e casa com a identidade da marca.                        |
+| Backend        | **NestJS + TypeScript**                  | Estrutura opinativa (módulos, guards, pipes) que organiza bem um sistema que vai crescer muito. Compartilha tipos com o front. |
+| Banco          | **PostgreSQL 16**                        | Relacional, robusto, JSONB para campos flexíveis, ótimo para financeiro/CRM.                                                   |
+| ORM            | **Prisma**                               | Migrations versionadas, type-safety ponta a ponta, schema legível.                                                             |
+| Serviço pesado | **Python + FastAPI**                     | Prospecção, auditoria de site, análise de dados, orquestração de IA. Roda separado do app TS.                                  |
+| Automação      | **N8N** (já na VPS)                      | Motor de automação visual. O OS decide, o N8N executa, o OS registra.                                                          |
+| Fila/Jobs      | **BullMQ + Redis**                       | Tarefas assíncronas (envio de e-mail, geração de relatório, disparo de webhook).                                               |
+| Infra          | **Docker + Docker Compose** na VPS       | Tudo isolado em containers; fácil subir/derrubar.                                                                              |
 
 ### 2.2 Monorepo (recomendado)
 
@@ -135,15 +135,15 @@ Isso te dá rastreabilidade e evita transformar o N8N numa caixa-preta. Catálog
 
 Você tem VPS e quer controle, mas tem tempo limitado. Recomendo um **híbrido**:
 
-| Componente | Onde hospedar | Motivo |
-|---|---|---|
-| `web` (Next.js) | **VPS (Docker)** ou **Vercel** | Vercel = deploy trivial, SSL e CDN grátis, zero ops. VPS = controle total. **Comece na Vercel** para o front, migre para a VPS depois se quiser consolidar. |
-| `api` (NestJS) | **VPS (Docker)** | Backend, jobs e banco juntos, perto do N8N. |
-| `intel` (Python) | **VPS (Docker)** | Tarefas pesadas, perto do banco. |
-| PostgreSQL | **VPS (Docker, volume persistente)** + backup diário | Faça **backup automatizado** (pg_dump → storage externo) desde o dia 1. |
-| Redis | **VPS (Docker)** | Filas BullMQ. |
-| N8N | **VPS (já existe)** | Mantém. |
-| Reverse proxy + SSL | **Caddy** (recomendo) ou Nginx + Certbot | Caddy faz HTTPS automático com 1 linha de config. |
+| Componente          | Onde hospedar                                        | Motivo                                                                                                                                                      |
+| ------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web` (Next.js)     | **VPS (Docker)** ou **Vercel**                       | Vercel = deploy trivial, SSL e CDN grátis, zero ops. VPS = controle total. **Comece na Vercel** para o front, migre para a VPS depois se quiser consolidar. |
+| `api` (NestJS)      | **VPS (Docker)**                                     | Backend, jobs e banco juntos, perto do N8N.                                                                                                                 |
+| `intel` (Python)    | **VPS (Docker)**                                     | Tarefas pesadas, perto do banco.                                                                                                                            |
+| PostgreSQL          | **VPS (Docker, volume persistente)** + backup diário | Faça **backup automatizado** (pg_dump → storage externo) desde o dia 1.                                                                                     |
+| Redis               | **VPS (Docker)**                                     | Filas BullMQ.                                                                                                                                               |
+| N8N                 | **VPS (já existe)**                                  | Mantém.                                                                                                                                                     |
+| Reverse proxy + SSL | **Caddy** (recomendo) ou Nginx + Certbot             | Caddy faz HTTPS automático com 1 linha de config.                                                                                                           |
 
 > **Regra de ouro de infra solo:** backup do banco automatizado e testado **antes** de colocar dado real. Perder a base de clientes/financeiro é catastrófico e 100% evitável.
 
@@ -153,7 +153,7 @@ Você tem VPS e quer controle, mas tem tempo limitado. Recomendo um **híbrido**
 
 ### 3.1 Estrutura: site público + app autenticado no mesmo Next.js
 
-O site (`ismaelcode.dev.br`) e o sistema (LeadForge OS) vivem no **mesmo app Next.js**, separados por *route groups*:
+O site (`ismaelcode.dev.br`) e o sistema (LeadForge OS) vivem no **mesmo app Next.js**, separados por _route groups_:
 
 ```
 apps/web/app/
@@ -180,11 +180,11 @@ O **ícone de login** fica no header do site público e leva para `(auth)/login`
 
 ### 3.2 Estratégia de domínio
 
-| Domínio | Aponta para | Uso |
-|---|---|---|
-| `ismaelcode.dev.br` | route group `(site)` | Site institucional LeadForge + botão de login |
-| `app.ismaelcode.dev.br` | route group `(app)` | O sistema (após login) — opcional, dá separação limpa |
-| `api.ismaelcode.dev.br` | NestJS | API backend |
+| Domínio                 | Aponta para          | Uso                                                   |
+| ----------------------- | -------------------- | ----------------------------------------------------- |
+| `ismaelcode.dev.br`     | route group `(site)` | Site institucional LeadForge + botão de login         |
+| `app.ismaelcode.dev.br` | route group `(app)`  | O sistema (após login) — opcional, dá separação limpa |
+| `api.ismaelcode.dev.br` | NestJS               | API backend                                           |
 
 > **Observação estratégica (não técnica):** `ismaelcode.dev.br` é hoje o seu domínio pessoal de desenvolvedor. Transformá-lo no site da LeadForge mistura sua marca pessoal (analista/dev) com a marca da empresa. Funciona no começo, mas pondere registrar um domínio próprio da LeadForge (ex.: `leadforgedigital.com.br`) para o site comercial, mantendo `ismaelcode.dev.br` como seu portfólio pessoal/dev. Decisão sua — sigo o que preferir. Tecnicamente, trocar o domínio depois é trivial (DNS + config).
 
@@ -208,7 +208,7 @@ Esta é a parte que você pediu para projetar com cuidado. A diretriz central: *
 
 - **Hash de senha:** `argon2id` (preferível) via lib `argon2`. Nunca guardar senha em texto. (Se preferir, `bcrypt` é aceitável.)
 - **Tokens:** JWT de **acesso curto** (~15 min) + **refresh token** em cookie `httpOnly`, `Secure`, `SameSite=strict`, com **rotação** a cada uso (detecta roubo de token).
-- **Sessões:** o refresh token tem registro no banco (tabela `sessions`) para permitir *logout remoto* e revogação.
+- **Sessões:** o refresh token tem registro no banco (tabela `sessions`) para permitir _logout remoto_ e revogação.
 - **Verificação de e-mail** obrigatória no cadastro.
 
 > **Alternativa a considerar:** para ir mais rápido com segurança madura, avalie um provedor/biblioteca pronta — **Auth.js (NextAuth v5)**, **Supabase Auth** ou **Keycloak** (self-hosted, robusto, com 2FA nativo). Trade-off: menos controle fino, mais velocidade e menos risco de erro de segurança. Como o backend é NestJS e você quer aprender/controlar, o caminho "NestJS + Passport + argon2 + otplib" é defensável — mas saiba que existe o atalho seguro se faltar tempo.
@@ -222,14 +222,14 @@ Esta é a parte que você pediu para projetar com cuidado. A diretriz central: *
 
 ### 4.3 Proteção contra bots e abuso
 
-| Mecanismo | Ferramenta | Onde aplicar |
-|---|---|---|
-| CAPTCHA invisível | **Cloudflare Turnstile** (grátis, respeita privacidade, melhor que reCAPTCHA) | Login, cadastro, formulário de contato, diagnóstico |
-| Rate limiting | `@nestjs/throttler` + Redis | Endpoints de login, recuperação de senha, formulários públicos |
-| Bloqueio progressivo | lógica própria (backoff exponencial) | Após N tentativas de login falhas, atrasar/bloquear temporariamente |
-| Headers de segurança | `helmet` (NestJS) | API inteira (HSTS, CSP, X-Frame-Options, etc.) |
-| CORS restrito | config NestJS | Permitir só os domínios da LeadForge |
-| WAF/DDoS básico | Cloudflare na frente do domínio | Camada de borda |
+| Mecanismo            | Ferramenta                                                                    | Onde aplicar                                                        |
+| -------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| CAPTCHA invisível    | **Cloudflare Turnstile** (grátis, respeita privacidade, melhor que reCAPTCHA) | Login, cadastro, formulário de contato, diagnóstico                 |
+| Rate limiting        | `@nestjs/throttler` + Redis                                                   | Endpoints de login, recuperação de senha, formulários públicos      |
+| Bloqueio progressivo | lógica própria (backoff exponencial)                                          | Após N tentativas de login falhas, atrasar/bloquear temporariamente |
+| Headers de segurança | `helmet` (NestJS)                                                             | API inteira (HSTS, CSP, X-Frame-Options, etc.)                      |
+| CORS restrito        | config NestJS                                                                 | Permitir só os domínios da LeadForge                                |
+| WAF/DDoS básico      | Cloudflare na frente do domínio                                               | Camada de borda                                                     |
 
 ### 4.4 Hardening geral (checklist)
 
@@ -245,7 +245,7 @@ Esta é a parte que você pediu para projetar com cuidado. A diretriz central: *
 O backlog prevê um "Cofre de Acessos" (logins de Meta, Google, hospedagem dos clientes). **Nunca salve essas senhas em texto puro no banco.**
 
 - Criptografe credenciais sensíveis **em repouso** com **AES-256-GCM**, usando uma chave gerenciada fora do banco (variável de ambiente forte ou KMS).
-- Melhor ainda no longo prazo: integrar com um **gerenciador de senhas** dedicado e guardar no OS só a *referência*, não o segredo.
+- Melhor ainda no longo prazo: integrar com um **gerenciador de senhas** dedicado e guardar no OS só a _referência_, não o segredo.
 - No MVP, se possível, evite guardar senhas — guarde só **status do acesso** (solicitado / recebido / pendente) e quem tem acesso. Isso já resolve 80% da dor sem o risco de virar um alvo.
 
 ---
@@ -257,7 +257,7 @@ O backlog prevê um "Cofre de Acessos" (logins de Meta, Google, hospedagem dos c
 - `id`: UUID (`@default(uuid())`).
 - `tenantId`: presente nas tabelas de negócio (valor fixo por ora — ver 2.3).
 - `createdAt` / `updatedAt` em tudo.
-- *Soft delete* onde fizer sentido (`deletedAt`) para financeiro/CRM (nunca apagar histórico de verdade).
+- _Soft delete_ onde fizer sentido (`deletedAt`) para financeiro/CRM (nunca apagar histórico de verdade).
 - Nomes de tabela no plural, em inglês (padrão Prisma).
 
 ### 5.2 Schema do MVP (Fases 0–4)
@@ -510,7 +510,7 @@ model AuditLog {
 
 Você **não recomeça do zero**. Crie scripts de seed que importam o que já está estruturado:
 
-- **79 serviços** da lista *Serviços & Precificação* (ClickUp) → tabela `Service` (com preços mín/ideal/premium, complexidade, recorrência).
+- **79 serviços** da lista _Serviços & Precificação_ (ClickUp) → tabela `Service` (com preços mín/ideal/premium, complexidade, recorrência).
 - **5 combos ativos + 12 "Em Análise"** → tabela `Combo` + `ComboService`.
 - **Modelos comerciais** (briefing, proposta, follow-up) → `MessageTemplate` e base do Gerador de Proposta. A cadência de follow-up (D+0/D+1/D+3/D+7) do seu modelo já vira regra de automação.
 - **Clientes ativos** (Karine, Cristiele, MyFamily) → tabela `Client`.
@@ -527,11 +527,11 @@ Tokens de design para o `packages/ui` (Tailwind preset + tema shadcn):
 
 ```css
 /* Paleta — Doc 03 / Identidade da Marca */
---navy:        #0B1F66;   /* base de confiança/tecnologia — fundo/superfícies escuras */
---orange-1:    #F2531B;   /* gradiente de energia/ação — início */
---orange-2:    #FF8A00;   /* gradiente de energia/ação — fim   */
---cyan:        #1FA9E6;   /* inovação/digital — destaques/links */
---white:       #FFFFFF;
+--navy: #0b1f66; /* base de confiança/tecnologia — fundo/superfícies escuras */
+--orange-1: #f2531b; /* gradiente de energia/ação — início */
+--orange-2: #ff8a00; /* gradiente de energia/ação — fim   */
+--cyan: #1fa9e6; /* inovação/digital — destaques/links */
+--white: #ffffff;
 /* NUNCA usar preto puro como base. Para texto escuro, use o navy ou cinza-azulado. */
 ```
 
@@ -554,7 +554,7 @@ Como o objetivo nº 1 é substituir o ClickUp no dia a dia, o app precisa ser **
 ### 6.3 Usabilidade e acessibilidade (padrões atuais)
 
 - **Acessibilidade (WCAG 2.1 AA):** contraste suficiente, navegação por teclado, `aria-labels`. O shadcn/ui (sobre Radix) já entrega muito disso.
-- **Estados claros:** loading com *skeletons* (não spinner travado), *empty states* que ensinam o que fazer, mensagens de erro úteis.
+- **Estados claros:** loading com _skeletons_ (não spinner travado), _empty states_ que ensinam o que fazer, mensagens de erro úteis.
 - **Feedback imediato:** toda ação dá retorno visual (toast de sucesso/erro).
 - **Consistência:** mesma linguagem visual e mesmos padrões de interação em todos os módulos (você define no design system uma vez).
 - **Performance percebida:** dados que aparecem progressivamente, paginação/virtualização em listas grandes.
@@ -567,29 +567,29 @@ Como o objetivo nº 1 é substituir o ClickUp no dia a dia, o app precisa ser **
 ### 7.1 Premissa de cálculo de tempo
 
 - Ritmo: **~12 h/semana** (média da sua faixa de 10–15h), ~50 h/mês, ~25 h por sprint de 2 semanas.
-- O ganho da IA (Claude Code/Cursor) já está embutido nas estimativas: CRUD e telas saem **2–3× mais rápido**; mas auth/segurança, integrações externas (WhatsApp/Meta API), scraping/anti-bot e *debug de deploy* comprimem pouco. As estimativas são realistas, não otimistas.
+- O ganho da IA (Claude Code/Cursor) já está embutido nas estimativas: CRUD e telas saem **2–3× mais rápido**; mas auth/segurança, integrações externas (WhatsApp/Meta API), scraping/anti-bot e _debug de deploy_ comprimem pouco. As estimativas são realistas, não otimistas.
 - Estimativas em **faixas** (cenário bom — cenário com imprevistos). Imprevisto é a regra em projeto solo.
 
 ### 7.2 Visão geral das fases
 
-| Fase | Entrega | Tempo estimado | Marco |
-|---|---|---|---|
-| **0** | Fundação (monorepo, Docker, Postgres, auth base, design system) | 2–3 semanas | Ambiente roda local + deploy "hello world" |
-| **1** | Núcleo Operacional: Clientes, Tarefas/Kanban, Meu Dia, Captura Rápida | 5–6 semanas | **Você começa a sair do ClickUp** ✅ (prioridade nº 1) |
-| **2** | Site público LeadForge + Login seguro (2FA + anti-bot) | 2–3 semanas | **Site no ar com login** ✅ (prioridade nº 2) |
-| **3** | Comercial: Serviços, Combos, CRM, Gerador de Proposta, Templates | 5–6 semanas | Funil + propostas dentro do sistema |
-| **4** | Financeiro: contas a receber/pagar, mensalidades, ferramentas | 3–4 semanas | **MVP completo** — operação inteira no OS |
-| **5** | Automação N8N + Lembretes Inteligentes + Radar Diário + Radar de Oportunidades (MVP) | 3–4 semanas | Sistema começa a trabalhar sozinho |
-| **6** | Prospecção completa (serviço Python: Places, auditoria, score, abordagem) | 5–7 semanas | **Radar de Oportunidades automático** ✅ (prioridade nº 3) |
+| Fase  | Entrega                                                                              | Tempo estimado | Marco                                                      |
+| ----- | ------------------------------------------------------------------------------------ | -------------- | ---------------------------------------------------------- |
+| **0** | Fundação (monorepo, Docker, Postgres, auth base, design system)                      | 2–3 semanas    | Ambiente roda local + deploy "hello world"                 |
+| **1** | Núcleo Operacional: Clientes, Tarefas/Kanban, Meu Dia, Captura Rápida                | 5–6 semanas    | **Você começa a sair do ClickUp** ✅ (prioridade nº 1)     |
+| **2** | Site público LeadForge + Login seguro (2FA + anti-bot)                               | 2–3 semanas    | **Site no ar com login** ✅ (prioridade nº 2)              |
+| **3** | Comercial: Serviços, Combos, CRM, Gerador de Proposta, Templates                     | 5–6 semanas    | Funil + propostas dentro do sistema                        |
+| **4** | Financeiro: contas a receber/pagar, mensalidades, ferramentas                        | 3–4 semanas    | **MVP completo** — operação inteira no OS                  |
+| **5** | Automação N8N + Lembretes Inteligentes + Radar Diário + Radar de Oportunidades (MVP) | 3–4 semanas    | Sistema começa a trabalhar sozinho                         |
+| **6** | Prospecção completa (serviço Python: Places, auditoria, score, abordagem)            | 5–7 semanas    | **Radar de Oportunidades automático** ✅ (prioridade nº 3) |
 
 ### 7.3 Marcos de tempo acumulado (o que você mais quer saber)
 
-| Você terá... | Quando (acumulado) |
-|---|---|
-| Substituído o ClickUp no dia a dia (Fases 0+1) | **~2 meses** |
-| Site no ar + login seguro (até Fase 2) | **~2,5 meses** |
-| MVP completo: clientes + tarefas + CRM + propostas + financeiro (até Fase 4) | **~5–6 meses** |
-| Sistema com automações + prospecção funcional (até Fase 6) | **~8–10 meses** |
+| Você terá...                                                                                            | Quando (acumulado)  |
+| ------------------------------------------------------------------------------------------------------- | ------------------- |
+| Substituído o ClickUp no dia a dia (Fases 0+1)                                                          | **~2 meses**        |
+| Site no ar + login seguro (até Fase 2)                                                                  | **~2,5 meses**      |
+| MVP completo: clientes + tarefas + CRM + propostas + financeiro (até Fase 4)                            | **~5–6 meses**      |
+| Sistema com automações + prospecção funcional (até Fase 6)                                              | **~8–10 meses**     |
 | ERP completo (omnichannel, documentos, portal do cliente, monitoramento, multi-tenant — todo o backlog) | **~1,5 a 2,5 anos** |
 
 > **Leitura honesta:** o "ERP completo" do seu backlog tem ~75 módulos. Isso é uma jornada de anos, não meses — e tudo bem. O ponto é que você tem **valor real a partir do 2º mês** e nunca fica parado esperando o "sistema ficar pronto". Construir em fatias verticais é o que torna isso sustentável com 12h/semana.
@@ -597,7 +597,9 @@ Como o objetivo nº 1 é substituir o ClickUp no dia a dia, o app precisa ser **
 ### 7.4 Detalhamento das fases
 
 #### Fase 0 — Fundação · 2–3 semanas
+
 **Objetivo:** ambiente de dev e deploy prontos, sem feature de negócio ainda.
+
 - Monorepo (`pnpm` workspaces), configs compartilhadas (eslint, tsconfig, tailwind preset).
 - NestJS skeleton + Prisma conectado ao Postgres (Docker local).
 - Next.js skeleton + design system base (tokens da marca, Montserrat, shadcn instalado).
@@ -607,7 +609,9 @@ Como o objetivo nº 1 é substituir o ClickUp no dia a dia, o app precisa ser **
 - CI mínimo (lint + build no push).
 
 #### Fase 1 — Núcleo Operacional (substituir o ClickUp) · 5–6 semanas — **prioridade nº 1**
+
 **Objetivo:** fazer você operar o dia a dia fora do ClickUp.
+
 - **Clientes:** CRUD + ficha completa (dados, status, observações).
 - **Tarefas/Kanban:** criar tarefa, cliente/serviço vinculado, prioridade, prazo, checklist, status Kanban (Backlog → A Fazer → Em Andamento → Aguardando Cliente → Em Revisão → Concluído → Cancelado), drag-and-drop.
 - **Captura Rápida (Cmd+K):** criar tarefa/lead/nota em segundos; campo texto-livre → estrutura com IA.
@@ -616,7 +620,9 @@ Como o objetivo nº 1 é substituir o ClickUp no dia a dia, o app precisa ser **
 - Migrar suas tarefas/clientes atuais do ClickUp (seed/import).
 
 #### Fase 2 — Site público + Login seguro · 2–3 semanas — **prioridade nº 2**
+
 **Objetivo:** presença comercial no ar e porta de entrada segura.
+
 - Site institucional LeadForge em `ismaelcode.dev.br` (home, serviços/combos, sobre, contato).
 - Página **"Diagnóstico digital gratuito"** como isca de captação (recomendação do Doc 05/06).
 - **Login seguro completo:** 2FA (TOTP + backup codes), recuperação de senha, Turnstile anti-bot, rate limiting, headers de segurança.
@@ -624,7 +630,9 @@ Como o objetivo nº 1 é substituir o ClickUp no dia a dia, o app precisa ser **
 - SEO técnico básico (metadados, sitemap, Open Graph) — o site é vitrine comercial.
 
 #### Fase 3 — Comercial · 5–6 semanas — **prioridade nº 4 (parte CRM)**
+
 **Objetivo:** vender e acompanhar dentro do sistema.
+
 - **Serviços e Pacotes:** catálogo (seed dos 79 serviços) com preços e checklist padrão.
 - **Combos:** os 5 ativos + 12 em análise, com público-alvo e precificação.
 - **CRM:** funil (Novo lead → Contato → Diagnóstico → Proposta → Negociação → Fechado/Perdido), motivo de perda, origem.
@@ -632,14 +640,18 @@ Como o objetivo nº 1 é substituir o ClickUp no dia a dia, o app precisa ser **
 - **Central de Templates:** mensagens de cobrança, follow-up, boas-vindas etc. (seed dos seus modelos), com versões geradas por IA (curta/persuasiva/neutra).
 
 #### Fase 4 — Financeiro · 3–4 semanas — **prioridade nº 4 (parte financeiro)**
+
 **Objetivo:** controle financeiro da operação. **Conclui o MVP.**
+
 - Contas a receber / a pagar, mensalidades recorrentes, status (pendente/pago/atrasado).
 - Receita prevista vs. recebida, clientes em atraso, lucro estimado.
 - **Controle de Ferramentas/Assinaturas** (Canva, ChatGPT, N8N, VPS, domínios) com vencimentos.
 - Vínculo cliente ↔ cobrança ↔ serviço contratado.
 
 #### Fase 5 — Automação + Radar (MVP) · 3–4 semanas
+
 **Objetivo:** o sistema começa a trabalhar por você.
+
 - **Central de Automações** + integração N8N (registro de webhooks, `AutomationRun`/logs, botão "executar agora").
 - **Lembretes Inteligentes** (baseados em contexto, não só data — ex.: proposta 3 dias sem resposta).
 - **Radar Diário** (resumo do dia: leads novos, follow-ups, pagamentos, alertas).
@@ -647,7 +659,9 @@ Como o objetivo nº 1 é substituir o ClickUp no dia a dia, o app precisa ser **
 - Automações concretas da seção 8 (lead novo → CRM; proposta → follow-up D+1/D+3/D+7; pagamento a vencer → lembrete; etc.).
 
 #### Fase 6 — Prospecção completa · 5–7 semanas — **prioridade nº 3**
+
 **Objetivo:** Radar de Oportunidades automático de verdade.
+
 - **Serviço Python (FastAPI) `intel`:** busca/enriquecimento via Google Places API, **auditoria automática de site** (online, SSL, velocidade, mobile, SEO, pixel, WhatsApp, formulário), **diagnóstico de presença digital** (nota 0–100), **score de oportunidade** (lead frio/morno/quente), **gerador de abordagem** personalizada por IA, **gerador de pacote ideal** (regras do backlog).
 - Detector de empresas sem site; mapa de oportunidades por cidade/nicho (Serra Gaúcha).
 - Tudo joga lead + diagnóstico no CRM, pronto para abordagem.
@@ -660,18 +674,18 @@ Como o objetivo nº 1 é substituir o ClickUp no dia a dia, o app precisa ser **
 
 Automações de alto impacto que conectam o OS ao N8N — priorizadas por economia de tempo e impacto comercial. As 6 primeiras dão o maior retorno e devem entrar já na Fase 5.
 
-| # | Gatilho (OS decide) | Ação (N8N executa) | Valor |
-|---|---|---|---|
-| 1 | Lead novo (form do site/Meta) | Cria lead no CRM + notifica você (Telegram/WhatsApp) | Nenhum lead se perde |
-| 2 | Cliente novo / serviço vendido | Cria automaticamente as tarefas-padrão do serviço (checklist) | Onboarding sem esforço manual |
-| 3 | Proposta enviada | Cria follow-ups **D+1, D+3, D+7** (sua cadência do modelo) | Acompanhamento garantido |
-| 4 | Pagamento próximo do vencimento | Lembrete interno + (opcional) mensagem de cobrança ao cliente | Reduz inadimplência |
-| 5 | Site de cliente fora do ar (uptime) | Alerta urgente + cria tarefa | Você descobre antes do cliente reclamar |
-| 6 | Fim do mês | Gera **rascunho de relatório mensal** com IA por cliente | Horas economizadas no fechamento |
-| 7 | Avaliação nova no Google (nota baixa) | Notifica + IA sugere resposta + cria tarefa | Reputação dos clientes protegida |
-| 8 | Data comemorativa do nicho | Sugere conteúdo/post para o calendário | Conteúdo nunca atrasa |
-| 9 | Lead 7 dias sem contato | Gera alerta de "próxima ação" | Funil sempre vivo |
-| 10 | Campanha gastando sem leads | Alerta de performance | Evita queimar verba do cliente |
+| #   | Gatilho (OS decide)                   | Ação (N8N executa)                                            | Valor                                   |
+| --- | ------------------------------------- | ------------------------------------------------------------- | --------------------------------------- |
+| 1   | Lead novo (form do site/Meta)         | Cria lead no CRM + notifica você (Telegram/WhatsApp)          | Nenhum lead se perde                    |
+| 2   | Cliente novo / serviço vendido        | Cria automaticamente as tarefas-padrão do serviço (checklist) | Onboarding sem esforço manual           |
+| 3   | Proposta enviada                      | Cria follow-ups **D+1, D+3, D+7** (sua cadência do modelo)    | Acompanhamento garantido                |
+| 4   | Pagamento próximo do vencimento       | Lembrete interno + (opcional) mensagem de cobrança ao cliente | Reduz inadimplência                     |
+| 5   | Site de cliente fora do ar (uptime)   | Alerta urgente + cria tarefa                                  | Você descobre antes do cliente reclamar |
+| 6   | Fim do mês                            | Gera **rascunho de relatório mensal** com IA por cliente      | Horas economizadas no fechamento        |
+| 7   | Avaliação nova no Google (nota baixa) | Notifica + IA sugere resposta + cria tarefa                   | Reputação dos clientes protegida        |
+| 8   | Data comemorativa do nicho            | Sugere conteúdo/post para o calendário                        | Conteúdo nunca atrasa                   |
+| 9   | Lead 7 dias sem contato               | Gera alerta de "próxima ação"                                 | Funil sempre vivo                       |
+| 10  | Campanha gastando sem leads           | Alerta de performance                                         | Evita queimar verba do cliente          |
 
 > Padrão de implementação (seção 2.5): cada automação é um workflow N8N com um webhook de entrada (chamado pela API) e um callback de saída (registra em `AutomationRun`). Comece pelas nº 1, 2 e 3 — são as que mais te devolvem tempo.
 
@@ -682,17 +696,20 @@ Automações de alto impacto que conectam o OS ao N8N — priorizadas por econom
 Ideias que potencializam o negócio, sua produtividade e o aproveitamento do tempo — priorizadas pelo retorno vs. esforço.
 
 ### Alto retorno, baixo esforço (faça cedo)
+
 - **Modo "1 Hora Produtiva" / Energia e Contexto** (já no seu backlog): com 12h/semana, uma tela que diz "tenho 30min, o que faço?" ou "estou cansado, me dê tarefas leves" é ouro para você. Vale subir de prioridade.
 - **Relatório mensal com IA** (automação nº 6): provavelmente a maior economia de tempo recorrente da operação. Cada cliente fechado = relatório mensal; automatizar isso é horas/mês de volta.
 - **Diagnóstico digital gratuito como isca** (Doc 05/06 recomendam): porta de entrada comercial. Conecta direto com o Radar/Auditoria da Fase 6 e com o CRM. Funil de captação semiautomático.
 - **Pontuação de Produtividade por impacto** (não por volume de tarefas): "+10 gera dinheiro, +8 destrava cliente". Foca sua energia limitada no que importa.
 
 ### Alto retorno, esforço médio
+
 - **Robô de Briefing Inteligente** (backlog #44): cliente preenche formulário → IA gera briefing + proposta + checklist + tarefas. Reduz drasticamente o tempo de onboarding e usa seus modelos já prontos.
 - **Score de Clientes Atuais** (saúde/risco/upgrade): identifica cliente em risco de cancelar **antes** de cancelar e cliente pronto para upgrade. Protege e cresce a receita recorrente.
 - **Base de Soluções Técnicas** (backlog #46): sua biblioteca pessoal de erros/soluções (Power Automate, Docker, NestJS, APIs). Acelera seu trabalho de dev/analista a cada problema repetido. Baixa complexidade, alto valor pessoal.
 
 ### Estratégico (depois do MVP)
+
 - **Portal do Cliente:** cliente aprova conteúdo, envia material, vê relatórios e cobranças. Profissionaliza a entrega e reduz mensagens soltas no WhatsApp. É também um diferencial de venda (nenhum concorrente local mapeado oferece — Doc 06).
 - **WhatsApp Cloud API + Inbox:** o WhatsApp é o canal central dos seus clientes e nichos (Doc 06). Centralizar atendimento/templates/cobrança é diferencial forte — mas é integração pesada; só vale depois da base sólida.
 - **Multi-tenant + SaaS:** se a operação validar, abrir o OS para outras micro-agências da Serra Gaúcha (a lacuna de mercado do Doc 06 também existe do lado das ferramentas). Por isso o cuidado com `tenantId` desde já.
@@ -701,15 +718,15 @@ Ideias que potencializam o negócio, sua produtividade e o aproveitamento do tem
 
 ## 10. Riscos e como mitigar
 
-| Risco | Probabilidade | Mitigação |
-|---|---|---|
-| Sistema engolir o tempo da operação (você para de atender cliente para codar) | **Alta** | Time-box rígido: dev só nas horas reservadas; operação dos clientes vem primeiro. Fatias verticais para sempre ter algo usável. |
-| Over-engineering (microserviços/omnichannel cedo demais) | Alta | Seguir a ordem das fases. Nada de WhatsApp API/inbox/multi-tenant antes da Fase 6. Tecnologia "chata" e provada. |
-| Perda de dados (banco) | Média | **Backup automatizado e testado desde a Fase 0.** Sem isso, não coloque dado real. |
-| Falha de segurança no login/cofre | Média | Bibliotecas testadas (argon2, otplib), Turnstile, rate limit. Não inventar cripto. Considerar provedor pronto se faltar tempo. |
-| Scraping de prospecção quebrar/bloquear/violar ToS | Média | Usar Google Places API (compliant), não scraping de Maps. Respeitar robots.txt na auditoria. |
-| Custo de APIs (Places, LLM) crescer | Baixa-Média | Volume pequeno = custo baixo (suas próprias notas confirmam isso para LLM). Monitorar; cachear resultados de prospecção. |
-| Desânimo/abandono (projeto longo solo) | Média | Marcos curtos e visíveis (a cada 2–3 semanas algo novo no ar). Comemorar o "saí do ClickUp" no 2º mês. |
+| Risco                                                                         | Probabilidade | Mitigação                                                                                                                       |
+| ----------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Sistema engolir o tempo da operação (você para de atender cliente para codar) | **Alta**      | Time-box rígido: dev só nas horas reservadas; operação dos clientes vem primeiro. Fatias verticais para sempre ter algo usável. |
+| Over-engineering (microserviços/omnichannel cedo demais)                      | Alta          | Seguir a ordem das fases. Nada de WhatsApp API/inbox/multi-tenant antes da Fase 6. Tecnologia "chata" e provada.                |
+| Perda de dados (banco)                                                        | Média         | **Backup automatizado e testado desde a Fase 0.** Sem isso, não coloque dado real.                                              |
+| Falha de segurança no login/cofre                                             | Média         | Bibliotecas testadas (argon2, otplib), Turnstile, rate limit. Não inventar cripto. Considerar provedor pronto se faltar tempo.  |
+| Scraping de prospecção quebrar/bloquear/violar ToS                            | Média         | Usar Google Places API (compliant), não scraping de Maps. Respeitar robots.txt na auditoria.                                    |
+| Custo de APIs (Places, LLM) crescer                                           | Baixa-Média   | Volume pequeno = custo baixo (suas próprias notas confirmam isso para LLM). Monitorar; cachear resultados de prospecção.        |
+| Desânimo/abandono (projeto longo solo)                                        | Média         | Marcos curtos e visíveis (a cada 2–3 semanas algo novo no ar). Comemorar o "saí do ClickUp" no 2º mês.                          |
 
 ---
 
@@ -733,23 +750,23 @@ A partir daí, você está na **Fase 0 → 1** e a engrenagem começa a girar.
 
 Para você não perder nenhuma ideia: onde cada projeto do seu backlog se encaixa.
 
-| Fase | Projetos do backlog incluídos |
-|---|---|
-| **0 — Fundação** | Auth (#74 base), Auditoria/Logs (#73), Permissões (#74) |
-| **1 — Núcleo Operacional** | LeadForge OS núcleo (#1), Meu Dia (#2), Tarefas/Kanban (#3), Clientes (#4), Próxima Ação (#10), Captura Rápida (#69) |
-| **2 — Site + Login** | (novo) Site institucional + Login seguro 2FA + anti-bot |
-| **3 — Comercial** | Serviços/Pacotes (#5), Checklist por serviço (#6), CRM (#9), Gerador de Proposta (#11), Templates (#12), Assistente IA (#13 parcial) |
-| **4 — Financeiro** | Financeiro (#7), Ferramentas/Assinaturas (#8), Central de Pendências (#42), Cofre de Acessos (#43) |
-| **5 — Automação** | Central de Automações (#14), N8N (#14), Automations Hub (#15), Lembretes (#70), Radar Diário (#40), Score de Clientes (#66) |
-| **6 — Prospecção** | Radar de Oportunidades (#28), Score (#29), Detector sem site (#30), Auditor de Site (#31), Diagnóstico (#32), Gerador de Abordagem (#33), Pacote Ideal (#34), Mapa (#35), Radar de Palavras-chave (#68) |
-| **Futuro — Produtividade Dev** | Base de Soluções Técnicas (#46), Doc Técnica (#47), Decisões Técnicas (#48), Painel de Projetos (#49), Monitor VPS (#50), Trilha Dev (#51), Estudos (#52), Modo 1h (#53), Energia/Contexto (#54), Pontuação (#55) |
-| **Futuro — Conteúdo/Campanhas** | Agenda de Conteúdo (#23), Publicador (#24), Central de Campanhas (#25), Meta Ads (#26), Google Ads (#27), Monitor de Campanhas (#38), Tendências por Nicho (#67), Relatório Mensal IA (#41) |
-| **Futuro — Omnichannel** | WhatsApp API (#16), Telegram (#17), E-mail (#18), Inbox (#19), Instagram (#20), Facebook (#21), TikTok (#22) |
-| **Futuro — Monitoramento** | Monitoramento de Sites (#37), Radar de Concorrentes (#36), Monitor de Avaliações (#39) |
-| **Futuro — Documentos** | Central de Documentos (#63), Gerador Jurídico (#62), Assinatura Eletrônica (#59), Assinatura gov.br (#60), Provedor de Assinatura (#61) |
-| **Futuro — Engenharia Elétrica** | Calculadoras (#56), Biblioteca Técnica (#57), Checklists Elétricos (#58) |
-| **Futuro — SaaS** | Multi-tenant (#72), Portal do Cliente (#75), Assistente de Decisão (#65), Painel Semanal (#64) |
+| Fase                             | Projetos do backlog incluídos                                                                                                                                                                                     |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0 — Fundação**                 | Auth (#74 base), Auditoria/Logs (#73), Permissões (#74)                                                                                                                                                           |
+| **1 — Núcleo Operacional**       | LeadForge OS núcleo (#1), Meu Dia (#2), Tarefas/Kanban (#3), Clientes (#4), Próxima Ação (#10), Captura Rápida (#69)                                                                                              |
+| **2 — Site + Login**             | (novo) Site institucional + Login seguro 2FA + anti-bot                                                                                                                                                           |
+| **3 — Comercial**                | Serviços/Pacotes (#5), Checklist por serviço (#6), CRM (#9), Gerador de Proposta (#11), Templates (#12), Assistente IA (#13 parcial)                                                                              |
+| **4 — Financeiro**               | Financeiro (#7), Ferramentas/Assinaturas (#8), Central de Pendências (#42), Cofre de Acessos (#43)                                                                                                                |
+| **5 — Automação**                | Central de Automações (#14), N8N (#14), Automations Hub (#15), Lembretes (#70), Radar Diário (#40), Score de Clientes (#66)                                                                                       |
+| **6 — Prospecção**               | Radar de Oportunidades (#28), Score (#29), Detector sem site (#30), Auditor de Site (#31), Diagnóstico (#32), Gerador de Abordagem (#33), Pacote Ideal (#34), Mapa (#35), Radar de Palavras-chave (#68)           |
+| **Futuro — Produtividade Dev**   | Base de Soluções Técnicas (#46), Doc Técnica (#47), Decisões Técnicas (#48), Painel de Projetos (#49), Monitor VPS (#50), Trilha Dev (#51), Estudos (#52), Modo 1h (#53), Energia/Contexto (#54), Pontuação (#55) |
+| **Futuro — Conteúdo/Campanhas**  | Agenda de Conteúdo (#23), Publicador (#24), Central de Campanhas (#25), Meta Ads (#26), Google Ads (#27), Monitor de Campanhas (#38), Tendências por Nicho (#67), Relatório Mensal IA (#41)                       |
+| **Futuro — Omnichannel**         | WhatsApp API (#16), Telegram (#17), E-mail (#18), Inbox (#19), Instagram (#20), Facebook (#21), TikTok (#22)                                                                                                      |
+| **Futuro — Monitoramento**       | Monitoramento de Sites (#37), Radar de Concorrentes (#36), Monitor de Avaliações (#39)                                                                                                                            |
+| **Futuro — Documentos**          | Central de Documentos (#63), Gerador Jurídico (#62), Assinatura Eletrônica (#59), Assinatura gov.br (#60), Provedor de Assinatura (#61)                                                                           |
+| **Futuro — Engenharia Elétrica** | Calculadoras (#56), Biblioteca Técnica (#57), Checklists Elétricos (#58)                                                                                                                                          |
+| **Futuro — SaaS**                | Multi-tenant (#72), Portal do Cliente (#75), Assistente de Decisão (#65), Painel Semanal (#64)                                                                                                                    |
 
 ---
 
-*Documento de fundação — LeadForge OS · base: Docs 01–06 + Modelos comerciais + Backlog de Projetos. Atualize-o conforme as decisões evoluírem (domínio definitivo, escolha de auth, etc.).*
+_Documento de fundação — LeadForge OS · base: Docs 01–06 + Modelos comerciais + Backlog de Projetos. Atualize-o conforme as decisões evoluírem (domínio definitivo, escolha de auth, etc.)._

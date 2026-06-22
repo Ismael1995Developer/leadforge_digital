@@ -282,7 +282,7 @@ async function main() {
     // Busca a maior posição atual em cada coluna para evitar colisão
     const positionMap: Record<string, number> = {};
 
-    for (const [i, taskData] of tasks.entries()) {
+    for (const taskData of tasks) {
       if (existingTitles.has(taskData.title)) {
         console.log(
           `     ↩  Tarefa já existe: ${taskData.title.slice(0, 60)}`,

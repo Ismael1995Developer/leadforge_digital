@@ -1,0 +1,83 @@
+/**
+ * Tipos compartilhados do módulo de Tarefas/Kanban (LeadForge OS — Fase 1).
+ */
+
+import type { Task, TaskStatus, Priority } from "@prisma/client";
+
+export type { TaskStatus, Priority };
+
+export const TASK_STATUSES: TaskStatus[] = [
+  "BACKLOG",
+  "TODO",
+  "IN_PROGRESS",
+  "WAITING_CLIENT",
+  "REVIEW",
+  "DONE",
+  "CANCELLED",
+];
+
+/** Colunas exibidas no Kanban (CANCELLED fica fora do board, acessível por filtro). */
+export const BOARD_STATUSES: TaskStatus[] = [
+  "BACKLOG",
+  "TODO",
+  "IN_PROGRESS",
+  "WAITING_CLIENT",
+  "REVIEW",
+  "DONE",
+];
+
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  BACKLOG: "Backlog",
+  TODO: "A Fazer",
+  IN_PROGRESS: "Em Andamento",
+  WAITING_CLIENT: "Aguardando Cliente",
+  REVIEW: "Em Revisão",
+  DONE: "Concluído",
+  CANCELLED: "Cancelado",
+};
+
+export const PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
+
+export const PRIORITY_LABELS: Record<Priority, string> = {
+  LOW: "Baixa",
+  MEDIUM: "Média",
+  HIGH: "Alta",
+  URGENT: "Urgente",
+};
+
+/** Item de checklist (persistido em Task.checklist como JSON). */
+export interface ChecklistItem {
+  text: string;
+  done: boolean;
+}
+
+/** Registro de tarefa serializado para a UI (datas em ISO, checklist tipado). */
+export interface TaskDTO
+  extends Omit<
+    Task,
+    | "dueDate"
+    | "nextActionAt"
+    | "createdAt"
+    | "updatedAt"
+    | "deletedAt"
+    | "checklist"
+  > {
+  dueDate: string | null;
+  nextActionAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  checklist: ChecklistItem[];
+  /** Nome do cliente vinculado (quando houver) — para exibir no card. */
+  clientName?: string | null;
+}
+
+export interface TaskListFilters {
+  q?: string;
+  status?: TaskStatus;
+  clientId?: string;
+  priority?: Priority;
+}
+
+/** Board agrupado por status (uma lista ordenada por posição em cada coluna). */
+export type TaskBoard = Record<TaskStatus, TaskDTO[]>;

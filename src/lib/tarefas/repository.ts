@@ -1,0 +1,172 @@
+/**
+ * Repositório do módulo de Tarefas/Kanban — PostgreSQL (Prisma).
+ * Board agrupado por status, CRUD, soft delete e reordenação (drag-and-drop).
+ */
+
+import { prisma } from "@/lib/prisma";
+import type { Task, Prisma } from "@prisma/client";
+import { NotFoundError } from "@/lib/api";
+import {
+  TASK_STATUSES,
+  type ChecklistItem,
+  type TaskBoard,
+  type TaskDTO,
+  type TaskListFilters,
+} from "./types";
+import type { TaskCreateInput, TaskUpdateInput } from "./validation";
+
+const TENANT_ID = "leadforge";
+
+type TaskWithClient = Task & { client?: { companyName: string } | null };
+
+export function toTaskDTO(t: TaskWithClient): TaskDTO {
+  return {
+    ...t,
+    checklist: Array.isArray(t.checklist)
+      ? (t.checklist as unknown as ChecklistItem[])
+      : [],
+    dueDate: t.dueDate ? t.dueDate.toISOString() : null,
+    nextActionAt: t.nextActionAt ? t.nextActionAt.toISOString() : null,
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
+    deletedAt: t.deletedAt ? t.deletedAt.toISOString() : null,
+    clientName: t.client?.companyName ?? null,
+  };
+}
+
+/** Converte a entrada validada no shape do Prisma (datas + checklist JSON). */
+function toPrismaData(input: TaskCreateInput | TaskUpdateInput) {
+  const { dueDate, nextActionAt, checklist, ...rest } = input;
+  return {
+    ...rest,
+    ...(dueDate !== undefined
+      ? { dueDate: dueDate ? new Date(dueDate) : null }
+      : {}),
+    ...(nextActionAt !== undefined
+      ? { nextActionAt: nextActionAt ? new Date(nextActionAt) : null }
+      : {}),
+    ...(checklist !== undefined
+      ? { checklist: checklist as unknown as Prisma.InputJsonValue }
+      : {}),
+  };
+}
+
+const includeClient = {
+  client: { select: { companyName: true } },
+} satisfies Prisma.TaskInclude;
+
+/** Board completo agrupado por status (cada coluna ordenada por posição). */
+export async function getBoard(
+  filters: TaskListFilters = {},
+): Promise<TaskBoard> {
+  const where: Prisma.TaskWhereInput = {
+    tenantId: TENANT_ID,
+    deletedAt: null,
+  };
+  if (filters.clientId) where.clientId = filters.clientId;
+  if (filters.priority) where.priority = filters.priority;
+  if (filters.q) {
+    const q = filters.q.trim();
+    where.OR = [
+      { title: { contains: q, mode: "insensitive" } },
+      { description: { contains: q, mode: "insensitive" } },
+    ];
+  }
+
+  const rows = await prisma.task.findMany({
+    where,
+    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+    include: includeClient,
+  });
+
+  const board = Object.fromEntries(
+    TASK_STATUSES.map((s) => [s, [] as TaskDTO[]]),
+  ) as TaskBoard;
+  for (const row of rows) board[row.status].push(toTaskDTO(row));
+  return board;
+}
+
+export async function getTask(id: string): Promise<TaskDTO | null> {
+  const t = await prisma.task.findFirst({
+    where: { id, tenantId: TENANT_ID, deletedAt: null },
+    include: includeClient,
+  });
+  return t ? toTaskDTO(t) : null;
+}
+
+export async function createTask(
+  input: TaskCreateInput,
+  userId?: string,
+): Promise<TaskDTO> {
+  const status = input.status ?? "BACKLOG";
+  // Nova tarefa entra no fim da coluna.
+  const count = await prisma.task.count({
+    where: { tenantId: TENANT_ID, status, deletedAt: null },
+  });
+
+  const t = await prisma.task.create({
+    data: {
+      ...(toPrismaData(input) as Prisma.TaskUncheckedCreateInput),
+      tenantId: TENANT_ID,
+      status,
+      position: count,
+      createdById: userId ?? null,
+    },
+    include: includeClient,
+  });
+  return toTaskDTO(t);
+}
+
+export async function updateTask(
+  id: string,
+  input: TaskUpdateInput,
+): Promise<TaskDTO> {
+  const existing = await getTask(id);
+  if (!existing) throw new NotFoundError("Tarefa não encontrada");
+
+  const t = await prisma.task.update({
+    where: { id },
+    data: toPrismaData(input) as Prisma.TaskUncheckedUpdateInput,
+    include: includeClient,
+  });
+  return toTaskDTO(t);
+}
+
+/** Move o card para `status` no índice `position` e renumera a coluna destino. */
+export async function moveTask(
+  id: string,
+  status: TaskDTO["status"],
+  position: number,
+): Promise<void> {
+  const moved = await prisma.task.findFirst({
+    where: { id, tenantId: TENANT_ID, deletedAt: null },
+  });
+  if (!moved) throw new NotFoundError("Tarefa não encontrada");
+
+  const others = await prisma.task.findMany({
+    where: { tenantId: TENANT_ID, status, deletedAt: null, NOT: { id } },
+    orderBy: { position: "asc" },
+    select: { id: true },
+  });
+
+  const ordered = others.map((o) => o.id);
+  const idx = Math.min(Math.max(0, position), ordered.length);
+  ordered.splice(idx, 0, id);
+
+  await prisma.$transaction([
+    prisma.task.update({ where: { id }, data: { status } }),
+    ...ordered.map((taskId, i) =>
+      prisma.task.update({ where: { id: taskId }, data: { position: i } }),
+    ),
+  ]);
+}
+
+export async function softDeleteTask(id: string): Promise<void> {
+  const existing = await getTask(id);
+  if (!existing) throw new NotFoundError("Tarefa não encontrada");
+
+  await prisma.task.update({
+    where: { id },
+    data: { deletedAt: new Date() },
+  });
+}

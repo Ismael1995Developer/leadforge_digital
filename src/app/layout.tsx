@@ -107,7 +107,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt-BR" className={montserrat.variable}>
-      <body className="font-sans antialiased">
+      {/* suppressHydrationWarning: extensões de navegador (ex.: ClickUp) injetam
+          classes/atributos no <body> antes da hidratação — não é estado da app. */}
+      <body className="font-sans antialiased" suppressHydrationWarning>
         {children}
         <script
           type="application/ld+json"

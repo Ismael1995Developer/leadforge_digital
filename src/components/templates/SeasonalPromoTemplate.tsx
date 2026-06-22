@@ -21,7 +21,7 @@ export function SeasonalPromoTemplate({
 }: SeasonalPromoTemplateProps) {
   return (
     <>
-      <Section className="bg-gradient-to-r from-indigo-700 via-purple-600 to-pink-600 text-white">
+      <Section className="bg-gradient-to-r from-navy-700 via-cyan-600 to-orange-600 text-white">
         <Container className="py-16 space-y-4">
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold">
             {title}

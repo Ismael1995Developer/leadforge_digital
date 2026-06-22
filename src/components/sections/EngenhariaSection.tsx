@@ -51,7 +51,7 @@ export function EngenhariaSection() {
                         key={featureIndex}
                         className="flex items-start space-x-3"
                       >
-                        <Check className="h-5 w-5 text-emerald-500 flex-shrink-0 mt-0.5" />
+                        <Check className="h-5 w-5 text-cyan-500 flex-shrink-0 mt-0.5" />
                         <span className="text-sm text-zinc-600 dark:text-zinc-400">
                           {feature}
                         </span>
@@ -126,7 +126,7 @@ export function EngenhariaSection() {
                         key={featureIndex}
                         className="flex items-start space-x-3"
                       >
-                        <Check className="h-5 w-5 text-emerald-500 flex-shrink-0 mt-0.5" />
+                        <Check className="h-5 w-5 text-cyan-500 flex-shrink-0 mt-0.5" />
                         <span className="text-sm text-zinc-600 dark:text-zinc-400">
                           {feature}
                         </span>

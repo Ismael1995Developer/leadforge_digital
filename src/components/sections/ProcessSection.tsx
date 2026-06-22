@@ -19,7 +19,7 @@ const steps = [
     title: "Diagnóstico Estratégico",
     description:
       "Analisamos seu negócio, público-alvo e objetivos para criar uma estratégia digital personalizada.",
-    color: "from-indigo-500 to-purple-600",
+    color: "from-navy-500 to-cyan-600",
   },
   {
     number: "02",
@@ -27,7 +27,7 @@ const steps = [
     title: "Arquitetura e Planejamento",
     description:
       "Estruturação técnica completa: arquitetura, design, funcionalidades e cronograma detalhado.",
-    color: "from-purple-500 to-pink-600",
+    color: "from-cyan-500 to-orange-600",
   },
   {
     number: "03",
@@ -35,7 +35,7 @@ const steps = [
     title: "Desenvolvimento",
     description:
       "Código limpo, moderno e otimizado. Desenvolvimento ágil com entregas incrementais e feedback contínuo.",
-    color: "from-pink-500 to-rose-600",
+    color: "from-orange-500 to-orange-600",
   },
   {
     number: "04",
@@ -51,7 +51,7 @@ const steps = [
     title: "Entrega e Acompanhamento",
     description:
       "Lançamento oficial, treinamento completo e suporte contínuo para garantir o sucesso do projeto.",
-    color: "from-emerald-500 to-teal-600",
+    color: "from-cyan-500 to-cyan-600",
   },
 ];
 
@@ -61,16 +61,16 @@ export function ProcessSection() {
       <Container>
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16 animate-fade-in-up">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-purple-500/10 border border-purple-500/20 mb-6 backdrop-blur-sm">
-              <CheckCircle2 className="h-4 w-4 text-purple-400" />
-              <span className="text-sm font-semibold text-purple-400">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-cyan-500/10 border border-cyan-500/20 mb-6 backdrop-blur-sm">
+              <CheckCircle2 className="h-4 w-4 text-cyan-400" />
+              <span className="text-sm font-semibold text-cyan-400">
                 Como Funciona
               </span>
             </div>
-            <h2 className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6 bg-gradient-to-r from-white via-purple-100 to-pink-100 bg-clip-text text-transparent">
+            <h2 className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6 bg-gradient-to-r from-white via-cyan-100 to-orange-100 bg-clip-text text-transparent">
               Processo claro e
               <br />
-              <span className="bg-gradient-to-r from-purple-300 via-pink-300 to-rose-300 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-cyan-300 via-orange-300 to-orange-300 bg-clip-text text-transparent">
                 previsível
               </span>
             </h2>
@@ -81,7 +81,7 @@ export function ProcessSection() {
           </div>
 
           <div className="relative">
-            <div className="hidden lg:block absolute top-24 left-0 right-0 h-0.5 bg-gradient-to-r from-indigo-500 via-pink-500 to-emerald-500 opacity-20" />
+            <div className="hidden lg:block absolute top-24 left-0 right-0 h-0.5 bg-gradient-to-r from-navy-500 via-orange-500 to-cyan-500 opacity-20" />
 
             <div className="grid md:grid-cols-2 lg:grid-cols-5 gap-6 lg:gap-4">
               {steps.map((step, index) => {
@@ -102,7 +102,7 @@ export function ProcessSection() {
                       </div>
                     </div>
 
-                    <Card className="group relative overflow-hidden bg-white/5 backdrop-blur-xl border-zinc-700/50 hover:border-purple-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.02] hover:shadow-xl hover:shadow-purple-500/10 mt-8 lg:mt-0">
+                    <Card className="group relative overflow-hidden bg-white/5 backdrop-blur-xl border-zinc-700/50 hover:border-cyan-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.02] hover:shadow-xl hover:shadow-cyan-500/10 mt-8 lg:mt-0">
                       <CardContent className="p-6 pt-12 lg:pt-6 text-center">
                         <div
                           className={`inline-flex items-center justify-center w-14 h-14 rounded-xl bg-gradient-to-br ${step.color} mb-4 group-hover:scale-110 group-hover:rotate-3 transition-all duration-300 mx-auto`}
@@ -130,9 +130,9 @@ export function ProcessSection() {
             <p className="text-lg text-zinc-400 mb-4">
               Quer saber mais sobre como trabalhamos?
             </p>
-            <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-purple-500/20 to-pink-500/20 border border-purple-500/30 backdrop-blur-sm">
-              <Rocket className="h-5 w-5 text-purple-400" />
-              <span className="text-sm font-semibold text-purple-300">
+            <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-cyan-500/20 to-orange-500/20 border border-cyan-500/30 backdrop-blur-sm">
+              <Rocket className="h-5 w-5 text-cyan-400" />
+              <span className="text-sm font-semibold text-cyan-300">
                 Vamos conversar sobre seu projeto
               </span>
             </div>

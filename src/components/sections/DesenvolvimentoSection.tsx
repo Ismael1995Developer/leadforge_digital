@@ -70,8 +70,8 @@ export function DesenvolvimentoSection() {
     <Section className="!bg-transparent dark:!bg-transparent">
       <Container>
         <div className="text-center mb-20 pt-20">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-indigo-100 dark:bg-indigo-900 rounded-2xl mb-8 relative">
-            <Code2 className="h-8 w-8 text-indigo-600 dark:text-indigo-400" />
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-navy-100 dark:bg-navy-900 rounded-2xl mb-8 relative">
+            <Code2 className="h-8 w-8 text-navy-600 dark:text-navy-400" />
             <Heart className="h-3 w-3 text-red-500 absolute -top-1 -right-1 animate-pulse" />
           </div>
           <h2 className="text-3xl sm:text-4xl font-bold text-zinc-900 dark:text-white mb-6">
@@ -91,7 +91,7 @@ export function DesenvolvimentoSection() {
                 onClick={() => setGlobalPaymentType("monthly")}
                 className={`px-6 py-2 rounded-md font-semibold text-sm transition-all ${
                   globalPaymentType === "monthly"
-                    ? "bg-indigo-600 text-white shadow-md"
+                    ? "bg-navy-600 text-white shadow-md"
                     : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
                 }`}
               >
@@ -101,13 +101,13 @@ export function DesenvolvimentoSection() {
                 onClick={() => setGlobalPaymentType("annual")}
                 className={`px-6 py-2 rounded-md font-semibold text-sm transition-all relative ${
                   globalPaymentType === "annual"
-                    ? "bg-indigo-600 text-white shadow-md"
+                    ? "bg-navy-600 text-white shadow-md"
                     : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
                 }`}
               >
                 Anual
                 {globalPaymentType === "annual" && (
-                  <span className="ml-2 text-xs bg-emerald-500 text-white px-2 py-0.5 rounded-full">
+                  <span className="ml-2 text-xs bg-cyan-500 text-white px-2 py-0.5 rounded-full">
                     10% OFF
                   </span>
                 )}
@@ -180,19 +180,19 @@ export function DesenvolvimentoSection() {
                 hover
                 className={`relative flex flex-col h-full group ${
                   isRecommended(service.slug)
-                    ? "border-2 border-indigo-500 dark:border-indigo-400 shadow-xl shadow-indigo-500/20"
+                    ? "border-2 border-navy-500 dark:border-navy-400 shadow-xl shadow-navy-500/20"
                     : ""
                 }`}
               >
                 <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
                   {isNew(service.slug) && (
-                    <Badge className="bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs px-3 py-1">
+                    <Badge className="bg-gradient-to-r from-cyan-500 to-cyan-500 text-white text-xs px-3 py-1">
                       <Sparkles className="h-3 w-3 mr-1 inline" />
                       Novo
                     </Badge>
                   )}
                   {isRecommended(service.slug) && !isNew(service.slug) && (
-                    <Badge className="bg-gradient-to-r from-indigo-500 to-purple-500 text-white text-xs px-3 py-1">
+                    <Badge className="bg-gradient-to-r from-navy-500 to-cyan-500 text-white text-xs px-3 py-1">
                       <Star className="h-3 w-3 mr-1 inline" />
                       Recomendado
                     </Badge>
@@ -200,7 +200,7 @@ export function DesenvolvimentoSection() {
                   {isPopular(service.slug) &&
                     !isRecommended(service.slug) &&
                     !isNew(service.slug) && (
-                      <Badge className="bg-gradient-to-r from-orange-500 to-amber-500 text-white text-xs px-3 py-1">
+                      <Badge className="bg-gradient-to-r from-orange-500 to-orange-500 text-white text-xs px-3 py-1">
                         <TrendingUp className="h-3 w-3 mr-1 inline" />
                         Popular
                       </Badge>
@@ -211,8 +211,8 @@ export function DesenvolvimentoSection() {
                   {service.slug === "autoridade-local-360" ? (
                     <div className="absolute -top-4 left-1/2 transform -translate-x-1/2 z-10">
                       <div className="flex items-center justify-center gap-2">
-                        <MapPin className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
-                        <Target className="h-6 w-6 text-purple-600 dark:text-purple-400" />
+                        <MapPin className="h-6 w-6 text-navy-600 dark:text-navy-400" />
+                        <Target className="h-6 w-6 text-cyan-600 dark:text-cyan-400" />
                       </div>
                     </div>
                   ) : service.tecnologias ? (
@@ -237,11 +237,11 @@ export function DesenvolvimentoSection() {
                             {originalPrice}
                           </div>
                         )}
-                        <div className="text-3xl font-bold text-indigo-600 dark:text-indigo-400 mb-1">
+                        <div className="text-3xl font-bold text-navy-600 dark:text-navy-400 mb-1">
                           {displayPrice}
                         </div>
                         {globalPaymentType === "annual" ? (
-                          <div className="text-sm font-semibold text-emerald-600 dark:text-emerald-400 mb-1">
+                          <div className="text-sm font-semibold text-cyan-600 dark:text-cyan-400 mb-1">
                             {installmentInfo}
                           </div>
                         ) : (
@@ -269,7 +269,7 @@ export function DesenvolvimentoSection() {
                               {service.precoOriginal}
                             </div>
                           )}
-                        <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400 mb-1">
+                        <div className="text-2xl font-bold text-navy-600 dark:text-navy-400 mb-1">
                           {service.preco}
                         </div>
                         {service.condicaoPagamento && (
@@ -287,7 +287,7 @@ export function DesenvolvimentoSection() {
                     <ul className="space-y-3">
                       {service.features.slice(0, 5).map((feature, index) => (
                         <li key={index} className="flex items-start space-x-3">
-                          <Check className="h-5 w-5 text-emerald-500 flex-shrink-0 mt-0.5" />
+                          <Check className="h-5 w-5 text-cyan-500 flex-shrink-0 mt-0.5" />
                           <span className="text-sm text-zinc-600 dark:text-zinc-400">
                             {feature}
                           </span>
@@ -305,7 +305,7 @@ export function DesenvolvimentoSection() {
                                     key={index + 5}
                                     className="flex items-start space-x-3"
                                   >
-                                    <Check className="h-5 w-5 text-emerald-500 flex-shrink-0 mt-0.5" />
+                                    <Check className="h-5 w-5 text-cyan-500 flex-shrink-0 mt-0.5" />
                                     <span className="text-sm text-zinc-600 dark:text-zinc-400">
                                       {feature}
                                     </span>
@@ -316,7 +316,7 @@ export function DesenvolvimentoSection() {
 
                           <button
                             onClick={() => toggleExpanded(service.slug)}
-                            className="flex items-center space-x-2 text-sm text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors"
+                            className="flex items-center space-x-2 text-sm text-navy-600 dark:text-navy-400 hover:text-navy-700 dark:hover:text-navy-300 transition-colors"
                           >
                             <span>
                               {expandedCards.has(service.slug)
@@ -340,7 +340,7 @@ export function DesenvolvimentoSection() {
                     {service.slug === "autoridade-local-360" ? (
                       <Button
                         variant="primary"
-                        className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 shadow-lg hover:shadow-xl transition-all duration-300"
+                        className="w-full bg-gradient-to-r from-navy-600 to-cyan-600 hover:from-navy-700 hover:to-cyan-700 shadow-lg hover:shadow-xl transition-all duration-300"
                         asChild
                       >
                         <Link href="/servicos-dev/autoridade-local-360">
@@ -353,7 +353,7 @@ export function DesenvolvimentoSection() {
                         {isMonthlyRecurring ? (
                           <Button
                             variant="primary"
-                            className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 shadow-lg hover:shadow-xl transition-all duration-300"
+                            className="w-full bg-gradient-to-r from-navy-600 to-cyan-600 hover:from-navy-700 hover:to-cyan-700 shadow-lg hover:shadow-xl transition-all duration-300"
                             asChild
                           >
                             <Link
@@ -376,7 +376,7 @@ export function DesenvolvimentoSection() {
                         ) : (
                           <Button
                             variant="primary"
-                            className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 shadow-lg hover:shadow-xl transition-all duration-300 group/btn"
+                            className="w-full bg-gradient-to-r from-navy-600 to-cyan-600 hover:from-navy-700 hover:to-cyan-700 shadow-lg hover:shadow-xl transition-all duration-300 group/btn"
                             asChild
                           >
                             <Link
@@ -405,7 +405,7 @@ export function DesenvolvimentoSection() {
                     ) : (
                       <Button
                         variant="primary"
-                        className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 shadow-lg hover:shadow-xl transition-all duration-300"
+                        className="w-full bg-gradient-to-r from-navy-600 to-cyan-600 hover:from-navy-700 hover:to-cyan-700 shadow-lg hover:shadow-xl transition-all duration-300"
                         asChild
                       >
                         <a

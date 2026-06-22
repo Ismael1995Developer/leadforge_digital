@@ -19,14 +19,14 @@ export default function TermosDeUso() {
 
         {/* Content */}
         <div className="prose prose-lg max-w-none dark:prose-invert">
-          <div className="bg-amber-50 dark:bg-amber-900/20 p-6 rounded-lg mb-8 border-l-4 border-amber-400">
+          <div className="bg-orange-50 dark:bg-orange-900/20 p-6 rounded-lg mb-8 border-l-4 border-orange-400">
             <div className="flex items-start gap-3">
-              <AlertTriangle className="h-6 w-6 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-1" />
+              <AlertTriangle className="h-6 w-6 text-orange-600 dark:text-orange-400 flex-shrink-0 mt-1" />
               <div>
-                <h2 className="text-xl font-semibold text-amber-800 dark:text-amber-200 mb-2">
+                <h2 className="text-xl font-semibold text-orange-800 dark:text-orange-200 mb-2">
                   Aviso Importante
                 </h2>
-                <p className="text-amber-700 dark:text-amber-300">
+                <p className="text-orange-700 dark:text-orange-300">
                   Ao utilizar nossos serviços, você concorda com estes termos.
                   Leia atentamente antes de contratar nossos serviços.
                 </p>

@@ -29,7 +29,7 @@ export function Projects() {
               className="overflow-hidden flex flex-col h-full"
             >
               <CardHeader className="pb-4">
-                <div className="aspect-video bg-gradient-to-br from-indigo-500 to-purple-600 rounded-lg mb-4 flex items-center justify-center relative overflow-hidden">
+                <div className="aspect-video bg-gradient-to-br from-navy-500 to-cyan-600 rounded-lg mb-4 flex items-center justify-center relative overflow-hidden">
                   {project.imagem ? (
                     <Image
                       src={project.imagem}
@@ -62,7 +62,7 @@ export function Projects() {
                   ))}
                 </div>
                 {project.resultado && (
-                  <div className="flex items-center text-sm text-emerald-600 dark:text-emerald-400 mb-4">
+                  <div className="flex items-center text-sm text-cyan-600 dark:text-cyan-400 mb-4">
                     <Zap className="h-4 w-4 mr-2" />
                     <span>{project.resultado}</span>
                   </div>

@@ -1,107 +1,68 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { Menu, X, Code2, Heart } from "lucide-react";
+import Image from "next/image";
+import { Menu, X } from "lucide-react";
 
 const navigation = [
-  { name: "Início", href: "/", anchor: false },
-  { name: "Criação de Sites", href: "/criacao-de-sites", anchor: false },
-  { name: "Serviços de Dev", href: "/servicos-dev", anchor: false },
-  { name: "Portfólio", href: "/portfolio", anchor: false },
-  { name: "Sobre", href: "/portfolio/sobre", anchor: false },
-  { name: "Contato", href: "/portfolio/contato", anchor: false },
+  { name: "Início", href: "/" },
+  { name: "Gestão de Tráfego", href: "/servicos/gestor-trafego" },
+  { name: "Desenvolvimento", href: "/servicos/desenvolvimento-moderno" },
+  { name: "WordPress", href: "/servicos/wordpress" },
+  { name: "Portfólio", href: "/portfolio" },
+  { name: "Contato", href: "/#contato" },
 ];
 
 function HeaderHomeComponent() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [userName, setUserName] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const savedName = localStorage.getItem("userName");
-      if (savedName) {
-        setUserName(savedName);
-      }
-    }
-  }, []);
-
-  const handleLinkClick = (href: string, e?: React.MouseEvent) => {
-    if (e) {
-      e.preventDefault();
-    }
-    setMobileMenuOpen(false);
-    if (href.startsWith("#")) {
-      // Se já estamos na home, fazer scroll suave
-      if (window.location.pathname === "/") {
-        const element = document.querySelector(href);
-        if (element) {
-          const headerOffset = 80; // Altura do header fixo
-          const elementPosition = element.getBoundingClientRect().top;
-          const offsetPosition =
-            elementPosition + window.pageYOffset - headerOffset;
-
-          window.scrollTo({
-            top: offsetPosition,
-            behavior: "smooth",
-          });
-        }
-      } else {
-        // Se estamos em outra página, navegar para a home com a âncora
-        window.location.href = `/${href}`;
-      }
-    }
-  };
 
   return (
-    <header className="fixed top-0 w-full bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-700 z-50">
+    <header className="fixed top-0 z-50 w-full border-b border-navy-900/10 bg-white/80 backdrop-blur-md dark:border-white/10 dark:bg-navy-950/80">
       <nav className="container mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex h-16 items-center justify-between">
           {/* Logo */}
-          <Link href="/" className="flex items-center space-x-2 group">
-            <div className="relative">
-              <Code2 className="h-8 w-8 text-indigo-600 dark:text-indigo-400 transition-transform group-hover:scale-110" />
-              <Heart className="h-3 w-3 text-red-500 absolute -top-1 -right-1 animate-pulse" />
-            </div>
-            <span className="text-xl font-bold text-zinc-900 dark:text-white">
-              José Ismael
+          <Link href="/" className="group flex items-center gap-2.5">
+            <Image
+              src="/logo-leadforge.png"
+              alt="LeadForge Digital"
+              width={40}
+              height={40}
+              priority
+              className="h-10 w-10 object-contain transition-transform group-hover:scale-105"
+            />
+            <span className="text-lg font-extrabold tracking-tight text-navy-900 dark:text-white">
+              LeadForge{" "}
+              <span className="bg-gradient-to-r from-orange-500 to-orange-400 bg-clip-text text-transparent">
+                Digital
+              </span>
             </span>
           </Link>
 
           {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center space-x-8">
-            {navigation.map((item) =>
-              item.anchor ? (
-                <a
-                  key={item.name}
-                  href={item.href}
-                  onClick={(e) => handleLinkClick(item.href, e)}
-                  className="text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
-                >
-                  {item.name}
-                </a>
-              ) : (
-                <Link
-                  key={item.name}
-                  href={item.href}
-                  className="text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  {item.name}
-                </Link>
-              ),
-            )}
-            {userName && (
-              <span className="text-sm text-zinc-500 dark:text-zinc-400">
-                Olá, {userName}! 👋
-              </span>
-            )}
+          <div className="hidden items-center gap-7 md:flex">
+            {navigation.map((item) => (
+              <Link
+                key={item.name}
+                href={item.href}
+                className="text-sm font-medium text-navy-800 transition-colors hover:text-cyan-600 dark:text-zinc-300 dark:hover:text-cyan-400"
+              >
+                {item.name}
+              </Link>
+            ))}
+            <Link
+              href="/#contato"
+              className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.03]"
+            >
+              Fale conosco
+            </Link>
           </div>
 
           {/* Mobile menu button */}
           <button
             type="button"
-            className="md:hidden p-2 rounded-md text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            aria-label="Abrir menu"
+            className="rounded-md p-2 text-navy-800 hover:bg-navy-50 dark:text-zinc-300 dark:hover:bg-white/5 md:hidden"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           >
             {mobileMenuOpen ? (
@@ -114,34 +75,25 @@ function HeaderHomeComponent() {
 
         {/* Mobile Navigation */}
         {mobileMenuOpen && (
-          <div className="md:hidden py-4 border-t border-zinc-200 dark:border-zinc-700">
+          <div className="border-t border-navy-900/10 py-4 dark:border-white/10 md:hidden">
             <div className="flex flex-col space-y-4">
-              {navigation.map((item) =>
-                item.anchor ? (
-                  <a
-                    key={item.name}
-                    href={item.href}
-                    onClick={(e) => handleLinkClick(item.href, e)}
-                    className="text-base font-medium text-zinc-700 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
-                  >
-                    {item.name}
-                  </a>
-                ) : (
-                  <Link
-                    key={item.name}
-                    href={item.href}
-                    className="text-base font-medium text-zinc-700 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                    onClick={() => setMobileMenuOpen(false)}
-                  >
-                    {item.name}
-                  </Link>
-                ),
-              )}
-              {userName && (
-                <span className="text-sm text-zinc-500 dark:text-zinc-400 pt-2 border-t border-zinc-200 dark:border-zinc-700">
-                  Olá, {userName}! 👋
-                </span>
-              )}
+              {navigation.map((item) => (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  className="text-base font-medium text-navy-800 transition-colors hover:text-cyan-600 dark:text-zinc-300 dark:hover:text-cyan-400"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  {item.name}
+                </Link>
+              ))}
+              <Link
+                href="/#contato"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-center text-sm font-semibold text-white"
+              >
+                Fale conosco
+              </Link>
             </div>
           </div>
         )}

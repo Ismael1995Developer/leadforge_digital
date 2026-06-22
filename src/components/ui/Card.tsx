@@ -12,7 +12,7 @@ export function Card({ children, className, hover = false }: CardProps) {
       className={cn(
         "rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-sm",
         hover &&
-          "hover:shadow-lg hover:shadow-indigo-500/10 transition-all duration-300 hover:-translate-y-1",
+          "hover:shadow-lg hover:shadow-navy-500/10 transition-all duration-300 hover:-translate-y-1",
         className,
       )}
     >

@@ -97,9 +97,9 @@ export function Contact() {
 
             <CardContent>
               {isSubmitted && (
-                <div className="mb-6 p-4 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg flex items-center">
-                  <CheckCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400 mr-3" />
-                  <p className="text-emerald-800 dark:text-emerald-200 font-medium">
+                <div className="mb-6 p-4 bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 rounded-lg flex items-center">
+                  <CheckCircle className="h-5 w-5 text-cyan-600 dark:text-cyan-400 mr-3" />
+                  <p className="text-cyan-800 dark:text-cyan-200 font-medium">
                     Mensagem enviada com sucesso! Entraremos em contato em
                     breve.
                   </p>
@@ -119,7 +119,7 @@ export function Contact() {
                       type="text"
                       id="nome"
                       {...register("nome")}
-                      className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
+                      className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-navy-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
                       placeholder="Seu nome completo"
                     />
                     {errors.nome && (
@@ -140,7 +140,7 @@ export function Contact() {
                       type="email"
                       id="email"
                       {...register("email")}
-                      className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
+                      className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-navy-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
                       placeholder="seu@email.com"
                     />
                     {errors.email && (
@@ -163,7 +163,7 @@ export function Contact() {
                       type="tel"
                       id="telefone"
                       {...register("telefone")}
-                      className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
+                      className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-navy-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
                       placeholder="(xx) xxxxx-xxxx"
                     />
                   </div>
@@ -178,7 +178,7 @@ export function Contact() {
                     <select
                       id="servico"
                       {...register("servico")}
-                      className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
+                      className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-navy-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
                     >
                       <option value="">Selecione um serviço</option>
                       <option value="landing-page">Landing Page</option>
@@ -209,7 +209,7 @@ export function Contact() {
                     id="mensagem"
                     rows={5}
                     {...register("mensagem")}
-                    className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white resize-none"
+                    className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-navy-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white resize-none"
                     placeholder="Conte-me mais sobre seu projeto..."
                   />
                   {errors.mensagem && (
@@ -272,7 +272,7 @@ export function Contact() {
                       href="https://wa.me/555499961487"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                      className="text-navy-600 dark:text-navy-400 hover:underline"
                     >
                       (54) 99996-1487
                     </a>
@@ -294,7 +294,7 @@ export function Contact() {
                     </p>
                     <a
                       href="mailto:ismael1995internacional@gmail.com"
-                      className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                      className="text-navy-600 dark:text-navy-400 hover:underline"
                     >
                       ismael1995internacional@gmail.com
                     </a>
@@ -303,8 +303,8 @@ export function Contact() {
 
                 <div className="flex items-start space-x-4">
                   <div className="flex-shrink-0">
-                    <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900 rounded-lg flex items-center justify-center">
-                      <MapPin className="h-6 w-6 text-purple-600 dark:text-purple-400" />
+                    <div className="w-12 h-12 bg-cyan-100 dark:bg-cyan-900 rounded-lg flex items-center justify-center">
+                      <MapPin className="h-6 w-6 text-cyan-600 dark:text-cyan-400" />
                     </div>
                   </div>
                   <div>
@@ -332,7 +332,7 @@ export function Contact() {
                 <Button
                   variant="outline"
                   size="lg"
-                  className="border-white text-white hover:bg-white hover:text-indigo-600"
+                  className="border-white text-white hover:bg-white hover:text-navy-600"
                   asChild
                 >
                   <a

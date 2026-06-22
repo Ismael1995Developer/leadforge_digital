@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: leadforge_db_dev
+    environment:
+      POSTGRES_DB: leadforge_dev
+      POSTGRES_USER: leadforge
+      POSTGRES_PASSWORD: leadforge_dev_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

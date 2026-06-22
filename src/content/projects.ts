@@ -7,6 +7,7 @@ export type Project = {
   github?: string;
   demo?: string;
   resultado?: string;
+  status?: "publicado" | "em-desenvolvimento";
 };
 
 export const projects: Project[] = [
@@ -50,16 +51,18 @@ export const projects: Project[] = [
     slug: "sistema-barbearia",
     titulo: "Sistema de Barbearia",
     resumo:
-      "Sistema completo para gestão de barbearia com agendamentos, controle de clientes, vendas e relatórios financeiros.",
+      "Sistema completo para gestão de barbearia: agendamentos online, controle de clientes, vendas e relatórios financeiros.",
     stack: ["Next.js", "TypeScript", "Tailwind CSS", "PostgreSQL"],
     resultado: "Redução de 60% no tempo de gestão",
+    status: "em-desenvolvimento",
   },
   {
     slug: "landing-page-beleza-feminina",
     titulo: "Landing Page Beleza Feminina",
     resumo:
-      "Landing page especializada em serviços de beleza feminina com design elegante e foco em agendamentos.",
+      "Landing page para salão de beleza com foco em agendamentos, depoimentos e campanhas de Meta Ads.",
     stack: ["Next.js", "TypeScript", "Tailwind CSS", "Meta Ads"],
     resultado: "Taxa de conversão 25% acima da média",
+    status: "em-desenvolvimento",
   },
 ];

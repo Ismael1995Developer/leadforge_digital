@@ -67,22 +67,22 @@ export function BeyondWebsiteSection() {
       <Container>
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16 animate-fade-in-up">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-navy-500/10 border border-navy-500/20 mb-6 backdrop-blur-sm">
-              <Sparkles className="h-4 w-4 text-navy-400" />
-              <span className="text-sm font-semibold text-navy-400">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-orange-400/10 border border-orange-400/20 mb-6 backdrop-blur-sm">
+              <Sparkles className="h-4 w-4 text-orange-400" />
+              <span className="text-sm font-semibold text-orange-400">
                 Muito além de um site
               </span>
             </div>
-            <h2 className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6 bg-gradient-to-r from-white via-navy-100 to-cyan-100 bg-clip-text text-transparent">
-              Desenvolvedor com visão de
+            <h2 className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6 bg-gradient-to-r from-white via-orange-100 to-cyan-100 bg-clip-text text-transparent">
+              Agência com visão de
               <br />
-              <span className="bg-gradient-to-r from-navy-300 via-cyan-300 to-orange-300 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-orange-300 via-cyan-300 to-cyan-300 bg-clip-text text-transparent">
                 crescimento digital
               </span>
             </h2>
             <p className="text-xl text-zinc-400 max-w-3xl mx-auto leading-relaxed">
-              Não entregamos apenas código. Criamos sistemas completos que geram
-              resultados reais para seu negócio.
+              Não entregamos apenas um site. Criamos presença digital completa
+              que gera leads, organiza atendimento e faz seu negócio crescer.
             </p>
           </div>
 
@@ -122,9 +122,9 @@ export function BeyondWebsiteSection() {
             <p className="text-lg text-zinc-400 mb-6">
               Pronto para transformar sua presença digital?
             </p>
-            <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-navy-500/20 to-cyan-500/20 border border-navy-500/30 backdrop-blur-sm">
-              <Target className="h-5 w-5 text-navy-400" />
-              <span className="text-sm font-semibold text-navy-300">
+            <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-orange-500/20 to-cyan-500/20 border border-orange-500/30 backdrop-blur-sm">
+              <Target className="h-5 w-5 text-orange-400" />
+              <span className="text-sm font-semibold text-orange-300">
                 Vamos conversar sobre seu projeto
               </span>
             </div>

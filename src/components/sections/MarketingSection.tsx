@@ -129,7 +129,9 @@ export function MarketingSection() {
                   {service.features.map((feature, index) => (
                     <li key={index} className="flex items-start space-x-3">
                       <Check className="mt-0.5 h-5 w-5 flex-shrink-0 text-orange-400" />
-                      <span className="text-sm text-navy-100/80">{feature}</span>
+                      <span className="text-sm text-navy-100/80">
+                        {feature}
+                      </span>
                     </li>
                   ))}
                 </ul>

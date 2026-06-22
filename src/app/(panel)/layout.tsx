@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Sun, LayoutDashboard, Users, ListTodo } from "lucide-react";
 import { SignOutButton } from "@/components/panel/SignOutButton";
+import { CommandPalette } from "@/components/panel/CommandPalette";
+import { PaletteHint } from "@/components/panel/PaletteHint";
 
 export default async function PanelLayout({
   children,
@@ -32,6 +34,9 @@ export default async function PanelLayout({
 
         {/* Navegação */}
         <nav className="flex-1 p-3">
+          <div className="mb-3">
+            <PaletteHint />
+          </div>
           <p className="text-navy-100/30 text-xs font-semibold uppercase tracking-wider px-3 mb-2">
             Menu
           </p>
@@ -91,6 +96,9 @@ export default async function PanelLayout({
 
       {/* Conteúdo principal */}
       <main className="flex-1 overflow-auto">{children}</main>
+
+      {/* Captura Rápida (Cmd/Ctrl+K) — disponível em todo o painel */}
+      <CommandPalette />
     </div>
   );
 }

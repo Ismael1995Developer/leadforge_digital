@@ -1,0 +1,172 @@
+/**
+ * Espaços de trabalho (workspaces) do LeadForge OS — fonte ÚNICA de verdade.
+ *
+ * Cada espaço define seu nome, identidade visual, colunas do Kanban, rótulos
+ * das abas e segmentos de cliente. Trocar de espaço muda o conteúdo de todo o
+ * painel (clientes, tarefas, Meu Dia, Dashboard) — os dados são isolados pelo
+ * campo `space` em Client/Task.
+ *
+ * Este módulo é seguro para client e server (sem dependências de runtime).
+ */
+
+import type { TaskStatus } from "@prisma/client";
+
+export const SPACE_COOKIE = "lf_space";
+
+export type SpaceId = "marketing" | "solar";
+
+export const SPACE_IDS: SpaceId[] = ["marketing", "solar"];
+export const DEFAULT_SPACE: SpaceId = "marketing";
+
+export interface KanbanColumn {
+  status: TaskStatus;
+  label: string;
+}
+
+export interface SpaceAccent {
+  /** Gradiente do badge/logo do espaço (classes Tailwind literais). */
+  badge: string;
+  /** Cor de texto de destaque. */
+  text: string;
+  /** Cor de fundo do "dot" indicador. */
+  dot: string;
+}
+
+export interface SpaceConfig {
+  id: SpaceId;
+  /** Nome exibido no seletor de espaço e no cabeçalho. */
+  name: string;
+  /** Subtítulo curto (área de atuação). */
+  tagline: string;
+  /** Letra do badge do espaço. */
+  initial: string;
+  accent: SpaceAccent;
+  /** Sugestões de segmento para o cadastro de cliente neste espaço. */
+  segments: string[];
+  /** Rótulos das abas que mudam por espaço. */
+  nav: {
+    /** Aba inicial (rota /dashboard). */
+    home: string;
+    /** Aba do Kanban (rota /dashboard/tarefas). */
+    board: string;
+  };
+  board: {
+    /** Colunas exibidas no Kanban, na ordem. */
+    columns: KanbanColumn[];
+    /** Status inicial de uma tarefa criada neste espaço. */
+    defaultStatus: TaskStatus;
+    /** Status considerados "concluído" (saem de ativas, contam como done). */
+    doneStatuses: TaskStatus[];
+    /** Status que tiram a tarefa do radar (concluído + cancelado/perdido). */
+    inactiveStatuses: TaskStatus[];
+  };
+}
+
+export const SPACES: Record<SpaceId, SpaceConfig> = {
+  // -------------------------------------------------------------------------
+  // Marketing & Software — o espaço original (LeadForge Digital)
+  // -------------------------------------------------------------------------
+  marketing: {
+    id: "marketing",
+    name: "LeadForge Digital",
+    tagline: "Marketing, Tráfego & Software",
+    initial: "L",
+    accent: {
+      badge: "from-orange-500 to-orange-400",
+      text: "text-orange-400",
+      dot: "bg-orange-400",
+    },
+    segments: [
+      "beleza",
+      "advocacia",
+      "petshop",
+      "saúde",
+      "alimentação",
+      "comércio local",
+      "serviços",
+      "outro",
+    ],
+    nav: { home: "Meu Dia", board: "Tarefas" },
+    board: {
+      columns: [
+        { status: "BACKLOG", label: "Backlog" },
+        { status: "TODO", label: "A Fazer" },
+        { status: "IN_PROGRESS", label: "Em Andamento" },
+        { status: "WAITING_CLIENT", label: "Aguardando Cliente" },
+        { status: "REVIEW", label: "Em Revisão" },
+        { status: "DONE", label: "Concluído" },
+      ],
+      defaultStatus: "BACKLOG",
+      doneStatuses: ["DONE"],
+      inactiveStatuses: ["DONE", "CANCELLED"],
+    },
+  },
+
+  // -------------------------------------------------------------------------
+  // Energia Solar / Engenharia Elétrica — Ultratech Sistemas
+  // -------------------------------------------------------------------------
+  solar: {
+    id: "solar",
+    name: "Ultratech Sistemas",
+    tagline: "Energia Solar & Engenharia Elétrica",
+    initial: "U",
+    accent: {
+      badge: "from-cyan-500 to-cyan-400",
+      text: "text-cyan-400",
+      dot: "bg-cyan-400",
+    },
+    segments: [
+      "residencial",
+      "comercial",
+      "rural",
+      "industrial",
+      "poder público",
+      "outro",
+    ],
+    nav: { home: "Meu Dia", board: "Projetos" },
+    board: {
+      columns: [
+        { status: "SOLAR_LEAD", label: "Lead" },
+        { status: "SOLAR_TECH_VISIT", label: "Visita Técnica" },
+        { status: "SOLAR_PROPOSAL", label: "Proposta" },
+        { status: "SOLAR_NEGOTIATION", label: "Negociação" },
+        { status: "SOLAR_CONTRACT", label: "Contrato" },
+        { status: "SOLAR_PROJECT", label: "Projeto/Homologação" },
+        { status: "SOLAR_INSTALL", label: "Instalação" },
+        { status: "SOLAR_DONE", label: "Concluído" },
+      ],
+      defaultStatus: "SOLAR_LEAD",
+      doneStatuses: ["SOLAR_DONE"],
+      inactiveStatuses: ["SOLAR_DONE"],
+    },
+  },
+};
+
+export function isSpaceId(value: unknown): value is SpaceId {
+  return value === "marketing" || value === "solar";
+}
+
+/** Retorna a config do espaço (fallback para o padrão se inválido). */
+export function getSpace(id: unknown): SpaceConfig {
+  return isSpaceId(id) ? SPACES[id] : SPACES[DEFAULT_SPACE];
+}
+
+/** Lista enxuta para o seletor (sem expor detalhes internos). */
+export interface SpaceOption {
+  id: SpaceId;
+  name: string;
+  tagline: string;
+  initial: string;
+  accent: SpaceAccent;
+}
+
+export const SPACE_OPTIONS: SpaceOption[] = SPACE_IDS.map((id) => {
+  const s = SPACES[id];
+  return {
+    id: s.id,
+    name: s.name,
+    tagline: s.tagline,
+    initial: s.initial,
+    accent: s.accent,
+  };
+});

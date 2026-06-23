@@ -51,7 +51,13 @@ function Field({
   );
 }
 
-export function ClienteDetail({ id }: { id: string }) {
+export function ClienteDetail({
+  id,
+  segments,
+}: {
+  id: string;
+  segments: string[];
+}) {
   const router = useRouter();
   const [client, setClient] = useState<ClientDTO | null>(null);
   const [loading, setLoading] = useState(true);
@@ -232,6 +238,7 @@ export function ClienteDetail({ id }: { id: string }) {
         <Modal title="Editar cliente" onClose={() => setEditing(false)}>
           <ClienteForm
             initial={client}
+            segments={segments}
             onCancel={() => setEditing(false)}
             onSuccess={(updated) => {
               setClient(updated);

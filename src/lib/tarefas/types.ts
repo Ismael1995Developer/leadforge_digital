@@ -6,6 +6,7 @@ import type { Task, TaskStatus, Priority } from "@prisma/client";
 
 export type { TaskStatus, Priority };
 
+/** Universo de status (as colunas exibidas por espaço vêm de lib/spaces/config). */
 export const TASK_STATUSES: TaskStatus[] = [
   "BACKLOG",
   "TODO",
@@ -14,19 +15,19 @@ export const TASK_STATUSES: TaskStatus[] = [
   "REVIEW",
   "DONE",
   "CANCELLED",
+  "SOLAR_LEAD",
+  "SOLAR_TECH_VISIT",
+  "SOLAR_PROPOSAL",
+  "SOLAR_NEGOTIATION",
+  "SOLAR_CONTRACT",
+  "SOLAR_PROJECT",
+  "SOLAR_INSTALL",
+  "SOLAR_DONE",
 ];
 
-/** Colunas exibidas no Kanban (CANCELLED fica fora do board, acessível por filtro). */
-export const BOARD_STATUSES: TaskStatus[] = [
-  "BACKLOG",
-  "TODO",
-  "IN_PROGRESS",
-  "WAITING_CLIENT",
-  "REVIEW",
-  "DONE",
-];
-
+/** Rótulos PT-BR de todos os status (usados em qualquer espaço). */
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  // Marketing & Software
   BACKLOG: "Backlog",
   TODO: "A Fazer",
   IN_PROGRESS: "Em Andamento",
@@ -34,6 +35,15 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   REVIEW: "Em Revisão",
   DONE: "Concluído",
   CANCELLED: "Cancelado",
+  // Energia Solar (Ultratech)
+  SOLAR_LEAD: "Lead",
+  SOLAR_TECH_VISIT: "Visita Técnica",
+  SOLAR_PROPOSAL: "Proposta",
+  SOLAR_NEGOTIATION: "Negociação",
+  SOLAR_CONTRACT: "Contrato",
+  SOLAR_PROJECT: "Projeto/Homologação",
+  SOLAR_INSTALL: "Instalação",
+  SOLAR_DONE: "Concluído",
 };
 
 export const PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];

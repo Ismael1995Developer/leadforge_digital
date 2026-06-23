@@ -12,6 +12,7 @@ import {
   type ClientStatus,
   type ClientListResult,
 } from "@/lib/clientes/types";
+import type { SpaceConfig } from "@/lib/spaces/config";
 
 const EMPTY_STATS: ClientListResult["stats"] = {
   total: 0,
@@ -22,7 +23,7 @@ const EMPTY_STATS: ClientListResult["stats"] = {
   cancelled: 0,
 };
 
-export function ClientesList() {
+export function ClientesList({ space }: { space: SpaceConfig }) {
   const router = useRouter();
   const [data, setData] = useState<ClientListResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,13 +75,13 @@ export function ClientesList() {
       {/* Cabeçalho */}
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Users className="h-6 w-6 text-orange-400" />
+          <Users className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">Clientes</h1>
         </div>
         <button
           type="button"
           onClick={() => setShowForm(true)}
-          className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
+          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
         >
           <Plus className="h-4 w-4" />
           Novo cliente
@@ -218,6 +219,7 @@ export function ClientesList() {
       {showForm && (
         <Modal title="Novo cliente" onClose={() => setShowForm(false)}>
           <ClienteForm
+            segments={space.segments}
             onCancel={() => setShowForm(false)}
             onSuccess={() => {
               setShowForm(false);

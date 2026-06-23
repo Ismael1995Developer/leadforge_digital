@@ -24,13 +24,14 @@ model User {
 model Client {
   id          String       @id @default(cuid())
   tenantId    String       @default("leadforge")
+  space       String       @default("marketing") // espaço de trabalho: marketing | solar
   companyName String
   contactName String?
   whatsapp    String?
   email       String?
   website     String?
   instagram   String?
-  segment     String? // beleza, advocacia, petshop...
+  segment     String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
   status      ClientStatus @default(LEAD)
   startDate   DateTime?
   notes       String?
@@ -41,7 +42,7 @@ model Client {
 
   tasks Task[]
 
-  @@index([tenantId, status])
+  @@index([tenantId, space, status])
 }
 
 enum ClientStatus {
@@ -57,6 +58,7 @@ enum ClientStatus {
 model Task {
   id           String     @id @default(cuid())
   tenantId     String     @default("leadforge")
+  space        String     @default("marketing") // espaço de trabalho: marketing | solar
   title        String
   description  String?
   clientId     String?
@@ -74,10 +76,13 @@ model Task {
 
   client Client? @relation(fields: [clientId], references: [id])
 
-  @@index([tenantId, status, position])
+  @@index([tenantId, space, status, position])
 }
 
+// Status do Kanban. As colunas exibidas por espaço são definidas em
+// src/lib/spaces/config.ts — este enum é o universo de valores possíveis.
 enum TaskStatus {
+  // Espaço Marketing & Software (LeadForge Digital)
   BACKLOG
   TODO
   IN_PROGRESS
@@ -85,6 +90,15 @@ enum TaskStatus {
   REVIEW
   DONE
   CANCELLED
+  // Espaço Energia Solar / Engenharia Elétrica (Ultratech Sistemas)
+  SOLAR_LEAD
+  SOLAR_TECH_VISIT
+  SOLAR_PROPOSAL
+  SOLAR_NEGOTIATION
+  SOLAR_CONTRACT
+  SOLAR_PROJECT
+  SOLAR_INSTALL
+  SOLAR_DONE
 }
 
 enum Priority {

@@ -6,6 +6,7 @@
 import { prisma } from "@/lib/prisma";
 import type { ClientStatus, Prisma } from "@prisma/client";
 import { CLIENT_STATUSES } from "@/lib/clientes/types";
+import { getActiveSpace } from "@/lib/spaces/server";
 import {
   TASK_STATUSES,
   type TaskStatus,
@@ -34,15 +35,21 @@ function zero<T extends string>(keys: T[]): Record<T, number> {
 }
 
 export async function getDashboardKpis(): Promise<DashboardKpis> {
+  const space = await getActiveSpace();
+  const inactive = space.board.inactiveStatuses;
+  const done = space.board.doneStatuses;
+
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
   const clientBase: Prisma.ClientWhereInput = {
     tenantId: TENANT_ID,
+    space: space.id,
     deletedAt: null,
   };
   const taskBase: Prisma.TaskWhereInput = {
     tenantId: TENANT_ID,
+    space: space.id,
     deletedAt: null,
   };
 
@@ -67,14 +74,14 @@ export async function getDashboardKpis(): Promise<DashboardKpis> {
     }),
     prisma.task.groupBy({
       by: ["priority"],
-      where: { ...taskBase, status: { notIn: ["DONE", "CANCELLED"] } },
+      where: { ...taskBase, status: { notIn: inactive } },
       _count: { _all: true },
     }),
-    prisma.task.count({ where: { ...taskBase, status: "DONE" } }),
+    prisma.task.count({ where: { ...taskBase, status: { in: done } } }),
     prisma.task.count({
       where: {
         ...taskBase,
-        status: { notIn: ["DONE", "CANCELLED"] },
+        status: { notIn: inactive },
         dueDate: { lt: today },
       },
     }),
@@ -90,9 +97,9 @@ export async function getDashboardKpis(): Promise<DashboardKpis> {
   for (const g of taskActivePriorityGroups)
     tasksByPriority[g.priority] = g._count._all;
 
-  const active = TASK_STATUSES.filter(
-    (s) => s !== "DONE" && s !== "CANCELLED",
-  ).reduce((sum, s) => sum + tasksByStatus[s], 0);
+  const active = taskStatusGroups
+    .filter((g) => !inactive.includes(g.status))
+    .reduce((sum, g) => sum + g._count._all, 0);
 
   return {
     clients: { total: clientTotal, byStatus: clientsByStatus },

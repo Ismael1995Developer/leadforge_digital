@@ -5,6 +5,9 @@ import { Sun, LayoutDashboard, Users, ListTodo } from "lucide-react";
 import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
 import { PaletteHint } from "@/components/panel/PaletteHint";
+import { SpaceSwitcher } from "@/components/panel/SpaceSwitcher";
+import { getActiveSpace } from "@/lib/spaces/server";
+import { SPACE_OPTIONS } from "@/lib/spaces/config";
 
 export default async function PanelLayout({
   children,
@@ -14,22 +17,18 @@ export default async function PanelLayout({
   const session = await auth();
   if (!session) redirect("/login");
 
+  const space = await getActiveSpace();
+
   return (
     <div className="min-h-screen bg-navy-950 flex">
       {/* Sidebar */}
       <aside className="w-60 bg-navy-900/80 border-r border-white/5 flex flex-col shrink-0">
-        {/* Logo */}
-        <div className="p-5 border-b border-white/5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-orange-400 flex items-center justify-center shrink-0">
-              <span className="text-white font-black text-sm leading-none">
-                L
-              </span>
-            </div>
-            <span className="text-white font-bold text-sm">
-              LeadForge <span className="text-orange-400">OS</span>
-            </span>
-          </div>
+        {/* Produto + seletor de espaço */}
+        <div className="p-3 border-b border-white/5">
+          <p className="px-1 mb-2 text-[10px] font-semibold uppercase tracking-widest text-navy-100/30">
+            LeadForge <span className="text-navy-100/50">OS</span>
+          </p>
+          <SpaceSwitcher options={SPACE_OPTIONS} activeId={space.id} />
         </div>
 
         {/* Navegação */}
@@ -47,7 +46,7 @@ export default async function PanelLayout({
                 className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
               >
                 <Sun className="h-4 w-4" />
-                Meu Dia
+                {space.nav.home}
               </Link>
             </li>
             <li>
@@ -74,7 +73,7 @@ export default async function PanelLayout({
                 className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
               >
                 <ListTodo className="h-4 w-4" />
-                Tarefas
+                {space.nav.board}
               </Link>
             </li>
           </ul>
@@ -98,7 +97,7 @@ export default async function PanelLayout({
       <main className="flex-1 overflow-auto">{children}</main>
 
       {/* Captura Rápida (Cmd/Ctrl+K) — disponível em todo o painel */}
-      <CommandPalette />
+      <CommandPalette homeLabel={space.nav.home} boardLabel={space.nav.board} />
     </div>
   );
 }

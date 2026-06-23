@@ -9,13 +9,9 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { CLIENT_STATUSES, CLIENT_STATUS_LABELS } from "@/lib/clientes/types";
-import {
-  TASK_STATUSES,
-  TASK_STATUS_LABELS,
-  PRIORITY_LABELS,
-  type Priority,
-} from "@/lib/tarefas/types";
+import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
 import type { DashboardKpis } from "@/lib/dashboard/kpis";
+import type { SpaceConfig } from "@/lib/spaces/config";
 
 const PRIORITIES_ORDER: Priority[] = ["URGENT", "HIGH", "MEDIUM", "LOW"];
 
@@ -80,7 +76,7 @@ function Distribution({
   );
 }
 
-export function Dashboard() {
+export function Dashboard({ space }: { space: SpaceConfig }) {
   const [data, setData] = useState<DashboardKpis | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -97,7 +93,7 @@ export function Dashboard() {
   return (
     <div className="p-8">
       <div className="mb-6 flex items-center gap-3">
-        <LayoutDashboard className="h-6 w-6 text-orange-400" />
+        <LayoutDashboard className={`h-6 w-6 ${space.accent.text}`} />
         <h1 className="text-2xl font-bold text-white">Dashboard</h1>
       </div>
 
@@ -142,10 +138,10 @@ export function Dashboard() {
             }))}
           />
           <Distribution
-            title="Tarefas por status"
-            rows={TASK_STATUSES.map((s) => ({
-              label: TASK_STATUS_LABELS[s],
-              value: t?.byStatus[s] ?? 0,
+            title={`${space.nav.board} por status`}
+            rows={space.board.columns.map((col) => ({
+              label: col.label,
+              value: t?.byStatus[col.status] ?? 0,
             }))}
           />
           <Distribution

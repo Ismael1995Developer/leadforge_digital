@@ -17,6 +17,7 @@ import {
   type TaskDTO,
 } from "@/lib/tarefas/types";
 import type { MeuDiaResult } from "@/lib/dashboard/repository";
+import type { SpaceConfig } from "@/lib/spaces/config";
 
 const PRIORITY_DOT: Record<Priority, string> = {
   LOW: "bg-navy-100/40",
@@ -122,7 +123,13 @@ function Section({
   );
 }
 
-export function MeuDia({ userName }: { userName: string }) {
+export function MeuDia({
+  userName,
+  space,
+}: {
+  userName: string;
+  space: SpaceConfig;
+}) {
   const router = useRouter();
   const [data, setData] = useState<MeuDiaResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -160,8 +167,8 @@ export function MeuDia({ userName }: { userName: string }) {
     <div className="p-8">
       <div className="mb-6">
         <div className="mb-1 flex items-center gap-3">
-          <Sun className="h-6 w-6 text-orange-400" />
-          <h1 className="text-2xl font-bold text-white">Meu Dia</h1>
+          <Sun className={`h-6 w-6 ${space.accent.text}`} />
+          <h1 className="text-2xl font-bold text-white">{space.nav.home}</h1>
         </div>
         <p className="ml-9 text-sm text-navy-100/50">
           Bom trabalho, {userName} — aqui está o foco de hoje.

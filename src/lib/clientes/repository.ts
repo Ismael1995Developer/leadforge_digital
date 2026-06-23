@@ -6,6 +6,7 @@
 import { prisma } from "@/lib/prisma";
 import type { Client, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
+import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { ClientDTO, ClientListFilters, ClientListResult } from "./types";
 import type { ClientCreateInput, ClientUpdateInput } from "./validation";
 
@@ -40,10 +41,12 @@ function toPrismaData(
 export async function listClients(
   filters: ClientListFilters,
 ): Promise<ClientListResult> {
+  const space = await getActiveSpaceId();
   const page = Math.max(1, filters.page ?? 1);
 
   const where: Prisma.ClientWhereInput = {
     tenantId: TENANT_ID,
+    space,
     deletedAt: null,
   };
   if (filters.status) where.status = filters.status;
@@ -61,6 +64,7 @@ export async function listClients(
 
   const statsBase: Prisma.ClientWhereInput = {
     tenantId: TENANT_ID,
+    space,
     deletedAt: null,
   };
 
@@ -97,8 +101,9 @@ export async function listClients(
 }
 
 export async function getClient(id: string): Promise<ClientDTO | null> {
+  const space = await getActiveSpaceId();
   const c = await prisma.client.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
+    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
   });
   return c ? toClientDTO(c) : null;
 }
@@ -107,10 +112,12 @@ export async function createClient(
   input: ClientCreateInput,
   userId?: string,
 ): Promise<ClientDTO> {
+  const space = await getActiveSpaceId();
   const c = await prisma.client.create({
     data: {
       ...(toPrismaData(input) as Prisma.ClientUncheckedCreateInput),
       tenantId: TENANT_ID,
+      space,
       createdById: userId ?? null,
     },
   });

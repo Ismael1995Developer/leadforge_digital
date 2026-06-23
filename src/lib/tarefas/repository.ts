@@ -6,8 +6,8 @@
 import { prisma } from "@/lib/prisma";
 import type { Task, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
+import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
 import {
-  TASK_STATUSES,
   type ChecklistItem,
   type TaskBoard,
   type TaskDTO,
@@ -55,12 +55,15 @@ const includeClient = {
   client: { select: { companyName: true } },
 } satisfies Prisma.TaskInclude;
 
-/** Board completo agrupado por status (cada coluna ordenada por posição). */
+/** Board do espaço ativo — apenas as colunas configuradas, ordenadas. */
 export async function getBoard(
   filters: TaskListFilters = {},
 ): Promise<TaskBoard> {
+  const space = await getActiveSpace();
+
   const where: Prisma.TaskWhereInput = {
     tenantId: TENANT_ID,
+    space: space.id,
     deletedAt: null,
   };
   if (filters.clientId) where.clientId = filters.clientId;
@@ -80,15 +83,17 @@ export async function getBoard(
   });
 
   const board = Object.fromEntries(
-    TASK_STATUSES.map((s) => [s, [] as TaskDTO[]]),
+    space.board.columns.map((c) => [c.status, [] as TaskDTO[]]),
   ) as TaskBoard;
-  for (const row of rows) board[row.status].push(toTaskDTO(row));
+  // Só agrupa em colunas conhecidas do espaço (status fora do board é ignorado).
+  for (const row of rows) board[row.status]?.push(toTaskDTO(row));
   return board;
 }
 
 export async function getTask(id: string): Promise<TaskDTO | null> {
+  const space = await getActiveSpaceId();
   const t = await prisma.task.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
+    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
     include: includeClient,
   });
   return t ? toTaskDTO(t) : null;
@@ -98,16 +103,18 @@ export async function createTask(
   input: TaskCreateInput,
   userId?: string,
 ): Promise<TaskDTO> {
-  const status = input.status ?? "BACKLOG";
-  // Nova tarefa entra no fim da coluna.
+  const space = await getActiveSpace();
+  const status = input.status ?? space.board.defaultStatus;
+  // Nova tarefa entra no fim da coluna (dentro do espaço).
   const count = await prisma.task.count({
-    where: { tenantId: TENANT_ID, status, deletedAt: null },
+    where: { tenantId: TENANT_ID, space: space.id, status, deletedAt: null },
   });
 
   const t = await prisma.task.create({
     data: {
       ...(toPrismaData(input) as Prisma.TaskUncheckedCreateInput),
       tenantId: TENANT_ID,
+      space: space.id,
       status,
       position: count,
       createdById: userId ?? null,
@@ -138,13 +145,14 @@ export async function moveTask(
   status: TaskDTO["status"],
   position: number,
 ): Promise<void> {
+  const space = await getActiveSpaceId();
   const moved = await prisma.task.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
+    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
   });
   if (!moved) throw new NotFoundError("Tarefa não encontrada");
 
   const others = await prisma.task.findMany({
-    where: { tenantId: TENANT_ID, status, deletedAt: null, NOT: { id } },
+    where: { tenantId: TENANT_ID, space, status, deletedAt: null, NOT: { id } },
     orderBy: { position: "asc" },
     select: { id: true },
   });

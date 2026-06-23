@@ -51,6 +51,8 @@ export interface SpaceConfig {
   showCrm: boolean;
   /** Exibe o módulo Financeiro (contas a receber/pagar, mensalidades). */
   showFinance: boolean;
+  /** Exibe o módulo Automações (integração N8N). */
+  showAutomations: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Rótulos das abas que mudam por espaço. */
@@ -90,6 +92,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCommercial: true,
     showCrm: true,
     showFinance: true,
+    showAutomations: true,
     segments: [
       "beleza",
       "advocacia",
@@ -133,6 +136,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCommercial: false,
     showCrm: false,
     showFinance: false,
+    showAutomations: false,
     segments: [
       "residencial",
       "comercial",
@@ -177,6 +181,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCommercial: false,
     showCrm: false,
     showFinance: false,
+    showAutomations: false,
     segments: [],
     nav: { home: "Meu Dia", board: "Tarefas" },
     board: {

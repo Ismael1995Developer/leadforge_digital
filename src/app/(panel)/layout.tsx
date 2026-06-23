@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Wallet,
   Wrench,
+  Zap,
 } from "lucide-react";
 import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
@@ -135,6 +136,17 @@ export default async function PanelLayout({
                 </Link>
               </li>
             )}
+            {space.showAutomations && (
+              <li>
+                <Link
+                  href="/dashboard/automacoes"
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
+                >
+                  <Zap className="h-4 w-4" />
+                  Automações
+                </Link>
+              </li>
+            )}
             {space.showCrm && (
               <li>
                 <Link
@@ -183,6 +195,7 @@ export default async function PanelLayout({
         showCommercial={space.showCommercial}
         showCrm={space.showCrm}
         showFinance={space.showFinance}
+        showAutomations={space.showAutomations}
       />
     </div>
   );

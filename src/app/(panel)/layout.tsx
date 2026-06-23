@@ -58,15 +58,17 @@ export default async function PanelLayout({
                 Dashboard
               </Link>
             </li>
-            <li>
-              <Link
-                href="/dashboard/clientes"
-                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
-              >
-                <Users className="h-4 w-4" />
-                Clientes
-              </Link>
-            </li>
+            {space.showClients && (
+              <li>
+                <Link
+                  href="/dashboard/clientes"
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
+                >
+                  <Users className="h-4 w-4" />
+                  Clientes
+                </Link>
+              </li>
+            )}
             <li>
               <Link
                 href="/dashboard/tarefas"
@@ -97,7 +99,11 @@ export default async function PanelLayout({
       <main className="flex-1 overflow-auto">{children}</main>
 
       {/* Captura Rápida (Cmd/Ctrl+K) — disponível em todo o painel */}
-      <CommandPalette homeLabel={space.nav.home} boardLabel={space.nav.board} />
+      <CommandPalette
+        homeLabel={space.nav.home}
+        boardLabel={space.nav.board}
+        showClients={space.showClients}
+      />
     </div>
   );
 }

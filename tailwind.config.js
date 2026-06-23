@@ -4,6 +4,9 @@ module.exports = {
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+    // lib inclui a config de espaços (src/lib/spaces/config.ts), onde ficam as
+    // classes de cor (accent) de cada espaço — precisam ser escaneadas aqui.
+    "./src/lib/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   // dark: apenas via classe manual — site marketing sempre light; painel admin pode ativar
   darkMode: "class",

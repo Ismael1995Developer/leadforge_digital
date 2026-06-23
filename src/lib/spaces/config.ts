@@ -13,9 +13,9 @@ import type { TaskStatus } from "@prisma/client";
 
 export const SPACE_COOKIE = "lf_space";
 
-export type SpaceId = "marketing" | "solar";
+export type SpaceId = "marketing" | "solar" | "myfamily";
 
-export const SPACE_IDS: SpaceId[] = ["marketing", "solar"];
+export const SPACE_IDS: SpaceId[] = ["marketing", "solar", "myfamily"];
 export const DEFAULT_SPACE: SpaceId = "marketing";
 
 export interface KanbanColumn {
@@ -41,6 +41,9 @@ export interface SpaceConfig {
   /** Letra do badge do espaço. */
   initial: string;
   accent: SpaceAccent;
+  /** Exibe o módulo Clientes (nav, KPIs, vínculo de tarefa). Espaços internos
+   *  (ex.: trabalho CLT) não têm carteira de clientes. */
+  showClients: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Rótulos das abas que mudam por espaço. */
@@ -76,6 +79,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       text: "text-orange-400",
       dot: "bg-orange-400",
     },
+    showClients: true,
     segments: [
       "beleza",
       "advocacia",
@@ -115,6 +119,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       text: "text-cyan-400",
       dot: "bg-cyan-400",
     },
+    showClients: true,
     segments: [
       "residencial",
       "comercial",
@@ -140,10 +145,40 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       inactiveStatuses: ["SOLAR_DONE"],
     },
   },
+
+  // -------------------------------------------------------------------------
+  // MyFamily — execução de serviços/tarefas (trabalho CLT, espaço interno)
+  // Reaproveita os status existentes (sem carteira de clientes).
+  // -------------------------------------------------------------------------
+  myfamily: {
+    id: "myfamily",
+    name: "MyFamily",
+    tagline: "Execução & Tarefas (CLT)",
+    initial: "M",
+    accent: {
+      badge: "from-emerald-500 to-emerald-400",
+      text: "text-emerald-400",
+      dot: "bg-emerald-400",
+    },
+    showClients: false,
+    segments: [],
+    nav: { home: "Meu Dia", board: "Tarefas" },
+    board: {
+      columns: [
+        { status: "TODO", label: "A Fazer" },
+        { status: "IN_PROGRESS", label: "Em Andamento" },
+        { status: "REVIEW", label: "Em Revisão" },
+        { status: "DONE", label: "Concluído" },
+      ],
+      defaultStatus: "TODO",
+      doneStatuses: ["DONE"],
+      inactiveStatuses: ["DONE", "CANCELLED"],
+    },
+  },
 };
 
 export function isSpaceId(value: unknown): value is SpaceId {
-  return value === "marketing" || value === "solar";
+  return value === "marketing" || value === "solar" || value === "myfamily";
 }
 
 /** Retorna a config do espaço (fallback para o padrão se inválido). */

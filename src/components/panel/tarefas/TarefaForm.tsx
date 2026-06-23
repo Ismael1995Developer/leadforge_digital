@@ -59,6 +59,8 @@ interface TarefaFormProps {
   defaultStatus?: TaskStatus;
   /** Colunas/status disponíveis no espaço ativo (para o seletor de status). */
   statusOptions: KanbanColumn[];
+  /** Exibe o vínculo com cliente (espaços internos não têm clientes). */
+  showClients?: boolean;
   onSuccess: (task: TaskDTO) => void;
   onCancel: () => void;
 }
@@ -71,6 +73,7 @@ export function TarefaForm({
   initial,
   defaultStatus,
   statusOptions,
+  showClients = true,
   onSuccess,
   onCancel,
 }: TarefaFormProps) {
@@ -96,8 +99,9 @@ export function TarefaForm({
         },
   });
 
-  // Carrega clientes para o seletor de vínculo.
+  // Carrega clientes para o seletor de vínculo (apenas se o espaço usa clientes).
   useEffect(() => {
+    if (!showClients) return;
     fetch("/api/painel/clientes?page=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
@@ -111,7 +115,7 @@ export function TarefaForm({
         }
       })
       .catch(() => {});
-  }, []);
+  }, [showClients]);
 
   const addChecklistItem = () => {
     const text = newItem.trim();
@@ -185,21 +189,27 @@ export function TarefaForm({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="clientId">
-            Cliente
-          </label>
-          <select id="clientId" className={inputCls} {...register("clientId")}>
-            <option value="" className="bg-navy-950">
-              Sem cliente
-            </option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id} className="bg-navy-950">
-                {c.companyName}
+        {showClients && (
+          <div>
+            <label className={labelCls} htmlFor="clientId">
+              Cliente
+            </label>
+            <select
+              id="clientId"
+              className={inputCls}
+              {...register("clientId")}
+            >
+              <option value="" className="bg-navy-950">
+                Sem cliente
               </option>
-            ))}
-          </select>
-        </div>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id} className="bg-navy-950">
+                  {c.companyName}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div>
           <label className={labelCls} htmlFor="priority">
             Prioridade

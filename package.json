@@ -40,7 +40,8 @@
     "db:seed": "prisma db seed",
     "db:seed-clickup": "tsx prisma/seed-clickup.ts",
     "db:seed-comercial": "tsx prisma/seed-comercial.ts",
-    "db:seed-templates": "tsx prisma/seed-templates.ts"
+    "db:seed-templates": "tsx prisma/seed-templates.ts",
+    "db:seed-myfamily": "tsx prisma/seed-myfamily.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

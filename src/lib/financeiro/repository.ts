@@ -1,0 +1,180 @@
+/**
+ * Repositório do módulo Financeiro — contas a receber/pagar + KPIs.
+ * Escopado pelo espaço ativo; soft delete; "em atraso" derivado.
+ */
+
+import { prisma } from "@/lib/prisma";
+import type { Invoice, Prisma } from "@prisma/client";
+import { NotFoundError } from "@/lib/api";
+import { getActiveSpaceId } from "@/lib/spaces/server";
+import type { InvoiceDTO, InvoiceListFilters, FinanceStats } from "./types";
+import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
+
+const TENANT_ID = "leadforge";
+
+type InvoiceWithClient = Invoice & { client?: { companyName: string } | null };
+
+function startOfToday(): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+export function toInvoiceDTO(i: InvoiceWithClient): InvoiceDTO {
+  return {
+    ...i,
+    amount: Number(i.amount),
+    dueDate: i.dueDate.toISOString(),
+    paidAt: i.paidAt ? i.paidAt.toISOString() : null,
+    createdAt: i.createdAt.toISOString(),
+    updatedAt: i.updatedAt.toISOString(),
+    deletedAt: i.deletedAt ? i.deletedAt.toISOString() : null,
+    overdue: i.status === "PENDING" && i.dueDate < startOfToday(),
+    clientName: i.client?.companyName ?? null,
+  };
+}
+
+function toPrismaData(input: InvoiceCreateInput | InvoiceUpdateInput) {
+  const { dueDate, paidAt, ...rest } = input;
+  return {
+    ...rest,
+    ...(dueDate !== undefined ? { dueDate: new Date(dueDate) } : {}),
+    ...(paidAt !== undefined
+      ? { paidAt: paidAt ? new Date(paidAt) : null }
+      : {}),
+  };
+}
+
+const includeClient = {
+  client: { select: { companyName: true } },
+} satisfies Prisma.InvoiceInclude;
+
+export async function listInvoices(
+  filters: InvoiceListFilters = {},
+): Promise<InvoiceDTO[]> {
+  const space = await getActiveSpaceId();
+  const where: Prisma.InvoiceWhereInput = {
+    tenantId: TENANT_ID,
+    space,
+    deletedAt: null,
+  };
+  if (filters.type) where.type = filters.type;
+  if (filters.status) where.status = filters.status;
+  if (filters.overdueOnly) {
+    where.status = "PENDING";
+    where.dueDate = { lt: startOfToday() };
+  }
+  if (filters.q) {
+    where.description = { contains: filters.q.trim(), mode: "insensitive" };
+  }
+  const rows = await prisma.invoice.findMany({
+    where,
+    orderBy: { dueDate: "asc" },
+    include: includeClient,
+  });
+  return rows.map(toInvoiceDTO);
+}
+
+export async function getInvoice(id: string): Promise<InvoiceDTO | null> {
+  const space = await getActiveSpaceId();
+  const i = await prisma.invoice.findFirst({
+    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    include: includeClient,
+  });
+  return i ? toInvoiceDTO(i) : null;
+}
+
+export async function createInvoice(
+  input: InvoiceCreateInput,
+  userId?: string,
+): Promise<InvoiceDTO> {
+  const space = await getActiveSpaceId();
+  const i = await prisma.invoice.create({
+    data: {
+      ...(toPrismaData(input) as Prisma.InvoiceUncheckedCreateInput),
+      tenantId: TENANT_ID,
+      space,
+      createdById: userId ?? null,
+    },
+    include: includeClient,
+  });
+  return toInvoiceDTO(i);
+}
+
+export async function updateInvoice(
+  id: string,
+  input: InvoiceUpdateInput,
+): Promise<InvoiceDTO> {
+  const existing = await getInvoice(id);
+  if (!existing) throw new NotFoundError("Lançamento não encontrado");
+  const i = await prisma.invoice.update({
+    where: { id },
+    data: toPrismaData(input) as Prisma.InvoiceUncheckedUpdateInput,
+    include: includeClient,
+  });
+  return toInvoiceDTO(i);
+}
+
+/** Marca como pago (status PAID + paidAt = agora). */
+export async function markPaid(id: string): Promise<InvoiceDTO> {
+  const existing = await getInvoice(id);
+  if (!existing) throw new NotFoundError("Lançamento não encontrado");
+  const i = await prisma.invoice.update({
+    where: { id },
+    data: { status: "PAID", paidAt: new Date() },
+    include: includeClient,
+  });
+  return toInvoiceDTO(i);
+}
+
+export async function softDeleteInvoice(id: string): Promise<void> {
+  const existing = await getInvoice(id);
+  if (!existing) throw new NotFoundError("Lançamento não encontrado");
+  await prisma.invoice.update({
+    where: { id },
+    data: { deletedAt: new Date() },
+  });
+}
+
+export async function getFinanceStats(): Promise<FinanceStats> {
+  const space = await getActiveSpaceId();
+  const base: Prisma.InvoiceWhereInput = {
+    tenantId: TENANT_ID,
+    space,
+    deletedAt: null,
+  };
+  const today = startOfToday();
+
+  const [aReceber, recebido, aPagar, emAtraso] = await Promise.all([
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: { ...base, type: "RECEIVABLE", status: "PENDING" },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: { ...base, type: "RECEIVABLE", status: "PAID" },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: { ...base, type: "PAYABLE", status: "PENDING" },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      _count: { _all: true },
+      where: { ...base, status: "PENDING", dueDate: { lt: today } },
+    }),
+  ]);
+
+  const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
+  const aReceberV = n(aReceber._sum.amount);
+  const aPagarV = n(aPagar._sum.amount);
+
+  return {
+    aReceber: aReceberV,
+    recebido: n(recebido._sum.amount),
+    aPagar: aPagarV,
+    emAtrasoCount: emAtraso._count._all,
+    emAtrasoTotal: n(emAtraso._sum.amount),
+    saldoPrevisto: aReceberV - aPagarV,
+  };
+}

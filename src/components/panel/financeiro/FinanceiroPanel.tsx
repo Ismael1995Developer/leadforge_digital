@@ -1,0 +1,285 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Wallet, Plus, Trash2, Check } from "lucide-react";
+import { Modal } from "@/components/panel/Modal";
+import { InvoiceForm } from "./InvoiceForm";
+import {
+  INVOICE_STATUS_LABELS,
+  type InvoiceDTO,
+  type InvoiceType,
+  type FinanceStats,
+} from "@/lib/financeiro/types";
+import type { SpaceConfig } from "@/lib/spaces/config";
+
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+  });
+
+type TypeTab = "" | InvoiceType;
+
+export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
+  const [invoices, setInvoices] = useState<InvoiceDTO[]>([]);
+  const [stats, setStats] = useState<FinanceStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [typeTab, setTypeTab] = useState<TypeTab>("");
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<InvoiceDTO | null>(null);
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (typeTab) params.set("type", typeTab);
+      if (overdueOnly) params.set("overdue", "1");
+      const res = await fetch(`/api/painel/financeiro?${params.toString()}`);
+      if (res.ok) {
+        const j = await res.json();
+        setInvoices(j.invoices ?? []);
+        setStats(j.stats ?? null);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [typeTab, overdueOnly]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const markPaid = async (id: string) => {
+    await fetch(`/api/painel/financeiro/${id}/pagar`, { method: "POST" });
+    fetchData();
+  };
+  const remove = async (id: string) => {
+    setEditing(null);
+    await fetch(`/api/painel/financeiro/${id}`, { method: "DELETE" });
+    fetchData();
+  };
+
+  const kpis = [
+    {
+      label: "A receber",
+      value: stats?.aReceber ?? 0,
+      accent: "text-cyan-300",
+    },
+    {
+      label: "Recebido",
+      value: stats?.recebido ?? 0,
+      accent: "text-emerald-300",
+    },
+    { label: "A pagar", value: stats?.aPagar ?? 0, accent: "text-orange-300" },
+    {
+      label: `Em atraso${stats?.emAtrasoCount ? ` (${stats.emAtrasoCount})` : ""}`,
+      value: stats?.emAtrasoTotal ?? 0,
+      accent: "text-red-300",
+    },
+    {
+      label: "Saldo previsto",
+      value: stats?.saldoPrevisto ?? 0,
+      accent:
+        (stats?.saldoPrevisto ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
+    },
+  ];
+
+  const tab = (key: TypeTab, label: string) => (
+    <button
+      type="button"
+      onClick={() => setTypeTab(key)}
+      className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+        typeTab === key
+          ? "bg-white/10 text-white"
+          : "text-navy-100/60 hover:bg-white/5 hover:text-white"
+      }`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="p-8">
+      <div className="mb-6 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Wallet className={`h-6 w-6 ${space.accent.text}`} />
+          <h1 className="text-2xl font-bold text-white">Financeiro</h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowForm(true)}
+          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+        >
+          <Plus className="h-4 w-4" />
+          Novo lançamento
+        </button>
+      </div>
+
+      {/* KPIs */}
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        {kpis.map((k) => (
+          <div
+            key={k.label}
+            className="rounded-xl border border-white/10 bg-white/5 px-4 py-3"
+          >
+            <p className={`text-xl font-bold ${k.accent}`}>
+              {loading ? "—" : brl.format(k.value)}
+            </p>
+            <p className="text-xs text-navy-100/50">{k.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Filtros */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {tab("", "Tudo")}
+        {tab("RECEIVABLE", "A receber")}
+        {tab("PAYABLE", "A pagar")}
+        <label className="ml-2 flex items-center gap-2 text-sm text-navy-100/60">
+          <input
+            type="checkbox"
+            checked={overdueOnly}
+            onChange={(e) => setOverdueOnly(e.target.checked)}
+            className="h-4 w-4 accent-orange-500"
+          />
+          Só em atraso
+        </label>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-white/10">
+        {loading ? (
+          <div className="p-8 text-center text-sm text-navy-100/40">
+            Carregando...
+          </div>
+        ) : invoices.length === 0 ? (
+          <div className="p-12 text-center">
+            <Wallet className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+            <p className="text-sm text-navy-100/50">
+              Nenhum lançamento. Crie o primeiro!
+            </p>
+          </div>
+        ) : (
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+              <tr>
+                <th className="px-4 py-3 font-medium">Descrição</th>
+                <th className="px-4 py-3 font-medium">Cliente</th>
+                <th className="px-4 py-3 font-medium">Valor</th>
+                <th className="px-4 py-3 font-medium">Vencimento</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3" />
+              </tr>
+            </thead>
+            <tbody>
+              {invoices.map((i) => (
+                <tr
+                  key={i.id}
+                  onClick={() => setEditing(i)}
+                  className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
+                >
+                  <td className="px-4 py-3 font-medium text-white">
+                    <span
+                      className={`mr-2 inline-block h-2 w-2 rounded-full ${
+                        i.type === "RECEIVABLE"
+                          ? "bg-cyan-400"
+                          : "bg-orange-400"
+                      }`}
+                    />
+                    {i.description}
+                    {i.recurring && (
+                      <span className="ml-2 text-[10px] uppercase text-navy-100/30">
+                        recorrente
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-navy-100/60">
+                    {i.clientName || "—"}
+                  </td>
+                  <td className="px-4 py-3 text-navy-100/70">
+                    {brl.format(i.amount)}
+                  </td>
+                  <td
+                    className={`px-4 py-3 ${i.overdue ? "font-medium text-red-300" : "text-navy-100/60"}`}
+                  >
+                    {fmtDate(i.dueDate)}
+                  </td>
+                  <td className="px-4 py-3">
+                    {i.status === "PAID" ? (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+                        Pago
+                      </span>
+                    ) : i.overdue ? (
+                      <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-300">
+                        Em atraso
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/60">
+                        {INVOICE_STATUS_LABELS[i.status]}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {i.status === "PENDING" && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          markPaid(i.id);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Pago
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {showForm && (
+        <Modal title="Novo lançamento" onClose={() => setShowForm(false)}>
+          <InvoiceForm
+            defaultType={typeTab || "RECEIVABLE"}
+            onCancel={() => setShowForm(false)}
+            onSuccess={() => {
+              setShowForm(false);
+              fetchData();
+            }}
+          />
+        </Modal>
+      )}
+      {editing && (
+        <Modal title="Editar lançamento" onClose={() => setEditing(null)}>
+          <div className="mb-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => remove(editing.id)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Excluir
+            </button>
+          </div>
+          <InvoiceForm
+            initial={editing}
+            onCancel={() => setEditing(null)}
+            onSuccess={() => {
+              setEditing(null);
+              fetchData();
+            }}
+          />
+        </Modal>
+      )}
+    </div>
+  );
+}

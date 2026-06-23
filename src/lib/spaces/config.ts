@@ -49,6 +49,8 @@ export interface SpaceConfig {
   /** Exibe o módulo CRM (funil de leads). Espaços com funil próprio (ex.: solar
    *  usa o Kanban de Projetos) não precisam. */
   showCrm: boolean;
+  /** Exibe o módulo Financeiro (contas a receber/pagar, mensalidades). */
+  showFinance: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Rótulos das abas que mudam por espaço. */
@@ -87,6 +89,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showClients: true,
     showCommercial: true,
     showCrm: true,
+    showFinance: true,
     segments: [
       "beleza",
       "advocacia",
@@ -129,6 +132,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showClients: true,
     showCommercial: false,
     showCrm: false,
+    showFinance: false,
     segments: [
       "residencial",
       "comercial",
@@ -172,6 +176,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showClients: false,
     showCommercial: false,
     showCrm: false,
+    showFinance: false,
     segments: [],
     nav: { home: "Meu Dia", board: "Tarefas" },
     board: {

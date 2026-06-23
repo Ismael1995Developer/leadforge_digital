@@ -1,0 +1,264 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
+import { createInvoiceSchema } from "@/lib/financeiro/validation";
+import {
+  INVOICE_TYPES,
+  INVOICE_TYPE_LABELS,
+  INVOICE_STATUSES,
+  INVOICE_STATUS_LABELS,
+  type InvoiceType,
+  type InvoiceStatus,
+  type InvoiceDTO,
+} from "@/lib/financeiro/types";
+
+interface ClientOption {
+  id: string;
+  companyName: string;
+}
+interface FormValues {
+  type: InvoiceType;
+  description: string;
+  amount: string;
+  dueDate: string;
+  clientId: string;
+  status: InvoiceStatus;
+  recurring: boolean;
+  notes: string;
+}
+
+const EMPTY: FormValues = {
+  type: "RECEIVABLE",
+  description: "",
+  amount: "",
+  dueDate: "",
+  clientId: "",
+  status: "PENDING",
+  recurring: false,
+  notes: "",
+};
+
+function dtoToForm(i: InvoiceDTO): FormValues {
+  return {
+    type: i.type,
+    description: i.description,
+    amount: String(i.amount),
+    dueDate: i.dueDate.slice(0, 10),
+    clientId: i.clientId ?? "",
+    status: i.status,
+    recurring: i.recurring,
+    notes: i.notes ?? "",
+  };
+}
+
+const inputCls =
+  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
+const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
+
+export function InvoiceForm({
+  initial,
+  defaultType,
+  onSuccess,
+  onCancel,
+}: {
+  initial?: InvoiceDTO;
+  defaultType?: InvoiceType;
+  onSuccess: (i: InvoiceDTO) => void;
+  onCancel: () => void;
+}) {
+  const isEdit = Boolean(initial);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [clients, setClients] = useState<ClientOption[]>([]);
+
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<FormValues>({
+    defaultValues: initial
+      ? dtoToForm(initial)
+      : { ...EMPTY, type: defaultType ?? "RECEIVABLE" },
+  });
+
+  useEffect(() => {
+    fetch("/api/painel/clientes?page=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j?.clients && setClients(j.clients))
+      .catch(() => {});
+  }, []);
+
+  const onSubmit = async (values: FormValues) => {
+    setServerError(null);
+    const parsed = createInvoiceSchema.safeParse(values);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0];
+        if (typeof key === "string" && key in EMPTY) {
+          setError(key as keyof FormValues, { message: issue.message });
+        }
+      }
+      return;
+    }
+    try {
+      const res = await fetch(
+        isEdit
+          ? `/api/painel/financeiro/${initial!.id}`
+          : "/api/painel/financeiro",
+        {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(parsed.data),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Erro ao salvar lançamento");
+      onSuccess(json.invoice);
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : "Erro ao salvar");
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="type">
+            Tipo
+          </label>
+          <select id="type" className={inputCls} {...register("type")}>
+            {INVOICE_TYPES.map((t) => (
+              <option key={t} value={t} className="bg-navy-950">
+                {INVOICE_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="status">
+            Status
+          </label>
+          <select id="status" className={inputCls} {...register("status")}>
+            {INVOICE_STATUSES.map((s) => (
+              <option key={s} value={s} className="bg-navy-950">
+                {INVOICE_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label className={labelCls} htmlFor="description">
+          Descrição *
+        </label>
+        <input
+          id="description"
+          className={inputCls}
+          placeholder="Ex.: Mensalidade — Salão da Ana"
+          {...register("description")}
+        />
+        {errors.description && (
+          <p className="mt-1 text-xs text-red-400">
+            {errors.description.message}
+          </p>
+        )}
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="amount">
+            Valor (R$) *
+          </label>
+          <input
+            id="amount"
+            type="number"
+            step="0.01"
+            className={inputCls}
+            {...register("amount")}
+          />
+          {errors.amount && (
+            <p className="mt-1 text-xs text-red-400">{errors.amount.message}</p>
+          )}
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="dueDate">
+            Vencimento *
+          </label>
+          <input
+            id="dueDate"
+            type="date"
+            className={inputCls}
+            {...register("dueDate")}
+          />
+          {errors.dueDate && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.dueDate.message}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <label className={labelCls} htmlFor="clientId">
+          Cliente
+        </label>
+        <select id="clientId" className={inputCls} {...register("clientId")}>
+          <option value="" className="bg-navy-950">
+            Sem cliente vinculado
+          </option>
+          {clients.map((c) => (
+            <option key={c.id} value={c.id} className="bg-navy-950">
+              {c.companyName}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <label className="flex items-center gap-2 text-sm text-navy-100/70">
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-orange-500"
+          {...register("recurring")}
+        />
+        Mensalidade recorrente
+      </label>
+
+      <div>
+        <label className={labelCls} htmlFor="notes">
+          Observações
+        </label>
+        <textarea
+          id="notes"
+          rows={2}
+          className={`${inputCls} resize-none`}
+          {...register("notes")}
+        />
+      </div>
+
+      {serverError && (
+        <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">
+          {serverError}
+        </p>
+      )}
+
+      <div className="flex justify-end gap-3 pt-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
+        >
+          {isSubmitting ? "Salvando..." : isEdit ? "Salvar" : "Lançar"}
+        </button>
+      </div>
+    </form>
+  );
+}

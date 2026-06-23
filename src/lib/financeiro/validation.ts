@@ -1,0 +1,58 @@
+/**
+ * Schemas Zod do módulo Financeiro.
+ */
+
+import { z } from "zod";
+
+const emptyToUndef = (v: unknown): unknown =>
+  typeof v === "string" && v.trim() === "" ? undefined : v;
+
+const optStr = (max = 255) =>
+  z.preprocess(emptyToUndef, z.string().trim().max(max).optional());
+
+const optDate = z.preprocess(
+  emptyToUndef,
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida")
+    .optional(),
+);
+
+/** Data obrigatória YYYY-MM-DD. */
+const reqDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe a data de vencimento");
+
+/** Valor obrigatório (> 0). */
+const reqNum = z.preprocess((v) => {
+  if (typeof v === "string") return Number(v.replace(",", "."));
+  return v;
+}, z.number().positive("Informe um valor válido"));
+
+const invoiceObject = z.object({
+  type: z.preprocess(
+    emptyToUndef,
+    z.enum(["RECEIVABLE", "PAYABLE"]).optional(),
+  ),
+  description: z.string().trim().min(2, "Informe a descrição").max(200),
+  amount: reqNum,
+  dueDate: reqDate,
+  clientId: optStr(40),
+  recurring: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    z.boolean().optional(),
+  ),
+  status: z.preprocess(
+    emptyToUndef,
+    z.enum(["PENDING", "PAID", "CANCELLED"]).optional(),
+  ),
+  paidAt: optDate,
+  notes: optStr(2000),
+});
+
+export const createInvoiceSchema = invoiceObject;
+// No update tudo é opcional (inclusive valor/vencimento/descrição).
+export const updateInvoiceSchema = invoiceObject.partial();
+
+export type InvoiceCreateInput = z.infer<typeof createInvoiceSchema>;
+export type InvoiceUpdateInput = z.infer<typeof updateInvoiceSchema>;

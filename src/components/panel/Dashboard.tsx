@@ -99,12 +99,14 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
 
       {/* KPIs */}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi
-          icon={Users}
-          label="Clientes"
-          value={loading ? "—" : (c?.total ?? 0)}
-          accent="text-cyan-300"
-        />
+        {space.showClients && (
+          <Kpi
+            icon={Users}
+            label="Clientes"
+            value={loading ? "—" : (c?.total ?? 0)}
+            accent="text-cyan-300"
+          />
+        )}
         <Kpi
           icon={ListTodo}
           label="Tarefas ativas"
@@ -129,14 +131,16 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
         <p className="text-sm text-navy-100/40">Carregando métricas...</p>
       ) : (
         <div className="grid gap-4 lg:grid-cols-3">
-          <Distribution
-            title="Clientes por status"
-            rows={CLIENT_STATUSES.map((s) => ({
-              label: CLIENT_STATUS_LABELS[s],
-              value: c?.byStatus[s] ?? 0,
-              bar: "bg-gradient-to-r from-cyan-500 to-cyan-400",
-            }))}
-          />
+          {space.showClients && (
+            <Distribution
+              title="Clientes por status"
+              rows={CLIENT_STATUSES.map((s) => ({
+                label: CLIENT_STATUS_LABELS[s],
+                value: c?.byStatus[s] ?? 0,
+                bar: "bg-gradient-to-r from-cyan-500 to-cyan-400",
+              }))}
+            />
+          )}
           <Distribution
             title={`${space.nav.board} por status`}
             rows={space.board.columns.map((col) => ({

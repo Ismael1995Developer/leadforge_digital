@@ -39,9 +39,11 @@ interface TaskHit {
 export function CommandPalette({
   homeLabel,
   boardLabel,
+  showClients,
 }: {
   homeLabel: string;
   boardLabel: string;
+  showClients: boolean;
 }) {
   const router = useRouter();
   const NAV = useMemo(
@@ -52,10 +54,12 @@ export function CommandPalette({
         href: "/dashboard/visao-geral",
         icon: LayoutDashboard,
       },
-      { label: "Clientes", href: "/dashboard/clientes", icon: Users },
+      ...(showClients
+        ? [{ label: "Clientes", href: "/dashboard/clientes", icon: Users }]
+        : []),
       { label: boardLabel, href: "/dashboard/tarefas", icon: ListTodo },
     ],
-    [homeLabel, boardLabel],
+    [homeLabel, boardLabel, showClients],
   );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -107,19 +111,9 @@ export function CommandPalette({
     }
     const t = setTimeout(async () => {
       try {
-        const [rc, rt] = await Promise.all([
-          fetch(`/api/painel/clientes?q=${encodeURIComponent(q)}`),
-          fetch(`/api/painel/tarefas?q=${encodeURIComponent(q)}`),
-        ]);
-        if (rc.ok) {
-          const j = await rc.json();
-          setClients(
-            (j.clients ?? []).slice(0, 4).map((c: ClientHit) => ({
-              id: c.id,
-              companyName: c.companyName,
-            })),
-          );
-        }
+        const rt = await fetch(
+          `/api/painel/tarefas?q=${encodeURIComponent(q)}`,
+        );
         if (rt.ok) {
           const j = await rt.json();
           const flat: TaskHit[] = Object.values(
@@ -127,12 +121,26 @@ export function CommandPalette({
           ).flat() as TaskHit[];
           setTasks(flat.slice(0, 4).map((t) => ({ id: t.id, title: t.title })));
         }
+        if (showClients) {
+          const rc = await fetch(
+            `/api/painel/clientes?q=${encodeURIComponent(q)}`,
+          );
+          if (rc.ok) {
+            const j = await rc.json();
+            setClients(
+              (j.clients ?? []).slice(0, 4).map((c: ClientHit) => ({
+                id: c.id,
+                companyName: c.companyName,
+              })),
+            );
+          }
+        }
       } catch {
         /* silencioso */
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [query, open]);
+  }, [query, open, showClients]);
 
   const createTask = useCallback(
     async (title: string) => {
@@ -193,12 +201,14 @@ export function CommandPalette({
         icon: Plus,
         onSelect: () => createTask(q),
       });
-      list.push({
-        id: "create-client",
-        label: `Criar cliente: “${q}”`,
-        icon: UserPlus,
-        onSelect: () => createClient(q),
-      });
+      if (showClients) {
+        list.push({
+          id: "create-client",
+          label: `Criar cliente: “${q}”`,
+          icon: UserPlus,
+          onSelect: () => createClient(q),
+        });
+      }
     }
 
     NAV.filter(
@@ -213,15 +223,17 @@ export function CommandPalette({
       }),
     );
 
-    clients.forEach((c) =>
-      list.push({
-        id: `client-${c.id}`,
-        label: c.companyName,
-        hint: "Cliente",
-        icon: Building2,
-        onSelect: () => go(`/dashboard/clientes/${c.id}`),
-      }),
-    );
+    if (showClients) {
+      clients.forEach((c) =>
+        list.push({
+          id: `client-${c.id}`,
+          label: c.companyName,
+          hint: "Cliente",
+          icon: Building2,
+          onSelect: () => go(`/dashboard/clientes/${c.id}`),
+        }),
+      );
+    }
 
     tasks.forEach((t) =>
       list.push({
@@ -234,7 +246,7 @@ export function CommandPalette({
     );
 
     return list;
-  }, [query, clients, tasks, createTask, createClient, go, NAV]);
+  }, [query, clients, tasks, createTask, createClient, go, NAV, showClients]);
 
   // Mantém o índice ativo dentro dos limites.
   useEffect(() => {

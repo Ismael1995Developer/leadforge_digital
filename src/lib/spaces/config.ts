@@ -44,6 +44,8 @@ export interface SpaceConfig {
   /** Exibe o módulo Clientes (nav, KPIs, vínculo de tarefa). Espaços internos
    *  (ex.: trabalho CLT) não têm carteira de clientes. */
   showClients: boolean;
+  /** Exibe o módulo Comercial (catálogo de Serviços & Combos). */
+  showCommercial: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Rótulos das abas que mudam por espaço. */
@@ -80,6 +82,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       dot: "bg-orange-400",
     },
     showClients: true,
+    showCommercial: true,
     segments: [
       "beleza",
       "advocacia",
@@ -120,6 +123,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       dot: "bg-cyan-400",
     },
     showClients: true,
+    showCommercial: false,
     segments: [
       "residencial",
       "comercial",
@@ -161,6 +165,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       dot: "bg-emerald-400",
     },
     showClients: false,
+    showCommercial: false,
     segments: [],
     nav: { home: "Meu Dia", board: "Tarefas" },
     board: {

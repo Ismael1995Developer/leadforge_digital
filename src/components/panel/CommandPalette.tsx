@@ -12,6 +12,7 @@ import {
   ListTodo,
   CornerDownLeft,
   Building2,
+  Package,
 } from "lucide-react";
 
 interface PaletteItem {
@@ -40,10 +41,12 @@ export function CommandPalette({
   homeLabel,
   boardLabel,
   showClients,
+  showCommercial,
 }: {
   homeLabel: string;
   boardLabel: string;
   showClients: boolean;
+  showCommercial: boolean;
 }) {
   const router = useRouter();
   const NAV = useMemo(
@@ -57,9 +60,12 @@ export function CommandPalette({
       ...(showClients
         ? [{ label: "Clientes", href: "/dashboard/clientes", icon: Users }]
         : []),
+      ...(showCommercial
+        ? [{ label: "Comercial", href: "/dashboard/comercial", icon: Package }]
+        : []),
       { label: boardLabel, href: "/dashboard/tarefas", icon: ListTodo },
     ],
-    [homeLabel, boardLabel, showClients],
+    [homeLabel, boardLabel, showClients, showCommercial],
   );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");

@@ -160,6 +160,15 @@ export default function LoginPage() {
               Lembrar meu e-mail neste dispositivo
             </label>
 
+            <div className="text-right -mt-1">
+              <a
+                href="/recuperar-senha"
+                className="text-xs text-navy-100/50 hover:text-orange-300 transition-colors"
+              >
+                Esqueci minha senha
+              </a>
+            </div>
+
             {/* Erro de autenticação */}
             {error && (
               <div className="rounded-xl bg-red-500/10 border border-red-500/20 px-4 py-3">

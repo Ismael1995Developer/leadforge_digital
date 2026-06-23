@@ -38,6 +38,31 @@ const nextConfig: NextConfig = {
     // Os erros ainda serão mostrados, mas não vão bloquear o build
     ignoreDuringBuilds: true,
   },
+  // Headers de segurança (Fase 2 — login seguro). CSP estrita fica de fora por
+  // ora para não quebrar scripts/estilos inline do Next.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          {
+            key: "Referrer-Policy",
+            value: "strict-origin-when-cross-origin",
+          },
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=31536000; includeSubDomains",
+          },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=()",
+          },
+        ],
+      },
+    ];
+  },
   // Redireciona URLs antigas (portfólio/e-commerce/serviços-dev) para as
   // páginas reais da LeadForge — evita 404 de links já indexados no Google.
   async redirects() {

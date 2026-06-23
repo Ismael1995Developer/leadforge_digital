@@ -5,8 +5,6 @@ import { useForm } from "react-hook-form";
 import { Plus, X, GripVertical } from "lucide-react";
 import { createTaskSchema } from "@/lib/tarefas/validation";
 import {
-  TASK_STATUSES,
-  TASK_STATUS_LABELS,
   PRIORITIES,
   PRIORITY_LABELS,
   type TaskStatus,
@@ -14,6 +12,7 @@ import {
   type TaskDTO,
   type ChecklistItem,
 } from "@/lib/tarefas/types";
+import type { KanbanColumn } from "@/lib/spaces/config";
 
 interface ClientOption {
   id: string;
@@ -58,6 +57,8 @@ const EMPTY: FormValues = {
 interface TarefaFormProps {
   initial?: TaskDTO;
   defaultStatus?: TaskStatus;
+  /** Colunas/status disponíveis no espaço ativo (para o seletor de status). */
+  statusOptions: KanbanColumn[];
   onSuccess: (task: TaskDTO) => void;
   onCancel: () => void;
 }
@@ -69,6 +70,7 @@ const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 export function TarefaForm({
   initial,
   defaultStatus,
+  statusOptions,
   onSuccess,
   onCancel,
 }: TarefaFormProps) {
@@ -88,7 +90,10 @@ export function TarefaForm({
   } = useForm<FormValues>({
     defaultValues: initial
       ? dtoToForm(initial)
-      : { ...EMPTY, status: defaultStatus ?? "BACKLOG" },
+      : {
+          ...EMPTY,
+          status: defaultStatus ?? statusOptions[0]?.status ?? "BACKLOG",
+        },
   });
 
   // Carrega clientes para o seletor de vínculo.
@@ -215,9 +220,13 @@ export function TarefaForm({
             Status
           </label>
           <select id="status" className={inputCls} {...register("status")}>
-            {TASK_STATUSES.map((s) => (
-              <option key={s} value={s} className="bg-navy-950">
-                {TASK_STATUS_LABELS[s]}
+            {statusOptions.map((col) => (
+              <option
+                key={col.status}
+                value={col.status}
+                className="bg-navy-950"
+              >
+                {col.label}
               </option>
             ))}
           </select>

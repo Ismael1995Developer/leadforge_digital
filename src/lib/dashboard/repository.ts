@@ -7,14 +7,10 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { toTaskDTO } from "@/lib/tarefas/repository";
+import { getActiveSpace } from "@/lib/spaces/server";
 import type { TaskDTO } from "@/lib/tarefas/types";
 
 const TENANT_ID = "leadforge";
-
-/** Status que tiram a tarefa do radar do dia (concluída/cancelada). */
-const ACTIVE_STATUSES: Prisma.TaskWhereInput = {
-  status: { notIn: ["DONE", "CANCELLED"] },
-};
 
 const includeClient = {
   client: { select: { companyName: true } },
@@ -48,13 +44,15 @@ function startOfTomorrow(): Date {
 
 /** Monta a visão do dia numa única ida ao banco por lista. */
 export async function getMeuDia(): Promise<MeuDiaResult> {
+  const space = await getActiveSpace();
   const today = startOfToday();
   const tomorrow = startOfTomorrow();
 
   const base: Prisma.TaskWhereInput = {
     tenantId: TENANT_ID,
+    space: space.id,
     deletedAt: null,
-    ...ACTIVE_STATUSES,
+    status: { notIn: space.board.inactiveStatuses },
   };
 
   const overdueWhere: Prisma.TaskWhereInput = {

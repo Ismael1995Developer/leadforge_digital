@@ -60,6 +60,8 @@ function dtoToForm(c: ClientDTO): FormValues {
 interface ClienteFormProps {
   /** Quando presente, o form opera em modo edição (PATCH). */
   initial?: ClientDTO;
+  /** Segmentos sugeridos do espaço ativo (beleza/advocacia... ou residencial/comercial...). */
+  segments: string[];
   onSuccess: (client: ClientDTO) => void;
   onCancel: () => void;
 }
@@ -70,11 +72,18 @@ const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
 export function ClienteForm({
   initial,
+  segments,
   onSuccess,
   onCancel,
 }: ClienteFormProps) {
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
+
+  // Inclui o segmento atual (de outro espaço/legado) caso não esteja na lista.
+  const segmentOptions =
+    initial?.segment && !segments.includes(initial.segment)
+      ? [initial.segment, ...segments]
+      : segments;
 
   const {
     register,
@@ -189,12 +198,16 @@ export function ClienteForm({
           <label className={labelCls} htmlFor="segment">
             Segmento
           </label>
-          <input
-            id="segment"
-            className={inputCls}
-            placeholder="beleza, advocacia, pet..."
-            {...register("segment")}
-          />
+          <select id="segment" className={inputCls} {...register("segment")}>
+            <option value="" className="bg-navy-950">
+              Selecione...
+            </option>
+            {segmentOptions.map((s) => (
+              <option key={s} value={s} className="bg-navy-950">
+                {s}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 

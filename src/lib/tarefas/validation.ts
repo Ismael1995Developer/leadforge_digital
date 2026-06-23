@@ -4,6 +4,25 @@
 
 import { z } from "zod";
 
+/** Universo de status do Kanban (espelha o enum TaskStatus do schema). */
+const TASK_STATUS_VALUES = [
+  "BACKLOG",
+  "TODO",
+  "IN_PROGRESS",
+  "WAITING_CLIENT",
+  "REVIEW",
+  "DONE",
+  "CANCELLED",
+  "SOLAR_LEAD",
+  "SOLAR_TECH_VISIT",
+  "SOLAR_PROPOSAL",
+  "SOLAR_NEGOTIATION",
+  "SOLAR_CONTRACT",
+  "SOLAR_PROJECT",
+  "SOLAR_INSTALL",
+  "SOLAR_DONE",
+] as const;
+
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
 
@@ -28,20 +47,7 @@ const taskObject = z.object({
   title: z.string().trim().min(2, "Informe um título").max(255),
   description: optStr(5000),
   clientId: optStr(40),
-  status: z.preprocess(
-    emptyToUndef,
-    z
-      .enum([
-        "BACKLOG",
-        "TODO",
-        "IN_PROGRESS",
-        "WAITING_CLIENT",
-        "REVIEW",
-        "DONE",
-        "CANCELLED",
-      ])
-      .optional(),
-  ),
+  status: z.preprocess(emptyToUndef, z.enum(TASK_STATUS_VALUES).optional()),
   priority: z.preprocess(
     emptyToUndef,
     z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
@@ -57,15 +63,7 @@ export const updateTaskSchema = taskObject.partial();
 
 /** Mover card no Kanban: troca de coluna + posição (drag-and-drop). */
 export const moveTaskSchema = z.object({
-  status: z.enum([
-    "BACKLOG",
-    "TODO",
-    "IN_PROGRESS",
-    "WAITING_CLIENT",
-    "REVIEW",
-    "DONE",
-    "CANCELLED",
-  ]),
+  status: z.enum(TASK_STATUS_VALUES),
   position: z.number().int().nonnegative(),
 });
 

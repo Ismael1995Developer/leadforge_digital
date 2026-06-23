@@ -22,13 +22,6 @@ interface PaletteItem {
   onSelect: () => void | Promise<void>;
 }
 
-const NAV = [
-  { label: "Meu Dia", href: "/dashboard", icon: Sun },
-  { label: "Dashboard", href: "/dashboard/visao-geral", icon: LayoutDashboard },
-  { label: "Clientes", href: "/dashboard/clientes", icon: Users },
-  { label: "Tarefas", href: "/dashboard/tarefas", icon: ListTodo },
-];
-
 interface ClientHit {
   id: string;
   companyName: string;
@@ -40,10 +33,30 @@ interface TaskHit {
 
 /**
  * Captura Rápida (Cmd/Ctrl+K): cria tarefa/cliente em segundos, busca registros
- * e navega — tudo pelo teclado. Montada no layout do painel (global).
+ * e navega — tudo pelo teclado. Montada no layout do painel (global). Os rótulos
+ * de navegação acompanham o espaço de trabalho ativo.
  */
-export function CommandPalette() {
+export function CommandPalette({
+  homeLabel,
+  boardLabel,
+}: {
+  homeLabel: string;
+  boardLabel: string;
+}) {
   const router = useRouter();
+  const NAV = useMemo(
+    () => [
+      { label: homeLabel, href: "/dashboard", icon: Sun },
+      {
+        label: "Dashboard",
+        href: "/dashboard/visao-geral",
+        icon: LayoutDashboard,
+      },
+      { label: "Clientes", href: "/dashboard/clientes", icon: Users },
+      { label: boardLabel, href: "/dashboard/tarefas", icon: ListTodo },
+    ],
+    [homeLabel, boardLabel],
+  );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [clients, setClients] = useState<ClientHit[]>([]);
@@ -221,7 +234,7 @@ export function CommandPalette() {
     );
 
     return list;
-  }, [query, clients, tasks, createTask, createClient, go]);
+  }, [query, clients, tasks, createTask, createClient, go, NAV]);
 
   // Mantém o índice ativo dentro dos limites.
   useEffect(() => {

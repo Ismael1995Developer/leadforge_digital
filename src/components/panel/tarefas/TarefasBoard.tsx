@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -24,19 +24,8 @@ import { ListTodo, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { TarefaForm } from "./TarefaForm";
 import { TarefaCard } from "./TarefaCard";
-import {
-  BOARD_STATUSES,
-  TASK_STATUS_LABELS,
-  type TaskBoard,
-  type TaskDTO,
-  type TaskStatus,
-} from "@/lib/tarefas/types";
-
-function emptyBoard(): TaskBoard {
-  return Object.fromEntries(
-    BOARD_STATUSES.map((s) => [s, [] as TaskDTO[]]),
-  ) as TaskBoard;
-}
+import type { TaskBoard, TaskDTO, TaskStatus } from "@/lib/tarefas/types";
+import type { SpaceConfig } from "@/lib/spaces/config";
 
 /** Card arrastável (Sortable). */
 function SortableCard({
@@ -74,10 +63,12 @@ function SortableCard({
 /** Coluna droppable do Kanban. */
 function Column({
   status,
+  label,
   tasks,
   onCardClick,
 }: {
   status: TaskStatus;
+  label: string;
   tasks: TaskDTO[];
   onCardClick: (t: TaskDTO) => void;
 }) {
@@ -87,7 +78,7 @@ function Column({
     <div className="flex w-72 shrink-0 flex-col">
       <div className="mb-2 flex items-center justify-between px-1">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
-          {TASK_STATUS_LABELS[status]}
+          {label}
         </h3>
         <span className="rounded-full bg-white/5 px-2 py-0.5 text-xs text-navy-100/40">
           {tasks.length}
@@ -112,12 +103,29 @@ function Column({
   );
 }
 
-export function TarefasBoard() {
+export function TarefasBoard({ space }: { space: SpaceConfig }) {
+  const columns = space.board.columns;
+  const statuses = useMemo(() => columns.map((c) => c.status), [columns]);
+  const labelOf = useMemo(
+    () => Object.fromEntries(columns.map((c) => [c.status, c.label])),
+    [columns],
+  );
+
+  const emptyBoard = useCallback(
+    () =>
+      Object.fromEntries(
+        statuses.map((s) => [s, [] as TaskDTO[]]),
+      ) as TaskBoard,
+    [statuses],
+  );
+
   const [board, setBoard] = useState<TaskBoard>(emptyBoard);
   const [loading, setLoading] = useState(true);
   const [activeTask, setActiveTask] = useState<TaskDTO | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [createStatus, setCreateStatus] = useState<TaskStatus>("BACKLOG");
+  const [createStatus, setCreateStatus] = useState<TaskStatus>(
+    space.board.defaultStatus,
+  );
   const [editing, setEditing] = useState<TaskDTO | null>(null);
 
   const sensors = useSensors(
@@ -130,23 +138,22 @@ export function TarefasBoard() {
       const res = await fetch("/api/painel/tarefas");
       if (res.ok) {
         const { board: b } = await res.json();
-        // Garante todas as colunas do board (a API retorna todos os status).
         const next = emptyBoard();
-        for (const s of BOARD_STATUSES) next[s] = b[s] ?? [];
+        for (const s of statuses) next[s] = b[s] ?? [];
         setBoard(next);
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [emptyBoard, statuses]);
 
   useEffect(() => {
     fetchBoard();
   }, [fetchBoard]);
 
   const findContainer = (id: string): TaskStatus | undefined => {
-    if (BOARD_STATUSES.includes(id as TaskStatus)) return id as TaskStatus;
-    return BOARD_STATUSES.find((s) => board[s].some((t) => t.id === id));
+    if (statuses.includes(id as TaskStatus)) return id as TaskStatus;
+    return statuses.find((s) => board[s].some((t) => t.id === id));
   };
 
   const onDragStart = (e: DragStartEvent) => {
@@ -229,19 +236,19 @@ export function TarefasBoard() {
     <div className="flex h-screen flex-col p-8">
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <ListTodo className="h-6 w-6 text-orange-400" />
-          <h1 className="text-2xl font-bold text-white">Tarefas</h1>
+          <ListTodo className={`h-6 w-6 ${space.accent.text}`} />
+          <h1 className="text-2xl font-bold text-white">{space.nav.board}</h1>
         </div>
         <button
           type="button"
           onClick={() => {
-            setCreateStatus("BACKLOG");
+            setCreateStatus(space.board.defaultStatus);
             setShowCreate(true);
           }}
-          className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
+          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
         >
           <Plus className="h-4 w-4" />
-          Nova tarefa
+          Novo
         </button>
       </div>
 
@@ -256,11 +263,12 @@ export function TarefasBoard() {
           onDragEnd={onDragEnd}
         >
           <div className="flex flex-1 gap-4 overflow-x-auto pb-4">
-            {BOARD_STATUSES.map((s) => (
+            {columns.map((col) => (
               <Column
-                key={s}
-                status={s}
-                tasks={board[s]}
+                key={col.status}
+                status={col.status}
+                label={labelOf[col.status]}
+                tasks={board[col.status]}
                 onCardClick={(t) => setEditing(t)}
               />
             ))}
@@ -273,9 +281,10 @@ export function TarefasBoard() {
 
       {/* Criar */}
       {showCreate && (
-        <Modal title="Nova tarefa" onClose={() => setShowCreate(false)}>
+        <Modal title="Novo item" onClose={() => setShowCreate(false)}>
           <TarefaForm
             defaultStatus={createStatus}
+            statusOptions={columns}
             onCancel={() => setShowCreate(false)}
             onSuccess={() => {
               setShowCreate(false);
@@ -287,7 +296,7 @@ export function TarefasBoard() {
 
       {/* Editar */}
       {editing && (
-        <Modal title="Editar tarefa" onClose={() => setEditing(null)}>
+        <Modal title="Editar item" onClose={() => setEditing(null)}>
           <div className="mb-3 flex justify-end">
             <button
               type="button"
@@ -300,6 +309,7 @@ export function TarefasBoard() {
           </div>
           <TarefaForm
             initial={editing}
+            statusOptions={columns}
             onCancel={() => setEditing(null)}
             onSuccess={() => {
               setEditing(null);

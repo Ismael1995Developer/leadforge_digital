@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Sun, LayoutDashboard, Users, ListTodo } from "lucide-react";
+import { Sun, LayoutDashboard, Users, ListTodo, Package } from "lucide-react";
 import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
 import { PaletteHint } from "@/components/panel/PaletteHint";
@@ -69,6 +69,17 @@ export default async function PanelLayout({
                 </Link>
               </li>
             )}
+            {space.showCommercial && (
+              <li>
+                <Link
+                  href="/dashboard/comercial"
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
+                >
+                  <Package className="h-4 w-4" />
+                  Comercial
+                </Link>
+              </li>
+            )}
             <li>
               <Link
                 href="/dashboard/tarefas"
@@ -103,6 +114,7 @@ export default async function PanelLayout({
         homeLabel={space.nav.home}
         boardLabel={space.nav.board}
         showClients={space.showClients}
+        showCommercial={space.showCommercial}
       />
     </div>
   );

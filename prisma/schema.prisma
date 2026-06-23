@@ -107,3 +107,87 @@ enum Priority {
   HIGH
   URGENT
 }
+
+// ---------- COMERCIAL: SERVIÇOS, COMBOS, PREÇOS (LeadForge OS — Fase 3) ----------
+// Catálogo de serviços e combos por espaço. Preços em faixas (mín/ideal/premium).
+model Service {
+  id           String      @id @default(cuid())
+  tenantId     String      @default("leadforge")
+  space        String      @default("marketing")
+  name         String
+  category     String? // gestão mensal, tráfego, automação...
+  type         ServiceType @default(RECURRING)
+  recurrence   Recurrence?
+  minPrice     Decimal?    @db.Decimal(10, 2)
+  idealPrice   Decimal?    @db.Decimal(10, 2)
+  premiumPrice Decimal?    @db.Decimal(10, 2)
+  priceNote    String? // faixa em texto livre quando não numérica
+  description  String?
+  checklist    Json? // [{ text, done }] — checklist padrão do serviço
+  active       Boolean     @default(true)
+  sourceUrl    String? // rastreabilidade (ClickUp)
+  createdById  String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  deletedAt    DateTime?
+
+  comboServices ComboService[]
+
+  @@index([tenantId, space, active])
+}
+
+enum ServiceType {
+  RECURRING
+  SETUP
+  ONE_OFF
+  CONSULTING
+  MAINTENANCE
+}
+
+enum Recurrence {
+  MONTHLY
+  BIWEEKLY
+  QUARTERLY
+  YEARLY
+}
+
+model Combo {
+  id           String      @id @default(cuid())
+  tenantId     String      @default("leadforge")
+  space        String      @default("marketing")
+  name         String
+  audience     String? // advocacia, beleza, salões...
+  level        String? // entrada, intermediário, completo
+  minPrice     Decimal?    @db.Decimal(10, 2)
+  idealPrice   Decimal?    @db.Decimal(10, 2)
+  premiumPrice Decimal?    @db.Decimal(10, 2)
+  setupPrice   Decimal?    @db.Decimal(10, 2)
+  priceNote    String? // faixa em texto livre (ex.: "R$ 700–1.200/mês")
+  description  String?
+  status       ComboStatus @default(ACTIVE)
+  sourceUrl    String?
+  createdById  String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  deletedAt    DateTime?
+
+  services ComboService[]
+
+  @@index([tenantId, space, status])
+}
+
+enum ComboStatus {
+  ACTIVE
+  ANALYSIS
+  ARCHIVED
+}
+
+// Junção combo ↔ serviço (quais serviços compõem cada combo).
+model ComboService {
+  comboId   String
+  serviceId String
+  combo     Combo   @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([comboId, serviceId])
+}

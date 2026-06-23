@@ -261,3 +261,21 @@ enum ProposalStatus {
   ACCEPTED
   REJECTED
 }
+
+// ---------- CENTRAL DE TEMPLATES (LeadForge OS — Fase 3) ----------
+// Mensagens prontas (cobrança, follow-up, boas-vindas...) por canal.
+model MessageTemplate {
+  id          String    @id @default(cuid())
+  tenantId    String    @default("leadforge")
+  space       String    @default("marketing")
+  category    String // cobrança, follow-up, boas-vindas, proposta...
+  title       String
+  body        String
+  channel     String? // whatsapp, email, instagram
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([tenantId, space, category])
+}

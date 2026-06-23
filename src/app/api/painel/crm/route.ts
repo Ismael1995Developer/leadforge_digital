@@ -1,0 +1,41 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import { getBoard, createDeal } from "@/lib/crm/repository";
+import { createDealSchema } from "@/lib/crm/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** GET /api/painel/crm — funil agrupado por estágio (+ filtros). */
+export async function GET(req: NextRequest) {
+  try {
+    await requireAuth();
+    const { searchParams } = new URL(req.url);
+    const q = searchParams.get("q")?.trim() || undefined;
+    const clientId = searchParams.get("clientId")?.trim() || undefined;
+    const board = await getBoard({ q, clientId });
+    return NextResponse.json({ board });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+/** POST /api/painel/crm — cria um negócio/lead. */
+export async function POST(req: NextRequest) {
+  try {
+    const user = await requireAuth();
+    const body = await req.json();
+    const parsed = createDealSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+    const deal = await createDeal(parsed.data, user.id);
+    return NextResponse.json({ deal }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

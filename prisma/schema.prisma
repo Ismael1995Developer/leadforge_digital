@@ -41,6 +41,7 @@ model Client {
   deletedAt   DateTime? // soft delete (nunca apagar histórico)
 
   tasks Task[]
+  deals Deal[]
 
   @@index([tenantId, space, status])
 }
@@ -190,4 +191,39 @@ model ComboService {
   service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
   @@id([comboId, serviceId])
+}
+
+// ---------- CRM: FUNIL DE LEADS / OPORTUNIDADES (LeadForge OS — Fase 3) ----------
+model Deal {
+  id             String    @id @default(cuid())
+  tenantId       String    @default("leadforge")
+  space          String    @default("marketing")
+  title          String
+  clientId       String?
+  stage          DealStage @default(NEW_LEAD)
+  estimatedValue Decimal?  @db.Decimal(10, 2)
+  source         String? // origem do lead (form, indicação, prospecção...)
+  interest       String? // combo/serviço de interesse
+  nextAction     String?
+  nextActionAt   DateTime?
+  lossReason     String? // preenchido quando LOST
+  position       Int       @default(0)
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  client Client? @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId, space, stage, position])
+}
+
+enum DealStage {
+  NEW_LEAD
+  CONTACTED
+  DIAGNOSIS
+  PROPOSAL_SENT
+  NEGOTIATION
+  WON
+  LOST
 }

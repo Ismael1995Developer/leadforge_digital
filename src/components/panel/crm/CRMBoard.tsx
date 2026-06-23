@@ -1,0 +1,307 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  closestCorners,
+  useDroppable,
+  type DragStartEvent,
+  type DragOverEvent,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  arrayMove,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { Target, Plus, Trash2 } from "lucide-react";
+import { Modal } from "@/components/panel/Modal";
+import { DealForm } from "./DealForm";
+import { DealCard } from "./DealCard";
+import {
+  DEAL_STAGES,
+  DEAL_STAGE_LABELS,
+  type DealBoard,
+  type DealDTO,
+  type DealStage,
+} from "@/lib/crm/types";
+import type { SpaceConfig } from "@/lib/spaces/config";
+
+function emptyBoard(): DealBoard {
+  return Object.fromEntries(
+    DEAL_STAGES.map((s) => [s, [] as DealDTO[]]),
+  ) as DealBoard;
+}
+
+function SortableCard({
+  deal,
+  onClick,
+}: {
+  deal: DealDTO;
+  onClick: () => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: deal.id });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.4 : 1,
+      }}
+      {...attributes}
+      {...listeners}
+    >
+      <DealCard deal={deal} onClick={onClick} />
+    </div>
+  );
+}
+
+function Column({
+  stage,
+  deals,
+  onCardClick,
+}: {
+  stage: DealStage;
+  deals: DealDTO[];
+  onCardClick: (d: DealDTO) => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: stage });
+  return (
+    <div className="flex w-72 shrink-0 flex-col">
+      <div className="mb-2 flex items-center justify-between px-1">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
+          {DEAL_STAGE_LABELS[stage]}
+        </h3>
+        <span className="rounded-full bg-white/5 px-2 py-0.5 text-xs text-navy-100/40">
+          {deals.length}
+        </span>
+      </div>
+      <div
+        ref={setNodeRef}
+        className={`flex min-h-[120px] flex-1 flex-col gap-2 rounded-xl border border-white/5 p-2 transition-colors ${
+          isOver ? "bg-white/5" : "bg-navy-950/40"
+        }`}
+      >
+        <SortableContext
+          items={deals.map((d) => d.id)}
+          strategy={verticalListSortingStrategy}
+        >
+          {deals.map((d) => (
+            <SortableCard key={d.id} deal={d} onClick={() => onCardClick(d)} />
+          ))}
+        </SortableContext>
+      </div>
+    </div>
+  );
+}
+
+export function CRMBoard({ space }: { space: SpaceConfig }) {
+  const [board, setBoard] = useState<DealBoard>(emptyBoard);
+  const [loading, setLoading] = useState(true);
+  const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [createStage, setCreateStage] = useState<DealStage>("NEW_LEAD");
+  const [editing, setEditing] = useState<DealDTO | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+  );
+
+  const fetchBoard = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/painel/crm");
+      if (res.ok) {
+        const { board: b } = await res.json();
+        const next = emptyBoard();
+        for (const s of DEAL_STAGES) next[s] = b[s] ?? [];
+        setBoard(next);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchBoard();
+  }, [fetchBoard]);
+
+  const findContainer = (id: string): DealStage | undefined => {
+    if (DEAL_STAGES.includes(id as DealStage)) return id as DealStage;
+    return DEAL_STAGES.find((s) => board[s].some((d) => d.id === id));
+  };
+
+  const onDragStart = (e: DragStartEvent) => {
+    const id = String(e.active.id);
+    const c = findContainer(id);
+    if (c) setActiveDeal(board[c].find((d) => d.id === id) ?? null);
+  };
+
+  const onDragOver = (e: DragOverEvent) => {
+    const { active, over } = e;
+    if (!over) return;
+    const activeId = String(active.id);
+    const overId = String(over.id);
+    const from = findContainer(activeId);
+    const to = findContainer(overId);
+    if (!from || !to || from === to) return;
+
+    setBoard((prev) => {
+      const fromItems = prev[from];
+      const toItems = prev[to];
+      const moved = fromItems.find((d) => d.id === activeId);
+      if (!moved) return prev;
+      let overIndex = toItems.findIndex((d) => d.id === overId);
+      if (overIndex === -1) overIndex = toItems.length;
+      return {
+        ...prev,
+        [from]: fromItems.filter((d) => d.id !== activeId),
+        [to]: [
+          ...toItems.slice(0, overIndex),
+          moved,
+          ...toItems.slice(overIndex),
+        ],
+      };
+    });
+  };
+
+  const persistMove = async (
+    id: string,
+    stage: DealStage,
+    position: number,
+  ) => {
+    try {
+      const res = await fetch(`/api/painel/crm/${id}/mover`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage, position }),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      fetchBoard();
+    }
+  };
+
+  const onDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e;
+    setActiveDeal(null);
+    if (!over) return;
+    const activeId = String(active.id);
+    const to = findContainer(String(over.id));
+    if (!to) return;
+
+    const items = board[to];
+    const oldIndex = items.findIndex((d) => d.id === activeId);
+    let newIndex = items.findIndex((d) => d.id === String(over.id));
+    if (newIndex === -1) newIndex = items.length - 1;
+    if (oldIndex === -1) return;
+
+    const reordered = arrayMove(items, oldIndex, newIndex);
+    setBoard((prev) => ({ ...prev, [to]: reordered }));
+    persistMove(activeId, to, newIndex < 0 ? 0 : newIndex);
+  };
+
+  const handleDelete = async (id: string) => {
+    setEditing(null);
+    await fetch(`/api/painel/crm/${id}`, { method: "DELETE" });
+    fetchBoard();
+  };
+
+  return (
+    <div className="flex h-screen flex-col p-8">
+      <div className="mb-6 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Target className={`h-6 w-6 ${space.accent.text}`} />
+          <h1 className="text-2xl font-bold text-white">CRM — Funil</h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setCreateStage("NEW_LEAD");
+            setShowCreate(true);
+          }}
+          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+        >
+          <Plus className="h-4 w-4" />
+          Novo lead
+        </button>
+      </div>
+
+      {loading ? (
+        <p className="text-sm text-navy-100/40">Carregando funil...</p>
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={onDragStart}
+          onDragOver={onDragOver}
+          onDragEnd={onDragEnd}
+        >
+          <div className="flex flex-1 gap-4 overflow-x-auto pb-4">
+            {DEAL_STAGES.map((s) => (
+              <Column
+                key={s}
+                stage={s}
+                deals={board[s]}
+                onCardClick={(d) => setEditing(d)}
+              />
+            ))}
+          </div>
+          <DragOverlay>
+            {activeDeal ? <DealCard deal={activeDeal} /> : null}
+          </DragOverlay>
+        </DndContext>
+      )}
+
+      {showCreate && (
+        <Modal title="Novo lead / negócio" onClose={() => setShowCreate(false)}>
+          <DealForm
+            defaultStage={createStage}
+            onCancel={() => setShowCreate(false)}
+            onSuccess={() => {
+              setShowCreate(false);
+              fetchBoard();
+            }}
+          />
+        </Modal>
+      )}
+
+      {editing && (
+        <Modal title="Editar negócio" onClose={() => setEditing(null)}>
+          <div className="mb-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => handleDelete(editing.id)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Excluir
+            </button>
+          </div>
+          <DealForm
+            initial={editing}
+            onCancel={() => setEditing(null)}
+            onSuccess={() => {
+              setEditing(null);
+              fetchBoard();
+            }}
+          />
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -16,6 +16,7 @@ import {
   Target,
   FileText,
   MessageSquare,
+  Wallet,
 } from "lucide-react";
 
 interface PaletteItem {
@@ -46,12 +47,14 @@ export function CommandPalette({
   showClients,
   showCommercial,
   showCrm,
+  showFinance,
 }: {
   homeLabel: string;
   boardLabel: string;
   showClients: boolean;
   showCommercial: boolean;
   showCrm: boolean;
+  showFinance: boolean;
 }) {
   const router = useRouter();
   const NAV = useMemo(
@@ -83,9 +86,12 @@ export function CommandPalette({
       ...(showCrm
         ? [{ label: "CRM", href: "/dashboard/crm", icon: Target }]
         : []),
+      ...(showFinance
+        ? [{ label: "Financeiro", href: "/dashboard/financeiro", icon: Wallet }]
+        : []),
       { label: boardLabel, href: "/dashboard/tarefas", icon: ListTodo },
     ],
-    [homeLabel, boardLabel, showClients, showCommercial, showCrm],
+    [homeLabel, boardLabel, showClients, showCommercial, showCrm, showFinance],
   );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");

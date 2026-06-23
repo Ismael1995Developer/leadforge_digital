@@ -43,6 +43,7 @@ model Client {
   tasks     Task[]
   deals     Deal[]
   proposals Proposal[]
+  invoices  Invoice[]
 
   @@index([tenantId, space, status])
 }
@@ -260,6 +261,43 @@ enum ProposalStatus {
   SENT
   ACCEPTED
   REJECTED
+}
+
+// ---------- FINANCEIRO (LeadForge OS — Fase 4) ----------
+// Contas a receber/pagar. "Em atraso" é derivado (PENDING + dueDate < hoje),
+// não é um status armazenado — evita precisar de cron pra virar o status.
+model Invoice {
+  id          String        @id @default(cuid())
+  tenantId    String        @default("leadforge")
+  space       String        @default("marketing")
+  clientId    String?
+  type        InvoiceType   @default(RECEIVABLE)
+  description String
+  amount      Decimal       @db.Decimal(10, 2)
+  dueDate     DateTime
+  status      InvoiceStatus @default(PENDING)
+  paidAt      DateTime?
+  recurring   Boolean       @default(false) // mensalidade recorrente
+  notes       String?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime?
+
+  client Client? @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId, space, type, status])
+}
+
+enum InvoiceType {
+  RECEIVABLE
+  PAYABLE
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  CANCELLED
 }
 
 // ---------- CENTRAL DE TEMPLATES (LeadForge OS — Fase 3) ----------

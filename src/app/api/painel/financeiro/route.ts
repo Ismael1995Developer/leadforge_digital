@@ -1,0 +1,59 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import {
+  listInvoices,
+  createInvoice,
+  getFinanceStats,
+} from "@/lib/financeiro/repository";
+import { createInvoiceSchema } from "@/lib/financeiro/validation";
+import type { InvoiceType, InvoiceStatus } from "@/lib/financeiro/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const TYPES: InvoiceType[] = ["RECEIVABLE", "PAYABLE"];
+const STATUSES: InvoiceStatus[] = ["PENDING", "PAID", "CANCELLED"];
+
+export async function GET(req: NextRequest) {
+  try {
+    await requireAuth();
+    const { searchParams } = new URL(req.url);
+    const q = searchParams.get("q")?.trim() || undefined;
+    const typeParam = searchParams.get("type");
+    const type = TYPES.includes(typeParam as InvoiceType)
+      ? (typeParam as InvoiceType)
+      : undefined;
+    const statusParam = searchParams.get("status");
+    const status = STATUSES.includes(statusParam as InvoiceStatus)
+      ? (statusParam as InvoiceStatus)
+      : undefined;
+    const overdueOnly = searchParams.get("overdue") === "1";
+
+    const [invoices, stats] = await Promise.all([
+      listInvoices({ q, type, status, overdueOnly }),
+      getFinanceStats(),
+    ]);
+    return NextResponse.json({ invoices, stats });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const user = await requireAuth();
+    const body = await req.json();
+    const parsed = createInvoiceSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+    const invoice = await createInvoice(parsed.data, user.id);
+    return NextResponse.json({ invoice }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

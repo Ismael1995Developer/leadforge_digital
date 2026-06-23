@@ -1,0 +1,58 @@
+/**
+ * Tipos do módulo Financeiro — LeadForge OS Fase 4.
+ */
+
+import type { Invoice, InvoiceType, InvoiceStatus } from "@prisma/client";
+
+export type { InvoiceType, InvoiceStatus };
+
+export const INVOICE_TYPES: InvoiceType[] = ["RECEIVABLE", "PAYABLE"];
+
+export const INVOICE_TYPE_LABELS: Record<InvoiceType, string> = {
+  RECEIVABLE: "A receber",
+  PAYABLE: "A pagar",
+};
+
+export const INVOICE_STATUSES: InvoiceStatus[] = [
+  "PENDING",
+  "PAID",
+  "CANCELLED",
+];
+
+export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
+  PENDING: "Pendente",
+  PAID: "Pago",
+  CANCELLED: "Cancelado",
+};
+
+export interface InvoiceDTO
+  extends Omit<
+    Invoice,
+    "amount" | "dueDate" | "paidAt" | "createdAt" | "updatedAt" | "deletedAt"
+  > {
+  amount: number;
+  dueDate: string;
+  paidAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  /** Derivado: pendente e vencido. */
+  overdue: boolean;
+  clientName?: string | null;
+}
+
+export interface InvoiceListFilters {
+  q?: string;
+  type?: InvoiceType;
+  status?: InvoiceStatus;
+  overdueOnly?: boolean;
+}
+
+export interface FinanceStats {
+  aReceber: number;
+  recebido: number;
+  aPagar: number;
+  emAtrasoCount: number;
+  emAtrasoTotal: number;
+  saldoPrevisto: number;
+}

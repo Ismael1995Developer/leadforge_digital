@@ -40,8 +40,9 @@ model Client {
   updatedAt   DateTime     @updatedAt
   deletedAt   DateTime? // soft delete (nunca apagar histórico)
 
-  tasks Task[]
-  deals Deal[]
+  tasks     Task[]
+  deals     Deal[]
+  proposals Proposal[]
 
   @@index([tenantId, space, status])
 }
@@ -226,4 +227,37 @@ enum DealStage {
   NEGOTIATION
   WON
   LOST
+}
+
+// ---------- PROPOSTAS (LeadForge OS — Fase 3) ----------
+// Itens são um snapshot (nome+preço no momento) — a proposta não muda se o
+// catálogo mudar depois.
+model Proposal {
+  id          String         @id @default(cuid())
+  tenantId    String         @default("leadforge")
+  space       String         @default("marketing")
+  clientId    String?
+  dealId      String? // negócio criado no CRM a partir desta proposta
+  title       String
+  items       Json? // [{ kind: "service"|"combo", refId, name, price }]
+  discount    Decimal?       @db.Decimal(10, 2)
+  total       Decimal        @default(0) @db.Decimal(10, 2)
+  status      ProposalStatus @default(DRAFT)
+  validUntil  DateTime?
+  notes       String?
+  createdById String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  deletedAt   DateTime?
+
+  client Client? @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId, space, status])
+}
+
+enum ProposalStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
 }

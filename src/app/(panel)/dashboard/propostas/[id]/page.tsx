@@ -1,0 +1,34 @@
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { PropostaDetail } from "@/components/panel/propostas/PropostaDetail";
+import { getProposal, buildProposalText } from "@/lib/propostas/repository";
+
+export const dynamic = "force-dynamic";
+
+export default async function PropostaDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const proposal = await getProposal(id);
+
+  if (!proposal) {
+    return (
+      <div className="p-8">
+        <Link
+          href="/dashboard/propostas"
+          className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Voltar
+        </Link>
+        <p className="text-navy-100/50">Proposta não encontrada.</p>
+      </div>
+    );
+  }
+
+  return (
+    <PropostaDetail proposal={proposal} text={buildProposalText(proposal)} />
+  );
+}

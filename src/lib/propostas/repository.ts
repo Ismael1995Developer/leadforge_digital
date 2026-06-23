@@ -1,0 +1,252 @@
+/**
+ * Repositório do módulo Propostas. Os itens são um snapshot (nome+preço no
+ * momento da criação). Escopado pelo espaço ativo.
+ */
+
+import { prisma } from "@/lib/prisma";
+import type { Proposal, Prisma } from "@prisma/client";
+import { NotFoundError } from "@/lib/api";
+import { getActiveSpaceId } from "@/lib/spaces/server";
+import { createDeal } from "@/lib/crm/repository";
+import type { ProposalDTO, ProposalItem, ProposalListFilters } from "./types";
+import type { ProposalCreateInput, ProposalUpdateInput } from "./validation";
+
+const TENANT_ID = "leadforge";
+
+function dec(d: Prisma.Decimal | null): number | null {
+  return d == null ? null : Number(d);
+}
+
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
+type ProposalWithClient = Proposal & {
+  client?: { companyName: string } | null;
+};
+
+export function toProposalDTO(p: ProposalWithClient): ProposalDTO {
+  return {
+    ...p,
+    items: Array.isArray(p.items) ? (p.items as unknown as ProposalItem[]) : [],
+    discount: dec(p.discount),
+    total: Number(p.total),
+    validUntil: p.validUntil ? p.validUntil.toISOString() : null,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+    deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
+    clientName: p.client?.companyName ?? null,
+  };
+}
+
+const includeClient = {
+  client: { select: { companyName: true } },
+} satisfies Prisma.ProposalInclude;
+
+/** Monta os itens (snapshot) a partir dos serviços/combos do espaço. */
+async function snapshot(
+  serviceIds: string[] | undefined,
+  comboIds: string[] | undefined,
+  space: string,
+): Promise<ProposalItem[]> {
+  const items: ProposalItem[] = [];
+
+  if (serviceIds && serviceIds.length > 0) {
+    const services = await prisma.service.findMany({
+      where: {
+        id: { in: serviceIds },
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+      },
+    });
+    for (const s of services) {
+      items.push({
+        kind: "service",
+        refId: s.id,
+        name: s.name,
+        price: Number(s.idealPrice ?? s.minPrice ?? 0),
+      });
+    }
+  }
+
+  if (comboIds && comboIds.length > 0) {
+    const combos = await prisma.combo.findMany({
+      where: {
+        id: { in: comboIds },
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+      },
+    });
+    for (const c of combos) {
+      items.push({
+        kind: "combo",
+        refId: c.id,
+        name: c.name,
+        price: Number(c.idealPrice ?? c.minPrice ?? 0),
+      });
+    }
+  }
+
+  return items;
+}
+
+function computeTotal(items: ProposalItem[], discount: number | null): number {
+  const sum = items.reduce((acc, i) => acc + i.price, 0);
+  return Math.max(0, sum - (discount ?? 0));
+}
+
+export async function listProposals(
+  filters: ProposalListFilters = {},
+): Promise<ProposalDTO[]> {
+  const space = await getActiveSpaceId();
+  const where: Prisma.ProposalWhereInput = {
+    tenantId: TENANT_ID,
+    space,
+    deletedAt: null,
+  };
+  if (filters.status) where.status = filters.status;
+  if (filters.q) {
+    where.title = { contains: filters.q.trim(), mode: "insensitive" };
+  }
+  const rows = await prisma.proposal.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    include: includeClient,
+  });
+  return rows.map(toProposalDTO);
+}
+
+export async function getProposal(id: string): Promise<ProposalDTO | null> {
+  const space = await getActiveSpaceId();
+  const p = await prisma.proposal.findFirst({
+    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    include: includeClient,
+  });
+  return p ? toProposalDTO(p) : null;
+}
+
+export async function createProposal(
+  input: ProposalCreateInput,
+  userId?: string,
+): Promise<ProposalDTO> {
+  const space = await getActiveSpaceId();
+  const items = await snapshot(input.serviceIds, input.comboIds, space);
+  const total = computeTotal(items, input.discount ?? null);
+
+  const p = await prisma.proposal.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      clientId: input.clientId ?? null,
+      title: input.title,
+      items: items as unknown as Prisma.InputJsonValue,
+      discount: input.discount ?? null,
+      total,
+      status: input.status ?? "DRAFT",
+      validUntil: input.validUntil ? new Date(input.validUntil) : null,
+      notes: input.notes ?? null,
+      createdById: userId ?? null,
+    },
+    include: includeClient,
+  });
+  return toProposalDTO(p);
+}
+
+export async function updateProposal(
+  id: string,
+  input: ProposalUpdateInput,
+): Promise<ProposalDTO> {
+  const space = await getActiveSpaceId();
+  const existing = await getProposal(id);
+  if (!existing) throw new NotFoundError("Proposta não encontrada");
+
+  // Re-snapshot dos itens só quando a seleção é enviada.
+  const reselect =
+    input.serviceIds !== undefined || input.comboIds !== undefined;
+  const items = reselect
+    ? await snapshot(input.serviceIds, input.comboIds, space)
+    : existing.items;
+
+  const discount =
+    input.discount !== undefined ? input.discount : existing.discount;
+  const total = computeTotal(items, discount ?? null);
+
+  const data: Prisma.ProposalUncheckedUpdateInput = {
+    total,
+    items: items as unknown as Prisma.InputJsonValue,
+    ...(input.title !== undefined ? { title: input.title } : {}),
+    ...(input.clientId !== undefined ? { clientId: input.clientId } : {}),
+    ...(input.discount !== undefined ? { discount: input.discount } : {}),
+    ...(input.notes !== undefined ? { notes: input.notes } : {}),
+    ...(input.status !== undefined ? { status: input.status } : {}),
+    ...(input.validUntil !== undefined
+      ? { validUntil: input.validUntil ? new Date(input.validUntil) : null }
+      : {}),
+  };
+
+  const p = await prisma.proposal.update({
+    where: { id },
+    data,
+    include: includeClient,
+  });
+  return toProposalDTO(p);
+}
+
+export async function softDeleteProposal(id: string): Promise<void> {
+  const existing = await getProposal(id);
+  if (!existing) throw new NotFoundError("Proposta não encontrada");
+  await prisma.proposal.update({
+    where: { id },
+    data: { deletedAt: new Date() },
+  });
+}
+
+/** Cria um negócio no CRM (estágio Proposta Enviada) a partir da proposta. */
+export async function registerInCrm(id: string): Promise<{ dealId: string }> {
+  const proposal = await getProposal(id);
+  if (!proposal) throw new NotFoundError("Proposta não encontrada");
+
+  const deal = await createDeal({
+    title: proposal.title,
+    clientId: proposal.clientId ?? undefined,
+    stage: "PROPOSAL_SENT",
+    estimatedValue: proposal.total,
+    interest: proposal.items.map((i) => i.name).join(", ") || undefined,
+    source: "Proposta",
+  });
+
+  await prisma.proposal.update({
+    where: { id },
+    data: { dealId: deal.id, status: "SENT" },
+  });
+  return { dealId: deal.id };
+}
+
+/** Texto formatado da proposta (para WhatsApp/e-mail). */
+export function buildProposalText(p: ProposalDTO): string {
+  const lines: string[] = [];
+  lines.push(`*Proposta — ${p.title}*`);
+  if (p.clientName) lines.push(`Cliente: ${p.clientName}`);
+  lines.push("");
+  for (const it of p.items) {
+    lines.push(`• ${it.name} — ${brl.format(it.price)}`);
+  }
+  lines.push("");
+  if (p.discount && p.discount > 0) {
+    lines.push(`Desconto: -${brl.format(p.discount)}`);
+  }
+  lines.push(`*Total: ${brl.format(p.total)}*`);
+  if (p.validUntil) {
+    lines.push(
+      `Válida até ${new Date(p.validUntil).toLocaleDateString("pt-BR")}`,
+    );
+  }
+  if (p.notes) {
+    lines.push("");
+    lines.push(p.notes);
+  }
+  return lines.join("\n");
+}

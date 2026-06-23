@@ -14,6 +14,7 @@ import {
   Building2,
   Package,
   Target,
+  FileText,
 } from "lucide-react";
 
 interface PaletteItem {
@@ -64,7 +65,14 @@ export function CommandPalette({
         ? [{ label: "Clientes", href: "/dashboard/clientes", icon: Users }]
         : []),
       ...(showCommercial
-        ? [{ label: "Comercial", href: "/dashboard/comercial", icon: Package }]
+        ? [
+            { label: "Comercial", href: "/dashboard/comercial", icon: Package },
+            {
+              label: "Propostas",
+              href: "/dashboard/propostas",
+              icon: FileText,
+            },
+          ]
         : []),
       ...(showCrm
         ? [{ label: "CRM", href: "/dashboard/crm", icon: Target }]

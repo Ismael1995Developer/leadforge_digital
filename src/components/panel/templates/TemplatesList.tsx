@@ -1,0 +1,218 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { MessageSquare, Plus, Copy, Check, Pencil, Search } from "lucide-react";
+import { Modal } from "@/components/panel/Modal";
+import { TemplateForm } from "./TemplateForm";
+import {
+  TEMPLATE_CATEGORIES,
+  TEMPLATE_CHANNELS,
+  type TemplateDTO,
+} from "@/lib/templates/types";
+import type { SpaceConfig } from "@/lib/spaces/config";
+
+export function TemplatesList({ space }: { space: SpaceConfig }) {
+  const [templates, setTemplates] = useState<TemplateDTO[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState("");
+  const [category, setCategory] = useState("");
+  const [channel, setChannel] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<TemplateDTO | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const fetchTemplates = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (q) params.set("q", q);
+      if (category) params.set("category", category);
+      if (channel) params.set("channel", channel);
+      const res = await fetch(`/api/painel/templates?${params.toString()}`);
+      if (res.ok) {
+        const j = await res.json();
+        setTemplates(j.templates ?? []);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [q, category, channel]);
+
+  useEffect(() => {
+    const t = setTimeout(fetchTemplates, 250);
+    return () => clearTimeout(t);
+  }, [fetchTemplates]);
+
+  const copy = async (t: TemplateDTO) => {
+    try {
+      await navigator.clipboard.writeText(t.body);
+      setCopiedId(t.id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const deleteTemplate = async (id: string) => {
+    setEditing(null);
+    await fetch(`/api/painel/templates/${id}`, { method: "DELETE" });
+    fetchTemplates();
+  };
+
+  const selectCls =
+    "rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none";
+
+  return (
+    <div className="p-8">
+      <div className="mb-6 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <MessageSquare className={`h-6 w-6 ${space.accent.text}`} />
+          <h1 className="text-2xl font-bold text-white">Templates</h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowForm(true)}
+          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+        >
+          <Plus className="h-4 w-4" />
+          Novo template
+        </button>
+      </div>
+
+      {/* Filtros */}
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-100/30" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar por título ou mensagem..."
+            className="w-full rounded-lg border border-white/10 bg-navy-950/60 py-2 pl-10 pr-3 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
+          />
+        </div>
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className={selectCls}
+        >
+          <option value="" className="bg-navy-950">
+            Todas as categorias
+          </option>
+          {TEMPLATE_CATEGORIES.map((c) => (
+            <option key={c} value={c} className="bg-navy-950">
+              {c}
+            </option>
+          ))}
+        </select>
+        <select
+          value={channel}
+          onChange={(e) => setChannel(e.target.value)}
+          className={selectCls}
+        >
+          <option value="" className="bg-navy-950">
+            Todos os canais
+          </option>
+          {TEMPLATE_CHANNELS.map((c) => (
+            <option key={c} value={c} className="bg-navy-950">
+              {c}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {loading ? (
+        <p className="text-sm text-navy-100/40">Carregando...</p>
+      ) : templates.length === 0 ? (
+        <div className="rounded-xl border border-white/10 p-12 text-center">
+          <MessageSquare className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+          <p className="text-sm text-navy-100/50">
+            Nenhum template encontrado. Crie o primeiro!
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {templates.map((t) => (
+            <div
+              key={t.id}
+              className="flex flex-col rounded-xl border border-white/10 bg-white/5 p-4"
+            >
+              <div className="mb-2 flex items-start justify-between gap-2">
+                <h3 className="text-sm font-semibold text-white">{t.title}</h3>
+                <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-navy-100/60">
+                  {t.category}
+                </span>
+              </div>
+              <p className="mb-3 line-clamp-4 flex-1 whitespace-pre-wrap text-xs text-navy-100/60">
+                {t.body}
+              </p>
+              <div className="flex items-center justify-between">
+                {t.channel ? (
+                  <span className="text-[11px] text-navy-100/40">
+                    {t.channel}
+                  </span>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => copy(t)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-xs text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+                  >
+                    {copiedId === t.id ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-300" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {copiedId === t.id ? "Copiado" : "Copiar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditing(t)}
+                    className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+                    aria-label="Editar"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showForm && (
+        <Modal title="Novo template" onClose={() => setShowForm(false)}>
+          <TemplateForm
+            onCancel={() => setShowForm(false)}
+            onSuccess={() => {
+              setShowForm(false);
+              fetchTemplates();
+            }}
+          />
+        </Modal>
+      )}
+      {editing && (
+        <Modal title="Editar template" onClose={() => setEditing(null)}>
+          <div className="mb-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => deleteTemplate(editing.id)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+            >
+              Excluir
+            </button>
+          </div>
+          <TemplateForm
+            initial={editing}
+            onCancel={() => setEditing(null)}
+            onSuccess={() => {
+              setEditing(null);
+              fetchTemplates();
+            }}
+          />
+        </Modal>
+      )}
+    </div>
+  );
+}

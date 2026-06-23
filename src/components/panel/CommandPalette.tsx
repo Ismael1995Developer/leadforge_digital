@@ -15,6 +15,7 @@ import {
   Package,
   Target,
   FileText,
+  MessageSquare,
 } from "lucide-react";
 
 interface PaletteItem {
@@ -71,6 +72,11 @@ export function CommandPalette({
               label: "Propostas",
               href: "/dashboard/propostas",
               icon: FileText,
+            },
+            {
+              label: "Templates",
+              href: "/dashboard/templates",
+              icon: MessageSquare,
             },
           ]
         : []),

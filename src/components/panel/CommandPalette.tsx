@@ -17,6 +17,7 @@ import {
   FileText,
   MessageSquare,
   Wallet,
+  Wrench,
 } from "lucide-react";
 
 interface PaletteItem {
@@ -87,7 +88,18 @@ export function CommandPalette({
         ? [{ label: "CRM", href: "/dashboard/crm", icon: Target }]
         : []),
       ...(showFinance
-        ? [{ label: "Financeiro", href: "/dashboard/financeiro", icon: Wallet }]
+        ? [
+            {
+              label: "Financeiro",
+              href: "/dashboard/financeiro",
+              icon: Wallet,
+            },
+            {
+              label: "Ferramentas",
+              href: "/dashboard/ferramentas",
+              icon: Wrench,
+            },
+          ]
         : []),
       { label: boardLabel, href: "/dashboard/tarefas", icon: ListTodo },
     ],

@@ -44,6 +44,7 @@ model Client {
   deals     Deal[]
   proposals Proposal[]
   invoices  Invoice[]
+  tools     Tool[]
 
   @@index([tenantId, space, status])
 }
@@ -298,6 +299,36 @@ enum InvoiceStatus {
   PENDING
   PAID
   CANCELLED
+}
+
+// ---------- FERRAMENTAS / ASSINATURAS (LeadForge OS — Fase 4) ----------
+// Custos fixos (Canva, ChatGPT, N8N, VPS, domínios...). Total mensal derivado
+// do ciclo (anual = custo/12).
+model Tool {
+  id          String    @id @default(cuid())
+  tenantId    String    @default("leadforge")
+  space       String    @default("marketing")
+  name        String
+  category    String? // design, IA, infra, domínio...
+  cost        Decimal   @db.Decimal(10, 2)
+  cycle       ToolCycle @default(MONTHLY)
+  dueDay      Int? // dia de vencimento (1-31)
+  clientId    String? // repassado a um cliente
+  active      Boolean   @default(true)
+  notes       String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  client Client? @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId, space, active])
+}
+
+enum ToolCycle {
+  MONTHLY
+  YEARLY
 }
 
 // ---------- CENTRAL DE TEMPLATES (LeadForge OS — Fase 3) ----------

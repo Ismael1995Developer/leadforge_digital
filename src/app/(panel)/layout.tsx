@@ -11,6 +11,7 @@ import {
   FileText,
   MessageSquare,
   Wallet,
+  Wrench,
 } from "lucide-react";
 import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
@@ -120,6 +121,17 @@ export default async function PanelLayout({
                 >
                   <Wallet className="h-4 w-4" />
                   Financeiro
+                </Link>
+              </li>
+            )}
+            {space.showFinance && (
+              <li>
+                <Link
+                  href="/dashboard/ferramentas"
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
+                >
+                  <Wrench className="h-4 w-4" />
+                  Ferramentas
                 </Link>
               </li>
             )}

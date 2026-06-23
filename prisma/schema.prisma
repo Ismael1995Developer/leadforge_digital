@@ -301,6 +301,43 @@ enum InvoiceStatus {
   CANCELLED
 }
 
+// ---------- AUTOMAÇÕES / N8N (LeadForge OS — Fase 5) ----------
+// Padrão "o OS decide → o N8N executa → o OS registra". webhookUrl dispara o
+// fluxo; n8nWorkflowId liga ao workflow p/ status (API) e deep-link.
+model Automation {
+  id            String    @id @default(cuid())
+  tenantId      String    @default("leadforge")
+  space         String    @default("marketing")
+  name          String
+  description   String?
+  type          String? // categoria livre (lead, cobrança, relatório...)
+  webhookUrl    String? // webhook do N8N (trigger)
+  n8nWorkflowId String? // id do workflow no N8N (status + deep-link)
+  active        Boolean   @default(true)
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  runs AutomationRun[]
+
+  @@index([tenantId, space, active])
+}
+
+model AutomationRun {
+  id           String   @id @default(cuid())
+  automationId String
+  status       String // success / error / triggered
+  source       String? // os / n8n / api
+  payload      Json?
+  error        String?
+  runAt        DateTime @default(now())
+
+  automation Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@index([automationId, runAt])
+}
+
 // ---------- FERRAMENTAS / ASSINATURAS (LeadForge OS — Fase 4) ----------
 // Custos fixos (Canva, ChatGPT, N8N, VPS, domínios...). Total mensal derivado
 // do ciclo (anual = custo/12).

@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Wallet,
   Wrench,
+  Zap,
 } from "lucide-react";
 
 interface PaletteItem {
@@ -49,6 +50,7 @@ export function CommandPalette({
   showCommercial,
   showCrm,
   showFinance,
+  showAutomations,
 }: {
   homeLabel: string;
   boardLabel: string;
@@ -56,6 +58,7 @@ export function CommandPalette({
   showCommercial: boolean;
   showCrm: boolean;
   showFinance: boolean;
+  showAutomations: boolean;
 }) {
   const router = useRouter();
   const NAV = useMemo(
@@ -101,9 +104,20 @@ export function CommandPalette({
             },
           ]
         : []),
+      ...(showAutomations
+        ? [{ label: "Automações", href: "/dashboard/automacoes", icon: Zap }]
+        : []),
       { label: boardLabel, href: "/dashboard/tarefas", icon: ListTodo },
     ],
-    [homeLabel, boardLabel, showClients, showCommercial, showCrm, showFinance],
+    [
+      homeLabel,
+      boardLabel,
+      showClients,
+      showCommercial,
+      showCrm,
+      showFinance,
+      showAutomations,
+    ],
   );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");

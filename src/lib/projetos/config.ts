@@ -60,6 +60,7 @@ export type FieldType =
   | "number"
   | "date"
   | "select"
+  | "checkbox" // booleano (☐/☒) — declarações dos anexos
   | "file"; // upload (vira ProjectDocument)
 
 export interface FieldDef {
@@ -958,6 +959,394 @@ export const CONCESSIONARIA_OVERRIDES: Record<string, ConcessionariaOverride> =
   {};
 
 // ---------------------------------------------------------------------------
+// DOCUMENTOS POR CONCESSIONÁRIA (modelos preenchíveis — wizard "Próximo")
+// Cada documento tem seu próprio schema de campos; os valores ficam em
+// Project.data[docId]. Base para o futuro gerador (preenche o modelo .docx).
+// ---------------------------------------------------------------------------
+
+export interface DocumentTemplate {
+  /** Chave estável (ex.: "anexo_e"). Namespace dos valores em Project.data. */
+  id: string;
+  label: string;
+  description?: string;
+  /** Fluxos em que o documento se aplica (default: só GD). */
+  flows?: ProjectFlowId[];
+  fields: FieldDef[];
+}
+
+const FONTE_PRIMARIA = [
+  { value: "solar", label: "Solar fotovoltaica" },
+  { value: "hidraulica", label: "Hidráulica" },
+  { value: "eolica", label: "Eólica" },
+  { value: "biomassa", label: "Biomassa" },
+  { value: "cogeracao", label: "Cogeração qualificada" },
+  { value: "outra", label: "Outra" },
+];
+
+// Anexo E — Solicitação de Acesso (ANEEL REN 1.000/2021 / CPFL GED 15303)
+const ANEXO_E: DocumentTemplate = {
+  id: "anexo_e",
+  label: "Anexo E — Solicitação de Acesso",
+  description: "Formulário de solicitação de acesso (GED 15303).",
+  fields: [
+    {
+      name: "codigoUC",
+      label: "1.1 Código da UC",
+      type: "text",
+      group: "1. Identificação da UC",
+    },
+
+    {
+      name: "fontePrimaria",
+      label: "2.1 Tipo de fonte primária",
+      type: "select",
+      options: FONTE_PRIMARIA,
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "potenciaKw",
+      label: "2.2 Potência instalada total de geração",
+      type: "number",
+      unit: "kW",
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "tipoGeracao",
+      label: "2.3 Tipo de geração",
+      type: "select",
+      options: [
+        { value: "sincrona", label: "Máquina síncrona sem conversor" },
+        { value: "inversor", label: "Conversor eletrônico / inversor" },
+        { value: "mista", label: "Mista" },
+        { value: "outra", label: "Outra" },
+      ],
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "inversorFabricante",
+      label: "2.4 Inversor — Fabricante",
+      type: "text",
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "inversorModelo",
+      label: "2.4 Inversor — Modelo",
+      type: "text",
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "inversorQuantidade",
+      label: "2.4 Inversor — Quantidade",
+      type: "number",
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "inversorTensaoNominal",
+      label: "2.4 Inversor — Tensão nominal de conexão",
+      type: "text",
+      unit: "V",
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "inversorPotenciaNominal",
+      label: "2.4 Inversor — Potência nominal de conexão",
+      type: "text",
+      unit: "kW",
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "modalidadeCompensacao",
+      label: "2.5 Modalidade de compensação",
+      type: "select",
+      options: [
+        { value: "autoconsumo_local", label: "Autoconsumo local" },
+        { value: "autoconsumo_remoto", label: "Autoconsumo remoto" },
+        { value: "multiplas_uc", label: "Múltiplas unidades consumidoras" },
+        { value: "geracao_compartilhada", label: "Geração compartilhada" },
+      ],
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "armazenamento",
+      label: "2.6 Armazenamento (bateria) — se houver",
+      type: "text",
+      group: "2. Dados Técnicos",
+    },
+
+    {
+      name: "decl41",
+      label: "4.1 Vistoria só após minha solicitação (opcional)",
+      type: "checkbox",
+      group: "4. Declarações",
+    },
+    {
+      name: "decl42",
+      label: "4.2 Renúncio ao direito de desistir do orçamento (opcional)",
+      type: "checkbox",
+      group: "4. Declarações",
+    },
+    {
+      name: "decl43",
+      label: "4.3 Autorizo entrega dos contratos junto ao orçamento (opcional)",
+      type: "checkbox",
+      group: "4. Declarações",
+    },
+    {
+      name: "decl44",
+      label: "4.4 Declaro instalações conforme normas (obrigatório)",
+      type: "checkbox",
+      group: "4. Declarações",
+    },
+    {
+      name: "decl46",
+      label: "4.6 Declaro que as informações são verdadeiras (obrigatório)",
+      type: "checkbox",
+      group: "4. Declarações",
+    },
+
+    {
+      name: "solicitanteNome",
+      label: "5.1 Nome do consumidor/representante",
+      type: "text",
+      group: "5. Identificação do solicitante",
+    },
+    {
+      name: "solicitanteContato",
+      label: "5.2 Telefone / e-mail",
+      type: "text",
+      group: "5. Identificação do solicitante",
+    },
+    {
+      name: "local",
+      label: "Local",
+      type: "text",
+      group: "5. Identificação do solicitante",
+    },
+    {
+      name: "data",
+      label: "Data",
+      type: "date",
+      group: "5. Identificação do solicitante",
+    },
+  ],
+};
+
+// Anexo F — Dados para Registro de Micro/Minigeradores (CPFL GED 15303)
+const ANEXO_F: DocumentTemplate = {
+  id: "anexo_f",
+  label: "Anexo F — Dados para Registro",
+  description: "Dados da UC, técnicos e da usina FV (GED 15303).",
+  fields: [
+    {
+      name: "titularNome",
+      label: "1.1 Nome do titular",
+      type: "text",
+      required: true,
+      group: "1. Unidade Consumidora",
+    },
+    {
+      name: "titularDoc",
+      label: "1.2 CPF/CNPJ do titular",
+      type: "text",
+      required: true,
+      group: "1. Unidade Consumidora",
+    },
+    {
+      name: "numeroUC",
+      label: "1.3 Número da UC",
+      type: "text",
+      group: "1. Unidade Consumidora",
+    },
+    {
+      name: "titularEndereco",
+      label: "1.4 Endereço do titular",
+      type: "text",
+      group: "1. Unidade Consumidora",
+    },
+    {
+      name: "titularCep",
+      label: "1.5 CEP",
+      type: "text",
+      group: "1. Unidade Consumidora",
+    },
+    {
+      name: "titularMunicipio",
+      label: "1.6 Município",
+      type: "text",
+      group: "1. Unidade Consumidora",
+    },
+    {
+      name: "latitude",
+      label: "1.7 Latitude (SIRGAS 2000)",
+      type: "text",
+      group: "1. Unidade Consumidora",
+    },
+    {
+      name: "longitude",
+      label: "1.8 Longitude (SIRGAS 2000)",
+      type: "text",
+      group: "1. Unidade Consumidora",
+    },
+    {
+      name: "titularTelefone",
+      label: "1.7 Telefone do titular",
+      type: "text",
+      group: "1. Unidade Consumidora",
+    },
+    {
+      name: "titularEmail",
+      label: "1.8 E-mail do titular",
+      type: "text",
+      group: "1. Unidade Consumidora",
+    },
+
+    {
+      name: "padraoEntrada",
+      label: "2.1 Padrão de entrada (GED 13/RIC BT)",
+      type: "text",
+      placeholder: "Ex.: B1",
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "tipoAtendimento",
+      label: "2.2 Tipo de atendimento",
+      type: "select",
+      options: [
+        { value: "aereo", label: "Aéreo" },
+        { value: "subterraneo", label: "Subterrâneo" },
+      ],
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "numeroFases",
+      label: "2.3 Número de fases",
+      type: "select",
+      options: [
+        { value: "monofasico", label: "Monofásico" },
+        { value: "bifasico", label: "Bifásico" },
+        { value: "trifasico", label: "Trifásico" },
+      ],
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "cabosSecao",
+      label: "2.4 Cabos (seção transversal)",
+      type: "text",
+      unit: "mm²",
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "caixaMedicao",
+      label: "2.5 Caixa de medição (GED 14945)",
+      type: "text",
+      group: "2. Dados Técnicos",
+    },
+    {
+      name: "disjuntor",
+      label: "2.7 Disjuntor",
+      type: "number",
+      unit: "A",
+      group: "2. Dados Técnicos",
+    },
+
+    {
+      name: "respTecnicoNome",
+      label: "Responsável técnico — Nome",
+      type: "text",
+      group: "Responsável Técnico",
+    },
+    {
+      name: "respTecnicoCrea",
+      label: "Nº do registro (CREA/CFT)",
+      type: "text",
+      group: "Responsável Técnico",
+    },
+    {
+      name: "respTecnicoTelefone",
+      label: "Telefone do responsável técnico",
+      type: "text",
+      group: "Responsável Técnico",
+    },
+    {
+      name: "dataOperacao",
+      label: "Data pretendida para entrada em operação",
+      type: "date",
+      group: "Responsável Técnico",
+    },
+
+    {
+      name: "qtdModulos",
+      label: "3.1 Quantidade total de módulos",
+      type: "number",
+      group: "3. Unidades Geradoras FV",
+    },
+    {
+      name: "fabricanteModulos",
+      label: "3.2 Fabricante(s) dos módulos",
+      type: "text",
+      group: "3. Unidades Geradoras FV",
+    },
+    {
+      name: "modeloModulos",
+      label: "3.3 Modelo(s) dos módulos",
+      type: "text",
+      group: "3. Unidades Geradoras FV",
+    },
+    {
+      name: "areaArranjos",
+      label: "3.4 Área total ocupada pelos arranjos",
+      type: "number",
+      unit: "m²",
+      group: "3. Unidades Geradoras FV",
+    },
+    {
+      name: "qtdInversores",
+      label: "3.5 Quantidade total de inversores",
+      type: "number",
+      group: "3. Unidades Geradoras FV",
+    },
+    {
+      name: "fabricanteInversores",
+      label: "3.6 Fabricante(s) dos inversores",
+      type: "text",
+      group: "3. Unidades Geradoras FV",
+    },
+    {
+      name: "modeloInversores",
+      label: "3.7 Modelo(s) dos inversores",
+      type: "text",
+      group: "3. Unidades Geradoras FV",
+    },
+    {
+      name: "potenciaPicoModulos",
+      label: "3.8 Potência de pico dos módulos",
+      type: "number",
+      unit: "kWp",
+      group: "3. Unidades Geradoras FV",
+    },
+    {
+      name: "potenciaPicoInversores",
+      label: "3.9 Potência de pico dos inversores",
+      type: "number",
+      unit: "kWp",
+      group: "3. Unidades Geradoras FV",
+    },
+  ],
+};
+
+/**
+ * Documentos por concessionária. Hoje: grupo CPFL (CPFL Paulista/Piratininga/
+ * Santa Cruz + RGE) usa o GED 15303 (Anexo E e F). Adicionar outras é só
+ * incluir a sigla aqui. Os campos só aparecem no fluxo GD (ver getProjectDocuments).
+ */
+export const CONCESSIONARIA_DOCUMENTS: Record<string, DocumentTemplate[]> = {
+  CPFL_PAULISTA: [ANEXO_E, ANEXO_F],
+  CPFL_PIRATININGA: [ANEXO_E, ANEXO_F],
+  CPFL_SANTA_CRUZ: [ANEXO_E, ANEXO_F],
+  RGE: [ANEXO_E, ANEXO_F],
+};
+
+// ---------------------------------------------------------------------------
 // Helpers (puros — client/server safe)
 // ---------------------------------------------------------------------------
 
@@ -1026,6 +1415,22 @@ export function resolveFields(
 
 export function getConcessionariasByUf(uf: Uf): ConcessionariaSeed[] {
   return CONCESSIONARIAS.filter((c) => c.uf === uf);
+}
+
+/**
+ * Documentos preenchíveis aplicáveis a um projeto (concessionária × serviço).
+ * Default: só no fluxo GD. Vazio quando a concessionária não tem documentos.
+ */
+export function getProjectDocuments(
+  serviceTypeId: string,
+  concessionariaSigla?: string | null,
+): DocumentTemplate[] {
+  if (!concessionariaSigla) return [];
+  const docs = CONCESSIONARIA_DOCUMENTS[concessionariaSigla];
+  if (!docs) return [];
+  const flow = getServiceType(serviceTypeId)?.flow;
+  if (!flow) return [];
+  return docs.filter((d) => (d.flows ?? ["gd"]).includes(flow));
 }
 
 /**

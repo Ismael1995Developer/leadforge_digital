@@ -33,10 +33,17 @@ const concessionaria = z.preprocess(
     .optional(),
 );
 
-/** Campos dinâmicos do serviço — passthrough validado como objeto simples. */
+/** Valor escalar de campo. */
+const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+
+/**
+ * Campos dinâmicos do serviço. Aceita valores escalares e também objetos
+ * aninhados (1 nível) — usados para namespacing dos documentos por
+ * concessionária, ex.: data["anexo_e"] = { codigoUC, ... }.
+ */
 const dynamicData = z.record(
   z.string(),
-  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  z.union([scalar, z.record(z.string(), scalar)]),
 );
 
 const projectObject = z.object({

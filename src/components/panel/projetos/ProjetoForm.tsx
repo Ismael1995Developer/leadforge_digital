@@ -1,7 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Loader2,
+  Paperclip,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import {
   PROJECT_FLOWS,
   PROJECT_FLOW_IDS,
@@ -10,7 +18,9 @@ import {
   resolveFields,
   resolveStages,
   getServiceType,
+  getProjectDocuments,
   type FieldDef,
+  type DocumentTemplate,
   type Uf,
 } from "@/lib/projetos/config";
 import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
@@ -145,10 +155,25 @@ function DynamicField({
 }: {
   field: FieldDef;
   value: unknown;
-  onChange: (v: string) => void;
+  onChange: (v: string | boolean) => void;
   fileProps?: FileProps;
 }) {
   const v = value == null ? "" : String(value);
+
+  if (field.type === "checkbox") {
+    const checked = value === true || value === "true";
+    return (
+      <label className="flex cursor-pointer items-start gap-2 py-1 text-sm text-navy-100/80">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-cyan-500"
+        />
+        <span>{field.label}</span>
+      </label>
+    );
+  }
 
   if (field.type === "textarea") {
     return (
@@ -217,6 +242,69 @@ function DynamicField({
   );
 }
 
+/** Passo do wizard que preenche um documento da concessionária (Anexo E/F). */
+function DocumentStep({
+  template,
+  getVal,
+  setVal,
+}: {
+  template: DocumentTemplate;
+  getVal: (name: string) => unknown;
+  setVal: (name: string, value: string | boolean) => void;
+}) {
+  const groups = useMemo(() => {
+    const map = new Map<string, FieldDef[]>();
+    for (const f of template.fields) {
+      const g = f.group ?? "Campos";
+      if (!map.has(g)) map.set(g, []);
+      map.get(g)!.push(f);
+    }
+    return Array.from(map.entries());
+  }, [template]);
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h3 className="text-sm font-bold text-white">{template.label}</h3>
+        {template.description && (
+          <p className="text-xs text-navy-100/40">{template.description}</p>
+        )}
+      </div>
+      {groups.map(([group, gfields]) => (
+        <div key={group}>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
+            {group}
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {gfields.map((f) => (
+              <div
+                key={f.name}
+                className={
+                  f.type === "textarea" || f.type === "checkbox"
+                    ? "sm:col-span-2"
+                    : ""
+                }
+              >
+                {f.type !== "checkbox" && (
+                  <label className={labelCls}>
+                    {f.label}
+                    {f.required && " *"}
+                  </label>
+                )}
+                <DynamicField
+                  field={f}
+                  value={getVal(f.name)}
+                  onChange={(v) => setVal(f.name, v)}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ProjetoForm({
   initial,
   defaultServiceType,
@@ -248,6 +336,26 @@ export function ProjetoForm({
   const [data, setData] = useState<Record<string, unknown>>(
     initial?.data ?? {},
   );
+
+  // Wizard "Próximo": passo 0 = dados do projeto; passos seguintes = documentos
+  // da concessionária (ex.: Anexo E/F da CPFL).
+  const [step, setStep] = useState(0);
+
+  // Valores de um campo de documento ficam em data[docId][name].
+  const getDocVal = (docId: string, name: string): unknown => {
+    const bag = data[docId];
+    return bag && typeof bag === "object"
+      ? (bag as Record<string, unknown>)[name]
+      : undefined;
+  };
+  const setDocVal = (docId: string, name: string, value: string | boolean) =>
+    setData((prev) => ({
+      ...prev,
+      [docId]: {
+        ...((prev[docId] as Record<string, unknown> | undefined) ?? {}),
+        [name]: value,
+      },
+    }));
 
   // Documentos anexados (upload real disponível no modo edição).
   const [documents, setDocuments] = useState<ProjectDocumentDTO[]>([]);
@@ -345,14 +453,31 @@ export function ProjetoForm({
     [uf],
   );
 
-  const setField = (name: string, value: string) =>
+  // Documentos da concessionária (passos do wizard além do passo 0).
+  const docTemplates = useMemo(
+    () => getProjectDocuments(serviceType, concessionaria || null),
+    [serviceType, concessionaria],
+  );
+  const totalSteps = 1 + docTemplates.length;
+  // Se o usuário trocar tipo/concessionária e o passo atual sumir, volta ao 0.
+  useEffect(() => {
+    if (step > docTemplates.length) setStep(0);
+  }, [docTemplates.length, step]);
+
+  const setField = (name: string, value: string | boolean) =>
     setData((prev) => ({ ...prev, [name]: value }));
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError(null);
+    // Em passos intermediários, "Enter"/submit apenas avança o wizard.
+    if (step < totalSteps - 1) {
+      setStep(step + 1);
+      return;
+    }
     if (title.trim().length < 2) {
       setServerError("Informe um título.");
+      setStep(0);
       return;
     }
     setSubmitting(true);
@@ -390,168 +515,211 @@ export function ProjetoForm({
 
   return (
     <form onSubmit={onSubmit} className="space-y-5">
-      {/* Identificação */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="sm:col-span-2">
-          <label className={labelCls}>Título *</label>
-          <input
-            className={inputCls}
-            placeholder="Ex.: Microgeração 8kWp — Sítio do João"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
+      {/* Stepper (só quando a concessionária tem documentos) */}
+      {docTemplates.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-white/10 pb-3 text-xs">
+          {["Dados do projeto", ...docTemplates.map((d) => d.label)].map(
+            (label, i) => (
+              <span key={i} className="flex items-center gap-1.5">
+                {i > 0 && <span className="text-navy-100/30">›</span>}
+                <button
+                  type="button"
+                  onClick={() => setStep(i)}
+                  className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                    step === i
+                      ? "bg-cyan-500/20 text-cyan-300"
+                      : "text-navy-100/50 hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              </span>
+            ),
+          )}
         </div>
-        <div>
-          <label className={labelCls}>Código</label>
-          <input
-            className={inputCls}
-            placeholder="PRJ-0001"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
-        </div>
-      </div>
+      )}
 
-      {/* Tipo de projeto → muda etapas e campos */}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls}>Tipo de projeto *</label>
-          <select
-            className={inputCls}
-            value={serviceType}
-            onChange={(e) => setServiceType(e.target.value)}
-          >
-            {PROJECT_FLOW_IDS.map((fid) => (
-              <optgroup key={fid} label={PROJECT_FLOWS[fid].name}>
-                {SERVICE_TYPES.filter((s) => s.flow === fid).map((s) => (
-                  <option key={s.id} value={s.id} className="bg-navy-950">
-                    {s.label}
+      {step === 0 && (
+        <>
+          {/* Identificação */}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className={labelCls}>Título *</label>
+              <input
+                className={inputCls}
+                placeholder="Ex.: Microgeração 8kWp — Sítio do João"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Código</label>
+              <input
+                className={inputCls}
+                placeholder="PRJ-0001"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Tipo de projeto → muda etapas e campos */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Tipo de projeto *</label>
+              <select
+                className={inputCls}
+                value={serviceType}
+                onChange={(e) => setServiceType(e.target.value)}
+              >
+                {PROJECT_FLOW_IDS.map((fid) => (
+                  <optgroup key={fid} label={PROJECT_FLOWS[fid].name}>
+                    {SERVICE_TYPES.filter((s) => s.flow === fid).map((s) => (
+                      <option key={s.id} value={s.id} className="bg-navy-950">
+                        {s.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-cyan-400/70">
+                Fluxo: {flowName} · {stages.length} etapas
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>UF</label>
+                <select
+                  className={inputCls}
+                  value={uf}
+                  onChange={(e) => {
+                    setUf(e.target.value);
+                    setConcessionaria("");
+                  }}
+                >
+                  <option value="" className="bg-navy-950">
+                    —
+                  </option>
+                  {UFS.map((u) => (
+                    <option key={u} value={u} className="bg-navy-950">
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Concessionária</label>
+                <select
+                  className={inputCls}
+                  value={concessionaria}
+                  onChange={(e) => setConcessionaria(e.target.value)}
+                >
+                  <option value="" className="bg-navy-950">
+                    —
+                  </option>
+                  {concessOptions.map((c) => (
+                    <option
+                      key={c.sigla}
+                      value={c.sigla}
+                      className="bg-navy-950"
+                    >
+                      {c.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className={labelCls}>Cliente</label>
+              <select
+                className={inputCls}
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+              >
+                <option value="" className="bg-navy-950">
+                  Sem cliente
+                </option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-navy-950">
+                    {c.companyName}
                   </option>
                 ))}
-              </optgroup>
-            ))}
-          </select>
-          <p className="mt-1 text-[11px] text-cyan-400/70">
-            Fluxo: {flowName} · {stages.length} etapas
-          </p>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className={labelCls}>UF</label>
-            <select
-              className={inputCls}
-              value={uf}
-              onChange={(e) => {
-                setUf(e.target.value);
-                setConcessionaria("");
-              }}
-            >
-              <option value="" className="bg-navy-950">
-                —
-              </option>
-              {UFS.map((u) => (
-                <option key={u} value={u} className="bg-navy-950">
-                  {u}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className={labelCls}>Concessionária</label>
-            <select
-              className={inputCls}
-              value={concessionaria}
-              onChange={(e) => setConcessionaria(e.target.value)}
-            >
-              <option value="" className="bg-navy-950">
-                —
-              </option>
-              {concessOptions.map((c) => (
-                <option key={c.sigla} value={c.sigla} className="bg-navy-950">
-                  {c.nome}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div>
-          <label className={labelCls}>Cliente</label>
-          <select
-            className={inputCls}
-            value={clientId}
-            onChange={(e) => setClientId(e.target.value)}
-          >
-            <option value="" className="bg-navy-950">
-              Sem cliente
-            </option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id} className="bg-navy-950">
-                {c.companyName}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={labelCls}>Prioridade</label>
-          <select
-            className={inputCls}
-            value={priority}
-            onChange={(e) => setPriority(e.target.value as Priority)}
-          >
-            {PRIORITIES.map((p) => (
-              <option key={p} value={p} className="bg-navy-950">
-                {PRIORITY_LABELS[p]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={labelCls}>Prazo</label>
-          <input
-            type="date"
-            className={inputCls}
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {/* Campos dinâmicos por grupo */}
-      {groups.map(([group, gfields]) => (
-        <div key={group}>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
-            {group}
-          </p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {gfields.map((f) => (
-              <div
-                key={f.name}
-                className={f.type === "textarea" ? "sm:col-span-2" : ""}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Prioridade</label>
+              <select
+                className={inputCls}
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as Priority)}
               >
-                <label className={labelCls}>
-                  {f.label}
-                  {f.required && " *"}
-                </label>
-                <DynamicField
-                  field={f}
-                  value={data[f.name]}
-                  onChange={(v) => setField(f.name, v)}
-                  fileProps={{
-                    canUpload: isEdit,
-                    documents,
-                    uploadingKind,
-                    onUpload: uploadDoc,
-                    onDeleteDoc: deleteDoc,
-                  }}
-                />
-              </div>
-            ))}
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p} className="bg-navy-950">
+                    {PRIORITY_LABELS[p]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Prazo</label>
+              <input
+                type="date"
+                className={inputCls}
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+            </div>
           </div>
-        </div>
-      ))}
+
+          {/* Campos dinâmicos por grupo */}
+          {groups.map(([group, gfields]) => (
+            <div key={group}>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
+                {group}
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {gfields.map((f) => (
+                  <div
+                    key={f.name}
+                    className={f.type === "textarea" ? "sm:col-span-2" : ""}
+                  >
+                    <label className={labelCls}>
+                      {f.label}
+                      {f.required && " *"}
+                    </label>
+                    <DynamicField
+                      field={f}
+                      value={data[f.name]}
+                      onChange={(v) => setField(f.name, v)}
+                      fileProps={{
+                        canUpload: isEdit,
+                        documents,
+                        uploadingKind,
+                        onUpload: uploadDoc,
+                        onDeleteDoc: deleteDoc,
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* Passo de documento da concessionária (Anexo E/F da CPFL etc.) */}
+      {step > 0 && docTemplates[step - 1] && (
+        <DocumentStep
+          template={docTemplates[step - 1]}
+          getVal={(name) => getDocVal(docTemplates[step - 1].id, name)}
+          setVal={(name, value) =>
+            setDocVal(docTemplates[step - 1].id, name, value)
+          }
+        />
+      )}
 
       {serverError && (
         <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">
@@ -559,21 +727,46 @@ export function ProjetoForm({
         </p>
       )}
 
-      <div className="flex justify-end gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white"
-        >
-          Cancelar
-        </button>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="rounded-lg bg-gradient-to-r from-cyan-500 to-cyan-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
-        >
-          {submitting ? "Salvando..." : isEdit ? "Salvar" : "Criar projeto"}
-        </button>
+      <div className="flex items-center justify-between gap-3 pt-2">
+        <div>
+          {step > 0 && (
+            <button
+              type="button"
+              onClick={() => setStep(step - 1)}
+              className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Voltar
+            </button>
+          )}
+        </div>
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white"
+          >
+            Cancelar
+          </button>
+          {step < totalSteps - 1 ? (
+            <button
+              type="button"
+              onClick={() => setStep(step + 1)}
+              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-cyan-500 to-cyan-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
+            >
+              Próximo
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-lg bg-gradient-to-r from-cyan-500 to-cyan-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
+            >
+              {submitting ? "Salvando..." : isEdit ? "Salvar" : "Criar projeto"}
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );

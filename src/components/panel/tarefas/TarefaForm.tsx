@@ -197,9 +197,15 @@ export function TarefaForm({
       (parseInt(values.estimatedH || "0", 10) || 0) * 60 +
       (parseInt(values.estimatedM || "0", 10) || 0);
 
-    const { estimatedH: _h, estimatedM: _m, ...rest } = values;
     const payload = {
-      ...rest,
+      title: values.title,
+      description: values.description,
+      clientId: values.clientId,
+      status: values.status,
+      priority: values.priority,
+      dueDate: values.dueDate,
+      nextAction: values.nextAction,
+      nextActionAt: values.nextActionAt,
       checklist,
       estimatedMinutes: estimatedMinutes > 0 ? estimatedMinutes : null,
     };

@@ -160,7 +160,11 @@ export default async function PanelLayout({
             )}
             <li>
               <Link
-                href="/dashboard/tarefas"
+                href={
+                  space.showProjects
+                    ? "/dashboard/projetos"
+                    : "/dashboard/tarefas"
+                }
                 className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
               >
                 <ListTodo className="h-4 w-4" />
@@ -191,6 +195,7 @@ export default async function PanelLayout({
       <CommandPalette
         homeLabel={space.nav.home}
         boardLabel={space.nav.board}
+        boardHref={space.showProjects ? "/dashboard/projetos" : "/dashboard/tarefas"}
         showClients={space.showClients}
         showCommercial={space.showCommercial}
         showCrm={space.showCrm}

@@ -62,6 +62,7 @@ model Client {
   proposals Proposal[]
   invoices  Invoice[]
   tools     Tool[]
+  projects  Project[]
 
   @@index([tenantId, space, status])
 }
@@ -127,6 +128,75 @@ enum Priority {
   MEDIUM
   HIGH
   URGENT
+}
+
+// ---------- PROJETOS DE ENGENHARIA ELÉTRICA (espaço solar/Ultratech) ----------
+// Substitui o Kanban linear único do solar. ~50 serviços agrupados em 5 fluxos
+// (config em src/lib/projetos/config.ts). flow/stage/serviceType são String
+// (não enum) p/ permitir etapas customizadas e modelos sem migração.
+model Project {
+  id             String    @id @default(cuid())
+  tenantId       String    @default("leadforge")
+  space          String    @default("solar")
+  code           String? // identificador legível (ex.: PRJ-0001)
+  title          String
+  flow           String // gd | entrada | projeto | laudo | auditoria
+  serviceType    String // serviço específico (ex.: microgeracao_fv)
+  stage          String // id da etapa atual (ver config.ts)
+  concessionaria String? // sigla da distribuidora
+  uf             String? // RS | SC | SP
+  clientId       String?
+  priority       Priority  @default(MEDIUM)
+  data           Json? // campos dinâmicos do serviço { name: value }
+  stagesOverride Json? // etapas customizadas (quando o fluxo é personalizado)
+  reworkReason   String? // motivo quando em "Reprovado/Correção"
+  reworkFrom     String? // etapa de origem ao reprovar (p/ voltar)
+  dueDate        DateTime?
+  position       Int       @default(0) // ordem na coluna (drag-and-drop)
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  client    Client?           @relation(fields: [clientId], references: [id])
+  documents ProjectDocument[]
+
+  @@index([tenantId, space, flow, stage, position])
+}
+
+// Documentos/uploads de um projeto (CPF/CNH, conta de energia, foto do padrão,
+// datasheets, ART, anexos E/F...). kind referencia o FieldDef.name da config.
+model ProjectDocument {
+  id        String   @id @default(cuid())
+  projectId String
+  kind      String // cpf_cnh | conta_energia | foto_padrao | art | anexo_e ...
+  label     String?
+  fileUrl   String?
+  status    String   @default("pending") // pending | received | approved | rejected
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+// Distribuidoras/cooperativas (RS/SC/SP). Lista para seleção no projeto.
+// Overrides de etapa/campo por concessionária ficam na config (code).
+model Concessionaria {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  uf        String // RS | SC | SP
+  sigla     String // chave estável (ex.: RGE, CELESC, CPFL_PAULISTA)
+  nome      String
+  tipo      String   @default("distribuidora") // distribuidora | cooperativa
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, sigla])
+  @@index([tenantId, uf, active])
 }
 
 // ---------- COMERCIAL: SERVIÇOS, COMBOS, PREÇOS (LeadForge OS — Fase 3) ----------

@@ -46,6 +46,7 @@ interface TaskHit {
 export function CommandPalette({
   homeLabel,
   boardLabel,
+  boardHref = "/dashboard/tarefas",
   showClients,
   showCommercial,
   showCrm,
@@ -54,6 +55,7 @@ export function CommandPalette({
 }: {
   homeLabel: string;
   boardLabel: string;
+  boardHref?: string;
   showClients: boolean;
   showCommercial: boolean;
   showCrm: boolean;
@@ -107,11 +109,12 @@ export function CommandPalette({
       ...(showAutomations
         ? [{ label: "Automações", href: "/dashboard/automacoes", icon: Zap }]
         : []),
-      { label: boardLabel, href: "/dashboard/tarefas", icon: ListTodo },
+      { label: boardLabel, href: boardHref, icon: ListTodo },
     ],
     [
       homeLabel,
       boardLabel,
+      boardHref,
       showClients,
       showCommercial,
       showCrm,

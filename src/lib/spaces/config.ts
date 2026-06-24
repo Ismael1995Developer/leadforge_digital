@@ -53,6 +53,9 @@ export interface SpaceConfig {
   showFinance: boolean;
   /** Exibe o módulo Automações (integração N8N). */
   showAutomations: boolean;
+  /** Usa o módulo Projetos de Engenharia (Kanban por tipo + cadastro tabela)
+   *  no lugar do Kanban de Tarefas linear. A aba "board" aponta p/ /dashboard/projetos. */
+  showProjects?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Rótulos das abas que mudam por espaço. */
@@ -137,6 +140,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCrm: false,
     showFinance: false,
     showAutomations: false,
+    showProjects: true,
     segments: [
       "residencial",
       "comercial",

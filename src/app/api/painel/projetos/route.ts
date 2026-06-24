@@ -4,6 +4,7 @@ import { handleApiError } from "@/lib/api";
 import {
   getBoard,
   listProjects,
+  listArchived,
   createProject,
 } from "@/lib/projetos/repository";
 import { createProjectSchema } from "@/lib/projetos/validation";
@@ -19,6 +20,7 @@ const PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
  * GET /api/painel/projetos
  *  - ?flow=gd            → board (Kanban) agrupado por etapa do fluxo
  *  - ?view=table (+ filtros) → lista plana (visão Tabela/Cadastro)
+ *  - ?view=archive       → concluídos agrupados por cliente (aba Arquivado)
  */
 export async function GET(req: NextRequest) {
   try {
@@ -29,6 +31,11 @@ export async function GET(req: NextRequest) {
     const flow = PROJECT_FLOW_IDS.includes(flowParam as ProjectFlowId)
       ? (flowParam as ProjectFlowId)
       : undefined;
+
+    if (view === "archive") {
+      const groups = await listArchived();
+      return NextResponse.json({ groups });
+    }
 
     if (view === "table") {
       const q = searchParams.get("q")?.trim() || undefined;

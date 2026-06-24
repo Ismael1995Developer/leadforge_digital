@@ -12,10 +12,12 @@ import { saveUpload, deleteUpload } from "@/lib/uploads/storage";
 import {
   getServiceType,
   getFlowBoardStages,
+  DONE_STAGE_IDS,
   REWORK_STAGE_ID,
   type ProjectFlowId,
 } from "./config";
 import type {
+  ArchivedGroup,
   ProjectBoard,
   ProjectDTO,
   ProjectDocumentDTO,
@@ -117,6 +119,38 @@ export async function listProjects(
     include: includeClient,
   });
   return rows.map(toProjectDTO);
+}
+
+/** Aba Arquivado: projetos concluídos agrupados por cliente, com anexos. */
+export async function listArchived(): Promise<ArchivedGroup[]> {
+  const where = { ...(await baseWhere()), stage: { in: DONE_STAGE_IDS } };
+
+  const rows = await prisma.project.findMany({
+    where,
+    orderBy: [{ updatedAt: "desc" }],
+    include: {
+      ...includeClient,
+      documents: { orderBy: { createdAt: "desc" } },
+    },
+  });
+
+  const groups = new Map<string, ArchivedGroup>();
+  for (const row of rows) {
+    const key = row.clientId ?? "__none__";
+    if (!groups.has(key)) {
+      groups.set(key, {
+        clientId: row.clientId,
+        clientName: row.client?.companyName ?? "Sem cliente",
+        projects: [],
+      });
+    }
+    groups.get(key)!.projects.push({
+      ...toProjectDTO(row),
+      documents: row.documents.map(toDocumentDTO),
+      pdfUrl: `/api/painel/projetos/${row.id}/pdf`,
+    });
+  }
+  return Array.from(groups.values());
 }
 
 export async function getProject(id: string): Promise<ProjectDTO | null> {

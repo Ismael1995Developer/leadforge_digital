@@ -57,3 +57,17 @@ export interface ProjectDocumentDTO {
   /** URL de download (rota autenticada). */
   downloadUrl: string;
 }
+
+/** Projeto arquivado (concluído) com seus anexos. */
+export interface ArchivedProject extends ProjectDTO {
+  documents: ProjectDocumentDTO[];
+  /** URL do PDF de resumo do formulário. */
+  pdfUrl: string;
+}
+
+/** Pasta de cliente na aba Arquivado. */
+export interface ArchivedGroup {
+  clientId: string | null;
+  clientName: string;
+  projects: ArchivedProject[];
+}

@@ -20,7 +20,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { KanbanSquare, Plus, Table2, Trash2, Zap } from "lucide-react";
+import { Archive, KanbanSquare, Plus, Table2, Trash2, Zap } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ProjetoForm } from "./ProjetoForm";
 import { ProjetoCard } from "./ProjetoCard";
@@ -34,9 +34,10 @@ import {
   type ProjectFlowId,
   type ProjectStage,
 } from "@/lib/projetos/config";
+import { ProjetosArquivado } from "./ProjetosArquivado";
 import type { ProjectBoard, ProjectDTO } from "@/lib/projetos/types";
 
-type ViewMode = "kanban" | "table";
+type ViewMode = "kanban" | "table" | "archive";
 
 function SortableCard({
   project,
@@ -300,6 +301,18 @@ export function ProjetosBoard() {
               <Table2 className="h-4 w-4" />
               Tabela
             </button>
+            <button
+              type="button"
+              onClick={() => setView("archive")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                view === "archive"
+                  ? "bg-cyan-500/20 text-cyan-300"
+                  : "text-navy-100/50 hover:text-white"
+              }`}
+            >
+              <Archive className="h-4 w-4" />
+              Arquivado
+            </button>
           </div>
 
           <button
@@ -367,6 +380,12 @@ export function ProjetosBoard() {
             onEdit={(p) => setEditing(p)}
             refreshKey={refreshKey}
           />
+        </div>
+      )}
+
+      {view === "archive" && (
+        <div className="flex-1 overflow-auto">
+          <ProjetosArquivado refreshKey={refreshKey} />
         </div>
       )}
 

@@ -1464,6 +1464,15 @@ export function serviceLabel(serviceTypeId: string): string {
   return getServiceType(serviceTypeId)?.label ?? serviceTypeId;
 }
 
+/** Ids das etapas finais (kind "done") de todos os fluxos — projeto arquivado. */
+export const DONE_STAGE_IDS: string[] = Object.values(PROJECT_FLOWS).flatMap(
+  (f) => f.stages.filter((s) => s.kind === "done").map((s) => s.id),
+);
+
+export function isDoneStage(stageId: string): boolean {
+  return DONE_STAGE_IDS.includes(stageId);
+}
+
 /** Rótulo de uma etapa dentro de um fluxo (fallback para o id). */
 export function stageLabel(flowId: ProjectFlowId, stageId: string): string {
   return (

@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
+  FileDown,
   FileText,
   FolderClosed,
   FolderOpen,
   Paperclip,
 } from "lucide-react";
-import { serviceLabel } from "@/lib/projetos/config";
+import { serviceLabel, getProjectDocuments } from "@/lib/projetos/config";
 import type { ArchivedGroup } from "@/lib/projetos/types";
 
 export function ProjetosArquivado({ refreshKey }: { refreshKey: number }) {
@@ -91,15 +92,30 @@ export function ProjetosArquivado({ refreshKey }: { refreshKey: number }) {
                           {p.code}
                         </span>
                       )}
-                      <a
-                        href={p.pdfUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/30 px-2.5 py-1 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        Resumo (PDF)
-                      </a>
+                      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                        {getProjectDocuments(p.serviceType, p.concessionaria)
+                          .filter((d) => d.docxTemplate)
+                          .map((d) => (
+                            <a
+                              key={d.id}
+                              href={`/api/painel/projetos/${p.id}/docx/${d.id}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/30 px-2.5 py-1 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10"
+                              title={`${d.label} (.docx oficial preenchido)`}
+                            >
+                              <FileDown className="h-3.5 w-3.5" />
+                              {d.id.replace(/_/g, " ").toUpperCase()}
+                            </a>
+                          ))}
+                        <a
+                          href={p.pdfUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/30 px-2.5 py-1 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          Resumo (PDF)
+                        </a>
+                      </div>
                     </div>
                     {p.documents.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">

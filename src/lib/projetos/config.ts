@@ -972,6 +972,13 @@ export interface DocumentTemplate {
   /** Fluxos em que o documento se aplica (default: só GD). */
   flows?: ProjectFlowId[];
   fields: FieldDef[];
+  /**
+   * Modelo .docx EMBUTIDO (padrão) para o gerador oficial. Arquivo em
+   * src/lib/projetos/templates/. A convenção de tags é: tag = nome do campo;
+   * para `select`, há também `{campo_valor}` por opção (☒/☐). Concessionárias
+   * podem substituir/adicionar modelos via upload (DocTemplate no banco).
+   */
+  docxTemplate?: string;
 }
 
 const FONTE_PRIMARIA = [
@@ -988,6 +995,7 @@ const ANEXO_E: DocumentTemplate = {
   id: "anexo_e",
   label: "Anexo E — Solicitação de Acesso",
   description: "Formulário de solicitação de acesso (GED 15303).",
+  docxTemplate: "anexo_e.docx",
   fields: [
     {
       name: "codigoUC",

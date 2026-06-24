@@ -5,8 +5,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileText,
   Loader2,
   Paperclip,
+  Tag,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -242,15 +244,255 @@ function DynamicField({
   );
 }
 
+interface UploadedTemplate {
+  id: string;
+  docId: string;
+  concessionaria: string | null;
+  label: string | null;
+  fileName: string;
+  createdAt: string;
+}
+
+/** Lista as tags esperadas no modelo .docx (convenção: tag = nome do campo). */
+function templateTags(template: DocumentTemplate): string[] {
+  const tags: string[] = [];
+  for (const f of template.fields) {
+    if (f.type === "file") continue;
+    if (f.type === "select" && f.options) {
+      for (const o of f.options) tags.push(`${f.name}_${o.value}`);
+    } else {
+      tags.push(f.name);
+    }
+  }
+  return tags;
+}
+
+/**
+ * Gerador do documento OFICIAL: baixa o .docx preenchido e gerencia os modelos
+ * (.docx com tags) por concessionária — parte dinâmica (upload sem deploy).
+ * Só aparece no modo edição (usa os dados JÁ SALVOS do projeto).
+ */
+function DocumentGenerator({
+  template,
+  projectId,
+  concessionaria,
+}: {
+  template: DocumentTemplate;
+  projectId: string;
+  concessionaria: string | null;
+}) {
+  const [uploads, setUploads] = useState<UploadedTemplate[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [showModels, setShowModels] = useState(false);
+  const [showTags, setShowTags] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchUploads = useCallback(async () => {
+    const res = await fetch(
+      `/api/painel/projetos/modelos?docId=${template.id}`,
+    );
+    if (res.ok) {
+      const j = await res.json();
+      setUploads(j.templates ?? []);
+    }
+  }, [template.id]);
+
+  useEffect(() => {
+    fetchUploads();
+  }, [fetchUploads]);
+
+  // Modelos que valem para esta concessionária (específico) ou genéricos.
+  const relevant = uploads.filter(
+    (u) => u.concessionaria === concessionaria || u.concessionaria === null,
+  );
+  const canDownload = Boolean(template.docxTemplate) || relevant.length > 0;
+
+  const upload = async (file: File, generic: boolean) => {
+    setUploading(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("docId", template.id);
+      if (!generic && concessionaria)
+        fd.append("concessionaria", concessionaria);
+      const res = await fetch("/api/painel/projetos/modelos", {
+        method: "POST",
+        body: fd,
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error || "Falha no upload do modelo");
+      }
+      await fetchUploads();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha no upload");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removeModel = async (id: string) => {
+    await fetch(`/api/painel/projetos/modelos/${id}`, { method: "DELETE" });
+    await fetchUploads();
+  };
+
+  const tags = templateTags(template);
+
+  return (
+    <div className="space-y-3 rounded-xl border border-cyan-400/15 bg-cyan-500/[0.03] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-medium text-navy-100/70">
+          <FileText className="h-4 w-4 text-cyan-400" />
+          Documento oficial (.docx)
+        </div>
+        {canDownload ? (
+          <a
+            href={`/api/painel/projetos/${projectId}/docx/${template.id}`}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-cyan-400 px-3 py-1.5 text-xs font-semibold text-white shadow transition-transform hover:scale-[1.03]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Baixar preenchido
+          </a>
+        ) : (
+          <span className="text-[11px] text-navy-100/40">
+            Envie um modelo .docx com tags para gerar
+          </span>
+        )}
+      </div>
+
+      <p className="text-[11px] text-navy-100/40">
+        Gera a partir dos dados <strong>já salvos</strong>. Salve o projeto
+        antes de baixar.
+        {template.docxTemplate && " Modelo padrão embutido disponível."}
+      </p>
+
+      <div className="flex flex-wrap gap-3 text-[11px]">
+        <button
+          type="button"
+          onClick={() => setShowModels((v) => !v)}
+          className="text-cyan-300/80 hover:text-cyan-200"
+        >
+          {showModels ? "▾" : "▸"} Modelos{" "}
+          {relevant.length > 0 && `(${relevant.length})`}
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowTags((v) => !v)}
+          className="inline-flex items-center gap-1 text-navy-100/50 hover:text-white"
+        >
+          <Tag className="h-3 w-3" />
+          {showTags ? "Ocultar" : "Ver"} tags do modelo
+        </button>
+      </div>
+
+      {showModels && (
+        <div className="space-y-2 border-t border-white/5 pt-2">
+          {relevant.length > 0 ? (
+            relevant.map((u) => (
+              <div
+                key={u.id}
+                className="flex items-center gap-2 rounded-lg border border-white/10 bg-navy-950/40 px-2 py-1.5 text-xs"
+              >
+                <FileText className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                <span className="flex-1 truncate text-navy-100/70">
+                  {u.fileName}
+                  <span className="ml-1.5 text-navy-100/30">
+                    {u.concessionaria ? `· ${u.concessionaria}` : "· todas"}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeModel(u.id)}
+                  className="text-navy-100/40 hover:text-red-400"
+                  aria-label="Remover modelo"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))
+          ) : (
+            <p className="text-[11px] text-navy-100/30">
+              Nenhum modelo enviado{" "}
+              {template.docxTemplate && "(usando o embutido)"}.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-white/15 px-2.5 py-1.5 text-[11px] text-navy-100/60 hover:border-cyan-400/40 hover:text-white">
+              {uploading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" />
+              )}
+              {concessionaria ? `Enviar p/ ${concessionaria}` : "Enviar modelo"}
+              <input
+                type="file"
+                accept=".docx"
+                className="hidden"
+                disabled={uploading}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) upload(f, false);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-white/15 px-2.5 py-1.5 text-[11px] text-navy-100/60 hover:border-cyan-400/40 hover:text-white">
+              <Upload className="h-3.5 w-3.5" />
+              Enviar p/ todas
+              <input
+                type="file"
+                accept=".docx"
+                className="hidden"
+                disabled={uploading}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) upload(f, true);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {showTags && (
+        <div className="border-t border-white/5 pt-2">
+          <p className="mb-1.5 text-[11px] text-navy-100/40">
+            No .docx do Word, escreva estas tags (com chaves) onde o valor deve
+            entrar. Caixas de seleção viram ☒/☐.
+          </p>
+          <div className="flex flex-wrap gap-1">
+            {tags.map((t) => (
+              <code
+                key={t}
+                className="rounded bg-navy-950/60 px-1.5 py-0.5 text-[10px] text-cyan-200/80"
+              >
+                {`{${t}}`}
+              </code>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {error && <p className="text-[11px] text-red-400">{error}</p>}
+    </div>
+  );
+}
+
 /** Passo do wizard que preenche um documento da concessionária (Anexo E/F). */
 function DocumentStep({
   template,
   getVal,
   setVal,
+  projectId,
+  concessionaria,
 }: {
   template: DocumentTemplate;
   getVal: (name: string) => unknown;
   setVal: (name: string, value: string | boolean) => void;
+  projectId?: string;
+  concessionaria: string | null;
 }) {
   const groups = useMemo(() => {
     const map = new Map<string, FieldDef[]>();
@@ -270,6 +512,13 @@ function DocumentStep({
           <p className="text-xs text-navy-100/40">{template.description}</p>
         )}
       </div>
+      {projectId && (
+        <DocumentGenerator
+          template={template}
+          projectId={projectId}
+          concessionaria={concessionaria}
+        />
+      )}
       {groups.map(([group, gfields]) => (
         <div key={group}>
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
@@ -718,6 +967,8 @@ export function ProjetoForm({
           setVal={(name, value) =>
             setDocVal(docTemplates[step - 1].id, name, value)
           }
+          projectId={initial?.id}
+          concessionaria={concessionaria || null}
         />
       )}
 

@@ -208,6 +208,28 @@ model Concessionaria {
   @@index([tenantId, uf, active])
 }
 
+// Modelo .docx enviado para o gerador oficial (parte dinâmica). Substitui ou
+// adiciona o modelo embutido por concessionária/documento. A convenção de tags
+// é tag = nome do campo (ver src/lib/projetos/docx.ts).
+model DocTemplate {
+  id             String   @id @default(cuid())
+  tenantId       String   @default("leadforge")
+  space          String   @default("solar")
+  docId          String // qual conjunto de campos (anexo_e, anexo_f, ...)
+  concessionaria String? // null = vale para todas as que usam esse docId
+  label          String?
+  fileName       String
+  filePath       String // .docx no volume de uploads
+  mimeType       String?
+  size           Int?
+  active         Boolean  @default(true)
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([tenantId, space, docId, concessionaria, active])
+}
+
 // ---------- COMERCIAL: SERVIÇOS, COMBOS, PREÇOS (LeadForge OS — Fase 3) ----------
 // Catálogo de serviços e combos por espaço. Preços em faixas (mín/ideal/premium).
 model Service {

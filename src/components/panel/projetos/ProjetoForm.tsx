@@ -93,7 +93,13 @@ function DynamicField({
   return (
     <div className="relative">
       <input
-        type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+        type={
+          field.type === "number"
+            ? "number"
+            : field.type === "date"
+              ? "date"
+              : "text"
+        }
         className={inputCls}
         placeholder={field.placeholder}
         value={v}

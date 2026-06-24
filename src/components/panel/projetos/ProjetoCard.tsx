@@ -62,7 +62,9 @@ export function ProjetoCard({
             {project.concessionaria}
           </span>
         )}
-        {project.code && <span className="text-navy-100/30">{project.code}</span>}
+        {project.code && (
+          <span className="text-navy-100/30">{project.code}</span>
+        )}
       </div>
     </button>
   );

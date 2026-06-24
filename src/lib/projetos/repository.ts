@@ -229,7 +229,10 @@ export async function moveProject(
       },
     }),
     ...ordered.map((projectId, i) =>
-      prisma.project.update({ where: { id: projectId }, data: { position: i } }),
+      prisma.project.update({
+        where: { id: projectId },
+        data: { position: i },
+      }),
     ),
   ]);
 }

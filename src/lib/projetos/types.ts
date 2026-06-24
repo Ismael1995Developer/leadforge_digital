@@ -12,7 +12,12 @@ export type { Priority };
 export interface ProjectDTO
   extends Omit<
     Project,
-    "data" | "stagesOverride" | "dueDate" | "createdAt" | "updatedAt" | "deletedAt"
+    | "data"
+    | "stagesOverride"
+    | "dueDate"
+    | "createdAt"
+    | "updatedAt"
+    | "deletedAt"
   > {
   data: Record<string, unknown>;
   stagesOverride: unknown;

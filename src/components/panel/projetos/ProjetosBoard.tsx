@@ -45,8 +45,14 @@ function SortableCard({
   project: ProjectDTO;
   onClick: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: project.id });
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: project.id });
   return (
     <div
       ref={setNodeRef}
@@ -99,7 +105,11 @@ function Column({
           strategy={verticalListSortingStrategy}
         >
           {projects.map((p) => (
-            <SortableCard key={p.id} project={p} onClick={() => onCardClick(p)} />
+            <SortableCard
+              key={p.id}
+              project={p}
+              onClick={() => onCardClick(p)}
+            />
           ))}
         </SortableContext>
       </div>
@@ -115,7 +125,9 @@ export function ProjetosBoard() {
 
   const emptyBoard = useCallback(
     () =>
-      Object.fromEntries(stageIds.map((s) => [s, [] as ProjectDTO[]])) as ProjectBoard,
+      Object.fromEntries(
+        stageIds.map((s) => [s, [] as ProjectDTO[]]),
+      ) as ProjectBoard,
     [stageIds],
   );
 
@@ -179,7 +191,11 @@ export function ProjetosBoard() {
       return {
         ...prev,
         [from]: fromItems.filter((p) => p.id !== activeId),
-        [to]: [...toItems.slice(0, overIndex), moved, ...toItems.slice(overIndex)],
+        [to]: [
+          ...toItems.slice(0, overIndex),
+          moved,
+          ...toItems.slice(overIndex),
+        ],
       };
     });
   };
@@ -347,7 +363,10 @@ export function ProjetosBoard() {
 
       {view === "table" && (
         <div className="flex-1 overflow-auto">
-          <ProjetosTable onEdit={(p) => setEditing(p)} refreshKey={refreshKey} />
+          <ProjetosTable
+            onEdit={(p) => setEditing(p)}
+            refreshKey={refreshKey}
+          />
         </div>
       )}
 

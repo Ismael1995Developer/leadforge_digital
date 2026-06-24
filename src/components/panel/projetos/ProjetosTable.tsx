@@ -77,13 +77,19 @@ export function ProjetosTable({ onEdit, refreshKey }: ProjetosTableProps) {
           <tbody className="divide-y divide-white/5">
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-navy-100/40">
+                <td
+                  colSpan={6}
+                  className="px-4 py-8 text-center text-navy-100/40"
+                >
                   Carregando...
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-navy-100/40">
+                <td
+                  colSpan={6}
+                  className="px-4 py-8 text-center text-navy-100/40"
+                >
                   Nenhum projeto cadastrado.
                 </td>
               </tr>
@@ -94,8 +100,12 @@ export function ProjetosTable({ onEdit, refreshKey }: ProjetosTableProps) {
                   onClick={() => onEdit(p)}
                   className="cursor-pointer transition-colors hover:bg-white/5"
                 >
-                  <td className="px-4 py-3 text-navy-100/50">{p.code ?? "—"}</td>
-                  <td className="px-4 py-3 font-medium text-white">{p.title}</td>
+                  <td className="px-4 py-3 text-navy-100/50">
+                    {p.code ?? "—"}
+                  </td>
+                  <td className="px-4 py-3 font-medium text-white">
+                    {p.title}
+                  </td>
                   <td className="px-4 py-3 text-navy-100/70">
                     {serviceLabel(p.serviceType)}
                   </td>

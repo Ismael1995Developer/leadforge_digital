@@ -195,7 +195,9 @@ export default async function PanelLayout({
       <CommandPalette
         homeLabel={space.nav.home}
         boardLabel={space.nav.board}
-        boardHref={space.showProjects ? "/dashboard/projetos" : "/dashboard/tarefas"}
+        boardHref={
+          space.showProjects ? "/dashboard/projetos" : "/dashboard/tarefas"
+        }
         showClients={space.showClients}
         showCommercial={space.showCommercial}
         showCrm={space.showCrm}

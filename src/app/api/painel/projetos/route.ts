@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
-import { getBoard, listProjects, createProject } from "@/lib/projetos/repository";
+import {
+  getBoard,
+  listProjects,
+  createProject,
+} from "@/lib/projetos/repository";
 import { createProjectSchema } from "@/lib/projetos/validation";
 import { PROJECT_FLOW_IDS, type ProjectFlowId } from "@/lib/projetos/config";
 import type { Priority } from "@/lib/projetos/types";

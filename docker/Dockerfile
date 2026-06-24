@@ -22,6 +22,9 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 
+# Diretório de uploads (montado como volume persistente no docker-compose).
+ENV UPLOAD_DIR=/app/uploads
+
 # Variáveis de ambiente para otimização
 ENV NEXT_PRIVATE_BUILD_WORKER_COUNT=1
 ENV NODE_OPTIONS="--max-old-space-size=256"

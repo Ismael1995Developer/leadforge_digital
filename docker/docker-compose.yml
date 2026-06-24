@@ -19,6 +19,12 @@ services:
     env_file:
       - .env
 
+    # Diretório de uploads persistente (documentos dos projetos). O container
+    # é recriado a cada deploy do Watchtower; o volume preserva os arquivos.
+    # Garanta UPLOAD_DIR=/app/uploads no .env da VPS.
+    volumes:
+      - leadforge_uploads:/app/uploads
+
     # 🔥 LIMITES DE RECURSOS (VPS compartilhada)
     mem_limit: 512m
     cpus: "0.50"
@@ -35,6 +41,9 @@ services:
 
     networks:
       - npm_default
+
+volumes:
+  leadforge_uploads:
 
 networks:
   npm_default:

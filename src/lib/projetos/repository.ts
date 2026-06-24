@@ -5,16 +5,22 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Project, Prisma } from "@prisma/client";
+import type { Project, ProjectDocument, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { saveUpload, deleteUpload } from "@/lib/uploads/storage";
 import {
   getServiceType,
   getFlowBoardStages,
   REWORK_STAGE_ID,
   type ProjectFlowId,
 } from "./config";
-import type { ProjectBoard, ProjectDTO, ProjectListFilters } from "./types";
+import type {
+  ProjectBoard,
+  ProjectDTO,
+  ProjectDocumentDTO,
+  ProjectListFilters,
+} from "./types";
 import type { ProjectCreateInput, ProjectUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
@@ -244,4 +250,85 @@ export async function softDeleteProject(id: string): Promise<void> {
     where: { id },
     data: { deletedAt: new Date() },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Documentos anexados (upload em volume + vínculo projeto/cliente)
+// ---------------------------------------------------------------------------
+
+function toDocumentDTO(d: ProjectDocument): ProjectDocumentDTO {
+  return {
+    id: d.id,
+    projectId: d.projectId,
+    clientId: d.clientId,
+    kind: d.kind,
+    label: d.label,
+    fileName: d.fileName,
+    mimeType: d.mimeType,
+    size: d.size,
+    status: d.status,
+    notes: d.notes,
+    createdAt: d.createdAt.toISOString(),
+    downloadUrl: `/api/painel/projetos/documentos/${d.id}/download`,
+  };
+}
+
+export async function listProjectDocuments(
+  projectId: string,
+): Promise<ProjectDocumentDTO[]> {
+  const project = await getProject(projectId);
+  if (!project) throw new NotFoundError("Projeto não encontrado");
+  const rows = await prisma.projectDocument.findMany({
+    where: { projectId },
+    orderBy: { createdAt: "desc" },
+  });
+  return rows.map(toDocumentDTO);
+}
+
+/** Salva o arquivo no volume e cria o registro (vinculado ao cliente do projeto). */
+export async function addProjectDocument(
+  projectId: string,
+  file: File,
+  kind: string,
+  label?: string,
+): Promise<ProjectDocumentDTO> {
+  const project = await getProject(projectId);
+  if (!project) throw new NotFoundError("Projeto não encontrado");
+
+  const saved = await saveUpload(file, `projetos/${projectId}`);
+  const doc = await prisma.projectDocument.create({
+    data: {
+      projectId,
+      clientId: project.clientId ?? null,
+      kind,
+      label: label ?? null,
+      fileName: saved.fileName,
+      filePath: saved.filePath,
+      mimeType: saved.mimeType,
+      size: saved.size,
+      status: "received",
+    },
+  });
+  return toDocumentDTO(doc);
+}
+
+/** Documento + caminho físico (para a rota de download). */
+export async function getProjectDocumentForDownload(
+  docId: string,
+): Promise<{ doc: ProjectDocument } | null> {
+  const space = await getActiveSpaceId();
+  const doc = await prisma.projectDocument.findFirst({
+    where: {
+      id: docId,
+      project: { tenantId: TENANT_ID, space, deletedAt: null },
+    },
+  });
+  return doc ? { doc } : null;
+}
+
+export async function deleteProjectDocument(docId: string): Promise<void> {
+  const found = await getProjectDocumentForDownload(docId);
+  if (!found) throw new NotFoundError("Documento não encontrado");
+  if (found.doc.filePath) await deleteUpload(found.doc.filePath);
+  await prisma.projectDocument.delete({ where: { id: docId } });
 }

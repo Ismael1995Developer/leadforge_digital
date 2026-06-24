@@ -40,3 +40,20 @@ export interface ProjectListFilters {
 
 /** Board agrupado por etapa (uma lista ordenada por posição em cada coluna). */
 export type ProjectBoard = Record<string, ProjectDTO[]>;
+
+/** Documento anexado a um projeto (e, por denormalização, ao cliente). */
+export interface ProjectDocumentDTO {
+  id: string;
+  projectId: string;
+  clientId: string | null;
+  kind: string;
+  label: string | null;
+  fileName: string | null;
+  mimeType: string | null;
+  size: number | null;
+  status: string;
+  notes: string | null;
+  createdAt: string;
+  /** URL de download (rota autenticada). */
+  downloadUrl: string;
+}

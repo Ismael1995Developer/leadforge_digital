@@ -57,12 +57,13 @@ model Client {
   updatedAt   DateTime     @updatedAt
   deletedAt   DateTime? // soft delete (nunca apagar histórico)
 
-  tasks     Task[]
-  deals     Deal[]
-  proposals Proposal[]
-  invoices  Invoice[]
-  tools     Tool[]
-  projects  Project[]
+  tasks            Task[]
+  deals            Deal[]
+  proposals        Proposal[]
+  invoices         Invoice[]
+  tools            Tool[]
+  projects         Project[]
+  projectDocuments ProjectDocument[]
 
   @@index([tenantId, space, status])
 }
@@ -169,17 +170,23 @@ model Project {
 model ProjectDocument {
   id        String   @id @default(cuid())
   projectId String
+  clientId  String? // denormalizado p/ listar documentos por cliente
   kind      String // cpf_cnh | conta_energia | foto_padrao | art | anexo_e ...
   label     String?
-  fileUrl   String?
+  fileName  String? // nome original do arquivo
+  filePath  String? // caminho relativo dentro do volume de uploads
+  mimeType  String?
+  size      Int? // bytes
   status    String   @default("pending") // pending | received | approved | rejected
   notes     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client  Client? @relation(fields: [clientId], references: [id])
 
   @@index([projectId])
+  @@index([clientId])
 }
 
 // Distribuidoras/cooperativas (RS/SC/SP). Lista para seleção no projeto.

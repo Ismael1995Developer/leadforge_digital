@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Paperclip } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Download, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
 import {
   PROJECT_FLOWS,
   PROJECT_FLOW_IDS,
@@ -14,7 +14,7 @@ import {
   type Uf,
 } from "@/lib/projetos/config";
 import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
-import type { ProjectDTO } from "@/lib/projetos/types";
+import type { ProjectDTO, ProjectDocumentDTO } from "@/lib/projetos/types";
 
 interface ClientOption {
   id: string;
@@ -35,15 +35,118 @@ interface ProjetoFormProps {
   onCancel: () => void;
 }
 
+interface FileProps {
+  canUpload: boolean;
+  documents: ProjectDocumentDTO[];
+  uploadingKind: string | null;
+  onUpload?: (kind: string, file: File) => void;
+  onDeleteDoc?: (docId: string) => void;
+}
+
+/** Campo de arquivo: upload real (modo edição) ou link/observação (criação). */
+function FileField({
+  field,
+  value,
+  onChange,
+  canUpload,
+  documents,
+  uploading,
+  onUpload,
+  onDeleteDoc,
+}: {
+  field: FieldDef;
+  value: string;
+  onChange: (v: string) => void;
+  canUpload: boolean;
+  documents: ProjectDocumentDTO[];
+  uploading: boolean;
+  onUpload: (file: File) => void;
+  onDeleteDoc: (docId: string) => void;
+}) {
+  const mine = documents.filter((d) => d.kind === field.name);
+
+  if (!canUpload) {
+    // Antes de salvar o projeto não há onde anexar — guarda link/observação.
+    return (
+      <div className="flex items-center gap-2">
+        <Paperclip className="h-4 w-4 shrink-0 text-navy-100/30" />
+        <input
+          className={inputCls}
+          placeholder="Link/observação (anexe o arquivo após salvar)"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5">
+      {mine.map((d) => (
+        <div
+          key={d.id}
+          className="flex items-center gap-2 rounded-lg border border-cyan-400/20 bg-cyan-500/5 px-2 py-1.5"
+        >
+          <Paperclip className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+          <a
+            href={d.downloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex-1 truncate text-xs text-cyan-200 hover:underline"
+          >
+            {d.fileName ?? "arquivo"}
+          </a>
+          <a
+            href={d.downloadUrl}
+            download
+            className="text-navy-100/40 hover:text-white"
+            aria-label="Baixar"
+          >
+            <Download className="h-3.5 w-3.5" />
+          </a>
+          <button
+            type="button"
+            onClick={() => onDeleteDoc(d.id)}
+            className="text-navy-100/40 hover:text-red-400"
+            aria-label="Remover"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ))}
+      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-white/15 px-3 py-2 text-xs text-navy-100/60 transition-colors hover:border-cyan-400/40 hover:text-white">
+        {uploading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Upload className="h-4 w-4" />
+        )}
+        {uploading ? "Enviando..." : "Buscar arquivo..."}
+        <input
+          type="file"
+          className="hidden"
+          disabled={uploading}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onUpload(f);
+            e.target.value = "";
+          }}
+        />
+      </label>
+    </div>
+  );
+}
+
 /** Renderiza um campo dinâmico do schema do serviço. */
 function DynamicField({
   field,
   value,
   onChange,
+  fileProps,
 }: {
   field: FieldDef;
   value: unknown;
   onChange: (v: string) => void;
+  fileProps?: FileProps;
 }) {
   const v = value == null ? "" : String(value);
 
@@ -77,17 +180,17 @@ function DynamicField({
     );
   }
   if (field.type === "file") {
-    // Upload real vira ProjectDocument (próxima fase). Por ora: link/observação.
     return (
-      <div className="flex items-center gap-2">
-        <Paperclip className="h-4 w-4 shrink-0 text-navy-100/30" />
-        <input
-          className={inputCls}
-          placeholder="Link do arquivo ou observação"
-          value={v}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </div>
+      <FileField
+        field={field}
+        value={v}
+        onChange={onChange}
+        canUpload={fileProps?.canUpload ?? false}
+        documents={fileProps?.documents ?? []}
+        uploading={fileProps?.uploadingKind === field.name}
+        onUpload={(f) => fileProps?.onUpload?.(field.name, f)}
+        onDeleteDoc={(id) => fileProps?.onDeleteDoc?.(id)}
+      />
     );
   }
   return (
@@ -145,6 +248,55 @@ export function ProjetoForm({
   const [data, setData] = useState<Record<string, unknown>>(
     initial?.data ?? {},
   );
+
+  // Documentos anexados (upload real disponível no modo edição).
+  const [documents, setDocuments] = useState<ProjectDocumentDTO[]>([]);
+  const [uploadingKind, setUploadingKind] = useState<string | null>(null);
+
+  const fetchDocs = useCallback(async () => {
+    if (!initial?.id) return;
+    const res = await fetch(`/api/painel/projetos/${initial.id}/documentos`);
+    if (res.ok) {
+      const j = await res.json();
+      setDocuments(j.documents ?? []);
+    }
+  }, [initial?.id]);
+
+  useEffect(() => {
+    fetchDocs();
+  }, [fetchDocs]);
+
+  const uploadDoc = async (kind: string, file: File, label?: string) => {
+    if (!initial?.id) return;
+    setUploadingKind(kind);
+    setServerError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", kind);
+      if (label) fd.append("label", label);
+      const res = await fetch(`/api/painel/projetos/${initial.id}/documentos`, {
+        method: "POST",
+        body: fd,
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error || "Falha no upload");
+      }
+      await fetchDocs();
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : "Falha no upload");
+    } finally {
+      setUploadingKind(null);
+    }
+  };
+
+  const deleteDoc = async (docId: string) => {
+    await fetch(`/api/painel/projetos/documentos/${docId}`, {
+      method: "DELETE",
+    });
+    await fetchDocs();
+  };
 
   // Carrega clientes para o vínculo.
   useEffect(() => {
@@ -387,6 +539,13 @@ export function ProjetoForm({
                   field={f}
                   value={data[f.name]}
                   onChange={(v) => setField(f.name, v)}
+                  fileProps={{
+                    canUpload: isEdit,
+                    documents,
+                    uploadingKind,
+                    onUpload: uploadDoc,
+                    onDeleteDoc: deleteDoc,
+                  }}
                 />
               </div>
             ))}

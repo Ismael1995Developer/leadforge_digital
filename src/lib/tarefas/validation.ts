@@ -56,6 +56,13 @@ const taskObject = z.object({
   nextAction: optStr(280),
   nextActionAt: optDateTime,
   checklist: z.array(checklistItem).optional(),
+  estimatedMinutes: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(100000)
+    .optional()
+    .nullable(),
 });
 
 export const createTaskSchema = taskObject;
@@ -65,6 +72,11 @@ export const updateTaskSchema = taskObject.partial();
 export const moveTaskSchema = z.object({
   status: z.enum(TASK_STATUS_VALUES),
   position: z.number().int().nonnegative(),
+});
+
+/** Registrar tempo executado (cronômetro): soma atomicamente ao total. */
+export const addTimeSchema = z.object({
+  addSeconds: z.number().int().positive().max(86400),
 });
 
 export type TaskCreateInput = z.infer<typeof createTaskSchema>;

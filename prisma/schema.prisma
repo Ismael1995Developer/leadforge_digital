@@ -90,9 +90,11 @@ model Task {
   dueDate      DateTime?
   nextAction   String? // "próxima ação obrigatória"
   nextActionAt DateTime?
-  checklist    Json? // [{ text, done }]
-  position     Int        @default(0) // ordem dentro da coluna (drag-and-drop)
-  createdById  String?
+  checklist        Json? // [{ text, done }]
+  estimatedMinutes Int?  // tempo estimado em minutos
+  trackedSeconds   Int   @default(0) // tempo executado acumulado em segundos
+  position         Int   @default(0) // ordem dentro da coluna (drag-and-drop)
+  createdById      String?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   deletedAt    DateTime?

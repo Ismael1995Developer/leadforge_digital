@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Plus, X, GripVertical } from "lucide-react";
+import { Clock, Pause, Play, Plus, X, GripVertical } from "lucide-react";
 import { createTaskSchema } from "@/lib/tarefas/validation";
 import {
   PRIORITIES,
@@ -28,9 +28,12 @@ interface FormValues {
   dueDate: string;
   nextAction: string;
   nextActionAt: string;
+  estimatedH: string;
+  estimatedM: string;
 }
 
 function dtoToForm(t: TaskDTO): FormValues {
+  const em = t.estimatedMinutes ?? 0;
   return {
     title: t.title,
     description: t.description ?? "",
@@ -40,6 +43,8 @@ function dtoToForm(t: TaskDTO): FormValues {
     dueDate: t.dueDate ? t.dueDate.slice(0, 10) : "",
     nextAction: t.nextAction ?? "",
     nextActionAt: t.nextActionAt ? t.nextActionAt.slice(0, 10) : "",
+    estimatedH: em > 0 ? String(Math.floor(em / 60)) : "",
+    estimatedM: em > 0 ? String(em % 60) : "",
   };
 }
 
@@ -52,14 +57,69 @@ const EMPTY: FormValues = {
   dueDate: "",
   nextAction: "",
   nextActionAt: "",
+  estimatedH: "",
+  estimatedM: "",
 };
+
+function fmtTime(totalSeconds: number): string {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function useTaskTimer(taskId: string | undefined, initialSeconds: number) {
+  const [dbSeconds, setDbSeconds] = useState(initialSeconds);
+  const [sessionSeconds, setSessionSeconds] = useState(0);
+  const [running, setRunning] = useState(false);
+  const startRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => {
+      if (startRef.current === null) return;
+      setSessionSeconds(Math.floor((Date.now() - startRef.current) / 1000));
+    }, 500);
+    return () => clearInterval(id);
+  }, [running]);
+
+  const start = () => {
+    if (!taskId || running) return;
+    startRef.current = Date.now();
+    setRunning(true);
+  };
+
+  const pause = async (): Promise<void> => {
+    if (!running || !startRef.current || !taskId) return;
+    const secs = Math.floor((Date.now() - startRef.current) / 1000);
+    startRef.current = null;
+    setRunning(false);
+    setSessionSeconds(0);
+    if (secs > 0) {
+      setDbSeconds((prev) => prev + secs);
+      try {
+        await fetch(`/api/painel/tarefas/${taskId}/tempo`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ addSeconds: secs }),
+        });
+      } catch {}
+    }
+  };
+
+  return {
+    displaySeconds: dbSeconds + sessionSeconds,
+    running,
+    start,
+    pause,
+  };
+}
 
 interface TarefaFormProps {
   initial?: TaskDTO;
   defaultStatus?: TaskStatus;
-  /** Colunas/status disponíveis no espaço ativo (para o seletor de status). */
   statusOptions: KanbanColumn[];
-  /** Exibe o vínculo com cliente (espaços internos não têm clientes). */
   showClients?: boolean;
   onSuccess: (task: TaskDTO) => void;
   onCancel: () => void;
@@ -68,6 +128,8 @@ interface TarefaFormProps {
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
+const smallInputCls =
+  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
 
 export function TarefaForm({
   initial,
@@ -85,6 +147,8 @@ export function TarefaForm({
   );
   const [newItem, setNewItem] = useState("");
 
+  const timer = useTaskTimer(initial?.id, initial?.trackedSeconds ?? 0);
+
   const {
     register,
     handleSubmit,
@@ -99,7 +163,6 @@ export function TarefaForm({
         },
   });
 
-  // Carrega clientes para o seletor de vínculo (apenas se o espaço usa clientes).
   useEffect(() => {
     if (!showClients) return;
     fetch("/api/painel/clientes?page=1")
@@ -126,7 +189,20 @@ export function TarefaForm({
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
-    const payload = { ...values, checklist };
+
+    // Pausa o timer antes de salvar para não perder segundos em andamento.
+    if (timer.running) await timer.pause();
+
+    const estimatedMinutes =
+      (parseInt(values.estimatedH || "0", 10) || 0) * 60 +
+      (parseInt(values.estimatedM || "0", 10) || 0);
+
+    const { estimatedH: _h, estimatedM: _m, ...rest } = values;
+    const payload = {
+      ...rest,
+      checklist,
+      estimatedMinutes: estimatedMinutes > 0 ? estimatedMinutes : null,
+    };
 
     const parsed = createTaskSchema.safeParse(payload);
     if (!parsed.success) {
@@ -276,6 +352,90 @@ export function TarefaForm({
             className={inputCls}
             {...register("nextActionAt")}
           />
+        </div>
+      </div>
+
+      {/* Tempo estimado + Cronômetro */}
+      <div className="rounded-xl border border-white/8 bg-navy-950/30 p-3">
+        <div className="mb-3 flex items-center gap-2">
+          <Clock className="h-3.5 w-3.5 text-navy-100/40" />
+          <span className="text-xs font-medium text-navy-100/60">
+            Controle de tempo
+          </span>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          {/* Tempo estimado */}
+          <div>
+            <label className={labelCls}>Tempo estimado</label>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <input
+                  type="number"
+                  min="0"
+                  max="999"
+                  placeholder="0"
+                  className={smallInputCls}
+                  {...register("estimatedH")}
+                />
+                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-navy-100/30">
+                  h
+                </span>
+              </div>
+              <span className="text-navy-100/30">:</span>
+              <div className="relative flex-1">
+                <input
+                  type="number"
+                  min="0"
+                  max="59"
+                  placeholder="00"
+                  className={smallInputCls}
+                  {...register("estimatedM")}
+                />
+                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-navy-100/30">
+                  min
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Cronômetro */}
+          <div>
+            <label className={labelCls}>Tempo executado</label>
+            {isEdit ? (
+              <div className="flex items-center gap-2">
+                <div
+                  className={`flex flex-1 items-center justify-center rounded-lg border px-3 py-2 font-mono text-sm tabular-nums transition-colors ${
+                    timer.running
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                      : "border-white/10 bg-navy-950/60 text-white"
+                  }`}
+                >
+                  {fmtTime(timer.displaySeconds)}
+                </div>
+                <button
+                  type="button"
+                  onClick={timer.running ? timer.pause : timer.start}
+                  className={`shrink-0 rounded-lg border px-3 py-2 transition-colors ${
+                    timer.running
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                      : "border-white/10 text-navy-100/60 hover:bg-white/5 hover:text-white"
+                  }`}
+                  title={timer.running ? "Pausar" : "Iniciar cronômetro"}
+                >
+                  {timer.running ? (
+                    <Pause className="h-4 w-4" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            ) : (
+              <p className="rounded-lg border border-white/5 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/30">
+                Disponível após salvar a tarefa
+              </p>
+            )}
+          </div>
         </div>
       </div>
 

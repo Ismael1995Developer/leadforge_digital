@@ -80,6 +80,10 @@ export interface TaskDTO
   checklist: ChecklistItem[];
   /** Nome do cliente vinculado (quando houver) — para exibir no card. */
   clientName?: string | null;
+  /** Tempo estimado (minutos). */
+  estimatedMinutes: number | null;
+  /** Tempo executado acumulado (segundos). */
+  trackedSeconds: number;
 }
 
 export interface TaskListFilters {

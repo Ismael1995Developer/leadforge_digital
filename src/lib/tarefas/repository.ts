@@ -169,6 +169,23 @@ export async function moveTask(
   ]);
 }
 
+/** Soma `seconds` ao tempo executado da tarefa (atômico via increment). */
+export async function addTrackedSeconds(
+  id: string,
+  seconds: number,
+): Promise<void> {
+  const space = await getActiveSpaceId();
+  const exists = await prisma.task.findFirst({
+    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    select: { id: true },
+  });
+  if (!exists) throw new NotFoundError("Tarefa não encontrada");
+  await prisma.task.update({
+    where: { id },
+    data: { trackedSeconds: { increment: seconds } },
+  });
+}
+
 export async function softDeleteTask(id: string): Promise<void> {
   const existing = await getTask(id);
   if (!existing) throw new NotFoundError("Tarefa não encontrada");

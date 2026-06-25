@@ -517,14 +517,8 @@ const GD_FIELDS: FieldDef[] = [
   },
 ];
 
-/** Baseline para fluxos ainda não detalhados. */
+/** Baseline para fluxos ainda não detalhados. (Endereço fica no AddressFieldset.) */
 const BASELINE_FIELDS: FieldDef[] = [
-  {
-    name: "endereco",
-    label: "Endereço da obra/instalação",
-    type: "text",
-    group: "Local",
-  },
   {
     name: "uc",
     label: "Nº da Unidade Consumidora (UC)",

@@ -8,9 +8,11 @@ import {
   FileText,
   Loader2,
   Paperclip,
+  Save,
   Tag,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import {
   PROJECT_FLOWS,
@@ -25,8 +27,13 @@ import {
   type DocumentTemplate,
   type Uf,
 } from "@/lib/projetos/config";
+import { resolveDocFieldValue } from "@/lib/projetos/field-aliases";
 import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
 import type { ProjectDTO, ProjectDocumentDTO } from "@/lib/projetos/types";
+import {
+  AddressFieldset,
+  type AddressValues,
+} from "@/components/panel/forms/AddressFieldset";
 
 interface ClientOption {
   id: string;
@@ -39,6 +46,8 @@ const PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-cyan-400/60 focus:outline-none focus:ring-1 focus:ring-cyan-400/40";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
+
+const DRAFT_KEY = "lf_projeto_draft_new";
 
 interface ProjetoFormProps {
   initial?: ProjectDTO;
@@ -53,9 +62,16 @@ interface FileProps {
   uploadingKind: string | null;
   onUpload?: (kind: string, file: File) => void;
   onDeleteDoc?: (docId: string) => void;
+  /** Modo criação: arquivos selecionados mas ainda não enviados. */
+  pendingByKind?: Record<string, File[]>;
+  onAddPending?: (kind: string, file: File) => void;
+  onRemovePending?: (kind: string, idx: number) => void;
 }
 
-/** Campo de arquivo: upload real (modo edição) ou link/observação (criação). */
+/**
+ * Campo de arquivo. Em edição faz upload direto; em criação acumula arquivos
+ * numa fila local que será enviada após a criação do projeto.
+ */
 function FileField({
   field,
   value,
@@ -65,6 +81,9 @@ function FileField({
   uploading,
   onUpload,
   onDeleteDoc,
+  pending,
+  onAddPending,
+  onRemovePending,
 }: {
   field: FieldDef;
   value: string;
@@ -74,26 +93,18 @@ function FileField({
   uploading: boolean;
   onUpload: (file: File) => void;
   onDeleteDoc: (docId: string) => void;
+  pending: File[];
+  onAddPending: (file: File) => void;
+  onRemovePending: (idx: number) => void;
 }) {
   const mine = documents.filter((d) => d.kind === field.name);
-
-  if (!canUpload) {
-    // Antes de salvar o projeto não há onde anexar — guarda link/observação.
-    return (
-      <div className="flex items-center gap-2">
-        <Paperclip className="h-4 w-4 shrink-0 text-navy-100/30" />
-        <input
-          className={inputCls}
-          placeholder="Link/observação (anexe o arquivo após salvar)"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </div>
-    );
-  }
+  const labelText = canUpload
+    ? "Buscar arquivo..."
+    : "Selecionar arquivo (envio após salvar)";
 
   return (
     <div className="space-y-1.5">
+      {/* Anexos já enviados (modo edição) */}
       {mine.map((d) => (
         <div
           key={d.id}
@@ -126,24 +137,60 @@ function FileField({
           </button>
         </div>
       ))}
+
+      {/* Pendentes (modo criação) */}
+      {pending.map((f, i) => (
+        <div
+          key={i}
+          className="flex items-center gap-2 rounded-lg border border-orange-400/20 bg-orange-500/5 px-2 py-1.5"
+        >
+          <Paperclip className="h-3.5 w-3.5 shrink-0 text-orange-300" />
+          <span className="flex-1 truncate text-xs text-orange-100/90">
+            {f.name}
+          </span>
+          <span className="rounded-full bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-medium text-orange-300">
+            pendente
+          </span>
+          <button
+            type="button"
+            onClick={() => onRemovePending(i)}
+            className="text-navy-100/40 hover:text-red-400"
+            aria-label="Remover"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ))}
+
       <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-white/15 px-3 py-2 text-xs text-navy-100/60 transition-colors hover:border-cyan-400/40 hover:text-white">
         {uploading ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
           <Upload className="h-4 w-4" />
         )}
-        {uploading ? "Enviando..." : "Buscar arquivo..."}
+        {uploading ? "Enviando..." : labelText}
         <input
           type="file"
           className="hidden"
           disabled={uploading}
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) onUpload(f);
+            if (f) {
+              if (canUpload) onUpload(f);
+              else onAddPending(f);
+            }
             e.target.value = "";
           }}
         />
       </label>
+
+      {/* Link/observação opcional em ambos os modos */}
+      <input
+        className={`${inputCls} text-xs`}
+        placeholder="Link ou observação (opcional)"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
     </div>
   );
 }
@@ -217,6 +264,9 @@ function DynamicField({
         uploading={fileProps?.uploadingKind === field.name}
         onUpload={(f) => fileProps?.onUpload?.(field.name, f)}
         onDeleteDoc={(id) => fileProps?.onDeleteDoc?.(id)}
+        pending={fileProps?.pendingByKind?.[field.name] ?? []}
+        onAddPending={(f) => fileProps?.onAddPending?.(field.name, f)}
+        onRemovePending={(i) => fileProps?.onRemovePending?.(field.name, i)}
       />
     );
   }
@@ -511,6 +561,10 @@ function DocumentStep({
         {template.description && (
           <p className="text-xs text-navy-100/40">{template.description}</p>
         )}
+        <p className="mt-2 text-[11px] text-navy-100/30">
+          Campos em cinza claro já foram preenchidos no passo do projeto e serão
+          usados automaticamente — basta editar se quiser sobrescrever.
+        </p>
       </div>
       {projectId && (
         <DocumentGenerator
@@ -554,6 +608,18 @@ function DocumentStep({
   );
 }
 
+interface DraftState {
+  title: string;
+  serviceType: string;
+  uf: string;
+  concessionaria: string;
+  clientId: string;
+  code: string;
+  priority: Priority;
+  dueDate: string;
+  data: Record<string, unknown>;
+}
+
 export function ProjetoForm({
   initial,
   defaultServiceType,
@@ -564,6 +630,7 @@ export function ProjetoForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [hydrated, setHydrated] = useState(isEdit); // edição não usa rascunho
 
   // Top-level
   const [title, setTitle] = useState(initial?.title ?? "");
@@ -586,17 +653,79 @@ export function ProjetoForm({
     initial?.data ?? {},
   );
 
+  // Arquivos pendentes (modo criação): kind → File[]; vão para o servidor
+  // depois que o POST de criação devolver o id do projeto.
+  const [pendingByKind, setPendingByKind] = useState<Record<string, File[]>>(
+    {},
+  );
+
   // Wizard "Próximo": passo 0 = dados do projeto; passos seguintes = documentos
   // da concessionária (ex.: Anexo E/F da CPFL).
   const [step, setStep] = useState(0);
 
-  // Valores de um campo de documento ficam em data[docId][name].
-  const getDocVal = (docId: string, name: string): unknown => {
-    const bag = data[docId];
-    return bag && typeof bag === "object"
-      ? (bag as Record<string, unknown>)[name]
-      : undefined;
-  };
+  // Carrega rascunho do localStorage (só no modo criação, 1x).
+  useEffect(() => {
+    if (isEdit) return;
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (raw) {
+        const d = JSON.parse(raw) as Partial<DraftState>;
+        if (d.title) setTitle(d.title);
+        if (d.serviceType) setServiceType(d.serviceType);
+        if (d.uf !== undefined) setUf(d.uf);
+        if (d.concessionaria !== undefined) setConcessionaria(d.concessionaria);
+        if (d.clientId !== undefined) setClientId(d.clientId);
+        if (d.code !== undefined) setCode(d.code);
+        if (d.priority) setPriority(d.priority);
+        if (d.dueDate !== undefined) setDueDate(d.dueDate);
+        if (d.data && typeof d.data === "object") setData(d.data);
+      }
+    } catch {}
+    setHydrated(true);
+  }, [isEdit]);
+
+  // Salva rascunho a cada alteração (depois de hidratar; só no modo criação).
+  useEffect(() => {
+    if (isEdit || !hydrated) return;
+    try {
+      const draft: DraftState = {
+        title,
+        serviceType,
+        uf,
+        concessionaria,
+        clientId,
+        code,
+        priority,
+        dueDate,
+        data,
+      };
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } catch {}
+  }, [
+    isEdit,
+    hydrated,
+    title,
+    serviceType,
+    uf,
+    concessionaria,
+    clientId,
+    code,
+    priority,
+    dueDate,
+    data,
+  ]);
+
+  const clearDraft = useCallback(() => {
+    if (isEdit) return;
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch {}
+  }, [isEdit]);
+
+  // Valores de campo do documento ficam em data[docId][name]; com fallback
+  // automático para o campo equivalente do projeto (ver field-aliases.ts).
+  const getDocVal = (docId: string, name: string): unknown =>
+    resolveDocFieldValue(docId, name, data);
   const setDocVal = (docId: string, name: string, value: string | boolean) =>
     setData((prev) => ({
       ...prev,
@@ -623,23 +752,30 @@ export function ProjetoForm({
     fetchDocs();
   }, [fetchDocs]);
 
-  const uploadDoc = async (kind: string, file: File, label?: string) => {
+  const uploadOne = async (
+    projectId: string,
+    kind: string,
+    file: File,
+  ): Promise<void> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("kind", kind);
+    const res = await fetch(`/api/painel/projetos/${projectId}/documentos`, {
+      method: "POST",
+      body: fd,
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error(j.error || "Falha no upload");
+    }
+  };
+
+  const uploadDoc = async (kind: string, file: File) => {
     if (!initial?.id) return;
     setUploadingKind(kind);
     setServerError(null);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("kind", kind);
-      if (label) fd.append("label", label);
-      const res = await fetch(`/api/painel/projetos/${initial.id}/documentos`, {
-        method: "POST",
-        body: fd,
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || "Falha no upload");
-      }
+      await uploadOne(initial.id, kind, file);
       await fetchDocs();
     } catch (e) {
       setServerError(e instanceof Error ? e.message : "Falha no upload");
@@ -716,20 +852,53 @@ export function ProjetoForm({
   const setField = (name: string, value: string | boolean) =>
     setData((prev) => ({ ...prev, [name]: value }));
 
-  const onSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setServerError(null);
-    // Em passos intermediários, "Enter"/submit apenas avança o wizard.
-    if (step < totalSteps - 1) {
-      setStep(step + 1);
-      return;
+  // Endereço como bloco compartilhado (cep/endereco/numero/...).
+  const addressValues: AddressValues = {
+    cep: (data.cep as string) ?? "",
+    endereco: (data.endereco as string) ?? "",
+    numero: (data.numero as string) ?? "",
+    complemento: (data.complemento as string) ?? "",
+    bairro: (data.bairro as string) ?? "",
+    cidade: (data.cidade as string) ?? "",
+    estado: (data.estado as string) ?? "",
+  };
+  const onAddressChange = (k: keyof AddressValues, v: string) =>
+    setData((prev) => ({ ...prev, [k]: v }));
+
+  const addPending = (kind: string, file: File) =>
+    setPendingByKind((prev) => ({
+      ...prev,
+      [kind]: [...(prev[kind] ?? []), file],
+    }));
+  const removePending = (kind: string, idx: number) =>
+    setPendingByKind((prev) => ({
+      ...prev,
+      [kind]: (prev[kind] ?? []).filter((_, i) => i !== idx),
+    }));
+
+  const flushPending = async (projectId: string): Promise<void> => {
+    const tasks: Promise<void>[] = [];
+    for (const [kind, files] of Object.entries(pendingByKind)) {
+      for (const f of files) tasks.push(uploadOne(projectId, kind, f));
     }
+    if (tasks.length === 0) return;
+    const results = await Promise.allSettled(tasks);
+    const failed = results.filter((r) => r.status === "rejected").length;
+    if (failed > 0) {
+      setServerError(
+        `Projeto salvo, mas ${failed} arquivo(s) não foram enviados. Tente reenviar na edição.`,
+      );
+    }
+  };
+
+  const saveProject = async (): Promise<void> => {
     if (title.trim().length < 2) {
       setServerError("Informe um título.");
       setStep(0);
       return;
     }
     setSubmitting(true);
+    setServerError(null);
 
     const payload = {
       title: title.trim(),
@@ -754,6 +923,14 @@ export function ProjetoForm({
       );
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Erro ao salvar projeto");
+
+      // Após criar, envia os arquivos pendentes acumulados na fila.
+      if (!isEdit) {
+        const newId = json.project?.id ?? json.id;
+        if (newId) await flushPending(newId);
+        setPendingByKind({});
+      }
+      clearDraft();
       onSuccess();
     } catch (err) {
       setServerError(err instanceof Error ? err.message : "Erro ao salvar");
@@ -761,6 +938,31 @@ export function ProjetoForm({
       setSubmitting(false);
     }
   };
+
+  const handleCancel = () => {
+    // Não limpa o rascunho — usuário pode voltar e continuar.
+    onCancel();
+  };
+
+  const discardDraft = () => {
+    clearDraft();
+    onCancel();
+  };
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    // Em passos intermediários, Enter/submit apenas avança o wizard.
+    if (step < totalSteps - 1) {
+      setStep(step + 1);
+      return;
+    }
+    await saveProject();
+  };
+
+  const pendingCount = Object.values(pendingByKind).reduce(
+    (n, arr) => n + arr.length,
+    0,
+  );
 
   return (
     <form onSubmit={onSubmit} className="space-y-5">
@@ -923,6 +1125,14 @@ export function ProjetoForm({
             </div>
           </div>
 
+          {/* Endereço (CEP autocomplete) */}
+          <AddressFieldset
+            values={addressValues}
+            onChange={onAddressChange}
+            accent="cyan"
+            title="Endereço da obra/instalação"
+          />
+
           {/* Campos dinâmicos por grupo */}
           {groups.map(([group, gfields]) => (
             <div key={group}>
@@ -949,6 +1159,9 @@ export function ProjetoForm({
                         uploadingKind,
                         onUpload: uploadDoc,
                         onDeleteDoc: deleteDoc,
+                        pendingByKind,
+                        onAddPending: addPending,
+                        onRemovePending: removePending,
                       }}
                     />
                   </div>
@@ -978,8 +1191,15 @@ export function ProjetoForm({
         </p>
       )}
 
+      {!isEdit && pendingCount > 0 && step > 0 && (
+        <p className="rounded-lg border border-orange-400/20 bg-orange-500/5 px-3 py-2 text-xs text-orange-200/80">
+          {pendingCount} arquivo(s) pendente(s) serão enviados quando você
+          salvar o projeto.
+        </p>
+      )}
+
       <div className="flex items-center justify-between gap-3 pt-2">
-        <div>
+        <div className="flex gap-2">
           {step > 0 && (
             <button
               type="button"
@@ -990,16 +1210,37 @@ export function ProjetoForm({
               Voltar
             </button>
           )}
+          {!isEdit && (
+            <button
+              type="button"
+              onClick={discardDraft}
+              className="text-xs text-navy-100/30 hover:text-red-400"
+              title="Descartar rascunho"
+            >
+              Descartar rascunho
+            </button>
+          )}
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onCancel}
+            onClick={handleCancel}
             className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white"
           >
             Cancelar
           </button>
-          {step < totalSteps - 1 ? (
+          {/* "Salvar agora" disponível em qualquer passo. */}
+          <button
+            type="button"
+            onClick={saveProject}
+            disabled={submitting}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 px-4 py-2 text-sm font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/10 disabled:opacity-50"
+            title="Salva o projeto sem precisar preencher os documentos"
+          >
+            <Save className="h-4 w-4" />
+            {submitting ? "Salvando..." : isEdit ? "Salvar" : "Salvar agora"}
+          </button>
+          {step < totalSteps - 1 && (
             <button
               type="button"
               onClick={() => setStep(step + 1)}
@@ -1007,14 +1248,6 @@ export function ProjetoForm({
             >
               Próximo
               <ChevronRight className="h-4 w-4" />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg bg-gradient-to-r from-cyan-500 to-cyan-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
-            >
-              {submitting ? "Salvando..." : isEdit ? "Salvar" : "Criar projeto"}
             </button>
           )}
         </div>

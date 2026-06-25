@@ -5,6 +5,7 @@ import { getProject } from "@/lib/projetos/repository";
 import { getProjectDocuments } from "@/lib/projetos/config";
 import { generateOfficialDocx } from "@/lib/projetos/docx";
 import { resolveTemplateBytes } from "@/lib/projetos/templates-repo";
+import { DOC_FIELD_FALLBACKS } from "@/lib/projetos/field-aliases";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,7 +44,17 @@ export async function GET(_req: NextRequest, { params }: Params) {
       );
     }
 
-    const bag = (project.data?.[docId] as Record<string, unknown>) ?? {};
+    // Mescla com fallback: campos vazios no doc herdam o valor do campo
+    // equivalente do projeto (ex.: anexo_e.codigoUC ← project.data.uc).
+    const own = (project.data?.[docId] as Record<string, unknown>) ?? {};
+    const fallback = DOC_FIELD_FALLBACKS[docId] ?? {};
+    const bag: Record<string, unknown> = { ...own };
+    for (const [docKey, projKey] of Object.entries(fallback)) {
+      if (bag[docKey] === undefined || bag[docKey] === "") {
+        const v = project.data?.[projKey];
+        if (v !== undefined && v !== "") bag[docKey] = v;
+      }
+    }
     const bytes = generateOfficialDocx(doc, bag, templateBytes);
 
     const safe = (project.code || project.title || "projeto")

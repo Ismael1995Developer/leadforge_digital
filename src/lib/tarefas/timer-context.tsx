@@ -62,11 +62,7 @@ async function persistElapsed(taskId: string, seconds: number): Promise<void> {
   } catch {}
 }
 
-export function TaskTimerProvider({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export function TaskTimerProvider({ children }: { children: React.ReactNode }) {
   const [stored, setStored] = useState<StoredTimer | null>(null);
   const [displaySeconds, setDisplaySeconds] = useState(0);
   const storedRef = useRef<StoredTimer | null>(null);

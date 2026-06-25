@@ -1,6 +1,12 @@
 "use client";
 
-import { CalendarClock, CheckSquare, Building2, Play, Pause } from "lucide-react";
+import {
+  CalendarClock,
+  CheckSquare,
+  Building2,
+  Play,
+  Pause,
+} from "lucide-react";
 import {
   PRIORITY_LABELS,
   type Priority,

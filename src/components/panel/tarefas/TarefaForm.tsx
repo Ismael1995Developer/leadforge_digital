@@ -70,7 +70,6 @@ function fmtTime(totalSeconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-
 interface TarefaFormProps {
   initial?: TaskDTO;
   defaultStatus?: TaskStatus;
@@ -383,11 +382,7 @@ export function TarefaForm({
                   onClick={
                     running
                       ? () => void timer.stop()
-                      : () =>
-                          timer.start(
-                            initial!.id,
-                            initial!.trackedSeconds,
-                          )
+                      : () => timer.start(initial!.id, initial!.trackedSeconds)
                   }
                   className={`shrink-0 rounded-lg border px-3 py-2 transition-colors ${
                     running

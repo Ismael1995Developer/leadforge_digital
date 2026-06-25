@@ -1481,3 +1481,14 @@ export function stageLabel(flowId: ProjectFlowId, stageId: string): string {
     getFlowBoardStages(flowId).find((s) => s.id === stageId)?.label ?? stageId
   );
 }
+
+/** Mapa stageId → label de TODOS os fluxos (para exibição sem saber o fluxo). */
+export const ALL_STAGE_LABELS: Record<string, string> = (() => {
+  const map: Record<string, string> = {};
+  for (const fid of PROJECT_FLOW_IDS) {
+    for (const s of getFlowBoardStages(fid)) {
+      if (!map[s.id]) map[s.id] = s.label;
+    }
+  }
+  return map;
+})();

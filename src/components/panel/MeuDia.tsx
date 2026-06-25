@@ -14,10 +14,10 @@ import {
   TASK_STATUS_LABELS,
   PRIORITY_LABELS,
   type Priority,
-  type TaskDTO,
 } from "@/lib/tarefas/types";
-import type { MeuDiaResult } from "@/lib/dashboard/repository";
+import type { MeuDiaItem, MeuDiaResult } from "@/lib/dashboard/repository";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import { ALL_STAGE_LABELS } from "@/lib/projetos/config";
 
 const PRIORITY_DOT: Record<Priority, string> = {
   LOW: "bg-navy-100/40",
@@ -39,11 +39,13 @@ function TaskRow({
   dateField,
   onClick,
 }: {
-  task: TaskDTO;
+  task: MeuDiaItem;
   dateField: "dueDate" | "nextActionAt";
   onClick: () => void;
 }) {
-  const date = fmt(task[dateField]);
+  const date = fmt(
+    dateField === "dueDate" ? task.dueDate : (task.nextActionAt ?? null),
+  );
   const extra =
     dateField === "nextActionAt" && task.nextAction ? task.nextAction : null;
 
@@ -54,8 +56,8 @@ function TaskRow({
       className="flex w-full items-center gap-3 rounded-lg border border-white/5 bg-navy-950/40 px-3 py-2.5 text-left transition-colors hover:border-orange-400/40 hover:bg-white/5"
     >
       <span
-        className={`h-2 w-2 shrink-0 rounded-full ${PRIORITY_DOT[task.priority]}`}
-        title={PRIORITY_LABELS[task.priority]}
+        className={`h-2 w-2 shrink-0 rounded-full ${PRIORITY_DOT[task.priority as Priority] ?? "bg-navy-100/40"}`}
+        title={PRIORITY_LABELS[task.priority as Priority] ?? task.priority}
       />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-white">{task.title}</p>
@@ -66,7 +68,13 @@ function TaskRow({
               {task.clientName}
             </span>
           )}
-          <span>{TASK_STATUS_LABELS[task.status]}</span>
+          <span>
+            {TASK_STATUS_LABELS[
+              task.status as keyof typeof TASK_STATUS_LABELS
+            ] ??
+              ALL_STAGE_LABELS[task.status] ??
+              task.status}
+          </span>
           {extra && <span className="text-navy-100/40">· {extra}</span>}
         </div>
       </div>
@@ -91,7 +99,7 @@ function Section({
   icon: React.ElementType;
   title: string;
   accent: string;
-  tasks: TaskDTO[];
+  tasks: MeuDiaItem[];
   dateField: "dueDate" | "nextActionAt";
   emptyText: string;
   onTaskClick: () => void;
@@ -141,12 +149,16 @@ export function MeuDia({
       .finally(() => setLoading(false));
   }, []);
 
-  const goToBoard = () => router.push("/dashboard/tarefas");
+  const goToBoard = () =>
+    router.push(
+      space.showProjects ? "/dashboard/projetos" : "/dashboard/tarefas",
+    );
 
+  const hasNextActions = !space.showProjects;
   const stats = data?.stats;
   const kpis = [
     {
-      label: "Tarefas ativas",
+      label: space.showProjects ? "Projetos ativos" : "Tarefas ativas",
       value: stats?.ativas ?? 0,
       accent: "text-white",
     },
@@ -156,11 +168,15 @@ export function MeuDia({
       accent: "text-red-300",
     },
     { label: "Para hoje", value: stats?.hoje ?? 0, accent: "text-cyan-300" },
-    {
-      label: "Próximas ações",
-      value: stats?.proximasAcoes ?? 0,
-      accent: "text-orange-300",
-    },
+    ...(hasNextActions
+      ? [
+          {
+            label: "Próximas ações",
+            value: stats?.proximasAcoes ?? 0,
+            accent: "text-orange-300",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -176,7 +192,9 @@ export function MeuDia({
       </div>
 
       {/* KPIs */}
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div
+        className={`mb-6 grid grid-cols-2 gap-3 ${hasNextActions ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}
+      >
         {kpis.map((k) => (
           <div
             key={k.label}
@@ -193,7 +211,9 @@ export function MeuDia({
       {loading ? (
         <p className="text-sm text-navy-100/40">Carregando seu dia...</p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div
+          className={`grid gap-4 ${hasNextActions ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}
+        >
           <Section
             icon={AlertTriangle}
             title="Atrasadas"
@@ -212,15 +232,17 @@ export function MeuDia({
             emptyText="Sem prazos para hoje"
             onTaskClick={goToBoard}
           />
-          <Section
-            icon={ArrowRightCircle}
-            title="Próximas ações"
-            accent="text-orange-300"
-            tasks={data?.nextActions ?? []}
-            dateField="nextActionAt"
-            emptyText="Nenhuma ação pendente"
-            onTaskClick={goToBoard}
-          />
+          {hasNextActions && (
+            <Section
+              icon={ArrowRightCircle}
+              title="Próximas ações"
+              accent="text-orange-300"
+              tasks={data?.nextActions ?? []}
+              dateField="nextActionAt"
+              emptyText="Nenhuma ação pendente"
+              onTaskClick={goToBoard}
+            />
+          )}
         </div>
       )}
 
@@ -230,7 +252,7 @@ export function MeuDia({
         className="mt-6 inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
       >
         <ListTodo className="h-4 w-4" />
-        Abrir quadro de tarefas
+        Abrir {space.nav.board.toLowerCase()}
       </button>
     </div>
   );

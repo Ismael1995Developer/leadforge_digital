@@ -1,12 +1,16 @@
 /**
  * Agregação do "Meu Dia" (LeadForge OS — Fase 1).
- * Visão diária read-only sobre as Tarefas: atrasadas, de hoje e próximas ações
- * vencendo — o foco operacional ao abrir o painel.
+ * Visão diária read-only: atrasadas, de hoje e próximas ações vencendo.
+ *
+ * Espaços com `showProjects` (Ultratech) agregam a tabela Project;
+ * os demais agregam Task.
  */
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { toTaskDTO } from "@/lib/tarefas/repository";
+import { toProjectDTO } from "@/lib/projetos/repository";
+import { DONE_STAGE_IDS } from "@/lib/projetos/config";
 import { getActiveSpace } from "@/lib/spaces/server";
 import type { TaskDTO } from "@/lib/tarefas/types";
 
@@ -15,6 +19,21 @@ const TENANT_ID = "leadforge";
 const includeClient = {
   client: { select: { companyName: true } },
 } satisfies Prisma.TaskInclude;
+
+const includeClientProject = {
+  client: { select: { companyName: true } },
+} satisfies Prisma.ProjectInclude;
+
+export interface MeuDiaItem {
+  id: string;
+  title: string;
+  priority: string;
+  status: string;
+  dueDate: string | null;
+  nextActionAt?: string | null;
+  nextAction?: string | null;
+  clientName: string | null;
+}
 
 export interface MeuDiaStats {
   ativas: number;
@@ -25,9 +44,9 @@ export interface MeuDiaStats {
 
 export interface MeuDiaResult {
   stats: MeuDiaStats;
-  overdue: TaskDTO[];
-  today: TaskDTO[];
-  nextActions: TaskDTO[];
+  overdue: MeuDiaItem[];
+  today: MeuDiaItem[];
+  nextActions: MeuDiaItem[];
 }
 
 function startOfToday(): Date {
@@ -42,47 +61,47 @@ function startOfTomorrow(): Date {
   return d;
 }
 
-/** Monta a visão do dia numa única ida ao banco por lista. */
-export async function getMeuDia(): Promise<MeuDiaResult> {
-  const space = await getActiveSpace();
+function taskToItem(t: TaskDTO): MeuDiaItem {
+  return {
+    id: t.id,
+    title: t.title,
+    priority: t.priority,
+    status: t.status,
+    dueDate: t.dueDate,
+    nextActionAt: t.nextActionAt,
+    nextAction: t.nextAction,
+    clientName: t.clientName ?? null,
+  };
+}
+
+async function getMeuDiaTasks(
+  spaceId: string,
+  inactiveStatuses: string[],
+): Promise<MeuDiaResult> {
   const today = startOfToday();
   const tomorrow = startOfTomorrow();
 
   const base: Prisma.TaskWhereInput = {
     tenantId: TENANT_ID,
-    space: space.id,
+    space: spaceId,
     deletedAt: null,
-    status: { notIn: space.board.inactiveStatuses },
-  };
-
-  const overdueWhere: Prisma.TaskWhereInput = {
-    ...base,
-    dueDate: { lt: today },
-  };
-  const todayWhere: Prisma.TaskWhereInput = {
-    ...base,
-    dueDate: { gte: today, lt: tomorrow },
-  };
-  // Próxima ação obrigatória vencendo (até o fim de hoje).
-  const nextActionWhere: Prisma.TaskWhereInput = {
-    ...base,
-    nextActionAt: { lt: tomorrow },
+    status: { notIn: inactiveStatuses },
   };
 
   const [ativas, overdue, todayList, nextActions] = await Promise.all([
     prisma.task.count({ where: base }),
     prisma.task.findMany({
-      where: overdueWhere,
+      where: { ...base, dueDate: { lt: today } },
       orderBy: { dueDate: "asc" },
       include: includeClient,
     }),
     prisma.task.findMany({
-      where: todayWhere,
+      where: { ...base, dueDate: { gte: today, lt: tomorrow } },
       orderBy: { priority: "desc" },
       include: includeClient,
     }),
     prisma.task.findMany({
-      where: nextActionWhere,
+      where: { ...base, nextActionAt: { lt: tomorrow } },
       orderBy: { nextActionAt: "asc" },
       include: includeClient,
     }),
@@ -95,8 +114,63 @@ export async function getMeuDia(): Promise<MeuDiaResult> {
       hoje: todayList.length,
       proximasAcoes: nextActions.length,
     },
-    overdue: overdue.map(toTaskDTO),
-    today: todayList.map(toTaskDTO),
-    nextActions: nextActions.map(toTaskDTO),
+    overdue: overdue.map(toTaskDTO).map(taskToItem),
+    today: todayList.map(toTaskDTO).map(taskToItem),
+    nextActions: nextActions.map(toTaskDTO).map(taskToItem),
   };
+}
+
+async function getMeuDiaProjects(spaceId: string): Promise<MeuDiaResult> {
+  const today = startOfToday();
+  const tomorrow = startOfTomorrow();
+
+  const base: Prisma.ProjectWhereInput = {
+    tenantId: TENANT_ID,
+    space: spaceId,
+    deletedAt: null,
+    stage: { notIn: DONE_STAGE_IDS },
+  };
+
+  const [ativas, overdue, todayList] = await Promise.all([
+    prisma.project.count({ where: base }),
+    prisma.project.findMany({
+      where: { ...base, dueDate: { lt: today } },
+      orderBy: { dueDate: "asc" },
+      include: includeClientProject,
+    }),
+    prisma.project.findMany({
+      where: { ...base, dueDate: { gte: today, lt: tomorrow } },
+      orderBy: { priority: "desc" },
+      include: includeClientProject,
+    }),
+  ]);
+
+  const toItem = (p: ReturnType<typeof toProjectDTO>): MeuDiaItem => ({
+    id: p.id,
+    title: p.title,
+    priority: p.priority,
+    status: p.stage,
+    dueDate: p.dueDate,
+    clientName: p.clientName ?? null,
+  });
+
+  return {
+    stats: {
+      ativas,
+      atrasadas: overdue.length,
+      hoje: todayList.length,
+      proximasAcoes: 0,
+    },
+    overdue: overdue.map(toProjectDTO).map(toItem),
+    today: todayList.map(toProjectDTO).map(toItem),
+    nextActions: [],
+  };
+}
+
+/** Monta a visão do dia — escolhe Task ou Project conforme o espaço. */
+export async function getMeuDia(): Promise<MeuDiaResult> {
+  const space = await getActiveSpace();
+  return space.showProjects
+    ? getMeuDiaProjects(space.id)
+    : getMeuDiaTasks(space.id, space.board.inactiveStatuses);
 }

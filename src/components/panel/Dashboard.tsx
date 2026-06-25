@@ -12,6 +12,11 @@ import { CLIENT_STATUSES, CLIENT_STATUS_LABELS } from "@/lib/clientes/types";
 import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
 import type { DashboardKpis } from "@/lib/dashboard/kpis";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import {
+  PROJECT_FLOW_IDS,
+  getFlowBoardStages,
+  type ProjectStage,
+} from "@/lib/projetos/config";
 
 const PRIORITIES_ORDER: Priority[] = ["URGENT", "HIGH", "MEDIUM", "LOW"];
 
@@ -90,6 +95,30 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
   const t = data?.tasks;
   const c = data?.clients;
 
+  const statusRows = space.showProjects
+    ? (() => {
+        const seen = new Set<string>();
+        const stages: ProjectStage[] = [];
+        for (const fid of PROJECT_FLOW_IDS) {
+          for (const s of getFlowBoardStages(fid)) {
+            if (!seen.has(s.id)) {
+              seen.add(s.id);
+              stages.push(s);
+            }
+          }
+        }
+        return stages
+          .filter((s) => (t?.byStatus[s.id] ?? 0) > 0 || s.kind === "done")
+          .map((s) => ({
+            label: s.label,
+            value: t?.byStatus[s.id] ?? 0,
+          }));
+      })()
+    : space.board.columns.map((col) => ({
+        label: col.label,
+        value: t?.byStatus[col.status] ?? 0,
+      }));
+
   return (
     <div className="p-8">
       <div className="mb-6 flex items-center gap-3">
@@ -109,7 +138,7 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
         )}
         <Kpi
           icon={ListTodo}
-          label="Tarefas ativas"
+          label={space.showProjects ? "Projetos ativos" : "Tarefas ativas"}
           value={loading ? "—" : (t?.active ?? 0)}
           accent="text-orange-300"
         />
@@ -142,14 +171,11 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
             />
           )}
           <Distribution
-            title={`${space.nav.board} por status`}
-            rows={space.board.columns.map((col) => ({
-              label: col.label,
-              value: t?.byStatus[col.status] ?? 0,
-            }))}
+            title={`${space.nav.board} por etapa`}
+            rows={statusRows}
           />
           <Distribution
-            title="Tarefas ativas por prioridade"
+            title={`${space.showProjects ? "Projetos ativos" : "Tarefas ativas"} por prioridade`}
             rows={PRIORITIES_ORDER.map((p) => ({
               label: PRIORITY_LABELS[p],
               value: t?.byPriority[p] ?? 0,

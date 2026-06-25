@@ -20,6 +20,7 @@ import { PaletteHint } from "@/components/panel/PaletteHint";
 import { SpaceSwitcher } from "@/components/panel/SpaceSwitcher";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { SPACE_OPTIONS } from "@/lib/spaces/config";
+import { TaskTimerProvider } from "@/lib/tarefas/timer-context";
 
 export default async function PanelLayout({
   children,
@@ -32,6 +33,7 @@ export default async function PanelLayout({
   const space = await getActiveSpace();
 
   return (
+    <TaskTimerProvider>
     <div className="min-h-screen bg-navy-950 flex">
       {/* Sidebar */}
       <aside className="w-60 bg-navy-900/80 border-r border-white/5 flex flex-col shrink-0">
@@ -205,5 +207,6 @@ export default async function PanelLayout({
         showAutomations={space.showAutomations}
       />
     </div>
+    </TaskTimerProvider>
   );
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Clock, Pause, Play, Plus, X, GripVertical } from "lucide-react";
 import { createTaskSchema } from "@/lib/tarefas/validation";
+import { useTaskTimer } from "@/lib/tarefas/timer-context";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
@@ -69,52 +70,6 @@ function fmtTime(totalSeconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-function useTaskTimer(taskId: string | undefined, initialSeconds: number) {
-  const [dbSeconds, setDbSeconds] = useState(initialSeconds);
-  const [sessionSeconds, setSessionSeconds] = useState(0);
-  const [running, setRunning] = useState(false);
-  const startRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!running) return;
-    const id = setInterval(() => {
-      if (startRef.current === null) return;
-      setSessionSeconds(Math.floor((Date.now() - startRef.current) / 1000));
-    }, 500);
-    return () => clearInterval(id);
-  }, [running]);
-
-  const start = () => {
-    if (!taskId || running) return;
-    startRef.current = Date.now();
-    setRunning(true);
-  };
-
-  const pause = async (): Promise<void> => {
-    if (!running || !startRef.current || !taskId) return;
-    const secs = Math.floor((Date.now() - startRef.current) / 1000);
-    startRef.current = null;
-    setRunning(false);
-    setSessionSeconds(0);
-    if (secs > 0) {
-      setDbSeconds((prev) => prev + secs);
-      try {
-        await fetch(`/api/painel/tarefas/${taskId}/tempo`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ addSeconds: secs }),
-        });
-      } catch {}
-    }
-  };
-
-  return {
-    displaySeconds: dbSeconds + sessionSeconds,
-    running,
-    start,
-    pause,
-  };
-}
 
 interface TarefaFormProps {
   initial?: TaskDTO;
@@ -147,7 +102,11 @@ export function TarefaForm({
   );
   const [newItem, setNewItem] = useState("");
 
-  const timer = useTaskTimer(initial?.id, initial?.trackedSeconds ?? 0);
+  const timer = useTaskTimer();
+  const running = timer.activeTaskId === initial?.id && Boolean(initial?.id);
+  const displaySeconds = running
+    ? timer.displaySeconds
+    : (initial?.trackedSeconds ?? 0);
 
   const {
     register,
@@ -190,8 +149,8 @@ export function TarefaForm({
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
 
-    // Pausa o timer antes de salvar para não perder segundos em andamento.
-    if (timer.running) await timer.pause();
+    // Para o timer antes de salvar para não perder segundos em andamento.
+    if (running) await timer.stop();
 
     const estimatedMinutes =
       (parseInt(values.estimatedH || "0", 10) || 0) * 60 +
@@ -412,24 +371,32 @@ export function TarefaForm({
               <div className="flex items-center gap-2">
                 <div
                   className={`flex flex-1 items-center justify-center rounded-lg border px-3 py-2 font-mono text-sm tabular-nums transition-colors ${
-                    timer.running
+                    running
                       ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
                       : "border-white/10 bg-navy-950/60 text-white"
                   }`}
                 >
-                  {fmtTime(timer.displaySeconds)}
+                  {fmtTime(displaySeconds)}
                 </div>
                 <button
                   type="button"
-                  onClick={timer.running ? timer.pause : timer.start}
+                  onClick={
+                    running
+                      ? () => void timer.stop()
+                      : () =>
+                          timer.start(
+                            initial!.id,
+                            initial!.trackedSeconds,
+                          )
+                  }
                   className={`shrink-0 rounded-lg border px-3 py-2 transition-colors ${
-                    timer.running
+                    running
                       ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
                       : "border-white/10 text-navy-100/60 hover:bg-white/5 hover:text-white"
                   }`}
-                  title={timer.running ? "Pausar" : "Iniciar cronômetro"}
+                  title={running ? "Parar cronômetro" : "Iniciar cronômetro"}
                 >
-                  {timer.running ? (
+                  {running ? (
                     <Pause className="h-4 w-4" />
                   ) : (
                     <Play className="h-4 w-4" />

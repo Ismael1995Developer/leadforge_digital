@@ -1,9 +1,12 @@
-import { CalendarClock, CheckSquare, Building2 } from "lucide-react";
+"use client";
+
+import { CalendarClock, CheckSquare, Building2, Play, Pause } from "lucide-react";
 import {
   PRIORITY_LABELS,
   type Priority,
   type TaskDTO,
 } from "@/lib/tarefas/types";
+import { useTaskTimer } from "@/lib/tarefas/timer-context";
 
 const PRIORITY_STYLES: Record<Priority, string> = {
   LOW: "bg-navy-100/10 text-navy-100/60",
@@ -23,6 +26,14 @@ function formatDue(iso: string): { label: string; overdue: boolean } {
   };
 }
 
+function fmtTime(totalSeconds: number): string {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
 /** Card visual de uma tarefa (usado dentro do Kanban). */
 export function TarefaCard({
   task,
@@ -31,9 +42,21 @@ export function TarefaCard({
   task: TaskDTO;
   onClick?: () => void;
 }) {
+  const timer = useTaskTimer();
+  const isRunning = timer.activeTaskId === task.id;
+
   const done = task.checklist.filter((i) => i.done).length;
   const total = task.checklist.length;
   const due = task.dueDate ? formatDue(task.dueDate) : null;
+
+  const handleTimerClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (isRunning) {
+      void timer.stop();
+    } else {
+      timer.start(task.id, task.trackedSeconds);
+    }
+  };
 
   return (
     <div
@@ -73,6 +96,31 @@ export function TarefaCard({
             {done}/{total}
           </span>
         )}
+
+        {/* Botão de timer */}
+        <button
+          type="button"
+          onClick={handleTimerClick}
+          className={`ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
+            isRunning
+              ? "text-emerald-400 hover:text-emerald-300"
+              : "text-navy-100/30 hover:text-navy-100/60"
+          }`}
+          title={isRunning ? "Parar cronômetro" : "Iniciar cronômetro"}
+        >
+          {isRunning ? (
+            <Pause className="h-3 w-3" />
+          ) : (
+            <Play className="h-3 w-3" />
+          )}
+          {(isRunning || task.trackedSeconds > 0) && (
+            <span
+              className={`font-mono text-[10px] tabular-nums${isRunning ? " animate-pulse" : ""}`}
+            >
+              {fmtTime(isRunning ? timer.displaySeconds : task.trackedSeconds)}
+            </span>
+          )}
+        </button>
       </div>
     </div>
   );

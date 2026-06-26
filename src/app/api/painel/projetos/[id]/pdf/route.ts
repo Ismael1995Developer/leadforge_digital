@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import { getProject } from "@/lib/projetos/repository";
 import { generateProjectPdf } from "@/lib/projetos/pdf";
+import { formatFromQueryString } from "@/lib/documentos/format-options";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,14 +11,15 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 /** GET /api/painel/projetos/[id]/pdf — resumo do projeto/formulário em PDF. */
-export async function GET(_req: NextRequest, { params }: Params) {
+export async function GET(req: NextRequest, { params }: Params) {
   try {
     await requireAuth();
     const { id } = await params;
     const project = await getProject(id);
     if (!project) throw new NotFoundError("Projeto não encontrado");
 
-    const bytes = await generateProjectPdf(project);
+    const format = formatFromQueryString(req.nextUrl.searchParams);
+    const bytes = await generateProjectPdf(project, format);
     const safe = (project.code || project.title || "projeto")
       .normalize("NFKD")
       .replace(/[^\w.-]+/g, "_")

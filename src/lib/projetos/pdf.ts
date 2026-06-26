@@ -25,12 +25,25 @@ import {
 } from "./config";
 import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
 import type { ProjectDTO } from "./types";
+import {
+  DEFAULT_FORMAT,
+  type DocumentFormatOptions,
+} from "@/lib/documentos/format-options";
 
 const A4 = { w: 595.28, h: 841.89 };
-const MARGIN = 48;
 const ACCENT = rgb(0.02, 0.71, 0.83); // ciano
 const TEXT = rgb(0.1, 0.12, 0.16);
 const MUTED = rgb(0.42, 0.45, 0.5);
+
+function fontPairFor(family: DocumentFormatOptions["fontFamily"]): {
+  regular: keyof typeof StandardFonts;
+  bold: keyof typeof StandardFonts;
+} {
+  if (family === "times")
+    return { regular: "TimesRoman", bold: "TimesRomanBold" };
+  if (family === "courier") return { regular: "Courier", bold: "CourierBold" };
+  return { regular: "Helvetica", bold: "HelveticaBold" };
+}
 
 function concessNome(sigla?: string | null): string | null {
   if (!sigla) return null;
@@ -54,16 +67,36 @@ class Writer {
   pdf!: PDFDocument;
   page!: PDFPage;
   y = 0;
+  bodySize: number;
+  titleSize: number;
+  lineH: number;
+  paraGap: number;
+  margin: number;
+  align: DocumentFormatOptions["textAlign"];
+  indent: number;
+  boldTitle: boolean;
+
   constructor(
     public regular: PDFFont,
     public bold: PDFFont,
-  ) {}
+    fmt: DocumentFormatOptions,
+  ) {
+    this.bodySize = fmt.bodyFontSize;
+    this.titleSize = fmt.titleFontSize;
+    this.lineH = fmt.bodyFontSize * fmt.lineHeight;
+    this.paraGap = this.lineH * (1 + fmt.paragraphSpacing);
+    this.margin = fmt.sideMargin;
+    this.align = fmt.textAlign;
+    this.indent = fmt.firstLineIndent;
+    this.boldTitle = fmt.boldTitle;
+  }
 
-  static async create() {
+  static async create(fmt: DocumentFormatOptions) {
     const pdf = await PDFDocument.create();
-    const regular = await pdf.embedFont(StandardFonts.Helvetica);
-    const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-    const w = new Writer(regular, bold);
+    const pair = fontPairFor(fmt.fontFamily);
+    const regular = await pdf.embedFont(StandardFonts[pair.regular]);
+    const bold = await pdf.embedFont(StandardFonts[pair.bold]);
+    const w = new Writer(regular, bold, fmt);
     w.pdf = pdf;
     w.newPage();
     return w;
@@ -71,11 +104,11 @@ class Writer {
 
   newPage() {
     this.page = this.pdf.addPage([A4.w, A4.h]);
-    this.y = A4.h - MARGIN;
+    this.y = A4.h - this.margin;
   }
 
   ensure(space: number) {
-    if (this.y - space < MARGIN) this.newPage();
+    if (this.y - space < this.margin) this.newPage();
   }
 
   private wrap(
@@ -101,59 +134,67 @@ class Writer {
   }
 
   title(text: string) {
-    this.ensure(28);
+    const titleH = this.titleSize * 1.5;
+    this.ensure(titleH + 8);
+    const font = this.boldTitle ? this.bold : this.regular;
+    let x = this.margin;
+    if (this.align === "center") {
+      const w = font.widthOfTextAtSize(text, this.titleSize);
+      x = (A4.w - w) / 2;
+    }
     this.page.drawText(text, {
-      x: MARGIN,
+      x,
       y: this.y,
-      size: 16,
-      font: this.bold,
+      size: this.titleSize,
+      font,
       color: TEXT,
     });
-    this.y -= 24;
+    this.y -= titleH;
   }
 
   section(text: string) {
-    this.ensure(22);
+    const labelSize = Math.max(8, this.bodySize);
+    this.ensure(labelSize * 2.5);
     this.y -= 4;
     this.page.drawText(text.toUpperCase(), {
-      x: MARGIN,
+      x: this.margin,
       y: this.y,
-      size: 9,
+      size: labelSize,
       font: this.bold,
       color: ACCENT,
     });
     this.y -= 4;
     this.page.drawLine({
-      start: { x: MARGIN, y: this.y },
-      end: { x: A4.w - MARGIN, y: this.y },
+      start: { x: this.margin, y: this.y },
+      end: { x: A4.w - this.margin, y: this.y },
       thickness: 0.5,
       color: ACCENT,
     });
-    this.y -= 12;
+    this.y -= this.lineH;
   }
 
   field(label: string, value: string) {
     const labelW = 150;
-    const valueW = A4.w - MARGIN * 2 - labelW;
-    const lines = this.wrap(value, this.regular, 9, valueW);
-    this.ensure(lines.length * 12 + 2);
+    const valueW = A4.w - this.margin * 2 - labelW;
+    const lines = this.wrap(value, this.regular, this.bodySize, valueW);
+    this.ensure(lines.length * this.lineH + 2);
     this.page.drawText(label, {
-      x: MARGIN,
+      x: this.margin,
       y: this.y,
-      size: 9,
+      size: this.bodySize,
       font: this.bold,
       color: MUTED,
     });
     lines.forEach((ln, i) => {
       this.page.drawText(ln, {
-        x: MARGIN + labelW,
-        y: this.y - i * 12,
-        size: 9,
+        x: this.margin + labelW,
+        y: this.y - i * this.lineH,
+        size: this.bodySize,
         font: this.regular,
         color: TEXT,
       });
     });
-    this.y -= lines.length * 12 + 4;
+    this.y -= lines.length * this.lineH + 4;
   }
 
   spacer(h = 8) {
@@ -164,8 +205,9 @@ class Writer {
 /** Gera o PDF de resumo de um projeto. */
 export async function generateProjectPdf(
   project: ProjectDTO,
+  format: DocumentFormatOptions = DEFAULT_FORMAT,
 ): Promise<Uint8Array> {
-  const w = await Writer.create();
+  const w = await Writer.create(format);
   const flow = project.flow as ProjectFlowId;
 
   w.title(project.title);
@@ -212,8 +254,8 @@ export async function generateProjectPdf(
   const gen = new Date().toLocaleString("pt-BR");
   w.spacer(10);
   w.page.drawText(`Gerado em ${gen}`, {
-    x: MARGIN,
-    y: MARGIN - 16,
+    x: w.margin,
+    y: w.margin - 16,
     size: 7,
     font: w.regular,
     color: MUTED,

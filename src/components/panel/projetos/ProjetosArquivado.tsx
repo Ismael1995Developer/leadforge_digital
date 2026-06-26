@@ -12,11 +12,27 @@ import {
 } from "lucide-react";
 import { serviceLabel, getProjectDocuments } from "@/lib/projetos/config";
 import type { ArchivedGroup } from "@/lib/projetos/types";
+import {
+  loadFormatOptions,
+  saveFormatOptions,
+  formatToQueryString,
+  DEFAULT_FORMAT,
+  type DocumentFormatOptions,
+} from "@/lib/documentos/format-options";
+import { DocumentFormatControls } from "@/components/panel/forms/DocumentFormatControls";
 
 export function ProjetosArquivado({ refreshKey }: { refreshKey: number }) {
   const [groups, setGroups] = useState<ArchivedGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [format, setFormat] = useState<DocumentFormatOptions>(DEFAULT_FORMAT);
+
+  useEffect(() => setFormat(loadFormatOptions()), []);
+  const updateFormat = (next: DocumentFormatOptions) => {
+    setFormat(next);
+    saveFormatOptions(next);
+  };
+  const fmtQs = formatToQueryString(format);
 
   useEffect(() => {
     setLoading(true);
@@ -43,6 +59,7 @@ export function ProjetosArquivado({ refreshKey }: { refreshKey: number }) {
 
   return (
     <div className="space-y-3">
+      <DocumentFormatControls value={format} onChange={updateFormat} />
       {groups.map((g) => {
         const key = g.clientId ?? "__none__";
         const isOpen = open[key] ?? false;
@@ -107,7 +124,7 @@ export function ProjetosArquivado({ refreshKey }: { refreshKey: number }) {
                             </a>
                           ))}
                         <a
-                          href={p.pdfUrl}
+                          href={`${p.pdfUrl}?${fmtQs}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/30 px-2.5 py-1 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10"

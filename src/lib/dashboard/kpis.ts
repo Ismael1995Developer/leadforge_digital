@@ -10,7 +10,11 @@ import { prisma } from "@/lib/prisma";
 import type { ClientStatus, Prisma } from "@prisma/client";
 import { CLIENT_STATUSES } from "@/lib/clientes/types";
 import { getActiveSpace } from "@/lib/spaces/server";
-import { TASK_STATUSES, type Priority } from "@/lib/tarefas/types";
+import {
+  TASK_STATUSES,
+  type TaskStatus,
+  type Priority,
+} from "@/lib/tarefas/types";
 import {
   PROJECT_FLOW_IDS,
   getFlowBoardStages,
@@ -40,8 +44,8 @@ function zero<T extends string>(keys: T[]): Record<T, number> {
 
 async function getTaskKpis(
   spaceId: string,
-  inactive: string[],
-  done: string[],
+  inactive: TaskStatus[],
+  done: TaskStatus[],
   today: Date,
 ) {
   const taskBase: Prisma.TaskWhereInput = {

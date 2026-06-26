@@ -12,7 +12,7 @@ import { toTaskDTO } from "@/lib/tarefas/repository";
 import { toProjectDTO } from "@/lib/projetos/repository";
 import { DONE_STAGE_IDS } from "@/lib/projetos/config";
 import { getActiveSpace } from "@/lib/spaces/server";
-import type { TaskDTO } from "@/lib/tarefas/types";
+import type { TaskDTO, TaskStatus } from "@/lib/tarefas/types";
 
 const TENANT_ID = "leadforge";
 
@@ -76,7 +76,7 @@ function taskToItem(t: TaskDTO): MeuDiaItem {
 
 async function getMeuDiaTasks(
   spaceId: string,
-  inactiveStatuses: string[],
+  inactiveStatuses: TaskStatus[],
 ): Promise<MeuDiaResult> {
   const today = startOfToday();
   const tomorrow = startOfTomorrow();

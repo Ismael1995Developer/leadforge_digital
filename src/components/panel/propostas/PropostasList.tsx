@@ -47,7 +47,7 @@ export function PropostasList({ space }: { space: SpaceConfig }) {
   }, [fetchProposals]);
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <FileText className={`h-6 w-6 ${space.accent.text}`} />
@@ -76,42 +76,44 @@ export function PropostasList({ space }: { space: SpaceConfig }) {
             </p>
           </div>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
-              <tr>
-                <th className="px-4 py-3 font-medium">Proposta</th>
-                <th className="px-4 py-3 font-medium">Cliente</th>
-                <th className="px-4 py-3 font-medium">Total</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {proposals.map((p) => (
-                <tr
-                  key={p.id}
-                  onClick={() => router.push(`/dashboard/propostas/${p.id}`)}
-                  className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
-                >
-                  <td className="px-4 py-3 font-medium text-white">
-                    {p.title}
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/60">
-                    {p.clientName || "—"}
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/60">
-                    {brl.format(p.total)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] ${STATUS_CLS[p.status]}`}
-                    >
-                      {PROPOSAL_STATUS_LABELS[p.status]}
-                    </span>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Proposta</th>
+                  <th className="px-4 py-3 font-medium">Cliente</th>
+                  <th className="px-4 py-3 font-medium">Total</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {proposals.map((p) => (
+                  <tr
+                    key={p.id}
+                    onClick={() => router.push(`/dashboard/propostas/${p.id}`)}
+                    className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
+                  >
+                    <td className="px-4 py-3 font-medium text-white">
+                      {p.title}
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/60">
+                      {p.clientName || "—"}
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/60">
+                      {brl.format(p.total)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] ${STATUS_CLS[p.status]}`}
+                      >
+                        {PROPOSAL_STATUS_LABELS[p.status]}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

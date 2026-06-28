@@ -15,7 +15,7 @@ export default async function PropostaDetailPage({
 
   if (!proposal) {
     return (
-      <div className="p-8">
+      <div className="p-4 sm:p-6 lg:p-8">
         <Link
           href="/dashboard/propostas"
           className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"

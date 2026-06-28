@@ -106,7 +106,7 @@ export function ClienteDetail({
 
   if (notFound || !client) {
     return (
-      <div className="p-8">
+      <div className="p-4 sm:p-6 lg:p-8">
         <Link
           href="/dashboard/clientes"
           className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
@@ -132,7 +132,7 @@ export function ClienteDetail({
     : undefined;
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <Link
         href="/dashboard/clientes"
         className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"

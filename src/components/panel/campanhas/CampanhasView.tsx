@@ -56,7 +56,7 @@ export function CampanhasView() {
   ];
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <Megaphone className="h-6 w-6 text-orange-400" />
         <h1 className="text-2xl font-bold text-white">Gestão de Tráfego</h1>

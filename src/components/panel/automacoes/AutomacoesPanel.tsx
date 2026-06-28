@@ -139,7 +139,7 @@ export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
       : null;
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Zap className={`h-6 w-6 ${space.accent.text}`} />
@@ -181,82 +181,84 @@ export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
             </p>
           </div>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
-              <tr>
-                <th className="px-4 py-3 font-medium">Automação</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium">Última</th>
-                <th className="px-4 py-3 text-right font-medium">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {automations.map((a) => (
-                <tr
-                  key={a.id}
-                  className={`border-b border-white/5 ${a.active ? "" : "opacity-50"}`}
-                >
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-white">{a.name}</p>
-                    {a.type && (
-                      <span className="text-[11px] uppercase text-navy-100/30">
-                        {a.type}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge a={a} />
-                  </td>
-                  <td className="px-4 py-3 text-xs text-navy-100/50">
-                    {a.lastRun ? fmtDateTime(a.lastRun.runAt) : "—"}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      {a.webhookUrl && (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Automação</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Última</th>
+                  <th className="px-4 py-3 text-right font-medium">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {automations.map((a) => (
+                  <tr
+                    key={a.id}
+                    className={`border-b border-white/5 ${a.active ? "" : "opacity-50"}`}
+                  >
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-white">{a.name}</p>
+                      {a.type && (
+                        <span className="text-[11px] uppercase text-navy-100/30">
+                          {a.type}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge a={a} />
+                    </td>
+                    <td className="px-4 py-3 text-xs text-navy-100/50">
+                      {a.lastRun ? fmtDateTime(a.lastRun.runAt) : "—"}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        {a.webhookUrl && (
+                          <button
+                            type="button"
+                            onClick={() => executar(a.id)}
+                            disabled={busyId === a.id}
+                            title="Executar agora"
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10 disabled:opacity-50"
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                            {busyId === a.id ? "..." : "Executar"}
+                          </button>
+                        )}
+                        {a.n8nWorkflowId && n8n.baseUrl && (
+                          <a
+                            href={`${n8n.baseUrl}/workflow/${a.n8nWorkflowId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Abrir no N8N"
+                            className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        )}
                         <button
                           type="button"
-                          onClick={() => executar(a.id)}
-                          disabled={busyId === a.id}
-                          title="Executar agora"
-                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10 disabled:opacity-50"
-                        >
-                          <Play className="h-3.5 w-3.5" />
-                          {busyId === a.id ? "..." : "Executar"}
-                        </button>
-                      )}
-                      {a.n8nWorkflowId && n8n.baseUrl && (
-                        <a
-                          href={`${n8n.baseUrl}/workflow/${a.n8nWorkflowId}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title="Abrir no N8N"
+                          onClick={() => openRuns(a)}
+                          title="Histórico"
                           className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
                         >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => openRuns(a)}
-                        title="Histórico"
-                        className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
-                      >
-                        <History className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditing(a)}
-                        title="Editar"
-                        className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                          <History className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditing(a)}
+                          title="Editar"
+                          className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

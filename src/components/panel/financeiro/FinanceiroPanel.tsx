@@ -105,7 +105,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   );
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Wallet className={`h-6 w-6 ${space.accent.text}`} />
@@ -165,84 +165,86 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
             </p>
           </div>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
-              <tr>
-                <th className="px-4 py-3 font-medium">Descrição</th>
-                <th className="px-4 py-3 font-medium">Cliente</th>
-                <th className="px-4 py-3 font-medium">Valor</th>
-                <th className="px-4 py-3 font-medium">Vencimento</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {invoices.map((i) => (
-                <tr
-                  key={i.id}
-                  onClick={() => setEditing(i)}
-                  className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
-                >
-                  <td className="px-4 py-3 font-medium text-white">
-                    <span
-                      className={`mr-2 inline-block h-2 w-2 rounded-full ${
-                        i.type === "RECEIVABLE"
-                          ? "bg-cyan-400"
-                          : "bg-orange-400"
-                      }`}
-                    />
-                    {i.description}
-                    {i.recurring && (
-                      <span className="ml-2 text-[10px] uppercase text-navy-100/30">
-                        recorrente
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/60">
-                    {i.clientName || "—"}
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/70">
-                    {brl.format(i.amount)}
-                  </td>
-                  <td
-                    className={`px-4 py-3 ${i.overdue ? "font-medium text-red-300" : "text-navy-100/60"}`}
-                  >
-                    {fmtDate(i.dueDate)}
-                  </td>
-                  <td className="px-4 py-3">
-                    {i.status === "PAID" ? (
-                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
-                        Pago
-                      </span>
-                    ) : i.overdue ? (
-                      <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-300">
-                        Em atraso
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/60">
-                        {INVOICE_STATUS_LABELS[i.status]}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {i.status === "PENDING" && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          markPaid(i.id);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        Pago
-                      </button>
-                    )}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Descrição</th>
+                  <th className="px-4 py-3 font-medium">Cliente</th>
+                  <th className="px-4 py-3 font-medium">Valor</th>
+                  <th className="px-4 py-3 font-medium">Vencimento</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {invoices.map((i) => (
+                  <tr
+                    key={i.id}
+                    onClick={() => setEditing(i)}
+                    className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
+                  >
+                    <td className="px-4 py-3 font-medium text-white">
+                      <span
+                        className={`mr-2 inline-block h-2 w-2 rounded-full ${
+                          i.type === "RECEIVABLE"
+                            ? "bg-cyan-400"
+                            : "bg-orange-400"
+                        }`}
+                      />
+                      {i.description}
+                      {i.recurring && (
+                        <span className="ml-2 text-[10px] uppercase text-navy-100/30">
+                          recorrente
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/60">
+                      {i.clientName || "—"}
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/70">
+                      {brl.format(i.amount)}
+                    </td>
+                    <td
+                      className={`px-4 py-3 ${i.overdue ? "font-medium text-red-300" : "text-navy-100/60"}`}
+                    >
+                      {fmtDate(i.dueDate)}
+                    </td>
+                    <td className="px-4 py-3">
+                      {i.status === "PAID" ? (
+                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+                          Pago
+                        </span>
+                      ) : i.overdue ? (
+                        <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-300">
+                          Em atraso
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/60">
+                          {INVOICE_STATUS_LABELS[i.status]}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {i.status === "PENDING" && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            markPaid(i.id);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Pago
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

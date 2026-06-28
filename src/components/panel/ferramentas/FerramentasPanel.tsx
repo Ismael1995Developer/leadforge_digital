@@ -66,7 +66,7 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
   ];
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Wrench className={`h-6 w-6 ${space.accent.text}`} />
@@ -109,52 +109,54 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
             </p>
           </div>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
-              <tr>
-                <th className="px-4 py-3 font-medium">Ferramenta</th>
-                <th className="px-4 py-3 font-medium">Custo</th>
-                <th className="px-4 py-3 font-medium">/mês</th>
-                <th className="px-4 py-3 font-medium">Venc.</th>
-                <th className="px-4 py-3 font-medium">Repasse</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tools.map((t) => (
-                <tr
-                  key={t.id}
-                  onClick={() => setEditing(t)}
-                  className={`cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5 ${
-                    t.active ? "" : "opacity-50"
-                  }`}
-                >
-                  <td className="px-4 py-3 font-medium text-white">
-                    {t.name}
-                    {t.category && (
-                      <span className="ml-2 text-[10px] uppercase text-navy-100/30">
-                        {t.category}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/70">
-                    {brl.format(t.cost)}
-                    <span className="ml-1 text-[11px] text-navy-100/40">
-                      / {TOOL_CYCLE_LABELS[t.cycle].toLowerCase()}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/60">
-                    {brl.format(t.monthlyCost)}
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/60">
-                    {t.dueDay ? `dia ${t.dueDay}` : "—"}
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/60">
-                    {t.clientName || "—"}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Ferramenta</th>
+                  <th className="px-4 py-3 font-medium">Custo</th>
+                  <th className="px-4 py-3 font-medium">/mês</th>
+                  <th className="px-4 py-3 font-medium">Venc.</th>
+                  <th className="px-4 py-3 font-medium">Repasse</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {tools.map((t) => (
+                  <tr
+                    key={t.id}
+                    onClick={() => setEditing(t)}
+                    className={`cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5 ${
+                      t.active ? "" : "opacity-50"
+                    }`}
+                  >
+                    <td className="px-4 py-3 font-medium text-white">
+                      {t.name}
+                      {t.category && (
+                        <span className="ml-2 text-[10px] uppercase text-navy-100/30">
+                          {t.category}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/70">
+                      {brl.format(t.cost)}
+                      <span className="ml-1 text-[11px] text-navy-100/40">
+                        / {TOOL_CYCLE_LABELS[t.cycle].toLowerCase()}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/60">
+                      {brl.format(t.monthlyCost)}
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/60">
+                      {t.dueDay ? `dia ${t.dueDay}` : "—"}
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/60">
+                      {t.clientName || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

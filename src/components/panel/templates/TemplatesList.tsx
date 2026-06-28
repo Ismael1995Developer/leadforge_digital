@@ -63,7 +63,7 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
     "rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none";
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <MessageSquare className={`h-6 w-6 ${space.accent.text}`} />

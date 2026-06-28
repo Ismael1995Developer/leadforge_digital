@@ -180,7 +180,7 @@ export function MeuDia({
   ];
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6">
         <div className="mb-1 flex items-center gap-3">
           <Sun className={`h-6 w-6 ${space.accent.text}`} />

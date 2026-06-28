@@ -71,7 +71,7 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
   ];
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       {/* Cabeçalho */}
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -150,38 +150,40 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
             </p>
           </div>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
-              <tr>
-                <th className="px-4 py-3 font-medium">Negócio</th>
-                <th className="px-4 py-3 font-medium">Contato</th>
-                <th className="px-4 py-3 font-medium">Segmento</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clients.map((c) => (
-                <tr
-                  key={c.id}
-                  onClick={() => router.push(`/dashboard/clientes/${c.id}`)}
-                  className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
-                >
-                  <td className="px-4 py-3 font-medium text-white">
-                    {c.companyName}
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/60">
-                    {c.contactName || c.whatsapp || c.email || "—"}
-                  </td>
-                  <td className="px-4 py-3 text-navy-100/60">
-                    {c.segment || "—"}
-                  </td>
-                  <td className="px-4 py-3">
-                    <ClientStatusBadge status={c.status} />
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Negócio</th>
+                  <th className="px-4 py-3 font-medium">Contato</th>
+                  <th className="px-4 py-3 font-medium">Segmento</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {clients.map((c) => (
+                  <tr
+                    key={c.id}
+                    onClick={() => router.push(`/dashboard/clientes/${c.id}`)}
+                    className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
+                  >
+                    <td className="px-4 py-3 font-medium text-white">
+                      {c.companyName}
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/60">
+                      {c.contactName || c.whatsapp || c.email || "—"}
+                    </td>
+                    <td className="px-4 py-3 text-navy-100/60">
+                      {c.segment || "—"}
+                    </td>
+                    <td className="px-4 py-3">
+                      <ClientStatusBadge status={c.status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

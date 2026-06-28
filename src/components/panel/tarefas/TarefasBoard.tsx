@@ -233,7 +233,7 @@ export function TarefasBoard({ space }: { space: SpaceConfig }) {
   };
 
   return (
-    <div className="flex h-screen flex-col p-8">
+    <div className="flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8">
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <ListTodo className={`h-6 w-6 ${space.accent.text}`} />

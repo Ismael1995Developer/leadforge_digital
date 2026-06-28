@@ -1,0 +1,100 @@
+/**
+ * POST /api/public/leads — recebe formulário público "Solicitar diagnóstico"
+ * do site da LeadForge Digital. Cria um Client (status=LEAD) e um Deal
+ * (stage=NEW_LEAD) no espaço `marketing`, que aparece na aba CRM do painel.
+ *
+ * Endpoint público (sem auth). Honeypot + rate limit simples por IP.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { handleApiError } from "@/lib/api";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const PERSON_TYPES = ["PF", "CNPJ"] as const;
+
+const leadSchema = z.object({
+  nome: z.string().trim().min(2, "Informe seu nome").max(120),
+  whatsapp: z.string().trim().min(8, "Informe um WhatsApp válido").max(40),
+  email: z.string().trim().email("E-mail inválido").max(160),
+  personType: z.enum(PERSON_TYPES, {
+    error: "Selecione CNPJ ou Pessoa Física",
+  }),
+  description: z
+    .string()
+    .trim()
+    .min(5, "Descreva brevemente o que precisa")
+    .max(2000),
+  origin: z.string().trim().max(120).optional(),
+  // honeypot anti-bot — se preenchido, descarta silenciosamente.
+  website: z.string().max(0).optional().or(z.literal("")),
+});
+
+// Rate limit por IP em memória (1 envio a cada 30s).
+const lastByIp = new Map<string, number>();
+const RATE_MS = 30_000;
+
+function clientIp(req: NextRequest): string {
+  const fwd = req.headers.get("x-forwarded-for");
+  if (fwd) return fwd.split(",")[0].trim();
+  return req.headers.get("x-real-ip") ?? "unknown";
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const ip = clientIp(req);
+    const last = lastByIp.get(ip) ?? 0;
+    if (Date.now() - last < RATE_MS) {
+      return NextResponse.json(
+        { error: "Aguarde alguns segundos antes de enviar novamente." },
+        { status: 429 },
+      );
+    }
+
+    const body = await req.json().catch(() => ({}));
+    const data = leadSchema.parse(body);
+
+    // Honeypot — silencioso para confundir bots.
+    if (data.website) {
+      lastByIp.set(ip, Date.now());
+      return NextResponse.json({ ok: true });
+    }
+
+    const origem = data.origin?.slice(0, 80) || "Site";
+
+    const client = await prisma.client.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        companyName: data.nome,
+        contactName: data.nome,
+        whatsapp: data.whatsapp,
+        email: data.email,
+        segment: data.personType === "CNPJ" ? "CNPJ" : "Pessoa Física",
+        status: "LEAD",
+        notes: data.description,
+      },
+    });
+
+    await prisma.deal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        title: `Solicitação de diagnóstico — ${data.nome}`,
+        clientId: client.id,
+        stage: "NEW_LEAD",
+        source: `Site (${origem})`,
+        interest: data.description.slice(0, 200),
+        nextAction: `Entrar em contato pelo WhatsApp: ${data.whatsapp}`,
+      },
+    });
+
+    lastByIp.set(ip, Date.now());
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

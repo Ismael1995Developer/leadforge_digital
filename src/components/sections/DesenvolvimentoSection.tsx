@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import { Card, CardContent, CardHeader } from "../../components/ui/Card";
-import { Button } from "../../components/ui/Button";
+import { LeadCtaButton } from "../shared/LeadCtaButton";
 import { Badge } from "../../components/ui/Badge";
 import { TechIcons } from "../../components/shared/TechIcons";
 import { services } from "../../content/services";
@@ -20,7 +20,6 @@ import {
   MapPin,
   ArrowRight,
 } from "lucide-react";
-import Link from "next/link";
 
 export function DesenvolvimentoSection() {
   const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set());
@@ -170,16 +169,13 @@ export function DesenvolvimentoSection() {
                 </div>
 
                 <div className="mt-auto">
-                  <Button
-                    variant="gradient"
-                    className="group/btn w-full bg-gradient-to-r from-orange-500 to-orange-400 shadow-lg transition-all duration-300 hover:shadow-xl"
-                    asChild
+                  <LeadCtaButton
+                    origin={`DesenvolvimentoSection:${service.titulo ?? service.slug}`}
+                    className="group/btn inline-flex w-full items-center justify-center rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-lg transition-all duration-300 hover:shadow-xl"
                   >
-                    <Link href="/#contato">
-                      Solicitar proposta
-                      <ArrowRight className="ml-2 h-4 w-4 transition-transform duration-300 group-hover/btn:translate-x-1" />
-                    </Link>
-                  </Button>
+                    Solicitar proposta
+                    <ArrowRight className="ml-2 h-4 w-4 transition-transform duration-300 group-hover/btn:translate-x-1" />
+                  </LeadCtaButton>
                 </div>
               </CardContent>
             </Card>

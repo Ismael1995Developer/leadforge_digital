@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Montserrat } from "next/font/google";
 import "../styles/globals.css";
+import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -110,7 +111,7 @@ export default function RootLayout({
       {/* suppressHydrationWarning: extensões de navegador (ex.: ClickUp) injetam
           classes/atributos no <body> antes da hidratação — não é estado da app. */}
       <body className="font-sans antialiased" suppressHydrationWarning>
-        {children}
+        <LeadDialogProvider>{children}</LeadDialogProvider>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

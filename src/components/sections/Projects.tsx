@@ -5,6 +5,7 @@ import { Container } from "../ui/Container";
 import { Section } from "../ui/Section";
 import { Card, CardContent, CardHeader } from "../ui/Card";
 import { Button } from "../ui/Button";
+import { LeadCtaButton } from "../shared/LeadCtaButton";
 import { projects } from "../../content/projects";
 import {
   ExternalLink,
@@ -13,7 +14,6 @@ import {
   Globe,
   Clock,
 } from "lucide-react";
-import Link from "next/link";
 
 function ProjectImage({
   imagem,
@@ -131,20 +131,22 @@ export function Projects() {
                   )}
                   <div className="mt-auto flex flex-wrap gap-2">
                     {!emDesenvolvimento && (
-                      <Button variant="gradient" size="sm" asChild>
-                        <Link href="/#contato">
-                          Quero algo parecido
-                          <ArrowRight className="ml-2 h-4 w-4" />
-                        </Link>
-                      </Button>
+                      <LeadCtaButton
+                        origin={`Projects:${project.titulo ?? project.slug ?? "projeto"}`}
+                        className="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:scale-[1.03] transition-transform"
+                      >
+                        Quero algo parecido
+                        <ArrowRight className="ml-2 h-4 w-4" />
+                      </LeadCtaButton>
                     )}
                     {emDesenvolvimento && (
-                      <Button variant="gradient" size="sm" asChild>
-                        <Link href="/#contato">
-                          Solicitar projeto similar
-                          <ArrowRight className="ml-2 h-4 w-4" />
-                        </Link>
-                      </Button>
+                      <LeadCtaButton
+                        origin={`Projects:${project.titulo ?? project.slug ?? "projeto"} (dev)`}
+                        className="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:scale-[1.03] transition-transform"
+                      >
+                        Solicitar projeto similar
+                        <ArrowRight className="ml-2 h-4 w-4" />
+                      </LeadCtaButton>
                     )}
                     {project.demo && (
                       <Button variant="outline" size="sm" asChild>

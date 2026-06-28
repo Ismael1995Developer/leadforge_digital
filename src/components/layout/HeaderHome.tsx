@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Menu, X, UserCircle } from "lucide-react";
+import { LeadCtaButton } from "../shared/LeadCtaButton";
 
 const navigation = [
   { name: "Início", href: "/" },
@@ -57,12 +58,12 @@ function HeaderHomeComponent() {
               <UserCircle className="h-4 w-4" />
               Entrar
             </Link>
-            <Link
-              href="/#contato"
+            <LeadCtaButton
+              origin="Header"
               className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.03]"
             >
               Fale conosco
-            </Link>
+            </LeadCtaButton>
           </div>
 
           {/* Mobile menu button */}
@@ -102,13 +103,13 @@ function HeaderHomeComponent() {
                 <UserCircle className="h-4 w-4" />
                 Entrar
               </Link>
-              <Link
-                href="/#contato"
+              <LeadCtaButton
+                origin="Header (mobile)"
                 onClick={() => setMobileMenuOpen(false)}
                 className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-center text-sm font-semibold text-white"
               >
                 Fale conosco
-              </Link>
+              </LeadCtaButton>
             </div>
           </div>
         )}

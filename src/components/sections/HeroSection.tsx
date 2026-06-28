@@ -4,6 +4,7 @@ import { Button } from "../../components/ui/Button";
 import { Card, CardContent } from "../../components/ui/Card";
 import { Target, Globe, Workflow, Search, ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { LeadCtaButton } from "../shared/LeadCtaButton";
 
 const pillars = [
   {
@@ -65,17 +66,13 @@ export function HeroSection() {
           </p>
 
           <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-            <Button
-              variant="gradient"
-              size="lg"
-              className="w-full bg-gradient-to-r from-orange-500 to-orange-400 px-8 text-lg shadow-lg transition-transform hover:scale-[1.03] sm:w-auto"
-              asChild
+            <LeadCtaButton
+              origin="HeroSection"
+              className="inline-flex w-full items-center justify-center rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-8 py-3 text-lg font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] sm:w-auto"
             >
-              <Link href="/#contato">
-                Solicitar diagnóstico digital
-                <ArrowRight className="ml-2 h-5 w-5" />
-              </Link>
-            </Button>
+              Solicitar diagnóstico digital
+              <ArrowRight className="ml-2 h-5 w-5" />
+            </LeadCtaButton>
             <Button
               variant="outline"
               size="lg"

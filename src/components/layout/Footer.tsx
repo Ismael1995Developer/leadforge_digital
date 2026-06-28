@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Instagram, Linkedin, Mail } from "lucide-react";
 import { CookiePreferences } from "../../features/cookies/components";
+import { LeadCtaButton } from "../shared/LeadCtaButton";
 
 const footerLinks = {
   servicos: [
@@ -118,12 +119,12 @@ export function Footer() {
               Pronto para crescer no digital? Fale com a gente e receba um
               diagnóstico do seu momento.
             </p>
-            <Link
-              href="/#contato"
+            <LeadCtaButton
+              origin="Footer"
               className="inline-flex rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white transition-transform hover:scale-[1.03]"
             >
               Falar agora
-            </Link>
+            </LeadCtaButton>
           </div>
         </div>
 

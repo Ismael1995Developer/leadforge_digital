@@ -1,10 +1,9 @@
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import { Card, CardContent, CardHeader } from "../../components/ui/Card";
-import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
 import { Check, ArrowRight, Star } from "lucide-react";
-import Link from "next/link";
+import { LeadCtaButton } from "../shared/LeadCtaButton";
 
 const pacotes = [
   {
@@ -97,20 +96,17 @@ export function Pacotes() {
                   ))}
                 </ul>
                 <div className="mt-auto">
-                  <Button
-                    variant={p.destaque ? "gradient" : "outline"}
-                    className={`group/btn w-full ${
+                  <LeadCtaButton
+                    origin={`Pacotes:${p.nome ?? "pacote"}`}
+                    className={`group/btn inline-flex w-full items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition-transform hover:scale-[1.02] ${
                       p.destaque
-                        ? "bg-gradient-to-r from-orange-500 to-orange-400 text-white"
+                        ? "bg-gradient-to-r from-orange-500 to-orange-400 text-white shadow"
                         : "border-2 border-navy-500 text-navy-700 dark:text-navy-300"
                     }`}
-                    asChild
                   >
-                    <Link href="/#contato">
-                      Solicitar proposta
-                      <ArrowRight className="ml-2 h-4 w-4 transition-transform duration-300 group-hover/btn:translate-x-1" />
-                    </Link>
-                  </Button>
+                    Solicitar proposta
+                    <ArrowRight className="ml-2 h-4 w-4 transition-transform duration-300 group-hover/btn:translate-x-1" />
+                  </LeadCtaButton>
                 </div>
               </CardContent>
             </Card>

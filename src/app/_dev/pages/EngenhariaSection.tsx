@@ -64,7 +64,7 @@ export function EngenhariaSection() {
                 <div className="mt-auto">
                   <Button variant="outline" className="w-full" asChild>
                     <a
-                      href={`https://wa.me/555499961487?text=Olá! Gostaria de saber mais sobre o ${services.engenharia[0].titulo} - ${services.engenharia[0].descricao} - Preço: ${services.engenharia[0].preco}`}
+                      href={`https://wa.me/5554991492210?text=Olá! Gostaria de saber mais sobre o ${services.engenharia[0].titulo} - ${services.engenharia[0].descricao} - Preço: ${services.engenharia[0].preco}`}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
@@ -139,7 +139,7 @@ export function EngenhariaSection() {
                 <div className="mt-auto">
                   <Button variant="outline" className="w-full" asChild>
                     <a
-                      href={`https://wa.me/555499961487?text=Olá! Gostaria de saber mais sobre o ${services.engenharia[1].titulo} - ${services.engenharia[1].descricao} - Preço: ${services.engenharia[1].preco}`}
+                      href={`https://wa.me/5554991492210?text=Olá! Gostaria de saber mais sobre o ${services.engenharia[1].titulo} - ${services.engenharia[1].descricao} - Preço: ${services.engenharia[1].preco}`}
                       target="_blank"
                       rel="noopener noreferrer"
                     >

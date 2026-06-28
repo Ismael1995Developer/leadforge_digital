@@ -200,7 +200,7 @@ export default function PoliticaCookies() {
                   <strong>Email:</strong> contato@ismaelcode.dev.br
                 </p>
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  <strong>WhatsApp:</strong> (54) 99996-1487
+                  <strong>WhatsApp:</strong> (54) 99149-2210
                 </p>
                 <p className="text-zinc-600 dark:text-zinc-400">
                   <strong>Endereço:</strong> Rua Henrique Leonard, 645 - Caxias

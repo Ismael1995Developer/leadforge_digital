@@ -448,7 +448,7 @@ export default function HospedagemVPSPage() {
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <Button variant="gradient" size="lg" asChild>
                 <a
-                  href="https://wa.me/5554999614877?text=Olá! Gostaria de hospedar meu site na VPS Docker."
+                  href="https://wa.me/5554991492210?text=Olá! Gostaria de hospedar meu site na VPS Docker."
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -458,7 +458,7 @@ export default function HospedagemVPSPage() {
               </Button>
               <Button variant="outline" size="lg" asChild>
                 <a
-                  href="https://wa.me/5554999614877?text=Olá! Gostaria de migrar meu site para a VPS Docker."
+                  href="https://wa.me/5554991492210?text=Olá! Gostaria de migrar meu site para a VPS Docker."
                   target="_blank"
                   rel="noopener noreferrer"
                 >

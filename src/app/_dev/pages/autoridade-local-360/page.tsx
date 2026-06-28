@@ -253,7 +253,7 @@ export default function AutoridadeLocal360Page() {
                   asChild
                 >
                   <a
-                    href="https://wa.me/555499961487?text=Olá! Gostaria de saber mais sobre o Autoridade Local 360"
+                    href="https://wa.me/5554991492210?text=Olá! Gostaria de saber mais sobre o Autoridade Local 360"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
@@ -958,7 +958,7 @@ export default function AutoridadeLocal360Page() {
                   asChild
                 >
                   <a
-                    href="https://wa.me/555499961487?text=Olá! Gostaria de saber mais sobre o Autoridade Local 360"
+                    href="https://wa.me/5554991492210?text=Olá! Gostaria de saber mais sobre o Autoridade Local 360"
                     target="_blank"
                     rel="noopener noreferrer"
                   >

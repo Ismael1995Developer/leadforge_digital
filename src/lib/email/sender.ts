@@ -238,7 +238,7 @@ export const emailTemplates = {
             
             <p style="color: #555;">
               Enquanto isso, você pode nos contatar diretamente pelo WhatsApp:
-              <a href="https://wa.me/555499961487" style="color: #667eea; text-decoration: none;">(54) 99996-1487</a>
+              <a href="https://wa.me/5554991492210" style="color: #667eea; text-decoration: none;">(54) 99149-2210</a>
             </p>
             
             <div style="margin-top: 30px; padding: 15px; background: #fff; border-radius: 5px; text-align: center;">

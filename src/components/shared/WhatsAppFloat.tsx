@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 export function WhatsAppFloat() {
   const [isVisible, setIsVisible] = useState(false);
   const pathname = usePathname();
-  const phoneNumber = "5554999614877";
+  const phoneNumber = "5554991492210";
   const defaultMessage =
     "Olá! Gostaria de saber mais sobre seus serviços de desenvolvimento web.";
 

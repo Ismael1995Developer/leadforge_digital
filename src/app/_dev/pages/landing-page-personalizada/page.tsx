@@ -2601,7 +2601,7 @@ Gostaria de receber mais informações sobre o desenvolvimento da minha Landing 
                       asChild
                     >
                       <a
-                        href="https://wa.me/5554999961487?text=Olá! Gostaria de contratar o Plano Gold de Manutenção (R$ 600/mês)."
+                        href="https://wa.me/5554991492210?text=Olá! Gostaria de contratar o Plano Gold de Manutenção (R$ 600/mês)."
                         target="_blank"
                         rel="noopener noreferrer"
                       >
@@ -2666,7 +2666,7 @@ Gostaria de receber mais informações sobre o desenvolvimento da minha Landing 
                       asChild
                     >
                       <a
-                        href="https://wa.me/5554999961487?text=Olá! Gostaria de contratar o Plano Platinum de Manutenção (R$ 900/mês)."
+                        href="https://wa.me/5554991492210?text=Olá! Gostaria de contratar o Plano Platinum de Manutenção (R$ 900/mês)."
                         target="_blank"
                         rel="noopener noreferrer"
                       >
@@ -2726,7 +2726,7 @@ Gostaria de receber mais informações sobre o desenvolvimento da minha Landing 
                       asChild
                     >
                       <a
-                        href="https://wa.me/5554999961487?text=Olá! Gostaria de contratar o Plano Ouro de Manutenção (R$ 1.500/mês)."
+                        href="https://wa.me/5554991492210?text=Olá! Gostaria de contratar o Plano Ouro de Manutenção (R$ 1.500/mês)."
                         target="_blank"
                         rel="noopener noreferrer"
                       >

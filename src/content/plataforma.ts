@@ -18,7 +18,7 @@ export const PLATAFORMA = {
   /** Dias de teste grátis (conforme campanha). */
   trialDias: 7,
   /** WhatsApp de vendas (formato wa.me). */
-  whatsapp: "5554999614877",
+  whatsapp: "5554991492210",
   /** Mensagem padrão ao abrir o WhatsApp a partir da página. */
   whatsappMensagem:
     "Olá! Quero saber mais sobre a plataforma de WhatsApp com IA e CRM da LeadForge.",

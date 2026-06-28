@@ -275,12 +275,12 @@ export function Contact() {
                       Resposta rápida
                     </p>
                     <a
-                      href="https://wa.me/555499961487"
+                      href="https://wa.me/5554991492210"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-navy-600 dark:text-navy-400 hover:underline"
                     >
-                      (54) 99996-1487
+                      (54) 99149-2210
                     </a>
                   </div>
                 </div>
@@ -344,7 +344,7 @@ export function Contact() {
                   asChild
                 >
                   <a
-                    href="https://wa.me/555499961487"
+                    href="https://wa.me/5554991492210"
                     target="_blank"
                     rel="noopener noreferrer"
                   >

@@ -86,7 +86,7 @@ export default function ConsultoriaPage() {
           <div className="text-center mt-12">
             <Button variant="gradient" size="lg" asChild>
               <a
-                href="https://wa.me/555499961487?text=Olá! Gostaria de saber mais sobre consultoria técnica."
+                href="https://wa.me/5554991492210?text=Olá! Gostaria de saber mais sobre consultoria técnica."
                 target="_blank"
                 rel="noopener noreferrer"
               >

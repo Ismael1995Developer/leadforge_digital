@@ -3,6 +3,7 @@ import HeaderHome from "../components/layout/HeaderHome";
 import { Footer } from "../components/layout/Footer";
 import { HeroSection } from "../components/sections/HeroSection";
 import { Publico } from "../components/sections/Publico";
+import { WhatsAppIaSection } from "../components/sections/WhatsAppIaSection";
 import { MarketingSection } from "../components/sections/MarketingSection";
 import { DesenvolvimentoSection } from "../components/sections/DesenvolvimentoSection";
 import { BeyondWebsiteSection } from "../components/sections/BeyondWebsiteSection";
@@ -28,6 +29,7 @@ export default function HomePage() {
       <main>
         <HeroSection />
         <Publico />
+        <WhatsAppIaSection />
         <MarketingSection />
         <DesenvolvimentoSection />
         <BeyondWebsiteSection />

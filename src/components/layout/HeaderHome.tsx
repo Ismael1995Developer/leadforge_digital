@@ -9,6 +9,7 @@ import { LeadCtaButton } from "../shared/LeadCtaButton";
 const navigation = [
   { name: "Início", href: "/" },
   { name: "Soluções", href: "/#solucoes" },
+  { name: "WhatsApp IA", href: "/crm-whatsapp-ia" },
   { name: "Pacotes", href: "/#pacotes" },
   { name: "Cases", href: "/#cases" },
   { name: "Contato", href: "/#contato" },

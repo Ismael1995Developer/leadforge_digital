@@ -64,6 +64,8 @@ model Client {
   tools            Tool[]
   projects         Project[]
   projectDocuments ProjectDocument[]
+  adCampaigns      AdCampaign[]
+  adBudgets        AdBudget[]
 
   @@index([tenantId, space, status])
 }
@@ -79,25 +81,25 @@ enum ClientStatus {
 // ---------- TAREFAS / KANBAN (LeadForge OS — Fase 1) ----------
 // Núcleo do "sair do ClickUp": quadro Kanban + próxima ação obrigatória.
 model Task {
-  id           String     @id @default(cuid())
-  tenantId     String     @default("leadforge")
-  space        String     @default("marketing") // espaço de trabalho: marketing | solar
-  title        String
-  description  String?
-  clientId     String?
-  status       TaskStatus @default(BACKLOG)
-  priority     Priority   @default(MEDIUM)
-  dueDate      DateTime?
-  nextAction   String? // "próxima ação obrigatória"
-  nextActionAt DateTime?
+  id               String     @id @default(cuid())
+  tenantId         String     @default("leadforge")
+  space            String     @default("marketing") // espaço de trabalho: marketing | solar
+  title            String
+  description      String?
+  clientId         String?
+  status           TaskStatus @default(BACKLOG)
+  priority         Priority   @default(MEDIUM)
+  dueDate          DateTime?
+  nextAction       String? // "próxima ação obrigatória"
+  nextActionAt     DateTime?
   checklist        Json? // [{ text, done }]
-  estimatedMinutes Int?  // tempo estimado em minutos
-  trackedSeconds   Int   @default(0) // tempo executado acumulado em segundos
-  position         Int   @default(0) // ordem dentro da coluna (drag-and-drop)
+  estimatedMinutes Int? // tempo estimado em minutos
+  trackedSeconds   Int        @default(0) // tempo executado acumulado em segundos
+  position         Int        @default(0) // ordem dentro da coluna (drag-and-drop)
   createdById      String?
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-  deletedAt    DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  deletedAt        DateTime?
 
   client Client? @relation(fields: [clientId], references: [id])
 
@@ -502,4 +504,87 @@ model MessageTemplate {
   deletedAt   DateTime?
 
   @@index([tenantId, space, category])
+}
+
+// ---------- GESTÃO DE TRÁFEGO / CAMPANHAS (LeadForge OS) ----------
+// Controle diário de mídia paga (Facebook/Google) por cliente e mês,
+// baseado na planilha "Controle Diário de Gestão de Tráfego".
+
+enum AdPlatform {
+  FACEBOOK
+  GOOGLE
+}
+
+// Orçamento mensal de mídia por cliente (a "Visão Geral" da planilha).
+model AdBudget {
+  id             String   @id @default(cuid())
+  tenantId       String   @default("leadforge")
+  space          String   @default("marketing")
+  clientId       String
+  periodYear     Int
+  periodMonth    Int // 1..12
+  totalBudget    Decimal  @default(0) @db.Decimal(12, 2) // Orçamento do Mês
+  facebookBudget Decimal  @default(0) @db.Decimal(12, 2)
+  googleBudget   Decimal  @default(0) @db.Decimal(12, 2)
+  notes          String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  client Client @relation(fields: [clientId], references: [id])
+
+  @@unique([clientId, periodYear, periodMonth])
+  @@index([tenantId, space, periodYear, periodMonth])
+}
+
+// Campanha/anúncio de uma plataforma, num mês, para um cliente.
+model AdCampaign {
+  id           String     @id @default(cuid())
+  tenantId     String     @default("leadforge")
+  space        String     @default("marketing")
+  clientId     String
+  platform     AdPlatform
+  name         String // Nome do Anúncio
+  campaignType String? // Tipo de Campanha (Conversões, Tráfego, Lead...)
+  objective    String? // Objetivo (Google) / Distribuição ABO|CBO (Facebook)
+  funnelStage  String? // BOFu | MOFu | TOFu
+  kpiPrincipal String? // CPC | CPM | Cliques | Leads | Ligações
+  dailyBudget  Decimal?   @db.Decimal(12, 2) // Verba Diária
+  periodYear   Int
+  periodMonth  Int // 1..12
+  startDate    DateTime?
+  endDate      DateTime?
+  active       Boolean    @default(true)
+  notes        String?
+  position     Int        @default(0)
+  createdById  String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  deletedAt    DateTime?
+
+  client  Client         @relation(fields: [clientId], references: [id])
+  entries AdDailyEntry[]
+
+  @@index([tenantId, space, clientId, periodYear, periodMonth, platform])
+}
+
+// Métrica diária de uma campanha (uma linha por dia — a aba "Diário").
+model AdDailyEntry {
+  id              String   @id @default(cuid())
+  campaignId      String
+  date            DateTime @db.Date
+  spend           Decimal  @default(0) @db.Decimal(12, 2) // Gasto diário
+  impressions     Int      @default(0)
+  clicks          Int      @default(0)
+  visits          Int      @default(0) // Visitas
+  carts           Int      @default(0) // Carrinhos
+  conversions     Int      @default(0)
+  conversionValue Decimal  @default(0) @db.Decimal(12, 2) // Valor de Conversão
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  campaign AdCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, date])
+  @@index([campaignId, date])
 }

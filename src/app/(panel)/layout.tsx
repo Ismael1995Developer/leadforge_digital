@@ -13,6 +13,7 @@ import {
   Wallet,
   Wrench,
   Zap,
+  Megaphone,
 } from "lucide-react";
 import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
@@ -157,6 +158,17 @@ export default async function PanelLayout({
                   >
                     <Target className="h-4 w-4" />
                     CRM
+                  </Link>
+                </li>
+              )}
+              {space.showCampaigns && (
+                <li>
+                  <Link
+                    href="/dashboard/campanhas"
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-navy-100/70 hover:bg-white/5 hover:text-white transition-all text-sm"
+                  >
+                    <Megaphone className="h-4 w-4" />
+                    Tráfego
                   </Link>
                 </li>
               )}

@@ -56,6 +56,8 @@ export interface SpaceConfig {
   /** Usa o módulo Projetos de Engenharia (Kanban por tipo + cadastro tabela)
    *  no lugar do Kanban de Tarefas linear. A aba "board" aponta p/ /dashboard/projetos. */
   showProjects?: boolean;
+  /** Exibe o módulo Gestão de Tráfego (controle diário de campanhas FB/Google). */
+  showCampaigns?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Rótulos das abas que mudam por espaço. */
@@ -96,6 +98,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCrm: true,
     showFinance: true,
     showAutomations: true,
+    showCampaigns: true,
     segments: [
       "beleza",
       "advocacia",

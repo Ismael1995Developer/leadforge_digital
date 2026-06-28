@@ -22,6 +22,13 @@ export const PLATAFORMA = {
   /** Mensagem padrão ao abrir o WhatsApp a partir da página. */
   whatsappMensagem:
     "Olá! Quero saber mais sobre a plataforma de WhatsApp com IA e CRM da LeadForge.",
+  /**
+   * Arte da plataforma (banner/imagem em /public). Enquanto vazio, o site
+   * mostra um espaço reservado (placeholder). Para publicar a arte, coloque
+   * o arquivo em /public e preencha o caminho aqui (ex.: "/imgs/arte-whatsapp.png").
+   * Proporção sugerida: 4:5 (ex.: 1080×1350).
+   */
+  arteUrl: "" as string,
 } as const;
 
 /** Tipos de ferramenta (chave → ícone resolvido no componente). */

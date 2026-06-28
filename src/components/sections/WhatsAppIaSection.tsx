@@ -11,9 +11,9 @@ import {
   MessagesSquare,
   ArrowRight,
   Check,
-  MessageCircle,
 } from "lucide-react";
 import { PLATAFORMA, RECURSOS, type Recurso } from "../../content/plataforma";
+import { ArteWhatsApp } from "../plataforma/ArteWhatsApp";
 
 const ICONS: Record<Recurso["icon"], React.ElementType> = {
   radar: Radar,
@@ -94,46 +94,8 @@ export function WhatsAppIaSection() {
             </div>
           </div>
 
-          {/* Coluna visual: mock de conversa + IA */}
-          <div className="relative mx-auto w-full max-w-md">
-            <div className="rounded-3xl border border-white/10 bg-navy-950/60 p-5 shadow-2xl backdrop-blur">
-              <div className="mb-4 flex items-center gap-3 border-b border-white/10 pb-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-green-500">
-                  <MessageCircle className="h-5 w-5 text-white" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-white">
-                    {PLATAFORMA.nome}
-                  </p>
-                  <p className="text-xs text-green-400">online · IA ativa</p>
-                </div>
-              </div>
-
-              <div className="space-y-3 text-sm">
-                <div className="max-w-[80%] rounded-2xl rounded-tl-sm bg-white/10 px-3 py-2 text-navy-100/90">
-                  Olá! Tenho interesse no serviço de vocês.
-                </div>
-                <div className="ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-green-500/90 px-3 py-2 text-white">
-                  Olá! 👋 Tudo bem? Posso te ajudar agora mesmo. Você procura
-                  para empresa (CNPJ) ou pessoa física?
-                </div>
-                <div className="max-w-[80%] rounded-2xl rounded-tl-sm bg-white/10 px-3 py-2 text-navy-100/90">
-                  Empresa. Quero mais informações sobre os planos.
-                </div>
-                <div className="ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-green-500/90 px-3 py-2 text-white">
-                  Perfeito! Já registrei seu contato no CRM e vou te enviar as
-                  opções. ✅
-                </div>
-              </div>
-
-              <div className="mt-4 flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2">
-                <Bot className="h-4 w-4 text-cyan-400" />
-                <span className="text-xs text-navy-100/60">
-                  IA respondendo e preenchendo o CRM…
-                </span>
-              </div>
-            </div>
-          </div>
+          {/* Coluna visual: arte da plataforma (placeholder até a arte ser definida) */}
+          <ArteWhatsApp />
         </div>
 
         {/* Recursos */}

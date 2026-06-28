@@ -6,6 +6,7 @@ import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import { PlanosPricing } from "../../components/plataforma/PlanosPricing";
 import { PlataformaFAQ } from "../../components/plataforma/PlataformaFAQ";
+import { ArteWhatsApp } from "../../components/plataforma/ArteWhatsApp";
 import { LeadCtaButton } from "../../components/shared/LeadCtaButton";
 import {
   Bot,
@@ -222,42 +223,8 @@ export default function CrmWhatsappIaPage() {
                 </div>
               </div>
 
-              {/* Mock de conversa */}
-              <div className="relative mx-auto w-full max-w-md">
-                <div className="rounded-3xl border border-white/10 bg-navy-950/60 p-5 shadow-2xl backdrop-blur">
-                  <div className="mb-4 flex items-center gap-3 border-b border-white/10 pb-3">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-full bg-green-500">
-                      <MessageCircle className="h-5 w-5 text-white" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold text-white">
-                        {PLATAFORMA.nome}
-                      </p>
-                      <p className="text-xs text-green-400">
-                        online · IA ativa
-                      </p>
-                    </div>
-                  </div>
-                  <div className="space-y-3 text-sm">
-                    <div className="max-w-[80%] rounded-2xl rounded-tl-sm bg-white/10 px-3 py-2 text-navy-100/90">
-                      Oi! Vocês atendem hoje?
-                    </div>
-                    <div className="ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-green-500/90 px-3 py-2 text-white">
-                      Oi! 👋 Atendemos sim. Já registrei seu contato. Quer que
-                      eu te mostre as opções e valores agora?
-                    </div>
-                    <div className="max-w-[80%] rounded-2xl rounded-tl-sm bg-white/10 px-3 py-2 text-navy-100/90">
-                      Pode mandar 🙂
-                    </div>
-                  </div>
-                  <div className="mt-4 flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2">
-                    <Bot className="h-4 w-4 text-cyan-400" />
-                    <span className="text-xs text-navy-100/60">
-                      IA respondeu em 2 segundos e preencheu o CRM
-                    </span>
-                  </div>
-                </div>
-              </div>
+              {/* Arte da plataforma (placeholder até a arte ser definida) */}
+              <ArteWhatsApp />
             </div>
           </Container>
         </Section>

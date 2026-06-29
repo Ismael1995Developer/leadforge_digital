@@ -1,7 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Timer, Square, ChevronDown, ChevronUp, StopCircle } from "lucide-react";
+import {
+  Timer,
+  Square,
+  ChevronDown,
+  ChevronUp,
+  StopCircle,
+} from "lucide-react";
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
 import { fmtClock } from "@/lib/tarefas/time";
 import { EXECUTOR_META } from "./executors";
@@ -32,7 +38,8 @@ export function ActiveTimersDock() {
           </span>
           <Timer className="h-4 w-4 text-emerald-300" />
           <span className="text-sm font-semibold text-white">
-            {timers.length} {timers.length === 1 ? "timer ativo" : "timers ativos"}
+            {timers.length}{" "}
+            {timers.length === 1 ? "timer ativo" : "timers ativos"}
           </span>
           {open ? (
             <ChevronDown className="ml-auto h-4 w-4 text-navy-100/40" />

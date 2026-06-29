@@ -40,7 +40,10 @@ function startOfWeek(base: Date): Date {
 
 type Preset = "hoje" | "semana" | "mes" | "custom";
 
-function presetRange(p: Exclude<Preset, "custom">): { from: string; to: string } {
+function presetRange(p: Exclude<Preset, "custom">): {
+  from: string;
+  to: string;
+} {
   const now = new Date();
   if (p === "hoje") return { from: toInput(now), to: toInput(now) };
   if (p === "semana") {
@@ -120,10 +123,12 @@ function DayChart({ days }: { days: JornadaDay[] }) {
       </div>
       <div className="mt-2 flex items-center gap-4 text-[11px] text-navy-100/50">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-emerald-400/80" /> Jornada humana
+          <span className="h-2 w-2 rounded-sm bg-emerald-400/80" /> Jornada
+          humana
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-violet-400/70" /> Assistido (IA/sistema)
+          <span className="h-2 w-2 rounded-sm bg-violet-400/70" /> Assistido
+          (IA/sistema)
         </span>
       </div>
     </div>
@@ -177,9 +182,12 @@ export function JornadaView({ space }: { space: SpaceConfig }) {
         <div className="flex items-center gap-3">
           <CalendarRange className={`h-6 w-6 ${space.accent.text}`} />
           <div>
-            <h1 className="text-2xl font-bold text-white">Jornada de Trabalho</h1>
+            <h1 className="text-2xl font-bold text-white">
+              Jornada de Trabalho
+            </h1>
             <p className="text-sm text-navy-100/50">
-              Tempo executado por você e em paralelo (IA, sistema, monitoramento)
+              Tempo executado por você e em paralelo (IA, sistema,
+              monitoramento)
             </p>
           </div>
         </div>
@@ -259,9 +267,7 @@ export function JornadaView({ space }: { space: SpaceConfig }) {
             />
             <Kpi
               label="Estimado × executado"
-              value={
-                adherence == null ? "—" : `${Math.round(adherence)}%`
-              }
+              value={adherence == null ? "—" : `${Math.round(adherence)}%`}
               icon={Gauge}
               accent={
                 adherence == null
@@ -295,7 +301,9 @@ export function JornadaView({ space }: { space: SpaceConfig }) {
                 return (
                   <div key={row.executor}>
                     <div className="mb-1 flex items-center justify-between text-xs">
-                      <span className={`inline-flex items-center gap-1.5 ${m.text}`}>
+                      <span
+                        className={`inline-flex items-center gap-1.5 ${m.text}`}
+                      >
                         <Icon className="h-3.5 w-3.5" />
                         {m.label}
                       </span>

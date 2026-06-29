@@ -130,7 +130,9 @@ export function TarefaCard({
             <span
               className={`font-mono text-[10px] tabular-nums${isRunning ? " animate-pulse" : ""}`}
             >
-              {fmtClock(isRunning ? timer.secondsOf(task.id) : task.trackedSeconds)}
+              {fmtClock(
+                isRunning ? timer.secondsOf(task.id) : task.trackedSeconds,
+              )}
             </span>
           )}
         </button>

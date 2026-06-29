@@ -92,7 +92,10 @@ function writeStorage(map: TimerMap): void {
 }
 
 /** Persiste uma sessão concluída do cronômetro (executor + intervalo). */
-async function persistSession(t: StoredTimer, endedAtMs: number): Promise<void> {
+async function persistSession(
+  t: StoredTimer,
+  endedAtMs: number,
+): Promise<void> {
   const seconds = Math.floor((endedAtMs - t.startedAt) / 1000);
   if (seconds <= 0) return;
   try {
@@ -194,7 +197,10 @@ export function TaskTimerProvider({ children }: { children: React.ReactNode }) {
       .sort((a, b) => b.startedAt - a.startedAt);
   }, [map, now]);
 
-  const isRunning = useCallback((taskId: string) => Boolean(map[taskId]), [map]);
+  const isRunning = useCallback(
+    (taskId: string) => Boolean(map[taskId]),
+    [map],
+  );
 
   const executorOf = useCallback(
     (taskId: string) => map[taskId]?.executor ?? null,

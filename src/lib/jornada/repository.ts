@@ -70,11 +70,7 @@ export async function getJornada(
   const humanDays = new Set<string>();
 
   // Pré-preenche os dias do intervalo (zero-fill) para o gráfico não ter buracos.
-  for (
-    let d = new Date(start);
-    d < endExclusive;
-    d.setDate(d.getDate() + 1)
-  ) {
+  for (let d = new Date(start); d < endExclusive; d.setDate(d.getDate() + 1)) {
     const key = dayKey(d);
     dayMap.set(key, {
       date: key,

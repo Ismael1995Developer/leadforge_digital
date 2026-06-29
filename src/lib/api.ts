@@ -25,6 +25,24 @@ export class UnauthorizedError extends Error {
   }
 }
 
+/** Sem permissão (autenticado, mas sem acesso) → HTTP 403. */
+export class ForbiddenError extends Error {
+  status = 403;
+  constructor(message = "Acesso negado") {
+    super(message);
+    this.name = "ForbiddenError";
+  }
+}
+
+/** Conflito (ex.: e-mail já cadastrado) → HTTP 409. */
+export class ConflictError extends Error {
+  status = 409;
+  constructor(message = "Registro em conflito") {
+    super(message);
+    this.name = "ConflictError";
+  }
+}
+
 /** Mapeia exceções conhecidas para respostas HTTP; o resto vira 500. */
 export function handleApiError(error: unknown): NextResponse {
   if (error instanceof ZodError) {
@@ -34,7 +52,12 @@ export function handleApiError(error: unknown): NextResponse {
     );
   }
 
-  if (error instanceof NotFoundError || error instanceof UnauthorizedError) {
+  if (
+    error instanceof NotFoundError ||
+    error instanceof UnauthorizedError ||
+    error instanceof ForbiddenError ||
+    error instanceof ConflictError
+  ) {
     return NextResponse.json(
       { error: error.message },
       { status: error.status },

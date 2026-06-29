@@ -1,0 +1,154 @@
+/**
+ * Repositório de Usuários e Jornada (WorkSchedule).
+ * CRUD de equipe com hash de senha (bcrypt) e horário de trabalho por usuário.
+ */
+
+import { prisma } from "@/lib/prisma";
+import bcrypt from "bcryptjs";
+import type { User, WorkSchedule } from "@prisma/client";
+import { NotFoundError, ConflictError } from "@/lib/api";
+import { isSpaceId, type SpaceId } from "@/lib/spaces/config";
+import { defaultSchedule, sanitizeBreaks } from "./schedule";
+import type { UserDTO, WorkScheduleDTO, Role, WorkBreak } from "./types";
+import type {
+  CreateUserInput,
+  UpdateUserInput,
+  ScheduleInput,
+} from "./validation";
+
+function toUserDTO(u: User): UserDTO {
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: (u.role === "admin" ? "admin" : "colaborador") as Role,
+    spaces: (u.spaces ?? []).filter(isSpaceId) as SpaceId[],
+    active: u.active,
+    createdAt: u.createdAt.toISOString(),
+  };
+}
+
+export async function listUsers(): Promise<UserDTO[]> {
+  const rows = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
+  return rows.map(toUserDTO);
+}
+
+export async function getUser(id: string): Promise<UserDTO | null> {
+  const u = await prisma.user.findUnique({ where: { id } });
+  return u ? toUserDTO(u) : null;
+}
+
+export async function createUser(input: CreateUserInput): Promise<UserDTO> {
+  const email = input.email.toLowerCase();
+  const exists = await prisma.user.findUnique({ where: { email } });
+  if (exists) throw new ConflictError("Já existe um usuário com este e-mail.");
+
+  const password = await bcrypt.hash(input.password, 10);
+  const u = await prisma.user.create({
+    data: {
+      name: input.name,
+      email,
+      password,
+      role: input.role,
+      spaces: input.role === "admin" ? [] : input.spaces,
+      active: input.active,
+    },
+  });
+  return toUserDTO(u);
+}
+
+export async function updateUser(
+  id: string,
+  input: UpdateUserInput,
+): Promise<UserDTO> {
+  const existing = await prisma.user.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError("Usuário não encontrado");
+
+  if (input.email) {
+    const email = input.email.toLowerCase();
+    const clash = await prisma.user.findFirst({
+      where: { email, NOT: { id } },
+      select: { id: true },
+    });
+    if (clash) throw new ConflictError("Já existe um usuário com este e-mail.");
+  }
+
+  const role = input.role ?? (existing.role as Role);
+  const data: Parameters<typeof prisma.user.update>[0]["data"] = {};
+  if (input.name !== undefined) data.name = input.name;
+  if (input.email !== undefined) data.email = input.email.toLowerCase();
+  if (input.role !== undefined) data.role = input.role;
+  if (input.active !== undefined) data.active = input.active;
+  if (input.spaces !== undefined || input.role !== undefined) {
+    // Admin não carrega lista de espaços (vê todos).
+    data.spaces = role === "admin" ? [] : (input.spaces ?? existing.spaces);
+  }
+  if (input.password) data.password = await bcrypt.hash(input.password, 10);
+
+  const u = await prisma.user.update({ where: { id }, data });
+  return toUserDTO(u);
+}
+
+export async function deleteUser(id: string): Promise<void> {
+  const existing = await prisma.user.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError("Usuário não encontrado");
+  await prisma.user.delete({ where: { id } });
+}
+
+/** Nº de admins ativos (para impedir remover/rebaixar o último). */
+export async function countActiveAdmins(exceptId?: string): Promise<number> {
+  return prisma.user.count({
+    where: {
+      role: "admin",
+      active: true,
+      NOT: exceptId ? { id: exceptId } : undefined,
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Jornada / horário de trabalho
+// ---------------------------------------------------------------------------
+
+function toScheduleDTO(s: WorkSchedule): WorkScheduleDTO {
+  return {
+    userId: s.userId,
+    workDays: s.workDays,
+    workStart: s.workStart,
+    workEnd: s.workEnd,
+    breaks: Array.isArray(s.breaks) ? (s.breaks as unknown as WorkBreak[]) : [],
+    autoPause: s.autoPause,
+  };
+}
+
+/** Horário do usuário — devolve o default (não persistido) se ainda não existe. */
+export async function getSchedule(userId: string): Promise<WorkScheduleDTO> {
+  const s = await prisma.workSchedule.findUnique({ where: { userId } });
+  return s ? toScheduleDTO(s) : defaultSchedule(userId);
+}
+
+export async function upsertSchedule(
+  userId: string,
+  input: ScheduleInput,
+): Promise<WorkScheduleDTO> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true },
+  });
+  if (!user) throw new NotFoundError("Usuário não encontrado");
+
+  const breaks = sanitizeBreaks(input.breaks) as unknown as object;
+  const data = {
+    workDays: input.workDays,
+    workStart: input.workStart,
+    workEnd: input.workEnd,
+    breaks,
+    autoPause: input.autoPause,
+  };
+  const s = await prisma.workSchedule.upsert({
+    where: { userId },
+    create: { userId, ...data },
+    update: data,
+  });
+  return toScheduleDTO(s);
+}

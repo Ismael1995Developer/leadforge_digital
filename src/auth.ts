@@ -27,6 +27,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           where: { email: parsed.data.email },
         });
         if (!user) return null;
+        if (!user.active) return null; // acesso desligado
 
         const valid = await bcrypt.compare(parsed.data.password, user.password);
         if (!valid) return null;
@@ -37,6 +38,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           email: user.email,
           name: user.name,
           role: user.role,
+          spaces: user.spaces,
         };
       },
     }),

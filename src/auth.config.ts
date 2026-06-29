@@ -15,12 +15,15 @@ export const authConfig: NextAuthConfig = {
       if (user) {
         token.id = user.id;
         token.role = (user as { role?: string }).role;
+        token.spaces = (user as { spaces?: string[] }).spaces ?? [];
       }
       return token;
     },
     session({ session, token }) {
       session.user.id = token.id as string;
       (session.user as { role?: string }).role = token.role as string;
+      (session.user as { spaces?: string[] }).spaces =
+        (token.spaces as string[]) ?? [];
       return session;
     },
   },

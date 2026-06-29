@@ -37,6 +37,7 @@ function zeroByExecutor(): Record<Executor, number> {
 export async function getJornada(
   fromDate: string,
   toDate: string,
+  userId?: string,
 ): Promise<JornadaDTO> {
   const space = await getActiveSpaceId();
 
@@ -48,6 +49,7 @@ export async function getJornada(
     tenantId: TENANT_ID,
     space,
     startedAt: { gte: start, lt: endExclusive },
+    ...(userId ? { createdById: userId } : {}),
   };
 
   const entries = await prisma.taskTimeEntry.findMany({

@@ -1,9 +1,11 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { PanelShell } from "@/components/panel/PanelShell";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { getActiveSpace, getAllowedSpaceIds } from "@/lib/spaces/server";
+import { SPACE_OPTIONS } from "@/lib/spaces/config";
 import { TaskTimerProvider } from "@/lib/tarefas/timer-context";
 import { ActiveTimersDock } from "@/components/panel/tarefas/ActiveTimersDock";
+import { getSchedule } from "@/lib/usuarios/repository";
 
 export default async function PanelLayout({
   children,
@@ -13,14 +15,30 @@ export default async function PanelLayout({
   const session = await auth();
   if (!session) redirect("/login");
 
-  const space = await getActiveSpace();
+  const user = session.user as {
+    id: string;
+    name?: string | null;
+    email?: string | null;
+    role?: string | null;
+  };
+  const isAdmin = user.role === "admin";
+
+  const [space, allowedIds, schedule] = await Promise.all([
+    getActiveSpace(),
+    getAllowedSpaceIds(),
+    getSchedule(user.id),
+  ]);
+
+  const spaceOptions = SPACE_OPTIONS.filter((o) => allowedIds.includes(o.id));
 
   return (
-    <TaskTimerProvider>
+    <TaskTimerProvider schedule={schedule}>
       <PanelShell
         space={space}
-        userName={session.user?.name ?? "Admin"}
-        userEmail={session.user?.email ?? ""}
+        spaceOptions={spaceOptions}
+        isAdmin={isAdmin}
+        userName={user.name ?? "Usuário"}
+        userEmail={user.email ?? ""}
       >
         {children}
       </PanelShell>

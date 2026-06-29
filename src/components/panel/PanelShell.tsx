@@ -17,6 +17,7 @@ import {
   Zap,
   Megaphone,
   Timer,
+  UserCog,
   Menu,
   X,
 } from "lucide-react";
@@ -24,7 +25,11 @@ import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
 import { PaletteHint } from "@/components/panel/PaletteHint";
 import { SpaceSwitcher } from "@/components/panel/SpaceSwitcher";
-import { SPACE_OPTIONS, type SpaceConfig } from "@/lib/spaces/config";
+import {
+  SPACE_OPTIONS,
+  type SpaceConfig,
+  type SpaceOption,
+} from "@/lib/spaces/config";
 
 interface NavItem {
   href: string;
@@ -40,11 +45,15 @@ interface NavItem {
  */
 export function PanelShell({
   space,
+  spaceOptions = SPACE_OPTIONS,
+  isAdmin = false,
   userName,
   userEmail,
   children,
 }: {
   space: SpaceConfig;
+  spaceOptions?: SpaceOption[];
+  isAdmin?: boolean;
   userName: string;
   userEmail: string;
   children: React.ReactNode;
@@ -140,6 +149,12 @@ export function PanelShell({
       show: Boolean(space.showJourney),
     },
     { href: boardHref, label: space.nav.board, icon: ListTodo, show: true },
+    {
+      href: "/dashboard/usuarios",
+      label: "Usuários",
+      icon: UserCog,
+      show: isAdmin,
+    },
   ].filter((i) => i.show);
 
   const isActive = (href: string) =>
@@ -154,7 +169,7 @@ export function PanelShell({
         <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-widest text-navy-100/30">
           LeadForge <span className="text-navy-100/50">OS</span>
         </p>
-        <SpaceSwitcher options={SPACE_OPTIONS} activeId={space.id} />
+        <SpaceSwitcher options={spaceOptions} activeId={space.id} />
       </div>
 
       {/* Navegação */}

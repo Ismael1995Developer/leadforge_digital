@@ -1,0 +1,50 @@
+/**
+ * Schemas de validação (Zod) do módulo de Usuários — fonte única para API e form.
+ */
+
+import { z } from "zod";
+import { SPACE_IDS } from "@/lib/spaces/config";
+
+const spaceEnum = z.enum(SPACE_IDS as unknown as [string, ...string[]]);
+
+const hm = z.string().regex(/^\d{1,2}:\d{2}$/, "Horário inválido (use HH:MM)");
+
+const breakSchema = z.object({
+  start: hm,
+  end: hm,
+  label: z.string().trim().max(40).default("Intervalo"),
+});
+
+export const createUserSchema = z.object({
+  name: z.string().trim().min(2, "Informe o nome").max(120),
+  email: z.string().trim().email("E-mail inválido").max(180),
+  password: z.string().min(6, "Senha de no mínimo 6 caracteres").max(200),
+  role: z.enum(["admin", "colaborador"]),
+  spaces: z.array(spaceEnum).default([]),
+  active: z.boolean().default(true),
+});
+
+/** Update: senha opcional (em branco mantém a atual); demais campos parciais. */
+export const updateUserSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  email: z.string().trim().email().max(180).optional(),
+  password: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.string().min(6, "Senha de no mínimo 6 caracteres").max(200).optional(),
+  ),
+  role: z.enum(["admin", "colaborador"]).optional(),
+  spaces: z.array(spaceEnum).optional(),
+  active: z.boolean().optional(),
+});
+
+export const scheduleSchema = z.object({
+  workDays: z.array(z.number().int().min(0).max(6)).max(7),
+  workStart: hm,
+  workEnd: hm,
+  breaks: z.array(breakSchema).max(10).default([]),
+  autoPause: z.boolean().default(true),
+});
+
+export type CreateUserInput = z.infer<typeof createUserSchema>;
+export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+export type ScheduleInput = z.infer<typeof scheduleSchema>;

@@ -9,6 +9,8 @@ import {
   ListChecks,
   BarChart3,
   Hourglass,
+  Users,
+  Clock,
 } from "lucide-react";
 import { fmtDuration } from "@/lib/tarefas/time";
 import {
@@ -17,7 +19,9 @@ import {
   type TaskStatus,
 } from "@/lib/tarefas/types";
 import { EXECUTOR_META } from "@/components/panel/tarefas/executors";
+import { HorarioModal } from "./HorarioModal";
 import type { JornadaDTO, JornadaDay } from "@/lib/jornada/types";
+import type { UserDTO } from "@/lib/usuarios/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 // ----------------------------------------------------------------------------
@@ -137,13 +141,42 @@ function DayChart({ days }: { days: JornadaDay[] }) {
 
 const STATUS_DONE: TaskStatus[] = ["DONE", "SOLAR_DONE"];
 
-export function JornadaView({ space }: { space: SpaceConfig }) {
+interface JornadaViewProps {
+  space: SpaceConfig;
+  currentUserId: string;
+  currentUserName: string;
+  isAdmin: boolean;
+}
+
+export function JornadaView({
+  space,
+  currentUserId,
+  currentUserName,
+  isAdmin,
+}: JornadaViewProps) {
   const initial = useMemo(() => presetRange("semana"), []);
   const [preset, setPreset] = useState<Preset>("semana");
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   const [data, setData] = useState<JornadaDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  // Admin escolhe o colaborador ("" = todos); colaborador é travado em si.
+  const [selectedUser, setSelectedUser] = useState("");
+  const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
+  const [editingSchedule, setEditingSchedule] = useState(false);
+
+  // Carrega a equipe (só admin) para o seletor de colaborador.
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch("/api/painel/usuarios")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) =>
+        setTeam(
+          j?.users?.map((u: UserDTO) => ({ id: u.id, name: u.name })) ?? [],
+        ),
+      )
+      .catch(() => {});
+  }, [isAdmin]);
 
   const applyPreset = (p: Exclude<Preset, "custom">) => {
     const r = presetRange(p);
@@ -154,15 +187,22 @@ export function JornadaView({ space }: { space: SpaceConfig }) {
 
   const load = useCallback(() => {
     setLoading(true);
-    fetch(`/api/painel/jornada?from=${from}&to=${to}`)
+    const uid = isAdmin ? selectedUser : currentUserId;
+    fetch(`/api/painel/jornada?from=${from}&to=${to}&userId=${uid}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setData(j?.jornada ?? null))
       .finally(() => setLoading(false));
-  }, [from, to]);
+  }, [from, to, isAdmin, selectedUser, currentUserId]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // De quem é o horário que o botão "Horários" edita.
+  const scheduleTargetId = isAdmin ? selectedUser : currentUserId;
+  const scheduleTargetName = isAdmin
+    ? (team.find((t) => t.id === selectedUser)?.name ?? "")
+    : currentUserName;
 
   const adherence =
     data && data.estimatedSeconds > 0
@@ -229,6 +269,48 @@ export function JornadaView({ space }: { space: SpaceConfig }) {
             className="rounded-lg border border-white/10 bg-navy-950/60 px-2.5 py-1.5 text-xs text-white focus:border-orange-400/60 focus:outline-none"
           />
         </div>
+      </div>
+
+      {/* Colaborador + horário de trabalho */}
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        {isAdmin && (
+          <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5">
+            <Users className="h-3.5 w-3.5 text-navy-100/40" />
+            <select
+              value={selectedUser}
+              onChange={(e) => setSelectedUser(e.target.value)}
+              className="bg-transparent text-xs text-white focus:outline-none"
+            >
+              <option value="" className="bg-navy-950">
+                Todos os colaboradores
+              </option>
+              {team.map((t) => (
+                <option key={t.id} value={t.id} className="bg-navy-950">
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setEditingSchedule(true)}
+          disabled={!scheduleTargetId}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+          title={
+            scheduleTargetId
+              ? "Editar horário de trabalho"
+              : "Selecione um colaborador para editar o horário"
+          }
+        >
+          <Clock className="h-3.5 w-3.5" />
+          Horário de trabalho
+        </button>
+        {isAdmin && !selectedUser && (
+          <span className="text-[11px] text-navy-100/40">
+            Selecione um colaborador para editar a jornada dele.
+          </span>
+        )}
       </div>
 
       {loading ? (
@@ -437,6 +519,15 @@ export function JornadaView({ space }: { space: SpaceConfig }) {
             )}
           </div>
         </div>
+      )}
+
+      {editingSchedule && scheduleTargetId && (
+        <HorarioModal
+          userId={scheduleTargetId}
+          userName={scheduleTargetName}
+          onClose={() => setEditingSchedule(false)}
+          onSaved={() => setEditingSchedule(false)}
+        />
       )}
     </div>
   );

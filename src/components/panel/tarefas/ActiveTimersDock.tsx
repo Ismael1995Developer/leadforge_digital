@@ -18,7 +18,7 @@ import { EXECUTOR_META } from "./executors";
  * + sistema), aqui dá pra acompanhar e parar cada uma sem voltar ao card.
  */
 export function ActiveTimersDock() {
-  const { timers, stop, stopAll } = useTaskTimer();
+  const { timers, stop, stopAll, offReason } = useTaskTimer();
   const [open, setOpen] = useState(true);
 
   if (timers.length === 0) return null;
@@ -50,6 +50,11 @@ export function ActiveTimersDock() {
 
         {open && (
           <>
+            {offReason && (
+              <p className="border-b border-amber-400/20 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
+                {offReason} — fora do expediente
+              </p>
+            )}
             <ul className="max-h-72 divide-y divide-white/5 overflow-y-auto">
               {timers.map((t) => {
                 const m = EXECUTOR_META[t.executor];

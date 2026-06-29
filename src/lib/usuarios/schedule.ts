@@ -1,0 +1,83 @@
+/**
+ * Lógica pura de jornada de trabalho — compartilhada entre cliente (auto-pausa
+ * do cronômetro) e servidor (defaults). Sem dependências de runtime.
+ */
+
+import type { WorkScheduleDTO, WorkBreak } from "./types";
+
+export const DAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+/** Jornada padrão (seg–sex, 08:00–18:00, almoço 12:00–13:00, auto-pausa ligada). */
+export function defaultSchedule(userId: string): WorkScheduleDTO {
+  return {
+    userId,
+    workDays: [1, 2, 3, 4, 5],
+    workStart: "08:00",
+    workEnd: "18:00",
+    breaks: [{ start: "12:00", end: "13:00", label: "Almoço" }],
+    autoPause: true,
+  };
+}
+
+/** "HH:MM" → minutos desde a meia-noite (NaN se inválido). */
+export function hmToMinutes(hm: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hm);
+  if (!m) return NaN;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+/** Minutos desde a meia-noite de uma data (hora local). */
+function minutesOfDay(d: Date): number {
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+/**
+ * Está dentro do expediente neste instante? (dia útil, entre início e fim, e
+ * fora de qualquer intervalo). Usado para decidir a auto-pausa do cronômetro.
+ */
+export function isWithinWorkWindow(now: Date, s: WorkScheduleDTO): boolean {
+  if (!s.workDays.includes(now.getDay())) return false;
+
+  const cur = minutesOfDay(now);
+  const start = hmToMinutes(s.workStart);
+  const end = hmToMinutes(s.workEnd);
+  if (Number.isNaN(start) || Number.isNaN(end)) return true; // sem horário válido → não interfere
+  if (cur < start || cur >= end) return false;
+
+  for (const b of s.breaks) {
+    const bs = hmToMinutes(b.start);
+    const be = hmToMinutes(b.end);
+    if (Number.isNaN(bs) || Number.isNaN(be)) continue;
+    if (cur >= bs && cur < be) return false; // dentro de um intervalo
+  }
+  return true;
+}
+
+/** Motivo legível de por que está fora do expediente (para o aviso da UI). */
+export function offWindowReason(now: Date, s: WorkScheduleDTO): string | null {
+  if (isWithinWorkWindow(now, s)) return null;
+  if (!s.workDays.includes(now.getDay())) return "Fora do dia de trabalho";
+
+  const cur = minutesOfDay(now);
+  for (const b of s.breaks) {
+    const bs = hmToMinutes(b.start);
+    const be = hmToMinutes(b.end);
+    if (!Number.isNaN(bs) && !Number.isNaN(be) && cur >= bs && cur < be) {
+      return b.label || "Intervalo";
+    }
+  }
+  const end = hmToMinutes(s.workEnd);
+  if (!Number.isNaN(end) && cur >= end) return "Após o expediente";
+  return "Fora do expediente";
+}
+
+/** Normaliza/ordena os intervalos (descarta os malformados). */
+export function sanitizeBreaks(breaks: WorkBreak[]): WorkBreak[] {
+  return breaks
+    .filter(
+      (b) =>
+        !Number.isNaN(hmToMinutes(b.start)) &&
+        !Number.isNaN(hmToMinutes(b.end)),
+    )
+    .sort((a, b) => hmToMinutes(a.start) - hmToMinutes(b.start));
+}

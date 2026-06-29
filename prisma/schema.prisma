@@ -13,11 +13,31 @@ model User {
   email     String   @unique
   password  String
   name      String   @default("Admin")
-  role      String   @default("admin")
+  role      String   @default("admin") // "admin" | "colaborador"
+  // Espaços que o colaborador pode acessar (marketing|solar|myfamily).
+  // Admin ignora esta lista (vê todos). Vazio + colaborador = sem acesso.
+  spaces    String[] @default([])
+  active    Boolean  @default(true) // desligar acesso sem apagar o usuário
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   passwordResetTokens PasswordResetToken[]
+  schedule            WorkSchedule?
+}
+
+// Jornada/horário de trabalho de um colaborador. Define a janela de expediente,
+// os intervalos (almoço etc.) e se o cronômetro deve pausar sozinho fora dela.
+model WorkSchedule {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  workDays  Int[]    @default([1, 2, 3, 4, 5]) // 0=domingo … 6=sábado
+  workStart String   @default("08:00") // HH:MM
+  workEnd   String   @default("18:00") // HH:MM
+  breaks    Json? // [{ start: "HH:MM", end: "HH:MM", label }]
+  autoPause Boolean  @default(true) // pausar cronômetros fora do expediente/intervalo
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // Token de redefinição de senha (Fase 2 — login seguro).

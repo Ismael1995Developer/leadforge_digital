@@ -10,6 +10,8 @@ import {
   useState,
 } from "react";
 import type { Executor } from "./types";
+import { isWithinWorkWindow, offWindowReason } from "@/lib/usuarios/schedule";
+import type { WorkScheduleDTO } from "@/lib/usuarios/types";
 
 /**
  * Cronômetros de tarefa — agora MÚLTIPLOS e simultâneos.
@@ -58,6 +60,10 @@ interface TaskTimerContextValue {
   ) => void;
   stop: (taskId: string) => Promise<void>;
   stopAll: () => Promise<void>;
+  /** Horário de trabalho do usuário logado (null se não definido). */
+  schedule: WorkScheduleDTO | null;
+  /** Motivo de estar fora do expediente agora (almoço, etc.) ou null. */
+  offReason: string | null;
 }
 
 const TaskTimerContext = createContext<TaskTimerContextValue>({
@@ -68,6 +74,8 @@ const TaskTimerContext = createContext<TaskTimerContextValue>({
   start: () => {},
   stop: async () => {},
   stopAll: async () => {},
+  schedule: null,
+  offReason: null,
 });
 
 function readStorage(): TimerMap {
@@ -112,16 +120,32 @@ async function persistSession(
   } catch {}
 }
 
-export function TaskTimerProvider({ children }: { children: React.ReactNode }) {
+export function TaskTimerProvider({
+  children,
+  schedule = null,
+}: {
+  children: React.ReactNode;
+  schedule?: WorkScheduleDTO | null;
+}) {
   const [map, setMap] = useState<TimerMap>({});
   const [now, setNow] = useState(() => Date.now());
   const mapRef = useRef<TimerMap>({});
+  const scheduleRef = useRef<WorkScheduleDTO | null>(schedule);
+  scheduleRef.current = schedule;
 
   const sync = useCallback((next: TimerMap) => {
     mapRef.current = next;
     writeStorage(next);
     setMap(next);
   }, []);
+
+  const stopAll = useCallback(async (): Promise<void> => {
+    const current = Object.values(mapRef.current);
+    if (current.length === 0) return;
+    const endedAt = Date.now();
+    sync({});
+    await Promise.all(current.map((t) => persistSession(t, endedAt)));
+  }, [sync]);
 
   // Hidrata do localStorage na montagem (client only).
   useEffect(() => {
@@ -131,13 +155,24 @@ export function TaskTimerProvider({ children }: { children: React.ReactNode }) {
     setNow(Date.now());
   }, []);
 
-  // Tick global enquanto houver ao menos um timer rodando.
+  // Tick global enquanto houver ao menos um timer rodando. Aproveita o tick
+  // para a AUTO-PAUSA: ao sair do expediente (almoço/fim), para e salva tudo.
   const hasActive = Object.keys(map).length > 0;
   useEffect(() => {
     if (!hasActive) return;
-    const id = setInterval(() => setNow(Date.now()), 500);
+    const id = setInterval(() => {
+      setNow(Date.now());
+      const s = scheduleRef.current;
+      if (
+        s?.autoPause &&
+        Object.keys(mapRef.current).length > 0 &&
+        !isWithinWorkWindow(new Date(), s)
+      ) {
+        void stopAll();
+      }
+    }, 1000);
     return () => clearInterval(id);
-  }, [hasActive]);
+  }, [hasActive, stopAll]);
 
   const start = useCallback(
     (
@@ -177,14 +212,6 @@ export function TaskTimerProvider({ children }: { children: React.ReactNode }) {
     [sync],
   );
 
-  const stopAll = useCallback(async (): Promise<void> => {
-    const current = Object.values(mapRef.current);
-    if (current.length === 0) return;
-    const endedAt = Date.now();
-    sync({});
-    await Promise.all(current.map((t) => persistSession(t, endedAt)));
-  }, [sync]);
-
   const timers = useMemo<RunningTimer[]>(() => {
     return Object.values(map)
       .map((t) => ({
@@ -216,6 +243,11 @@ export function TaskTimerProvider({ children }: { children: React.ReactNode }) {
     [map, now],
   );
 
+  const offReason = useMemo(
+    () => (schedule ? offWindowReason(new Date(now), schedule) : null),
+    [schedule, now],
+  );
+
   return (
     <TaskTimerContext.Provider
       value={{
@@ -226,6 +258,8 @@ export function TaskTimerProvider({ children }: { children: React.ReactNode }) {
         start,
         stop,
         stopAll,
+        schedule,
+        offReason,
       }}
     >
       {children}

@@ -1,9 +1,22 @@
+import { auth } from "@/auth";
 import { JornadaView } from "@/components/panel/jornada/JornadaView";
 import { getActiveSpace } from "@/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 
 export default async function JornadaPage() {
-  const space = await getActiveSpace();
-  return <JornadaView key={space.id} space={space} />;
+  const [space, session] = await Promise.all([getActiveSpace(), auth()]);
+  const user = session?.user as
+    | { id: string; name?: string | null; role?: string | null }
+    | undefined;
+
+  return (
+    <JornadaView
+      key={space.id}
+      space={space}
+      currentUserId={user?.id ?? ""}
+      currentUserName={user?.name ?? "Você"}
+      isAdmin={user?.role === "admin"}
+    />
+  );
 }

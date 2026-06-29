@@ -17,6 +17,7 @@ import {
   Zap,
   Megaphone,
   Timer,
+  Crosshair,
   UserCog,
   Menu,
   X,
@@ -149,6 +150,12 @@ export function PanelShell({
       show: Boolean(space.showJourney),
     },
     { href: boardHref, label: space.nav.board, icon: ListTodo, show: true },
+    {
+      href: "/dashboard/foco",
+      label: "Foco",
+      icon: Crosshair,
+      show: !space.showProjects,
+    },
     {
       href: "/dashboard/usuarios",
       label: "Usuários",

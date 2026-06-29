@@ -21,6 +21,7 @@ import {
   resolveFields,
   getProjectDocuments,
   type FieldDef,
+  type DocumentTemplate,
   type ProjectFlowId,
 } from "./config";
 import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
@@ -251,6 +252,46 @@ export async function generateProjectPdf(
   }
 
   // Rodapé com data de geração.
+  const gen = new Date().toLocaleString("pt-BR");
+  w.spacer(10);
+  w.page.drawText(`Gerado em ${gen}`, {
+    x: w.margin,
+    y: w.margin - 16,
+    size: 7,
+    font: w.regular,
+    color: MUTED,
+  });
+
+  return w.pdf.save();
+}
+
+/**
+ * Gera o PDF do documento oficial preenchido (Anexo E, F, etc.)
+ * a partir dos dados já salvos — mesmo conteúdo do .docx, em PDF.
+ */
+export async function generateOfficialDocumentPdf(
+  doc: DocumentTemplate,
+  bag: Record<string, unknown>,
+  projectTitle: string,
+  format: DocumentFormatOptions = DEFAULT_FORMAT,
+): Promise<Uint8Array> {
+  const w = await Writer.create(format);
+
+  w.title(doc.label);
+  w.field("Projeto", projectTitle);
+
+  const byGroup = new Map<string, FieldDef[]>();
+  for (const f of doc.fields) {
+    if (f.type === "file") continue;
+    const g = f.group ?? "Dados";
+    if (!byGroup.has(g)) byGroup.set(g, []);
+    byGroup.get(g)!.push(f);
+  }
+  for (const [group, gfields] of byGroup) {
+    w.section(group);
+    for (const f of gfields) w.field(f.label, formatValue(f, bag[f.name]));
+  }
+
   const gen = new Date().toLocaleString("pt-BR");
   w.spacer(10);
   w.page.drawText(`Gerado em ${gen}`, {

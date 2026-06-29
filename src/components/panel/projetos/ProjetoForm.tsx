@@ -397,13 +397,24 @@ function DocumentGenerator({
           Documento oficial (.docx)
         </div>
         {canDownload ? (
-          <a
-            href={`/api/painel/projetos/${projectId}/docx/${template.id}`}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-cyan-400 px-3 py-1.5 text-xs font-semibold text-white shadow transition-transform hover:scale-[1.03]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Baixar preenchido
-          </a>
+          <div className="flex items-center gap-2">
+            <a
+              href={`/api/painel/projetos/${projectId}/docx/${template.id}`}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-cyan-400 px-3 py-1.5 text-xs font-semibold text-white shadow transition-transform hover:scale-[1.03]"
+              title="Baixar como Word (.docx)"
+            >
+              <Download className="h-3.5 w-3.5" />
+              DOC
+            </a>
+            <a
+              href={`/api/painel/projetos/${projectId}/docx/${template.id}?format=pdf`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 px-3 py-1.5 text-xs font-semibold text-cyan-300 transition-colors hover:bg-cyan-500/10"
+              title="Baixar como PDF"
+            >
+              <Download className="h-3.5 w-3.5" />
+              PDF
+            </a>
+          </div>
         ) : (
           <span className="text-[11px] text-navy-100/40">
             Envie um modelo .docx com tags para gerar

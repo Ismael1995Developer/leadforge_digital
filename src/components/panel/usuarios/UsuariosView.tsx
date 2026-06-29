@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { UserCog, Plus, Pencil, Trash2, Shield, User } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { SPACE_OPTIONS } from "@/lib/spaces/config";
@@ -13,11 +13,15 @@ const spaceName = (id: string) =>
 export function UsuariosView() {
   const [users, setUsers] = useState<UserDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<UserDTO | null>(null);
 
   const load = useCallback(() => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     fetch("/api/painel/usuarios")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setUsers(j?.users ?? []))

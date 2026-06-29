@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Package, Plus, Trash2, Layers } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ServicoForm } from "./ServicoForm";
@@ -37,6 +37,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const [combos, setCombos] = useState<ComboDTO[]>([]);
   const [stats, setStats] = useState<ComercialStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
 
   const [newService, setNewService] = useState(false);
   const [editService, setEditService] = useState<ServiceDTO | null>(null);
@@ -44,7 +45,10 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const [editCombo, setEditCombo] = useState<ComboDTO | null>(null);
 
   const fetchAll = useCallback(async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const [rs, rc] = await Promise.all([
         fetch("/api/painel/servicos"),

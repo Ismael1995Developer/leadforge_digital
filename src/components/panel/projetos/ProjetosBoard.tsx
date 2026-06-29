@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -134,6 +134,7 @@ export function ProjetosBoard() {
 
   const [board, setBoard] = useState<ProjectBoard>(emptyBoard);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [activeProject, setActiveProject] = useState<ProjectDTO | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<ProjectDTO | null>(null);
@@ -144,7 +145,10 @@ export function ProjetosBoard() {
   );
 
   const fetchBoard = useCallback(async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const res = await fetch(`/api/painel/projetos?flow=${flow}`);
       if (res.ok) {

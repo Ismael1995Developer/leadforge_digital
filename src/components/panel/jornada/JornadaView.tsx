@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import {
   CalendarRange,
   Clock3,
@@ -160,6 +160,7 @@ export function JornadaView({
   const [to, setTo] = useState(initial.to);
   const [data, setData] = useState<JornadaDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   // Admin escolhe o colaborador ("" = todos); colaborador é travado em si.
   const [selectedUser, setSelectedUser] = useState("");
   const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
@@ -186,7 +187,10 @@ export function JornadaView({
   };
 
   const load = useCallback(() => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     const uid = isAdmin ? selectedUser : currentUserId;
     fetch(`/api/painel/jornada?from=${from}&to=${to}&userId=${uid}`)
       .then((r) => (r.ok ? r.json() : null))

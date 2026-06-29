@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Plus, Pencil, Trash2, CalendarDays } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { CampanhaForm } from "./CampanhaForm";
@@ -30,11 +30,15 @@ export function CampanhasTabela({
 }: Props) {
   const [rows, setRows] = useState<AdCampaignDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<AdCampaignDTO | null>(null);
 
   const load = useCallback(() => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     fetch(
       `/api/painel/campanhas?clientId=${clientId}&year=${year}&month=${month}`,
     )

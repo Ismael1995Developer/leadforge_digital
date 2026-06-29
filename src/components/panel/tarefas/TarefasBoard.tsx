@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -121,6 +121,7 @@ export function TarefasBoard({ space }: { space: SpaceConfig }) {
 
   const [board, setBoard] = useState<TaskBoard>(emptyBoard);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [activeTask, setActiveTask] = useState<TaskDTO | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [createStatus, setCreateStatus] = useState<TaskStatus>(
@@ -133,7 +134,10 @@ export function TarefasBoard({ space }: { space: SpaceConfig }) {
   );
 
   const fetchBoard = useCallback(async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const res = await fetch("/api/painel/tarefas");
       if (res.ok) {

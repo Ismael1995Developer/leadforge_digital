@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import {
   Wallet,
   Target,
@@ -227,11 +227,15 @@ export function DashboardTrafego({
 }: Props) {
   const [data, setData] = useState<AdDashboardDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [editingBudget, setEditingBudget] = useState(false);
   const [editingGoals, setEditingGoals] = useState(false);
 
   const load = useCallback(() => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     fetch(
       `/api/painel/campanhas/dashboard?clientId=${clientId}&year=${year}&month=${month}`,
     )

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Users, Plus, Search, ChevronLeft, ChevronRight } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
@@ -27,13 +27,17 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
   const router = useRouter();
   const [data, setData] = useState<ClientListResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<ClientStatus | "">("");
   const [page, setPage] = useState(1);
   const [showForm, setShowForm] = useState(false);
 
   const fetchClients = useCallback(async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const params = new URLSearchParams();
       if (q) params.set("q", q);

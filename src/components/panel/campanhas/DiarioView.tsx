@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Save, Loader2 } from "lucide-react";
 import { AD_PLATFORM_LABELS } from "@/lib/campanhas/constants";
 import { sumMetrics, computeKpis } from "@/lib/campanhas/kpis";
@@ -57,6 +57,7 @@ export function DiarioView({
   const [campaigns, setCampaigns] = useState<AdCampaignDTO[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +81,10 @@ export function DiarioView({
   }, [clientId, year, month, refreshKey]);
 
   const loadDiario = useCallback((campaignId: string) => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     fetch(`/api/painel/campanhas/${campaignId}/diario`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {

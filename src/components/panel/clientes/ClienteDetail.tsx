@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -61,13 +61,17 @@ export function ClienteDetail({
   const router = useRouter();
   const [client, setClient] = useState<ClientDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [notFound, setNotFound] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const fetchClient = async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const res = await fetch(`/api/painel/clientes/${id}`);
       if (res.status === 404) {

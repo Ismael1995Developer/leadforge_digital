@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   PROJECT_FLOWS,
   SERVICE_TYPES,
@@ -20,6 +20,7 @@ interface ProjetosTableProps {
 export function ProjetosTable({ onEdit, refreshKey }: ProjetosTableProps) {
   const [rows, setRows] = useState<ProjectDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [q, setQ] = useState("");
   const [flow, setFlow] = useState<string>("");
 
@@ -27,7 +28,10 @@ export function ProjetosTable({ onEdit, refreshKey }: ProjetosTableProps) {
     const params = new URLSearchParams({ view: "table" });
     if (q.trim()) params.set("q", q.trim());
     if (flow) params.set("flow", flow);
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     fetch(`/api/painel/projetos?${params.toString()}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setRows(j?.projects ?? []))

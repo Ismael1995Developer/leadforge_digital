@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import {
   Zap,
   Plus,
@@ -71,6 +71,7 @@ export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
     workflows: [],
   });
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<AutomationDTO | null>(null);
@@ -78,7 +79,10 @@ export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
   const [runs, setRuns] = useState<RunDTO[]>([]);
 
   const fetchData = useCallback(async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const [ra, rn] = await Promise.all([
         fetch("/api/painel/automacoes"),

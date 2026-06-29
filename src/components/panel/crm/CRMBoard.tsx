@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -112,6 +112,7 @@ function Column({
 export function CRMBoard({ space }: { space: SpaceConfig }) {
   const [board, setBoard] = useState<DealBoard>(emptyBoard);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [createStage, setCreateStage] = useState<DealStage>("NEW_LEAD");
@@ -122,7 +123,10 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
   );
 
   const fetchBoard = useCallback(async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const res = await fetch("/api/painel/crm");
       if (res.ok) {

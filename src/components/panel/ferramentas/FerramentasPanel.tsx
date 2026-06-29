@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Wrench, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ToolForm } from "./ToolForm";
@@ -20,11 +20,15 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
   const [tools, setTools] = useState<ToolDTO[]>([]);
   const [stats, setStats] = useState<ToolStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<ToolDTO | null>(null);
 
   const fetchData = useCallback(async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const res = await fetch("/api/painel/ferramentas");
       if (res.ok) {

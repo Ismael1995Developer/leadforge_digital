@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Plus } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
@@ -27,10 +27,14 @@ export function PropostasList({ space }: { space: SpaceConfig }) {
   const router = useRouter();
   const [proposals, setProposals] = useState<ProposalDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [showForm, setShowForm] = useState(false);
 
   const fetchProposals = useCallback(async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const res = await fetch("/api/painel/propostas");
       if (res.ok) {

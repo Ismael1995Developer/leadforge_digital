@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -24,6 +24,7 @@ import { DocumentFormatControls } from "@/components/panel/forms/DocumentFormatC
 export function ProjetosArquivado({ refreshKey }: { refreshKey: number }) {
   const [groups, setGroups] = useState<ArchivedGroup[]>([]);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [format, setFormat] = useState<DocumentFormatOptions>(DEFAULT_FORMAT);
 
@@ -35,7 +36,10 @@ export function ProjetosArquivado({ refreshKey }: { refreshKey: number }) {
   const fmtQs = formatToQueryString(format);
 
   useEffect(() => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     fetch("/api/painel/projetos?view=archive")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setGroups(j?.groups ?? []))

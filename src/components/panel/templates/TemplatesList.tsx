@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { MessageSquare, Plus, Copy, Check, Pencil, Search } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { TemplateForm } from "./TemplateForm";
@@ -14,6 +14,7 @@ import type { SpaceConfig } from "@/lib/spaces/config";
 export function TemplatesList({ space }: { space: SpaceConfig }) {
   const [templates, setTemplates] = useState<TemplateDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
   const [channel, setChannel] = useState("");
@@ -22,7 +23,10 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const fetchTemplates = useCallback(async () => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     try {
       const params = new URLSearchParams();
       if (q) params.set("q", q);

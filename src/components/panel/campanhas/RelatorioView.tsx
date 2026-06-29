@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Printer, FileText } from "lucide-react";
 import { brl, int, pct, dec } from "@/lib/campanhas/format";
 import { monthLabel } from "@/lib/campanhas/constants";
@@ -124,9 +124,13 @@ function ReportTable({
 export function RelatorioView({ clientId, year, month, refreshKey }: Props) {
   const [data, setData] = useState<AdDashboardDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const firstLoad = useRef(true);
 
   const load = useCallback(() => {
-    setLoading(true);
+    if (firstLoad.current) {
+      setLoading(true);
+      firstLoad.current = false;
+    }
     fetch(
       `/api/painel/campanhas/dashboard?clientId=${clientId}&year=${year}&month=${month}`,
     )

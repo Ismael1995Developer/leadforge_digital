@@ -12,6 +12,7 @@ import { toTaskDTO } from "@/lib/tarefas/repository";
 import { toProjectDTO } from "@/lib/projetos/repository";
 import { DONE_STAGE_IDS } from "@/lib/projetos/config";
 import { getActiveSpace } from "@/lib/spaces/server";
+import { getRadar, type RadarResult } from "./radar";
 import type { TaskDTO, TaskStatus } from "@/lib/tarefas/types";
 
 const TENANT_ID = "leadforge";
@@ -47,6 +48,8 @@ export interface MeuDiaResult {
   overdue: MeuDiaItem[];
   today: MeuDiaItem[];
   nextActions: MeuDiaItem[];
+  /** Lembretes inteligentes (CRM + Financeiro). Ausente em espaços sem esses módulos. */
+  radar?: RadarResult;
 }
 
 function startOfToday(): Date {
@@ -170,7 +173,16 @@ async function getMeuDiaProjects(spaceId: string): Promise<MeuDiaResult> {
 /** Monta a visão do dia — escolhe Task ou Project conforme o espaço. */
 export async function getMeuDia(): Promise<MeuDiaResult> {
   const space = await getActiveSpace();
-  return space.showProjects
-    ? getMeuDiaProjects(space.id)
-    : getMeuDiaTasks(space.id, space.board.inactiveStatuses);
+  const result = space.showProjects
+    ? await getMeuDiaProjects(space.id)
+    : await getMeuDiaTasks(space.id, space.board.inactiveStatuses);
+
+  // Radar só faz sentido onde há CRM e/ou Financeiro (hoje: marketing).
+  if (space.showCrm || space.showFinance) {
+    result.radar = await getRadar(space.id, {
+      crm: space.showCrm,
+      finance: space.showFinance,
+    });
+  }
+  return result;
 }

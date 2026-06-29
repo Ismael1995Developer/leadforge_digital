@@ -9,6 +9,8 @@ import {
   ArrowRightCircle,
   Building2,
   ListTodo,
+  BellRing,
+  ChevronRight,
 } from "lucide-react";
 import {
   TASK_STATUS_LABELS,
@@ -16,6 +18,7 @@ import {
   type Priority,
 } from "@/lib/tarefas/types";
 import type { MeuDiaItem, MeuDiaResult } from "@/lib/dashboard/repository";
+import type { RadarReminder, RadarSeverity } from "@/lib/dashboard/radar";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { ALL_STAGE_LABELS } from "@/lib/projetos/config";
 
@@ -131,6 +134,67 @@ function Section({
   );
 }
 
+const RADAR_STYLES: Record<RadarSeverity, { dot: string; text: string }> = {
+  danger: { dot: "bg-red-400", text: "text-red-300" },
+  warning: { dot: "bg-orange-400", text: "text-orange-300" },
+  info: { dot: "bg-cyan-400", text: "text-cyan-300" },
+};
+
+/** Radar Diário: lembretes inteligentes de CRM + Financeiro (Fase 5). */
+function RadarSection({
+  reminders,
+  onSelect,
+}: {
+  reminders: RadarReminder[];
+  onSelect: (href: string) => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+      <div className="mb-3 flex items-center gap-2">
+        <BellRing className="h-4 w-4 text-orange-300" />
+        <h2 className="text-sm font-semibold text-white">
+          Lembretes inteligentes
+        </h2>
+        <span className="ml-auto rounded-full bg-white/5 px-2 py-0.5 text-xs text-navy-100/40">
+          {reminders.length}
+        </span>
+      </div>
+      {reminders.length === 0 ? (
+        <p className="py-4 text-center text-xs text-navy-100/30">
+          Nada precisa de atenção agora ✅
+        </p>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {reminders.map((r) => {
+            const style = RADAR_STYLES[r.severity];
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => onSelect(r.href)}
+                className="flex items-center gap-3 rounded-lg border border-white/5 bg-navy-950/40 px-3 py-2.5 text-left transition-colors hover:border-orange-400/40 hover:bg-white/5"
+              >
+                <span
+                  className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${style.dot}`}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-white">
+                    {r.title}
+                  </p>
+                  <p className={`mt-0.5 truncate text-[11px] ${style.text}`}>
+                    {r.detail}
+                  </p>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-navy-100/30" />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MeuDia({
   userName,
   space,
@@ -211,39 +275,49 @@ export function MeuDia({
       {loading ? (
         <p className="text-sm text-navy-100/40">Carregando seu dia...</p>
       ) : (
-        <div
-          className={`grid gap-4 ${hasNextActions ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}
-        >
-          <Section
-            icon={AlertTriangle}
-            title="Atrasadas"
-            accent="text-red-300"
-            tasks={data?.overdue ?? []}
-            dateField="dueDate"
-            emptyText="Nada atrasado 🎉"
-            onTaskClick={goToBoard}
-          />
-          <Section
-            icon={CalendarDays}
-            title="Para hoje"
-            accent="text-cyan-300"
-            tasks={data?.today ?? []}
-            dateField="dueDate"
-            emptyText="Sem prazos para hoje"
-            onTaskClick={goToBoard}
-          />
-          {hasNextActions && (
+        <>
+          <div
+            className={`grid gap-4 ${hasNextActions ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}
+          >
             <Section
-              icon={ArrowRightCircle}
-              title="Próximas ações"
-              accent="text-orange-300"
-              tasks={data?.nextActions ?? []}
-              dateField="nextActionAt"
-              emptyText="Nenhuma ação pendente"
+              icon={AlertTriangle}
+              title="Atrasadas"
+              accent="text-red-300"
+              tasks={data?.overdue ?? []}
+              dateField="dueDate"
+              emptyText="Nada atrasado 🎉"
               onTaskClick={goToBoard}
             />
+            <Section
+              icon={CalendarDays}
+              title="Para hoje"
+              accent="text-cyan-300"
+              tasks={data?.today ?? []}
+              dateField="dueDate"
+              emptyText="Sem prazos para hoje"
+              onTaskClick={goToBoard}
+            />
+            {hasNextActions && (
+              <Section
+                icon={ArrowRightCircle}
+                title="Próximas ações"
+                accent="text-orange-300"
+                tasks={data?.nextActions ?? []}
+                dateField="nextActionAt"
+                emptyText="Nenhuma ação pendente"
+                onTaskClick={goToBoard}
+              />
+            )}
+          </div>
+          {data?.radar && (
+            <div className="mt-4">
+              <RadarSection
+                reminders={data.radar.reminders}
+                onSelect={(href) => router.push(href)}
+              />
+            </div>
           )}
-        </div>
+        </>
       )}
 
       <button

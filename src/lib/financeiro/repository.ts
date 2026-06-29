@@ -20,6 +20,24 @@ function startOfToday(): Date {
   return d;
 }
 
+function startOfNextMonth(): Date {
+  const d = startOfToday();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + 1);
+  return d;
+}
+
+/** Soma 1 mês preservando o dia (clampando ao último dia do mês alvo). */
+function addOneMonth(date: Date): Date {
+  const day = date.getDate();
+  const r = new Date(date);
+  r.setDate(1);
+  r.setMonth(r.getMonth() + 1);
+  const lastDay = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate();
+  r.setDate(Math.min(day, lastDay));
+  return r;
+}
+
 export function toInvoiceDTO(i: InvoiceWithClient): InvoiceDTO {
   return {
     ...i,
@@ -134,6 +152,60 @@ export async function softDeleteInvoice(id: string): Promise<void> {
     where: { id },
     data: { deletedAt: new Date() },
   });
+}
+
+/**
+ * Gera a PRÓXIMA ocorrência das mensalidades recorrentes cujo ciclo já chegou
+ * (vencimento neste mês ou antes e que ainda não geraram a próxima). Cada
+ * lançamento gera no máximo um sucessor (marca `recurringSpawned`), formando
+ * uma cadeia mês a mês. Idempotente: rodar de novo no mesmo mês não duplica.
+ * Retorna quantas foram criadas.
+ */
+export async function generateRecurringInvoices(
+  userId?: string,
+): Promise<number> {
+  const space = await getActiveSpaceId();
+  const limit = startOfNextMonth();
+
+  const due = await prisma.invoice.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      deletedAt: null,
+      recurring: true,
+      recurringSpawned: false,
+      status: { not: "CANCELLED" },
+      dueDate: { lt: limit },
+    },
+  });
+
+  let created = 0;
+  for (const inv of due) {
+    await prisma.$transaction([
+      prisma.invoice.create({
+        data: {
+          tenantId: inv.tenantId,
+          space: inv.space,
+          clientId: inv.clientId,
+          type: inv.type,
+          description: inv.description,
+          amount: inv.amount,
+          dueDate: addOneMonth(inv.dueDate),
+          status: "PENDING",
+          recurring: true,
+          recurringSpawned: false,
+          notes: inv.notes,
+          createdById: userId ?? inv.createdById,
+        },
+      }),
+      prisma.invoice.update({
+        where: { id: inv.id },
+        data: { recurringSpawned: true },
+      }),
+    ]);
+    created++;
+  }
+  return created;
 }
 
 export async function getFinanceStats(): Promise<FinanceStats> {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
-import { Wallet, Plus, Trash2, Check } from "lucide-react";
+import { Wallet, Plus, Trash2, Check, RefreshCw } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
 import {
@@ -34,6 +34,8 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [genMsg, setGenMsg] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
@@ -67,6 +69,31 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     setEditing(null);
     await fetch(`/api/painel/financeiro/${id}`, { method: "DELETE" });
     fetchData();
+  };
+
+  const generateRecurring = async () => {
+    setGenerating(true);
+    setGenMsg(null);
+    try {
+      const res = await fetch("/api/painel/financeiro/recorrentes", {
+        method: "POST",
+      });
+      const j = await res.json();
+      if (res.ok) {
+        const n: number = j.created ?? 0;
+        setGenMsg(
+          n === 0
+            ? "Nenhuma mensalidade nova a gerar este mês."
+            : `${n} mensalidade${n === 1 ? "" : "s"} gerada${n === 1 ? "" : "s"}.`,
+        );
+        if (n > 0) fetchData();
+      } else {
+        setGenMsg("Não foi possível gerar agora.");
+      }
+    } finally {
+      setGenerating(false);
+      setTimeout(() => setGenMsg(null), 5000);
+    }
   };
 
   const kpis = [
@@ -115,15 +142,35 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           <Wallet className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">Financeiro</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowForm(true)}
-          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-        >
-          <Plus className="h-4 w-4" />
-          Novo lançamento
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={generateRecurring}
+            disabled={generating}
+            title="Gera a próxima mensalidade das recorrentes cujo ciclo chegou"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${generating ? "animate-spin" : ""}`}
+            />
+            Gerar recorrentes
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+          >
+            <Plus className="h-4 w-4" />
+            Novo lançamento
+          </button>
+        </div>
       </div>
+
+      {genMsg && (
+        <p className="mb-4 rounded-lg bg-cyan-500/10 px-3 py-2 text-sm text-cyan-200">
+          {genMsg}
+        </p>
+      )}
 
       {/* KPIs */}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">

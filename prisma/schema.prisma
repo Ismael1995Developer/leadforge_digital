@@ -457,6 +457,7 @@ model Invoice {
   status      InvoiceStatus @default(PENDING)
   paidAt      DateTime?
   recurring   Boolean       @default(false) // mensalidade recorrente
+  recurringSpawned Boolean   @default(false) // já gerou a próxima ocorrência
   notes       String?
   createdById String?
   createdAt   DateTime      @default(now())

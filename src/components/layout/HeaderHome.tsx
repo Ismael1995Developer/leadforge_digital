@@ -10,6 +10,7 @@ const navigation = [
   { name: "Início", href: "/" },
   { name: "Soluções", href: "/#solucoes" },
   { name: "WhatsApp IA", href: "/crm-whatsapp-ia" },
+  { name: "Diagnóstico", href: "/diagnostico" },
   { name: "Pacotes", href: "/#pacotes" },
   { name: "Cases", href: "/#cases" },
   { name: "Contato", href: "/#contato" },

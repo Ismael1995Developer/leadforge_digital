@@ -25,10 +25,16 @@ interface ClientOption {
   companyName: string;
 }
 
+interface TeamMember {
+  id: string;
+  name: string;
+}
+
 interface FormValues {
   title: string;
   description: string;
   clientId: string;
+  assigneeId: string;
   status: TaskStatus;
   priority: Priority;
   dueDate: string;
@@ -44,6 +50,7 @@ function dtoToForm(t: TaskDTO): FormValues {
     title: t.title,
     description: t.description ?? "",
     clientId: t.clientId ?? "",
+    assigneeId: t.assigneeId ?? "",
     status: t.status,
     priority: t.priority,
     dueDate: t.dueDate ? t.dueDate.slice(0, 10) : "",
@@ -58,6 +65,7 @@ const EMPTY: FormValues = {
   title: "",
   description: "",
   clientId: "",
+  assigneeId: "",
   status: "BACKLOG",
   priority: "MEDIUM",
   dueDate: "",
@@ -72,6 +80,7 @@ interface TarefaFormProps {
   defaultStatus?: TaskStatus;
   statusOptions: KanbanColumn[];
   showClients?: boolean;
+  showAssignee?: boolean;
   onSuccess: (task: TaskDTO) => void;
   onCancel: () => void;
 }
@@ -87,12 +96,14 @@ export function TarefaForm({
   defaultStatus,
   statusOptions,
   showClients = true,
+  showAssignee = false,
   onSuccess,
   onCancel,
 }: TarefaFormProps) {
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
+  const [team, setTeam] = useState<TeamMember[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItem[]>(
     initial?.checklist ?? [],
   );
@@ -138,6 +149,16 @@ export function TarefaForm({
       .catch(() => {});
   }, [showClients]);
 
+  useEffect(() => {
+    if (!showAssignee) return;
+    fetch("/api/painel/equipe")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.team) setTeam(j.team as TeamMember[]);
+      })
+      .catch(() => {});
+  }, [showAssignee]);
+
   const addChecklistItem = () => {
     const text = newItem.trim();
     if (!text) return;
@@ -159,6 +180,7 @@ export function TarefaForm({
       title: values.title,
       description: values.description,
       clientId: values.clientId,
+      assigneeId: values.assigneeId,
       status: values.status,
       priority: values.priority,
       dueDate: values.dueDate,
@@ -245,6 +267,27 @@ export function TarefaForm({
               {clients.map((c) => (
                 <option key={c.id} value={c.id} className="bg-navy-950">
                   {c.companyName}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {showAssignee && (
+          <div>
+            <label className={labelCls} htmlFor="assigneeId">
+              Responsável
+            </label>
+            <select
+              id="assigneeId"
+              className={inputCls}
+              {...register("assigneeId")}
+            >
+              <option value="" className="bg-navy-950">
+                Sem responsável
+              </option>
+              {team.map((m) => (
+                <option key={m.id} value={m.id} className="bg-navy-950">
+                  {m.name}
                 </option>
               ))}
             </select>

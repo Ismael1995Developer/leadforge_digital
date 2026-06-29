@@ -60,6 +60,8 @@ export interface SpaceConfig {
   showCampaigns?: boolean;
   /** Exibe a aba Jornada de Trabalho (análise de tempo executado por tarefa). */
   showJourney?: boolean;
+  /** Permite vincular um colaborador responsável à tarefa (em vez de cliente). */
+  showAssignee?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Rótulos das abas que mudam por espaço. */
@@ -194,6 +196,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showFinance: false,
     showAutomations: false,
     showJourney: true,
+    showAssignee: true,
     segments: [],
     nav: { home: "Meu Dia", board: "Tarefas" },
     board: {

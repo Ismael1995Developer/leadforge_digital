@@ -23,6 +23,7 @@ model User {
 
   passwordResetTokens PasswordResetToken[]
   schedule            WorkSchedule?
+  assignedTasks       Task[]               @relation("TaskAssignee")
 }
 
 // Jornada/horário de trabalho de um colaborador. Define a janela de expediente,
@@ -117,15 +118,18 @@ model Task {
   estimatedMinutes Int? // tempo estimado em minutos
   trackedSeconds   Int        @default(0) // tempo executado acumulado em segundos
   position         Int        @default(0) // ordem dentro da coluna (drag-and-drop)
+  assigneeId       String? // colaborador responsável pela tarefa (vínculo de usuário)
   createdById      String?
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
   deletedAt        DateTime?
 
-  client     Client?         @relation(fields: [clientId], references: [id])
+  client      Client?         @relation(fields: [clientId], references: [id])
+  assignee    User?           @relation("TaskAssignee", fields: [assigneeId], references: [id])
   timeEntries TaskTimeEntry[]
 
   @@index([tenantId, space, status, position])
+  @@index([assigneeId])
 }
 
 // Quem executou um trecho de tempo cronometrado. Permite distinguir a jornada

@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CheckSquare,
   Building2,
+  UserRound,
   Play,
   Pause,
 } from "lucide-react";
@@ -81,6 +82,13 @@ export function TarefaCard({
         <div className="mb-2 flex items-center gap-1.5 text-xs text-navy-100/50">
           <Building2 className="h-3 w-3" />
           {task.clientName}
+        </div>
+      )}
+
+      {task.assigneeName && (
+        <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-navy-100/60">
+          <UserRound className="h-3 w-3" />
+          {task.assigneeName}
         </div>
       )}
 

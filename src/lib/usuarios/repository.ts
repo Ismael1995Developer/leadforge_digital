@@ -33,6 +33,15 @@ export async function listUsers(): Promise<UserDTO[]> {
   return rows.map(toUserDTO);
 }
 
+/** Lista enxuta (id + nome) dos usuários ativos — para vincular responsável. */
+export async function listTeam(): Promise<{ id: string; name: string }[]> {
+  return prisma.user.findMany({
+    where: { active: true },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
+  });
+}
+
 export async function getUser(id: string): Promise<UserDTO | null> {
   const u = await prisma.user.findUnique({ where: { id } });
   return u ? toUserDTO(u) : null;

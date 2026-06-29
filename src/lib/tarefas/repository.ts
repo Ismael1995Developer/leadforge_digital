@@ -17,7 +17,10 @@ import type { TaskCreateInput, TaskUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
 
-type TaskWithClient = Task & { client?: { companyName: string } | null };
+type TaskWithClient = Task & {
+  client?: { companyName: string } | null;
+  assignee?: { name: string } | null;
+};
 
 export function toTaskDTO(t: TaskWithClient): TaskDTO {
   return {
@@ -31,6 +34,7 @@ export function toTaskDTO(t: TaskWithClient): TaskDTO {
     updatedAt: t.updatedAt.toISOString(),
     deletedAt: t.deletedAt ? t.deletedAt.toISOString() : null,
     clientName: t.client?.companyName ?? null,
+    assigneeName: t.assignee?.name ?? null,
   };
 }
 
@@ -53,6 +57,7 @@ function toPrismaData(input: TaskCreateInput | TaskUpdateInput) {
 
 const includeClient = {
   client: { select: { companyName: true } },
+  assignee: { select: { name: true } },
 } satisfies Prisma.TaskInclude;
 
 /** Board do espaço ativo — apenas as colunas configuradas, ordenadas. */

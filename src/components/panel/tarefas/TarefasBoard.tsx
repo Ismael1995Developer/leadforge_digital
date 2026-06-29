@@ -286,6 +286,7 @@ export function TarefasBoard({ space }: { space: SpaceConfig }) {
             defaultStatus={createStatus}
             statusOptions={columns}
             showClients={space.showClients}
+            showAssignee={space.showAssignee}
             onCancel={() => setShowCreate(false)}
             onSuccess={() => {
               setShowCreate(false);
@@ -312,6 +313,7 @@ export function TarefasBoard({ space }: { space: SpaceConfig }) {
             initial={editing}
             statusOptions={columns}
             showClients={space.showClients}
+            showAssignee={space.showAssignee}
             onCancel={() => setEditing(null)}
             onSuccess={() => {
               setEditing(null);

@@ -95,6 +95,8 @@ export interface TaskDTO
   checklist: ChecklistItem[];
   /** Nome do cliente vinculado (quando houver) — para exibir no card. */
   clientName?: string | null;
+  /** Nome do colaborador responsável (quando houver) — para exibir no card. */
+  assigneeName?: string | null;
   /** Tempo estimado (minutos). */
   estimatedMinutes: number | null;
   /** Tempo executado acumulado (segundos). */

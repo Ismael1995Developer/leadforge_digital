@@ -83,6 +83,7 @@ model Client {
   proposals        Proposal[]
   invoices         Invoice[]
   tools            Tool[]
+  accesses         ClientAccess[]
   projects         Project[]
   projectDocuments ProjectDocument[]
   adCampaigns      AdCampaign[]
@@ -538,6 +539,39 @@ model Tool {
   client Client? @relation(fields: [clientId], references: [id])
 
   @@index([tenantId, space, active])
+}
+
+// Cofre de Acessos (LeadForge OS — Fase 4). Rastreia o ACESSO às plataformas
+// dos clientes (Meta, Google, hospedagem...) por STATUS — sem guardar senha
+// (recomendação de segurança do plano, seção 4.5). Guarda só identificador
+// de login (não-secreto), responsável e situação.
+model ClientAccess {
+  id          String       @id @default(cuid())
+  tenantId    String       @default("leadforge")
+  space       String       @default("marketing")
+  clientId    String?
+  platform    String // Meta Ads, Google Ads, Instagram, Hospedagem, Domínio...
+  identifier  String? // usuário/e-mail de login (NUNCA a senha)
+  status      AccessStatus @default(PENDING)
+  holder      String? // quem detém o acesso (agência, cliente, parceiro)
+  url         String? // link da plataforma
+  notes       String?
+  createdById String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  deletedAt   DateTime?
+
+  client Client? @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId, space, status])
+}
+
+enum AccessStatus {
+  PENDING // pendente (ainda não temos)
+  REQUESTED // solicitado ao cliente
+  RECEIVED // recebido, a configurar
+  ACTIVE // ativo / com acesso
+  REVOKED // revogado / sem acesso
 }
 
 enum ToolCycle {

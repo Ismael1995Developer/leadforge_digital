@@ -51,6 +51,8 @@ export interface SpaceConfig {
   showCrm: boolean;
   /** Exibe o módulo Financeiro (contas a receber/pagar, mensalidades). */
   showFinance: boolean;
+  /** Exibe o Cofre de Acessos (status dos acessos dos clientes, sem senha). */
+  showAccessVault?: boolean;
   /** Exibe o módulo Automações (integração N8N). */
   showAutomations: boolean;
   /** Usa o módulo Projetos de Engenharia (Kanban por tipo + cadastro tabela)
@@ -101,6 +103,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCommercial: true,
     showCrm: true,
     showFinance: true,
+    showAccessVault: true,
     showAutomations: true,
     showCampaigns: true,
     showJourney: true,

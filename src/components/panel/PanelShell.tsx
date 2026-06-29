@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Wallet,
   Wrench,
+  KeyRound,
   Zap,
   Megaphone,
   Timer,
@@ -124,6 +125,12 @@ export function PanelShell({
       label: "Ferramentas",
       icon: Wrench,
       show: space.showFinance,
+    },
+    {
+      href: "/dashboard/acessos",
+      label: "Acessos",
+      icon: KeyRound,
+      show: Boolean(space.showAccessVault),
     },
     {
       href: "/dashboard/automacoes",

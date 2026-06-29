@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { ShieldAlert } from "lucide-react";
+import { ShieldCheck, Eye, EyeOff, Copy, Check } from "lucide-react";
 import { createAccessSchema } from "@/lib/acessos/validation";
 import {
   ACCESS_STATUSES,
@@ -24,6 +24,7 @@ interface FormValues {
   holder: string;
   url: string;
   clientId: string;
+  password: string;
   notes: string;
 }
 
@@ -34,6 +35,7 @@ const EMPTY: FormValues = {
   holder: "",
   url: "",
   clientId: "",
+  password: "",
   notes: "",
 };
 
@@ -45,6 +47,7 @@ function dtoToForm(a: AccessDTO): FormValues {
     holder: a.holder ?? "",
     url: a.url ?? "",
     clientId: a.clientId ?? "",
+    password: "", // carregada à parte (GET por id) em modo edição
     notes: a.notes ?? "",
   };
 }
@@ -65,6 +68,8 @@ export function AccessForm({
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
+  const [showPwd, setShowPwd] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const platformOptions =
     initial?.platform && !ACCESS_PLATFORMS.includes(initial.platform)
@@ -75,6 +80,8 @@ export function AccessForm({
     register,
     handleSubmit,
     setError,
+    setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
@@ -86,6 +93,29 @@ export function AccessForm({
       .then((j) => j?.clients && setClients(j.clients))
       .catch(() => {});
   }, []);
+
+  // Em edição, carrega a senha decifrada (só vem no GET por id).
+  useEffect(() => {
+    if (!initial?.id) return;
+    fetch(`/api/painel/acessos/${initial.id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.access?.password) setValue("password", j.access.password);
+      })
+      .catch(() => {});
+  }, [initial?.id, setValue]);
+
+  const copyPwd = async () => {
+    const val = watch("password");
+    if (!val) return;
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard indisponível */
+    }
+  };
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
@@ -155,21 +185,23 @@ export function AccessForm({
         </div>
       </div>
 
-      <div>
-        <label className={labelCls} htmlFor="clientId">
-          Cliente
-        </label>
-        <select id="clientId" className={inputCls} {...register("clientId")}>
-          <option value="" className="bg-navy-950">
-            — (acesso interno / agência)
-          </option>
-          {clients.map((c) => (
-            <option key={c.id} value={c.id} className="bg-navy-950">
-              {c.companyName}
+      {clients.length > 0 && (
+        <div>
+          <label className={labelCls} htmlFor="clientId">
+            Cliente
+          </label>
+          <select id="clientId" className={inputCls} {...register("clientId")}>
+            <option value="" className="bg-navy-950">
+              — (acesso interno / agência)
             </option>
-          ))}
-        </select>
-      </div>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id} className="bg-navy-950">
+                {c.companyName}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -209,6 +241,48 @@ export function AccessForm({
       </div>
 
       <div>
+        <label className={labelCls} htmlFor="password">
+          Senha {isEdit && "(em branco mantém a atual)"}
+        </label>
+        <div className="relative">
+          <input
+            id="password"
+            type={showPwd ? "text" : "password"}
+            autoComplete="new-password"
+            className={`${inputCls} pr-16`}
+            placeholder="••••••••"
+            {...register("password")}
+          />
+          <div className="absolute inset-y-0 right-2 flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => setShowPwd((v) => !v)}
+              title={showPwd ? "Ocultar" : "Mostrar"}
+              className="rounded p-1 text-navy-100/40 transition-colors hover:text-white"
+            >
+              {showPwd ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={copyPwd}
+              title="Copiar senha"
+              className="rounded p-1 text-navy-100/40 transition-colors hover:text-white"
+            >
+              {copied ? (
+                <Check className="h-4 w-4 text-emerald-400" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div>
         <label className={labelCls} htmlFor="notes">
           Observações
         </label>
@@ -220,10 +294,11 @@ export function AccessForm({
         />
       </div>
 
-      <p className="flex items-start gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200/80">
-        <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        Por segurança, o cofre guarda apenas a <strong>situação</strong> do
-        acesso — nunca a senha. Compartilhe senhas por um gerenciador dedicado.
+      <p className="flex items-start gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200/80">
+        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />A senha é
+        guardada <strong>criptografada (AES-256)</strong> e só é exibida para
+        usuários autenticados. Ainda assim, evite reaproveitar senhas entre
+        serviços.
       </p>
 
       {serverError && (

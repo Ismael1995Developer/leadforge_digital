@@ -197,6 +197,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCommercial: false,
     showCrm: false,
     showFinance: false,
+    showAccessVault: true,
     showAutomations: false,
     showJourney: true,
     showAssignee: true,

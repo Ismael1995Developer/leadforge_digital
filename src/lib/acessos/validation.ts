@@ -22,6 +22,7 @@ const accessObject = z.object({
   holder: optStr(120),
   url: optStr(300),
   clientId: optStr(40),
+  password: optStr(200),
   notes: optStr(2000),
 });
 

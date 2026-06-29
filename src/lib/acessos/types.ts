@@ -52,11 +52,18 @@ export const ACCESS_PLATFORMS = [
 ];
 
 export interface AccessDTO
-  extends Omit<ClientAccess, "createdAt" | "updatedAt" | "deletedAt"> {
+  extends Omit<
+    ClientAccess,
+    "createdAt" | "updatedAt" | "deletedAt" | "secretEnc"
+  > {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
   clientName?: string | null;
+  /** Indica que há senha guardada (sem expor o valor — usado na lista). */
+  hasPassword: boolean;
+  /** Senha decifrada — só presente ao abrir 1 acesso (GET por id), nunca na lista. */
+  password?: string | null;
 }
 
 export interface AccessListFilters {

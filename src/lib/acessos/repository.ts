@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import type { ClientAccess, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { encryptSecret, decryptSecret } from "./crypto";
 import type { AccessDTO, AccessListFilters, AccessStats } from "./types";
 import type { AccessCreateInput, AccessUpdateInput } from "./validation";
 
@@ -16,13 +17,25 @@ type AccessWithClient = ClientAccess & {
   client?: { companyName: string } | null;
 };
 
-export function toAccessDTO(a: AccessWithClient): AccessDTO {
+/**
+ * Serializa para a UI. Por padrão NÃO devolve a senha (lista); passe
+ * `includePassword` apenas ao abrir um único acesso (GET por id).
+ */
+export function toAccessDTO(
+  a: AccessWithClient,
+  opts: { includePassword?: boolean } = {},
+): AccessDTO {
+  const { secretEnc, client, ...rest } = a;
   return {
-    ...a,
+    ...rest,
     createdAt: a.createdAt.toISOString(),
     updatedAt: a.updatedAt.toISOString(),
     deletedAt: a.deletedAt ? a.deletedAt.toISOString() : null,
-    clientName: a.client?.companyName ?? null,
+    clientName: client?.companyName ?? null,
+    hasPassword: Boolean(secretEnc),
+    ...(opts.includePassword
+      ? { password: secretEnc ? decryptSecret(secretEnc) : null }
+      : {}),
   };
 }
 
@@ -54,7 +67,7 @@ export async function listAccesses(
     orderBy: [{ status: "asc" }, { platform: "asc" }],
     include: includeClient,
   });
-  return rows.map(toAccessDTO);
+  return rows.map((r) => toAccessDTO(r));
 }
 
 export async function getAccess(id: string): Promise<AccessDTO | null> {
@@ -63,7 +76,7 @@ export async function getAccess(id: string): Promise<AccessDTO | null> {
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
     include: includeClient,
   });
-  return a ? toAccessDTO(a) : null;
+  return a ? toAccessDTO(a, { includePassword: true }) : null;
 }
 
 export async function createAccess(
@@ -71,9 +84,11 @@ export async function createAccess(
   userId?: string,
 ): Promise<AccessDTO> {
   const space = await getActiveSpaceId();
+  const { password, ...rest } = input;
   const a = await prisma.clientAccess.create({
     data: {
-      ...(input as Prisma.ClientAccessUncheckedCreateInput),
+      ...(rest as Prisma.ClientAccessUncheckedCreateInput),
+      ...(password ? { secretEnc: encryptSecret(password) } : {}),
       tenantId: TENANT_ID,
       space,
       createdById: userId ?? null,
@@ -89,9 +104,14 @@ export async function updateAccess(
 ): Promise<AccessDTO> {
   const existing = await getAccess(id);
   if (!existing) throw new NotFoundError("Acesso não encontrado");
+  const { password, ...rest } = input;
   const a = await prisma.clientAccess.update({
     where: { id },
-    data: input as Prisma.ClientAccessUncheckedUpdateInput,
+    data: {
+      ...(rest as Prisma.ClientAccessUncheckedUpdateInput),
+      // Só re-cifra quando uma nova senha é informada (vazio = mantém).
+      ...(password ? { secretEnc: encryptSecret(password) } : {}),
+    },
     include: includeClient,
   });
   return toAccessDTO(a);

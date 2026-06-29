@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { KeyRound, Plus, Trash2, ExternalLink } from "lucide-react";
+import { KeyRound, Plus, Trash2, ExternalLink, Lock } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { AccessForm } from "./AccessForm";
 import {
@@ -142,7 +142,15 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
                       {a.clientName || "—"}
                     </td>
                     <td className="px-4 py-3 text-navy-100/60">
-                      {a.identifier || "—"}
+                      <span className="inline-flex items-center gap-1.5">
+                        {a.identifier || "—"}
+                        {a.hasPassword && (
+                          <Lock
+                            className="h-3 w-3 text-emerald-400/70"
+                            aria-label="Senha guardada"
+                          />
+                        )}
+                      </span>
                     </td>
                     <td className="px-4 py-3">
                       <span

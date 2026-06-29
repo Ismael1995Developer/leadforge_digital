@@ -556,6 +556,7 @@ model ClientAccess {
   status      AccessStatus @default(PENDING)
   holder      String? // quem detém o acesso (agência, cliente, parceiro)
   url         String? // link da plataforma
+  secretEnc   String? // senha CRIPTOGRAFADA (AES-256-GCM) — nunca em texto puro
   notes       String?
   createdById String?
   createdAt   DateTime     @default(now())

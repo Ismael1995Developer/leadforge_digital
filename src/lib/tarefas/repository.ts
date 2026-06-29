@@ -4,7 +4,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Task, Prisma } from "@prisma/client";
+import type { Task, Prisma, TimeExecutor } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
 import {
@@ -169,10 +169,20 @@ export async function moveTask(
   ]);
 }
 
-/** Soma `seconds` ao tempo executado da tarefa (atômico via increment). */
+/**
+ * Soma `seconds` ao tempo executado da tarefa (atômico via increment) e grava
+ * uma sessão detalhada em TaskTimeEntry (executor + intervalo) para a Jornada.
+ */
 export async function addTrackedSeconds(
   id: string,
   seconds: number,
+  opts: {
+    executor?: TimeExecutor;
+    startedAt?: string;
+    endedAt?: string;
+    note?: string;
+    userId?: string;
+  } = {},
 ): Promise<void> {
   const space = await getActiveSpaceId();
   const exists = await prisma.task.findFirst({
@@ -180,10 +190,31 @@ export async function addTrackedSeconds(
     select: { id: true },
   });
   if (!exists) throw new NotFoundError("Tarefa não encontrada");
-  await prisma.task.update({
-    where: { id },
-    data: { trackedSeconds: { increment: seconds } },
-  });
+
+  const endedAt = opts.endedAt ? new Date(opts.endedAt) : new Date();
+  const startedAt = opts.startedAt
+    ? new Date(opts.startedAt)
+    : new Date(endedAt.getTime() - seconds * 1000);
+
+  await prisma.$transaction([
+    prisma.task.update({
+      where: { id },
+      data: { trackedSeconds: { increment: seconds } },
+    }),
+    prisma.taskTimeEntry.create({
+      data: {
+        tenantId: TENANT_ID,
+        space,
+        taskId: id,
+        executor: opts.executor ?? "HUMAN",
+        seconds,
+        startedAt,
+        endedAt,
+        note: opts.note ?? null,
+        createdById: opts.userId ?? null,
+      },
+    }),
+  ]);
 }
 
 export async function softDeleteTask(id: string): Promise<void> {

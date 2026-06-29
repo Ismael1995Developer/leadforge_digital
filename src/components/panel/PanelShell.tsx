@@ -16,6 +16,7 @@ import {
   Wrench,
   Zap,
   Megaphone,
+  Timer,
   Menu,
   X,
 } from "lucide-react";
@@ -131,6 +132,12 @@ export function PanelShell({
       label: "Tráfego",
       icon: Megaphone,
       show: Boolean(space.showCampaigns),
+    },
+    {
+      href: "/dashboard/jornada",
+      label: "Jornada",
+      icon: Timer,
+      show: Boolean(space.showJourney),
     },
     { href: boardHref, label: space.nav.board, icon: ListTodo, show: true },
   ].filter((i) => i.show);

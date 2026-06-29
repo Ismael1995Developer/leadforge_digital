@@ -5,129 +5,221 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import type { Executor } from "./types";
 
-const LS_KEY = "lf_task_timer";
+/**
+ * Cronômetros de tarefa — agora MÚLTIPLOS e simultâneos.
+ *
+ * Várias atividades podem rodar ao mesmo tempo declarando quem executa cada uma
+ * (eu/humano, IA, sistema, monitoramento). Cada Start→Stop persiste uma sessão
+ * via PATCH /tempo (com executor + intervalo) que alimenta a Jornada de Trabalho.
+ *
+ * Estado mantido em um mapa {taskId → sessão} espelhado no localStorage, então
+ * os timers sobrevivem à navegação entre abas e a recargas da página.
+ */
+
+const LS_KEY = "lf_task_timers";
 
 interface StoredTimer {
   taskId: string;
+  title: string;
+  executor: Executor;
   startedAt: number;
   baseSeconds: number;
 }
 
+type TimerMap = Record<string, StoredTimer>;
+
+export interface RunningTimer {
+  taskId: string;
+  title: string;
+  executor: Executor;
+  startedAt: number;
+  /** Segundos ao vivo: base (total no banco ao iniciar) + decorrido. */
+  seconds: number;
+}
+
 interface TaskTimerContextValue {
-  activeTaskId: string | null;
-  displaySeconds: number;
-  start: (taskId: string, dbSeconds: number) => void;
-  stop: () => Promise<void>;
+  /** Timers atualmente em andamento (ordenados pelo mais recente). */
+  timers: RunningTimer[];
+  isRunning: (taskId: string) => boolean;
+  executorOf: (taskId: string) => Executor | null;
+  /** Segundos ao vivo do timer da tarefa (0 se não estiver rodando). */
+  secondsOf: (taskId: string) => number;
+  start: (
+    taskId: string,
+    dbSeconds: number,
+    executor?: Executor,
+    title?: string,
+  ) => void;
+  stop: (taskId: string) => Promise<void>;
+  stopAll: () => Promise<void>;
 }
 
 const TaskTimerContext = createContext<TaskTimerContextValue>({
-  activeTaskId: null,
-  displaySeconds: 0,
+  timers: [],
+  isRunning: () => false,
+  executorOf: () => null,
+  secondsOf: () => 0,
   start: () => {},
   stop: async () => {},
+  stopAll: async () => {},
 });
 
-function readStorage(): StoredTimer | null {
+function readStorage(): TimerMap {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as StoredTimer;
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as TimerMap) : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
-function writeStorage(data: StoredTimer | null): void {
+function writeStorage(map: TimerMap): void {
   try {
-    if (data) {
-      localStorage.setItem(LS_KEY, JSON.stringify(data));
-    } else {
+    if (Object.keys(map).length === 0) {
       localStorage.removeItem(LS_KEY);
+    } else {
+      localStorage.setItem(LS_KEY, JSON.stringify(map));
     }
   } catch {}
 }
 
-async function persistElapsed(taskId: string, seconds: number): Promise<void> {
+/** Persiste uma sessão concluída do cronômetro (executor + intervalo). */
+async function persistSession(t: StoredTimer, endedAtMs: number): Promise<void> {
+  const seconds = Math.floor((endedAtMs - t.startedAt) / 1000);
   if (seconds <= 0) return;
   try {
-    await fetch(`/api/painel/tarefas/${taskId}/tempo`, {
+    await fetch(`/api/painel/tarefas/${t.taskId}/tempo`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ addSeconds: seconds }),
+      body: JSON.stringify({
+        addSeconds: seconds,
+        executor: t.executor,
+        startedAt: new Date(t.startedAt).toISOString(),
+        endedAt: new Date(endedAtMs).toISOString(),
+      }),
     });
   } catch {}
 }
 
 export function TaskTimerProvider({ children }: { children: React.ReactNode }) {
-  const [stored, setStored] = useState<StoredTimer | null>(null);
-  const [displaySeconds, setDisplaySeconds] = useState(0);
-  const storedRef = useRef<StoredTimer | null>(null);
+  const [map, setMap] = useState<TimerMap>({});
+  const [now, setNow] = useState(() => Date.now());
+  const mapRef = useRef<TimerMap>({});
 
-  // Hidrata do localStorage na montagem (client only)
-  useEffect(() => {
-    const s = readStorage();
-    if (s) {
-      storedRef.current = s;
-      setStored(s);
-      setDisplaySeconds(
-        s.baseSeconds + Math.floor((Date.now() - s.startedAt) / 1000),
-      );
-    }
+  const sync = useCallback((next: TimerMap) => {
+    mapRef.current = next;
+    writeStorage(next);
+    setMap(next);
   }, []);
 
-  // Tick global enquanto há timer ativo
+  // Hidrata do localStorage na montagem (client only).
   useEffect(() => {
-    if (!stored) return;
-    const id = setInterval(() => {
-      const s = storedRef.current;
-      if (!s) return;
-      setDisplaySeconds(
-        s.baseSeconds + Math.floor((Date.now() - s.startedAt) / 1000),
-      );
-    }, 500);
+    const stored = readStorage();
+    mapRef.current = stored;
+    setMap(stored);
+    setNow(Date.now());
+  }, []);
+
+  // Tick global enquanto houver ao menos um timer rodando.
+  const hasActive = Object.keys(map).length > 0;
+  useEffect(() => {
+    if (!hasActive) return;
+    const id = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(id);
-  }, [stored]);
+  }, [hasActive]);
 
-  const start = useCallback((taskId: string, dbSeconds: number) => {
-    // Se outra tarefa está rodando, salva o tempo dela antes de trocar
-    const prev = storedRef.current;
-    if (prev && prev.taskId !== taskId) {
-      const elapsed = Math.floor((Date.now() - prev.startedAt) / 1000);
-      void persistElapsed(prev.taskId, elapsed);
-    }
-    const s: StoredTimer = {
-      taskId,
-      startedAt: Date.now(),
-      baseSeconds: dbSeconds,
-    };
-    storedRef.current = s;
-    writeStorage(s);
-    setStored(s);
-    setDisplaySeconds(dbSeconds);
-  }, []);
+  const start = useCallback(
+    (
+      taskId: string,
+      dbSeconds: number,
+      executor: Executor = "HUMAN",
+      title = "Tarefa",
+    ) => {
+      // Não reinicia se já estiver rodando — apenas garante presença.
+      if (mapRef.current[taskId]) return;
+      const next: TimerMap = {
+        ...mapRef.current,
+        [taskId]: {
+          taskId,
+          title,
+          executor,
+          startedAt: Date.now(),
+          baseSeconds: dbSeconds,
+        },
+      };
+      sync(next);
+      setNow(Date.now());
+    },
+    [sync],
+  );
 
-  const stop = useCallback(async (): Promise<void> => {
-    const s = storedRef.current;
-    if (!s) return;
-    const elapsed = Math.floor((Date.now() - s.startedAt) / 1000);
-    storedRef.current = null;
-    writeStorage(null);
-    setStored(null);
-    setDisplaySeconds(0);
-    await persistElapsed(s.taskId, elapsed);
-  }, []);
+  const stop = useCallback(
+    async (taskId: string): Promise<void> => {
+      const t = mapRef.current[taskId];
+      if (!t) return;
+      const endedAt = Date.now();
+      const next = { ...mapRef.current };
+      delete next[taskId];
+      sync(next);
+      await persistSession(t, endedAt);
+    },
+    [sync],
+  );
+
+  const stopAll = useCallback(async (): Promise<void> => {
+    const current = Object.values(mapRef.current);
+    if (current.length === 0) return;
+    const endedAt = Date.now();
+    sync({});
+    await Promise.all(current.map((t) => persistSession(t, endedAt)));
+  }, [sync]);
+
+  const timers = useMemo<RunningTimer[]>(() => {
+    return Object.values(map)
+      .map((t) => ({
+        taskId: t.taskId,
+        title: t.title,
+        executor: t.executor,
+        startedAt: t.startedAt,
+        seconds: t.baseSeconds + Math.floor((now - t.startedAt) / 1000),
+      }))
+      .sort((a, b) => b.startedAt - a.startedAt);
+  }, [map, now]);
+
+  const isRunning = useCallback((taskId: string) => Boolean(map[taskId]), [map]);
+
+  const executorOf = useCallback(
+    (taskId: string) => map[taskId]?.executor ?? null,
+    [map],
+  );
+
+  const secondsOf = useCallback(
+    (taskId: string) => {
+      const t = map[taskId];
+      if (!t) return 0;
+      return t.baseSeconds + Math.floor((now - t.startedAt) / 1000);
+    },
+    [map, now],
+  );
 
   return (
     <TaskTimerContext.Provider
       value={{
-        activeTaskId: stored?.taskId ?? null,
-        displaySeconds,
+        timers,
+        isRunning,
+        executorOf,
+        secondsOf,
         start,
         stop,
+        stopAll,
       }}
     >
       {children}

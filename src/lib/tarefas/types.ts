@@ -55,6 +55,21 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
   URGENT: "Urgente",
 };
 
+/**
+ * Executor de uma sessão de cronômetro — espelha o enum TimeExecutor do schema.
+ * Permite rodar várias tarefas ao mesmo tempo declarando quem executa cada uma:
+ * a própria pessoa, uma IA, um sistema/automação ou monitoramento.
+ */
+export const EXECUTORS = ["HUMAN", "AI", "SYSTEM", "MONITORING"] as const;
+export type Executor = (typeof EXECUTORS)[number];
+
+export const EXECUTOR_LABELS: Record<Executor, string> = {
+  HUMAN: "Eu (humano)",
+  AI: "IA",
+  SYSTEM: "Sistema",
+  MONITORING: "Monitoramento",
+};
+
 /** Item de checklist (persistido em Task.checklist como JSON). */
 export interface ChecklistItem {
   text: string;

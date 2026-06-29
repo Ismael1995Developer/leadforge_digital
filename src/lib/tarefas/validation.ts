@@ -74,11 +74,19 @@ export const moveTaskSchema = z.object({
   position: z.number().int().nonnegative(),
 });
 
-/** Registrar tempo executado (cronômetro): soma atomicamente ao total. */
+/**
+ * Registrar tempo executado (cronômetro): soma atomicamente ao total e grava
+ * uma sessão detalhada (com executor e intervalo) para a análise de Jornada.
+ */
 export const addTimeSchema = z.object({
   addSeconds: z.number().int().positive().max(86400),
+  executor: z.enum(["HUMAN", "AI", "SYSTEM", "MONITORING"]).optional(),
+  startedAt: z.preprocess(emptyToUndef, z.string().datetime().optional()),
+  endedAt: z.preprocess(emptyToUndef, z.string().datetime().optional()),
+  note: optStr(280),
 });
 
 export type TaskCreateInput = z.infer<typeof createTaskSchema>;
 export type TaskUpdateInput = z.infer<typeof updateTaskSchema>;
 export type TaskMoveInput = z.infer<typeof moveTaskSchema>;
+export type AddTimeInput = z.infer<typeof addTimeSchema>;

@@ -13,6 +13,8 @@ import {
   type TaskDTO,
 } from "@/lib/tarefas/types";
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
+import { fmtClock } from "@/lib/tarefas/time";
+import { EXECUTOR_META } from "./executors";
 
 const PRIORITY_STYLES: Record<Priority, string> = {
   LOW: "bg-navy-100/10 text-navy-100/60",
@@ -32,14 +34,6 @@ function formatDue(iso: string): { label: string; overdue: boolean } {
   };
 }
 
-function fmtTime(totalSeconds: number): string {
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-}
-
 /** Card visual de uma tarefa (usado dentro do Kanban). */
 export function TarefaCard({
   task,
@@ -49,7 +43,9 @@ export function TarefaCard({
   onClick?: () => void;
 }) {
   const timer = useTaskTimer();
-  const isRunning = timer.activeTaskId === task.id;
+  const isRunning = timer.isRunning(task.id);
+  const executor = timer.executorOf(task.id);
+  const meta = executor ? EXECUTOR_META[executor] : null;
 
   const done = task.checklist.filter((i) => i.done).length;
   const total = task.checklist.length;
@@ -58,9 +54,10 @@ export function TarefaCard({
   const handleTimerClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (isRunning) {
-      void timer.stop();
+      void timer.stop(task.id);
     } else {
-      timer.start(task.id, task.trackedSeconds);
+      // Início rápido pelo card = "eu trabalhando". Para IA/sistema, use o form.
+      timer.start(task.id, task.trackedSeconds, "HUMAN", task.title);
     }
   };
 
@@ -103,6 +100,16 @@ export function TarefaCard({
           </span>
         )}
 
+        {/* Chip do executor enquanto roda */}
+        {isRunning && meta && (
+          <span
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-semibold ${meta.chip}`}
+          >
+            <meta.icon className="h-2.5 w-2.5" />
+            {meta.short}
+          </span>
+        )}
+
         {/* Botão de timer */}
         <button
           type="button"
@@ -123,7 +130,7 @@ export function TarefaCard({
             <span
               className={`font-mono text-[10px] tabular-nums${isRunning ? " animate-pulse" : ""}`}
             >
-              {fmtTime(isRunning ? timer.displaySeconds : task.trackedSeconds)}
+              {fmtClock(isRunning ? timer.secondsOf(task.id) : task.trackedSeconds)}
             </span>
           )}
         </button>

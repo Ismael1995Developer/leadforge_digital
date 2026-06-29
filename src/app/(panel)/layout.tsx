@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { PanelShell } from "@/components/panel/PanelShell";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { TaskTimerProvider } from "@/lib/tarefas/timer-context";
+import { ActiveTimersDock } from "@/components/panel/tarefas/ActiveTimersDock";
 
 export default async function PanelLayout({
   children,
@@ -23,6 +24,7 @@ export default async function PanelLayout({
       >
         {children}
       </PanelShell>
+      <ActiveTimersDock />
     </TaskTimerProvider>
   );
 }

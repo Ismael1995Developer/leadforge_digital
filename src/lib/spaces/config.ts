@@ -58,6 +58,8 @@ export interface SpaceConfig {
   showProjects?: boolean;
   /** Exibe o módulo Gestão de Tráfego (controle diário de campanhas FB/Google). */
   showCampaigns?: boolean;
+  /** Exibe a aba Jornada de Trabalho (análise de tempo executado por tarefa). */
+  showJourney?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Rótulos das abas que mudam por espaço. */
@@ -99,6 +101,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showFinance: true,
     showAutomations: true,
     showCampaigns: true,
+    showJourney: true,
     segments: [
       "beleza",
       "advocacia",
@@ -144,6 +147,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showFinance: false,
     showAutomations: false,
     showProjects: true,
+    showJourney: true,
     segments: [
       "residencial",
       "comercial",
@@ -189,6 +193,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCrm: false,
     showFinance: false,
     showAutomations: false,
+    showJourney: true,
     segments: [],
     nav: { home: "Meu Dia", board: "Tarefas" },
     board: {

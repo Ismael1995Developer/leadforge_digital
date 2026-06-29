@@ -5,14 +5,19 @@ import { useForm } from "react-hook-form";
 import { Clock, Pause, Play, Plus, X, GripVertical } from "lucide-react";
 import { createTaskSchema } from "@/lib/tarefas/validation";
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
+import { fmtClock } from "@/lib/tarefas/time";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
+  EXECUTORS,
+  EXECUTOR_LABELS,
   type TaskStatus,
   type Priority,
   type TaskDTO,
   type ChecklistItem,
+  type Executor,
 } from "@/lib/tarefas/types";
+import { EXECUTOR_META } from "./executors";
 import type { KanbanColumn } from "@/lib/spaces/config";
 
 interface ClientOption {
@@ -62,14 +67,6 @@ const EMPTY: FormValues = {
   estimatedM: "",
 };
 
-function fmtTime(totalSeconds: number): string {
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-}
-
 interface TarefaFormProps {
   initial?: TaskDTO;
   defaultStatus?: TaskStatus;
@@ -102,10 +99,13 @@ export function TarefaForm({
   const [newItem, setNewItem] = useState("");
 
   const timer = useTaskTimer();
-  const running = timer.activeTaskId === initial?.id && Boolean(initial?.id);
-  const displaySeconds = running
-    ? timer.displaySeconds
-    : (initial?.trackedSeconds ?? 0);
+  const [executor, setExecutor] = useState<Executor>("HUMAN");
+  const running = Boolean(initial?.id) && timer.isRunning(initial!.id);
+  const runningExecutor = initial?.id ? timer.executorOf(initial.id) : null;
+  const displaySeconds =
+    running && initial?.id
+      ? timer.secondsOf(initial.id)
+      : (initial?.trackedSeconds ?? 0);
 
   const {
     register,
@@ -148,8 +148,8 @@ export function TarefaForm({
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
 
-    // Para o timer antes de salvar para não perder segundos em andamento.
-    if (running) await timer.stop();
+    // Para o timer desta tarefa antes de salvar para não perder segundos.
+    if (running && initial?.id) await timer.stop(initial.id);
 
     const estimatedMinutes =
       (parseInt(values.estimatedH || "0", 10) || 0) * 60 +
@@ -375,14 +375,20 @@ export function TarefaForm({
                       : "border-white/10 bg-navy-950/60 text-white"
                   }`}
                 >
-                  {fmtTime(displaySeconds)}
+                  {fmtClock(displaySeconds)}
                 </div>
                 <button
                   type="button"
                   onClick={
                     running
-                      ? () => void timer.stop()
-                      : () => timer.start(initial!.id, initial!.trackedSeconds)
+                      ? () => void timer.stop(initial!.id)
+                      : () =>
+                          timer.start(
+                            initial!.id,
+                            initial!.trackedSeconds,
+                            executor,
+                            initial!.title,
+                          )
                   }
                   className={`shrink-0 rounded-lg border px-3 py-2 transition-colors ${
                     running
@@ -405,6 +411,53 @@ export function TarefaForm({
             )}
           </div>
         </div>
+
+        {/* Executor — quem está executando esta atividade (permite vários
+            cronômetros simultâneos: você, IA, sistema ou monitoramento). */}
+        {isEdit && (
+          <div className="mt-3">
+            <label className={labelCls}>Quem está executando</label>
+            {running && runningExecutor ? (
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${EXECUTOR_META[runningExecutor].chip}`}
+                >
+                  {(() => {
+                    const Icon = EXECUTOR_META[runningExecutor].icon;
+                    return <Icon className="h-3.5 w-3.5" />;
+                  })()}
+                  {EXECUTOR_META[runningExecutor].label}
+                </span>
+                <span className="text-[11px] text-navy-100/40">
+                  em andamento — pare para trocar
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {EXECUTORS.map((ex) => {
+                  const m = EXECUTOR_META[ex];
+                  const Icon = m.icon;
+                  const active = executor === ex;
+                  return (
+                    <button
+                      key={ex}
+                      type="button"
+                      onClick={() => setExecutor(ex)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        active
+                          ? `border-transparent ${m.chip}`
+                          : "border-white/10 text-navy-100/60 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {EXECUTOR_LABELS[ex]}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Checklist */}

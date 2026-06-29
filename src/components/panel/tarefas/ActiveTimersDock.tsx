@@ -1,0 +1,98 @@
+"use client";
+
+import { useState } from "react";
+import { Timer, Square, ChevronDown, ChevronUp, StopCircle } from "lucide-react";
+import { useTaskTimer } from "@/lib/tarefas/timer-context";
+import { fmtClock } from "@/lib/tarefas/time";
+import { EXECUTOR_META } from "./executors";
+
+/**
+ * Dock flutuante com TODOS os cronômetros em andamento — visível em qualquer
+ * tela do painel. Como várias atividades podem rodar ao mesmo tempo (você + IA
+ * + sistema), aqui dá pra acompanhar e parar cada uma sem voltar ao card.
+ */
+export function ActiveTimersDock() {
+  const { timers, stop, stopAll } = useTaskTimer();
+  const [open, setOpen] = useState(true);
+
+  if (timers.length === 0) return null;
+
+  return (
+    <div className="print-hide fixed bottom-4 right-4 z-40 w-72 max-w-[calc(100vw-2rem)]">
+      <div className="overflow-hidden rounded-2xl border border-white/10 bg-navy-900/95 shadow-2xl backdrop-blur">
+        {/* Cabeçalho */}
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="flex w-full items-center gap-2 border-b border-white/10 px-3 py-2 text-left"
+        >
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/70" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+          </span>
+          <Timer className="h-4 w-4 text-emerald-300" />
+          <span className="text-sm font-semibold text-white">
+            {timers.length} {timers.length === 1 ? "timer ativo" : "timers ativos"}
+          </span>
+          {open ? (
+            <ChevronDown className="ml-auto h-4 w-4 text-navy-100/40" />
+          ) : (
+            <ChevronUp className="ml-auto h-4 w-4 text-navy-100/40" />
+          )}
+        </button>
+
+        {open && (
+          <>
+            <ul className="max-h-72 divide-y divide-white/5 overflow-y-auto">
+              {timers.map((t) => {
+                const m = EXECUTOR_META[t.executor];
+                const Icon = m.icon;
+                return (
+                  <li
+                    key={t.taskId}
+                    className="flex items-center gap-2 px-3 py-2"
+                  >
+                    <span
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${m.chip}`}
+                      title={m.label}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-medium text-white">
+                        {t.title}
+                      </p>
+                      <p className="font-mono text-[11px] tabular-nums text-emerald-300">
+                        {fmtClock(t.seconds)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void stop(t.taskId)}
+                      className="shrink-0 rounded-md p-1.5 text-navy-100/50 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                      title="Parar e salvar"
+                      aria-label="Parar cronômetro"
+                    >
+                      <Square className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            {timers.length > 1 && (
+              <button
+                type="button"
+                onClick={() => void stopAll()}
+                className="flex w-full items-center justify-center gap-1.5 border-t border-white/10 px-3 py-2 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+              >
+                <StopCircle className="h-3.5 w-3.5" />
+                Parar todos
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

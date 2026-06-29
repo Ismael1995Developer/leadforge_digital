@@ -12,7 +12,7 @@ type Params = { params: Promise<{ id: string }> };
 /** PATCH /api/painel/tarefas/[id]/tempo — registra segundos executados (cronômetro). */
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
     const { id } = await params;
     const body = await req.json();
 
@@ -24,7 +24,14 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       );
     }
 
-    await addTrackedSeconds(id, parsed.data.addSeconds);
+    const { addSeconds, executor, startedAt, endedAt, note } = parsed.data;
+    await addTrackedSeconds(id, addSeconds, {
+      executor,
+      startedAt,
+      endedAt,
+      note,
+      userId: user.id,
+    });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

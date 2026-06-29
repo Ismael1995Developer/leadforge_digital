@@ -102,9 +102,41 @@ model Task {
   updatedAt        DateTime   @updatedAt
   deletedAt        DateTime?
 
-  client Client? @relation(fields: [clientId], references: [id])
+  client     Client?         @relation(fields: [clientId], references: [id])
+  timeEntries TaskTimeEntry[]
 
   @@index([tenantId, space, status, position])
+}
+
+// Quem executou um trecho de tempo cronometrado. Permite distinguir a jornada
+// humana real do trabalho feito em paralelo por IA/sistemas/monitoramento.
+enum TimeExecutor {
+  HUMAN // a própria pessoa (jornada de trabalho)
+  AI // assistente de IA executando em paralelo
+  SYSTEM // automação/sistema rodando sozinho
+  MONITORING // tempo de acompanhamento/monitoramento
+}
+
+// Registro atômico de uma sessão de cronômetro. Cada Start→Stop gera uma linha;
+// a base para a análise de Jornada de Trabalho (lib/jornada). O total roláveis
+// continua em Task.trackedSeconds (incremento), esta tabela guarda o detalhe.
+model TaskTimeEntry {
+  id          String       @id @default(cuid())
+  tenantId    String       @default("leadforge")
+  space       String       @default("marketing")
+  taskId      String
+  executor    TimeExecutor @default(HUMAN)
+  seconds     Int // duração da sessão em segundos
+  startedAt   DateTime
+  endedAt     DateTime
+  note        String?
+  createdById String?
+  createdAt   DateTime     @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, space, startedAt])
+  @@index([taskId])
 }
 
 // Status do Kanban. As colunas exibidas por espaço são definidas em

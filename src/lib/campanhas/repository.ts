@@ -9,18 +9,28 @@ import type {
   AdCampaign,
   AdDailyEntry,
   AdBudget,
+  AdGoals,
   Prisma,
 } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import { daysInMonth, type AdPlatform } from "./constants";
-import { ZERO_METRICS, sumMetrics, computeKpis } from "./kpis";
+import {
+  daysInMonth,
+  audienceGroupLabel,
+  AD_PLATFORM_LABELS,
+  type AdPlatform,
+} from "./constants";
+import { ZERO_METRICS, sumMetrics, computeKpis, rateKpis } from "./kpis";
 import type {
   AdBudgetDTO,
+  AdBreakdownRow,
   AdCampaignDTO,
   AdCampaignFilters,
   AdDailyEntryDTO,
+  AdDashboardDTO,
+  AdDayPoint,
   AdDiarioDTO,
+  AdGoalsDTO,
   AdMetrics,
   AdPlatformSummary,
   AdResumoDTO,
@@ -30,6 +40,7 @@ import type {
   CampaignUpdateInput,
   BudgetInput,
   DailyEntryInput,
+  GoalsInput,
 } from "./validation";
 
 const TENANT_ID = "leadforge";
@@ -68,6 +79,7 @@ function entryMetrics(e: AdDailyEntry): AdMetrics {
     carts: e.carts,
     conversions: e.conversions,
     conversionValue: dec(e.conversionValue),
+    costOfSales: dec(e.costOfSales),
   };
 }
 
@@ -92,6 +104,7 @@ function toCampaignDTO(c: CampaignWithClient): AdCampaignDTO {
     campaignType: c.campaignType,
     objective: c.objective,
     funnelStage: c.funnelStage,
+    audienceGroup: c.audienceGroup,
     kpiPrincipal: c.kpiPrincipal,
     dailyBudget: c.dailyBudget == null ? null : Number(c.dailyBudget),
     periodYear: c.periodYear,
@@ -298,7 +311,8 @@ function isZero(e: DailyEntryInput): boolean {
     e.visits === 0 &&
     e.carts === 0 &&
     e.conversions === 0 &&
-    e.conversionValue === 0
+    e.conversionValue === 0 &&
+    e.costOfSales === 0
   );
 }
 
@@ -327,6 +341,7 @@ export async function upsertDailyEntries(
       carts: e.carts,
       conversions: e.conversions,
       conversionValue: e.conversionValue,
+      costOfSales: e.costOfSales,
     };
     return prisma.adDailyEntry.upsert({
       where: { campaignId_date: { campaignId, date } },
@@ -439,6 +454,190 @@ export async function getResumo(
     kpis: computeKpis(totals),
     platforms,
     campaigns,
+    remainingBudget,
+    budgetUsedPct,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Metas (semáforo de performance por cliente)
+// ---------------------------------------------------------------------------
+
+function toGoalsDTO(g: AdGoals | null, clientId: string): AdGoalsDTO {
+  return {
+    clientId,
+    ctrBom: g?.ctrBom ?? 0,
+    ctrOtimo: g?.ctrOtimo ?? 0,
+    cpcBom: g?.cpcBom ?? 0,
+    cpcOtimo: g?.cpcOtimo ?? 0,
+    cpmBom: g?.cpmBom ?? 0,
+    cpmOtimo: g?.cpmOtimo ?? 0,
+    cpaBom: g?.cpaBom ?? 0,
+    cpaOtimo: g?.cpaOtimo ?? 0,
+    notes: g?.notes ?? null,
+  };
+}
+
+export async function getGoals(clientId: string): Promise<AdGoalsDTO> {
+  const g = await prisma.adGoals.findUnique({ where: { clientId } });
+  return toGoalsDTO(g, clientId);
+}
+
+export async function upsertGoals(
+  input: GoalsInput,
+  userId?: string,
+): Promise<AdGoalsDTO> {
+  const space = await getActiveSpaceId();
+  const fields = {
+    ctrBom: input.ctrBom,
+    ctrOtimo: input.ctrOtimo,
+    cpcBom: input.cpcBom,
+    cpcOtimo: input.cpcOtimo,
+    cpmBom: input.cpmBom,
+    cpmOtimo: input.cpmOtimo,
+    cpaBom: input.cpaBom,
+    cpaOtimo: input.cpaOtimo,
+    notes: input.notes ?? null,
+  };
+  const g = await prisma.adGoals.upsert({
+    where: { clientId: input.clientId },
+    create: {
+      tenantId: TENANT_ID,
+      space,
+      clientId: input.clientId,
+      createdById: userId ?? null,
+      ...fields,
+    },
+    update: fields,
+  });
+  return toGoalsDTO(g, input.clientId);
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard de Tráfego (panorama do mês) + base do Relatório
+// ---------------------------------------------------------------------------
+
+type CampaignTotals = { campaign: AdCampaign; totals: AdMetrics };
+
+/** Agrupa campanhas por uma chave e soma as métricas de cada grupo. */
+function buildBreakdown(
+  items: CampaignTotals[],
+  keyOf: (c: AdCampaign) => string,
+  labelOf: (key: string) => string,
+): AdBreakdownRow[] {
+  const groups = new Map<string, AdMetrics[]>();
+  const counts = new Map<string, number>();
+  for (const { campaign, totals } of items) {
+    const key = keyOf(campaign);
+    groups.set(key, [...(groups.get(key) ?? []), totals]);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...groups.entries()]
+    .map(([key, list]) => {
+      const totals = sumMetrics(list);
+      return {
+        key,
+        label: labelOf(key),
+        campaigns: counts.get(key) ?? 0,
+        totals,
+        kpis: computeKpis(totals),
+      };
+    })
+    .sort((a, b) => b.totals.spend - a.totals.spend);
+}
+
+/** Panorama completo do mês: financeiro, KPIs, semáforo e recortes. */
+export async function getDashboard(
+  clientId: string,
+  year: number,
+  month: number,
+): Promise<AdDashboardDTO> {
+  const space = await getActiveSpaceId();
+  const [budget, goals, rows] = await Promise.all([
+    getBudget(clientId, year, month),
+    getGoals(clientId),
+    prisma.adCampaign.findMany({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        clientId,
+        periodYear: year,
+        periodMonth: month,
+      },
+      orderBy: [{ platform: "asc" }, { position: "asc" }],
+      include: { ...includeClient, entries: true },
+    }),
+  ]);
+
+  const items: CampaignTotals[] = rows.map((c) => ({
+    campaign: c,
+    totals: sumMetrics(c.entries.map(entryMetrics)),
+  }));
+
+  const totals = sumMetrics(items.map((i) => i.totals));
+  const kpis = computeKpis(totals);
+
+  const byPlatform = buildBreakdown(
+    items,
+    (c) => c.platform,
+    (k) => AD_PLATFORM_LABELS[k as AdPlatform] ?? k,
+  );
+  const byGroup = buildBreakdown(
+    items,
+    (c) => c.audienceGroup ?? "__none__",
+    (k) => (k === "__none__" ? "Sem grupo" : audienceGroupLabel(k)),
+  );
+  const byType = buildBreakdown(
+    items,
+    (c) => c.campaignType ?? "__none__",
+    (k) => (k === "__none__" ? "Sem tipo" : k),
+  );
+
+  // Evolução diária: soma de todas as campanhas por data do mês.
+  const n = daysInMonth(year, month);
+  const dayMap = new Map<string, AdDayPoint>();
+  for (let d = 1; d <= n; d++) {
+    const iso = dateStr(year, month, d);
+    dayMap.set(iso, {
+      day: d,
+      date: iso,
+      spend: 0,
+      conversionValue: 0,
+      conversions: 0,
+    });
+  }
+  for (const c of rows) {
+    for (const e of c.entries) {
+      const iso = e.date.toISOString().slice(0, 10);
+      const point = dayMap.get(iso);
+      if (point) {
+        point.spend += dec(e.spend);
+        point.conversionValue += dec(e.conversionValue);
+        point.conversions += e.conversions;
+      }
+    }
+  }
+
+  const remainingBudget = budget.totalBudget - totals.spend;
+  const budgetUsedPct =
+    budget.totalBudget > 0 ? (totals.spend / budget.totalBudget) * 100 : null;
+
+  return {
+    clientId,
+    clientName: rows[0]?.client?.companyName ?? null,
+    periodYear: year,
+    periodMonth: month,
+    budget,
+    goals,
+    totals,
+    kpis,
+    ratings: rateKpis(kpis, goals),
+    byPlatform,
+    byGroup,
+    byType,
+    byDay: [...dayMap.values()],
+    campaignCount: rows.length,
     remainingBudget,
     budgetUsedPct,
   };

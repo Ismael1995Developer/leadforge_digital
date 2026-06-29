@@ -88,6 +88,27 @@ export const FUNNEL_STAGE_LABELS: Record<string, string> = Object.fromEntries(
   FUNNEL_STAGES.map((s) => [s.value, s.label]),
 );
 
+/**
+ * Grupos de público / temperatura da audiência.
+ * Espelha a lista "Grupos de Anúncio" da Planilha de Performance de Campanhas.
+ */
+export const AUDIENCE_GROUPS: { value: string; label: string }[] = [
+  { value: "P1_QUENTE", label: "P1 · Quente" },
+  { value: "P2_FRIO", label: "P2 · Frio" },
+  { value: "P3_RMK", label: "P3 · Remarketing" },
+  { value: "P4_MORNO", label: "P4 · Morno" },
+  { value: "P5_VV365", label: "P5 · VV 365 dias" },
+];
+
+export const AUDIENCE_GROUP_LABELS: Record<string, string> = Object.fromEntries(
+  AUDIENCE_GROUPS.map((g) => [g.value, g.label]),
+);
+
+export function audienceGroupLabel(value: string | null | undefined): string {
+  if (!value) return "Sem grupo";
+  return AUDIENCE_GROUP_LABELS[value] ?? value;
+}
+
 /** Meses (1..12) — usado no seletor de período. */
 export const MONTHS: { value: number; label: string }[] = [
   { value: 1, label: "Janeiro" },

@@ -1,18 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Megaphone, LayoutDashboard, Table2, CalendarDays } from "lucide-react";
+import {
+  Megaphone,
+  LayoutDashboard,
+  Table2,
+  CalendarDays,
+  FileText,
+} from "lucide-react";
 import { MONTHS } from "@/lib/campanhas/constants";
-import { VisaoGeral } from "./VisaoGeral";
+import { DashboardTrafego } from "./DashboardTrafego";
 import { CampanhasTabela } from "./CampanhasTabela";
 import { DiarioView } from "./DiarioView";
+import { RelatorioView } from "./RelatorioView";
 
 interface ClientOption {
   id: string;
   companyName: string;
 }
 
-type View = "resumo" | "campanhas" | "diario";
+type View = "resumo" | "campanhas" | "diario" | "relatorio";
 
 const now = new Date();
 const YEARS = [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
@@ -50,20 +57,21 @@ export function CampanhasView() {
   }, []);
 
   const tabs: { id: View; label: string; icon: React.ElementType }[] = [
-    { id: "resumo", label: "Visão Geral", icon: LayoutDashboard },
+    { id: "resumo", label: "Dashboard", icon: LayoutDashboard },
     { id: "campanhas", label: "Campanhas", icon: Table2 },
     { id: "diario", label: "Diário", icon: CalendarDays },
+    { id: "relatorio", label: "Relatório", icon: FileText },
   ];
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
-      <div className="mb-6 flex flex-wrap items-center gap-3">
+      <div className="print-hide mb-6 flex flex-wrap items-center gap-3">
         <Megaphone className="h-6 w-6 text-orange-400" />
         <h1 className="text-2xl font-bold text-white">Gestão de Tráfego</h1>
       </div>
 
       {/* Filtros: cliente + período */}
-      <div className="mb-6 flex flex-wrap items-end gap-3">
+      <div className="print-hide mb-6 flex flex-wrap items-end gap-3">
         <div>
           <label className="mb-1 block text-xs font-medium text-navy-100/60">
             Cliente
@@ -116,7 +124,7 @@ export function CampanhasView() {
       </div>
 
       {/* Tabs */}
-      <div className="mb-6 flex flex-wrap gap-1 rounded-xl border border-white/10 bg-white/5 p-1">
+      <div className="print-hide mb-6 flex flex-wrap gap-1 rounded-xl border border-white/10 bg-white/5 p-1">
         {tabs.map((t) => {
           const Icon = t.icon;
           const activeTab = view === t.id;
@@ -143,12 +151,19 @@ export function CampanhasView() {
           Cadastre um cliente para começar a controlar campanhas.
         </div>
       ) : view === "resumo" ? (
-        <VisaoGeral
+        <DashboardTrafego
           clientId={clientId}
           year={year}
           month={month}
           refreshKey={refreshKey}
           onChanged={bump}
+        />
+      ) : view === "relatorio" ? (
+        <RelatorioView
+          clientId={clientId}
+          year={year}
+          month={month}
+          refreshKey={refreshKey}
         />
       ) : view === "campanhas" ? (
         <CampanhasTabela

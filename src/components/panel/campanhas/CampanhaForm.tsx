@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   AD_PLATFORMS,
   FUNNEL_STAGES,
+  AUDIENCE_GROUPS,
   KPI_OPTIONS,
   campaignTypesFor,
   objectiveOptionsFor,
@@ -41,6 +42,9 @@ export function CampanhaForm({
   const [campaignType, setCampaignType] = useState(initial?.campaignType ?? "");
   const [objective, setObjective] = useState(initial?.objective ?? "");
   const [funnelStage, setFunnelStage] = useState(initial?.funnelStage ?? "");
+  const [audienceGroup, setAudienceGroup] = useState(
+    initial?.audienceGroup ?? "",
+  );
   const [kpiPrincipal, setKpiPrincipal] = useState(initial?.kpiPrincipal ?? "");
   const [dailyBudget, setDailyBudget] = useState(
     initial?.dailyBudget != null ? String(initial.dailyBudget) : "",
@@ -67,6 +71,7 @@ export function CampanhaForm({
       campaignType,
       objective,
       funnelStage,
+      audienceGroup,
       kpiPrincipal,
       dailyBudget,
       periodYear: year,
@@ -166,7 +171,7 @@ export function CampanhaForm({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls}>Etapa do funil</label>
           <select
@@ -184,6 +189,26 @@ export function CampanhaForm({
             ))}
           </select>
         </div>
+        <div>
+          <label className={labelCls}>Grupo de público</label>
+          <select
+            value={audienceGroup}
+            onChange={(e) => setAudienceGroup(e.target.value)}
+            className={inputCls}
+          >
+            <option value="" className="bg-navy-950">
+              —
+            </option>
+            {AUDIENCE_GROUPS.map((g) => (
+              <option key={g.value} value={g.value} className="bg-navy-950">
+                {g.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls}>KPI principal</label>
           <select

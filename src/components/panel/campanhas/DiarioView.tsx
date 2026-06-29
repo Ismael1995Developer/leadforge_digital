@@ -35,6 +35,7 @@ const METRIC_COLS: {
   { key: "carts", label: "Carrinhos", money: false },
   { key: "conversions", label: "Conversões", money: false },
   { key: "conversionValue", label: "Valor conv.", money: true },
+  { key: "costOfSales", label: "Custo vendas", money: true },
 ];
 
 const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -126,6 +127,7 @@ export function DiarioView({
               carts: r.carts,
               conversions: r.conversions,
               conversionValue: r.conversionValue,
+              costOfSales: r.costOfSales,
             })),
           }),
         },
@@ -204,7 +206,7 @@ export function DiarioView({
         <p className="text-sm text-navy-100/40">Carregando diário…</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-white/10">
-          <table className="w-full min-w-[820px] text-right text-sm">
+          <table className="w-full min-w-[960px] text-right text-sm">
             <thead className="bg-white/5 text-xs uppercase tracking-wide text-navy-100/50">
               <tr>
                 <th className="sticky left-0 z-10 bg-navy-900 px-3 py-2.5 text-left">
@@ -247,13 +249,11 @@ export function DiarioView({
                 <td className="sticky left-0 z-10 bg-navy-900 px-3 py-2.5 text-left">
                   Total
                 </td>
-                <td className="px-2 py-2.5">{brl(totals.spend)}</td>
-                <td className="px-2 py-2.5">{int(totals.impressions)}</td>
-                <td className="px-2 py-2.5">{int(totals.clicks)}</td>
-                <td className="px-2 py-2.5">{int(totals.visits)}</td>
-                <td className="px-2 py-2.5">{int(totals.carts)}</td>
-                <td className="px-2 py-2.5">{int(totals.conversions)}</td>
-                <td className="px-2 py-2.5">{brl(totals.conversionValue)}</td>
+                {METRIC_COLS.map((m) => (
+                  <td key={m.key} className="px-2 py-2.5">
+                    {m.money ? brl(totals[m.key]) : int(totals[m.key])}
+                  </td>
+                ))}
               </tr>
             </tfoot>
           </table>
@@ -271,6 +271,7 @@ export function DiarioView({
           value={kpis.roas == null ? "—" : `${dec(kpis.roas)}x`}
         />
         <Mini label="Ticket" value={brl(kpis.ticket)} />
+        <Mini label="Resultado" value={brl(kpis.resultado)} />
       </div>
     </div>
   );

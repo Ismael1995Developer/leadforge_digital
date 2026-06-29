@@ -195,7 +195,7 @@ export function PanelShell({
   return (
     <div className="flex min-h-screen bg-navy-950">
       {/* Sidebar desktop */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-white/5 bg-navy-900/80 lg:flex">
+      <aside className="print-hide hidden w-60 shrink-0 flex-col border-r border-white/5 bg-navy-900/80 lg:flex">
         {sidebarContent}
       </aside>
 
@@ -224,7 +224,7 @@ export function PanelShell({
       {/* Coluna principal */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Barra superior mobile */}
-        <header className="flex items-center gap-3 border-b border-white/5 bg-navy-900/80 px-4 py-3 lg:hidden">
+        <header className="print-hide flex items-center gap-3 border-b border-white/5 bg-navy-900/80 px-4 py-3 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}

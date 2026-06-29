@@ -50,6 +50,7 @@ const campaignObject = z.object({
   campaignType: optStr(120),
   objective: optStr(120),
   funnelStage: optStr(20),
+  audienceGroup: optStr(20),
   kpiPrincipal: optStr(40),
   dailyBudget: money,
   periodYear: z.coerce.number().int().min(2000).max(2100),
@@ -86,6 +87,21 @@ export const dailyEntrySchema = z.object({
   carts: intNonNeg,
   conversions: intNonNeg,
   conversionValue: moneyReq,
+  costOfSales: moneyReq,
+});
+
+/** Metas de performance do cliente (semáforo). */
+export const goalsSchema = z.object({
+  clientId: z.string().min(1, "Selecione um cliente"),
+  ctrBom: moneyReq,
+  ctrOtimo: moneyReq,
+  cpcBom: moneyReq,
+  cpcOtimo: moneyReq,
+  cpmBom: moneyReq,
+  cpmOtimo: moneyReq,
+  cpaBom: moneyReq,
+  cpaOtimo: moneyReq,
+  notes: optStr(1000),
 });
 
 /** Salvamento em lote da grade do diário. */
@@ -98,3 +114,4 @@ export type CampaignUpdateInput = z.infer<typeof updateCampaignSchema>;
 export type BudgetInput = z.infer<typeof budgetSchema>;
 export type DailyEntryInput = z.infer<typeof dailyEntrySchema>;
 export type DailyEntriesUpsertInput = z.infer<typeof dailyEntriesUpsertSchema>;
+export type GoalsInput = z.infer<typeof goalsSchema>;

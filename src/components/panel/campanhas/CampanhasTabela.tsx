@@ -4,7 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, CalendarDays } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { CampanhaForm } from "./CampanhaForm";
-import { AD_PLATFORM_LABELS } from "@/lib/campanhas/constants";
+import {
+  AD_PLATFORM_LABELS,
+  audienceGroupLabel,
+} from "@/lib/campanhas/constants";
 import { brl, int, pct } from "@/lib/campanhas/format";
 import type { AdCampaignDTO } from "@/lib/campanhas/types";
 
@@ -111,6 +114,10 @@ export function CampanhasTabela({
                     <div className="font-medium text-white">{c.name}</div>
                     <div className="text-[11px] text-navy-100/40">
                       {!c.active && "inativa · "}
+                      {c.audienceGroup
+                        ? audienceGroupLabel(c.audienceGroup)
+                        : ""}
+                      {c.audienceGroup && c.objective ? " · " : ""}
                       {c.objective || ""}
                     </div>
                   </td>

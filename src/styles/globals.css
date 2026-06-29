@@ -373,3 +373,29 @@
 .transition-smooth {
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
+
+/* Impressão de relatórios (Dashboard de Tráfego → Relatório).
+   .print-hide some na impressão; .report-sheet força cores exatas. */
+.report-sheet {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+@media print {
+  .print-hide {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  .report-sheet {
+    margin: 0 !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
+  @page {
+    margin: 14mm;
+  }
+}

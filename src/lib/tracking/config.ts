@@ -9,8 +9,8 @@
  * - NEXT_PUBLIC_FACEBOOK_VERIFICATION: Código de verificação do Facebook
  */
 
-// Google Analytics
-export const GA_TRACKING_ID = process.env.NEXT_PUBLIC_GA_ID || "G-VENQQQCS1N";
+// Google Analytics (ID público; pode ser sobrescrito por NEXT_PUBLIC_GA_ID).
+export const GA_TRACKING_ID = process.env.NEXT_PUBLIC_GA_ID || "G-QVT76XY8JX";
 
 // Google Search Console (alias para compatibilidade)
 export const GOOGLE_SEARCH_CONSOLE_VERIFICATION =

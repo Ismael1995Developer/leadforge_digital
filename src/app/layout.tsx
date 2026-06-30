@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Montserrat } from "next/font/google";
 import "../styles/globals.css";
 import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
+import { GoogleAnalytics } from "@/lib/tracking";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -118,6 +119,7 @@ export default function RootLayout({
             __html: JSON.stringify(localBusinessSchema),
           }}
         />
+        <GoogleAnalytics />
       </body>
     </html>
   );

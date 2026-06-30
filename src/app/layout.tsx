@@ -33,11 +33,20 @@ export const metadata: Metadata = {
     "marketing digital RS",
     "LeadForge Digital",
   ],
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/logo-leadforge.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/logo-leadforge.png", sizes: "512x512" }],
+  },
+  manifest: "/manifest.json",
   openGraph: {
     type: "website",
     locale: "pt_BR",
     siteName: "LeadForge Digital",
     url: "https://ismaelcode.dev.br",
+    images: [{ url: "/logo-leadforge.png", alt: "LeadForge Digital" }],
   },
   other: {
     "geo.region": "BR-RS",

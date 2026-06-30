@@ -1,30 +1,24 @@
 {
-  "name": "José Ismael Correia - Desenvolvedor Front-end",
-  "short_name": "Ismael Correia",
-  "description": "Desenvolvedor Front-end especializado em JavaScript, TypeScript, React e Next.js. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos.",
+  "name": "LeadForge Digital — Marketing e Automação para Pequenos Negócios",
+  "short_name": "LeadForge Digital",
+  "description": "Agência de marketing digital em Caxias do Sul: tráfego pago, sites, CRM, automação e SEO local para pequenos negócios gerarem leads.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#000000",
+  "theme_color": "#f97316",
   "orientation": "portrait-primary",
   "icons": [
-    {
-      "src": "/faicon.png",
-      "sizes": "32x32",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/faicon192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    },
+    {
+      "src": "/logo-leadforge.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ],
   "categories": ["business", "productivity", "utilities"],

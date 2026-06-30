@@ -56,6 +56,10 @@ interface TaskTimerContextValue {
   executorOf: (taskId: string) => Executor | null;
   /** Segundos ao vivo do timer da tarefa (0 se não estiver rodando). */
   secondsOf: (taskId: string) => number;
+  /** Total acumulado conhecido da tarefa nesta sessão (atualizado ao parar).
+   *  undefined quando não houve cronômetro nesta sessão — o card usa o valor
+   *  vindo do banco. Garante que o tempo "soma" na UI sem recarregar o quadro. */
+  totalOf: (taskId: string) => number | undefined;
   start: (
     taskId: string,
     dbSeconds: number,
@@ -75,6 +79,7 @@ const TaskTimerContext = createContext<TaskTimerContextValue>({
   isRunning: () => false,
   executorOf: () => null,
   secondsOf: () => 0,
+  totalOf: () => undefined,
   start: () => {},
   stop: async () => {},
   stopAll: async () => {},
@@ -103,12 +108,21 @@ function writeStorage(map: TimerMap): void {
   } catch {}
 }
 
-/** Persiste uma sessão concluída do cronômetro (executor + intervalo). */
+/** Total acumulado de uma tarefa após persistir uma sessão. */
+interface SessionResult {
+  taskId: string;
+  total: number;
+}
+
+/**
+ * Persiste uma sessão concluída do cronômetro (executor + intervalo) e devolve
+ * o total acumulado da tarefa, para a UI refletir o tempo somado na hora.
+ */
 async function persistSession(
   t: StoredTimer,
   endedAtMs: number,
   schedule: WorkScheduleDTO | null,
-): Promise<void> {
+): Promise<SessionResult | null> {
   let finalEnd = endedAtMs;
   let autoStopped = false;
   let note: string | undefined;
@@ -130,9 +144,11 @@ async function persistSession(
   }
 
   const seconds = Math.floor((finalEnd - t.startedAt) / 1000);
-  if (seconds <= 0) return;
+  if (seconds <= 0) return null;
+  // Fallback caso o servidor não devolva o total: base no início + esta sessão.
+  const fallbackTotal = t.baseSeconds + seconds;
   try {
-    await fetch(`/api/painel/tarefas/${t.taskId}/tempo`, {
+    const res = await fetch(`/api/painel/tarefas/${t.taskId}/tempo`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -144,7 +160,16 @@ async function persistSession(
         note,
       }),
     });
+    if (res.ok) {
+      const j = (await res.json().catch(() => null)) as {
+        trackedSeconds?: number;
+      } | null;
+      if (j && typeof j.trackedSeconds === "number") {
+        return { taskId: t.taskId, total: j.trackedSeconds };
+      }
+    }
   } catch {}
+  return { taskId: t.taskId, total: fallbackTotal };
 }
 
 export function TaskTimerProvider({
@@ -160,6 +185,33 @@ export function TaskTimerProvider({
   const scheduleRef = useRef<WorkScheduleDTO | null>(schedule);
   scheduleRef.current = schedule;
 
+  // Total acumulado conhecido por tarefa (segundos no banco). Mantido em memória
+  // para o tempo "somar" na hora ao pausar/retomar, sem recarregar o quadro —
+  // e para a próxima sessão começar da base certa.
+  const [totals, setTotals] = useState<Record<string, number>>({});
+  const totalsRef = useRef<Record<string, number>>({});
+
+  const setTotal = useCallback((taskId: string, total: number) => {
+    const next = { ...totalsRef.current, [taskId]: total };
+    totalsRef.current = next;
+    setTotals(next);
+  }, []);
+
+  const applyResults = useCallback((results: (SessionResult | null)[]) => {
+    let changed = false;
+    const next = { ...totalsRef.current };
+    for (const r of results) {
+      if (r) {
+        next[r.taskId] = r.total;
+        changed = true;
+      }
+    }
+    if (changed) {
+      totalsRef.current = next;
+      setTotals(next);
+    }
+  }, []);
+
   const sync = useCallback((next: TimerMap) => {
     mapRef.current = next;
     writeStorage(next);
@@ -172,8 +224,11 @@ export function TaskTimerProvider({
     const endedAt = Date.now();
     const sched = scheduleRef.current;
     sync({});
-    await Promise.all(current.map((t) => persistSession(t, endedAt, sched)));
-  }, [sync]);
+    const results = await Promise.all(
+      current.map((t) => persistSession(t, endedAt, sched)),
+    );
+    applyResults(results);
+  }, [sync, applyResults]);
 
   // Hidrata do localStorage na montagem (client only).
   useEffect(() => {
@@ -211,6 +266,9 @@ export function TaskTimerProvider({
     ) => {
       // Não reinicia se já estiver rodando — apenas garante presença.
       if (mapRef.current[taskId]) return;
+      // Base = total acumulado conhecido (se já cronometramos nesta sessão),
+      // senão o valor vindo do banco. Evita perder o tempo da sessão anterior.
+      const base = totalsRef.current[taskId] ?? dbSeconds;
       const next: TimerMap = {
         ...mapRef.current,
         [taskId]: {
@@ -218,13 +276,15 @@ export function TaskTimerProvider({
           title,
           executor,
           startedAt: Date.now(),
-          baseSeconds: dbSeconds,
+          baseSeconds: base,
         },
       };
       sync(next);
+      // Reflete a base imediatamente (card mostra o acumulado ao retomar).
+      setTotal(taskId, base);
       setNow(Date.now());
     },
-    [sync],
+    [sync, setTotal],
   );
 
   const stop = useCallback(
@@ -235,9 +295,10 @@ export function TaskTimerProvider({
       const next = { ...mapRef.current };
       delete next[taskId];
       sync(next);
-      await persistSession(t, endedAt, scheduleRef.current);
+      const result = await persistSession(t, endedAt, scheduleRef.current);
+      applyResults([result]);
     },
-    [sync],
+    [sync, applyResults],
   );
 
   const timers = useMemo<RunningTimer[]>(() => {
@@ -271,6 +332,11 @@ export function TaskTimerProvider({
     [map, now],
   );
 
+  const totalOf = useCallback(
+    (taskId: string): number | undefined => totals[taskId],
+    [totals],
+  );
+
   const offReason = useMemo(
     () => (schedule ? offWindowReason(new Date(now), schedule) : null),
     [schedule, now],
@@ -283,6 +349,7 @@ export function TaskTimerProvider({
         isRunning,
         executorOf,
         secondsOf,
+        totalOf,
         start,
         stop,
         stopAll,

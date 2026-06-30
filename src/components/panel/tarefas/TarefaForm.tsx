@@ -81,6 +81,9 @@ interface TarefaFormProps {
   statusOptions: KanbanColumn[];
   showClients?: boolean;
   showAssignee?: boolean;
+  /** Usuário logado — vira o responsável padrão ao criar (ex.: MyFamily, onde
+   *  o responsável é sempre quem está operando). */
+  currentUserId?: string;
   onSuccess: (task: TaskDTO) => void;
   onCancel: () => void;
 }
@@ -97,6 +100,7 @@ export function TarefaForm({
   statusOptions,
   showClients = true,
   showAssignee = false,
+  currentUserId,
   onSuccess,
   onCancel,
 }: TarefaFormProps) {
@@ -113,15 +117,18 @@ export function TarefaForm({
   const [executor, setExecutor] = useState<Executor>("HUMAN");
   const running = Boolean(initial?.id) && timer.isRunning(initial!.id);
   const runningExecutor = initial?.id ? timer.executorOf(initial.id) : null;
+  const liveTotal = initial?.id ? timer.totalOf(initial.id) : undefined;
   const displaySeconds =
     running && initial?.id
       ? timer.secondsOf(initial.id)
-      : (initial?.trackedSeconds ?? 0);
+      : (liveTotal ?? initial?.trackedSeconds ?? 0);
 
   const {
     register,
     handleSubmit,
     setError,
+    setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial
@@ -154,10 +161,23 @@ export function TarefaForm({
     fetch("/api/painel/equipe")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
-        if (j?.team) setTeam(j.team as TeamMember[]);
+        if (j?.team) {
+          const members = j.team as TeamMember[];
+          setTeam(members);
+          // Ao CRIAR, responsável padrão = usuário logado (ex.: MyFamily, onde
+          // sempre é a própria pessoa) — desde que ainda não tenha seleção.
+          if (
+            !isEdit &&
+            currentUserId &&
+            !getValues("assigneeId") &&
+            members.some((m) => m.id === currentUserId)
+          ) {
+            setValue("assigneeId", currentUserId);
+          }
+        }
       })
       .catch(() => {});
-  }, [showAssignee]);
+  }, [showAssignee, isEdit, currentUserId, getValues, setValue]);
 
   const addChecklistItem = () => {
     const text = newItem.trim();

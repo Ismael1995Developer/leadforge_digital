@@ -48,6 +48,13 @@ export function TarefaCard({
   const executor = timer.executorOf(task.id);
   const meta = executor ? EXECUTOR_META[executor] : null;
 
+  // Total mostrado: ao vivo se rodando; senão o acumulado conhecido nesta sessão
+  // (após pausar) e, na falta dele, o valor do banco.
+  const liveTotal = timer.totalOf(task.id);
+  const shownSeconds = isRunning
+    ? timer.secondsOf(task.id)
+    : (liveTotal ?? task.trackedSeconds);
+
   const done = task.checklist.filter((i) => i.done).length;
   const total = task.checklist.length;
   const due = task.dueDate ? formatDue(task.dueDate) : null;
@@ -134,13 +141,11 @@ export function TarefaCard({
           ) : (
             <Play className="h-3 w-3" />
           )}
-          {(isRunning || task.trackedSeconds > 0) && (
+          {(isRunning || shownSeconds > 0) && (
             <span
               className={`font-mono text-[10px] tabular-nums${isRunning ? " animate-pulse" : ""}`}
             >
-              {fmtClock(
-                isRunning ? timer.secondsOf(task.id) : task.trackedSeconds,
-              )}
+              {fmtClock(shownSeconds)}
             </span>
           )}
         </button>

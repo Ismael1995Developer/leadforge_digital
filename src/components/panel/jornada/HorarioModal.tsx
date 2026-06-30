@@ -70,6 +70,7 @@ export function HorarioModal({ userId, userName, onClose, onSaved }: Props) {
           workEnd: sched.workEnd,
           breaks: sched.breaks,
           autoPause: sched.autoPause,
+          autoCloseAtEnd: sched.autoCloseAtEnd,
         }),
       });
       const json = await res.json();
@@ -223,6 +224,28 @@ export function HorarioModal({ userId, userName, onClose, onSaved }: Props) {
               <span className="block text-xs text-navy-100/50">
                 Ao entrar em um intervalo ou após o fim do expediente, os
                 cronômetros ativos param e salvam o tempo sozinhos.
+              </span>
+            </span>
+          </label>
+
+          {/* Auto-fechar no fim do expediente */}
+          <label className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
+            <input
+              type="checkbox"
+              checked={sched.autoCloseAtEnd}
+              onChange={(e) =>
+                setSched((s) => ({ ...s, autoCloseAtEnd: e.target.checked }))
+              }
+              className="mt-0.5 h-4 w-4 accent-emerald-500"
+            />
+            <span>
+              <span className="block text-sm font-medium text-white">
+                Fechar no fim do expediente (anti-esquecimento)
+              </span>
+              <span className="block text-xs text-navy-100/50">
+                Se um cronômetro ficar aberto além do horário (ex.: esqueceu e
+                fechou o navegador), o tempo é limitado ao fim do expediente do
+                dia — não conta a madrugada. Você pode corrigir a sessão depois.
               </span>
             </span>
           </label>

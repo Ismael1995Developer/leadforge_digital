@@ -12,10 +12,14 @@ import type {
   JornadaDTO,
   JornadaDay,
   JornadaTaskRow,
+  JornadaSession,
   ExecutorTotal,
 } from "./types";
 
 const TENANT_ID = "leadforge";
+
+/** Limite de sessões individuais devolvidas para revisão/correção. */
+const SESSIONS_CAP = 150;
 
 const HUMAN: Executor = "HUMAN";
 
@@ -142,6 +146,23 @@ export async function getJornada(
     a.date.localeCompare(b.date),
   );
 
+  // Sessões individuais (mais novas primeiro) para revisão/correção na UI.
+  const sessions: JornadaSession[] = [...entries]
+    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+    .slice(0, SESSIONS_CAP)
+    .map((e) => ({
+      id: e.id,
+      taskId: e.taskId,
+      taskTitle: e.task?.title ?? "Tarefa",
+      executor: e.executor as Executor,
+      startedAt: e.startedAt.toISOString(),
+      endedAt: e.endedAt.toISOString(),
+      seconds: e.seconds,
+      autoStopped: e.autoStopped,
+      edited: e.editedAt != null,
+      editReason: e.editReason,
+    }));
+
   return {
     from: fromDate,
     to: toDate,
@@ -152,6 +173,7 @@ export async function getJornada(
     byExecutor,
     byDay,
     byTask,
+    sessions,
     taskCount: byTask.length,
     sessionCount: entries.length,
     daysWithWork: humanDays.size,

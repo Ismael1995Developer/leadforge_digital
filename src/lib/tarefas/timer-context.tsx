@@ -10,7 +10,11 @@ import {
   useState,
 } from "react";
 import type { Executor } from "./types";
-import { isWithinWorkWindow, offWindowReason } from "@/lib/usuarios/schedule";
+import {
+  isWithinWorkWindow,
+  offWindowReason,
+  shiftEndForDay,
+} from "@/lib/usuarios/schedule";
 import type { WorkScheduleDTO } from "@/lib/usuarios/types";
 
 /**
@@ -103,8 +107,29 @@ function writeStorage(map: TimerMap): void {
 async function persistSession(
   t: StoredTimer,
   endedAtMs: number,
+  schedule: WorkScheduleDTO | null,
 ): Promise<void> {
-  const seconds = Math.floor((endedAtMs - t.startedAt) / 1000);
+  let finalEnd = endedAtMs;
+  let autoStopped = false;
+  let note: string | undefined;
+
+  // Auto-fechar no fim do expediente: se o cronômetro humano ficou aberto além
+  // do horário (ex.: esqueceu de fechar e fechou o navegador), limita a sessão
+  // ao fim do expediente do dia em que começou — em vez de contar a madrugada.
+  if (t.executor === "HUMAN" && schedule?.autoCloseAtEnd) {
+    const shiftEnd = shiftEndForDay(new Date(t.startedAt), schedule);
+    if (
+      shiftEnd &&
+      shiftEnd.getTime() > t.startedAt &&
+      endedAtMs > shiftEnd.getTime()
+    ) {
+      finalEnd = shiftEnd.getTime();
+      autoStopped = true;
+      note = "Fechado automaticamente no fim do expediente.";
+    }
+  }
+
+  const seconds = Math.floor((finalEnd - t.startedAt) / 1000);
   if (seconds <= 0) return;
   try {
     await fetch(`/api/painel/tarefas/${t.taskId}/tempo`, {
@@ -114,7 +139,9 @@ async function persistSession(
         addSeconds: seconds,
         executor: t.executor,
         startedAt: new Date(t.startedAt).toISOString(),
-        endedAt: new Date(endedAtMs).toISOString(),
+        endedAt: new Date(finalEnd).toISOString(),
+        autoStopped,
+        note,
       }),
     });
   } catch {}
@@ -143,8 +170,9 @@ export function TaskTimerProvider({
     const current = Object.values(mapRef.current);
     if (current.length === 0) return;
     const endedAt = Date.now();
+    const sched = scheduleRef.current;
     sync({});
-    await Promise.all(current.map((t) => persistSession(t, endedAt)));
+    await Promise.all(current.map((t) => persistSession(t, endedAt, sched)));
   }, [sync]);
 
   // Hidrata do localStorage na montagem (client only).
@@ -207,7 +235,7 @@ export function TaskTimerProvider({
       const next = { ...mapRef.current };
       delete next[taskId];
       sync(next);
-      await persistSession(t, endedAt);
+      await persistSession(t, endedAt, scheduleRef.current);
     },
     [sync],
   );

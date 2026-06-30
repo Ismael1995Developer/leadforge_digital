@@ -5,7 +5,7 @@
 
 import { prisma } from "@/lib/prisma";
 import type { Task, Prisma, TimeExecutor } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import { NotFoundError, ForbiddenError } from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
 import {
   type ChecklistItem,
@@ -186,6 +186,7 @@ export async function addTrackedSeconds(
     startedAt?: string;
     endedAt?: string;
     note?: string;
+    autoStopped?: boolean;
     userId?: string;
   } = {},
 ): Promise<void> {
@@ -216,8 +217,52 @@ export async function addTrackedSeconds(
         startedAt,
         endedAt,
         note: opts.note ?? null,
+        autoStopped: opts.autoStopped ?? false,
         createdById: opts.userId ?? null,
       },
+    }),
+  ]);
+}
+
+/**
+ * Corrige uma sessão de cronômetro (TaskTimeEntry): aplica novo intervalo e
+ * ajusta o total da tarefa pelo delta. Exige motivo (registrado em editReason).
+ * Escopo: colaborador só edita as próprias sessões; admin, qualquer uma.
+ */
+export async function updateTimeEntry(
+  entryId: string,
+  input: { startedAt: string; endedAt: string; reason: string },
+  opts: { userId: string; isAdmin: boolean },
+): Promise<void> {
+  const space = await getActiveSpaceId();
+  const entry = await prisma.taskTimeEntry.findFirst({
+    where: { id: entryId, tenantId: TENANT_ID, space },
+  });
+  if (!entry) throw new NotFoundError("Sessão não encontrada");
+  if (!opts.isAdmin && entry.createdById !== opts.userId) {
+    throw new ForbiddenError("Você só pode corrigir as suas próprias sessões.");
+  }
+
+  const start = new Date(input.startedAt);
+  const end = new Date(input.endedAt);
+  const seconds = Math.floor((end.getTime() - start.getTime()) / 1000);
+  if (seconds <= 0) throw new NotFoundError("Intervalo inválido.");
+  const delta = seconds - entry.seconds;
+
+  await prisma.$transaction([
+    prisma.taskTimeEntry.update({
+      where: { id: entryId },
+      data: {
+        startedAt: start,
+        endedAt: end,
+        seconds,
+        editReason: input.reason,
+        editedAt: new Date(),
+      },
+    }),
+    prisma.task.update({
+      where: { id: entry.taskId },
+      data: { trackedSeconds: { increment: delta } },
     }),
   ]);
 }

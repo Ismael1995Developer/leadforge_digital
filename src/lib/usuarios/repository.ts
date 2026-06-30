@@ -127,6 +127,7 @@ function toScheduleDTO(s: WorkSchedule): WorkScheduleDTO {
     workEnd: s.workEnd,
     breaks: Array.isArray(s.breaks) ? (s.breaks as unknown as WorkBreak[]) : [],
     autoPause: s.autoPause,
+    autoCloseAtEnd: s.autoCloseAtEnd,
   };
 }
 
@@ -153,6 +154,7 @@ export async function upsertSchedule(
     workEnd: input.workEnd,
     breaks,
     autoPause: input.autoPause,
+    autoCloseAtEnd: input.autoCloseAtEnd,
   };
   const s = await prisma.workSchedule.upsert({
     where: { userId },

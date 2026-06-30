@@ -16,6 +16,7 @@ export function defaultSchedule(userId: string): WorkScheduleDTO {
     workEnd: "18:00",
     breaks: [{ start: "12:00", end: "13:00", label: "Almoço" }],
     autoPause: true,
+    autoCloseAtEnd: true,
   };
 }
 
@@ -51,6 +52,21 @@ export function isWithinWorkWindow(now: Date, s: WorkScheduleDTO): boolean {
     if (cur >= bs && cur < be) return false; // dentro de um intervalo
   }
   return true;
+}
+
+/**
+ * Fim do expediente (Date local) do dia em que `start` ocorre — usado para
+ * limitar uma sessão de cronômetro que ficou aberta além do expediente.
+ * Retorna null se o dia de `start` não for dia de trabalho ou o horário for
+ * inválido (nesses casos, não há o que limitar).
+ */
+export function shiftEndForDay(start: Date, s: WorkScheduleDTO): Date | null {
+  if (!s.workDays.includes(start.getDay())) return null;
+  const end = hmToMinutes(s.workEnd);
+  if (Number.isNaN(end)) return null;
+  const d = new Date(start);
+  d.setHours(Math.floor(end / 60), end % 60, 0, 0);
+  return d;
 }
 
 /** Motivo legível de por que está fora do expediente (para o aviso da UI). */

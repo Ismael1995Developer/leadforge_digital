@@ -43,6 +43,7 @@ export const scheduleSchema = z.object({
   workEnd: hm,
   breaks: z.array(breakSchema).max(10).default([]),
   autoPause: z.boolean().default(true),
+  autoCloseAtEnd: z.boolean().default(true),
 });
 
 export type CreateUserInput = z.infer<typeof createUserSchema>;

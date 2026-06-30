@@ -11,16 +11,29 @@ import {
   Hourglass,
   Users,
   Clock,
+  Pencil,
+  Download,
+  Mail,
+  Send,
+  History,
+  AlarmClockOff,
 } from "lucide-react";
 import { fmtDuration } from "@/lib/tarefas/time";
 import {
   TASK_STATUS_LABELS,
+  EXECUTOR_LABELS,
   type Executor,
   type TaskStatus,
 } from "@/lib/tarefas/types";
 import { EXECUTOR_META } from "@/components/panel/tarefas/executors";
 import { HorarioModal } from "./HorarioModal";
-import type { JornadaDTO, JornadaDay } from "@/lib/jornada/types";
+import { EditarSessaoModal } from "./EditarSessaoModal";
+import { renderJornadaReportHtml, inferReportKind } from "@/lib/jornada/report";
+import type {
+  JornadaDTO,
+  JornadaDay,
+  JornadaSession,
+} from "@/lib/jornada/types";
 import type { UserDTO } from "@/lib/usuarios/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
@@ -141,10 +154,21 @@ function DayChart({ days }: { days: JornadaDay[] }) {
 
 const STATUS_DONE: TaskStatus[] = ["DONE", "SOLAR_DONE"];
 
+/** Formata um intervalo ISO → "dd/mm HH:MM–HH:MM" (hora local). */
+function fmtSessionRange(startIso: string, endIso: string): string {
+  const s = new Date(startIso);
+  const e = new Date(endIso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const day = `${pad(s.getDate())}/${pad(s.getMonth() + 1)}`;
+  const hm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${day} ${hm(s)}–${hm(e)}`;
+}
+
 interface JornadaViewProps {
   space: SpaceConfig;
   currentUserId: string;
   currentUserName: string;
+  currentUserEmail: string;
   isAdmin: boolean;
 }
 
@@ -152,6 +176,7 @@ export function JornadaView({
   space,
   currentUserId,
   currentUserName,
+  currentUserEmail,
   isAdmin,
 }: JornadaViewProps) {
   const initial = useMemo(() => presetRange("semana"), []);
@@ -165,6 +190,16 @@ export function JornadaView({
   const [selectedUser, setSelectedUser] = useState("");
   const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
   const [editingSchedule, setEditingSchedule] = useState(false);
+  const [editingSession, setEditingSession] = useState<JornadaSession | null>(
+    null,
+  );
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailTo, setEmailTo] = useState(currentUserEmail);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailMsg, setEmailMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   // Carrega a equipe (só admin) para o seletor de colaborador.
   useEffect(() => {
@@ -212,6 +247,65 @@ export function JornadaView({
     data && data.estimatedSeconds > 0
       ? (data.totalSeconds / data.estimatedSeconds) * 100
       : null;
+
+  // Nome de quem é o relatório (consolidado quando admin não filtra ninguém).
+  const reportPersonName = isAdmin
+    ? selectedUser
+      ? (team.find((t) => t.id === selectedUser)?.name ?? "Colaborador")
+      : "Equipe"
+    : currentUserName;
+
+  const reportMeta = {
+    personName: reportPersonName,
+    kindLabel: inferReportKind(from, to),
+  };
+
+  const downloadReport = () => {
+    if (!data) return;
+    const html = renderJornadaReportHtml(data, reportMeta);
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `jornada-${reportPersonName
+      .toLowerCase()
+      .replace(/\s+/g, "-")}-${from}_a_${to}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const sendReport = async () => {
+    setEmailMsg(null);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailTo)) {
+      setEmailMsg({ ok: false, text: "Informe um e-mail válido." });
+      return;
+    }
+    setSendingEmail(true);
+    try {
+      const res = await fetch("/api/painel/jornada/relatorio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from,
+          to,
+          userId: isAdmin ? selectedUser : undefined,
+          to_email: emailTo,
+          personName: reportPersonName,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Erro ao enviar.");
+      setEmailMsg({ ok: true, text: `Relatório enviado para ${emailTo}.` });
+      setEmailOpen(false);
+    } catch (e) {
+      setEmailMsg({
+        ok: false,
+        text: e instanceof Error ? e.message : "Erro ao enviar.",
+      });
+    } finally {
+      setSendingEmail(false);
+    }
+  };
 
   const presets: { id: Exclude<Preset, "custom">; label: string }[] = [
     { id: "hoje", label: "Hoje" },
@@ -310,12 +404,75 @@ export function JornadaView({
           <Clock className="h-3.5 w-3.5" />
           Horário de trabalho
         </button>
+
+        {/* Relatório do período (semanal/mensal): baixar ou enviar por e-mail */}
+        <button
+          type="button"
+          onClick={downloadReport}
+          disabled={!data}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+          title="Baixar relatório do período (HTML/imprimível)"
+        >
+          <Download className="h-3.5 w-3.5" />
+          Baixar relatório
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setEmailMsg(null);
+            setEmailOpen((v) => !v);
+          }}
+          disabled={!data}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+          title="Enviar o relatório do período por e-mail"
+        >
+          <Mail className="h-3.5 w-3.5" />
+          Enviar por e-mail
+        </button>
+
         {isAdmin && !selectedUser && (
           <span className="text-[11px] text-navy-100/40">
             Selecione um colaborador para editar a jornada dele.
           </span>
         )}
       </div>
+
+      {/* Painel de envio por e-mail (relatório do período exibido) */}
+      {emailOpen && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
+          <span className="text-xs text-navy-100/60">
+            Relatório {reportMeta.kindLabel.toLowerCase()} de{" "}
+            <span className="font-medium text-white">{reportPersonName}</span> →
+          </span>
+          <input
+            type="email"
+            value={emailTo}
+            onChange={(e) => setEmailTo(e.target.value)}
+            placeholder="destino@exemplo.com"
+            className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-xs text-white focus:border-orange-400/60 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={sendReport}
+            disabled={sendingEmail}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-1.5 text-xs font-semibold text-white transition-transform hover:scale-[1.03] disabled:opacity-50"
+          >
+            <Send className="h-3.5 w-3.5" />
+            {sendingEmail ? "Enviando…" : "Enviar"}
+          </button>
+        </div>
+      )}
+      {emailMsg && (
+        <p
+          className={`mb-4 rounded-lg px-3 py-2 text-xs ${
+            emailMsg.ok
+              ? "bg-emerald-500/10 text-emerald-300"
+              : "bg-red-500/10 text-red-400"
+          }`}
+        >
+          {emailMsg.text}
+        </p>
+      )}
 
       {loading ? (
         <p className="text-sm text-navy-100/40">Analisando jornada…</p>
@@ -522,7 +679,89 @@ export function JornadaView({
               </div>
             )}
           </div>
+
+          {/* Sessões — revisão e correção (cronômetro esquecido etc.) */}
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+            <h2 className="mb-1 inline-flex items-center gap-2 text-sm font-semibold text-white">
+              <History className="h-4 w-4 text-orange-300" />
+              Sessões
+              <span className="text-[11px] font-normal text-navy-100/40">
+                ({data.sessions.length})
+              </span>
+            </h2>
+            <p className="mb-3 text-xs text-navy-100/40">
+              Esqueceu o cronômetro aberto? Corrija o horário da sessão — o
+              motivo fica registrado.
+            </p>
+            {data.sessions.length === 0 ? (
+              <p className="py-4 text-center text-xs text-navy-100/30">
+                Nenhuma sessão registrada no período.
+              </p>
+            ) : (
+              <div className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
+                {data.sessions.map((s) => {
+                  const m = EXECUTOR_META[s.executor];
+                  const Icon = m.icon;
+                  return (
+                    <div
+                      key={s.id}
+                      className="flex items-center gap-3 rounded-lg border border-white/5 bg-navy-950/40 px-3 py-2"
+                    >
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${m.chip}`}
+                        title={EXECUTOR_LABELS[s.executor]}
+                      >
+                        <Icon className="h-2.5 w-2.5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-white">
+                          {s.taskTitle}
+                        </p>
+                        <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-navy-100/50">
+                          {fmtSessionRange(s.startedAt, s.endedAt)}
+                          {s.autoStopped && (
+                            <span className="inline-flex items-center gap-1 text-amber-300/80">
+                              <AlarmClockOff className="h-3 w-3" />
+                              fechada no fim do expediente
+                            </span>
+                          )}
+                          {s.edited && s.editReason && (
+                            <span className="text-violet-300/70">
+                              corrigida · {s.editReason}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-sm font-semibold text-white">
+                        {fmtDuration(s.seconds)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingSession(s)}
+                        className="shrink-0 rounded-lg border border-white/10 p-1.5 text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
+                        title="Corrigir esta sessão"
+                        aria-label="Corrigir sessão"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
+      )}
+
+      {editingSession && (
+        <EditarSessaoModal
+          session={editingSession}
+          onClose={() => setEditingSession(null)}
+          onSaved={() => {
+            setEditingSession(null);
+            load();
+          }}
+        />
       )}
 
       {editingSchedule && scheduleTargetId && (

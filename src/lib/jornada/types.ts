@@ -27,6 +27,23 @@ export interface JornadaDay {
   totalSeconds: number;
 }
 
+/** Sessão individual de cronômetro (para revisão/correção na Jornada). */
+export interface JornadaSession {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  executor: Executor;
+  /** ISO 8601. */
+  startedAt: string;
+  endedAt: string;
+  seconds: number;
+  /** Fechada automaticamente no fim do expediente. */
+  autoStopped: boolean;
+  /** Corrigida manualmente (com motivo). */
+  edited: boolean;
+  editReason: string | null;
+}
+
 /** Linha por tarefa: estimado × executado e quem executou. */
 export interface JornadaTaskRow {
   taskId: string;
@@ -53,6 +70,8 @@ export interface JornadaDTO {
   byExecutor: ExecutorTotal[];
   byDay: JornadaDay[];
   byTask: JornadaTaskRow[];
+  /** Sessões individuais recentes (para revisão/correção), mais novas primeiro. */
+  sessions: JornadaSession[];
   /** Nº de tarefas distintas com tempo no período. */
   taskCount: number;
   /** Nº total de sessões. */

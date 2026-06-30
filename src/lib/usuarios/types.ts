@@ -44,4 +44,6 @@ export interface WorkScheduleDTO {
   workEnd: string; // HH:MM
   breaks: WorkBreak[];
   autoPause: boolean;
+  /** Limita a sessão ao fim do expediente se o cronômetro ficar aberto. */
+  autoCloseAtEnd: boolean;
 }

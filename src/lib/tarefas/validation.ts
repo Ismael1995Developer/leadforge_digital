@@ -84,10 +84,40 @@ export const addTimeSchema = z.object({
   executor: z.enum(["HUMAN", "AI", "SYSTEM", "MONITORING"]).optional(),
   startedAt: z.preprocess(emptyToUndef, z.string().datetime().optional()),
   endedAt: z.preprocess(emptyToUndef, z.string().datetime().optional()),
+  autoStopped: z.boolean().optional(),
   note: optStr(280),
 });
+
+/** Reasons pré-definidos para corrigir uma sessão (cronômetro esquecido etc.). */
+export const SESSION_EDIT_REASONS = [
+  "Esqueci de fechar o cronômetro",
+  "Ajuste de ponto",
+  "Correção de horário",
+  "Pausa não registrada",
+  "Outro",
+] as const;
+
+/** Editar uma sessão da jornada: novo intervalo + motivo obrigatório. */
+export const editTimeEntrySchema = z
+  .object({
+    startedAt: z.string().datetime(),
+    endedAt: z.string().datetime(),
+    reason: z.string().trim().min(2, "Informe o motivo do ajuste").max(280),
+  })
+  .refine((d) => new Date(d.endedAt) > new Date(d.startedAt), {
+    message: "O fim precisa ser depois do início.",
+    path: ["endedAt"],
+  })
+  .refine(
+    (d) =>
+      (new Date(d.endedAt).getTime() - new Date(d.startedAt).getTime()) /
+        1000 <=
+      86400,
+    { message: "A sessão não pode passar de 24h.", path: ["endedAt"] },
+  );
 
 export type TaskCreateInput = z.infer<typeof createTaskSchema>;
 export type TaskUpdateInput = z.infer<typeof updateTaskSchema>;
 export type TaskMoveInput = z.infer<typeof moveTaskSchema>;
 export type AddTimeInput = z.infer<typeof addTimeSchema>;
+export type EditTimeEntryInput = z.infer<typeof editTimeEntrySchema>;

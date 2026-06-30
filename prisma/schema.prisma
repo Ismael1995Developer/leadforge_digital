@@ -37,10 +37,11 @@ model WorkSchedule {
   userId    String   @unique
   workDays  Int[]    @default([1, 2, 3, 4, 5]) // 0=domingo … 6=sábado
   workStart String   @default("08:00") // HH:MM
-  workEnd   String   @default("18:00") // HH:MM
-  breaks    Json? // [{ start: "HH:MM", end: "HH:MM", label }]
-  autoPause Boolean  @default(true) // pausar cronômetros fora do expediente/intervalo
-  updatedAt DateTime @updatedAt
+  workEnd        String   @default("18:00") // HH:MM
+  breaks         Json? // [{ start: "HH:MM", end: "HH:MM", label }]
+  autoPause      Boolean  @default(true) // pausar cronômetros fora do expediente/intervalo
+  autoCloseAtEnd Boolean  @default(true) // limitar a sessão ao fim do expediente (se esquecer aberto)
+  updatedAt      DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -159,6 +160,9 @@ model TaskTimeEntry {
   startedAt   DateTime
   endedAt     DateTime
   note        String?
+  autoStopped Boolean      @default(false) // fechada pelo sistema no fim do expediente
+  editReason  String? // motivo do ajuste manual (esqueci de fechar, ponto…)
+  editedAt    DateTime? // quando a sessão foi corrigida manualmente
   createdById String?
   createdAt   DateTime     @default(now())
 

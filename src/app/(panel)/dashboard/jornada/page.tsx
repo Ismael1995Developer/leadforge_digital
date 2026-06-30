@@ -7,7 +7,12 @@ export const dynamic = "force-dynamic";
 export default async function JornadaPage() {
   const [space, session] = await Promise.all([getActiveSpace(), auth()]);
   const user = session?.user as
-    | { id: string; name?: string | null; role?: string | null }
+    | {
+        id: string;
+        name?: string | null;
+        email?: string | null;
+        role?: string | null;
+      }
     | undefined;
 
   return (
@@ -16,6 +21,7 @@ export default async function JornadaPage() {
       space={space}
       currentUserId={user?.id ?? ""}
       currentUserName={user?.name ?? "Você"}
+      currentUserEmail={user?.email ?? ""}
       isAdmin={user?.role === "admin"}
     />
   );

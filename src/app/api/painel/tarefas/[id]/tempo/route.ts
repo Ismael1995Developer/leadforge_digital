@@ -24,12 +24,14 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       );
     }
 
-    const { addSeconds, executor, startedAt, endedAt, note } = parsed.data;
+    const { addSeconds, executor, startedAt, endedAt, note, autoStopped } =
+      parsed.data;
     await addTrackedSeconds(id, addSeconds, {
       executor,
       startedAt,
       endedAt,
       note,
+      autoStopped,
       userId: user.id,
     });
     return NextResponse.json({ ok: true });

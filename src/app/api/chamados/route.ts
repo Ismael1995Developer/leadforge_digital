@@ -1,0 +1,120 @@
+/**
+ * POST /api/chamados — abertura PÚBLICA de chamado (sem login).
+ * Honeypot + rate limit por IP + consentimento LGPD obrigatório. Cria o ticket
+ * no espaço informado, envia confirmação ao solicitante e aviso à equipe.
+ * O e-mail nunca derruba a resposta: se falhar, o chamado já foi registrado.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
+import { getEmailConfig, sendEmail } from "@/lib/email";
+import { publicTicketSchema } from "@/lib/tickets/validation";
+import { createTicket } from "@/lib/tickets/repository";
+import { getTicketForm } from "@/lib/tickets/form-config";
+import {
+  renderRequesterEmail,
+  renderTeamEmail,
+  requesterSubject,
+  teamSubject,
+} from "@/lib/tickets/email";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function clientIp(req: NextRequest): string {
+  const fwd = req.headers.get("x-forwarded-for");
+  if (fwd) return fwd.split(",")[0].trim();
+  return req.headers.get("x-real-ip") ?? "unknown";
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const ip = clientIp(req);
+    const limit = rateLimit(`chamado:${ip}`, 5, 60_000);
+    if (!limit.ok) {
+      return NextResponse.json(
+        {
+          error: `Muitas aberturas seguidas. Tente novamente em ${limit.retryAfterSeconds}s.`,
+        },
+        { status: 429 },
+      );
+    }
+
+    const body = await req.json().catch(() => ({}));
+    const parsed = publicTicketSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+    const data = parsed.data;
+
+    // Honeypot — bots preenchem; finge sucesso sem gravar.
+    if (data.website || data.fax) {
+      return NextResponse.json({ ok: true });
+    }
+
+    // Espaço precisa ter o formulário de chamado habilitado.
+    const cfg = getTicketForm(data.space);
+    if (!cfg || !cfg.enabled) {
+      return NextResponse.json(
+        { error: "Abertura de chamado indisponível para este espaço." },
+        { status: 404 },
+      );
+    }
+
+    // Consentimento LGPD obrigatório (o formulário já exige; backstop).
+    if (!data.consent) {
+      return NextResponse.json(
+        {
+          error: "É necessário autorizar o uso dos dados para abrir o chamado.",
+        },
+        { status: 400 },
+      );
+    }
+
+    const { ticket, created } = await createTicket(data, { source: "public" });
+
+    // E-mails (best-effort — não falham a abertura).
+    try {
+      const fallbackFrom = (() => {
+        try {
+          return getEmailConfig().from.address;
+        } catch {
+          return null;
+        }
+      })();
+      const teamTo = cfg.notifyEmails.length
+        ? cfg.notifyEmails
+        : fallbackFrom
+          ? [fallbackFrom]
+          : [];
+
+      await Promise.allSettled([
+        sendEmail({
+          to: ticket.requesterEmail,
+          subject: requesterSubject(ticket, cfg),
+          html: renderRequesterEmail(ticket, cfg),
+        }),
+        ...(teamTo.length
+          ? [
+              sendEmail({
+                to: teamTo,
+                replyTo: ticket.requesterEmail,
+                subject: teamSubject(ticket, cfg),
+                html: renderTeamEmail(ticket, cfg),
+              }),
+            ]
+          : []),
+      ]);
+    } catch {
+      // ignora — o chamado já foi criado.
+    }
+
+    return NextResponse.json({ ok: true, ticket: created });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

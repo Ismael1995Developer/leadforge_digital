@@ -1,0 +1,262 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Loader2,
+  Trash2,
+  Mail,
+  Phone,
+  MapPin,
+  Calendar,
+  User,
+} from "lucide-react";
+import { Modal } from "@/components/panel/Modal";
+import { PRIORITIES, PRIORITY_LABELS } from "@/lib/tarefas/types";
+import type { Priority } from "@/lib/tarefas/types";
+import {
+  TICKET_STATUSES,
+  TICKET_STATUS_LABELS,
+  type TicketDTO,
+  type TicketStatus,
+} from "@/lib/tickets/types";
+import { getTicketForm, labelOf } from "@/lib/tickets/form-config";
+
+function fmtDateTime(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function fmtDate(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString("pt-BR");
+}
+
+export function TicketDetailModal({
+  ticket,
+  onClose,
+  onChanged,
+}: {
+  ticket: TicketDTO;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const cfg = getTicketForm(ticket.space);
+  const [status, setStatus] = useState<TicketStatus>(ticket.status);
+  const [priority, setPriority] = useState<Priority>(ticket.priority);
+  const [internalNotes, setInternalNotes] = useState(
+    ticket.internalNotes ?? "",
+  );
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fieldCls =
+    "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40";
+  const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
+
+  const addr = [
+    [ticket.address, ticket.addressNumber].filter(Boolean).join(", "),
+    ticket.complement,
+    [ticket.neighborhood, ticket.city, ticket.state]
+      .filter(Boolean)
+      .join(" · "),
+    ticket.cep,
+  ]
+    .filter(Boolean)
+    .join(" — ");
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/painel/tickets/${ticket.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, priority, internalNotes }),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setError(j?.error || "Não foi possível salvar.");
+        return;
+      }
+      onChanged();
+      onClose();
+    } catch {
+      setError("Falha de conexão.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!confirm("Excluir este chamado? Ele sai da lista (soft delete)."))
+      return;
+    setDeleting(true);
+    try {
+      await fetch(`/api/painel/tickets/${ticket.id}`, { method: "DELETE" });
+      onChanged();
+      onClose();
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <Modal title={`Chamado ${ticket.code}`} onClose={onClose}>
+      <div className="space-y-5">
+        {/* Cabeçalho: assunto + sugestão de prioridade */}
+        <div>
+          <p className="text-base font-semibold text-white">
+            {ticket.subject || labelOf(cfg?.types ?? [], ticket.type)}
+          </p>
+          <p className="mt-0.5 text-xs text-navy-100/50">
+            {labelOf(cfg?.types ?? [], ticket.type)}
+            {ticket.category
+              ? ` · ${labelOf(cfg?.categories ?? [], ticket.category)}`
+              : ""}{" "}
+            · aberto em {fmtDateTime(ticket.createdAt)}
+            {ticket.priorityRequested && (
+              <>
+                {" "}
+                · prioridade sugerida:{" "}
+                <strong className="text-navy-100/70">
+                  {PRIORITY_LABELS[ticket.priorityRequested]}
+                </strong>
+              </>
+            )}
+          </p>
+        </div>
+
+        {/* Dados do solicitante */}
+        <div className="grid gap-2 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+          <p className="flex items-center gap-2 text-white">
+            <User className="h-3.5 w-3.5 text-navy-100/40" />
+            {ticket.requesterName}
+          </p>
+          <a
+            href={`mailto:${ticket.requesterEmail}`}
+            className="flex items-center gap-2 text-emerald-300 hover:text-emerald-200"
+          >
+            <Mail className="h-3.5 w-3.5 text-navy-100/40" />
+            {ticket.requesterEmail}
+          </a>
+          {ticket.requesterPhone && (
+            <p className="flex items-center gap-2 text-navy-100/70">
+              <Phone className="h-3.5 w-3.5 text-navy-100/40" />
+              {ticket.requesterPhone}
+            </p>
+          )}
+          {ticket.desiredDate && (
+            <p className="flex items-center gap-2 text-navy-100/70">
+              <Calendar className="h-3.5 w-3.5 text-navy-100/40" />
+              Prazo desejado: {fmtDate(ticket.desiredDate)}
+            </p>
+          )}
+          {addr && (
+            <p className="flex items-start gap-2 text-navy-100/70">
+              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-navy-100/40" />
+              {addr}
+            </p>
+          )}
+        </div>
+
+        {/* Descrição */}
+        {ticket.description && (
+          <div>
+            <p className={labelCls}>Descrição</p>
+            <p className="whitespace-pre-wrap rounded-lg border border-white/10 bg-navy-950/40 p-3 text-sm text-navy-100/80">
+              {ticket.description}
+            </p>
+          </div>
+        )}
+
+        {/* Triagem */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className={labelCls}>Status</label>
+            <select
+              className={fieldCls}
+              value={status}
+              onChange={(e) => setStatus(e.target.value as TicketStatus)}
+            >
+              {TICKET_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {TICKET_STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Prioridade (aprovada)</label>
+            <select
+              className={fieldCls}
+              value={priority}
+              onChange={(e) => setPriority(e.target.value as Priority)}
+            >
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {PRIORITY_LABELS[p]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className={labelCls}>
+            Anotações internas (não vão ao solicitante)
+          </label>
+          <textarea
+            className={`${fieldCls} min-h-[72px] resize-y`}
+            value={internalNotes}
+            maxLength={4000}
+            onChange={(e) => setInternalNotes(e.target.value)}
+            placeholder="Diagnóstico, encaminhamento, próximo passo…"
+          />
+        </div>
+
+        {error && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+            {error}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <button
+            type="button"
+            onClick={remove}
+            disabled={deleting}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-2 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10 disabled:opacity-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Excluir
+          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-white/10 px-4 py-2 text-sm text-navy-100/70 transition-colors hover:bg-white/5"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={save}
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-navy-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              Salvar
+            </button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}

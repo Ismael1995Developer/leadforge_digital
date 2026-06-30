@@ -716,3 +716,69 @@ model AdGoals {
 
   @@index([tenantId, space])
 }
+
+// ---------- TICKETS / HELPDESK (abertura de chamado) ----------
+// Intake de chamados de uma página PÚBLICA (sem login) — o solicitante informa
+// e-mail/nome/descrição e consente com o uso dos dados (LGPD). A triagem é feita
+// na aba "Tickets" do painel. O formulário é config-driven por espaço
+// (src/lib/tickets/form-config.ts): tipos, categorias, marca e e-mails mudam por
+// espaço, o código não. Número sequencial por espaço (ex.: MF-0001).
+model Ticket {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String // espaço: myfamily | marketing | solar
+  number   Int // sequencial por espaço (1, 2, 3…)
+  code     String // código exibível, ex.: "MF-0001"
+
+  // Classificação (valores definidos na config do espaço)
+  type     String // tipo do chamado (suporte, bug, solicitação…)
+  category String? // "onde é": site B2B, site B2C, computador, impressora…
+  subject  String? // título curto opcional (derivado de tipo/categoria se vazio)
+
+  description String? // descrição opcional do problema
+
+  // Solicitante
+  requesterName  String
+  requesterEmail String
+  requesterPhone String?
+
+  // Prioridade: o solicitante sugere (priorityRequested) e a triagem aprova
+  // (priority). "Urgente" do usuário é apenas sugestivo até a equipe revisar.
+  priority          Priority  @default(MEDIUM)
+  priorityRequested Priority?
+  desiredDate       DateTime? // prazo desejado pelo solicitante
+
+  // Endereço (opcional) — autocomplete por CEP (ViaCEP) no formulário
+  cep           String?
+  address       String?
+  addressNumber String?
+  complement    String?
+  neighborhood  String?
+  city          String?
+  state         String?
+
+  // Consentimento LGPD — obrigatório na abertura pública
+  consent   Boolean   @default(false)
+  consentAt DateTime?
+
+  status        TicketStatus @default(OPEN)
+  internalNotes String? // anotações da triagem (não vão ao solicitante)
+  source        String       @default("public") // public | panel
+  createdById   String? // preenchido quando aberto de dentro do painel
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime? // soft delete
+
+  @@unique([tenantId, space, number])
+  @@index([tenantId, space, status])
+}
+
+enum TicketStatus {
+  OPEN // aberto, aguardando triagem
+  IN_PROGRESS // em atendimento
+  WAITING // aguardando solicitante/terceiro
+  RESOLVED // resolvido (aguardando confirmação/fechamento)
+  CLOSED // fechado
+  CANCELLED // cancelado/inválido
+}

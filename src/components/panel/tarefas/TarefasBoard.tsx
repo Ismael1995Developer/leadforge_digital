@@ -103,7 +103,13 @@ function Column({
   );
 }
 
-export function TarefasBoard({ space }: { space: SpaceConfig }) {
+export function TarefasBoard({
+  space,
+  currentUserId,
+}: {
+  space: SpaceConfig;
+  currentUserId?: string;
+}) {
   const columns = space.board.columns;
   const statuses = useMemo(() => columns.map((c) => c.status), [columns]);
   const labelOf = useMemo(
@@ -291,6 +297,7 @@ export function TarefasBoard({ space }: { space: SpaceConfig }) {
             statusOptions={columns}
             showClients={space.showClients}
             showAssignee={space.showAssignee}
+            currentUserId={currentUserId}
             onCancel={() => setShowCreate(false)}
             onSuccess={() => {
               setShowCreate(false);

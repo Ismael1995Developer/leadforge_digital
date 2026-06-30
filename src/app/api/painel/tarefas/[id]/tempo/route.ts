@@ -26,7 +26,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
     const { addSeconds, executor, startedAt, endedAt, note, autoStopped } =
       parsed.data;
-    await addTrackedSeconds(id, addSeconds, {
+    const trackedSeconds = await addTrackedSeconds(id, addSeconds, {
       executor,
       startedAt,
       endedAt,
@@ -34,7 +34,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       autoStopped,
       userId: user.id,
     });
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, trackedSeconds });
   } catch (error) {
     return handleApiError(error);
   }

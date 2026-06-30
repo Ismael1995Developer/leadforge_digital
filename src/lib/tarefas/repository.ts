@@ -189,7 +189,7 @@ export async function addTrackedSeconds(
     autoStopped?: boolean;
     userId?: string;
   } = {},
-): Promise<void> {
+): Promise<number> {
   const space = await getActiveSpaceId();
   const exists = await prisma.task.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
@@ -202,10 +202,11 @@ export async function addTrackedSeconds(
     ? new Date(opts.startedAt)
     : new Date(endedAt.getTime() - seconds * 1000);
 
-  await prisma.$transaction([
+  const [updated] = await prisma.$transaction([
     prisma.task.update({
       where: { id },
       data: { trackedSeconds: { increment: seconds } },
+      select: { trackedSeconds: true },
     }),
     prisma.taskTimeEntry.create({
       data: {
@@ -222,6 +223,9 @@ export async function addTrackedSeconds(
       },
     }),
   ]);
+  // Total acumulado da tarefa após somar esta sessão (usado pela UI p/ refletir
+  // o tempo na hora, sem depender de recarregar o quadro).
+  return updated.trackedSeconds;
 }
 
 /**

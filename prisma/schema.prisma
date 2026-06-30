@@ -717,6 +717,22 @@ model AdGoals {
   @@index([tenantId, space])
 }
 
+// ---------- MARCA / BRANDING POR ESPAÇO ----------
+// Logo e identidade visual customizáveis pelo painel (admin). Salvo no banco
+// porque o container Docker não tem disco persistente entre deploys. O logoData
+// armazena a imagem como data URI (data:image/png;base64,...) — logos são
+// pequenos (< 200 KB), cabe tranquilo em texto no Postgres.
+model SpaceBrand {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  space     String // marketing | solar | myfamily
+  logoData  String? // data URI base64 do logo
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, space])
+  @@index([tenantId, space])
+}
+
 // ---------- TICKETS / HELPDESK (abertura de chamado) ----------
 // Intake de chamados de uma página PÚBLICA (sem login) — o solicitante informa
 // e-mail/nome/descrição e consente com o uso dos dados (LGPD). A triagem é feita

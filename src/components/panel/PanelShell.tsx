@@ -21,6 +21,7 @@ import {
   Crosshair,
   Ticket,
   FolderArchive,
+  Palette,
   UserCog,
   UserCircle,
   Menu,
@@ -170,6 +171,12 @@ export function PanelShell({
       label: "Arquivos",
       icon: FolderArchive,
       show: Boolean(space.showFiles),
+    },
+    {
+      href: "/dashboard/marca",
+      label: "Marca",
+      icon: Palette,
+      show: isAdmin && Boolean(space.showTickets),
     },
     { href: boardHref, label: space.nav.board, icon: ListTodo, show: true },
     {

@@ -11,6 +11,7 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 const schema = z.object({
   email: z.string().email("E-mail inválido"),
   password: z.string().min(1, "Senha obrigatória"),
+  token: z.string().trim().optional(),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -22,6 +23,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [show2fa, setShow2fa] = useState(false);
   const [remember, setRemember] = useState(true);
 
   const {
@@ -58,13 +60,15 @@ export default function LoginPage() {
     const result = await signIn("credentials", {
       email: data.email,
       password: data.password,
+      token: data.token,
       redirect: false,
     });
 
     setLoading(false);
 
     if (result?.error) {
-      setError("E-mail ou senha incorretos.");
+      setError("E-mail, senha ou código de verificação incorretos.");
+      setShow2fa(true); // revela o campo 2FA para quem o ativou
     } else {
       router.push("/dashboard");
     }
@@ -148,6 +152,33 @@ export default function LoginPage() {
                 </p>
               )}
             </div>
+
+            {/* Código 2FA (opcional — só quem ativou) */}
+            {show2fa ? (
+              <div>
+                <label className="block text-sm font-medium text-navy-100/70 mb-1.5">
+                  Código de verificação (2FA)
+                </label>
+                <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  {...register("token")}
+                  placeholder="000000 ou código de backup"
+                  className="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white placeholder-navy-100/30 focus:outline-none focus:border-orange-500/50 focus:bg-white/8 transition-all text-sm"
+                />
+                <p className="mt-1 text-xs text-navy-100/40">
+                  Use o código do seu app autenticador ou um código de backup.
+                </p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShow2fa(true)}
+                className="text-xs text-navy-100/50 transition-colors hover:text-orange-300"
+              >
+                Tenho um código de verificação (2FA)
+              </button>
+            )}
 
             {/* Lembrar de mim */}
             <label className="flex cursor-pointer select-none items-center gap-2.5 text-sm text-navy-100/70">

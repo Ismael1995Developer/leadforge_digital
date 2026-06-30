@@ -20,6 +20,7 @@ import {
   Timer,
   Crosshair,
   UserCog,
+  UserCircle,
   Menu,
   X,
 } from "lucide-react";
@@ -162,6 +163,12 @@ export function PanelShell({
       label: "Foco",
       icon: Crosshair,
       show: !space.showProjects,
+    },
+    {
+      href: "/dashboard/conta",
+      label: "Conta",
+      icon: UserCircle,
+      show: true,
     },
     {
       href: "/dashboard/usuarios",

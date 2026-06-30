@@ -5,10 +5,17 @@ import { z } from "zod";
 import { authConfig } from "./auth.config";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, resetRateLimit } from "@/lib/rate-limit";
+import {
+  verifyTotp,
+  decryptTotpSecret,
+  matchBackupCode,
+} from "@/lib/2fa/service";
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
+  // Código 2FA (TOTP ou de backup) — exigido só se o usuário ativou.
+  token: z.string().trim().optional(),
 });
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -31,6 +38,33 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         const valid = await bcrypt.compare(parsed.data.password, user.password);
         if (!valid) return null;
+
+        // 2FA: só exige se o usuário ativou (senão login segue como antes).
+        if (user.twoFactorEnabled) {
+          const code = (parsed.data.token ?? "").replace(/\s+/g, "");
+          if (!code) return null;
+
+          let ok = false;
+          if (user.twoFactorSecret) {
+            const secret = decryptTotpSecret(user.twoFactorSecret);
+            if (secret) ok = verifyTotp(secret, code);
+          }
+          // Fallback: código de backup (uso único → consome ao usar).
+          if (!ok && user.twoFactorBackupCodes.length) {
+            const idx = await matchBackupCode(user.twoFactorBackupCodes, code);
+            if (idx >= 0) {
+              ok = true;
+              const remaining = user.twoFactorBackupCodes.filter(
+                (_, i) => i !== idx,
+              );
+              await prisma.user.update({
+                where: { id: user.id },
+                data: { twoFactorBackupCodes: remaining },
+              });
+            }
+          }
+          if (!ok) return null;
+        }
 
         resetRateLimit(key); // sucesso → zera o contador
         return {

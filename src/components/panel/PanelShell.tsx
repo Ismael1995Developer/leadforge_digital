@@ -19,6 +19,7 @@ import {
   Megaphone,
   Timer,
   Crosshair,
+  Ticket,
   UserCog,
   UserCircle,
   Menu,
@@ -156,6 +157,12 @@ export function PanelShell({
       label: "Jornada",
       icon: Timer,
       show: Boolean(space.showJourney),
+    },
+    {
+      href: "/dashboard/tickets",
+      label: "Tickets",
+      icon: Ticket,
+      show: Boolean(space.showTickets),
     },
     { href: boardHref, label: space.nav.board, icon: ListTodo, show: true },
     {

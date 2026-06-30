@@ -17,8 +17,8 @@ export interface AddressValues {
 interface AddressFieldsetProps {
   values: AddressValues;
   onChange: (key: keyof AddressValues, value: string) => void;
-  /** Cor de destaque (cyan para Projetos/Solar, orange para outros espaços). */
-  accent?: "cyan" | "orange";
+  /** Cor de destaque do foco (cyan: Solar; orange: Marketing; emerald: MyFamily). */
+  accent?: "cyan" | "orange" | "emerald";
   title?: string;
 }
 
@@ -40,7 +40,9 @@ export function AddressFieldset({
   const ring =
     accent === "cyan"
       ? "focus:border-cyan-400/60 focus:ring-cyan-400/40"
-      : "focus:border-orange-400/60 focus:ring-orange-400/40";
+      : accent === "emerald"
+        ? "focus:border-emerald-400/60 focus:ring-emerald-400/40"
+        : "focus:border-orange-400/60 focus:ring-orange-400/40";
   const inputCls = `w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:outline-none focus:ring-1 ${ring}`;
   const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 

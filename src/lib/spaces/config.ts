@@ -62,6 +62,10 @@ export interface SpaceConfig {
   showCampaigns?: boolean;
   /** Exibe a aba Jornada de Trabalho (análise de tempo executado por tarefa). */
   showJourney?: boolean;
+  /** Exibe a aba Tickets/Helpdesk (triagem de chamados abertos pela página
+   *  pública /abrir-chamado/[espaço]). A config do formulário fica em
+   *  src/lib/tickets/form-config.ts. */
+  showTickets?: boolean;
   /** Permite vincular um colaborador responsável à tarefa (em vez de cliente). */
   showAssignee?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
@@ -201,6 +205,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showAutomations: false,
     showJourney: true,
     showAssignee: true,
+    showTickets: true,
     segments: [],
     nav: { home: "Meu Dia", board: "Tarefas" },
     board: {

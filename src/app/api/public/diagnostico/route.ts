@@ -30,6 +30,8 @@ const schema = z.object({
     .optional()
     .or(z.literal("")),
   site: z.string().trim().min(3, "Informe o endereço do site").max(200),
+  // consentimento LGPD — obrigatório para criar o lead.
+  consent: z.boolean().optional(),
   // honeypot — bots costumam preencher; se vier, descarta silenciosamente.
   fax: z.string().max(0).optional().or(z.literal("")),
 });
@@ -69,6 +71,14 @@ export async function POST(req: NextRequest) {
     if (data.fax) {
       lastByIp.set(ip, Date.now());
       return NextResponse.json({ ok: true });
+    }
+
+    // Consentimento LGPD obrigatório (backstop — o form já exige).
+    if (!data.consent) {
+      return NextResponse.json(
+        { error: "É necessário autorizar o uso dos dados para contato." },
+        { status: 400 },
+      );
     }
 
     const url = normalizeSiteUrl(data.site);
@@ -119,7 +129,9 @@ export async function POST(req: NextRequest) {
           status: "LEAD",
           notes: `Diagnóstico do site ${result.url}: nota ${result.score}/100${
             result.reachable ? "" : " (site fora do ar)"
-          }. ${failingSummary(result)}`,
+          }. ${failingSummary(result)} Consentimento LGPD: autorizou o contato em ${new Date().toLocaleString(
+            "pt-BR",
+          )}.`,
         },
       });
       await prisma.deal.create({

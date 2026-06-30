@@ -90,6 +90,7 @@ export function DiagnosticoClient() {
   const [whatsapp, setWhatsapp] = useState("");
   const [email, setEmail] = useState("");
   const [fax, setFax] = useState(""); // honeypot
+  const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DiagnosticResult | null>(null);
@@ -102,7 +103,7 @@ export function DiagnosticoClient() {
       const res = await fetch("/api/public/diagnostico", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ site, nome, whatsapp, email, fax }),
+        body: JSON.stringify({ site, nome, whatsapp, email, fax, consent }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Não foi possível analisar.");
@@ -263,6 +264,29 @@ export function DiagnosticoClient() {
         aria-hidden="true"
       />
 
+      {/* Consentimento LGPD — obrigatório */}
+      <label className="mb-4 flex cursor-pointer items-start gap-2.5 text-xs text-navy-800/70 dark:text-navy-100/60">
+        <input
+          type="checkbox"
+          checked={consent}
+          onChange={(e) => setConsent(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 accent-orange-500"
+        />
+        <span>
+          Autorizo o contato da LeadForge Digital pelos dados informados e o uso
+          deles para esta finalidade, conforme a{" "}
+          <a
+            href="/politicas/privacidade"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-orange-500 underline hover:text-orange-400"
+          >
+            Política de Privacidade
+          </a>
+          .
+        </span>
+      </label>
+
       {error && (
         <p className="mb-4 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-500">
           {error}
@@ -271,7 +295,7 @@ export function DiagnosticoClient() {
 
       <button
         type="submit"
-        disabled={loading}
+        disabled={loading || !consent}
         className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-3 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.02] disabled:opacity-60"
       >
         {loading ? (

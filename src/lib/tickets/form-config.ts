@@ -125,7 +125,9 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
     showAddress: true,
     showDesiredDate: true,
     priorityNote: PRIORITY_NOTE,
-    notifyEmails: [], // cai no remetente SMTP; preencher para encaminhar à equipe
+    // Aviso automático de novo chamado para a caixa da equipe (reply-to vai
+    // para o solicitante, então dá pra responder direto do e-mail).
+    notifyEmails: ["contato@ismaelcode.dev.br"],
     supportContact: "contato@ismaelcode.dev.br",
   },
 

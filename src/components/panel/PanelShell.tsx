@@ -20,6 +20,7 @@ import {
   Timer,
   Crosshair,
   Ticket,
+  FolderArchive,
   UserCog,
   UserCircle,
   Menu,
@@ -163,6 +164,12 @@ export function PanelShell({
       label: "Tickets",
       icon: Ticket,
       show: Boolean(space.showTickets),
+    },
+    {
+      href: "/dashboard/arquivos",
+      label: "Arquivos",
+      icon: FolderArchive,
+      show: Boolean(space.showFiles),
     },
     { href: boardHref, label: space.nav.board, icon: ListTodo, show: true },
     {

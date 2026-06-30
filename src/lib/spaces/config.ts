@@ -66,6 +66,9 @@ export interface SpaceConfig {
    *  pública /abrir-chamado/[espaço]). A config do formulário fica em
    *  src/lib/tickets/form-config.ts. */
   showTickets?: boolean;
+  /** Exibe a aba Arquivos (histórico de relatórios de arquivamento gerados pela
+   *  retenção de 30 dias). */
+  showFiles?: boolean;
   /** Permite vincular um colaborador responsável à tarefa (em vez de cliente). */
   showAssignee?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
@@ -111,6 +114,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showAutomations: true,
     showCampaigns: true,
     showJourney: true,
+    showFiles: true,
     segments: [
       "beleza",
       "advocacia",
@@ -157,6 +161,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showAutomations: false,
     showProjects: true,
     showJourney: true,
+    showFiles: true,
     segments: [
       "residencial",
       "comercial",
@@ -206,6 +211,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showJourney: true,
     showAssignee: true,
     showTickets: true,
+    showFiles: true,
     segments: [],
     nav: { home: "Meu Dia", board: "Tarefas" },
     board: {

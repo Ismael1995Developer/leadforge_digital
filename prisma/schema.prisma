@@ -782,3 +782,24 @@ enum TicketStatus {
   CLOSED // fechado
   CANCELLED // cancelado/inválido
 }
+
+// ---------- ARQUIVOS / RELATÓRIOS ARQUIVADOS (retenção) ----------
+// Quando cards concluídos passam da retenção (30 dias), o job gera um relatório,
+// envia por e-mail e APAGA os cards do banco. O relatório fica guardado aqui
+// (aba "Arquivos") como histórico — o HTML completo é salvo no próprio banco
+// porque o container não tem disco persistente entre deploys.
+model ArchivedReport {
+  id          String    @id @default(cuid())
+  tenantId    String    @default("leadforge")
+  space       String // espaço de origem (marketing | solar | myfamily)
+  title       String // ex.: "Arquivamento de tarefas concluídas — 30/06/2026"
+  kind        String    @default("retention") // tipo do relatório
+  itemCount   Int       @default(0) // quantos cards foram arquivados/apagados
+  cutoff      DateTime? // data de corte usada (concluídos antes disso)
+  summary     String? // resumo curto (texto)
+  html        String // relatório completo em HTML
+  createdById String? // quando gerado manualmente; null = automático (cron)
+  createdAt   DateTime  @default(now())
+
+  @@index([tenantId, space, createdAt])
+}

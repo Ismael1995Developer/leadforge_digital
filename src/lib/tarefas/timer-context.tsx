@@ -66,6 +66,8 @@ interface TaskTimerContextValue {
     executor?: Executor,
     title?: string,
   ) => void;
+  /** Pausa/salva TODOS os timers em andamento e inicia só este (uso: reunião). */
+  startSolo: (taskId: string, title?: string) => Promise<void>;
   stop: (taskId: string) => Promise<void>;
   stopAll: () => Promise<void>;
   /** Horário de trabalho do usuário logado (null se não definido). */
@@ -81,6 +83,7 @@ const TaskTimerContext = createContext<TaskTimerContextValue>({
   secondsOf: () => 0,
   totalOf: () => undefined,
   start: () => {},
+  startSolo: async () => {},
   stop: async () => {},
   stopAll: async () => {},
   schedule: null,
@@ -287,6 +290,16 @@ export function TaskTimerProvider({
     [sync, setTotal],
   );
 
+  // Inicia SÓ este timer: pausa/salva todos os outros antes (uso: reunião, que
+  // deve ser a única atividade cronometrada enquanto acontece).
+  const startSolo = useCallback(
+    async (taskId: string, title = "Reunião"): Promise<void> => {
+      await stopAll();
+      start(taskId, 0, "HUMAN", title);
+    },
+    [stopAll, start],
+  );
+
   const stop = useCallback(
     async (taskId: string): Promise<void> => {
       const t = mapRef.current[taskId];
@@ -351,6 +364,7 @@ export function TaskTimerProvider({
         secondsOf,
         totalOf,
         start,
+        startSolo,
         stop,
         stopAll,
         schedule,

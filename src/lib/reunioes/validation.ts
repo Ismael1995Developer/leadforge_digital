@@ -1,0 +1,94 @@
+/**
+ * Schemas de validação (Zod) do módulo de Reuniões — fonte única para API e UI.
+ */
+
+import { z } from "zod";
+
+const emptyToUndef = (v: unknown): unknown =>
+  typeof v === "string" && v.trim() === "" ? undefined : v;
+
+const optDate = z.preprocess(
+  emptyToUndef,
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida")
+    .optional(),
+);
+
+const priorityEnum = z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]);
+
+/** Iniciar uma reunião: template + título. */
+export const startMeetingSchema = z.object({
+  templateRef: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(2, "Informe um título").max(200),
+});
+
+const answerSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  label: z.string().trim().max(200),
+  value: z.string().max(5000),
+});
+
+const itemSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  text: z.string().trim().min(1).max(500),
+  note: z.string().max(1000).optional(),
+  done: z.boolean(),
+});
+
+/** Autosave da sala: respostas / itens / notas (todos opcionais). */
+export const updateMeetingSchema = z.object({
+  answers: z.array(answerSchema).max(50).optional(),
+  items: z.array(itemSchema).max(200).optional(),
+  notes: z.preprocess(emptyToUndef, z.string().max(5000).optional()),
+});
+
+const specSchema = z.object({
+  itemId: z.string().trim().min(1).max(80),
+  mode: z.enum(["own", "group", "ignore"]),
+  dueDate: optDate,
+  priority: z.preprocess(emptyToUndef, priorityEnum.optional()),
+});
+
+/** Encerrar a reunião: o que fazer com cada item + tarefa agrupada opcional. */
+export const endMeetingSchema = z.object({
+  specs: z.array(specSchema).max(200),
+  groupTitle: z.preprocess(emptyToUndef, z.string().trim().max(200).optional()),
+  groupDueDate: optDate,
+  groupPriority: z.preprocess(emptyToUndef, priorityEnum.optional()),
+});
+
+const questionSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  label: z.string().trim().min(1).max(200),
+  type: z.enum(["text", "textarea", "select"]),
+  options: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
+  hint: z.string().trim().max(200).optional(),
+  required: z.boolean().optional(),
+});
+
+const templateItemSchema = z.object({
+  text: z.string().trim().min(1).max(500),
+});
+
+/** CRUD de template customizado. */
+export const templateSchema = z.object({
+  name: z.string().trim().min(2, "Informe um nome").max(120),
+  description: z.preprocess(
+    emptyToUndef,
+    z.string().trim().max(400).optional(),
+  ),
+  /** null/undefined = disponível em todos os espaços. */
+  space: z.preprocess(
+    emptyToUndef,
+    z.enum(["marketing", "solar", "myfamily"]).optional().nullable(),
+  ),
+  questions: z.array(questionSchema).max(50),
+  defaultItems: z.array(templateItemSchema).max(100),
+  builtinSlug: z.preprocess(emptyToUndef, z.string().trim().max(80).optional()),
+});
+
+export type StartMeetingInput = z.infer<typeof startMeetingSchema>;
+export type UpdateMeetingInput = z.infer<typeof updateMeetingSchema>;
+export type EndMeetingInput = z.infer<typeof endMeetingSchema>;
+export type TemplateInput = z.infer<typeof templateSchema>;

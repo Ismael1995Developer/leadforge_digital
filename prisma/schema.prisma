@@ -819,3 +819,60 @@ model ArchivedReport {
 
   @@index([tenantId, space, createdAt])
 }
+
+// ---------- REUNIÕES (fluxo de reunião cronometrada) ----------
+// Ao iniciar uma reunião, o painel pausa os demais cronômetros e inicia o da
+// reunião, ancorado numa Task real (taskId) — assim o tempo entra na Jornada de
+// Trabalho reusando TaskTimeEntry, sem infra nova. Durante a reunião coletamos
+// respostas (perguntas do template) e montamos um checklist ao vivo; ao encerrar,
+// cada item pode virar uma tarefa própria ou ser agrupado numa tarefa única.
+// Config-driven por template (3 built-in + customizáveis). Reutilizável nos 3
+// espaços (marketing | solar | myfamily).
+model Meeting {
+  id          String        @id @default(cuid())
+  tenantId    String        @default("leadforge")
+  space       String // marketing | solar | myfamily
+  taskId      String? // tarefa-âncora que carrega o tempo cronometrado (→ Jornada)
+  templateRef String? // slug do built-in ou MeetingTemplate.id usado
+  title       String
+  status      MeetingStatus @default(IN_PROGRESS)
+  answers     Json? // respostas das perguntas [{ id, label, value }]
+  items       Json? // itens de checklist/pauta [{ id, text, note, done }]
+  notes       String? // anotações livres da reunião
+  startedAt   DateTime      @default(now())
+  endedAt     DateTime?
+  durationSeconds Int       @default(0) // duração final (do total da tarefa-âncora)
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime? // soft delete
+
+  @@index([tenantId, space, status])
+}
+
+enum MeetingStatus {
+  IN_PROGRESS // reunião em andamento (sala aberta)
+  ENDED // encerrada (tarefas geradas)
+  CANCELLED // descartada
+}
+
+// Template de reunião: perguntas e itens de checklist pré-carregados. Há 3
+// built-in (em src/lib/reunioes/templates.ts) e o usuário pode criar/duplicar os
+// seus aqui. space null = disponível em todos os espaços.
+model MeetingTemplate {
+  id           String    @id @default(cuid())
+  tenantId     String    @default("leadforge")
+  space        String? // null = todos os espaços
+  name         String
+  description  String?
+  questions    Json // [{ id, label, type: "text"|"textarea"|"select", options?, required? }]
+  defaultItems Json // [{ text }]
+  builtinSlug  String? // origem, quando duplicado de um built-in
+  active       Boolean   @default(true)
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  @@index([tenantId, space, active])
+}

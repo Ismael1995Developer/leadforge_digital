@@ -20,7 +20,8 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ListTodo, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { ListTodo, Plus, Trash2, Presentation } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { TarefaForm } from "./TarefaForm";
 import { TarefaCard } from "./TarefaCard";
@@ -249,17 +250,28 @@ export function TarefasBoard({
           <ListTodo className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">{space.nav.board}</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setCreateStatus(space.board.defaultStatus);
-            setShowCreate(true);
-          }}
-          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-        >
-          <Plus className="h-4 w-4" />
-          Novo
-        </button>
+        <div className="flex gap-2">
+          {space.showMeetings && (
+            <Link
+              href="/dashboard/reunioes?start=1"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-semibold text-navy-100/70 transition-colors hover:bg-white/5"
+            >
+              <Presentation className="h-4 w-4" />
+              Reunião
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setCreateStatus(space.board.defaultStatus);
+              setShowCreate(true);
+            }}
+            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+          >
+            <Plus className="h-4 w-4" />
+            Novo
+          </button>
+        </div>
       </div>
 
       {loading ? (

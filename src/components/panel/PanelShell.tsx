@@ -19,6 +19,7 @@ import {
   Megaphone,
   Timer,
   Crosshair,
+  Presentation,
   Ticket,
   FolderArchive,
   Palette,
@@ -177,6 +178,12 @@ export function PanelShell({
       label: "Marca",
       icon: Palette,
       show: isAdmin && Boolean(space.showTickets),
+    },
+    {
+      href: "/dashboard/reunioes",
+      label: "Reuniões",
+      icon: Presentation,
+      show: Boolean(space.showMeetings),
     },
     { href: boardHref, label: space.nav.board, icon: ListTodo, show: true },
     {

@@ -21,3 +21,6 @@ docker/Dockerfile
 
 # Documentação autoral (plano de engenharia etc.) — não reformatar
 docs/
+
+# Serviço wpp-gateway — projeto Node separado (formatação própria)
+gateway/

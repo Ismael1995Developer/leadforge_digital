@@ -19,6 +19,11 @@ services:
     env_file:
       - .env
 
+    # URL interna do gateway de WhatsApp (mesma rede Docker; não é pública).
+    # O WPP_GATEWAY_TOKEN vem do .env compartilhado e precisa bater com o gateway.
+    environment:
+      - WPP_GATEWAY_URL=http://wpp-gateway:8080
+
     # Diretório de uploads persistente (documentos dos projetos). O container
     # é recriado a cada deploy do Watchtower; o volume preserva os arquivos.
     # Garanta UPLOAD_DIR=/app/uploads no .env da VPS.
@@ -42,8 +47,53 @@ services:
     networks:
       - npm_default
 
+  # Gateway de WhatsApp (Baileys). Container próprio para isolar a conexão
+  # persistente do Next — sobrevive aos redeploys do site sem perder as sessões.
+  # NÃO expõe portas: só é acessível pelo `website` dentro da rede npm_default.
+  wpp-gateway:
+    image: ismaelcodedev/wpp-gateway:latest
+    container_name: wpp-gateway
+    restart: unless-stopped
+
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+    # WPP_GATEWAY_TOKEN vem do .env compartilhado (mesmo segredo do website).
+    env_file:
+      - .env
+
+    # Config não-secreta do gateway (sobrescreve o que vier do .env).
+    environment:
+      - PORT=8080
+      - WPP_SESSIONS_DIR=/app/sessions
+      - WPP_ALLOWED_SESSIONS=marketing,solar,myfamily
+      - LOG_LEVEL=info
+
+    # Credenciais Baileys + cache de conversas. Persistem entre deploys — sem
+    # isto, cada atualização exigiria reler o QR de todos os números.
+    volumes:
+      - wpp_sessions:/app/sessions
+
+    # Baileys é leve; 3 sessões cabem folgadas aqui. Limite próprio para não
+    # competir com os 512m do Next.
+    mem_limit: 320m
+    cpus: "0.35"
+
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "wget -qO- http://127.0.0.1:8080/health >/dev/null || exit 1"
+      interval: 60s
+      timeout: 3s
+      retries: 2
+      start_period: 20s
+
+    networks:
+      - npm_default
+
 volumes:
   leadforge_uploads:
+  wpp_sessions:
 
 networks:
   npm_default:

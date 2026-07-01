@@ -1,0 +1,387 @@
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+import makeWASocket, {
+  Browsers,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+  type ConnectionState,
+  type WAMessage,
+  type WASocket,
+} from "@whiskeysockets/baileys";
+import type { Boom } from "@hapi/boom";
+import { baileysLogger, logger } from "./logger";
+import { SessionStore } from "./store";
+import type {
+  SessionEvent,
+  SessionState,
+  SessionStatus,
+  WaChat,
+  WaMessage,
+  WaMessageType,
+} from "./types";
+
+// Anti-ban: espaça os envios com um atraso base + jitter aleatório.
+const SEND_MIN_DELAY_MS = 700;
+const SEND_JITTER_MS = 900;
+const RECONNECT_DELAY_MS = 2500;
+
+/**
+ * Uma conexão de WhatsApp (uma conta). Encapsula o socket Baileys, o ciclo de
+ * vida (QR → conectando → conectado → reconexão), a ingestão de mensagens para o
+ * store e o envio de texto. Publica eventos no `emitter` (consumidos pelo SSE).
+ */
+export class WaSession {
+  readonly id: string;
+  readonly emitter = new EventEmitter();
+  private readonly dir: string;
+  private readonly store: SessionStore;
+  private sock: WASocket | null = null;
+  private status: SessionStatus = "disconnected";
+  private qr: string | undefined;
+  private phone: string | undefined;
+  private starting = false;
+  private closedByUser = false;
+  private lastSendAt = 0;
+
+  constructor(id: string, sessionsDir: string) {
+    this.id = id;
+    this.dir = path.join(sessionsDir, id);
+    fs.mkdirSync(this.dir, { recursive: true });
+    this.store = new SessionStore(this.dir);
+    this.emitter.setMaxListeners(50);
+  }
+
+  getStore(): SessionStore {
+    return this.store;
+  }
+
+  state(): SessionState {
+    return {
+      id: this.id,
+      status: this.status,
+      phone: this.phone,
+      qr: this.qr,
+      updatedAt: Date.now(),
+    };
+  }
+
+  private emit(event: SessionEvent): void {
+    this.emitter.emit("event", event);
+  }
+
+  private setStatus(status: SessionStatus, extra?: { qr?: string; phone?: string }): void {
+    this.status = status;
+    if (extra && "qr" in extra) this.qr = extra.qr;
+    if (extra?.phone) this.phone = extra.phone;
+    if (status === "connected") this.qr = undefined;
+    if (status === "disconnected") {
+      this.qr = undefined;
+      this.phone = undefined;
+    }
+    this.emit({ type: "status", state: this.state() });
+  }
+
+  /** Inicia (ou retoma) a conexão. Idempotente enquanto já ativa. */
+  async start(): Promise<SessionState> {
+    if (
+      this.sock &&
+      (this.status === "connected" || this.status === "connecting" || this.status === "qr")
+    ) {
+      return this.state();
+    }
+    if (this.starting) return this.state();
+    this.starting = true;
+    this.closedByUser = false;
+    try {
+      const { state, saveCreds } = await useMultiFileAuthState(this.dir);
+      const { version } = await fetchLatestBaileysVersion();
+      const sock = makeWASocket({
+        version,
+        auth: state,
+        // pino satisfaz a interface do Baileys; cast evita atrito de tipos.
+        logger: baileysLogger as never,
+        browser: Browsers.appropriate("Desktop"),
+        markOnlineOnConnect: false, // anti-ban + mantém notificações no celular
+        syncFullHistory: false,
+        generateHighQualityLinkPreview: false,
+      });
+      this.sock = sock;
+      this.setStatus("connecting");
+
+      sock.ev.on("creds.update", saveCreds);
+      sock.ev.on("connection.update", (u) => this.onConnectionUpdate(u));
+      sock.ev.on("messaging-history.set", (h) => {
+        for (const c of h.contacts ?? []) {
+          if (c.id) {
+            this.store.upsertContact({
+              id: c.id,
+              name: c.name ?? undefined,
+              notify: c.notify ?? undefined,
+            });
+          }
+        }
+        for (const chat of h.chats ?? []) this.ingestChatMeta(chat);
+        for (const msg of h.messages ?? []) this.ingestMessage(msg, false);
+      });
+      sock.ev.on("messages.upsert", ({ messages, type }) => {
+        if (type !== "notify" && type !== "append") return;
+        for (const msg of messages) this.ingestMessage(msg, type === "notify");
+      });
+      sock.ev.on("contacts.upsert", (contacts) => {
+        for (const c of contacts) {
+          this.store.upsertContact({
+            id: c.id,
+            name: c.name ?? undefined,
+            notify: c.notify ?? undefined,
+          });
+        }
+      });
+      sock.ev.on("contacts.update", (contacts) => {
+        for (const c of contacts) {
+          if (c.id) {
+            this.store.upsertContact({
+              id: c.id,
+              name: c.name ?? undefined,
+              notify: c.notify ?? undefined,
+            });
+          }
+        }
+      });
+    } catch (err) {
+      logger.error({ session: this.id, err }, "falha ao iniciar sessão");
+      this.setStatus("disconnected");
+    } finally {
+      this.starting = false;
+    }
+    return this.state();
+  }
+
+  private onConnectionUpdate(update: Partial<ConnectionState>): void {
+    const { connection, lastDisconnect, qr } = update;
+
+    if (qr) {
+      this.setStatus("qr", { qr });
+      this.emit({ type: "qr", qr });
+    }
+
+    if (connection === "open") {
+      const jid = this.sock?.user?.id ?? "";
+      this.setStatus("connected", { phone: jid ? jidToNumber(jid) : undefined });
+      logger.info({ session: this.id, phone: this.phone }, "sessão conectada");
+    } else if (connection === "close") {
+      const statusCode = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
+      const loggedOut = statusCode === DisconnectReason.loggedOut;
+      this.sock = null;
+      if (loggedOut || this.closedByUser) {
+        this.setStatus("disconnected");
+        logger.warn({ session: this.id }, "sessão encerrada");
+      } else {
+        this.setStatus("connecting");
+        logger.warn({ session: this.id, statusCode }, "conexão caiu — reconectando");
+        setTimeout(() => {
+          void this.start();
+        }, RECONNECT_DELAY_MS);
+      }
+    }
+  }
+
+  private ingestChatMeta(chat: { id?: string | null; name?: string | null; unreadCount?: number | null; conversationTimestamp?: unknown }): void {
+    const jid = chat.id;
+    if (!jid || jid === "status@broadcast") return;
+    const ts = toNum(chat.conversationTimestamp);
+    const existing = this.store.getChat(jid);
+    this.store.upsertChat({
+      id: jid,
+      name: this.store.contactName(jid) || chat.name || existing?.name || jidToNumber(jid),
+      isGroup: jid.endsWith("@g.us"),
+      timestamp: existing ? Math.max(existing.timestamp, ts) : ts,
+      lastText: existing?.lastText ?? "",
+      lastFromMe: existing?.lastFromMe ?? false,
+      unread: toNum(chat.unreadCount) || existing?.unread || 0,
+    });
+  }
+
+  private ingestMessage(msg: WAMessage, live: boolean): void {
+    const jid = msg.key?.remoteJid;
+    if (!jid || jid === "status@broadcast") return;
+
+    const fromMe = Boolean(msg.key?.fromMe);
+    const id = msg.key?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const timestamp = toNum(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
+    const { text, type } = extractContent(msg);
+    const pushName = msg.pushName ?? undefined;
+
+    const waMsg: WaMessage = { id, chatId: jid, fromMe, timestamp, text, type, pushName };
+    const isNew = this.store.addMessage(waMsg);
+    if (!isNew) return;
+
+    const existing = this.store.getChat(jid);
+    const chat: WaChat = {
+      id: jid,
+      name: this.store.contactName(jid) || pushName || existing?.name || jidToNumber(jid),
+      isGroup: jid.endsWith("@g.us"),
+      timestamp,
+      lastText: text || placeholderFor(type),
+      lastFromMe: fromMe,
+      unread: live && !fromMe ? (existing?.unread ?? 0) + 1 : (existing?.unread ?? 0),
+    };
+    this.store.upsertChat(chat);
+
+    if (live) {
+      this.emit({ type: "message", message: waMsg });
+      this.emit({ type: "chat", chat });
+    }
+  }
+
+  /** Envia uma mensagem de texto. Lança se a sessão não estiver conectada. */
+  async send(jidInput: string, text: string): Promise<WaMessage> {
+    if (!this.sock || this.status !== "connected") {
+      throw new Error("Sessão não conectada");
+    }
+    const jid = normalizeJid(jidInput);
+    await this.throttle();
+    const sent = await this.sock.sendMessage(jid, { text });
+
+    const waMsg: WaMessage = {
+      id: sent?.key?.id ?? `${Date.now()}`,
+      chatId: jid,
+      fromMe: true,
+      timestamp: toNum(sent?.messageTimestamp) || Math.floor(Date.now() / 1000),
+      text,
+      type: "text",
+    };
+    this.store.addMessage(waMsg);
+
+    const existing = this.store.getChat(jid);
+    const chat: WaChat = {
+      id: jid,
+      name: existing?.name || this.store.contactName(jid) || jidToNumber(jid),
+      isGroup: jid.endsWith("@g.us"),
+      timestamp: waMsg.timestamp,
+      lastText: text,
+      lastFromMe: true,
+      unread: 0,
+    };
+    this.store.upsertChat(chat);
+
+    this.emit({ type: "message", message: waMsg });
+    this.emit({ type: "chat", chat });
+    return waMsg;
+  }
+
+  /** Zera o contador de não-lidas localmente (sem enviar recibo de leitura). */
+  markRead(jid: string): void {
+    const chat = this.store.markRead(jid);
+    if (chat) this.emit({ type: "chat", chat });
+  }
+
+  /** Encerra a sessão e apaga credenciais + cache (força novo QR). */
+  async logout(): Promise<void> {
+    this.closedByUser = true;
+    try {
+      await this.sock?.logout();
+    } catch {
+      /* pode falhar se já offline */
+    }
+    try {
+      this.sock?.end(undefined);
+    } catch {
+      /* ignora */
+    }
+    this.sock = null;
+    this.store.clear();
+    try {
+      fs.rmSync(this.dir, { recursive: true, force: true });
+      fs.mkdirSync(this.dir, { recursive: true });
+    } catch {
+      /* ignora */
+    }
+    this.setStatus("disconnected");
+  }
+
+  private async throttle(): Promise<void> {
+    const now = Date.now();
+    const base = Math.max(0, this.lastSendAt + SEND_MIN_DELAY_MS - now);
+    const wait = base + Math.floor(Math.random() * SEND_JITTER_MS);
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    this.lastSendAt = Date.now();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Converte number | Long | string do protobuf para number seguro. */
+function toNum(value: unknown): number {
+  if (value == null) return 0;
+  if (typeof value === "number") return value;
+  if (typeof value === "object" && typeof (value as { toNumber?: () => number }).toNumber === "function") {
+    return (value as { toNumber: () => number }).toNumber();
+  }
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function jidToNumber(jid: string): string {
+  const user = jid.split("@")[0] ?? jid;
+  return user.split(":")[0] ?? user;
+}
+
+function normalizeJid(input: string): string {
+  if (input.includes("@")) return input;
+  const digits = input.replace(/\D/g, "");
+  return `${digits}@s.whatsapp.net`;
+}
+
+function placeholderFor(type: WaMessageType): string {
+  switch (type) {
+    case "image":
+      return "📷 Imagem";
+    case "video":
+      return "🎬 Vídeo";
+    case "audio":
+      return "🎙️ Áudio";
+    case "document":
+      return "📄 Documento";
+    case "sticker":
+      return "🩷 Figurinha";
+    case "location":
+      return "📍 Localização";
+    case "contact":
+      return "👤 Contato";
+    default:
+      return "Mensagem";
+  }
+}
+
+function extractContent(msg: WAMessage): { text: string; type: WaMessageType } {
+  const m = msg.message;
+  if (!m) return { text: "", type: "other" };
+
+  const inner =
+    m.ephemeralMessage?.message ??
+    m.viewOnceMessage?.message ??
+    m.viewOnceMessageV2?.message ??
+    m.viewOnceMessageV2Extension?.message;
+  if (inner) return extractContent({ ...msg, message: inner });
+
+  if (m.conversation) return { text: m.conversation, type: "text" };
+  if (m.extendedTextMessage?.text) return { text: m.extendedTextMessage.text, type: "text" };
+  if (m.imageMessage) return { text: m.imageMessage.caption ?? "", type: "image" };
+  if (m.videoMessage) return { text: m.videoMessage.caption ?? "", type: "video" };
+  if (m.audioMessage) return { text: "", type: "audio" };
+  if (m.documentMessage) return { text: m.documentMessage.fileName ?? "", type: "document" };
+  if (m.documentWithCaptionMessage?.message?.documentMessage) {
+    return {
+      text: m.documentWithCaptionMessage.message.documentMessage.fileName ?? "",
+      type: "document",
+    };
+  }
+  if (m.stickerMessage) return { text: "", type: "sticker" };
+  if (m.locationMessage) return { text: "", type: "location" };
+  if (m.contactMessage || m.contactsArrayMessage) return { text: "", type: "contact" };
+  return { text: "", type: "other" };
+}

@@ -1,0 +1,45 @@
+/**
+ * GET /api/painel/whatsapp/accounts — contas de WhatsApp que o usuário pode ver
+ * (= espaços permitidos) já com o status ao vivo do gateway. Se o gateway estiver
+ * fora, devolve status "unknown" sem quebrar a UI.
+ */
+
+import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import { getAllowedSpaceIds } from "@/lib/spaces/server";
+import { SPACES } from "@/lib/spaces/config";
+import { gwJson } from "@/lib/whatsapp/gateway";
+import type { SessionState, WaAccount } from "@/lib/whatsapp/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    await requireAuth();
+    const allowed = await getAllowedSpaceIds();
+
+    let states: SessionState[] = [];
+    try {
+      const data = await gwJson<{ sessions: SessionState[] }>("/sessions");
+      states = data.sessions;
+    } catch {
+      /* gateway offline → status "unknown" */
+    }
+
+    const accounts: WaAccount[] = allowed.map((id) => {
+      const state = states.find((s) => s.id === id);
+      return {
+        id,
+        label: SPACES[id].name,
+        status: state?.status ?? "unknown",
+        phone: state?.phone,
+      };
+    });
+
+    return NextResponse.json({ accounts });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

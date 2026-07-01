@@ -1,0 +1,131 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { WaChat, WaContact, WaMessage } from "./types";
+
+const MAX_MESSAGES_PER_CHAT = 100;
+const SAVE_DEBOUNCE_MS = 1000;
+
+interface Persisted {
+  chats: WaChat[];
+  contacts: WaContact[];
+  messages: Record<string, WaMessage[]>;
+}
+
+/**
+ * Cache leve por sessão (conversas, contatos e mensagens recentes) persistido em
+ * um único JSON no volume. Sem dependência nativa — suficiente para poucos
+ * números. Se o histórico crescer, dá para trocar por SQLite/Postgres sem mudar
+ * a interface pública.
+ */
+export class SessionStore {
+  private chats = new Map<string, WaChat>();
+  private contacts = new Map<string, WaContact>();
+  private messages = new Map<string, WaMessage[]>();
+  private saveTimer: NodeJS.Timeout | null = null;
+  private readonly file: string;
+
+  constructor(private readonly dir: string) {
+    this.file = path.join(dir, "store.json");
+    this.load();
+  }
+
+  private load(): void {
+    try {
+      if (!fs.existsSync(this.file)) return;
+      const raw = JSON.parse(fs.readFileSync(this.file, "utf8")) as Persisted;
+      for (const c of raw.chats ?? []) this.chats.set(c.id, c);
+      for (const c of raw.contacts ?? []) this.contacts.set(c.id, c);
+      for (const [jid, msgs] of Object.entries(raw.messages ?? {})) {
+        this.messages.set(jid, msgs);
+      }
+    } catch {
+      /* store corrompido → começa vazio */
+    }
+  }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.persist();
+    }, SAVE_DEBOUNCE_MS);
+  }
+
+  private persist(): void {
+    try {
+      fs.mkdirSync(this.dir, { recursive: true });
+      const data: Persisted = {
+        chats: [...this.chats.values()],
+        contacts: [...this.contacts.values()],
+        messages: Object.fromEntries(this.messages),
+      };
+      fs.writeFileSync(this.file, JSON.stringify(data));
+    } catch {
+      /* ignora falha de disco */
+    }
+  }
+
+  contactName(jid: string): string | undefined {
+    const c = this.contacts.get(jid);
+    return c?.name || c?.notify;
+  }
+
+  upsertContact(contact: WaContact): void {
+    const prev = this.contacts.get(contact.id);
+    this.contacts.set(contact.id, { ...prev, ...contact, id: contact.id });
+    this.scheduleSave();
+  }
+
+  getChat(jid: string): WaChat | undefined {
+    return this.chats.get(jid);
+  }
+
+  upsertChat(chat: WaChat): void {
+    this.chats.set(chat.id, chat);
+    this.scheduleSave();
+  }
+
+  getChats(): WaChat[] {
+    return [...this.chats.values()].sort((a, b) => b.timestamp - a.timestamp);
+  }
+
+  getMessages(jid: string, limit = 50): WaMessage[] {
+    const all = this.messages.get(jid) ?? [];
+    return all.slice(-limit);
+  }
+
+  /** Adiciona a mensagem (dedup por id) e devolve `true` se era nova. */
+  addMessage(msg: WaMessage): boolean {
+    const list = this.messages.get(msg.chatId) ?? [];
+    if (list.some((m) => m.id === msg.id)) return false;
+    list.push(msg);
+    list.sort((a, b) => a.timestamp - b.timestamp);
+    if (list.length > MAX_MESSAGES_PER_CHAT) {
+      list.splice(0, list.length - MAX_MESSAGES_PER_CHAT);
+    }
+    this.messages.set(msg.chatId, list);
+    this.scheduleSave();
+    return true;
+  }
+
+  markRead(jid: string): WaChat | undefined {
+    const chat = this.chats.get(jid);
+    if (chat && chat.unread !== 0) {
+      chat.unread = 0;
+      this.chats.set(jid, chat);
+      this.scheduleSave();
+    }
+    return chat;
+  }
+
+  clear(): void {
+    this.chats.clear();
+    this.contacts.clear();
+    this.messages.clear();
+    try {
+      if (fs.existsSync(this.file)) fs.rmSync(this.file);
+    } catch {
+      /* ignora */
+    }
+  }
+}

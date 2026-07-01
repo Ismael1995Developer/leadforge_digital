@@ -1,0 +1,46 @@
+import fs from "node:fs";
+import path from "node:path";
+
+/**
+ * Carrega um `.env` local (dev) sem depender do pacote dotenv. Em produção as
+ * variáveis vêm do docker-compose/`env_file`, então este arquivo não existe na
+ * imagem (está no .dockerignore) e a função é um no-op.
+ */
+function loadDotEnv(): void {
+  const file = path.resolve(process.cwd(), ".env");
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*?)\s*$/);
+    if (!match) continue;
+    const key = match[1];
+    if (!key || process.env[key] !== undefined) continue;
+    let value = match[2] ?? "";
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    process.env[key] = value;
+  }
+}
+
+loadDotEnv();
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`Variável de ambiente obrigatória ausente: ${name}`);
+  return value;
+}
+
+export const env = {
+  port: Number(process.env.PORT ?? 8080),
+  token: required("WPP_GATEWAY_TOKEN"),
+  sessionsDir: path.resolve(process.env.WPP_SESSIONS_DIR ?? "./sessions"),
+  allowedSessions: (process.env.WPP_ALLOWED_SESSIONS ?? "marketing,solar,myfamily")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+  logLevel: process.env.LOG_LEVEL ?? "info",
+  baileysLogLevel: process.env.BAILEYS_LOG_LEVEL ?? "silent",
+} as const;

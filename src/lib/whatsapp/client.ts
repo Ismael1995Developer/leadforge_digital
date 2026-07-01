@@ -1,0 +1,84 @@
+/**
+ * Helpers de fetch do browser para o módulo de WhatsApp. Falam com as rotas do
+ * painel (`/api/painel/whatsapp/*`) — nunca com o gateway direto. A autenticação
+ * vai pelo cookie do next-auth automaticamente.
+ */
+
+import type { SessionState, WaAccount, WaChat, WaMessage } from "./types";
+
+async function toJson<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let message = `Erro ${res.status}`;
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (body?.error) message = body.error;
+    } catch {
+      /* corpo não-JSON */
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as T;
+}
+
+const base = (account: string) => `/api/painel/whatsapp/${account}`;
+
+export async function fetchAccounts(): Promise<WaAccount[]> {
+  const data = await toJson<{ accounts: WaAccount[] }>(
+    await fetch("/api/painel/whatsapp/accounts"),
+  );
+  return data.accounts;
+}
+
+export async function fetchChats(account: string): Promise<WaChat[]> {
+  const data = await toJson<{ chats: WaChat[] }>(
+    await fetch(`${base(account)}/chats`),
+  );
+  return data.chats;
+}
+
+export async function fetchMessages(
+  account: string,
+  jid: string,
+): Promise<WaMessage[]> {
+  const data = await toJson<{ messages: WaMessage[] }>(
+    await fetch(`${base(account)}/messages?jid=${encodeURIComponent(jid)}`),
+  );
+  return data.messages;
+}
+
+export async function connectAccount(account: string): Promise<SessionState> {
+  const data = await toJson<{ state: SessionState }>(
+    await fetch(`${base(account)}/connect`, { method: "POST" }),
+  );
+  return data.state;
+}
+
+export async function logoutAccount(account: string): Promise<void> {
+  await toJson(await fetch(`${base(account)}/logout`, { method: "POST" }));
+}
+
+export async function sendMessage(
+  account: string,
+  jid: string,
+  text: string,
+): Promise<WaMessage> {
+  const data = await toJson<{ message: WaMessage }>(
+    await fetch(`${base(account)}/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jid, text }),
+    }),
+  );
+  return data.message;
+}
+
+export async function markChatRead(
+  account: string,
+  jid: string,
+): Promise<void> {
+  await fetch(`${base(account)}/read`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jid }),
+  }).catch(() => undefined);
+}

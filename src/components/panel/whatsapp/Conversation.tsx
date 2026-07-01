@@ -1,0 +1,160 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Loader2, Users } from "lucide-react";
+import { cn } from "@/utils/utils";
+import type { SpaceId } from "@/lib/spaces/config";
+import { fetchMessages } from "@/lib/whatsapp/client";
+import {
+  formatStamp,
+  initials,
+  isGroupJid,
+  jidToNumber,
+} from "@/lib/whatsapp/ui";
+import type { WaMessage, WaMessageType } from "@/lib/whatsapp/types";
+import { useWhatsApp } from "./WhatsAppProvider";
+import { MessageComposer } from "./MessageComposer";
+
+/** Conversa aberta: histórico (fetch) + mensagens ao vivo (assinatura SSE). */
+export function Conversation({
+  account,
+  jid,
+  showBack,
+}: {
+  account: SpaceId;
+  jid: string;
+  showBack?: boolean;
+}) {
+  const { chatsOf, openChat, subscribeMessages } = useWhatsApp();
+  const chat = chatsOf(account).find((c) => c.id === jid);
+  const name = chat?.name || jidToNumber(jid);
+  const group = chat?.isGroup || isGroupJid(jid);
+
+  const [messages, setMessages] = useState<WaMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetchMessages(account, jid)
+      .then((msgs) => {
+        if (active) {
+          setMessages(msgs);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
+
+    const unsubscribe = subscribeMessages(account, jid, (m) => {
+      setMessages((prev) =>
+        prev.some((x) => x.id === m.id) ? prev : [...prev, m],
+      );
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [account, jid, subscribeMessages]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-white/10 bg-navy-950/30 px-3 py-2">
+        {showBack && (
+          <button
+            type="button"
+            onClick={() => openChat(null)}
+            aria-label="Voltar"
+            className="rounded-lg p-1 text-navy-100/60 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+        )}
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-navy-800 text-[11px] font-semibold text-navy-100/70">
+          {group ? <Users className="h-4 w-4" /> : initials(name)}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-white">{name}</p>
+          <p className="truncate text-[11px] text-navy-100/40">
+            {jidToNumber(jid)}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-3">
+        {loading ? (
+          <div className="flex h-full items-center justify-center">
+            <Loader2 className="h-6 w-6 animate-spin text-navy-100/30" />
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="flex h-full items-center justify-center">
+            <p className="text-xs text-navy-100/40">
+              Nenhuma mensagem nesta conversa.
+            </p>
+          </div>
+        ) : (
+          messages.map((m) => <Bubble key={m.id} message={m} />)
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      <MessageComposer account={account} jid={jid} />
+    </div>
+  );
+}
+
+function Bubble({ message }: { message: WaMessage }) {
+  const isMediaOnly = message.type !== "text" && !message.text;
+  return (
+    <div
+      className={cn("flex", message.fromMe ? "justify-end" : "justify-start")}
+    >
+      <div
+        className={cn(
+          "max-w-[80%] rounded-2xl px-3 py-1.5 text-sm",
+          message.fromMe
+            ? "rounded-br-sm bg-emerald-600 text-white"
+            : "rounded-bl-sm bg-navy-800 text-navy-50",
+        )}
+      >
+        {isMediaOnly ? (
+          <span className="italic opacity-80">{mediaLabel(message.type)}</span>
+        ) : (
+          <span className="whitespace-pre-wrap break-words">
+            {message.text}
+          </span>
+        )}
+        <span
+          className={cn(
+            "ml-2 inline-block align-bottom text-[10px]",
+            message.fromMe ? "text-white/60" : "text-navy-100/40",
+          )}
+        >
+          {formatStamp(message.timestamp)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function mediaLabel(type: WaMessageType): string {
+  const map: Record<WaMessageType, string> = {
+    text: "Mensagem",
+    image: "📷 Imagem",
+    video: "🎬 Vídeo",
+    audio: "🎙️ Áudio",
+    document: "📄 Documento",
+    sticker: "🩷 Figurinha",
+    location: "📍 Localização",
+    contact: "👤 Contato",
+    other: "Mensagem não suportada",
+  };
+  return map[type];
+}

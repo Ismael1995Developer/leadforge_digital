@@ -1,0 +1,132 @@
+"use client";
+
+import { Maximize2, Minimize2, MessageSquare, X } from "lucide-react";
+import { FaWhatsapp } from "react-icons/fa";
+import { cn } from "@/utils/utils";
+import type { SpaceId } from "@/lib/spaces/config";
+import { useWhatsApp } from "./WhatsAppProvider";
+import { WhatsAppTabs } from "./WhatsAppTabs";
+import { QrConnect } from "./QrConnect";
+import { ChatList } from "./ChatList";
+import { Conversation } from "./Conversation";
+
+/**
+ * Casca do widget de WhatsApp. Normal: card ~400×620 no canto inferior direito.
+ * Maximizado: cobre só a área de conteúdo — no desktop (lg+) começa após a
+ * sidebar (`w-60` = 15rem), mantendo o menu e o sistema sempre visíveis.
+ */
+export function WhatsAppPanel() {
+  const {
+    setOpen,
+    maximized,
+    setMaximized,
+    activeAccountId,
+    statusOf,
+    activeJid,
+  } = useWhatsApp();
+
+  const status = activeAccountId ? statusOf(activeAccountId) : "unknown";
+  const connected = status === "connected";
+
+  return (
+    <div
+      className={cn(
+        "print-hide fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-navy-900/95 shadow-2xl backdrop-blur",
+        maximized
+          ? "inset-x-4 bottom-4 top-4 lg:left-[calc(15rem+1rem)]"
+          : "bottom-4 right-4 h-[620px] max-h-[calc(100vh-2rem)] w-[400px] max-w-[calc(100vw-2rem)]",
+      )}
+    >
+      <header className="flex items-center gap-2 border-b border-white/10 bg-navy-950/40 px-3 py-2">
+        <FaWhatsapp className="h-5 w-5 text-emerald-400" />
+        <span className="text-sm font-semibold text-white">WhatsApp</span>
+        <div className="ml-auto flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => setMaximized(!maximized)}
+            aria-label={maximized ? "Restaurar" : "Maximizar"}
+            className="rounded-lg p-1.5 text-navy-100/50 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            {maximized ? (
+              <Minimize2 className="h-4 w-4" />
+            ) : (
+              <Maximize2 className="h-4 w-4" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Fechar"
+            className="rounded-lg p-1.5 text-navy-100/50 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      <WhatsAppTabs />
+
+      <div className="flex min-h-0 flex-1">
+        {!activeAccountId ? (
+          <PanelEmpty text="Nenhuma conta de WhatsApp disponível para o seu acesso." />
+        ) : !connected ? (
+          <QrConnect account={activeAccountId} />
+        ) : (
+          <PanelBody
+            account={activeAccountId}
+            maximized={maximized}
+            activeJid={activeJid}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PanelBody({
+  account,
+  maximized,
+  activeJid,
+}: {
+  account: SpaceId;
+  maximized: boolean;
+  activeJid: string | null;
+}) {
+  // Maximizado (largo): lista + conversa lado a lado (estilo WhatsApp Web).
+  if (maximized) {
+    return (
+      <>
+        <div className="w-[320px] shrink-0 border-r border-white/10">
+          <ChatList account={account} />
+        </div>
+        <div className="min-w-0 flex-1">
+          {activeJid ? (
+            <Conversation account={account} jid={activeJid} />
+          ) : (
+            <PanelEmpty text="Selecione uma conversa para começar." icon />
+          )}
+        </div>
+      </>
+    );
+  }
+
+  // Normal (estreito): master-detail — lista OU conversa (com voltar).
+  return (
+    <div className="min-w-0 flex-1">
+      {activeJid ? (
+        <Conversation account={account} jid={activeJid} showBack />
+      ) : (
+        <ChatList account={account} />
+      )}
+    </div>
+  );
+}
+
+function PanelEmpty({ text, icon }: { text: string; icon?: boolean }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+      {icon && <MessageSquare className="h-10 w-10 text-navy-100/20" />}
+      <p className="max-w-[16rem] text-sm text-navy-100/50">{text}</p>
+    </div>
+  );
+}

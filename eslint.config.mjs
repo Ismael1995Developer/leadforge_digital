@@ -20,6 +20,8 @@ const eslintConfig = [
       "next-env.d.ts",
       // Sandbox de testes — não vai para produção (ver src/app/_dev/README.md)
       "src/app/_dev/**",
+      // Serviço wpp-gateway: projeto Node separado, com tsconfig/lint próprios.
+      "gateway/**",
     ],
   },
   {

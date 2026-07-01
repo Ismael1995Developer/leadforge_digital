@@ -1,0 +1,324 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { SpaceId } from "@/lib/spaces/config";
+import * as api from "@/lib/whatsapp/client";
+import type { SessionStatus, WaChat, WaMessage } from "@/lib/whatsapp/types";
+
+interface SessionInfo {
+  status: SessionStatus;
+  phone?: string;
+  qr?: string;
+}
+
+type MessageSub = (message: WaMessage) => void;
+
+interface WhatsAppContextValue {
+  /** Estado de abertura/maximização do widget. */
+  open: boolean;
+  setOpen: (value: boolean) => void;
+  maximized: boolean;
+  setMaximized: (value: boolean) => void;
+  /** Contas (espaços) que o usuário pode ver. */
+  accountIds: SpaceId[];
+  labelOf: (id: SpaceId) => string;
+  statusOf: (id: SpaceId) => SessionStatus;
+  phoneOf: (id: SpaceId) => string | undefined;
+  qrOf: (id: SpaceId) => string | undefined;
+  chatsOf: (id: SpaceId) => WaChat[];
+  unreadOf: (id: SpaceId) => number;
+  totalUnread: number;
+  /** Conta ativa (aba selecionada) e conversa aberta. */
+  activeAccountId: SpaceId | null;
+  selectAccount: (id: SpaceId) => void;
+  activeJid: string | null;
+  openChat: (jid: string | null) => void;
+  /** Ações. */
+  connect: (id: SpaceId) => Promise<void>;
+  logout: (id: SpaceId) => Promise<void>;
+  markRead: (id: SpaceId, jid: string) => Promise<void>;
+  send: (id: SpaceId, jid: string, text: string) => Promise<WaMessage>;
+  /** Assina mensagens ao vivo de uma conversa; retorna a função de cancelamento. */
+  subscribeMessages: (id: SpaceId, jid: string, cb: MessageSub) => () => void;
+}
+
+const WhatsAppContext = createContext<WhatsAppContextValue | null>(null);
+
+export function useWhatsApp(): WhatsAppContextValue {
+  const ctx = useContext(WhatsAppContext);
+  if (!ctx)
+    throw new Error("useWhatsApp deve ser usado dentro de <WhatsAppProvider>.");
+  return ctx;
+}
+
+export function WhatsAppProvider({ children }: { children: React.ReactNode }) {
+  const [accountIds, setAccountIds] = useState<SpaceId[]>([]);
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const [sessions, setSessions] = useState<Record<string, SessionInfo>>({});
+  const [chats, setChats] = useState<Record<string, WaChat[]>>({});
+  const [open, setOpen] = useState(false);
+  const [maximized, setMaximized] = useState(false);
+  const [activeAccountId, setActiveAccountId] = useState<SpaceId | null>(null);
+  const [activeJid, setActiveJid] = useState<string | null>(null);
+
+  // Refs espelham o estado para uso dentro de handlers SSE sem closures velhas.
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const activeAccRef = useRef(activeAccountId);
+  activeAccRef.current = activeAccountId;
+  const activeJidRef = useRef(activeJid);
+  activeJidRef.current = activeJid;
+
+  const subs = useRef<Map<string, Set<MessageSub>>>(new Map());
+
+  const loadChats = useCallback(async (id: SpaceId) => {
+    try {
+      const list = await api.fetchChats(id);
+      setChats((prev) => ({ ...prev, [id]: list }));
+    } catch {
+      /* silencioso — a UI mostra vazio */
+    }
+  }, []);
+
+  const upsertChat = useCallback((id: SpaceId, chat: WaChat) => {
+    setChats((prev) => {
+      const list = prev[id] ? [...prev[id]] : [];
+      const idx = list.findIndex((c) => c.id === chat.id);
+      if (idx >= 0) list[idx] = chat;
+      else list.push(chat);
+      list.sort((a, b) => b.timestamp - a.timestamp);
+      return { ...prev, [id]: list };
+    });
+  }, []);
+
+  const notify = useCallback((id: SpaceId, message: WaMessage) => {
+    if (message.fromMe) return;
+    const focused =
+      openRef.current &&
+      activeAccRef.current === id &&
+      activeJidRef.current === message.chatId;
+    if (focused) return;
+    if (
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted"
+    ) {
+      try {
+        new Notification(`WhatsApp · ${labelsRef.current[id] ?? id}`, {
+          body: message.text || "Nova mensagem",
+          tag: `${id}:${message.chatId}`,
+        });
+      } catch {
+        /* ambiente sem suporte */
+      }
+    }
+  }, []);
+
+  // 1) Carrega as contas permitidas uma vez.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .fetchAccounts()
+      .then((accs) => {
+        if (cancelled) return;
+        setAccountIds(accs.map((a) => a.id));
+        setLabels(Object.fromEntries(accs.map((a) => [a.id, a.label])));
+        setSessions(
+          Object.fromEntries(
+            accs.map((a) => [a.id, { status: a.status, phone: a.phone }]),
+          ),
+        );
+        setActiveAccountId((prev) => prev ?? accs[0]?.id ?? null);
+        for (const a of accs)
+          if (a.status === "connected") void loadChats(a.id);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [loadChats]);
+
+  // 2) Assina o SSE de cada conta (QR, status, chats, mensagens) — vale mesmo com
+  //    o painel fechado, para manter o badge de não-lidas e as notificações vivos.
+  useEffect(() => {
+    if (accountIds.length === 0) return;
+    const sources: EventSource[] = [];
+    for (const id of accountIds) {
+      const es = new EventSource(`/api/painel/whatsapp/${id}/stream`);
+
+      es.addEventListener("status", (event) => {
+        const ev = JSON.parse((event as MessageEvent).data) as {
+          state: SessionInfo;
+        };
+        setSessions((prev) => {
+          if (
+            ev.state.status === "connected" &&
+            prev[id]?.status !== "connected"
+          ) {
+            void loadChats(id);
+          }
+          return { ...prev, [id]: { ...ev.state } };
+        });
+      });
+
+      es.addEventListener("qr", (event) => {
+        const ev = JSON.parse((event as MessageEvent).data) as { qr: string };
+        setSessions((prev) => ({
+          ...prev,
+          [id]: { ...(prev[id] ?? { status: "qr" }), status: "qr", qr: ev.qr },
+        }));
+      });
+
+      es.addEventListener("chat", (event) => {
+        const ev = JSON.parse((event as MessageEvent).data) as { chat: WaChat };
+        upsertChat(id, ev.chat);
+      });
+
+      es.addEventListener("message", (event) => {
+        const ev = JSON.parse((event as MessageEvent).data) as {
+          message: WaMessage;
+        };
+        subs.current
+          .get(`${id}:${ev.message.chatId}`)
+          ?.forEach((cb) => cb(ev.message));
+        notify(id, ev.message);
+      });
+
+      sources.push(es);
+    }
+    return () => {
+      for (const es of sources) es.close();
+    };
+  }, [accountIds, loadChats, upsertChat, notify]);
+
+  const selectAccount = useCallback(
+    (id: SpaceId) => {
+      setActiveAccountId(id);
+      setActiveJid(null);
+      if (sessionsRef.current[id]?.status === "connected") void loadChats(id);
+    },
+    [loadChats],
+  );
+
+  const openChat = useCallback((jid: string | null) => setActiveJid(jid), []);
+
+  const connect = useCallback(async (id: SpaceId) => {
+    try {
+      const state = await api.connectAccount(id);
+      setSessions((prev) => ({ ...prev, [id]: { ...prev[id], ...state } }));
+    } catch {
+      /* erro silencioso; status permanece */
+    }
+  }, []);
+
+  const logout = useCallback(async (id: SpaceId) => {
+    try {
+      await api.logoutAccount(id);
+    } finally {
+      setSessions((prev) => ({ ...prev, [id]: { status: "disconnected" } }));
+      setChats((prev) => ({ ...prev, [id]: [] }));
+    }
+  }, []);
+
+  const markRead = useCallback(async (id: SpaceId, jid: string) => {
+    setChats((prev) => ({
+      ...prev,
+      [id]: (prev[id] ?? []).map((c) =>
+        c.id === jid ? { ...c, unread: 0 } : c,
+      ),
+    }));
+    await api.markChatRead(id, jid);
+  }, []);
+
+  const send = useCallback(
+    (id: SpaceId, jid: string, text: string) => api.sendMessage(id, jid, text),
+    [],
+  );
+
+  const subscribeMessages = useCallback(
+    (id: SpaceId, jid: string, cb: MessageSub) => {
+      const key = `${id}:${jid}`;
+      let set = subs.current.get(key);
+      if (!set) {
+        set = new Set();
+        subs.current.set(key, set);
+      }
+      set.add(cb);
+      return () => {
+        set?.delete(cb);
+        if (set && set.size === 0) subs.current.delete(key);
+      };
+    },
+    [],
+  );
+
+  const totalUnread = useMemo(
+    () =>
+      Object.values(chats)
+        .flat()
+        .reduce((sum, c) => sum + (c.unread || 0), 0),
+    [chats],
+  );
+
+  const value = useMemo<WhatsAppContextValue>(
+    () => ({
+      open,
+      setOpen,
+      maximized,
+      setMaximized,
+      accountIds,
+      labelOf: (id) => labels[id] ?? id,
+      statusOf: (id) => sessions[id]?.status ?? "unknown",
+      phoneOf: (id) => sessions[id]?.phone,
+      qrOf: (id) => sessions[id]?.qr,
+      chatsOf: (id) => chats[id] ?? [],
+      unreadOf: (id) =>
+        (chats[id] ?? []).reduce((s, c) => s + (c.unread || 0), 0),
+      totalUnread,
+      activeAccountId,
+      selectAccount,
+      activeJid,
+      openChat,
+      connect,
+      logout,
+      markRead,
+      send,
+      subscribeMessages,
+    }),
+    [
+      open,
+      maximized,
+      accountIds,
+      labels,
+      sessions,
+      chats,
+      totalUnread,
+      activeAccountId,
+      activeJid,
+      selectAccount,
+      openChat,
+      connect,
+      logout,
+      markRead,
+      send,
+      subscribeMessages,
+    ],
+  );
+
+  return (
+    <WhatsAppContext.Provider value={value}>
+      {children}
+    </WhatsAppContext.Provider>
+  );
+}

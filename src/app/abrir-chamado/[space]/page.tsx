@@ -2,13 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTicketForm } from "@/lib/tickets/form-config";
 import { TicketForm } from "@/components/tickets/TicketForm";
+import { getSpaceLogo } from "@/lib/marca/repository";
 
 type Params = { params: Promise<{ space: string }> };
 
-/**
- * Página PÚBLICA de abertura de chamado, por espaço (/abrir-chamado/[space]).
- * Não indexável (utilitária). 404 se o espaço não tiver o formulário habilitado.
- */
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { space } = await params;
   const cfg = getTicketForm(space);
@@ -23,5 +20,10 @@ export default async function AbrirChamadoPage({ params }: Params) {
   const cfg = getTicketForm(space);
   if (!cfg || !cfg.enabled) notFound();
 
-  return <TicketForm space={space} config={cfg} />;
+  const dbLogo = await getSpaceLogo(space);
+  const effectiveCfg = dbLogo
+    ? { ...cfg, brand: { ...cfg.brand, logoUrl: `/api/marca/${space}/logo` } }
+    : cfg;
+
+  return <TicketForm space={space} config={effectiveCfg} />;
 }

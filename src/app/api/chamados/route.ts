@@ -11,13 +11,17 @@ import { rateLimit } from "@/lib/rate-limit";
 import { getEmailConfig, sendEmail } from "@/lib/email";
 import { publicTicketSchema } from "@/lib/tickets/validation";
 import { createTicket } from "@/lib/tickets/repository";
-import { getTicketForm } from "@/lib/tickets/form-config";
+import {
+  getTicketForm,
+  type TicketFormConfig,
+} from "@/lib/tickets/form-config";
 import {
   renderRequesterEmail,
   renderTeamEmail,
   requesterSubject,
   teamSubject,
 } from "@/lib/tickets/email";
+import { getSpaceLogo } from "@/lib/marca/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,6 +79,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Aplica logo dinâmico (salvo no banco pelo admin) nos e-mails.
+    const dbLogo = await getSpaceLogo(data.space);
+    const baseUrl =
+      process.env.NEXT_PUBLIC_BASE_URL || "https://ismaelcode.dev.br";
+    const emailCfg: TicketFormConfig = dbLogo
+      ? {
+          ...cfg,
+          brand: {
+            ...cfg.brand,
+            logoUrl: `${baseUrl}/api/marca/${data.space}/logo`,
+          },
+        }
+      : cfg;
+
     const { ticket, created } = await createTicket(data, { source: "public" });
 
     // E-mails (best-effort — não falham a abertura).
@@ -95,16 +113,16 @@ export async function POST(req: NextRequest) {
       await Promise.allSettled([
         sendEmail({
           to: ticket.requesterEmail,
-          subject: requesterSubject(ticket, cfg),
-          html: renderRequesterEmail(ticket, cfg),
+          subject: requesterSubject(ticket, emailCfg),
+          html: renderRequesterEmail(ticket, emailCfg),
         }),
         ...(teamTo.length
           ? [
               sendEmail({
                 to: teamTo,
                 replyTo: ticket.requesterEmail,
-                subject: teamSubject(ticket, cfg),
-                html: renderTeamEmail(ticket, cfg),
+                subject: teamSubject(ticket, emailCfg),
+                html: renderTeamEmail(ticket, emailCfg),
               }),
             ]
           : []),

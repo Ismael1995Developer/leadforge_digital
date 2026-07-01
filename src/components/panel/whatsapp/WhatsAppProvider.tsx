@@ -43,6 +43,9 @@ interface WhatsAppContextValue {
   selectAccount: (id: SpaceId) => void;
   activeJid: string | null;
   openChat: (jid: string | null) => void;
+  /** Modo "nova conversa" (formulário de número/contatos). */
+  newChat: boolean;
+  startNewChat: () => void;
   /** Ações. */
   connect: (id: SpaceId) => Promise<void>;
   logout: (id: SpaceId) => Promise<void>;
@@ -76,6 +79,7 @@ export function WhatsAppProvider({
   const [maximized, setMaximized] = useState(false);
   const [activeAccountId, setActiveAccountId] = useState<SpaceId | null>(null);
   const [activeJid, setActiveJid] = useState<string | null>(null);
+  const [newChat, setNewChat] = useState(false);
 
   // Refs espelham o estado para uso dentro de handlers SSE sem closures velhas.
   const sessionsRef = useRef(sessions);
@@ -214,12 +218,21 @@ export function WhatsAppProvider({
     (id: SpaceId) => {
       setActiveAccountId(id);
       setActiveJid(null);
+      setNewChat(false);
       if (sessionsRef.current[id]?.status === "connected") void loadChats(id);
     },
     [loadChats],
   );
 
-  const openChat = useCallback((jid: string | null) => setActiveJid(jid), []);
+  const openChat = useCallback((jid: string | null) => {
+    setActiveJid(jid);
+    setNewChat(false);
+  }, []);
+
+  const startNewChat = useCallback(() => {
+    setNewChat(true);
+    setActiveJid(null);
+  }, []);
 
   const connect = useCallback(async (id: SpaceId) => {
     try {
@@ -299,6 +312,8 @@ export function WhatsAppProvider({
       selectAccount,
       activeJid,
       openChat,
+      newChat,
+      startNewChat,
       connect,
       logout,
       markRead,
@@ -316,8 +331,10 @@ export function WhatsAppProvider({
       totalUnread,
       activeAccountId,
       activeJid,
+      newChat,
       selectAccount,
       openChat,
+      startNewChat,
       connect,
       logout,
       markRead,

@@ -89,6 +89,15 @@ export class SessionStore {
     return [...this.chats.values()].sort((a, b) => b.timestamp - a.timestamp);
   }
 
+  /** Contatos individuais com nome/notify, ordenados por nome. */
+  getContacts(): WaContact[] {
+    return [...this.contacts.values()]
+      .filter((c) => c.id.endsWith("@s.whatsapp.net") && (c.name || c.notify))
+      .sort((a, b) =>
+        (a.name || a.notify || a.id).localeCompare(b.name || b.notify || b.id),
+      );
+  }
+
   getMessages(jid: string, limit = 50): WaMessage[] {
     const all = this.messages.get(jid) ?? [];
     return all.slice(-limit);

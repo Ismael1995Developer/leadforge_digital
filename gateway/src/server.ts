@@ -89,6 +89,28 @@ app.post<{ Params: { id: string }; Body: { jid?: string; text?: string } }>(
   },
 );
 
+app.get<{ Params: { id: string } }>(
+  "/sessions/:id/contacts",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    return { contacts: manager.get(req.params.id).getStore().getContacts() };
+  },
+);
+
+app.get<{ Params: { id: string }; Querystring: { number?: string } }>(
+  "/sessions/:id/check",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    const number = req.query.number;
+    if (!number) return reply.code(400).send({ error: "number obrigatório" });
+    try {
+      return await manager.get(req.params.id).checkNumber(number);
+    } catch (err) {
+      return reply.code(409).send({ error: (err as Error).message });
+    }
+  },
+);
+
 // --- SSE: stream de eventos da sessão (qr | status | message | chat). ---
 app.get<{ Params: { id: string } }>("/sessions/:id/events", async (req, reply) => {
   if (!ensureAllowed(req.params.id, reply)) return;

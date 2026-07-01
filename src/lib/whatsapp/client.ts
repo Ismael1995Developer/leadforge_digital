@@ -4,7 +4,13 @@
  * vai pelo cookie do next-auth automaticamente.
  */
 
-import type { SessionState, WaAccount, WaChat, WaMessage } from "./types";
+import type {
+  SessionState,
+  WaAccount,
+  WaChat,
+  WaContact,
+  WaMessage,
+} from "./types";
 
 async function toJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -44,6 +50,22 @@ export async function fetchMessages(
     await fetch(`${base(account)}/messages?jid=${encodeURIComponent(jid)}`),
   );
   return data.messages;
+}
+
+export async function fetchContacts(account: string): Promise<WaContact[]> {
+  const data = await toJson<{ contacts: WaContact[] }>(
+    await fetch(`${base(account)}/contacts`),
+  );
+  return data.contacts;
+}
+
+export async function checkNumber(
+  account: string,
+  number: string,
+): Promise<{ exists: boolean; jid?: string }> {
+  return toJson<{ exists: boolean; jid?: string }>(
+    await fetch(`${base(account)}/check?number=${encodeURIComponent(number)}`),
+  );
 }
 
 export async function connectAccount(account: string): Promise<SessionState> {

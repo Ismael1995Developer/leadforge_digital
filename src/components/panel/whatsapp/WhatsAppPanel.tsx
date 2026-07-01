@@ -9,6 +9,7 @@ import { WhatsAppTabs } from "./WhatsAppTabs";
 import Link from "next/link";
 import { ChatList } from "./ChatList";
 import { Conversation } from "./Conversation";
+import { NewChat } from "./NewChat";
 
 /**
  * Casca do widget de WhatsApp. Normal: card ~400×620 no canto inferior direito.
@@ -23,6 +24,7 @@ export function WhatsAppPanel() {
     activeAccountId,
     statusOf,
     activeJid,
+    newChat,
   } = useWhatsApp();
 
   const status = activeAccountId ? statusOf(activeAccountId) : "unknown";
@@ -76,6 +78,7 @@ export function WhatsAppPanel() {
             account={activeAccountId}
             maximized={maximized}
             activeJid={activeJid}
+            newChat={newChat}
           />
         )}
       </div>
@@ -87,10 +90,12 @@ function PanelBody({
   account,
   maximized,
   activeJid,
+  newChat,
 }: {
   account: SpaceId;
   maximized: boolean;
   activeJid: string | null;
+  newChat: boolean;
 }) {
   // Maximizado (largo): lista + conversa lado a lado (estilo WhatsApp Web).
   if (maximized) {
@@ -100,7 +105,9 @@ function PanelBody({
           <ChatList account={account} />
         </div>
         <div className="min-w-0 flex-1">
-          {activeJid ? (
+          {newChat ? (
+            <NewChat account={account} />
+          ) : activeJid ? (
             <Conversation account={account} jid={activeJid} />
           ) : (
             <PanelEmpty text="Selecione uma conversa para começar." icon />
@@ -110,10 +117,12 @@ function PanelBody({
     );
   }
 
-  // Normal (estreito): master-detail — lista OU conversa (com voltar).
+  // Normal (estreito): master-detail — lista OU nova conversa OU conversa.
   return (
     <div className="min-w-0 flex-1">
-      {activeJid ? (
+      {newChat ? (
+        <NewChat account={account} showBack />
+      ) : activeJid ? (
         <Conversation account={account} jid={activeJid} showBack />
       ) : (
         <ChatList account={account} />

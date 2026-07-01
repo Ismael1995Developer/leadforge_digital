@@ -23,6 +23,12 @@ export type WaMessageType =
   | "contact"
   | "other";
 
+export interface WaContact {
+  id: string;
+  name?: string;
+  notify?: string;
+}
+
 export interface WaChat {
   id: string;
   name: string;

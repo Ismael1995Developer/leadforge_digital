@@ -271,6 +271,19 @@ export class WaSession {
     return waMsg;
   }
 
+  /** Verifica se um número está no WhatsApp e devolve o JID canônico. */
+  async checkNumber(number: string): Promise<{ exists: boolean; jid?: string }> {
+    if (!this.sock || this.status !== "connected") {
+      throw new Error("Sessão não conectada");
+    }
+    const digits = number.replace(/\D/g, "");
+    if (!digits) return { exists: false };
+    const results = await this.sock.onWhatsApp(digits);
+    const first = results?.[0];
+    if (first?.exists && first.jid) return { exists: true, jid: first.jid };
+    return { exists: false };
+  }
+
   /** Zera o contador de não-lidas localmente (sem enviar recibo de leitura). */
   markRead(jid: string): void {
     const chat = this.store.markRead(jid);

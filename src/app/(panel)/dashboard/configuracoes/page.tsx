@@ -1,7 +1,9 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { Plug, Settings } from "lucide-react";
+import { Plug, Settings, Zap } from "lucide-react";
+import { getActiveSpace } from "@/lib/spaces/server";
 import { WhatsAppSettings } from "@/components/panel/configuracoes/WhatsAppSettings";
+import { QuickRepliesSettings } from "@/components/panel/configuracoes/QuickRepliesSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +12,8 @@ export default async function ConfiguracoesPage() {
   const session = await auth();
   const role = (session?.user as { role?: string } | undefined)?.role;
   if (role !== "admin") redirect("/dashboard");
+
+  const space = await getActiveSpace();
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
@@ -36,6 +40,20 @@ export default async function ConfiguracoesPage() {
           oficial (Cloud) entra numa fase seguinte.
         </p>
         <WhatsAppSettings />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <Zap className="h-4 w-4 text-amber-300" />
+          <h2 className="text-sm font-semibold text-white">
+            Atalhos de mensagem rápida
+          </h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Respostas prontas usadas no chat, específicas deste espaço. Para
+          gerenciar outro espaço, troque no seletor de espaço (topo do menu).
+        </p>
+        <QuickRepliesSettings space={space.id} spaceName={space.name} />
       </section>
     </div>
   );

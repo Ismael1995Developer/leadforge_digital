@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Loader2, Paperclip, SendHorizontal } from "lucide-react";
 import type { SpaceId } from "@/lib/spaces/config";
 import { useWhatsApp } from "./WhatsAppProvider";
+import { QuickReplyPicker } from "./QuickReplyPicker";
 
 /** Compositor de texto. Enter envia; Shift+Enter quebra linha. */
 export function MessageComposer({
@@ -16,6 +17,12 @@ export function MessageComposer({
   const { send } = useWhatsApp();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const insertQuickReply = (value: string) => {
+    setText((prev) => (prev.trim() ? `${prev} ${value}` : value));
+    textareaRef.current?.focus();
+  };
 
   const submit = async () => {
     const value = text.trim();
@@ -40,6 +47,7 @@ export function MessageComposer({
 
   return (
     <div className="flex items-end gap-2 border-t border-white/10 bg-navy-950/30 p-2">
+      <QuickReplyPicker account={account} onPick={insertQuickReply} />
       <button
         type="button"
         disabled
@@ -50,6 +58,7 @@ export function MessageComposer({
         <Paperclip className="h-5 w-5" />
       </button>
       <textarea
+        ref={textareaRef}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}

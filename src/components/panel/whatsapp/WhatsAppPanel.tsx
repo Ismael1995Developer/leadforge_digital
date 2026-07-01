@@ -6,7 +6,7 @@ import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { WhatsAppTabs } from "./WhatsAppTabs";
-import { QrConnect } from "./QrConnect";
+import Link from "next/link";
 import { ChatList } from "./ChatList";
 import { Conversation } from "./Conversation";
 
@@ -70,7 +70,7 @@ export function WhatsAppPanel() {
         {!activeAccountId ? (
           <PanelEmpty text="Nenhuma conta de WhatsApp disponível para o seu acesso." />
         ) : !connected ? (
-          <QrConnect account={activeAccountId} />
+          <NotConnected account={activeAccountId} />
         ) : (
           <PanelBody
             account={activeAccountId}
@@ -127,6 +127,39 @@ function PanelEmpty({ text, icon }: { text: string; icon?: boolean }) {
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
       {icon && <MessageSquare className="h-10 w-10 text-navy-100/20" />}
       <p className="max-w-[16rem] text-sm text-navy-100/50">{text}</p>
+    </div>
+  );
+}
+
+/** Conta não conectada: a conexão/QR mora nas Configurações (admin). */
+function NotConnected({ account }: { account: SpaceId }) {
+  const { isAdmin, setOpen, labelOf, statusOf } = useWhatsApp();
+  const status = statusOf(account);
+  const pending = status === "connecting" || status === "qr";
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-400">
+        <FaWhatsapp className="h-8 w-8" />
+      </div>
+      <p className="text-sm font-medium text-white">
+        {labelOf(account)} não está conectado
+      </p>
+      <p className="max-w-[16rem] text-xs leading-relaxed text-navy-100/50">
+        {pending
+          ? "Conexão em andamento — finalize a leitura do QR em Configurações."
+          : isAdmin
+            ? "Conecte este número em Configurações → Integrações."
+            : "Peça a um administrador para conectar este número."}
+      </p>
+      {isAdmin && (
+        <Link
+          href="/dashboard/configuracoes"
+          onClick={() => setOpen(false)}
+          className="rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/15"
+        >
+          Abrir Configurações
+        </Link>
+      )}
     </div>
   );
 }

@@ -21,6 +21,7 @@ import type { MeuDiaItem, MeuDiaResult } from "@/lib/dashboard/repository";
 import type { RadarReminder, RadarSeverity } from "@/lib/dashboard/radar";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { ALL_STAGE_LABELS } from "@/lib/projetos/config";
+import { WhatsAppLauncherCard } from "@/components/panel/whatsapp/WhatsAppLauncherCard";
 
 const PRIORITY_DOT: Record<Priority, string> = {
   LOW: "bg-navy-100/40",
@@ -319,6 +320,10 @@ export function MeuDia({
           )}
         </>
       )}
+
+      <div className="mt-4">
+        <WhatsAppLauncherCard />
+      </div>
 
       <button
         type="button"

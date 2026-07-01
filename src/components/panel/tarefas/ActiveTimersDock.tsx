@@ -24,7 +24,7 @@ export function ActiveTimersDock() {
   if (timers.length === 0) return null;
 
   return (
-    <div className="print-hide fixed bottom-24 right-4 z-40 w-72 max-w-[calc(100vw-2rem)]">
+    <div className="print-hide fixed bottom-4 right-4 z-40 w-72 max-w-[calc(100vw-2rem)]">
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-navy-900/95 shadow-2xl backdrop-blur">
         {/* Cabeçalho */}
         <button

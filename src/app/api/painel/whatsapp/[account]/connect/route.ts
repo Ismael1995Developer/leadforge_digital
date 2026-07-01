@@ -12,9 +12,12 @@ type Params = { params: Promise<{ account: string }> };
 
 export async function POST(_req: NextRequest, { params }: Params) {
   const { account } = await params;
-  return guardAndRun(account, ({ account }) =>
-    gwJson<{ state: SessionState }>(`/sessions/${account}/start`, {
-      method: "POST",
-    }),
+  return guardAndRun(
+    account,
+    ({ account }) =>
+      gwJson<{ state: SessionState }>(`/sessions/${account}/start`, {
+        method: "POST",
+      }),
+    { admin: true },
   );
 }

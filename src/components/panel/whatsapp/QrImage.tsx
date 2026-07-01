@@ -1,0 +1,45 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import QRCode from "qrcode";
+
+/** Renderiza uma string de QR (Baileys) como imagem. Reutilizável. */
+export function QrImage({
+  value,
+  size = 216,
+}: {
+  value: string;
+  size?: number;
+}) {
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(value, { margin: 1, width: size + 32 })
+      .then((url) => {
+        if (active) setDataUrl(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [value, size]);
+
+  if (!dataUrl) {
+    return (
+      <div
+        className="flex items-center justify-center rounded-2xl bg-white/5"
+        style={{ width: size, height: size }}
+      >
+        <span className="text-xs text-navy-100/40">gerando QR…</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-2xl bg-white p-3 shadow-lg">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={dataUrl} alt="QR code do WhatsApp" width={size} height={size} />
+    </div>
+  );
+}

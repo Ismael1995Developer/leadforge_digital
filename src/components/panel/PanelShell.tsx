@@ -24,6 +24,7 @@ import {
   FolderArchive,
   Palette,
   UserCog,
+  Settings,
   UserCircle,
   Menu,
   X,
@@ -202,6 +203,12 @@ export function PanelShell({
       href: "/dashboard/usuarios",
       label: "Usuários",
       icon: UserCog,
+      show: isAdmin,
+    },
+    {
+      href: "/dashboard/configuracoes",
+      label: "Configurações",
+      icon: Settings,
       show: isAdmin,
     },
   ].filter((i) => i.show);

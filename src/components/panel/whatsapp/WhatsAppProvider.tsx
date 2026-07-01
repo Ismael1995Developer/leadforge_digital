@@ -27,6 +27,8 @@ interface WhatsAppContextValue {
   setOpen: (value: boolean) => void;
   maximized: boolean;
   setMaximized: (value: boolean) => void;
+  /** Se o usuário logado é admin (pode conectar/desconectar números). */
+  isAdmin: boolean;
   /** Contas (espaços) que o usuário pode ver. */
   accountIds: SpaceId[];
   labelOf: (id: SpaceId) => string;
@@ -59,7 +61,13 @@ export function useWhatsApp(): WhatsAppContextValue {
   return ctx;
 }
 
-export function WhatsAppProvider({ children }: { children: React.ReactNode }) {
+export function WhatsAppProvider({
+  children,
+  isAdmin,
+}: {
+  children: React.ReactNode;
+  isAdmin: boolean;
+}) {
   const [accountIds, setAccountIds] = useState<SpaceId[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [sessions, setSessions] = useState<Record<string, SessionInfo>>({});
@@ -277,6 +285,7 @@ export function WhatsAppProvider({ children }: { children: React.ReactNode }) {
       setOpen,
       maximized,
       setMaximized,
+      isAdmin,
       accountIds,
       labelOf: (id) => labels[id] ?? id,
       statusOf: (id) => sessions[id]?.status ?? "unknown",
@@ -299,6 +308,7 @@ export function WhatsAppProvider({ children }: { children: React.ReactNode }) {
     [
       open,
       maximized,
+      isAdmin,
       accountIds,
       labels,
       sessions,

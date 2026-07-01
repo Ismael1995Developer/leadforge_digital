@@ -17,6 +17,7 @@ interface SessionInfo {
   status: SessionStatus;
   phone?: string;
   qr?: string;
+  displayName?: string;
 }
 
 type MessageSub = (message: WaMessage) => void;
@@ -148,7 +149,10 @@ export function WhatsAppProvider({
         setLabels(Object.fromEntries(accs.map((a) => [a.id, a.label])));
         setSessions(
           Object.fromEntries(
-            accs.map((a) => [a.id, { status: a.status, phone: a.phone }]),
+            accs.map((a) => [
+              a.id,
+              { status: a.status, phone: a.phone, displayName: a.displayName },
+            ]),
           ),
         );
         setActiveAccountId((prev) => prev ?? accs[0]?.id ?? null);
@@ -300,7 +304,7 @@ export function WhatsAppProvider({
       setMaximized,
       isAdmin,
       accountIds,
-      labelOf: (id) => labels[id] ?? id,
+      labelOf: (id) => sessions[id]?.displayName || labels[id] || id,
       statusOf: (id) => sessions[id]?.status ?? "unknown",
       phoneOf: (id) => sessions[id]?.phone,
       qrOf: (id) => sessions[id]?.qr,

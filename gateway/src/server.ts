@@ -2,7 +2,7 @@ import Fastify, { type FastifyReply } from "fastify";
 import { env } from "./env";
 import { logger } from "./logger";
 import { SessionManager } from "./session-manager";
-import type { SessionEvent } from "./types";
+import type { SessionConfig, SessionEvent } from "./types";
 
 const app = Fastify({ logger: false, trustProxy: true });
 const manager = new SessionManager();
@@ -110,6 +110,35 @@ app.get<{ Params: { id: string }; Querystring: { number?: string } }>(
     }
   },
 );
+
+app.get<{ Params: { id: string } }>(
+  "/sessions/:id/config",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    return { config: manager.get(req.params.id).getConfig() };
+  },
+);
+
+app.put<{
+  Params: { id: string };
+  Body: {
+    displayName?: string | null;
+    autoReply?: boolean;
+    autoReplyText?: string | null;
+  };
+}>("/sessions/:id/config", async (req, reply) => {
+  if (!ensureAllowed(req.params.id, reply)) return;
+  const body = req.body ?? {};
+  const patch: Partial<SessionConfig> = {};
+  if ("displayName" in body) {
+    patch.displayName = body.displayName?.trim() || undefined;
+  }
+  if (typeof body.autoReply === "boolean") patch.autoReply = body.autoReply;
+  if ("autoReplyText" in body) {
+    patch.autoReplyText = body.autoReplyText?.trim() || undefined;
+  }
+  return { config: manager.get(req.params.id).setConfig(patch) };
+});
 
 // --- SSE: stream de eventos da sessão (qr | status | message | chat). ---
 app.get<{ Params: { id: string } }>("/sessions/:id/events", async (req, reply) => {

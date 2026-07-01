@@ -7,6 +7,7 @@
 import type {
   SessionState,
   WaAccount,
+  WaAccountConfig,
   WaChat,
   WaContact,
   WaMessage,
@@ -66,6 +67,29 @@ export async function checkNumber(
   return toJson<{ exists: boolean; jid?: string }>(
     await fetch(`${base(account)}/check?number=${encodeURIComponent(number)}`),
   );
+}
+
+export async function fetchAccountConfig(
+  account: string,
+): Promise<WaAccountConfig> {
+  const data = await toJson<{ config: WaAccountConfig }>(
+    await fetch(`${base(account)}/config`),
+  );
+  return data.config;
+}
+
+export async function saveAccountConfig(
+  account: string,
+  config: Partial<WaAccountConfig>,
+): Promise<WaAccountConfig> {
+  const data = await toJson<{ config: WaAccountConfig }>(
+    await fetch(`${base(account)}/config`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(config),
+    }),
+  );
+  return data.config;
 }
 
 export async function connectAccount(account: string): Promise<SessionState> {

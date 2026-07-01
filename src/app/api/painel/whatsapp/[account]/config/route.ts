@@ -1,0 +1,39 @@
+/**
+ * GET  /api/painel/whatsapp/[account]/config — config da conta (nome/auto-reply).
+ * PUT  — atualiza a config (admin).
+ */
+
+import type { NextRequest } from "next/server";
+import { guardAndRun } from "@/lib/whatsapp/guard";
+import { gwJson } from "@/lib/whatsapp/gateway";
+import type { WaAccountConfig } from "@/lib/whatsapp/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ account: string }> };
+
+export async function GET(_req: NextRequest, { params }: Params) {
+  const { account } = await params;
+  return guardAndRun(account, ({ account }) =>
+    gwJson<{ config: WaAccountConfig }>(`/sessions/${account}/config`),
+  );
+}
+
+export async function PUT(req: NextRequest, { params }: Params) {
+  const { account } = await params;
+  const body = (await req.json().catch(() => ({}))) as Partial<WaAccountConfig>;
+  return guardAndRun(
+    account,
+    ({ account }) =>
+      gwJson<{ config: WaAccountConfig }>(`/sessions/${account}/config`, {
+        method: "PUT",
+        body: JSON.stringify({
+          displayName: body.displayName,
+          autoReply: body.autoReply,
+          autoReplyText: body.autoReplyText,
+        }),
+      }),
+    { admin: true },
+  );
+}

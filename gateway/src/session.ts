@@ -14,6 +14,7 @@ import type { Boom } from "@hapi/boom";
 import { baileysLogger, logger } from "./logger";
 import { SessionStore } from "./store";
 import type {
+  SessionConfig,
   SessionEvent,
   SessionState,
   SessionStatus,
@@ -26,6 +27,8 @@ import type {
 const SEND_MIN_DELAY_MS = 700;
 const SEND_JITTER_MS = 900;
 const RECONNECT_DELAY_MS = 2500;
+// Não responde automaticamente à mesma conversa mais de uma vez nesta janela.
+const AUTO_REPLY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
 /**
  * Uma conexão de WhatsApp (uma conta). Encapsula o socket Baileys, o ciclo de
@@ -44,17 +47,56 @@ export class WaSession {
   private starting = false;
   private closedByUser = false;
   private lastSendAt = 0;
+  private config: SessionConfig;
+  private readonly configFile: string;
+  private autoRepliedAt = new Map<string, number>();
 
   constructor(id: string, sessionsDir: string) {
     this.id = id;
     this.dir = path.join(sessionsDir, id);
     fs.mkdirSync(this.dir, { recursive: true });
     this.store = new SessionStore(this.dir);
+    this.configFile = path.join(this.dir, "config.json");
+    this.config = this.loadConfig();
     this.emitter.setMaxListeners(50);
   }
 
   getStore(): SessionStore {
     return this.store;
+  }
+
+  getConfig(): SessionConfig {
+    return this.config;
+  }
+
+  setConfig(patch: Partial<SessionConfig>): SessionConfig {
+    this.config = { ...this.config, ...patch };
+    this.saveConfig();
+    this.emit({ type: "status", state: this.state() });
+    return this.config;
+  }
+
+  private loadConfig(): SessionConfig {
+    try {
+      const parsed = JSON.parse(
+        fs.readFileSync(this.configFile, "utf8"),
+      ) as Partial<SessionConfig>;
+      return {
+        autoReply: Boolean(parsed.autoReply),
+        displayName: parsed.displayName,
+        autoReplyText: parsed.autoReplyText,
+      };
+    } catch {
+      return { autoReply: false };
+    }
+  }
+
+  private saveConfig(): void {
+    try {
+      fs.writeFileSync(this.configFile, JSON.stringify(this.config));
+    } catch {
+      /* ignora falha de disco */
+    }
   }
 
   state(): SessionState {
@@ -63,6 +105,7 @@ export class WaSession {
       status: this.status,
       phone: this.phone,
       qr: this.qr,
+      displayName: this.config.displayName,
       updatedAt: Date.now(),
     };
   }
@@ -232,6 +275,7 @@ export class WaSession {
     if (live) {
       this.emit({ type: "message", message: waMsg });
       this.emit({ type: "chat", chat });
+      if (!fromMe) void this.maybeAutoReply(jid);
     }
   }
 
@@ -312,6 +356,20 @@ export class WaSession {
       /* ignora */
     }
     this.setStatus("disconnected");
+  }
+
+  /** Resposta automática — respeitando cooldown e só em conversas individuais. */
+  private async maybeAutoReply(jid: string): Promise<void> {
+    if (!this.config.autoReply || !this.config.autoReplyText) return;
+    if (jid.endsWith("@g.us")) return;
+    const now = Date.now();
+    if (now - (this.autoRepliedAt.get(jid) ?? 0) < AUTO_REPLY_COOLDOWN_MS) return;
+    this.autoRepliedAt.set(jid, now);
+    try {
+      await this.send(jid, this.config.autoReplyText);
+    } catch {
+      /* offline/erro — ignora */
+    }
   }
 
   private async throttle(): Promise<void> {

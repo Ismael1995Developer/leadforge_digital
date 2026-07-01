@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { Loader2, LogOut, ShieldAlert, Smartphone } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Loader2, LogOut, ShieldAlert, Smartphone } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
+import { fetchAccountConfig, saveAccountConfig } from "@/lib/whatsapp/client";
 import { statusInfo } from "@/lib/whatsapp/ui";
 import { QrImage } from "@/components/panel/whatsapp/QrImage";
 import { useWhatsApp } from "@/components/panel/whatsapp/WhatsAppProvider";
 
-/** Conexão dos números de WhatsApp (uma conta por espaço). Só admin chega aqui. */
+const INPUT_CLS =
+  "w-full rounded-lg border border-white/10 bg-navy-900 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-500/50 focus:outline-none";
+
+/** Conexão + configuração dos números de WhatsApp (uma conta por espaço). Admin. */
 export function WhatsAppSettings() {
   const { accountIds } = useWhatsApp();
 
@@ -149,6 +153,110 @@ function AccountCard({ account }: { account: SpaceId }) {
         <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
         Use um número dedicado ao atendimento (risco de bloqueio).
       </p>
+
+      <AccountConfigForm account={account} />
+    </div>
+  );
+}
+
+/** Nome exibido + resposta automática da conta. */
+function AccountConfigForm({ account }: { account: SpaceId }) {
+  const [loaded, setLoaded] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [autoReply, setAutoReply] = useState(false);
+  const [autoReplyText, setAutoReplyText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchAccountConfig(account)
+      .then((c) => {
+        if (!active) return;
+        setDisplayName(c.displayName ?? "");
+        setAutoReply(c.autoReply);
+        setAutoReplyText(c.autoReplyText ?? "");
+        setLoaded(true);
+      })
+      .catch(() => active && setLoaded(true));
+    return () => {
+      active = false;
+    };
+  }, [account]);
+
+  const save = async () => {
+    setSaving(true);
+    setSaved(false);
+    try {
+      await saveAccountConfig(account, {
+        displayName,
+        autoReply,
+        autoReplyText,
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {
+      /* silencioso */
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!loaded) return null;
+
+  return (
+    <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
+      <div>
+        <label className="mb-1 block text-[11px] font-medium text-navy-100/50">
+          Nome exibido
+        </label>
+        <input
+          value={displayName}
+          onChange={(e) => setDisplayName(e.target.value)}
+          placeholder="Ex.: Atendimento LeadForge"
+          maxLength={40}
+          className={INPUT_CLS}
+        />
+      </div>
+
+      <div>
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-white">
+          <input
+            type="checkbox"
+            checked={autoReply}
+            onChange={(e) => setAutoReply(e.target.checked)}
+            className="h-4 w-4 accent-emerald-500"
+          />
+          Resposta automática
+        </label>
+        {autoReply && (
+          <textarea
+            value={autoReplyText}
+            onChange={(e) => setAutoReplyText(e.target.value)}
+            rows={2}
+            maxLength={1000}
+            placeholder="Mensagem enviada automaticamente a quem chamar"
+            className={`mt-2 ${INPUT_CLS} resize-none`}
+          />
+        )}
+        <p className="mt-1 text-[11px] text-navy-100/30">
+          Enviada 1× por conversa a cada 6h, só em conversas individuais.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={save}
+        disabled={saving}
+        className="inline-flex items-center gap-2 rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/15 disabled:opacity-50"
+      >
+        {saving ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : saved ? (
+          <Check className="h-4 w-4 text-emerald-300" />
+        ) : null}
+        {saved ? "Salvo" : "Salvar configurações"}
+      </button>
     </div>
   );
 }

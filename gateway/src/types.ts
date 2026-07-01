@@ -47,7 +47,16 @@ export interface SessionState {
   phone?: string;
   /** String bruta do QR, quando `status === "qr"`. */
   qr?: string;
+  /** Nome exibido no atendimento (override do nome do espaço). */
+  displayName?: string;
   updatedAt: number;
+}
+
+/** Configuração por conta (persistida na pasta da sessão). */
+export interface SessionConfig {
+  displayName?: string;
+  autoReply: boolean;
+  autoReplyText?: string;
 }
 
 /** Eventos publicados no barramento de cada sessão (e via SSE). */

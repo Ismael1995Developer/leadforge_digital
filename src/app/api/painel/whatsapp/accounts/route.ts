@@ -35,6 +35,7 @@ export async function GET() {
         label: SPACES[id].name,
         status: state?.status ?? "unknown",
         phone: state?.phone,
+        displayName: state?.displayName,
       };
     });
 

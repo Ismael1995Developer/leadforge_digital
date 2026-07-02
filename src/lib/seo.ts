@@ -64,7 +64,7 @@ export const baseMetadata: Metadata = {
     siteName: "José Ismael Correia - Portfólio",
     images: [
       {
-        url: "/frontlogo.png", // Logo principal para aparecer no Google
+        url: "/logo-leadforge.png", // Logo principal para aparecer no Google
         width: 1200,
         height: 630,
         alt: "José Ismael Correia - Logo",
@@ -83,7 +83,7 @@ export const baseMetadata: Metadata = {
       "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
     description:
       "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
-    images: ["/frontlogo.png"], // Logo no Twitter também
+    images: ["/logo-leadforge.png"], // Logo no Twitter também
   },
   robots: {
     index: true,
@@ -112,7 +112,7 @@ export const structuredData = {
   description:
     "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Também atuo com Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
   url: "https://ismaelcode.dev.br/",
-  image: "https://ismaelcode.dev.br/frontlogo.png", // Logo para aparecer no Google
+  image: "https://ismaelcode.dev.br/logo-leadforge.png", // Logo para aparecer no Google
   email: "ismael1995internacional.com.br",
   address: {
     "@type": "PostalAddress",
@@ -185,8 +185,8 @@ export const organizationStructuredData = {
   "@type": "Organization",
   name: "José Ismael Correia - Desenvolvedor Front-end",
   url: "https://ismaelcode.dev.br/",
-  logo: "https://ismaelcode.dev.br/frontlogo.png", // Logo da organização
-  image: "https://ismaelcode.dev.br/frontlogo.png",
+  logo: "https://ismaelcode.dev.br/logo-leadforge.png", // Logo da organização
+  image: "https://ismaelcode.dev.br/logo-leadforge.png",
   description:
     "Desenvolvedor Front-end especializado em JavaScript, TypeScript, React e Next.js. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
   address: {

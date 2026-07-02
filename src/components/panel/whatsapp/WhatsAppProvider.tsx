@@ -218,6 +218,39 @@ export function WhatsAppProvider({
     };
   }, [accountIds, loadChats, upsertChat, notify]);
 
+  // 3) Fallback por polling: se o SSE não chegar ao browser (ex.: proxy
+  //    bufferizando o stream), enquanto uma conta está conectando/lendo QR o
+  //    painel consulta o status a cada 2,5s — assim o QR e as transições
+  //    aparecem mesmo sem o SSE.
+  const hasTransitional = accountIds.some((id) => {
+    const s = sessions[id]?.status;
+    return s === "connecting" || s === "qr";
+  });
+  useEffect(() => {
+    if (!hasTransitional) return;
+    const interval = setInterval(() => {
+      for (const id of accountIds) {
+        const s = sessionsRef.current[id]?.status;
+        if (s !== "connecting" && s !== "qr") continue;
+        api
+          .fetchStatus(id)
+          .then((state) => {
+            setSessions((prev) => {
+              if (
+                state.status === "connected" &&
+                prev[id]?.status !== "connected"
+              ) {
+                void loadChats(id);
+              }
+              return { ...prev, [id]: { ...prev[id], ...state } };
+            });
+          })
+          .catch(() => undefined);
+      }
+    }, 2500);
+    return () => clearInterval(interval);
+  }, [hasTransitional, accountIds, loadChats]);
+
   const selectAccount = useCallback(
     (id: SpaceId) => {
       setActiveAccountId(id);

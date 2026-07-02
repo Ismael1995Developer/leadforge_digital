@@ -92,6 +92,13 @@ export async function saveAccountConfig(
   return data.config;
 }
 
+export async function fetchStatus(account: string): Promise<SessionState> {
+  const data = await toJson<{ state: SessionState }>(
+    await fetch(`${base(account)}/status`),
+  );
+  return data.state;
+}
+
 export async function connectAccount(account: string): Promise<SessionState> {
   const data = await toJson<{ state: SessionState }>(
     await fetch(`${base(account)}/connect`, { method: "POST" }),

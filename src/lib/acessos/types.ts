@@ -1,8 +1,8 @@
 /**
  * Tipos do Cofre de Acessos — LeadForge OS Fase 4.
  *
- * Importante (segurança, plano 4.5): NÃO guardamos senha. Só status do acesso,
- * identificador de login (não-secreto) e quem detém o acesso.
+ * Importante: senha é opcional e, quando preenchida, fica criptografada no banco.
+ * A listagem só indica se existe senha; o valor só aparece ao abrir um registro.
  */
 
 import type { ClientAccess, AccessStatus } from "@prisma/client";

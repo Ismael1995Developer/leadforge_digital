@@ -8,6 +8,7 @@ import type { ClientAccess, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { encryptSecret, decryptSecret } from "./crypto";
+import type { AccessImportResult, AccessImportRow } from "./import";
 import type { AccessDTO, AccessListFilters, AccessStats } from "./types";
 import type { AccessCreateInput, AccessUpdateInput } from "./validation";
 
@@ -96,6 +97,64 @@ export async function createAccess(
     include: includeClient,
   });
   return toAccessDTO(a);
+}
+
+export async function importAccesses(
+  rows: AccessImportRow[],
+  userId?: string,
+): Promise<AccessImportResult> {
+  const space = await getActiveSpaceId();
+  let created = 0;
+  let updated = 0;
+
+  for (const row of rows) {
+    const { password, ...rest } = row.data;
+    const existing = await prisma.clientAccess.findFirst({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        platform: row.data.platform,
+        identifier: row.data.identifier ?? null,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+
+    const baseData = {
+      ...(rest as Prisma.ClientAccessUncheckedCreateInput),
+      tenantId: TENANT_ID,
+      space,
+      createdById: userId ?? null,
+    };
+
+    if (existing) {
+      await prisma.clientAccess.update({
+        where: { id: existing.id },
+        data: {
+          ...(rest as Prisma.ClientAccessUncheckedUpdateInput),
+          ...(password ? { secretEnc: encryptSecret(password) } : {}),
+        },
+      });
+      updated += 1;
+      continue;
+    }
+
+    await prisma.clientAccess.create({
+      data: {
+        ...baseData,
+        ...(password ? { secretEnc: encryptSecret(password) } : {}),
+      },
+    });
+    created += 1;
+  }
+
+  return {
+    parsed: rows.length,
+    created,
+    updated,
+    skipped: 0,
+    errors: [],
+  };
 }
 
 export async function updateAccess(

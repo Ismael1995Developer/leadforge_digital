@@ -551,9 +551,8 @@ model Tool {
 }
 
 // Cofre de Acessos (LeadForge OS — Fase 4). Rastreia o ACESSO às plataformas
-// dos clientes (Meta, Google, hospedagem...) por STATUS — sem guardar senha
-// (recomendação de segurança do plano, seção 4.5). Guarda só identificador
-// de login (não-secreto), responsável e situação.
+// dos clientes (Meta, Google, hospedagem...) por STATUS. Senha é opcional e,
+// quando preenchida, fica criptografada em secretEnc (nunca em texto puro).
 model ClientAccess {
   id          String       @id @default(cuid())
   tenantId    String       @default("leadforge")

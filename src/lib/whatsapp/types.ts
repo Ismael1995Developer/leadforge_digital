@@ -57,14 +57,16 @@ export interface SessionState {
   phone?: string;
   qr?: string;
   displayName?: string;
+  notify?: boolean;
   updatedAt: number;
 }
 
-/** Configuração por conta (nome exibido + resposta automática). */
+/** Configuração por conta (nome exibido + resposta automática + notificações). */
 export interface WaAccountConfig {
   displayName?: string;
   autoReply: boolean;
   autoReplyText?: string;
+  notify: boolean;
 }
 
 /** Conta de WhatsApp exposta ao painel (id = espaço). */
@@ -74,6 +76,7 @@ export interface WaAccount {
   status: SessionStatus;
   phone?: string;
   displayName?: string;
+  notify?: boolean;
 }
 
 /** Eventos recebidos via SSE (mesma forma do gateway). */

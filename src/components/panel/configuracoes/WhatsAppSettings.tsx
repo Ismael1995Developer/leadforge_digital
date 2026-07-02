@@ -175,6 +175,7 @@ function AccountConfigForm({ account }: { account: SpaceId }) {
   const [displayName, setDisplayName] = useState("");
   const [autoReply, setAutoReply] = useState(false);
   const [autoReplyText, setAutoReplyText] = useState("");
+  const [notify, setNotify] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -186,6 +187,7 @@ function AccountConfigForm({ account }: { account: SpaceId }) {
         setDisplayName(c.displayName ?? "");
         setAutoReply(c.autoReply);
         setAutoReplyText(c.autoReplyText ?? "");
+        setNotify(c.notify);
         setLoaded(true);
       })
       .catch(() => active && setLoaded(true));
@@ -202,6 +204,7 @@ function AccountConfigForm({ account }: { account: SpaceId }) {
         displayName,
         autoReply,
         autoReplyText,
+        notify,
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -228,6 +231,16 @@ function AccountConfigForm({ account }: { account: SpaceId }) {
           className={INPUT_CLS}
         />
       </div>
+
+      <label className="flex cursor-pointer items-center gap-2 text-sm text-white">
+        <input
+          type="checkbox"
+          checked={notify}
+          onChange={(e) => setNotify(e.target.checked)}
+          className="h-4 w-4 accent-emerald-500"
+        />
+        Notificações no navegador
+      </label>
 
       <div>
         <label className="flex cursor-pointer items-center gap-2 text-sm text-white">

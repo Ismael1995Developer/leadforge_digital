@@ -36,6 +36,7 @@ export async function GET() {
         status: state?.status ?? "unknown",
         phone: state?.phone,
         displayName: state?.displayName,
+        notify: state?.notify,
       };
     });
 

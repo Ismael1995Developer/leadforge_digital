@@ -52,6 +52,8 @@ export interface SessionState {
   qr?: string;
   /** Nome exibido no atendimento (override do nome do espaço). */
   displayName?: string;
+  /** Notificações do navegador ligadas para esta conta. */
+  notify?: boolean;
   updatedAt: number;
 }
 
@@ -60,6 +62,8 @@ export interface SessionConfig {
   displayName?: string;
   autoReply: boolean;
   autoReplyText?: string;
+  /** Mostra notificações no navegador para esta conta (default true). */
+  notify: boolean;
 }
 
 /** Eventos publicados no barramento de cada sessão (e via SSE). */

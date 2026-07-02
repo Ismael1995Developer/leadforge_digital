@@ -18,6 +18,7 @@ interface SessionInfo {
   phone?: string;
   qr?: string;
   displayName?: string;
+  notify?: boolean;
 }
 
 type MessageSub = (message: WaMessage) => void;
@@ -118,6 +119,7 @@ export function WhatsAppProvider({
 
   const notify = useCallback((id: SpaceId, message: WaMessage) => {
     if (message.fromMe) return;
+    if (sessionsRef.current[id]?.notify === false) return; // conta silenciada
     const focused =
       openRef.current &&
       activeAccRef.current === id &&
@@ -151,7 +153,12 @@ export function WhatsAppProvider({
           Object.fromEntries(
             accs.map((a) => [
               a.id,
-              { status: a.status, phone: a.phone, displayName: a.displayName },
+              {
+                status: a.status,
+                phone: a.phone,
+                displayName: a.displayName,
+                notify: a.notify,
+              },
             ]),
           ),
         );

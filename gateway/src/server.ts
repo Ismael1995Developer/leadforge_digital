@@ -147,6 +147,7 @@ app.put<{
     displayName?: string | null;
     autoReply?: boolean;
     autoReplyText?: string | null;
+    notify?: boolean;
   };
 }>("/sessions/:id/config", async (req, reply) => {
   if (!ensureAllowed(req.params.id, reply)) return;
@@ -159,6 +160,7 @@ app.put<{
   if ("autoReplyText" in body) {
     patch.autoReplyText = body.autoReplyText?.trim() || undefined;
   }
+  if (typeof body.notify === "boolean") patch.notify = body.notify;
   return { config: manager.get(req.params.id).setConfig(patch) };
 });
 

@@ -90,9 +90,10 @@ export class WaSession {
         autoReply: Boolean(parsed.autoReply),
         displayName: parsed.displayName,
         autoReplyText: parsed.autoReplyText,
+        notify: parsed.notify !== false,
       };
     } catch {
-      return { autoReply: false };
+      return { autoReply: false, notify: true };
     }
   }
 
@@ -111,6 +112,7 @@ export class WaSession {
       phone: this.phone,
       qr: this.qr,
       displayName: this.config.displayName,
+      notify: this.config.notify,
       updatedAt: Date.now(),
     };
   }

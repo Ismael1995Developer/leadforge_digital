@@ -41,12 +41,16 @@ function AccountCard({ account }: { account: SpaceId }) {
   const phone = phoneOf(account);
   const st = statusInfo(status);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
 
   const doConnect = async () => {
     setBusy(true);
+    setError(null);
     try {
       await connect(account);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao conectar.");
     } finally {
       setBusy(false);
     }
@@ -147,6 +151,12 @@ function AccountCard({ account }: { account: SpaceId }) {
           )}
           Conectar por QR code
         </button>
+      )}
+
+      {error && (
+        <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          {error}
+        </p>
       )}
 
       <p className="mt-3 flex items-center gap-1.5 text-[11px] text-navy-100/30">

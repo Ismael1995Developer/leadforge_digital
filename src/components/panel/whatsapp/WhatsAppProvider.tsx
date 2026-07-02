@@ -272,12 +272,9 @@ export function WhatsAppProvider({
   }, []);
 
   const connect = useCallback(async (id: SpaceId) => {
-    try {
-      const state = await api.connectAccount(id);
-      setSessions((prev) => ({ ...prev, [id]: { ...prev[id], ...state } }));
-    } catch {
-      /* erro silencioso; status permanece */
-    }
+    // Deixa o erro propagar — a UI (Configurações) o exibe em vez de falhar mudo.
+    const state = await api.connectAccount(id);
+    setSessions((prev) => ({ ...prev, [id]: { ...prev[id], ...state } }));
   }, []);
 
   const logout = useCallback(async (id: SpaceId) => {

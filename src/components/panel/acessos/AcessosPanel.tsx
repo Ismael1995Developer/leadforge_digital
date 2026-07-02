@@ -1,7 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { KeyRound, Plus, Trash2, ExternalLink, Lock } from "lucide-react";
+import {
+  Download,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  Lock,
+  Plus,
+  Trash2,
+  UploadCloud,
+} from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { AccessForm } from "./AccessForm";
 import {
@@ -17,8 +26,12 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
   const [stats, setStats] = useState<AccessStats | null>(null);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<AccessDTO | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
@@ -47,6 +60,41 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
     fetchData();
   };
 
+  const downloadTemplate = () => {
+    window.location.assign("/api/painel/acessos/import/template");
+  };
+
+  const importSheet = async (file: File) => {
+    setImporting(true);
+    setImportMessage(null);
+    setImportError(null);
+    try {
+      const data = new FormData();
+      data.append("file", file);
+      const res = await fetch("/api/painel/acessos/import", {
+        method: "POST",
+        body: data,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Falha ao importar planilha");
+      const result = json.result;
+      setImportMessage(
+        `Importados: ${result.created} novo(s), ${result.updated} atualizado(s), ${result.skipped} ignorado(s).`,
+      );
+      if (result.errors?.length) {
+        setImportError(result.errors.slice(0, 3).join(" | "));
+      }
+      await fetchData();
+    } catch (error) {
+      setImportError(
+        error instanceof Error ? error.message : "Falha ao importar planilha",
+      );
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = "";
+    }
+  };
+
   const kpis = [
     {
       label: "Com acesso",
@@ -67,20 +115,68 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-3">
           <KeyRound className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">Cofre de Acessos</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowForm(true)}
-          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-        >
-          <Plus className="h-4 w-4" />
-          Novo acesso
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={downloadTemplate}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-semibold text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <Download className="h-4 w-4" />
+            Baixar modelo Excel
+          </button>
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            disabled={importing}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-semibold text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+          >
+            {importing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <UploadCloud className="h-4 w-4" />
+            )}
+            {importing ? "Importando..." : "Importar planilha"}
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) importSheet(file);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+          >
+            <Plus className="h-4 w-4" />
+            Novo acesso
+          </button>
+        </div>
       </div>
+
+      {(importMessage || importError) && (
+        <div className="mb-4 space-y-2">
+          {importMessage && (
+            <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100">
+              {importMessage}
+            </p>
+          )}
+          {importError && (
+            <p className="rounded-lg border border-orange-500/25 bg-orange-500/10 px-3 py-2 text-sm text-orange-100">
+              {importError}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="mb-6 grid grid-cols-3 gap-3">
         {kpis.map((k) => (

@@ -258,6 +258,19 @@ export function WhatsAppProvider({
     return () => clearInterval(interval);
   }, [hasTransitional, accountIds, loadChats]);
 
+  // 4) Polling leve dos chats da conta ativa enquanto o painel está aberto —
+  //    mantém lista/não-lidas atualizadas mesmo se o SSE não passar pelo proxy.
+  useEffect(() => {
+    if (!open || !activeAccountId) return;
+    const interval = setInterval(() => {
+      const id = activeAccRef.current;
+      if (id && sessionsRef.current[id]?.status === "connected") {
+        void loadChats(id);
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [open, activeAccountId, loadChats]);
+
   const selectAccount = useCallback(
     (id: SpaceId) => {
       setActiveAccountId(id);

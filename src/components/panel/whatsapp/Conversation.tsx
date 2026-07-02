@@ -64,6 +64,24 @@ export function Conversation({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  // Polling de segurança: se o SSE não chegar (proxy bufferizando), busca as
+  // mensagens da conversa a cada 4s e mescla as novas (sem descartar nada).
+  useEffect(() => {
+    const poll = setInterval(() => {
+      fetchMessages(account, jid)
+        .then((msgs) => {
+          setMessages((prev) => {
+            const byId = new Map(prev.map((m) => [m.id, m]));
+            for (const m of msgs) byId.set(m.id, m);
+            if (byId.size === prev.length) return prev;
+            return [...byId.values()].sort((a, b) => a.timestamp - b.timestamp);
+          });
+        })
+        .catch(() => undefined);
+    }, 4000);
+    return () => clearInterval(poll);
+  }, [account, jid]);
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-white/10 bg-navy-950/30 px-3 py-2">

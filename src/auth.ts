@@ -11,12 +11,15 @@ import {
   matchBackupCode,
 } from "@/lib/2fa/service";
 import { verifyTrustToken, TRUST_COOKIE } from "@/lib/2fa/trusted-device";
+import { verifyTurnstile } from "@/lib/turnstile";
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
   // Código 2FA (TOTP ou de backup) — exigido só se o usuário ativou.
   token: z.string().trim().optional(),
+  // Token do Cloudflare Turnstile (anti-bot) — validado se estiver habilitado.
+  turnstileToken: z.string().optional(),
 });
 
 /** Lê um cookie do header da requisição (para o selo de dispositivo confiável). */
@@ -47,6 +50,15 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // Anti força-bruta: bloqueia após muitas tentativas (por e-mail).
         const key = `login:${parsed.data.email.toLowerCase()}`;
         if (!rateLimit(key, 8, 15 * 60 * 1000).ok) return null;
+
+        // Anti-bot (Cloudflare Turnstile) — no-op se não configurado no .env.
+        const ip =
+          request?.headers.get("cf-connecting-ip") ||
+          request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+          undefined;
+        if (!(await verifyTurnstile(parsed.data.turnstileToken, ip))) {
+          return null;
+        }
 
         const user = await prisma.user.findUnique({
           where: { email: parsed.data.email },

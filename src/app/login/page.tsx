@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
+import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -26,6 +27,9 @@ export default function LoginPage() {
   const [show2fa, setShow2fa] = useState(false);
   const [remember, setRemember] = useState(true);
   const [trustDevice, setTrustDevice] = useState(true);
+  const [siteKey, setSiteKey] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [tsReset, setTsReset] = useState(0);
 
   const {
     register,
@@ -48,6 +52,16 @@ export default function LoginPage() {
     }
   }, [setValue, setFocus]);
 
+  // Carrega a site key do Turnstile (anti-bot). Null = desligado.
+  useEffect(() => {
+    fetch("/api/turnstile")
+      .then((r) => (r.ok ? r.json() : { siteKey: null }))
+      .then((j) => setSiteKey(j.siteKey ?? null))
+      .catch(() => setSiteKey(null));
+  }, []);
+
+  const onToken = useCallback((t: string) => setTurnstileToken(t), []);
+
   const onSubmit = async (data: FormData) => {
     setLoading(true);
     setError(null);
@@ -62,6 +76,7 @@ export default function LoginPage() {
       email: data.email,
       password: data.password,
       token: data.token,
+      turnstileToken,
       redirect: false,
     });
 
@@ -70,6 +85,7 @@ export default function LoginPage() {
     if (result?.error) {
       setError("E-mail, senha ou código de verificação incorretos.");
       setShow2fa(true); // revela o campo 2FA para quem o ativou
+      setTsReset((k) => k + 1); // novo desafio anti-bot para a próxima tentativa
     } else {
       // Login que passou pelo 2FA + "confiar" marcado → sela o dispositivo 20d.
       if (data.token?.trim() && trustDevice) {
@@ -221,6 +237,15 @@ export default function LoginPage() {
               <div className="rounded-xl bg-red-500/10 border border-red-500/20 px-4 py-3">
                 <p className="text-red-400 text-sm">{error}</p>
               </div>
+            )}
+
+            {/* Anti-bot (Cloudflare Turnstile) — só aparece se configurado */}
+            {siteKey && (
+              <TurnstileWidget
+                siteKey={siteKey}
+                onToken={onToken}
+                resetKey={tsReset}
+              />
             )}
 
             {/* Botão */}

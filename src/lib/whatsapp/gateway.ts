@@ -18,12 +18,11 @@ export class GatewayError extends Error {
   }
 }
 
-function withAuth(extra?: HeadersInit): HeadersInit {
-  return {
-    "x-gateway-token": TOKEN,
-    "content-type": "application/json",
-    ...extra,
-  };
+function withAuth(extra?: HeadersInit, hasBody = false): HeadersInit {
+  const headers: Record<string, string> = { "x-gateway-token": TOKEN };
+  // Só declara JSON quando há corpo — senão o Fastify recusa um POST vazio (400).
+  if (hasBody) headers["content-type"] = "application/json";
+  return { ...headers, ...extra };
 }
 
 /** Chamada REST tipada. Lança `GatewayError` em falha (rede ou status != 2xx). */
@@ -32,7 +31,7 @@ export async function gwJson<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${BASE}${path}`, {
       ...init,
-      headers: withAuth(init?.headers),
+      headers: withAuth(init?.headers, init?.body != null),
       cache: "no-store",
     });
   } catch {

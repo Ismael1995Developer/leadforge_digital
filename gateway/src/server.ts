@@ -4,8 +4,19 @@ import { logger } from "./logger";
 import { SessionManager } from "./session-manager";
 import type { SessionConfig, SessionEvent } from "./types";
 
-const app = Fastify({ logger: false, trustProxy: true });
+const app = Fastify({
+  logger: false,
+  trustProxy: true,
+  bodyLimit: 64 * 1024 * 1024, // uploads de mídia (até ~64MB)
+});
 const manager = new SessionManager();
+
+// Corpo binário (upload de mídia) → Buffer cru.
+app.addContentTypeParser(
+  "application/octet-stream",
+  { parseAs: "buffer" },
+  (_req, body, done) => done(null, body),
+);
 
 // --- Auth: todas as rotas exigem o token, exceto o healthcheck. ---
 app.addHook("onRequest", async (req, reply) => {
@@ -23,6 +34,17 @@ function ensureAllowed(id: string, reply: FastifyReply): boolean {
     return false;
   }
   return true;
+}
+
+/** Decodifica um header enviado pelo Next (percent-encoded, para unicode). */
+function decodeHeader(v: string | string[] | undefined): string | undefined {
+  const s = Array.isArray(v) ? v[0] : v;
+  if (!s) return undefined;
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 app.get("/health", async () => ({ ok: true, uptime: process.uptime() }));
@@ -139,6 +161,53 @@ app.put<{
   }
   return { config: manager.get(req.params.id).setConfig(patch) };
 });
+
+// Baixa a mídia de uma mensagem sob demanda (stream direto do WhatsApp).
+app.get<{ Params: { id: string }; Querystring: { mid?: string } }>(
+  "/sessions/:id/media",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    const mid = req.query.mid;
+    if (!mid) return reply.code(400).send({ error: "mid obrigatório" });
+    const media = await manager.get(req.params.id).downloadMedia(mid);
+    if (!media) return reply.code(404).send({ error: "mídia indisponível" });
+    reply.header("Content-Type", media.mimetype);
+    reply.header("Cache-Control", "private, max-age=3600");
+    if (media.fileName) {
+      reply.header(
+        "Content-Disposition",
+        `inline; filename*=UTF-8''${encodeURIComponent(media.fileName)}`,
+      );
+    }
+    return reply.send(media.buffer);
+  },
+);
+
+// Envia um arquivo. Corpo = bytes; metadados nos headers x-wa-*.
+app.post<{ Params: { id: string } }>(
+  "/sessions/:id/send-media",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    const buffer = req.body as Buffer;
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      return reply.code(400).send({ error: "arquivo vazio" });
+    }
+    const jid = decodeHeader(req.headers["x-wa-jid"]);
+    if (!jid) return reply.code(400).send({ error: "jid obrigatório" });
+    const mimetype =
+      decodeHeader(req.headers["x-wa-mime"]) || "application/octet-stream";
+    const fileName = decodeHeader(req.headers["x-wa-filename"]);
+    const caption = decodeHeader(req.headers["x-wa-caption"]);
+    try {
+      const message = await manager
+        .get(req.params.id)
+        .sendMedia(jid, { buffer, mimetype, fileName, caption });
+      return { message };
+    } catch (err) {
+      return reply.code(409).send({ error: (err as Error).message });
+    }
+  },
+);
 
 // --- SSE: stream de eventos da sessão (qr | status | message | chat). ---
 app.get<{ Params: { id: string } }>("/sessions/:id/events", async (req, reply) => {

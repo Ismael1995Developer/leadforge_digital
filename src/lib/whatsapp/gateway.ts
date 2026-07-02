@@ -4,6 +4,8 @@
  * O browser nunca fala direto com o gateway (ver rotas em /api/painel/whatsapp).
  */
 
+import type { WaMessage } from "./types";
+
 const BASE = process.env.WPP_GATEWAY_URL ?? "http://127.0.0.1:8080";
 const TOKEN = process.env.WPP_GATEWAY_TOKEN ?? "";
 
@@ -60,4 +62,53 @@ export function gwStream(
     cache: "no-store",
     signal,
   });
+}
+
+/** GET cru (para o proxy de mídia repassar os bytes ao browser). */
+export function gwRaw(path: string, signal?: AbortSignal): Promise<Response> {
+  return fetch(`${BASE}${path}`, {
+    headers: withAuth(),
+    cache: "no-store",
+    signal,
+  });
+}
+
+/** Envia um arquivo (bytes crus + metadados nos headers x-wa-*). */
+export async function gwSendMedia(
+  account: string,
+  buffer: Buffer,
+  meta: { jid: string; mimetype: string; fileName?: string; caption?: string },
+): Promise<{ message: WaMessage }> {
+  const headers: Record<string, string> = {
+    "x-gateway-token": TOKEN,
+    "content-type": "application/octet-stream",
+    "x-wa-jid": encodeURIComponent(meta.jid),
+    "x-wa-mime": encodeURIComponent(meta.mimetype),
+  };
+  if (meta.fileName)
+    headers["x-wa-filename"] = encodeURIComponent(meta.fileName);
+  if (meta.caption) headers["x-wa-caption"] = encodeURIComponent(meta.caption);
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/sessions/${account}/send-media`, {
+      method: "POST",
+      headers,
+      body: new Uint8Array(buffer),
+      cache: "no-store",
+    });
+  } catch {
+    throw new GatewayError(502, "Gateway de WhatsApp indisponível.");
+  }
+  if (!res.ok) {
+    let message = `Erro ${res.status} do gateway.`;
+    try {
+      const b = (await res.json()) as { error?: string };
+      if (b?.error) message = b.error;
+    } catch {
+      /* corpo não-JSON */
+    }
+    throw new GatewayError(res.status, message);
+  }
+  return (await res.json()) as { message: WaMessage };
 }

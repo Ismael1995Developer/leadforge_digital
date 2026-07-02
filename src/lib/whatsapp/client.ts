@@ -125,6 +125,27 @@ export async function sendMessage(
   return data.message;
 }
 
+/** URL do proxy de mídia (para <img src>, <a href>, etc.). */
+export function mediaUrl(account: string, mid: string): string {
+  return `${base(account)}/media?mid=${encodeURIComponent(mid)}`;
+}
+
+export async function sendMedia(
+  account: string,
+  jid: string,
+  file: File,
+  caption?: string,
+): Promise<WaMessage> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("jid", jid);
+  if (caption) form.append("caption", caption);
+  const data = await toJson<{ message: WaMessage }>(
+    await fetch(`${base(account)}/send-media`, { method: "POST", body: form }),
+  );
+  return data.message;
+}
+
 export async function markChatRead(
   account: string,
   jid: string,

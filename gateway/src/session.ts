@@ -4,8 +4,10 @@ import path from "node:path";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
+  type AnyMessageContent,
   type ConnectionState,
   type WAMessage,
   type WASocket,
@@ -29,6 +31,8 @@ const SEND_JITTER_MS = 900;
 const RECONNECT_DELAY_MS = 2500;
 // Não responde automaticamente à mesma conversa mais de uma vez nesta janela.
 const AUTO_REPLY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+// Últimas mensagens com mídia mantidas em memória para download sob demanda.
+const RAW_MEDIA_CAP = 300;
 
 /**
  * Uma conexão de WhatsApp (uma conta). Encapsula o socket Baileys, o ciclo de
@@ -50,6 +54,7 @@ export class WaSession {
   private config: SessionConfig;
   private readonly configFile: string;
   private autoRepliedAt = new Map<string, number>();
+  private rawMedia = new Map<string, WAMessage>();
 
   constructor(id: string, sessionsDir: string) {
     this.id = id;
@@ -253,10 +258,21 @@ export class WaSession {
     const fromMe = Boolean(msg.key?.fromMe);
     const id = msg.key?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const timestamp = toNum(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
-    const { text, type } = extractContent(msg);
+    const { text, type, mimetype, fileName } = extractContent(msg);
     const pushName = msg.pushName ?? undefined;
 
-    const waMsg: WaMessage = { id, chatId: jid, fromMe, timestamp, text, type, pushName };
+    const waMsg: WaMessage = {
+      id,
+      chatId: jid,
+      fromMe,
+      timestamp,
+      text,
+      type,
+      pushName,
+      mimetype,
+      fileName,
+    };
+    if (isMediaType(type)) this.cacheRaw(id, msg);
     const isNew = this.store.addMessage(waMsg);
     if (!isNew) return;
 
@@ -305,6 +321,100 @@ export class WaSession {
       isGroup: jid.endsWith("@g.us"),
       timestamp: waMsg.timestamp,
       lastText: text,
+      lastFromMe: true,
+      unread: 0,
+    };
+    this.store.upsertChat(chat);
+
+    this.emit({ type: "message", message: waMsg });
+    this.emit({ type: "chat", chat });
+    return waMsg;
+  }
+
+  private cacheRaw(id: string, msg: WAMessage): void {
+    this.rawMedia.set(id, msg);
+    if (this.rawMedia.size > RAW_MEDIA_CAP) {
+      const oldest = this.rawMedia.keys().next().value;
+      if (oldest) this.rawMedia.delete(oldest);
+    }
+  }
+
+  /** Baixa a mídia de uma mensagem sob demanda (não persiste em disco). */
+  async downloadMedia(
+    id: string,
+  ): Promise<{ buffer: Buffer; mimetype: string; fileName?: string } | null> {
+    const msg = this.rawMedia.get(id);
+    if (!msg || !this.sock) return null;
+    const buffer = (await downloadMediaMessage(
+      msg,
+      "buffer",
+      {},
+      {
+        logger: baileysLogger as never,
+        reuploadRequest: this.sock.updateMediaMessage,
+      },
+    )) as Buffer;
+    const { type, mimetype, fileName } = extractContent(msg);
+    return { buffer, mimetype: mimetype || defaultMime(type), fileName };
+  }
+
+  /** Envia um arquivo (imagem/vídeo/áudio/documento). */
+  async sendMedia(
+    jidInput: string,
+    opts: {
+      buffer: Buffer;
+      mimetype: string;
+      fileName?: string;
+      caption?: string;
+    },
+  ): Promise<WaMessage> {
+    if (!this.sock || this.status !== "connected") {
+      throw new Error("Sessão não conectada");
+    }
+    const jid = normalizeJid(jidInput);
+    await this.throttle();
+    const kind = mediaKind(opts.mimetype);
+    const caption = opts.caption?.trim() || undefined;
+
+    let content: AnyMessageContent;
+    if (kind === "image") {
+      content = { image: opts.buffer, caption, mimetype: opts.mimetype };
+    } else if (kind === "video") {
+      content = { video: opts.buffer, caption, mimetype: opts.mimetype };
+    } else if (kind === "audio") {
+      content = { audio: opts.buffer, mimetype: opts.mimetype || "audio/mpeg" };
+    } else {
+      content = {
+        document: opts.buffer,
+        mimetype: opts.mimetype || "application/octet-stream",
+        fileName: opts.fileName || "arquivo",
+        caption,
+      };
+    }
+
+    const sent = await this.sock.sendMessage(jid, content);
+    const id = sent?.key?.id ?? `${Date.now()}`;
+    if (sent) this.cacheRaw(id, sent);
+
+    const waMsg: WaMessage = {
+      id,
+      chatId: jid,
+      fromMe: true,
+      timestamp: toNum(sent?.messageTimestamp) || Math.floor(Date.now() / 1000),
+      text: caption ?? "",
+      type: kind,
+      mimetype: opts.mimetype,
+      fileName: opts.fileName,
+    };
+    this.store.addMessage(waMsg);
+
+    const existing = this.store.getChat(jid);
+    const chat: WaChat = {
+      id: jid,
+      name: existing?.name || this.store.contactName(jid) || jidToNumber(jid),
+      isGroup: jid.endsWith("@g.us"),
+      timestamp: waMsg.timestamp,
+      lastText: caption || placeholderFor(kind),
       lastFromMe: true,
       unread: 0,
     };
@@ -428,7 +538,12 @@ function placeholderFor(type: WaMessageType): string {
   }
 }
 
-function extractContent(msg: WAMessage): { text: string; type: WaMessageType } {
+function extractContent(msg: WAMessage): {
+  text: string;
+  type: WaMessageType;
+  mimetype?: string;
+  fileName?: string;
+} {
   const m = msg.message;
   if (!m) return { text: "", type: "other" };
 
@@ -440,19 +555,83 @@ function extractContent(msg: WAMessage): { text: string; type: WaMessageType } {
   if (inner) return extractContent({ ...msg, message: inner });
 
   if (m.conversation) return { text: m.conversation, type: "text" };
-  if (m.extendedTextMessage?.text) return { text: m.extendedTextMessage.text, type: "text" };
-  if (m.imageMessage) return { text: m.imageMessage.caption ?? "", type: "image" };
-  if (m.videoMessage) return { text: m.videoMessage.caption ?? "", type: "video" };
-  if (m.audioMessage) return { text: "", type: "audio" };
-  if (m.documentMessage) return { text: m.documentMessage.fileName ?? "", type: "document" };
-  if (m.documentWithCaptionMessage?.message?.documentMessage) {
+  if (m.extendedTextMessage?.text)
+    return { text: m.extendedTextMessage.text, type: "text" };
+  if (m.imageMessage)
     return {
-      text: m.documentWithCaptionMessage.message.documentMessage.fileName ?? "",
+      text: m.imageMessage.caption ?? "",
+      type: "image",
+      mimetype: m.imageMessage.mimetype ?? undefined,
+    };
+  if (m.videoMessage)
+    return {
+      text: m.videoMessage.caption ?? "",
+      type: "video",
+      mimetype: m.videoMessage.mimetype ?? undefined,
+    };
+  if (m.audioMessage)
+    return {
+      text: "",
+      type: "audio",
+      mimetype: m.audioMessage.mimetype ?? undefined,
+    };
+  if (m.documentMessage)
+    return {
+      text: m.documentMessage.fileName ?? "",
       type: "document",
+      mimetype: m.documentMessage.mimetype ?? undefined,
+      fileName: m.documentMessage.fileName ?? undefined,
+    };
+  if (m.documentWithCaptionMessage?.message?.documentMessage) {
+    const d = m.documentWithCaptionMessage.message.documentMessage;
+    return {
+      text: d.fileName ?? "",
+      type: "document",
+      mimetype: d.mimetype ?? undefined,
+      fileName: d.fileName ?? undefined,
     };
   }
-  if (m.stickerMessage) return { text: "", type: "sticker" };
+  if (m.stickerMessage)
+    return {
+      text: "",
+      type: "sticker",
+      mimetype: m.stickerMessage.mimetype ?? undefined,
+    };
   if (m.locationMessage) return { text: "", type: "location" };
-  if (m.contactMessage || m.contactsArrayMessage) return { text: "", type: "contact" };
+  if (m.contactMessage || m.contactsArrayMessage)
+    return { text: "", type: "contact" };
   return { text: "", type: "other" };
+}
+
+function isMediaType(type: WaMessageType): boolean {
+  return (
+    type === "image" ||
+    type === "video" ||
+    type === "audio" ||
+    type === "document" ||
+    type === "sticker"
+  );
+}
+
+function mediaKind(mimetype: string): WaMessageType {
+  const m = (mimetype || "").toLowerCase();
+  if (m.startsWith("image/")) return "image";
+  if (m.startsWith("video/")) return "video";
+  if (m.startsWith("audio/")) return "audio";
+  return "document";
+}
+
+function defaultMime(type: WaMessageType): string {
+  switch (type) {
+    case "image":
+      return "image/jpeg";
+    case "video":
+      return "video/mp4";
+    case "audio":
+      return "audio/ogg";
+    case "sticker":
+      return "image/webp";
+    default:
+      return "application/octet-stream";
+  }
 }

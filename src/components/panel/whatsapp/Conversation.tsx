@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Loader2, Users } from "lucide-react";
+import { ArrowLeft, FileText, Loader2, Users } from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
-import { fetchMessages } from "@/lib/whatsapp/client";
+import { fetchMessages, mediaUrl } from "@/lib/whatsapp/client";
 import {
   formatStamp,
   initials,
@@ -100,7 +100,9 @@ export function Conversation({
             </p>
           </div>
         ) : (
-          messages.map((m) => <Bubble key={m.id} message={m} />)
+          messages.map((m) => (
+            <Bubble key={m.id} account={account} message={m} />
+          ))
         )}
         <div ref={bottomRef} />
       </div>
@@ -110,27 +112,78 @@ export function Conversation({
   );
 }
 
-function Bubble({ message }: { message: WaMessage }) {
-  const isMediaOnly = message.type !== "text" && !message.text;
+const MEDIA_TYPES: WaMessageType[] = [
+  "image",
+  "video",
+  "audio",
+  "document",
+  "sticker",
+];
+
+function Bubble({
+  account,
+  message,
+}: {
+  account: SpaceId;
+  message: WaMessage;
+}) {
+  const isMedia = MEDIA_TYPES.includes(message.type);
+  const url = isMedia ? mediaUrl(account, message.id) : "";
+
   return (
     <div
       className={cn("flex", message.fromMe ? "justify-end" : "justify-start")}
     >
       <div
         className={cn(
-          "max-w-[80%] rounded-2xl px-3 py-1.5 text-sm",
+          "max-w-[80%] rounded-2xl px-2.5 py-1.5 text-sm",
           message.fromMe
             ? "rounded-br-sm bg-emerald-600 text-white"
             : "rounded-bl-sm bg-navy-800 text-navy-50",
         )}
       >
-        {isMediaOnly ? (
-          <span className="italic opacity-80">{mediaLabel(message.type)}</span>
-        ) : (
-          <span className="whitespace-pre-wrap break-words">
+        {message.type === "image" || message.type === "sticker" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={url}
+            alt={message.fileName || "imagem"}
+            loading="lazy"
+            className="max-h-72 max-w-full rounded-lg"
+          />
+        ) : message.type === "video" ? (
+          <video
+            src={url}
+            controls
+            className="max-h-72 max-w-full rounded-lg"
+          />
+        ) : message.type === "audio" ? (
+          <audio src={url} controls className="w-56 max-w-full" />
+        ) : message.type === "document" ? (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 rounded-lg bg-black/15 px-2.5 py-2 underline-offset-2 hover:underline"
+          >
+            <FileText className="h-4 w-4 shrink-0" />
+            <span className="truncate">{message.fileName || "documento"}</span>
+          </a>
+        ) : null}
+
+        {message.text ? (
+          <p
+            className={cn("whitespace-pre-wrap break-words", isMedia && "mt-1")}
+          >
             {message.text}
-          </span>
+          </p>
+        ) : (
+          !isMedia && (
+            <span className="italic opacity-70">
+              {mediaLabel(message.type)}
+            </span>
+          )
         )}
+
         <span
           className={cn(
             "ml-2 inline-block align-bottom text-[10px]",

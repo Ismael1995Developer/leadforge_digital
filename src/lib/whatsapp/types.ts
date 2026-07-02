@@ -47,6 +47,8 @@ export interface WaMessage {
   text: string;
   type: WaMessageType;
   pushName?: string;
+  mimetype?: string;
+  fileName?: string;
 }
 
 export interface SessionState {

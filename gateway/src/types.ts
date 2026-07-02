@@ -38,6 +38,9 @@ export interface WaMessage {
   text: string;
   type: WaMessageType;
   pushName?: string;
+  /** Mídia: MIME e nome do arquivo (quando aplicável). */
+  mimetype?: string;
+  fileName?: string;
 }
 
 export interface SessionState {

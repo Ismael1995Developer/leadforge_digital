@@ -33,7 +33,8 @@ services:
     mem_limit: 512m
     cpus: "0.50"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000 >/dev/null || exit 1"]
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000 >/dev/null || exit 1"]
       interval: 60s
       timeout: 3s
       retries: 2
@@ -86,7 +87,11 @@ services:
     mem_limit: 320m
     cpus: "0.35"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- http://127.0.0.1:8080/health >/dev/null || exit 1",
+        ]
       interval: 60s
       timeout: 3s
       retries: 2

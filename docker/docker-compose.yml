@@ -1,100 +1,111 @@
+# docker-compose de PRODUÇÃO (VPS). Deploy pull-based: o CI publica as imagens
+# :latest no Docker Hub e o Watchtower recria os containers em ~2 min (a Hostinger
+# bloqueia SSH de entrada, então nada de deploy por SSH).
+#
+# IMPORTANTE (aprendido num incidente): o site é o container `frontcode` e o
+# Nginx Proxy Manager faz proxy PELO NOME do container → NÃO renomeie `frontcode`.
+# O site fica em DUAS redes: `npm_default` (pública, p/ o NPM) e `db_internal`
+# (privada, p/ falar com o Postgres e o gateway). Ao atualizar o compose na VPS,
+# substitua o arquivo inteiro (não anexe) para não duplicar chaves YAML.
+
 services:
   website:
-    image: ismaelcodedev/leadforge-digital:latest
-    container_name: leadforge-digital
+    # Imagem vem do .env (IMAGE_NAME/IMAGE_TAG) — normalmente ismaelcodedev/leadforge-digital:latest.
+    image: ${IMAGE_NAME}:${IMAGE_TAG}
+    container_name: frontcode
     restart: unless-stopped
-
-    # Watchtower vigia este container e refaz o deploy quando a imagem
-    # :latest mudar no Docker Hub (deploy automático sem SSH de entrada,
-    # já que a Hostinger bloqueia conexões vindas de datacenters).
-    # A tag PRECISA ser mutável (:latest) — tag por SHA nunca dispara update.
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
-
-    # Porta interna exposta na VPS (o Nginx Proxy Manager faz o proxy do
-    # domínio público para esta porta). 4003 -> 3000 (Next).
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # O NPM faz o proxy do domínio público para esta porta. 4003 -> 3000 (Next).
     ports:
       - "4003:3000"
-
     env_file:
       - .env
-
-    # URL interna do gateway de WhatsApp (mesma rede Docker; não é pública).
-    # O WPP_GATEWAY_TOKEN vem do .env compartilhado e precisa bater com o gateway.
+    # URL interna do gateway (rede db_internal). Token vem do .env compartilhado.
     environment:
       - WPP_GATEWAY_URL=http://wpp-gateway:8080
-
-    # Diretório de uploads persistente (documentos dos projetos). O container
-    # é recriado a cada deploy do Watchtower; o volume preserva os arquivos.
-    # Garanta UPLOAD_DIR=/app/uploads no .env da VPS.
+    # Uploads persistentes (o container é recriado a cada deploy). UPLOAD_DIR=/app/uploads no .env.
     volumes:
       - leadforge_uploads:/app/uploads
-
-    # 🔥 LIMITES DE RECURSOS (VPS compartilhada)
     mem_limit: 512m
     cpus: "0.50"
-
-    # Healthcheck na raiz do app (o projeto não expõe rota /health).
     healthcheck:
       test:
-        - "CMD-SHELL"
-        - "wget -qO- http://127.0.0.1:3000 >/dev/null || exit 1"
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000 >/dev/null || exit 1"]
       interval: 60s
       timeout: 3s
       retries: 2
       start_period: 30s
-
     networks:
       - npm_default
+      - db_internal
 
-  # Gateway de WhatsApp (Baileys). Container próprio para isolar a conexão
-  # persistente do Next — sobrevive aos redeploys do site sem perder as sessões.
-  # NÃO expõe portas: só é acessível pelo `website` dentro da rede npm_default.
+  postgres:
+    image: postgres:16-alpine
+    container_name: leadforge_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: leadforge
+      POSTGRES_USER: leadforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 256m
+    cpus: "0.25"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leadforge -d leadforge"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    # Só na rede privada — o Postgres não fica exposto ao NPM.
+    networks:
+      - db_internal
+
+  # Gateway de WhatsApp (Baileys). Container próprio; NÃO expõe portas nem fica no
+  # npm_default — só o `website` o alcança pela rede privada db_internal.
   wpp-gateway:
     image: ismaelcodedev/wpp-gateway:latest
     container_name: wpp-gateway
     restart: unless-stopped
-
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
-
     # WPP_GATEWAY_TOKEN vem do .env compartilhado (mesmo segredo do website).
     env_file:
       - .env
-
-    # Config não-secreta do gateway (sobrescreve o que vier do .env).
     environment:
       - PORT=8080
       - WPP_SESSIONS_DIR=/app/sessions
       - WPP_ALLOWED_SESSIONS=marketing,solar,myfamily
       - LOG_LEVEL=info
-
-    # Credenciais Baileys + cache de conversas. Persistem entre deploys — sem
-    # isto, cada atualização exigiria reler o QR de todos os números.
+    # Credenciais Baileys + cache; persistem entre deploys (sem isto = reler QR).
     volumes:
       - wpp_sessions:/app/sessions
-
-    # Baileys é leve; 3 sessões cabem folgadas aqui. Limite próprio para não
-    # competir com os 512m do Next.
     mem_limit: 320m
     cpus: "0.35"
-
     healthcheck:
       test:
-        - "CMD-SHELL"
-        - "wget -qO- http://127.0.0.1:8080/health >/dev/null || exit 1"
+        [
+          "CMD-SHELL",
+          "wget -qO- http://127.0.0.1:8080/health >/dev/null || exit 1",
+        ]
       interval: 60s
       timeout: 3s
       retries: 2
       start_period: 20s
-
     networks:
-      - npm_default
-
-volumes:
-  leadforge_uploads:
-  wpp_sessions:
+      - db_internal
 
 networks:
   npm_default:
     external: true
+  db_internal:
+    driver: bridge
+
+volumes:
+  leadforge_uploads:
+  wpp_sessions:
+  postgres_data:

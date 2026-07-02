@@ -820,6 +820,24 @@ model ArchivedReport {
   @@index([tenantId, space, createdAt])
 }
 
+// Arquivos enviados manualmente pela aba "Arquivos".
+// São salvos no volume persistente e escopados por espaço.
+model SpaceFile {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("leadforge")
+  space       String // marketing | solar | myfamily
+  title       String
+  fileName    String
+  filePath    String
+  mimeType    String
+  size        Int
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId, space, createdAt])
+}
+
 // ---------- WHATSAPP: ATALHOS DE MENSAGEM RÁPIDA ----------
 // Respostas prontas por espaço, usadas no compositor do atendimento de WhatsApp.
 // Gerenciadas na aba Configurações (admin); qualquer usuário do espaço usa no chat.

@@ -43,6 +43,15 @@ export class ConflictError extends Error {
   }
 }
 
+/** Requisição inválida → HTTP 400. */
+export class BadRequestError extends Error {
+  status = 400;
+  constructor(message = "Requisição inválida") {
+    super(message);
+    this.name = "BadRequestError";
+  }
+}
+
 /** Mapeia exceções conhecidas para respostas HTTP; o resto vira 500. */
 export function handleApiError(error: unknown): NextResponse {
   if (error instanceof ZodError) {
@@ -56,7 +65,8 @@ export function handleApiError(error: unknown): NextResponse {
     error instanceof NotFoundError ||
     error instanceof UnauthorizedError ||
     error instanceof ForbiddenError ||
-    error instanceof ConflictError
+    error instanceof ConflictError ||
+    error instanceof BadRequestError
   ) {
     return NextResponse.json(
       { error: error.message },

@@ -4,12 +4,13 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { authConfig } from "./auth.config";
 import { prisma } from "@/lib/prisma";
-import { rateLimit, resetRateLimit } from "@/lib/rate-limit";
+import { rateLimit, resetRateLimit, peekRateLimit } from "@/lib/rate-limit";
 import {
   verifyTotp,
   decryptTotpSecret,
   matchBackupCode,
 } from "@/lib/2fa/service";
+import { verifyTrustToken, TRUST_COOKIE } from "@/lib/2fa/trusted-device";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -18,11 +19,28 @@ const loginSchema = z.object({
   token: z.string().trim().optional(),
 });
 
+/** Lê um cookie do header da requisição (para o selo de dispositivo confiável). */
+function readCookie(
+  request: Request | undefined,
+  name: string,
+): string | undefined {
+  const header = request?.headers?.get("cookie");
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    if (part.slice(0, eq).trim() === name) {
+      return decodeURIComponent(part.slice(eq + 1).trim());
+    }
+  }
+  return undefined;
+}
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
   providers: [
     Credentials({
-      authorize: async (credentials) => {
+      authorize: async (credentials, request) => {
         const parsed = loginSchema.safeParse(credentials);
         if (!parsed.success) return null;
 
@@ -39,31 +57,44 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const valid = await bcrypt.compare(parsed.data.password, user.password);
         if (!valid) return null;
 
-        // 2FA: só exige se o usuário ativou (senão login segue como antes).
+        // 2FA (step-up): só exige o código se o usuário ativou E o dispositivo
+        // NÃO é confiável, OU há sinal de risco (≥3 tentativas recentes para
+        // este e-mail). Dispositivo confiável + sem risco → pula o 2FA.
         if (user.twoFactorEnabled) {
-          const code = (parsed.data.token ?? "").replace(/\s+/g, "");
-          if (!code) return null;
+          const trustToken = readCookie(request, TRUST_COOKIE);
+          const trusted = trustToken
+            ? verifyTrustToken(trustToken, user.id)
+            : false;
+          const risky = peekRateLimit(key) >= 3;
 
-          let ok = false;
-          if (user.twoFactorSecret) {
-            const secret = decryptTotpSecret(user.twoFactorSecret);
-            if (secret) ok = verifyTotp(secret, code);
-          }
-          // Fallback: código de backup (uso único → consome ao usar).
-          if (!ok && user.twoFactorBackupCodes.length) {
-            const idx = await matchBackupCode(user.twoFactorBackupCodes, code);
-            if (idx >= 0) {
-              ok = true;
-              const remaining = user.twoFactorBackupCodes.filter(
-                (_, i) => i !== idx,
-              );
-              await prisma.user.update({
-                where: { id: user.id },
-                data: { twoFactorBackupCodes: remaining },
-              });
+          if (!trusted || risky) {
+            const code = (parsed.data.token ?? "").replace(/\s+/g, "");
+            if (!code) return null;
+
+            let ok = false;
+            if (user.twoFactorSecret) {
+              const secret = decryptTotpSecret(user.twoFactorSecret);
+              if (secret) ok = verifyTotp(secret, code);
             }
+            // Fallback: código de backup (uso único → consome ao usar).
+            if (!ok && user.twoFactorBackupCodes.length) {
+              const idx = await matchBackupCode(
+                user.twoFactorBackupCodes,
+                code,
+              );
+              if (idx >= 0) {
+                ok = true;
+                const remaining = user.twoFactorBackupCodes.filter(
+                  (_, i) => i !== idx,
+                );
+                await prisma.user.update({
+                  where: { id: user.id },
+                  data: { twoFactorBackupCodes: remaining },
+                });
+              }
+            }
+            if (!ok) return null;
           }
-          if (!ok) return null;
         }
 
         resetRateLimit(key); // sucesso → zera o contador

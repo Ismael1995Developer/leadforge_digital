@@ -25,6 +25,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [show2fa, setShow2fa] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [trustDevice, setTrustDevice] = useState(true);
 
   const {
     register,
@@ -70,6 +71,12 @@ export default function LoginPage() {
       setError("E-mail, senha ou código de verificação incorretos.");
       setShow2fa(true); // revela o campo 2FA para quem o ativou
     } else {
+      // Login que passou pelo 2FA + "confiar" marcado → sela o dispositivo 20d.
+      if (data.token?.trim() && trustDevice) {
+        await fetch("/api/trust-device", { method: "POST" }).catch(
+          () => undefined,
+        );
+      }
       router.push("/dashboard");
     }
   };
@@ -169,6 +176,15 @@ export default function LoginPage() {
                 <p className="mt-1 text-xs text-navy-100/40">
                   Use o código do seu app autenticador ou um código de backup.
                 </p>
+                <label className="mt-3 flex cursor-pointer select-none items-center gap-2.5 text-sm text-navy-100/70">
+                  <input
+                    type="checkbox"
+                    checked={trustDevice}
+                    onChange={(e) => setTrustDevice(e.target.checked)}
+                    className="h-4 w-4 cursor-pointer rounded border-white/20 bg-white/5 accent-orange-500"
+                  />
+                  Confiar neste dispositivo por 20 dias
+                </label>
               </div>
             ) : (
               <button

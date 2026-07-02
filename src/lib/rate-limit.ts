@@ -43,3 +43,10 @@ export function rateLimit(
 export function resetRateLimit(key: string): void {
   buckets.delete(key);
 }
+
+/** Lê o contador atual sem incrementar (0 se ausente/expirado). */
+export function peekRateLimit(key: string): number {
+  const b = buckets.get(key);
+  if (!b || Date.now() > b.resetAt) return 0;
+  return b.count;
+}

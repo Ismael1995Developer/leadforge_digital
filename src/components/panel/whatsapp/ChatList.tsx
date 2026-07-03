@@ -1,16 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { MessageSquare, PenSquare, Search, Users } from "lucide-react";
+import { MessageSquare, PenSquare, Search } from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
-import {
-  formatStamp,
-  initials,
-  isGroupJid,
-  jidToNumber,
-} from "@/lib/whatsapp/ui";
+import { formatStamp, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
+import type { WaChat } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
+import { ContactAvatar } from "./ContactAvatar";
 
 /** Lista de conversas com busca + atalho para iniciar uma nova conversa. */
 export function ChatList({ account }: { account: SpaceId }) {
@@ -33,6 +30,13 @@ export function ChatList({ account }: { account: SpaceId }) {
     openChat(jid);
     void markRead(account, jid);
   };
+
+  // Separa grupos das conversas individuais — só mostra os cabeçalhos quando
+  // há os dois tipos (evita ruído visual em espaços sem grupos).
+  const isGroupChat = (c: WaChat) => c.isGroup || isGroupJid(c.id);
+  const individualChats = filtered.filter((c) => !isGroupChat(c));
+  const groupChats = filtered.filter(isGroupChat);
+  const showHeaders = individualChats.length > 0 && groupChats.length > 0;
 
   return (
     <div className="flex h-full flex-col">
@@ -70,61 +74,122 @@ export function ChatList({ account }: { account: SpaceId }) {
           Nada encontrado para “{search}”.
         </p>
       ) : (
-        <ul className="flex-1 divide-y divide-white/5 overflow-y-auto">
-          {filtered.map((chat) => {
-            const active = chat.id === activeJid;
-            const group = chat.isGroup || isGroupJid(chat.id);
-            return (
-              <li key={chat.id}>
-                <button
-                  type="button"
-                  onClick={() => handleOpen(chat.id)}
-                  className={cn(
-                    "flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors",
-                    active ? "bg-white/10" : "hover:bg-white/5",
-                  )}
-                >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-navy-800 text-xs font-semibold text-navy-100/70">
-                    {group ? (
-                      <Users className="h-4 w-4" />
-                    ) : (
-                      initials(chat.name)
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="truncate text-sm font-medium text-white">
-                        {chat.name || jidToNumber(chat.id)}
-                      </p>
-                      <span className="ml-auto shrink-0 text-[10px] text-navy-100/40">
-                        {formatStamp(chat.timestamp)}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <p
-                        className={cn(
-                          "truncate text-xs",
-                          chat.unread > 0
-                            ? "text-navy-100/80"
-                            : "text-navy-100/40",
-                        )}
-                      >
-                        {chat.lastFromMe ? "Você: " : ""}
-                        {chat.lastText || "—"}
-                      </p>
-                      {chat.unread > 0 && (
-                        <span className="ml-auto flex h-4 min-w-[1rem] shrink-0 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">
-                          {chat.unread > 99 ? "99+" : chat.unread}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="flex-1 overflow-y-auto">
+          {individualChats.length > 0 && (
+            <ChatSection
+              account={account}
+              title={showHeaders ? "Conversas" : undefined}
+              chats={individualChats}
+              activeJid={activeJid}
+              onOpen={handleOpen}
+            />
+          )}
+          {groupChats.length > 0 && (
+            <ChatSection
+              account={account}
+              title="Grupos"
+              chats={groupChats}
+              activeJid={activeJid}
+              onOpen={handleOpen}
+            />
+          )}
+        </div>
       )}
     </div>
+  );
+}
+
+function ChatSection({
+  account,
+  title,
+  chats,
+  activeJid,
+  onOpen,
+}: {
+  account: SpaceId;
+  title?: string;
+  chats: WaChat[];
+  activeJid: string | null;
+  onOpen: (jid: string) => void;
+}) {
+  return (
+    <div>
+      {title && (
+        <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-navy-100/30">
+          {title}
+        </p>
+      )}
+      <ul className="divide-y divide-white/5">
+        {chats.map((chat) => (
+          <ChatRow
+            key={chat.id}
+            account={account}
+            chat={chat}
+            active={chat.id === activeJid}
+            onOpen={onOpen}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ChatRow({
+  account,
+  chat,
+  active,
+  onOpen,
+}: {
+  account: SpaceId;
+  chat: WaChat;
+  active: boolean;
+  onOpen: (jid: string) => void;
+}) {
+  const isGroup = chat.isGroup || isGroupJid(chat.id);
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onOpen(chat.id)}
+        className={cn(
+          "flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors",
+          active ? "bg-white/10" : "hover:bg-white/5",
+        )}
+      >
+        <ContactAvatar
+          account={account}
+          jid={chat.id}
+          name={chat.name}
+          isGroup={isGroup}
+          size={40}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <p className="truncate text-sm font-medium text-white">
+              {chat.name || jidToNumber(chat.id)}
+            </p>
+            <span className="ml-auto shrink-0 text-[10px] text-navy-100/40">
+              {formatStamp(chat.timestamp)}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <p
+              className={cn(
+                "truncate text-xs",
+                chat.unread > 0 ? "text-navy-100/80" : "text-navy-100/40",
+              )}
+            >
+              {chat.lastFromMe ? "Você: " : ""}
+              {chat.lastText || "—"}
+            </p>
+            {chat.unread > 0 && (
+              <span className="ml-auto flex h-4 min-w-[1rem] shrink-0 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">
+                {chat.unread > 99 ? "99+" : chat.unread}
+              </span>
+            )}
+          </div>
+        </div>
+      </button>
+    </li>
   );
 }

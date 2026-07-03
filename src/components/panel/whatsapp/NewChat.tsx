@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Loader2, Search, UserPlus } from "lucide-react";
 import type { SpaceId } from "@/lib/spaces/config";
 import { checkNumber, fetchContacts } from "@/lib/whatsapp/client";
-import { initials, jidToNumber } from "@/lib/whatsapp/ui";
+import { jidToNumber } from "@/lib/whatsapp/ui";
 import type { WaContact } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
+import { ContactAvatar } from "./ContactAvatar";
 
 /** Nova conversa: iniciar por número (valida no WhatsApp) ou escolher um contato. */
 export function NewChat({
@@ -154,9 +155,12 @@ export function NewChat({
                     onClick={() => openChat(c.id)}
                     className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-white/5"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy-800 text-[11px] font-semibold text-navy-100/70">
-                      {initials(name)}
-                    </span>
+                    <ContactAvatar
+                      account={account}
+                      jid={c.id}
+                      name={name}
+                      size={36}
+                    />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-white">
                         {name}

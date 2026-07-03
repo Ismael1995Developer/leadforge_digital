@@ -60,6 +60,16 @@ export async function fetchContacts(account: string): Promise<WaContact[]> {
   return data.contacts;
 }
 
+export async function fetchAvatarUrl(
+  account: string,
+  jid: string,
+): Promise<string | null> {
+  const data = await toJson<{ url: string | null }>(
+    await fetch(`${base(account)}/avatar?jid=${encodeURIComponent(jid)}`),
+  );
+  return data.url;
+}
+
 export async function checkNumber(
   account: string,
   number: string,

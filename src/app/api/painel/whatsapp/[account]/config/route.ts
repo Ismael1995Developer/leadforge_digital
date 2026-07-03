@@ -32,6 +32,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
           displayName: body.displayName,
           autoReply: body.autoReply,
           autoReplyText: body.autoReplyText,
+          notify: body.notify,
         }),
       }),
     { admin: true },

@@ -1,14 +1,16 @@
 /**
- * Guard de acesso às contas de WhatsApp. Reaproveita a permissão de espaços do
- * painel: cada conta é um espaço (marketing/solar/myfamily), então um colaborador
- * só enxerga/aciona a conta do(s) espaço(s) a que tem acesso. Admin vê todas.
+ * Guard de acesso às contas de WhatsApp. Cada conta é um espaço
+ * (marketing/solar/myfamily) — mas o WhatsApp tem uma permissão PRÓPRIA
+ * (`whatsappSpaces`), à parte do acesso geral ao espaço (`spaces`): um
+ * colaborador só enxerga/aciona o WhatsApp de um espaço se tiver acesso ao
+ * espaço E o admin tiver liberado o WhatsApp dele especificamente. Admin vê
+ * (e libera) todas as contas.
  */
 
 import { NextResponse } from "next/server";
 import { requireAuth, type AuthUser } from "@/lib/auth-guard";
 import { ForbiddenError, handleApiError } from "@/lib/api";
-import { getAllowedSpaceIds } from "@/lib/spaces/server";
-import { isSpaceId, type SpaceId } from "@/lib/spaces/config";
+import { isSpaceId, SPACE_IDS, type SpaceId } from "@/lib/spaces/config";
 import { GatewayError } from "./gateway";
 
 export interface AccountContext {
@@ -16,8 +18,19 @@ export interface AccountContext {
   account: SpaceId;
 }
 
-/** Exige sessão + acesso ao espaço da conta. Com `admin`, exige também o papel
- *  de administrador (ex.: conectar/desconectar um número). Lança 401/403. */
+/** Contas de WhatsApp que o usuário pode ver: admin vê todas; colaborador só
+ *  o subconjunto de `spaces` também presente em `whatsappSpaces`. */
+export function getAllowedWhatsAppSpaceIds(user: AuthUser): SpaceId[] {
+  if (user.role === "admin" || !user.role) return [...SPACE_IDS];
+  const spaces = (user.spaces ?? []).filter(isSpaceId) as SpaceId[];
+  const whatsappSpaces = (user.whatsappSpaces ?? []).filter(
+    isSpaceId,
+  ) as SpaceId[];
+  return spaces.filter((s) => whatsappSpaces.includes(s));
+}
+
+/** Exige sessão + acesso ao WhatsApp da conta. Com `admin`, exige também o
+ *  papel de administrador (ex.: conectar/desconectar um número). Lança 401/403. */
 export async function assertAccountAccess(
   account: string,
   opts?: { admin?: boolean },
@@ -28,7 +41,7 @@ export async function assertAccountAccess(
   if (opts?.admin && user.role !== "admin") {
     throw new ForbiddenError("Ação restrita a administradores.");
   }
-  const allowed = await getAllowedSpaceIds();
+  const allowed = getAllowedWhatsAppSpaceIds(user);
   if (!allowed.includes(account)) {
     throw new ForbiddenError("Sem acesso a esta conta de WhatsApp.");
   }

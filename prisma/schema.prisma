@@ -17,6 +17,10 @@ model User {
   // Espaços que o colaborador pode acessar (marketing|solar|myfamily).
   // Admin ignora esta lista (vê todos). Vazio + colaborador = sem acesso.
   spaces    String[] @default([])
+  // Espaços cujo WhatsApp o colaborador pode ver/usar — subconjunto de
+  // `spaces`, liberado à parte pelo admin (ver src/lib/whatsapp/guard.ts).
+  // Admin ignora esta lista (vê o WhatsApp de todos). Vazio = nenhum.
+  whatsappSpaces String[] @default([])
   active    Boolean  @default(true) // desligar acesso sem apagar o usuário
   // Verificação em duas etapas (TOTP). Opt-in: vazio = login só com senha.
   twoFactorEnabled     Boolean  @default(false)

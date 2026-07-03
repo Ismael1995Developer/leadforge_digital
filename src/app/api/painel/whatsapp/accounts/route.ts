@@ -7,9 +7,9 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
-import { getAllowedSpaceIds } from "@/lib/spaces/server";
 import { SPACES } from "@/lib/spaces/config";
 import { gwJson } from "@/lib/whatsapp/gateway";
+import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
 import type { SessionState, WaAccount } from "@/lib/whatsapp/types";
 
 export const runtime = "nodejs";
@@ -17,8 +17,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await requireAuth();
-    const allowed = await getAllowedSpaceIds();
+    const user = await requireAuth();
+    const allowed = getAllowedWhatsAppSpaceIds(user);
 
     let states: SessionState[] = [];
     try {

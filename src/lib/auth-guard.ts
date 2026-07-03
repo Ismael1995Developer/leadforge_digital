@@ -12,6 +12,7 @@ export interface AuthUser {
   name?: string | null;
   role?: string | null;
   spaces?: string[];
+  whatsappSpaces?: string[];
 }
 
 /** Exige sessão ativa; retorna o usuário ou lança UnauthorizedError. */

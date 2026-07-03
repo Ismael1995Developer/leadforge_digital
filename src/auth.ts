@@ -116,6 +116,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           name: user.name,
           role: user.role,
           spaces: user.spaces,
+          whatsappSpaces: user.whatsappSpaces,
         };
       },
     }),

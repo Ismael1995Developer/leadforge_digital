@@ -23,7 +23,9 @@ function toUserDTO(u: User): UserDTO {
     email: u.email,
     role: (u.role === "admin" ? "admin" : "colaborador") as Role,
     spaces: (u.spaces ?? []).filter(isSpaceId) as SpaceId[],
+    whatsappSpaces: (u.whatsappSpaces ?? []).filter(isSpaceId) as SpaceId[],
     active: u.active,
+    twoFactorEnabled: u.twoFactorEnabled,
     createdAt: u.createdAt.toISOString(),
   };
 }
@@ -53,13 +55,20 @@ export async function createUser(input: CreateUserInput): Promise<UserDTO> {
   if (exists) throw new ConflictError("Já existe um usuário com este e-mail.");
 
   const password = await bcrypt.hash(input.password, 10);
+  const spaces = input.role === "admin" ? [] : input.spaces;
   const u = await prisma.user.create({
     data: {
       name: input.name,
       email,
       password,
       role: input.role,
-      spaces: input.role === "admin" ? [] : input.spaces,
+      spaces,
+      // whatsappSpaces é sempre um subconjunto de spaces — nunca libera o
+      // WhatsApp de um espaço ao qual o colaborador não tem acesso geral.
+      whatsappSpaces:
+        input.role === "admin"
+          ? []
+          : input.whatsappSpaces.filter((s) => spaces.includes(s)),
       active: input.active,
     },
   });
@@ -88,9 +97,22 @@ export async function updateUser(
   if (input.email !== undefined) data.email = input.email.toLowerCase();
   if (input.role !== undefined) data.role = input.role;
   if (input.active !== undefined) data.active = input.active;
+
+  const finalSpaces = role === "admin" ? [] : (input.spaces ?? existing.spaces);
   if (input.spaces !== undefined || input.role !== undefined) {
     // Admin não carrega lista de espaços (vê todos).
-    data.spaces = role === "admin" ? [] : (input.spaces ?? existing.spaces);
+    data.spaces = finalSpaces;
+  }
+  if (
+    input.whatsappSpaces !== undefined ||
+    input.spaces !== undefined ||
+    input.role !== undefined
+  ) {
+    // whatsappSpaces é sempre um subconjunto do spaces final (pós-update) —
+    // nunca libera o WhatsApp de um espaço ao qual o colaborador não acessa.
+    const finalWhatsapp =
+      role === "admin" ? [] : (input.whatsappSpaces ?? existing.whatsappSpaces);
+    data.whatsappSpaces = finalWhatsapp.filter((s) => finalSpaces.includes(s));
   }
   if (input.password) data.password = await bcrypt.hash(input.password, 10);
 

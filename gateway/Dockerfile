@@ -21,8 +21,8 @@ ENV PORT=8080
 # Volume persistente montado no docker-compose (credenciais + cache).
 ENV WPP_SESSIONS_DIR=/app/sessions
 
-# wget para o healthcheck.
-RUN apk add --no-cache wget
+# wget para o healthcheck; ffmpeg para transcodificar notas de voz (webm/mp4 -> ogg/opus).
+RUN apk add --no-cache wget ffmpeg
 
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist

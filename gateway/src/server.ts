@@ -211,6 +211,26 @@ app.post<{ Params: { id: string } }>(
   },
 );
 
+// Envia uma nota de voz. Corpo = bytes crus (webm/mp4); metadados no header x-wa-jid.
+app.post<{ Params: { id: string } }>(
+  "/sessions/:id/send-voice",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    const buffer = req.body as Buffer;
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      return reply.code(400).send({ error: "áudio vazio" });
+    }
+    const jid = decodeHeader(req.headers["x-wa-jid"]);
+    if (!jid) return reply.code(400).send({ error: "jid obrigatório" });
+    try {
+      const message = await manager.get(req.params.id).sendVoice(jid, buffer);
+      return { message };
+    } catch (err) {
+      return reply.code(409).send({ error: (err as Error).message });
+    }
+  },
+);
+
 // --- SSE: stream de eventos da sessão (qr | status | message | chat). ---
 app.get<{ Params: { id: string } }>("/sessions/:id/events", async (req, reply) => {
   if (!ensureAllowed(req.params.id, reply)) return;

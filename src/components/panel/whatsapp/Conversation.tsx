@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, CheckCheck, FileText, Loader2 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -169,18 +169,25 @@ export function Conversation({
             </p>
           </div>
         ) : (
-          messages.map((m) => (
-            <Bubble
-              key={m.id}
-              account={account}
-              message={m}
-              chatName={name}
-              onReply={() => setReplyTo(m)}
-              onForward={() => setForwardMsg(m)}
-              onReact={(emoji) => handleReact(m, emoji)}
-              onDelete={(mode) => handleDelete(m, mode)}
-            />
-          ))
+          messages.map((m, i) => {
+            const prev = messages[i - 1];
+            const showDaySeparator =
+              !prev || !isSameDay(prev.timestamp, m.timestamp);
+            return (
+              <Fragment key={m.id}>
+                {showDaySeparator && <DaySeparator timestamp={m.timestamp} />}
+                <Bubble
+                  account={account}
+                  message={m}
+                  chatName={name}
+                  onReply={() => setReplyTo(m)}
+                  onForward={() => setForwardMsg(m)}
+                  onReact={(emoji) => handleReact(m, emoji)}
+                  onDelete={(mode) => handleDelete(m, mode)}
+                />
+              </Fragment>
+            );
+          })
         )}
         <div ref={bottomRef} />
       </div>
@@ -210,6 +217,40 @@ const MEDIA_TYPES: WaMessageType[] = [
   "document",
   "sticker",
 ];
+
+function DaySeparator({ timestamp }: { timestamp: number }) {
+  return (
+    <div className="flex justify-center py-1">
+      <span className="rounded-full bg-navy-800/80 px-3 py-1 text-[11px] font-medium text-navy-100/60">
+        {formatDayLabel(timestamp)}
+      </span>
+    </div>
+  );
+}
+
+function isSameDay(tsA: number, tsB: number): boolean {
+  const a = new Date(tsA * 1000);
+  const b = new Date(tsB * 1000);
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+/** "Hoje"/"Ontem"/data por extenso — mesmo critério do separador do WhatsApp. */
+function formatDayLabel(timestamp: number): string {
+  const nowSeconds = Date.now() / 1000;
+  if (isSameDay(timestamp, nowSeconds)) return "Hoje";
+  if (isSameDay(timestamp, nowSeconds - 86400)) return "Ontem";
+  const d = new Date(timestamp * 1000);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("pt-BR", {
+    day: "numeric",
+    month: "long",
+    year: sameYear ? undefined : "numeric",
+  });
+}
 
 function Bubble({
   account,
@@ -280,6 +321,39 @@ function Bubble({
           <span className="italic opacity-70">Mensagem apagada</span>
         ) : (
           <>
+            {message.linkPreview && (
+              <a
+                href={normalizeUrl(message.linkPreview.url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mb-1 flex gap-2 overflow-hidden rounded-lg bg-black/15 p-1.5 transition-colors hover:bg-black/25"
+              >
+                {message.linkPreview.thumbnail && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={message.linkPreview.thumbnail}
+                    alt=""
+                    className="h-14 w-14 shrink-0 rounded-md object-cover"
+                  />
+                )}
+                <div className="min-w-0 flex-1 py-0.5">
+                  {message.linkPreview.title && (
+                    <p className="truncate text-xs font-semibold">
+                      {message.linkPreview.title}
+                    </p>
+                  )}
+                  {message.linkPreview.description && (
+                    <p className="line-clamp-2 text-[11px] opacity-70">
+                      {message.linkPreview.description}
+                    </p>
+                  )}
+                  <p className="truncate text-[10px] opacity-50">
+                    {message.linkPreview.url}
+                  </p>
+                </div>
+              </a>
+            )}
+
             {message.type === "image" || message.type === "sticker" ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -317,7 +391,7 @@ function Bubble({
                   isMedia && "mt-1",
                 )}
               >
-                {message.text}
+                {renderFormattedText(message.text)}
               </p>
             ) : (
               !isMedia && (
@@ -381,6 +455,42 @@ function AckIcon({ status }: { status?: number }) {
     return <CheckCheck className="h-3.5 w-3.5 text-white/60" />;
   }
   return <Check className="h-3.5 w-3.5 text-white/60" />;
+}
+
+/** Padrões do WhatsApp: *negrito*, _itálico_, ~tachado~, ```código```. */
+const FORMAT_REGEX = /(```[^`]+```|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g;
+
+function renderFormattedText(text: string): React.ReactNode {
+  return text.split(FORMAT_REGEX).map((part, i) => {
+    if (part.startsWith("```") && part.endsWith("```") && part.length > 6) {
+      return (
+        <code
+          key={i}
+          className="rounded bg-black/20 px-1 py-0.5 font-mono text-[0.85em]"
+        >
+          {part.slice(3, -3)}
+        </code>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return <strong key={i}>{part.slice(1, -1)}</strong>;
+    }
+    if (part.startsWith("_") && part.endsWith("_") && part.length > 2) {
+      return <em key={i}>{part.slice(1, -1)}</em>;
+    }
+    if (part.startsWith("~") && part.endsWith("~") && part.length > 2) {
+      return (
+        <span key={i} className="line-through">
+          {part.slice(1, -1)}
+        </span>
+      );
+    }
+    return part;
+  });
+}
+
+function normalizeUrl(url: string): string {
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
 }
 
 function mediaLabel(type: WaMessageType): string {

@@ -15,11 +15,16 @@ export async function POST(req: NextRequest, { params }: Params) {
   const body = (await req.json().catch(() => ({}))) as {
     jid?: string;
     text?: string;
+    quotedId?: string;
   };
   return guardAndRun(account, ({ account }) =>
     gwJson<{ message: WaMessage }>(`/sessions/${account}/send`, {
       method: "POST",
-      body: JSON.stringify({ jid: body.jid, text: body.text }),
+      body: JSON.stringify({
+        jid: body.jid,
+        text: body.text,
+        quotedId: body.quotedId,
+      }),
     }),
   );
 }

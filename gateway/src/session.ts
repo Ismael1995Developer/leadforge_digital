@@ -39,8 +39,10 @@ const RECONNECT_BACKOFF_MAX_MS = 60_000;
 const MAX_AUTO_RECONNECT_ATTEMPTS = 6;
 // Não responde automaticamente à mesma conversa mais de uma vez nesta janela.
 const AUTO_REPLY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-// Últimas mensagens com mídia mantidas em memória para download sob demanda.
-const RAW_MEDIA_CAP = 300;
+// Últimas mensagens (qualquer tipo) mantidas em memória — usadas para baixar
+// mídia sob demanda e para citar/encaminhar/reagir (o Baileys exige o objeto
+// bruto da mensagem original, não só os dados que guardamos no store).
+const RAW_MESSAGE_CAP = 500;
 // Retry da checagem de versão do WhatsApp Web (ponto comum de flakiness de rede).
 const VERSION_FETCH_ATTEMPTS = 3;
 const VERSION_FETCH_RETRY_MS = 1500;
@@ -76,7 +78,7 @@ export class WaSession {
   private config: SessionConfig;
   private readonly configFile: string;
   private autoRepliedAt = new Map<string, number>();
-  private rawMedia = new Map<string, WAMessage>();
+  private rawMessages = new Map<string, WAMessage>();
   private groupNames = new Map<string, string>();
   private groupNameFetching = new Set<string>();
   private avatarCache = new Map<string, { url: string | null; at: number }>();
@@ -287,6 +289,9 @@ export class WaSession {
       sock.ev.on("messages.update", (updates) => {
         for (const u of updates) this.handleMessageUpdate(u);
       });
+      sock.ev.on("messages.reaction", (reactions) => {
+        for (const r of reactions) this.handleReactionEvent(r);
+      });
       sock.ev.on("presence.update", (u) => this.handlePresenceUpdate(u));
     } catch (err) {
       logger.error(
@@ -384,6 +389,10 @@ export class WaSession {
     const timestamp = toNum(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
     const { text, type, mimetype, fileName } = extractContent(msg);
     const pushName = msg.pushName ?? undefined;
+    const ctx = extractContextInfo(msg);
+    const quotedMeta = ctx?.stanzaId
+      ? this.buildQuotedMeta(jid, ctx.stanzaId, ctx.quotedMessage, ctx.participant)
+      : undefined;
 
     const waMsg: WaMessage = {
       id,
@@ -395,8 +404,11 @@ export class WaSession {
       pushName,
       mimetype,
       fileName,
+      ...quotedMeta,
     };
-    if (isMediaType(type)) this.cacheRaw(id, msg);
+    // Cacheia toda mensagem (não só mídia) — necessário para citar/encaminhar/
+    // reagir depois, que exigem o proto bruto original.
+    this.cacheRaw(id, msg);
     const isNew = this.store.addMessage(waMsg);
     if (!isNew) return;
 
@@ -433,6 +445,24 @@ export class WaSession {
     if (updated) this.emit({ type: "message", message: updated });
   }
 
+  /** Reação (adicionada ou removida) de qualquer um dos lados a uma mensagem. */
+  private handleReactionEvent(r: {
+    key: { remoteJid?: string | null; id?: string | null };
+    reaction: {
+      text?: string | null;
+      key?: { fromMe?: boolean | null; participant?: string | null } | null;
+    };
+  }): void {
+    const jid = r.key.remoteJid;
+    const id = r.key.id;
+    if (!jid || !id) return;
+    const fromMe = Boolean(r.reaction.key?.fromMe);
+    const participant = r.reaction.key?.participant || (fromMe ? "__me__" : jid);
+    const emoji = r.reaction.text ?? "";
+    const updated = this.store.setReaction(jid, id, participant, fromMe, emoji);
+    if (updated) this.emit({ type: "message", message: updated });
+  }
+
   /** "Digitando…"/"gravando…"/"online" de quem está do outro lado da conversa. */
   private handlePresenceUpdate(u: {
     id: string;
@@ -451,13 +481,18 @@ export class WaSession {
   }
 
   /** Envia uma mensagem de texto. Lança se a sessão não estiver conectada. */
-  async send(jidInput: string, text: string): Promise<WaMessage> {
+  async send(jidInput: string, text: string, quotedId?: string): Promise<WaMessage> {
     if (!this.sock || this.status !== "connected") {
       throw new Error("Sessão não conectada");
     }
     const jid = normalizeJid(jidInput);
+    const { raw: quotedRaw, meta: quotedMeta } = this.resolveOutgoingQuote(jid, quotedId);
     await this.throttle();
-    const sent = await this.sock.sendMessage(jid, { text });
+    const sent = await this.sock.sendMessage(
+      jid,
+      { text },
+      quotedRaw ? { quoted: quotedRaw } : undefined,
+    );
 
     const waMsg: WaMessage = {
       id: sent?.key?.id ?? `${Date.now()}`,
@@ -466,7 +501,9 @@ export class WaSession {
       timestamp: toNum(sent?.messageTimestamp) || Math.floor(Date.now() / 1000),
       text,
       type: "text",
+      ...quotedMeta,
     };
+    if (sent) this.cacheRaw(waMsg.id, sent);
     this.store.addMessage(waMsg);
 
     const existing = this.store.getChat(jid);
@@ -540,18 +577,69 @@ export class WaSession {
   }
 
   private cacheRaw(id: string, msg: WAMessage): void {
-    this.rawMedia.set(id, msg);
-    if (this.rawMedia.size > RAW_MEDIA_CAP) {
-      const oldest = this.rawMedia.keys().next().value;
-      if (oldest) this.rawMedia.delete(oldest);
+    this.rawMessages.set(id, msg);
+    if (this.rawMessages.size > RAW_MESSAGE_CAP) {
+      const oldest = this.rawMessages.keys().next().value;
+      if (oldest) this.rawMessages.delete(oldest);
     }
+  }
+
+  /**
+   * Metadados de citação (texto/tipo/autor) para exibição no balão — busca
+   * primeiro no nosso store (mais confiável); se a mensagem citada já não
+   * está mais lá (ex.: além do limite por conversa), tenta extrair do proto
+   * bruto que veio junto no `contextInfo` (só disponível pra mensagens
+   * recebidas, que trazem a citação embutida).
+   */
+  private buildQuotedMeta(
+    jid: string,
+    stanzaId: string,
+    fallbackProto?: unknown,
+    participant?: string,
+  ):
+    | { quotedId: string; quotedText: string; quotedFromMe: boolean; quotedType: WaMessageType }
+    | undefined {
+    const stored = this.store.getMessageById(jid, stanzaId);
+    if (stored) {
+      return {
+        quotedId: stanzaId,
+        quotedText: stored.text || placeholderFor(stored.type),
+        quotedFromMe: stored.fromMe,
+        quotedType: stored.type,
+      };
+    }
+    if (fallbackProto) {
+      const { text, type } = extractContent({
+        message: fallbackProto,
+      } as unknown as WAMessage);
+      const quotedFromMe = Boolean(
+        participant && this.phone && jidToNumber(participant) === this.phone,
+      );
+      return { quotedId: stanzaId, quotedText: text || placeholderFor(type), quotedFromMe, quotedType: type };
+    }
+    return undefined;
+  }
+
+  /** Resolve o que precisamos para enviar `quoted` ao Baileys + exibir a citação. */
+  private resolveOutgoingQuote(
+    jid: string,
+    quotedId?: string,
+  ): {
+    raw?: WAMessage;
+    meta?: { quotedId: string; quotedText: string; quotedFromMe: boolean; quotedType: WaMessageType };
+  } {
+    if (!quotedId) return {};
+    return {
+      raw: this.rawMessages.get(quotedId),
+      meta: this.buildQuotedMeta(jid, quotedId),
+    };
   }
 
   /** Baixa a mídia de uma mensagem sob demanda (não persiste em disco). */
   async downloadMedia(
     id: string,
   ): Promise<{ buffer: Buffer; mimetype: string; fileName?: string } | null> {
-    const msg = this.rawMedia.get(id);
+    const msg = this.rawMessages.get(id);
     if (!msg || !this.sock) return null;
     const buffer = (await downloadMediaMessage(
       msg,
@@ -574,12 +662,17 @@ export class WaSession {
       mimetype: string;
       fileName?: string;
       caption?: string;
+      quotedId?: string;
     },
   ): Promise<WaMessage> {
     if (!this.sock || this.status !== "connected") {
       throw new Error("Sessão não conectada");
     }
     const jid = normalizeJid(jidInput);
+    const { raw: quotedRaw, meta: quotedMeta } = this.resolveOutgoingQuote(
+      jid,
+      opts.quotedId,
+    );
     await this.throttle();
     const kind = mediaKind(opts.mimetype);
     const caption = opts.caption?.trim() || undefined;
@@ -600,7 +693,11 @@ export class WaSession {
       };
     }
 
-    const sent = await this.sock.sendMessage(jid, content);
+    const sent = await this.sock.sendMessage(
+      jid,
+      content,
+      quotedRaw ? { quoted: quotedRaw } : undefined,
+    );
     const id = sent?.key?.id ?? `${Date.now()}`;
     if (sent) this.cacheRaw(id, sent);
 
@@ -613,6 +710,7 @@ export class WaSession {
       type: kind,
       mimetype: opts.mimetype,
       fileName: opts.fileName,
+      ...quotedMeta,
     };
     this.store.addMessage(waMsg);
 
@@ -639,19 +737,27 @@ export class WaSession {
    * (webm/opus ou mp4/aac) e é transcodificado para ogg/opus antes do envio —
    * formato exigido pelo WhatsApp para a nota de voz.
    */
-  async sendVoice(jidInput: string, rawAudio: Buffer): Promise<WaMessage> {
+  async sendVoice(
+    jidInput: string,
+    rawAudio: Buffer,
+    quotedId?: string,
+  ): Promise<WaMessage> {
     if (!this.sock || this.status !== "connected") {
       throw new Error("Sessão não conectada");
     }
     const jid = normalizeJid(jidInput);
+    const { raw: quotedRaw, meta: quotedMeta } = this.resolveOutgoingQuote(
+      jid,
+      quotedId,
+    );
     const ogg = await transcodeToOggOpus(rawAudio);
     await this.throttle();
 
-    const sent = await this.sock.sendMessage(jid, {
-      audio: ogg,
-      mimetype: "audio/ogg; codecs=opus",
-      ptt: true,
-    });
+    const sent = await this.sock.sendMessage(
+      jid,
+      { audio: ogg, mimetype: "audio/ogg; codecs=opus", ptt: true },
+      quotedRaw ? { quoted: quotedRaw } : undefined,
+    );
     const id = sent?.key?.id ?? `${Date.now()}`;
     if (sent) this.cacheRaw(id, sent);
 
@@ -663,6 +769,7 @@ export class WaSession {
       text: "",
       type: "audio",
       mimetype: "audio/ogg; codecs=opus",
+      ...quotedMeta,
     };
     this.store.addMessage(waMsg);
 
@@ -681,6 +788,106 @@ export class WaSession {
     this.emit({ type: "message", message: waMsg });
     this.emit({ type: "chat", chat });
     return waMsg;
+  }
+
+  /**
+   * Encaminha uma mensagem já conhecida (cache de bruta) para outra conversa.
+   * Exige que a mensagem original ainda esteja no cache em memória — mesma
+   * limitação de `downloadMedia` (não persistimos o proto bruto em disco).
+   */
+  async forwardMessage(id: string, toJidInput: string): Promise<WaMessage> {
+    if (!this.sock || this.status !== "connected") {
+      throw new Error("Sessão não conectada");
+    }
+    const raw = this.rawMessages.get(id);
+    if (!raw) {
+      throw new Error("Mensagem não está mais disponível para encaminhar.");
+    }
+    const toJid = normalizeJid(toJidInput);
+    await this.throttle();
+    const sent = await this.sock.sendMessage(toJid, { forward: raw });
+
+    const { text, type, mimetype, fileName } = extractContent(raw);
+    const waId = sent?.key?.id ?? `${Date.now()}`;
+    if (sent) this.cacheRaw(waId, sent);
+
+    const waMsg: WaMessage = {
+      id: waId,
+      chatId: toJid,
+      fromMe: true,
+      timestamp: toNum(sent?.messageTimestamp) || Math.floor(Date.now() / 1000),
+      text,
+      type,
+      mimetype,
+      fileName,
+    };
+    this.store.addMessage(waMsg);
+
+    const existing = this.store.getChat(toJid);
+    const chat: WaChat = {
+      id: toJid,
+      name:
+        existing?.name ||
+        this.store.contactName(toJid) ||
+        this.lastResortName(toJid),
+      isGroup: toJid.endsWith("@g.us"),
+      timestamp: waMsg.timestamp,
+      lastText: text || placeholderFor(type),
+      lastFromMe: true,
+      unread: 0,
+    };
+    this.store.upsertChat(chat);
+
+    this.emit({ type: "message", message: waMsg });
+    this.emit({ type: "chat", chat });
+    return waMsg;
+  }
+
+  /**
+   * Apaga uma mensagem. `mode: "me"` só remove localmente (nosso cache);
+   * `mode: "everyone"` revoga no WhatsApp — só permitido em mensagens
+   * enviadas por nós (mesma regra do app oficial).
+   */
+  async deleteMessage(
+    jid: string,
+    id: string,
+    mode: "me" | "everyone",
+  ): Promise<WaMessage> {
+    const msg = this.store.getMessageById(jid, id);
+    if (!msg) throw new Error("Mensagem não encontrada.");
+    if (mode === "everyone") {
+      if (!msg.fromMe) {
+        throw new Error(
+          "Só é possível apagar para todos mensagens enviadas por você.",
+        );
+      }
+      if (!this.sock || this.status !== "connected") {
+        throw new Error("Sessão não conectada");
+      }
+      const raw = this.rawMessages.get(id);
+      const key = raw?.key ?? { remoteJid: jid, id, fromMe: true };
+      await this.sock.sendMessage(jid, { delete: key });
+    }
+    const updated = this.store.markDeleted(jid, id);
+    if (!updated) throw new Error("Mensagem não encontrada.");
+    this.emit({ type: "message", message: updated });
+    return updated;
+  }
+
+  /** Reage (ou remove, com `emoji: ""`) a uma mensagem — a nossa reação. */
+  async react(jid: string, id: string, emoji: string): Promise<WaMessage> {
+    if (!this.sock || this.status !== "connected") {
+      throw new Error("Sessão não conectada");
+    }
+    const msg = this.store.getMessageById(jid, id);
+    if (!msg) throw new Error("Mensagem não encontrada.");
+    const raw = this.rawMessages.get(id);
+    const key = raw?.key ?? { remoteJid: jid, id, fromMe: msg.fromMe };
+    await this.sock.sendMessage(jid, { react: { text: emoji, key } });
+    const updated = this.store.setReaction(jid, id, "__me__", true, emoji);
+    if (!updated) throw new Error("Mensagem não encontrada.");
+    this.emit({ type: "message", message: updated });
+    return updated;
   }
 
   /** Verifica se um número está no WhatsApp e devolve o JID canônico. */
@@ -902,14 +1109,38 @@ function extractContent(msg: WAMessage): {
   return { text: "", type: "other" };
 }
 
-function isMediaType(type: WaMessageType): boolean {
-  return (
-    type === "image" ||
-    type === "video" ||
-    type === "audio" ||
-    type === "document" ||
-    type === "sticker"
-  );
+/**
+ * Id/autor/proto da mensagem citada (resposta), se houver — o WhatsApp anexa
+ * o `contextInfo` dentro do campo do tipo de conteúdo concreto (texto citando
+ * usa `extendedTextMessage`, mídia citando usa o próprio campo de mídia etc.).
+ */
+function extractContextInfo(msg: WAMessage):
+  | { stanzaId?: string; participant?: string; quotedMessage?: unknown }
+  | undefined {
+  const m = msg.message;
+  if (!m) return undefined;
+
+  const inner =
+    m.ephemeralMessage?.message ??
+    m.viewOnceMessage?.message ??
+    m.viewOnceMessageV2?.message ??
+    m.viewOnceMessageV2Extension?.message;
+  if (inner) return extractContextInfo({ ...msg, message: inner });
+
+  const ctx =
+    m.extendedTextMessage?.contextInfo ??
+    m.imageMessage?.contextInfo ??
+    m.videoMessage?.contextInfo ??
+    m.audioMessage?.contextInfo ??
+    m.documentMessage?.contextInfo ??
+    m.stickerMessage?.contextInfo ??
+    m.documentWithCaptionMessage?.message?.documentMessage?.contextInfo;
+  if (!ctx?.stanzaId) return undefined;
+  return {
+    stanzaId: ctx.stanzaId ?? undefined,
+    participant: ctx.participant ?? undefined,
+    quotedMessage: ctx.quotedMessage ?? undefined,
+  };
 }
 
 function mediaKind(mimetype: string): WaMessageType {

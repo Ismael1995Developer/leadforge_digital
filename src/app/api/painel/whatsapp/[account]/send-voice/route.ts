@@ -37,6 +37,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const file = form.get("file");
   const jid = String(form.get("jid") ?? "");
+  const quotedId = String(form.get("quotedId") ?? "");
   if (!(file instanceof File) || !jid) {
     return NextResponse.json(
       { error: "áudio e jid obrigatórios" },
@@ -46,7 +47,12 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const buffer = Buffer.from(await file.arrayBuffer());
   try {
-    const data = await gwSendVoice(sessionId, buffer, jid);
+    const data = await gwSendVoice(
+      sessionId,
+      buffer,
+      jid,
+      quotedId || undefined,
+    );
     return NextResponse.json(data);
   } catch (error) {
     if (error instanceof GatewayError) {

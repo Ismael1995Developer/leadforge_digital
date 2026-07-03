@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Paperclip, SendHorizontal } from "lucide-react";
+import { Loader2, Paperclip, SendHorizontal, X } from "lucide-react";
+import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { sendMedia, sendPresence, sendVoice } from "@/lib/whatsapp/client";
+import type { WaMessage } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { QuickReplyPicker } from "./QuickReplyPicker";
 import { EmojiPicker } from "./EmojiPicker";
@@ -18,9 +20,13 @@ const PAUSED_AFTER_MS = 3000;
 export function MessageComposer({
   account,
   jid,
+  replyTo,
+  onCancelReply,
 }: {
   account: SpaceId;
   jid: string;
+  replyTo?: WaMessage | null;
+  onCancelReply?: () => void;
 }) {
   const { send } = useWhatsApp();
   const [text, setText] = useState("");
@@ -81,7 +87,8 @@ export function MessageComposer({
     if (pausedTimerRef.current) clearTimeout(pausedTimerRef.current);
     void sendPresence(account, jid, "paused");
     try {
-      await send(account, jid, value);
+      await send(account, jid, value, replyTo?.id);
+      onCancelReply?.();
     } catch {
       setText(value);
     } finally {
@@ -97,7 +104,8 @@ export function MessageComposer({
     const caption = text.trim();
     setText("");
     try {
-      await sendMedia(account, jid, file, caption || undefined);
+      await sendMedia(account, jid, file, caption || undefined, replyTo?.id);
+      onCancelReply?.();
     } catch {
       setText(caption);
     } finally {
@@ -106,7 +114,8 @@ export function MessageComposer({
   };
 
   const sendVoiceNote = async (blob: Blob) => {
-    await sendVoice(account, jid, blob);
+    await sendVoice(account, jid, blob, replyTo?.id);
+    onCancelReply?.();
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -119,65 +128,94 @@ export function MessageComposer({
   const hasText = Boolean(text.trim());
 
   return (
-    <div className="flex items-end gap-2 border-t border-white/10 bg-navy-950/30 p-2">
-      {!recording && (
-        <>
-          <EmojiPicker onPick={insertEmoji} />
-          <QuickReplyPicker account={account} onPick={insertQuickReply} />
-
-          <input
-            ref={fileRef}
-            type="file"
-            onChange={onFile}
-            className="hidden"
-            accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
-          />
+    <div className="border-t border-white/10 bg-navy-950/30">
+      {replyTo && (
+        <div className="flex items-center gap-2 border-b border-white/10 px-3 py-1.5">
+          <div
+            className={cn(
+              "min-w-0 flex-1 rounded-lg border-l-4 bg-white/5 px-2 py-1 text-xs",
+              replyTo.fromMe ? "border-emerald-400/60" : "border-sky-400/60",
+            )}
+          >
+            <p className="font-medium text-emerald-300">
+              {replyTo.fromMe ? "Você" : "Respondendo"}
+            </p>
+            <p className="truncate text-navy-100/60">
+              {replyTo.deleted
+                ? "Mensagem apagada"
+                : replyTo.text || "Mídia/anexo"}
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => fileRef.current?.click()}
-            disabled={sending}
-            title="Anexar arquivo"
-            aria-label="Anexar arquivo"
-            className="shrink-0 rounded-lg p-2 text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-40"
+            onClick={onCancelReply}
+            aria-label="Cancelar resposta"
+            className="shrink-0 rounded-lg p-1 text-navy-100/50 transition-colors hover:bg-white/10 hover:text-white"
           >
-            <Paperclip className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
+        </div>
+      )}
+      <div className="flex items-end gap-2 p-2">
+        {!recording && (
+          <>
+            <EmojiPicker onPick={insertEmoji} />
+            <QuickReplyPicker account={account} onPick={insertQuickReply} />
 
-          <textarea
-            ref={textareaRef}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              onTyping(e.target.value);
-            }}
-            onKeyDown={onKeyDown}
-            rows={1}
-            placeholder="Mensagem"
-            className="max-h-28 min-h-[2.5rem] flex-1 resize-none rounded-xl border border-white/10 bg-navy-900 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-500/50 focus:outline-none"
+            <input
+              ref={fileRef}
+              type="file"
+              onChange={onFile}
+              className="hidden"
+              accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={sending}
+              title="Anexar arquivo"
+              aria-label="Anexar arquivo"
+              className="shrink-0 rounded-lg p-2 text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-40"
+            >
+              <Paperclip className="h-5 w-5" />
+            </button>
+
+            <textarea
+              ref={textareaRef}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                onTyping(e.target.value);
+              }}
+              onKeyDown={onKeyDown}
+              rows={1}
+              placeholder="Mensagem"
+              className="max-h-28 min-h-[2.5rem] flex-1 resize-none rounded-xl border border-white/10 bg-navy-900 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-500/50 focus:outline-none"
+            />
+          </>
+        )}
+
+        {hasText && !recording ? (
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={!hasText || sending}
+            aria-label="Enviar mensagem"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white transition-colors hover:bg-emerald-500 disabled:opacity-40"
+          >
+            {sending ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <SendHorizontal className="h-5 w-5" />
+            )}
+          </button>
+        ) : (
+          <VoiceRecorder
+            onSend={sendVoiceNote}
+            onRecordingChange={setRecording}
           />
-        </>
-      )}
-
-      {hasText && !recording ? (
-        <button
-          type="button"
-          onClick={() => void submit()}
-          disabled={!hasText || sending}
-          aria-label="Enviar mensagem"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white transition-colors hover:bg-emerald-500 disabled:opacity-40"
-        >
-          {sending ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
-          ) : (
-            <SendHorizontal className="h-5 w-5" />
-          )}
-        </button>
-      ) : (
-        <VoiceRecorder
-          onSend={sendVoiceNote}
-          onRecordingChange={setRecording}
-        />
-      )}
+        )}
+      </div>
     </div>
   );
 }

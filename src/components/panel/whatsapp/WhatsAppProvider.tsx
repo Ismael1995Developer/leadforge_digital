@@ -63,7 +63,29 @@ interface WhatsAppContextValue {
   connect: (id: SpaceId) => Promise<void>;
   logout: (id: SpaceId) => Promise<void>;
   markRead: (id: SpaceId, jid: string) => Promise<void>;
-  send: (id: SpaceId, jid: string, text: string) => Promise<WaMessage>;
+  send: (
+    id: SpaceId,
+    jid: string,
+    text: string,
+    quotedId?: string,
+  ) => Promise<WaMessage>;
+  forwardMessage: (
+    id: SpaceId,
+    mid: string,
+    toJid: string,
+  ) => Promise<WaMessage>;
+  deleteMessage: (
+    id: SpaceId,
+    jid: string,
+    mid: string,
+    mode: "me" | "everyone",
+  ) => Promise<WaMessage>;
+  react: (
+    id: SpaceId,
+    jid: string,
+    mid: string,
+    emoji: string,
+  ) => Promise<WaMessage>;
   /** Assina mensagens ao vivo de uma conversa; retorna a função de cancelamento. */
   subscribeMessages: (id: SpaceId, jid: string, cb: MessageSub) => () => void;
 }
@@ -365,7 +387,26 @@ export function WhatsAppProvider({
   }, []);
 
   const send = useCallback(
-    (id: SpaceId, jid: string, text: string) => api.sendMessage(id, jid, text),
+    (id: SpaceId, jid: string, text: string, quotedId?: string) =>
+      api.sendMessage(id, jid, text, quotedId),
+    [],
+  );
+
+  const forwardMessage = useCallback(
+    (id: SpaceId, mid: string, toJid: string) =>
+      api.forwardMessage(id, mid, toJid),
+    [],
+  );
+
+  const deleteMessage = useCallback(
+    (id: SpaceId, jid: string, mid: string, mode: "me" | "everyone") =>
+      api.deleteMessage(id, jid, mid, mode),
+    [],
+  );
+
+  const react = useCallback(
+    (id: SpaceId, jid: string, mid: string, emoji: string) =>
+      api.reactToMessage(id, jid, mid, emoji),
     [],
   );
 
@@ -421,6 +462,9 @@ export function WhatsAppProvider({
       logout,
       markRead,
       send,
+      forwardMessage,
+      deleteMessage,
+      react,
       subscribeMessages,
     }),
     [
@@ -443,6 +487,9 @@ export function WhatsAppProvider({
       logout,
       markRead,
       send,
+      forwardMessage,
+      deleteMessage,
+      react,
       subscribeMessages,
     ],
   );

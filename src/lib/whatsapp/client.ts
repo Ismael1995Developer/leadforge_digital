@@ -124,12 +124,61 @@ export async function sendMessage(
   account: string,
   jid: string,
   text: string,
+  quotedId?: string,
 ): Promise<WaMessage> {
   const data = await toJson<{ message: WaMessage }>(
     await fetch(`${base(account)}/send`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jid, text }),
+      body: JSON.stringify({ jid, text, quotedId }),
+    }),
+  );
+  return data.message;
+}
+
+export async function forwardMessage(
+  account: string,
+  mid: string,
+  toJid: string,
+): Promise<WaMessage> {
+  const data = await toJson<{ message: WaMessage }>(
+    await fetch(`${base(account)}/forward`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mid, toJid }),
+    }),
+  );
+  return data.message;
+}
+
+export async function deleteMessage(
+  account: string,
+  jid: string,
+  mid: string,
+  mode: "me" | "everyone",
+): Promise<WaMessage> {
+  const data = await toJson<{ message: WaMessage }>(
+    await fetch(`${base(account)}/delete-message`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jid, mid, mode }),
+    }),
+  );
+  return data.message;
+}
+
+/** Reage a uma mensagem; `emoji: ""` remove a nossa reação. */
+export async function reactToMessage(
+  account: string,
+  jid: string,
+  mid: string,
+  emoji: string,
+): Promise<WaMessage> {
+  const data = await toJson<{ message: WaMessage }>(
+    await fetch(`${base(account)}/react`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jid, mid, emoji }),
     }),
   );
   return data.message;
@@ -145,11 +194,13 @@ export async function sendMedia(
   jid: string,
   file: File,
   caption?: string,
+  quotedId?: string,
 ): Promise<WaMessage> {
   const form = new FormData();
   form.append("file", file);
   form.append("jid", jid);
   if (caption) form.append("caption", caption);
+  if (quotedId) form.append("quotedId", quotedId);
   const data = await toJson<{ message: WaMessage }>(
     await fetch(`${base(account)}/send-media`, { method: "POST", body: form }),
   );
@@ -160,10 +211,12 @@ export async function sendVoice(
   account: string,
   jid: string,
   blob: Blob,
+  quotedId?: string,
 ): Promise<WaMessage> {
   const form = new FormData();
   form.append("file", blob, "voice");
   form.append("jid", jid);
+  if (quotedId) form.append("quotedId", quotedId);
   const data = await toJson<{ message: WaMessage }>(
     await fetch(`${base(account)}/send-voice`, { method: "POST", body: form }),
   );

@@ -117,6 +117,22 @@ export class SessionStore {
     return true;
   }
 
+  /**
+   * Atualiza o status de entrega de uma mensagem já conhecida (só avança —
+   * nunca regride, já que updates podem chegar fora de ordem). Devolve a
+   * mensagem atualizada, ou `undefined` se ela não está mais no cache (ex.:
+   * mais antiga que o limite por conversa).
+   */
+  updateMessageStatus(jid: string, id: string, status: number): WaMessage | undefined {
+    const list = this.messages.get(jid);
+    const msg = list?.find((m) => m.id === id);
+    if (!msg) return undefined;
+    if (msg.ackStatus !== undefined && status <= msg.ackStatus) return msg;
+    msg.ackStatus = status;
+    this.scheduleSave();
+    return msg;
+  }
+
   markRead(jid: string): WaChat | undefined {
     const chat = this.chats.get(jid);
     if (chat && chat.unread !== 0) {

@@ -180,3 +180,15 @@ export async function markChatRead(
     body: JSON.stringify({ jid }),
   }).catch(() => undefined);
 }
+
+export async function sendPresence(
+  account: string,
+  jid: string,
+  presence: "composing" | "paused",
+): Promise<void> {
+  await fetch(`${base(account)}/presence`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jid, presence }),
+  }).catch(() => undefined);
+}

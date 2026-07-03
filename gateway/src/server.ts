@@ -101,6 +101,19 @@ app.post<{ Params: { id: string }; Body: { jid?: string } }>(
   },
 );
 
+app.post<{
+  Params: { id: string };
+  Body: { jid?: string; presence?: "composing" | "paused" };
+}>("/sessions/:id/presence", async (req, reply) => {
+  if (!ensureAllowed(req.params.id, reply)) return;
+  const { jid, presence } = req.body ?? {};
+  if (!jid || !presence) {
+    return reply.code(400).send({ error: "jid e presence obrigatórios" });
+  }
+  await manager.get(req.params.id).sendPresence(jid, presence);
+  return { ok: true };
+});
+
 app.post<{ Params: { id: string }; Body: { jid?: string; text?: string } }>(
   "/sessions/:id/send",
   async (req, reply) => {

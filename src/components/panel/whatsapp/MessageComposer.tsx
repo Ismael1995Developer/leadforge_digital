@@ -1,13 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Paperclip, SendHorizontal } from "lucide-react";
 import type { SpaceId } from "@/lib/spaces/config";
-import { sendMedia, sendVoice } from "@/lib/whatsapp/client";
+import { sendMedia, sendPresence, sendVoice } from "@/lib/whatsapp/client";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { QuickReplyPicker } from "./QuickReplyPicker";
 import { EmojiPicker } from "./EmojiPicker";
 import { VoiceRecorder } from "./VoiceRecorder";
+
+// Não manda "digitando" a cada tecla — só de novo depois desse intervalo.
+const COMPOSING_THROTTLE_MS = 2000;
+// Sem nova tecla por esse tempo, avisa que parou de digitar.
+const PAUSED_AFTER_MS = 3000;
 
 /** Compositor: texto (Enter envia), atalhos, emojis, anexo de arquivo e nota de voz. */
 export function MessageComposer({
@@ -23,6 +28,28 @@ export function MessageComposer({
   const [recording, setRecording] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const pausedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastComposingAtRef = useRef(0);
+
+  // Ao trocar de conversa, cancela o timer pendente da conversa anterior.
+  useEffect(() => {
+    return () => {
+      if (pausedTimerRef.current) clearTimeout(pausedTimerRef.current);
+    };
+  }, [account, jid]);
+
+  const onTyping = (value: string) => {
+    if (!value.trim()) return;
+    const now = Date.now();
+    if (now - lastComposingAtRef.current > COMPOSING_THROTTLE_MS) {
+      lastComposingAtRef.current = now;
+      void sendPresence(account, jid, "composing");
+    }
+    if (pausedTimerRef.current) clearTimeout(pausedTimerRef.current);
+    pausedTimerRef.current = setTimeout(() => {
+      void sendPresence(account, jid, "paused");
+    }, PAUSED_AFTER_MS);
+  };
 
   const insertQuickReply = (value: string) => {
     setText((prev) => (prev.trim() ? `${prev} ${value}` : value));
@@ -51,6 +78,8 @@ export function MessageComposer({
     if (!value || sending) return;
     setSending(true);
     setText("");
+    if (pausedTimerRef.current) clearTimeout(pausedTimerRef.current);
+    void sendPresence(account, jid, "paused");
     try {
       await send(account, jid, value);
     } catch {
@@ -117,7 +146,10 @@ export function MessageComposer({
           <textarea
             ref={textareaRef}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              onTyping(e.target.value);
+            }}
             onKeyDown={onKeyDown}
             rows={1}
             placeholder="Mensagem"

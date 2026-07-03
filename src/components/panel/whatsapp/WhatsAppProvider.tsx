@@ -11,7 +11,16 @@ import {
 } from "react";
 import type { SpaceId } from "@/lib/spaces/config";
 import * as api from "@/lib/whatsapp/client";
-import type { SessionStatus, WaChat, WaMessage } from "@/lib/whatsapp/types";
+import type {
+  SessionStatus,
+  WaChat,
+  WaMessage,
+  WaPresenceValue,
+} from "@/lib/whatsapp/types";
+
+// Se não chegar nenhuma atualização de presença em 10s, considera parado de
+// digitar — protege contra o outro lado fechar o app sem mandar o "paused".
+const PRESENCE_STALE_MS = 10_000;
 
 interface SessionInfo {
   status: SessionStatus;
@@ -40,6 +49,8 @@ interface WhatsAppContextValue {
   chatsOf: (id: SpaceId) => WaChat[];
   unreadOf: (id: SpaceId) => number;
   totalUnread: number;
+  /** Presença ao vivo (digitando/gravando/online) de uma conversa específica. */
+  presenceOf: (id: SpaceId, jid: string) => WaPresenceValue | undefined;
   /** Conta ativa (aba selecionada) e conversa aberta. */
   activeAccountId: SpaceId | null;
   selectAccount: (id: SpaceId) => void;
@@ -77,6 +88,9 @@ export function WhatsAppProvider({
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [sessions, setSessions] = useState<Record<string, SessionInfo>>({});
   const [chats, setChats] = useState<Record<string, WaChat[]>>({});
+  const [presences, setPresences] = useState<Record<string, WaPresenceValue>>(
+    {},
+  );
   const [open, setOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [activeAccountId, setActiveAccountId] = useState<SpaceId | null>(null);
@@ -96,6 +110,9 @@ export function WhatsAppProvider({
   activeJidRef.current = activeJid;
 
   const subs = useRef<Map<string, Set<MessageSub>>>(new Map());
+  const presenceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
 
   const loadChats = useCallback(async (id: SpaceId) => {
     try {
@@ -115,6 +132,29 @@ export function WhatsAppProvider({
       list.sort((a, b) => b.timestamp - a.timestamp);
       return { ...prev, [id]: list };
     });
+  }, []);
+
+  useEffect(() => {
+    const timers = presenceTimers.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
+  const setPresenceFor = useCallback((key: string, value: WaPresenceValue) => {
+    setPresences((prev) => ({ ...prev, [key]: value }));
+    const existing = presenceTimers.current.get(key);
+    if (existing) clearTimeout(existing);
+    if (value === "composing" || value === "recording") {
+      const timer = setTimeout(() => {
+        setPresences((prev) => ({ ...prev, [key]: "paused" }));
+        presenceTimers.current.delete(key);
+      }, PRESENCE_STALE_MS);
+      presenceTimers.current.set(key, timer);
+    } else {
+      presenceTimers.current.delete(key);
+    }
   }, []);
 
   const notify = useCallback((id: SpaceId, message: WaMessage) => {
@@ -218,12 +258,20 @@ export function WhatsAppProvider({
         notify(id, ev.message);
       });
 
+      es.addEventListener("presence", (event) => {
+        const ev = JSON.parse((event as MessageEvent).data) as {
+          chatId: string;
+          presence: WaPresenceValue;
+        };
+        setPresenceFor(`${id}:${ev.chatId}`, ev.presence);
+      });
+
       sources.push(es);
     }
     return () => {
       for (const es of sources) es.close();
     };
-  }, [accountIds, loadChats, upsertChat, notify]);
+  }, [accountIds, loadChats, upsertChat, notify, setPresenceFor]);
 
   // 3) Fallback por polling: se o SSE não chegar ao browser (ex.: proxy
   //    bufferizando o stream), enquanto uma conta está conectando/lendo QR o
@@ -362,6 +410,7 @@ export function WhatsAppProvider({
       unreadOf: (id) =>
         (chats[id] ?? []).reduce((s, c) => s + (c.unread || 0), 0),
       totalUnread,
+      presenceOf: (id, jid) => presences[`${id}:${jid}`],
       activeAccountId,
       selectAccount,
       activeJid,
@@ -382,6 +431,7 @@ export function WhatsAppProvider({
       labels,
       sessions,
       chats,
+      presences,
       totalUnread,
       activeAccountId,
       activeJid,

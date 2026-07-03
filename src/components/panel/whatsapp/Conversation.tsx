@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, FileText, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, FileText, Loader2 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { fetchMessages, mediaUrl } from "@/lib/whatsapp/client";
@@ -21,10 +21,19 @@ export function Conversation({
   jid: string;
   showBack?: boolean;
 }) {
-  const { chatsOf, openChat, subscribeMessages } = useWhatsApp();
+  const { chatsOf, openChat, subscribeMessages, presenceOf } = useWhatsApp();
   const chat = chatsOf(account).find((c) => c.id === jid);
   const name = chat?.name || jidToNumber(jid);
   const group = chat?.isGroup || isGroupJid(jid);
+  const presence = presenceOf(account, jid);
+  const presenceLabel =
+    presence === "composing"
+      ? "digitando…"
+      : presence === "recording"
+        ? "gravando áudio…"
+        : presence === "available"
+          ? "online"
+          : undefined;
 
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,9 +54,15 @@ export function Conversation({
       });
 
     const unsubscribe = subscribeMessages(account, jid, (m) => {
-      setMessages((prev) =>
-        prev.some((x) => x.id === m.id) ? prev : [...prev, m],
-      );
+      setMessages((prev) => {
+        const idx = prev.findIndex((x) => x.id === m.id);
+        if (idx === -1) return [...prev, m];
+        // Substitui (não só adiciona) — cobre updates de status de leitura
+        // chegando por SSE numa mensagem que já está na tela.
+        const next = [...prev];
+        next[idx] = m;
+        return next;
+      });
     });
 
     return () => {
@@ -100,8 +115,13 @@ export function Conversation({
         />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-white">{name}</p>
-          <p className="truncate text-[11px] text-navy-100/40">
-            {jidToNumber(jid)}
+          <p
+            className={cn(
+              "truncate text-[11px]",
+              presenceLabel ? "text-emerald-300" : "text-navy-100/40",
+            )}
+          >
+            {presenceLabel ?? jidToNumber(jid)}
           </p>
         </div>
       </div>
@@ -204,15 +224,27 @@ function Bubble({
 
         <span
           className={cn(
-            "ml-2 inline-block align-bottom text-[10px]",
+            "ml-2 inline-flex items-center gap-0.5 align-bottom text-[10px]",
             message.fromMe ? "text-white/60" : "text-navy-100/40",
           )}
         >
           {formatStamp(message.timestamp)}
+          {message.fromMe && <AckIcon status={message.ackStatus} />}
         </span>
       </div>
     </div>
   );
+}
+
+/** ✓ enviada/entregue ao servidor · ✓✓ cinza entregue · ✓✓ azul lida. */
+function AckIcon({ status }: { status?: number }) {
+  if (status !== undefined && status >= 4) {
+    return <CheckCheck className="h-3.5 w-3.5 text-sky-300" />;
+  }
+  if (status === 3) {
+    return <CheckCheck className="h-3.5 w-3.5 text-white/60" />;
+  }
+  return <Check className="h-3.5 w-3.5 text-white/60" />;
 }
 
 function mediaLabel(type: WaMessageType): string {

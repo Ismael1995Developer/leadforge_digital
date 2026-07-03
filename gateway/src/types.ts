@@ -41,7 +41,18 @@ export interface WaMessage {
   /** Mídia: MIME e nome do arquivo (quando aplicável). */
   mimetype?: string;
   fileName?: string;
+  /** Status de entrega (só em mensagens `fromMe`): 1=pendente, 2=enviada ao
+   *  servidor, 3=entregue (✓✓ cinza), 4=lida (✓✓ azul), 5=nota de voz ouvida. */
+  ackStatus?: number;
 }
+
+/** Presença ao vivo de alguém numa conversa (equivalente ao WAPresence do Baileys). */
+export type WaPresenceValue =
+  | "composing"
+  | "recording"
+  | "available"
+  | "paused"
+  | "unavailable";
 
 export interface SessionState {
   id: string;
@@ -71,4 +82,5 @@ export type SessionEvent =
   | { type: "qr"; qr: string }
   | { type: "status"; state: SessionState }
   | { type: "message"; message: WaMessage }
-  | { type: "chat"; chat: WaChat };
+  | { type: "chat"; chat: WaChat }
+  | { type: "presence"; chatId: string; presence: WaPresenceValue };

@@ -30,6 +30,12 @@ import type {
 const SEND_MIN_DELAY_MS = 700;
 const SEND_JITTER_MS = 900;
 const RECONNECT_DELAY_MS = 2500;
+// Reconexão automática com backoff — evita martelar um caminho de rede que já
+// está falhando (ou parecer abuso pro WhatsApp). Depois de muitas falhas
+// seguidas, para de tentar sozinho: melhor mostrar "desconectado" de forma
+// honesta do que girar pra sempre sem nunca completar.
+const RECONNECT_BACKOFF_MAX_MS = 60_000;
+const MAX_AUTO_RECONNECT_ATTEMPTS = 6;
 // Não responde automaticamente à mesma conversa mais de uma vez nesta janela.
 const AUTO_REPLY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 // Últimas mensagens com mídia mantidas em memória para download sob demanda.
@@ -61,6 +67,8 @@ export class WaSession {
   private phone: string | undefined;
   private starting = false;
   private closedByUser = false;
+  /** Tentativas automáticas seguidas sem sucesso (zera em conexão manual/bem-sucedida). */
+  private reconnectAttempts = 0;
   /** Timestamp de quando a tentativa de conexão atual começou (detecta travas). */
   private connectingSince: number | undefined;
   private lastSendAt = 0;
@@ -180,8 +188,14 @@ export class WaSession {
    * Lança em caso de falha não-recuperável (rede, disco, etc.) — quem chama
    * (rota HTTP) deve propagar isso como erro real; nunca engolir aqui, senão
    * a UI acha que "clicar em conectar" não fez nada.
+   *
+   * `isRetry`: true quando chamado pelo próprio reconector automático (não
+   * zera o contador de tentativas); false/omitido para chamadas manuais
+   * (clique do usuário, retomada no boot) — sempre dá um conjunto novo de
+   * tentativas.
    */
-  async start(): Promise<SessionState> {
+  async start(opts?: { isRetry?: boolean }): Promise<SessionState> {
+    if (!opts?.isRetry) this.reconnectAttempts = 0;
     if (this.sock && this.status === "connected") {
       return this.state();
     }
@@ -295,6 +309,7 @@ export class WaSession {
 
     if (connection === "open") {
       const jid = this.sock?.user?.id ?? "";
+      this.reconnectAttempts = 0;
       this.setStatus("connected", { phone: jid ? jidToNumber(jid) : undefined });
       logger.info({ session: this.id, phone: this.phone }, "sessão conectada");
     } else if (connection === "close") {
@@ -304,13 +319,34 @@ export class WaSession {
       if (loggedOut || this.closedByUser) {
         this.setStatus("disconnected");
         logger.warn({ session: this.id }, "sessão encerrada");
-      } else {
-        this.setStatus("connecting");
-        logger.warn({ session: this.id, statusCode }, "conexão caiu — reconectando");
-        setTimeout(() => {
-          void this.start();
-        }, RECONNECT_DELAY_MS);
+        return;
       }
+
+      this.reconnectAttempts += 1;
+      if (this.reconnectAttempts > MAX_AUTO_RECONNECT_ATTEMPTS) {
+        // Rede/servidor não estabiliza (ex.: timeout repetido) — parar de
+        // martelar sozinho. O usuário vê "desconectado" e pode tentar nas
+        // Configurações quando quiser (isso zera o contador de novo).
+        logger.error(
+          { session: this.id, attempts: this.reconnectAttempts, statusCode },
+          "muitas falhas de reconexão seguidas — parando tentativas automáticas",
+        );
+        this.setStatus("disconnected");
+        return;
+      }
+
+      const delay = Math.min(
+        RECONNECT_DELAY_MS * 2 ** (this.reconnectAttempts - 1),
+        RECONNECT_BACKOFF_MAX_MS,
+      );
+      this.setStatus("connecting");
+      logger.warn(
+        { session: this.id, statusCode, attempt: this.reconnectAttempts, delayMs: delay },
+        "conexão caiu — reconectando",
+      );
+      setTimeout(() => {
+        void this.start({ isRetry: true });
+      }, delay);
     }
   }
 

@@ -53,7 +53,11 @@ app.get("/sessions", async () => ({ sessions: manager.states() }));
 
 app.post<{ Params: { id: string } }>("/sessions/:id/start", async (req, reply) => {
   if (!ensureAllowed(req.params.id, reply)) return;
-  return { state: await manager.get(req.params.id).start() };
+  try {
+    return { state: await manager.get(req.params.id).start() };
+  } catch (err) {
+    return reply.code(409).send({ error: (err as Error).message });
+  }
 });
 
 app.post<{ Params: { id: string } }>("/sessions/:id/logout", async (req, reply) => {

@@ -101,6 +101,45 @@ app.post<{ Params: { id: string }; Body: { jid?: string } }>(
   },
 );
 
+app.post<{ Params: { id: string }; Body: { jid?: string } }>(
+  "/sessions/:id/chats/mark-unread",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    const { jid } = req.body ?? {};
+    if (!jid) return reply.code(400).send({ error: "jid obrigatório" });
+    const chat = manager.get(req.params.id).markChatUnread(jid);
+    if (!chat) return reply.code(404).send({ error: "conversa não encontrada" });
+    return { chat };
+  },
+);
+
+app.put<{
+  Params: { id: string };
+  Body: { jid?: string; muted?: boolean; pinned?: boolean; archived?: boolean };
+}>("/sessions/:id/chats/flags", async (req, reply) => {
+  if (!ensureAllowed(req.params.id, reply)) return;
+  const { jid, muted, pinned, archived } = req.body ?? {};
+  if (!jid) return reply.code(400).send({ error: "jid obrigatório" });
+  const patch: { muted?: boolean; pinned?: boolean; archived?: boolean } = {};
+  if (typeof muted === "boolean") patch.muted = muted;
+  if (typeof pinned === "boolean") patch.pinned = pinned;
+  if (typeof archived === "boolean") patch.archived = archived;
+  const chat = manager.get(req.params.id).setChatFlags(jid, patch);
+  if (!chat) return reply.code(404).send({ error: "conversa não encontrada" });
+  return { chat };
+});
+
+app.post<{ Params: { id: string }; Body: { jid?: string } }>(
+  "/sessions/:id/chats/delete",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    const { jid } = req.body ?? {};
+    if (!jid) return reply.code(400).send({ error: "jid obrigatório" });
+    manager.get(req.params.id).deleteChat(jid);
+    return { ok: true };
+  },
+);
+
 app.post<{
   Params: { id: string };
   Body: { jid?: string; presence?: "composing" | "paused" };

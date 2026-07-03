@@ -909,6 +909,29 @@ export class WaSession {
     if (chat) this.emit({ type: "chat", chat });
   }
 
+  /** Marca uma conversa como não lida (sem esperar mensagem nova de verdade). */
+  markChatUnread(jid: string): WaChat | undefined {
+    const chat = this.store.markUnread(jid);
+    if (chat) this.emit({ type: "chat", chat });
+    return chat;
+  }
+
+  /** Silencia/fixa/arquiva uma conversa — independente do `notify` da conta. */
+  setChatFlags(
+    jid: string,
+    patch: { muted?: boolean; pinned?: boolean; archived?: boolean },
+  ): WaChat | undefined {
+    const chat = this.store.setChatFlags(jid, patch);
+    if (chat) this.emit({ type: "chat", chat });
+    return chat;
+  }
+
+  /** Apaga a conversa e seu histórico do cache local — não apaga no WhatsApp. */
+  deleteChat(jid: string): void {
+    this.store.deleteChat(jid);
+    this.emit({ type: "chat-deleted", chatId: jid });
+  }
+
   /** Avisa o outro lado que estamos digitando/gravando/pausados. Best-effort. */
   async sendPresence(jidInput: string, presence: WaPresenceValue): Promise<void> {
     if (!this.sock || this.status !== "connected") return;

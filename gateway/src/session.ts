@@ -22,6 +22,7 @@ import type {
   SessionState,
   SessionStatus,
   WaChat,
+  WaLinkPreview,
   WaMessage,
   WaMessageType,
   WaPresenceValue,
@@ -387,7 +388,7 @@ export class WaSession {
     const fromMe = Boolean(msg.key?.fromMe);
     const id = msg.key?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const timestamp = toNum(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
-    const { text, type, mimetype, fileName } = extractContent(msg);
+    const { text, type, mimetype, fileName, linkPreview } = extractContent(msg);
     const pushName = msg.pushName ?? undefined;
     const ctx = extractContextInfo(msg);
     const quotedMeta = ctx?.stanzaId
@@ -404,6 +405,7 @@ export class WaSession {
       pushName,
       mimetype,
       fileName,
+      linkPreview,
       ...quotedMeta,
     };
     // Cacheia toda mensagem (não só mídia) — necessário para citar/encaminhar/
@@ -1067,11 +1069,35 @@ function placeholderFor(type: WaMessageType): string {
   }
 }
 
+/**
+ * Preview de link já embutido pelo WhatsApp de quem enviou (o cliente de
+ * origem — app/Web — é quem buscou a URL e anexou título/descrição/
+ * miniatura na própria mensagem). Só extrai o que já veio pronto — não
+ * fazemos nenhuma busca de rede aqui.
+ */
+function extractLinkPreview(ext: {
+  matchedText?: string | null;
+  title?: string | null;
+  description?: string | null;
+  jpegThumbnail?: Uint8Array | null;
+}): WaLinkPreview | undefined {
+  if (!ext.matchedText) return undefined;
+  return {
+    url: ext.matchedText,
+    title: ext.title ?? undefined,
+    description: ext.description ?? undefined,
+    thumbnail: ext.jpegThumbnail
+      ? `data:image/jpeg;base64,${Buffer.from(ext.jpegThumbnail).toString("base64")}`
+      : undefined,
+  };
+}
+
 function extractContent(msg: WAMessage): {
   text: string;
   type: WaMessageType;
   mimetype?: string;
   fileName?: string;
+  linkPreview?: WaLinkPreview;
 } {
   const m = msg.message;
   if (!m) return { text: "", type: "other" };
@@ -1084,8 +1110,13 @@ function extractContent(msg: WAMessage): {
   if (inner) return extractContent({ ...msg, message: inner });
 
   if (m.conversation) return { text: m.conversation, type: "text" };
-  if (m.extendedTextMessage?.text)
-    return { text: m.extendedTextMessage.text, type: "text" };
+  if (m.extendedTextMessage?.text) {
+    return {
+      text: m.extendedTextMessage.text,
+      type: "text",
+      linkPreview: extractLinkPreview(m.extendedTextMessage),
+    };
+  }
   if (m.imageMessage)
     return {
       text: m.imageMessage.caption ?? "",

@@ -43,6 +43,19 @@ export interface WaReaction {
   participant?: string;
 }
 
+/**
+ * Preview de link (título/descrição/miniatura) embutido pelo WhatsApp de quem
+ * enviou a mensagem — só extraímos o que já vem pronto, sem buscar a URL nós
+ * mesmos (evita atraso de rede por mensagem).
+ */
+export interface WaLinkPreview {
+  url: string;
+  title?: string;
+  description?: string;
+  /** Data URL (base64) — miniatura pequena, já vem embutida na mensagem. */
+  thumbnail?: string;
+}
+
 export interface WaMessage {
   id: string;
   chatId: string;
@@ -66,6 +79,7 @@ export interface WaMessage {
   /** `true` quando apagada (localmente ou revogada para todos) — texto/mídia zerados. */
   deleted?: boolean;
   reactions?: WaReaction[];
+  linkPreview?: WaLinkPreview;
 }
 
 /** Presença ao vivo de alguém numa conversa (equivalente ao WAPresence do Baileys). */

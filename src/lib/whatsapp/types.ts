@@ -52,6 +52,14 @@ export interface WaReaction {
   participant?: string;
 }
 
+/** Preview de link (título/descrição/miniatura) já embutido pelo WhatsApp de quem enviou. */
+export interface WaLinkPreview {
+  url: string;
+  title?: string;
+  description?: string;
+  thumbnail?: string;
+}
+
 export interface WaMessage {
   id: string;
   chatId: string;
@@ -73,6 +81,7 @@ export interface WaMessage {
   /** `true` quando apagada (localmente ou revogada para todos). */
   deleted?: boolean;
   reactions?: WaReaction[];
+  linkPreview?: WaLinkPreview;
 }
 
 /** Presença ao vivo de alguém numa conversa. */

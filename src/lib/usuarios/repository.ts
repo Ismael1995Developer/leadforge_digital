@@ -26,6 +26,7 @@ function toUserDTO(u: User): UserDTO {
     whatsappSpaces: (u.whatsappSpaces ?? []).filter(isSpaceId) as SpaceId[],
     active: u.active,
     twoFactorEnabled: u.twoFactorEnabled,
+    lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
     createdAt: u.createdAt.toISOString(),
   };
 }

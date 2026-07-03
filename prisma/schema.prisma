@@ -26,6 +26,7 @@ model User {
   twoFactorEnabled     Boolean  @default(false)
   twoFactorSecret      String? // segredo TOTP CRIPTOGRAFADO (AES-256-GCM)
   twoFactorBackupCodes String[] @default([]) // códigos de recuperação (bcrypt)
+  lastLoginAt DateTime? // último login bem-sucedido (null = nunca logou)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

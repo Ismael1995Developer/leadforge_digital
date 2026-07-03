@@ -110,6 +110,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
 
         resetRateLimit(key); // sucesso → zera o contador
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { lastLoginAt: new Date() },
+        });
         return {
           id: user.id,
           email: user.email,

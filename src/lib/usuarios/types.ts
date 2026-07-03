@@ -30,6 +30,8 @@ export interface UserDTO {
   active: boolean;
   /** Se a verificação em duas etapas está ativa (permite ao admin desativá-la). */
   twoFactorEnabled: boolean;
+  /** Último login bem-sucedido; `null` se o usuário nunca logou. */
+  lastLoginAt: string | null;
   createdAt: string;
 }
 

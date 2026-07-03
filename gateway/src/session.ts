@@ -24,6 +24,7 @@ import type {
   WaChat,
   WaMessage,
   WaMessageType,
+  WaPresenceValue,
 } from "./types";
 
 // Anti-ban: espaça os envios com um atraso base + jitter aleatório.
@@ -283,6 +284,10 @@ export class WaSession {
           }
         }
       });
+      sock.ev.on("messages.update", (updates) => {
+        for (const u of updates) this.handleMessageUpdate(u);
+      });
+      sock.ev.on("presence.update", (u) => this.handlePresenceUpdate(u));
     } catch (err) {
       logger.error(
         { session: this.id, err: (err as Error).message },
@@ -416,6 +421,33 @@ export class WaSession {
       this.emit({ type: "chat", chat });
       if (!fromMe) void this.maybeAutoReply(jid);
     }
+  }
+
+  /** Status de entrega/leitura (✓✓) de uma mensagem que já enviamos. */
+  private handleMessageUpdate(u: { key: { remoteJid?: string | null; id?: string | null }; update: Partial<WAMessage> }): void {
+    const jid = u.key.remoteJid;
+    const id = u.key.id;
+    const status = (u.update as { status?: number }).status;
+    if (!jid || !id || status === undefined) return;
+    const updated = this.store.updateMessageStatus(jid, id, status);
+    if (updated) this.emit({ type: "message", message: updated });
+  }
+
+  /** "Digitando…"/"gravando…"/"online" de quem está do outro lado da conversa. */
+  private handlePresenceUpdate(u: {
+    id: string;
+    presences: Record<string, { lastKnownPresence: WaPresenceValue }>;
+  }): void {
+    const values = Object.values(u.presences).map((p) => p.lastKnownPresence);
+    const priority: WaPresenceValue[] = [
+      "composing",
+      "recording",
+      "available",
+      "paused",
+      "unavailable",
+    ];
+    const presence = priority.find((p) => values.includes(p)) ?? "unavailable";
+    this.emit({ type: "presence", chatId: u.id, presence });
   }
 
   /** Envia uma mensagem de texto. Lança se a sessão não estiver conectada. */
@@ -668,6 +700,16 @@ export class WaSession {
   markRead(jid: string): void {
     const chat = this.store.markRead(jid);
     if (chat) this.emit({ type: "chat", chat });
+  }
+
+  /** Avisa o outro lado que estamos digitando/gravando/pausados. Best-effort. */
+  async sendPresence(jidInput: string, presence: WaPresenceValue): Promise<void> {
+    if (!this.sock || this.status !== "connected") return;
+    try {
+      await this.sock.sendPresenceUpdate(presence, normalizeJid(jidInput));
+    } catch {
+      /* não crítico — ignora falha de rede pontual */
+    }
   }
 
   /** Encerra a sessão e apaga credenciais + cache (força novo QR). */

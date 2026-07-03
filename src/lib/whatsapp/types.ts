@@ -49,7 +49,18 @@ export interface WaMessage {
   pushName?: string;
   mimetype?: string;
   fileName?: string;
+  /** Status de entrega (só em mensagens `fromMe`): 1=pendente, 2=enviada,
+   *  3=entregue (✓✓ cinza), 4=lida (✓✓ azul), 5=nota de voz ouvida. */
+  ackStatus?: number;
 }
+
+/** Presença ao vivo de alguém numa conversa. */
+export type WaPresenceValue =
+  | "composing"
+  | "recording"
+  | "available"
+  | "paused"
+  | "unavailable";
 
 export interface SessionState {
   id: string;
@@ -84,4 +95,5 @@ export type WaSseEvent =
   | { type: "qr"; qr: string }
   | { type: "status"; state: SessionState }
   | { type: "message"; message: WaMessage }
-  | { type: "chat"; chat: WaChat };
+  | { type: "chat"; chat: WaChat }
+  | { type: "presence"; chatId: string; presence: WaPresenceValue };

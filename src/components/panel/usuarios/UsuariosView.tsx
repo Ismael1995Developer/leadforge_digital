@@ -19,6 +19,17 @@ import { UsuarioForm } from "./UsuarioForm";
 const spaceName = (id: string) =>
   SPACE_OPTIONS.find((o) => o.id === id)?.name ?? id;
 
+const formatLastLogin = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleString("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "Nunca";
+
 export function UsuariosView() {
   const [users, setUsers] = useState<UserDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -111,6 +122,7 @@ export function UsuariosView() {
                 <th className="px-4 py-3">Espaços</th>
                 <th className="px-4 py-3">WhatsApp</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Último acesso</th>
                 <th className="px-4 py-3 text-right">Ações</th>
               </tr>
             </thead>
@@ -191,6 +203,9 @@ export function UsuariosView() {
                       />
                       {u.active ? "Ativo" : "Inativo"}
                     </span>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-navy-100/50">
+                    {formatLastLogin(u.lastLoginAt)}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">

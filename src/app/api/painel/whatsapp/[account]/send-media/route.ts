@@ -37,6 +37,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const file = form.get("file");
   const jid = String(form.get("jid") ?? "");
   const caption = String(form.get("caption") ?? "");
+  const quotedId = String(form.get("quotedId") ?? "");
   if (!(file instanceof File) || !jid) {
     return NextResponse.json(
       { error: "arquivo e jid obrigatórios" },
@@ -51,6 +52,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       mimetype: file.type || "application/octet-stream",
       fileName: file.name || "arquivo",
       caption: caption || undefined,
+      quotedId: quotedId || undefined,
     });
     return NextResponse.json(data);
   } catch (error) {

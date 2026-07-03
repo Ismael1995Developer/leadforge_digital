@@ -77,7 +77,13 @@ export function gwRaw(path: string, signal?: AbortSignal): Promise<Response> {
 export async function gwSendMedia(
   account: string,
   buffer: Buffer,
-  meta: { jid: string; mimetype: string; fileName?: string; caption?: string },
+  meta: {
+    jid: string;
+    mimetype: string;
+    fileName?: string;
+    caption?: string;
+    quotedId?: string;
+  },
 ): Promise<{ message: WaMessage }> {
   const headers: Record<string, string> = {
     "x-gateway-token": TOKEN,
@@ -88,6 +94,8 @@ export async function gwSendMedia(
   if (meta.fileName)
     headers["x-wa-filename"] = encodeURIComponent(meta.fileName);
   if (meta.caption) headers["x-wa-caption"] = encodeURIComponent(meta.caption);
+  if (meta.quotedId)
+    headers["x-wa-quoted-id"] = encodeURIComponent(meta.quotedId);
 
   let res: Response;
   try {
@@ -118,12 +126,14 @@ export async function gwSendVoice(
   account: string,
   buffer: Buffer,
   jid: string,
+  quotedId?: string,
 ): Promise<{ message: WaMessage }> {
   const headers: Record<string, string> = {
     "x-gateway-token": TOKEN,
     "content-type": "application/octet-stream",
     "x-wa-jid": encodeURIComponent(jid),
   };
+  if (quotedId) headers["x-wa-quoted-id"] = encodeURIComponent(quotedId);
 
   let res: Response;
   try {

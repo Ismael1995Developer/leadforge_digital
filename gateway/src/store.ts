@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { WaChat, WaContact, WaMessage } from "./types";
+import type { WaChat, WaContact, WaMessage, WaReaction } from "./types";
 
 const MAX_MESSAGES_PER_CHAT = 100;
 const SAVE_DEBOUNCE_MS = 1000;
@@ -103,6 +103,10 @@ export class SessionStore {
     return all.slice(-limit);
   }
 
+  getMessageById(jid: string, id: string): WaMessage | undefined {
+    return this.messages.get(jid)?.find((m) => m.id === id);
+  }
+
   /** Adiciona a mensagem (dedup por id) e devolve `true` se era nova. */
   addMessage(msg: WaMessage): boolean {
     const list = this.messages.get(msg.chatId) ?? [];
@@ -129,6 +133,45 @@ export class SessionStore {
     if (!msg) return undefined;
     if (msg.ackStatus !== undefined && status <= msg.ackStatus) return msg;
     msg.ackStatus = status;
+    this.scheduleSave();
+    return msg;
+  }
+
+  /**
+   * Marca uma mensagem como apagada (local ou revogada para todos — a
+   * distinção de chamar o revoke no WhatsApp é feita por quem chama). Zera o
+   * conteúdo exibível; a UI mostra "Mensagem apagada" quando `deleted`.
+   */
+  markDeleted(jid: string, id: string): WaMessage | undefined {
+    const msg = this.getMessageById(jid, id);
+    if (!msg) return undefined;
+    msg.deleted = true;
+    msg.text = "";
+    msg.mimetype = undefined;
+    msg.fileName = undefined;
+    this.scheduleSave();
+    return msg;
+  }
+
+  /**
+   * Define (ou remove, se `emoji` vazio) a reação de um participante a uma
+   * mensagem. Cada participante tem no máximo uma reação ativa por vez —
+   * igual ao comportamento real do WhatsApp.
+   */
+  setReaction(
+    jid: string,
+    id: string,
+    participantKey: string,
+    fromMe: boolean,
+    emoji: string,
+  ): WaMessage | undefined {
+    const msg = this.getMessageById(jid, id);
+    if (!msg) return undefined;
+    const reactions = (msg.reactions ?? []).filter(
+      (r) => (r.participant ?? (r.fromMe ? "__me__" : jid)) !== participantKey,
+    );
+    if (emoji) reactions.push({ emoji, fromMe, participant: participantKey });
+    msg.reactions = reactions;
     this.scheduleSave();
     return msg;
   }

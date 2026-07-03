@@ -29,6 +29,14 @@ export interface WaChat {
   isGroup: boolean;
 }
 
+/** Uma reação (emoji) de um participante a uma mensagem. Texto vazio = removida. */
+export interface WaReaction {
+  emoji: string;
+  fromMe: boolean;
+  /** JID de quem reagiu (participante, em grupos). */
+  participant?: string;
+}
+
 export interface WaMessage {
   id: string;
   chatId: string;
@@ -44,6 +52,14 @@ export interface WaMessage {
   /** Status de entrega (só em mensagens `fromMe`): 1=pendente, 2=enviada ao
    *  servidor, 3=entregue (✓✓ cinza), 4=lida (✓✓ azul), 5=nota de voz ouvida. */
   ackStatus?: number;
+  /** Citação (resposta a outra mensagem) — metadados só de exibição. */
+  quotedId?: string;
+  quotedText?: string;
+  quotedFromMe?: boolean;
+  quotedType?: WaMessageType;
+  /** `true` quando apagada (localmente ou revogada para todos) — texto/mídia zerados. */
+  deleted?: boolean;
+  reactions?: WaReaction[];
 }
 
 /** Presença ao vivo de alguém numa conversa (equivalente ao WAPresence do Baileys). */

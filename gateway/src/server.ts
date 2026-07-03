@@ -114,19 +114,72 @@ app.post<{
   return { ok: true };
 });
 
-app.post<{ Params: { id: string }; Body: { jid?: string; text?: string } }>(
-  "/sessions/:id/send",
-  async (req, reply) => {
-    if (!ensureAllowed(req.params.id, reply)) return;
-    const { jid, text } = req.body ?? {};
-    if (!jid || !text) return reply.code(400).send({ error: "jid e text obrigatórios" });
-    try {
-      return { message: await manager.get(req.params.id).send(jid, text) };
-    } catch (err) {
-      return reply.code(409).send({ error: (err as Error).message });
-    }
-  },
-);
+app.post<{
+  Params: { id: string };
+  Body: { jid?: string; text?: string; quotedId?: string };
+}>("/sessions/:id/send", async (req, reply) => {
+  if (!ensureAllowed(req.params.id, reply)) return;
+  const { jid, text, quotedId } = req.body ?? {};
+  if (!jid || !text) return reply.code(400).send({ error: "jid e text obrigatórios" });
+  try {
+    return { message: await manager.get(req.params.id).send(jid, text, quotedId) };
+  } catch (err) {
+    return reply.code(409).send({ error: (err as Error).message });
+  }
+});
+
+app.post<{
+  Params: { id: string };
+  Body: { jid?: string; mid?: string; toJid?: string };
+}>("/sessions/:id/forward", async (req, reply) => {
+  if (!ensureAllowed(req.params.id, reply)) return;
+  const { mid, toJid } = req.body ?? {};
+  if (!mid || !toJid) {
+    return reply.code(400).send({ error: "mid e toJid obrigatórios" });
+  }
+  try {
+    const message = await manager.get(req.params.id).forwardMessage(mid, toJid);
+    return { message };
+  } catch (err) {
+    return reply.code(409).send({ error: (err as Error).message });
+  }
+});
+
+app.post<{
+  Params: { id: string };
+  Body: { jid?: string; mid?: string; mode?: "me" | "everyone" };
+}>("/sessions/:id/delete-message", async (req, reply) => {
+  if (!ensureAllowed(req.params.id, reply)) return;
+  const { jid, mid, mode } = req.body ?? {};
+  if (!jid || !mid || (mode !== "me" && mode !== "everyone")) {
+    return reply
+      .code(400)
+      .send({ error: "jid, mid e mode ('me'|'everyone') obrigatórios" });
+  }
+  try {
+    const message = await manager.get(req.params.id).deleteMessage(jid, mid, mode);
+    return { message };
+  } catch (err) {
+    return reply.code(409).send({ error: (err as Error).message });
+  }
+});
+
+app.post<{
+  Params: { id: string };
+  Body: { jid?: string; mid?: string; emoji?: string };
+}>("/sessions/:id/react", async (req, reply) => {
+  if (!ensureAllowed(req.params.id, reply)) return;
+  const { jid, mid, emoji } = req.body ?? {};
+  if (!jid || !mid || emoji === undefined) {
+    return reply.code(400).send({ error: "jid, mid e emoji obrigatórios" });
+  }
+  try {
+    const message = await manager.get(req.params.id).react(jid, mid, emoji);
+    return { message };
+  } catch (err) {
+    return reply.code(409).send({ error: (err as Error).message });
+  }
+});
 
 app.get<{ Params: { id: string }; Querystring: { jid?: string } }>(
   "/sessions/:id/avatar",
@@ -228,10 +281,11 @@ app.post<{ Params: { id: string } }>(
       decodeHeader(req.headers["x-wa-mime"]) || "application/octet-stream";
     const fileName = decodeHeader(req.headers["x-wa-filename"]);
     const caption = decodeHeader(req.headers["x-wa-caption"]);
+    const quotedId = decodeHeader(req.headers["x-wa-quoted-id"]);
     try {
       const message = await manager
         .get(req.params.id)
-        .sendMedia(jid, { buffer, mimetype, fileName, caption });
+        .sendMedia(jid, { buffer, mimetype, fileName, caption, quotedId });
       return { message };
     } catch (err) {
       return reply.code(409).send({ error: (err as Error).message });
@@ -250,8 +304,11 @@ app.post<{ Params: { id: string } }>(
     }
     const jid = decodeHeader(req.headers["x-wa-jid"]);
     if (!jid) return reply.code(400).send({ error: "jid obrigatório" });
+    const quotedId = decodeHeader(req.headers["x-wa-quoted-id"]);
     try {
-      const message = await manager.get(req.params.id).sendVoice(jid, buffer);
+      const message = await manager
+        .get(req.params.id)
+        .sendVoice(jid, buffer, quotedId);
       return { message };
     } catch (err) {
       return reply.code(409).send({ error: (err as Error).message });

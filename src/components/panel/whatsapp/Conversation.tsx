@@ -10,6 +10,8 @@ import type { WaMessage, WaMessageType } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { MessageComposer } from "./MessageComposer";
 import { ContactAvatar } from "./ContactAvatar";
+import { MessageMenu } from "./MessageMenu";
+import { ForwardModal } from "./ForwardModal";
 
 /** Conversa aberta: histórico (fetch) + mensagens ao vivo (assinatura SSE). */
 export function Conversation({
@@ -21,7 +23,14 @@ export function Conversation({
   jid: string;
   showBack?: boolean;
 }) {
-  const { chatsOf, openChat, subscribeMessages, presenceOf } = useWhatsApp();
+  const {
+    chatsOf,
+    openChat,
+    subscribeMessages,
+    presenceOf,
+    react,
+    deleteMessage,
+  } = useWhatsApp();
   const chat = chatsOf(account).find((c) => c.id === jid);
   const name = chat?.name || jidToNumber(jid);
   const group = chat?.isGroup || isGroupJid(jid);
@@ -37,7 +46,29 @@ export function Conversation({
 
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [replyTo, setReplyTo] = useState<WaMessage | null>(null);
+  const [forwardMsg, setForwardMsg] = useState<WaMessage | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // Ao trocar de conversa, descarta a resposta pendente da anterior.
+  useEffect(() => {
+    setReplyTo(null);
+  }, [account, jid]);
+
+  const handleReact = (m: WaMessage, emoji: string) => {
+    void react(account, jid, m.id, emoji).catch(() => undefined);
+  };
+
+  const handleDelete = (m: WaMessage, mode: "me" | "everyone") => {
+    const question =
+      mode === "everyone"
+        ? "Apagar esta mensagem para todos? Essa ação não pode ser desfeita."
+        : "Apagar esta mensagem só para você?";
+    if (!confirm(question)) return;
+    void deleteMessage(account, jid, m.id, mode).catch(() =>
+      alert("Não foi possível apagar a mensagem."),
+    );
+  };
 
   useEffect(() => {
     let active = true;
@@ -139,13 +170,35 @@ export function Conversation({
           </div>
         ) : (
           messages.map((m) => (
-            <Bubble key={m.id} account={account} message={m} />
+            <Bubble
+              key={m.id}
+              account={account}
+              message={m}
+              chatName={name}
+              onReply={() => setReplyTo(m)}
+              onForward={() => setForwardMsg(m)}
+              onReact={(emoji) => handleReact(m, emoji)}
+              onDelete={(mode) => handleDelete(m, mode)}
+            />
           ))
         )}
         <div ref={bottomRef} />
       </div>
 
-      <MessageComposer account={account} jid={jid} />
+      <MessageComposer
+        account={account}
+        jid={jid}
+        replyTo={replyTo}
+        onCancelReply={() => setReplyTo(null)}
+      />
+
+      {forwardMsg && (
+        <ForwardModal
+          account={account}
+          message={forwardMsg}
+          onClose={() => setForwardMsg(null)}
+        />
+      )}
     </div>
   );
 }
@@ -161,65 +214,119 @@ const MEDIA_TYPES: WaMessageType[] = [
 function Bubble({
   account,
   message,
+  chatName,
+  onReply,
+  onForward,
+  onReact,
+  onDelete,
 }: {
   account: SpaceId;
   message: WaMessage;
+  chatName: string;
+  onReply: () => void;
+  onForward: () => void;
+  onReact: (emoji: string) => void;
+  onDelete: (mode: "me" | "everyone") => void;
 }) {
   const isMedia = MEDIA_TYPES.includes(message.type);
   const url = isMedia ? mediaUrl(account, message.id) : "";
+  const reactions = dedupeReactions(message.reactions);
 
   return (
     <div
-      className={cn("flex", message.fromMe ? "justify-end" : "justify-start")}
+      className={cn(
+        "group flex items-start gap-1",
+        message.fromMe ? "justify-end" : "justify-start",
+      )}
     >
+      {message.fromMe && !message.deleted && (
+        <MessageMenu
+          message={message}
+          align="right"
+          onReply={onReply}
+          onForward={onForward}
+          onReact={onReact}
+          onDeleteMe={() => onDelete("me")}
+          onDeleteEveryone={() => onDelete("everyone")}
+        />
+      )}
+
       <div
         className={cn(
-          "max-w-[80%] rounded-2xl px-2.5 py-1.5 text-sm",
+          "relative max-w-[80%] rounded-2xl px-2.5 py-1.5 text-sm",
           message.fromMe
             ? "rounded-br-sm bg-emerald-600 text-white"
             : "rounded-bl-sm bg-navy-800 text-navy-50",
+          reactions.length > 0 && "mb-2",
         )}
       >
-        {message.type === "image" || message.type === "sticker" ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={url}
-            alt={message.fileName || "imagem"}
-            loading="lazy"
-            className="max-h-72 max-w-full rounded-lg"
-          />
-        ) : message.type === "video" ? (
-          <video
-            src={url}
-            controls
-            className="max-h-72 max-w-full rounded-lg"
-          />
-        ) : message.type === "audio" ? (
-          <audio src={url} controls className="w-56 max-w-full" />
-        ) : message.type === "document" ? (
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 rounded-lg bg-black/15 px-2.5 py-2 underline-offset-2 hover:underline"
+        {message.quotedId && (
+          <div
+            className={cn(
+              "mb-1 rounded-lg border-l-4 bg-black/15 px-2 py-1 text-xs",
+              message.fromMe ? "border-white/40" : "border-emerald-400/60",
+            )}
           >
-            <FileText className="h-4 w-4 shrink-0" />
-            <span className="truncate">{message.fileName || "documento"}</span>
-          </a>
-        ) : null}
+            <p className="font-medium opacity-80">
+              {message.quotedFromMe ? "Você" : chatName}
+            </p>
+            <p className="truncate opacity-70">
+              {message.quotedText || "Mensagem"}
+            </p>
+          </div>
+        )}
 
-        {message.text ? (
-          <p
-            className={cn("whitespace-pre-wrap break-words", isMedia && "mt-1")}
-          >
-            {message.text}
-          </p>
+        {message.deleted ? (
+          <span className="italic opacity-70">Mensagem apagada</span>
         ) : (
-          !isMedia && (
-            <span className="italic opacity-70">
-              {mediaLabel(message.type)}
-            </span>
-          )
+          <>
+            {message.type === "image" || message.type === "sticker" ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={url}
+                alt={message.fileName || "imagem"}
+                loading="lazy"
+                className="max-h-72 max-w-full rounded-lg"
+              />
+            ) : message.type === "video" ? (
+              <video
+                src={url}
+                controls
+                className="max-h-72 max-w-full rounded-lg"
+              />
+            ) : message.type === "audio" ? (
+              <audio src={url} controls className="w-56 max-w-full" />
+            ) : message.type === "document" ? (
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 rounded-lg bg-black/15 px-2.5 py-2 underline-offset-2 hover:underline"
+              >
+                <FileText className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  {message.fileName || "documento"}
+                </span>
+              </a>
+            ) : null}
+
+            {message.text ? (
+              <p
+                className={cn(
+                  "whitespace-pre-wrap break-words",
+                  isMedia && "mt-1",
+                )}
+              >
+                {message.text}
+              </p>
+            ) : (
+              !isMedia && (
+                <span className="italic opacity-70">
+                  {mediaLabel(message.type)}
+                </span>
+              )
+            )}
+          </>
         )}
 
         <span
@@ -231,9 +338,38 @@ function Bubble({
           {formatStamp(message.timestamp)}
           {message.fromMe && <AckIcon status={message.ackStatus} />}
         </span>
+
+        {reactions.length > 0 && (
+          <div className="absolute -bottom-2.5 right-2 flex items-center gap-0.5 rounded-full border border-navy-950 bg-navy-800 px-1.5 py-0.5 text-xs shadow">
+            {reactions.map((e) => (
+              <span key={e}>{e}</span>
+            ))}
+          </div>
+        )}
       </div>
+
+      {!message.fromMe && !message.deleted && (
+        <MessageMenu
+          message={message}
+          align="left"
+          onReply={onReply}
+          onForward={onForward}
+          onReact={onReact}
+          onDeleteMe={() => onDelete("me")}
+        />
+      )}
     </div>
   );
+}
+
+/** Emojis únicos das reações (sem contar repetição), no máximo 3. */
+function dedupeReactions(reactions?: WaMessage["reactions"]): string[] {
+  if (!reactions || reactions.length === 0) return [];
+  const unique: string[] = [];
+  for (const r of reactions) {
+    if (!unique.includes(r.emoji)) unique.push(r.emoji);
+  }
+  return unique.slice(0, 3);
 }
 
 /** ✓ enviada/entregue ao servidor · ✓✓ cinza entregue · ✓✓ azul lida. */

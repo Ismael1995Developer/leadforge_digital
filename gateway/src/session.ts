@@ -33,6 +33,8 @@ const RECONNECT_DELAY_MS = 2500;
 const AUTO_REPLY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 // Últimas mensagens com mídia mantidas em memória para download sob demanda.
 const RAW_MEDIA_CAP = 300;
+// Cache de foto de perfil — evita bater no WhatsApp a cada render da lista.
+const AVATAR_TTL_MS = 30 * 60 * 1000;
 
 /**
  * Uma conexão de WhatsApp (uma conta). Encapsula o socket Baileys, o ciclo de
@@ -55,6 +57,9 @@ export class WaSession {
   private readonly configFile: string;
   private autoRepliedAt = new Map<string, number>();
   private rawMedia = new Map<string, WAMessage>();
+  private groupNames = new Map<string, string>();
+  private groupNameFetching = new Set<string>();
+  private avatarCache = new Map<string, { url: string | null; at: number }>();
 
   constructor(id: string, sessionsDir: string) {
     this.id = id;
@@ -244,7 +249,11 @@ export class WaSession {
     const existing = this.store.getChat(jid);
     this.store.upsertChat({
       id: jid,
-      name: this.store.contactName(jid) || chat.name || existing?.name || jidToNumber(jid),
+      name:
+        this.store.contactName(jid) ||
+        chat.name ||
+        existing?.name ||
+        this.lastResortName(jid),
       isGroup: jid.endsWith("@g.us"),
       timestamp: existing ? Math.max(existing.timestamp, ts) : ts,
       lastText: existing?.lastText ?? "",
@@ -281,7 +290,11 @@ export class WaSession {
     const existing = this.store.getChat(jid);
     const chat: WaChat = {
       id: jid,
-      name: this.store.contactName(jid) || pushName || existing?.name || jidToNumber(jid),
+      name:
+        this.store.contactName(jid) ||
+        pushName ||
+        existing?.name ||
+        this.lastResortName(jid),
       isGroup: jid.endsWith("@g.us"),
       timestamp,
       lastText: text || placeholderFor(type),
@@ -319,7 +332,8 @@ export class WaSession {
     const existing = this.store.getChat(jid);
     const chat: WaChat = {
       id: jid,
-      name: existing?.name || this.store.contactName(jid) || jidToNumber(jid),
+      name:
+        existing?.name || this.store.contactName(jid) || this.lastResortName(jid),
       isGroup: jid.endsWith("@g.us"),
       timestamp: waMsg.timestamp,
       lastText: text,
@@ -331,6 +345,58 @@ export class WaSession {
     this.emit({ type: "message", message: waMsg });
     this.emit({ type: "chat", chat });
     return waMsg;
+  }
+
+  /**
+   * Fallback final do nome quando não há contato/pushName resolvido. Para
+   * grupos, dispara a busca do assunto real (assíncrona) e devolve um nome
+   * temporário — o chat já salvo é corrigido assim que o assunto chega.
+   */
+  private lastResortName(jid: string): string {
+    if (jid.endsWith("@g.us")) {
+      this.ensureGroupName(jid);
+      return this.groupNames.get(jid) ?? "Grupo";
+    }
+    return jidToNumber(jid);
+  }
+
+  /** Busca o assunto (nome) real do grupo em segundo plano e corrige o chat. */
+  private ensureGroupName(jid: string): void {
+    if (this.groupNames.has(jid) || this.groupNameFetching.has(jid) || !this.sock) {
+      return;
+    }
+    this.groupNameFetching.add(jid);
+    this.sock
+      .groupMetadata(jid)
+      .then((meta) => {
+        if (!meta?.subject) return;
+        this.groupNames.set(jid, meta.subject);
+        const chat = this.store.getChat(jid);
+        if (chat && chat.name !== meta.subject) {
+          const updated: WaChat = { ...chat, name: meta.subject };
+          this.store.upsertChat(updated);
+          this.emit({ type: "chat", chat: updated });
+        }
+      })
+      .catch(() => {
+        /* sem permissão ou grupo indisponível — mantém o fallback */
+      })
+      .finally(() => this.groupNameFetching.delete(jid));
+  }
+
+  /** Foto de perfil (contato ou grupo). `null` = sem foto ou privacidade bloqueou. */
+  async getAvatarUrl(jid: string): Promise<string | null> {
+    const cached = this.avatarCache.get(jid);
+    if (cached && Date.now() - cached.at < AVATAR_TTL_MS) return cached.url;
+    if (!this.sock) return null;
+    let url: string | null = null;
+    try {
+      url = (await this.sock.profilePictureUrl(jid, "preview")) ?? null;
+    } catch {
+      url = null;
+    }
+    this.avatarCache.set(jid, { url, at: Date.now() });
+    return url;
   }
 
   private cacheRaw(id: string, msg: WAMessage): void {
@@ -413,7 +479,8 @@ export class WaSession {
     const existing = this.store.getChat(jid);
     const chat: WaChat = {
       id: jid,
-      name: existing?.name || this.store.contactName(jid) || jidToNumber(jid),
+      name:
+        existing?.name || this.store.contactName(jid) || this.lastResortName(jid),
       isGroup: jid.endsWith("@g.us"),
       timestamp: waMsg.timestamp,
       lastText: caption || placeholderFor(kind),

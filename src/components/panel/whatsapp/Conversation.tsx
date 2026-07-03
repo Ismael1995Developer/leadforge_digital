@@ -1,19 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, FileText, Loader2, Users } from "lucide-react";
+import { ArrowLeft, FileText, Loader2 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { fetchMessages, mediaUrl } from "@/lib/whatsapp/client";
-import {
-  formatStamp,
-  initials,
-  isGroupJid,
-  jidToNumber,
-} from "@/lib/whatsapp/ui";
+import { formatStamp, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
 import type { WaMessage, WaMessageType } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { MessageComposer } from "./MessageComposer";
+import { ContactAvatar } from "./ContactAvatar";
 
 /** Conversa aberta: histórico (fetch) + mensagens ao vivo (assinatura SSE). */
 export function Conversation({
@@ -95,9 +91,13 @@ export function Conversation({
             <ArrowLeft className="h-4 w-4" />
           </button>
         )}
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-navy-800 text-[11px] font-semibold text-navy-100/70">
-          {group ? <Users className="h-4 w-4" /> : initials(name)}
-        </span>
+        <ContactAvatar
+          account={account}
+          jid={jid}
+          name={name}
+          isGroup={group}
+          size={32}
+        />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-white">{name}</p>
           <p className="truncate text-[11px] text-navy-100/40">

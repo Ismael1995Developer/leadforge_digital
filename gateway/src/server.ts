@@ -111,6 +111,17 @@ app.post<{ Params: { id: string }; Body: { jid?: string; text?: string } }>(
   },
 );
 
+app.get<{ Params: { id: string }; Querystring: { jid?: string } }>(
+  "/sessions/:id/avatar",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    const jid = req.query.jid;
+    if (!jid) return reply.code(400).send({ error: "jid obrigatório" });
+    const url = await manager.get(req.params.id).getAvatarUrl(jid);
+    return { url };
+  },
+);
+
 app.get<{ Params: { id: string } }>(
   "/sessions/:id/contacts",
   async (req, reply) => {

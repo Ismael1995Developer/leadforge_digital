@@ -7,7 +7,6 @@ import {
   Pencil,
   Trash2,
   Shield,
-  ShieldOff,
   User,
   MessageCircle,
 } from "lucide-react";
@@ -65,24 +64,6 @@ export function UsuariosView() {
     if (!res.ok) {
       const j = await res.json().catch(() => null);
       alert(j?.error || "Não foi possível remover.");
-      return;
-    }
-    load();
-  };
-
-  const disable2fa = async (u: UserDTO) => {
-    if (
-      !confirm(
-        `Desativar a verificação em duas etapas de "${u.name}"? Na próxima vez, o login pedirá só a senha.`,
-      )
-    )
-      return;
-    const res = await fetch(`/api/painel/usuarios/${u.id}/2fa/disable`, {
-      method: "POST",
-    });
-    if (!res.ok) {
-      const j = await res.json().catch(() => null);
-      alert(j?.error || "Não foi possível desativar o 2FA.");
       return;
     }
     load();
@@ -209,16 +190,6 @@ export function UsuariosView() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
-                      {u.twoFactorEnabled && (
-                        <button
-                          type="button"
-                          onClick={() => disable2fa(u)}
-                          className="rounded-lg p-1.5 text-navy-100/50 transition-colors hover:bg-amber-500/10 hover:text-amber-300"
-                          title="Desativar verificação em duas etapas"
-                        >
-                          <ShieldOff className="h-4 w-4" />
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() => setEditing(u)}
@@ -265,6 +236,7 @@ export function UsuariosView() {
               setEditing(null);
               load();
             }}
+            onUserChanged={load}
           />
         </Modal>
       )}

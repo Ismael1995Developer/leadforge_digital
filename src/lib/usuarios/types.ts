@@ -25,7 +25,11 @@ export interface UserDTO {
   email: string;
   role: Role;
   spaces: SpaceId[];
+  /** Espaços cujo WhatsApp o colaborador pode ver/usar (subconjunto de `spaces`). */
+  whatsappSpaces: SpaceId[];
   active: boolean;
+  /** Se a verificação em duas etapas está ativa (permite ao admin desativá-la). */
+  twoFactorEnabled: boolean;
   createdAt: string;
 }
 

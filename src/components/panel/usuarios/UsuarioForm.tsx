@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Shield, User as UserIcon } from "lucide-react";
+import { MessageCircle, Shield, User as UserIcon } from "lucide-react";
 import { SPACE_OPTIONS, type SpaceId } from "@/lib/spaces/config";
 import {
   ROLES,
@@ -27,12 +27,27 @@ export function UsuarioForm({ initial, onCancel, onSuccess }: Props) {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>(initial?.role ?? "colaborador");
   const [spaces, setSpaces] = useState<SpaceId[]>(initial?.spaces ?? []);
+  const [whatsappSpaces, setWhatsappSpaces] = useState<SpaceId[]>(
+    initial?.whatsappSpaces ?? [],
+  );
   const [active, setActive] = useState(initial?.active ?? true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const toggleSpace = (id: SpaceId) =>
-    setSpaces((prev) =>
+    setSpaces((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((s) => s !== id)
+        : [...prev, id];
+      // Tirar o espaço geral também tira o WhatsApp liberado dele.
+      if (!next.includes(id)) {
+        setWhatsappSpaces((wa) => wa.filter((s) => s !== id));
+      }
+      return next;
+    });
+
+  const toggleWhatsapp = (id: SpaceId) =>
+    setWhatsappSpaces((prev) =>
       prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id],
     );
 
@@ -50,6 +65,7 @@ export function UsuarioForm({ initial, onCancel, onSuccess }: Props) {
       email,
       role,
       spaces: role === "admin" ? [] : spaces,
+      whatsappSpaces: role === "admin" ? [] : whatsappSpaces,
       active,
     };
     // Senha: obrigatória ao criar; no editar só envia se preenchida.
@@ -187,6 +203,51 @@ export function UsuarioForm({ initial, onCancel, onSuccess }: Props) {
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* WhatsApp liberado (só colaborador, e só dentro dos espaços já selecionados) */}
+      {role === "colaborador" && (
+        <div>
+          <label className={labelCls}>WhatsApp liberado</label>
+          {spaces.length === 0 ? (
+            <p className="text-xs text-navy-100/30">
+              Selecione ao menos um espaço acima para liberar o WhatsApp dele.
+            </p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-3">
+              {SPACE_OPTIONS.filter((o) => spaces.includes(o.id)).map((o) => {
+                const checked = whatsappSpaces.includes(o.id);
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => toggleWhatsapp(o.id)}
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                      checked
+                        ? "border-emerald-400/40 bg-emerald-500/10"
+                        : "border-white/10 hover:bg-white/5"
+                    }`}
+                  >
+                    <MessageCircle className="h-4 w-4 shrink-0 text-navy-100/50" />
+                    <span className="min-w-0 flex-1 truncate text-xs text-white">
+                      {o.name}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      readOnly
+                      className="h-4 w-4 accent-emerald-500"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <p className="mt-1 text-[11px] text-navy-100/40">
+            Controla só o atendimento via WhatsApp — separado do acesso geral ao
+            espaço.
+          </p>
         </div>
       )}
 

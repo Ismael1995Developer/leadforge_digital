@@ -16,6 +16,8 @@ export const authConfig: NextAuthConfig = {
         token.id = user.id;
         token.role = (user as { role?: string }).role;
         token.spaces = (user as { spaces?: string[] }).spaces ?? [];
+        token.whatsappSpaces =
+          (user as { whatsappSpaces?: string[] }).whatsappSpaces ?? [];
       }
       return token;
     },
@@ -24,6 +26,8 @@ export const authConfig: NextAuthConfig = {
       (session.user as { role?: string }).role = token.role as string;
       (session.user as { spaces?: string[] }).spaces =
         (token.spaces as string[]) ?? [];
+      (session.user as { whatsappSpaces?: string[] }).whatsappSpaces =
+        (token.whatsappSpaces as string[]) ?? [];
       return session;
     },
   },

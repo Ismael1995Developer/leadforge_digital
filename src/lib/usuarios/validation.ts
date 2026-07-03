@@ -21,6 +21,7 @@ export const createUserSchema = z.object({
   password: z.string().min(6, "Senha de no mínimo 6 caracteres").max(200),
   role: z.enum(["admin", "colaborador"]),
   spaces: z.array(spaceEnum).default([]),
+  whatsappSpaces: z.array(spaceEnum).default([]),
   active: z.boolean().default(true),
 });
 
@@ -34,6 +35,7 @@ export const updateUserSchema = z.object({
   ),
   role: z.enum(["admin", "colaborador"]).optional(),
   spaces: z.array(spaceEnum).optional(),
+  whatsappSpaces: z.array(spaceEnum).optional(),
   active: z.boolean().optional(),
 });
 

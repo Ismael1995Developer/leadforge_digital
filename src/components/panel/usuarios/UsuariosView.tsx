@@ -1,7 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
-import { UserCog, Plus, Pencil, Trash2, Shield, User } from "lucide-react";
+import {
+  UserCog,
+  Plus,
+  Pencil,
+  Trash2,
+  Shield,
+  ShieldOff,
+  User,
+  MessageCircle,
+} from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { SPACE_OPTIONS } from "@/lib/spaces/config";
 import { ROLE_LABELS, type UserDTO } from "@/lib/usuarios/types";
@@ -50,6 +59,24 @@ export function UsuariosView() {
     load();
   };
 
+  const disable2fa = async (u: UserDTO) => {
+    if (
+      !confirm(
+        `Desativar a verificação em duas etapas de "${u.name}"? Na próxima vez, o login pedirá só a senha.`,
+      )
+    )
+      return;
+    const res = await fetch(`/api/painel/usuarios/${u.id}/2fa/disable`, {
+      method: "POST",
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => null);
+      alert(j?.error || "Não foi possível desativar o 2FA.");
+      return;
+    }
+    load();
+  };
+
   return (
     <div className="flex min-h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:min-h-screen lg:p-8">
       <div className="mb-6 flex items-center justify-between">
@@ -82,6 +109,7 @@ export function UsuariosView() {
                 <th className="px-4 py-3">Usuário</th>
                 <th className="px-4 py-3">Acesso</th>
                 <th className="px-4 py-3">Espaços</th>
+                <th className="px-4 py-3">WhatsApp</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Ações</th>
               </tr>
@@ -132,6 +160,25 @@ export function UsuariosView() {
                     )}
                   </td>
                   <td className="px-4 py-3">
+                    {u.role === "admin" ? (
+                      <span className="text-xs text-navy-100/40">Todos</span>
+                    ) : u.whatsappSpaces.length === 0 ? (
+                      <span className="text-xs text-navy-100/30">Nenhum</span>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        {u.whatsappSpaces.map((s) => (
+                          <span
+                            key={s}
+                            className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300"
+                          >
+                            <MessageCircle className="h-2.5 w-2.5" />
+                            {spaceName(s)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
                     <span
                       className={`inline-flex items-center gap-1.5 text-xs ${
                         u.active ? "text-emerald-300" : "text-navy-100/40"
@@ -147,6 +194,16 @@ export function UsuariosView() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
+                      {u.twoFactorEnabled && (
+                        <button
+                          type="button"
+                          onClick={() => disable2fa(u)}
+                          className="rounded-lg p-1.5 text-navy-100/50 transition-colors hover:bg-amber-500/10 hover:text-amber-300"
+                          title="Desativar verificação em duas etapas"
+                        >
+                          <ShieldOff className="h-4 w-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setEditing(u)}

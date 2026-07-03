@@ -30,6 +30,12 @@ import type {
 const SEND_MIN_DELAY_MS = 700;
 const SEND_JITTER_MS = 900;
 const RECONNECT_DELAY_MS = 2500;
+// Reconexão automática com backoff — evita martelar um caminho de rede que já
+// está falhando (ou parecer abuso pro WhatsApp). Depois de muitas falhas
+// seguidas, para de tentar sozinho: melhor mostrar "desconectado" de forma
+// honesta do que girar pra sempre sem nunca completar.
+const RECONNECT_BACKOFF_MAX_MS = 60_000;
+const MAX_AUTO_RECONNECT_ATTEMPTS = 6;
 // Não responde automaticamente à mesma conversa mais de uma vez nesta janela.
 const AUTO_REPLY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 // Últimas mensagens com mídia mantidas em memória para download sob demanda.
@@ -37,6 +43,11 @@ const RAW_MEDIA_CAP = 300;
 // Retry da checagem de versão do WhatsApp Web (ponto comum de flakiness de rede).
 const VERSION_FETCH_ATTEMPTS = 3;
 const VERSION_FETCH_RETRY_MS = 1500;
+const VERSION_FETCH_TIMEOUT_MS = 8000;
+// Se uma tentativa de conexão ficar "conectando"/"qr" travada por mais que
+// isso (sem nunca chegar a conectado/erro), a próxima chamada a start() força
+// uma tentativa nova em vez de devolver o mesmo estado preso pra sempre.
+const STALE_CONNECTING_MS = 25000;
 // Cache de foto de perfil — evita bater no WhatsApp a cada render da lista.
 const AVATAR_TTL_MS = 30 * 60 * 1000;
 
@@ -56,6 +67,10 @@ export class WaSession {
   private phone: string | undefined;
   private starting = false;
   private closedByUser = false;
+  /** Tentativas automáticas seguidas sem sucesso (zera em conexão manual/bem-sucedida). */
+  private reconnectAttempts = 0;
+  /** Timestamp de quando a tentativa de conexão atual começou (detecta travas). */
+  private connectingSince: number | undefined;
   private lastSendAt = 0;
   private config: SessionConfig;
   private readonly configFile: string;
@@ -139,6 +154,9 @@ export class WaSession {
       this.qr = undefined;
       this.phone = undefined;
     }
+    if (status === "connected" || status === "disconnected") {
+      this.connectingSince = undefined;
+    }
     this.emit({ type: "status", state: this.state() });
   }
 
@@ -150,7 +168,11 @@ export class WaSession {
     let lastErr: unknown;
     for (let attempt = 1; attempt <= VERSION_FETCH_ATTEMPTS; attempt++) {
       try {
-        return await fetchLatestBaileysVersion();
+        return await withTimeout(
+          fetchLatestBaileysVersion(),
+          VERSION_FETCH_TIMEOUT_MS,
+          "checagem de versão sem resposta",
+        );
       } catch (err) {
         lastErr = err;
         if (attempt < VERSION_FETCH_ATTEMPTS) {
@@ -166,13 +188,34 @@ export class WaSession {
    * Lança em caso de falha não-recuperável (rede, disco, etc.) — quem chama
    * (rota HTTP) deve propagar isso como erro real; nunca engolir aqui, senão
    * a UI acha que "clicar em conectar" não fez nada.
+   *
+   * `isRetry`: true quando chamado pelo próprio reconector automático (não
+   * zera o contador de tentativas); false/omitido para chamadas manuais
+   * (clique do usuário, retomada no boot) — sempre dá um conjunto novo de
+   * tentativas.
    */
-  async start(): Promise<SessionState> {
-    if (
-      this.sock &&
-      (this.status === "connected" || this.status === "connecting" || this.status === "qr")
-    ) {
+  async start(opts?: { isRetry?: boolean }): Promise<SessionState> {
+    if (!opts?.isRetry) this.reconnectAttempts = 0;
+    if (this.sock && this.status === "connected") {
       return this.state();
+    }
+    if (this.sock && (this.status === "connecting" || this.status === "qr")) {
+      const age = Date.now() - (this.connectingSince ?? 0);
+      if (age < STALE_CONNECTING_MS) {
+        return this.state(); // tentativa recente em andamento — não interromper
+      }
+      // Presa há tempo demais sem conectar nem falhar (ex.: promise pendurada
+      // antes do timeout entrar em vigor) — descarta e tenta uma vez do zero.
+      logger.warn(
+        { session: this.id, ageMs: age },
+        "sessão presa tentando conectar — forçando nova tentativa",
+      );
+      try {
+        this.sock.end(undefined);
+      } catch {
+        /* ignora */
+      }
+      this.sock = null;
     }
     if (this.starting) return this.state();
     this.starting = true;
@@ -198,6 +241,7 @@ export class WaSession {
         generateHighQualityLinkPreview: false,
       });
       this.sock = sock;
+      this.connectingSince = Date.now();
       this.setStatus("connecting");
 
       sock.ev.on("creds.update", saveCreds);
@@ -265,6 +309,7 @@ export class WaSession {
 
     if (connection === "open") {
       const jid = this.sock?.user?.id ?? "";
+      this.reconnectAttempts = 0;
       this.setStatus("connected", { phone: jid ? jidToNumber(jid) : undefined });
       logger.info({ session: this.id, phone: this.phone }, "sessão conectada");
     } else if (connection === "close") {
@@ -274,13 +319,34 @@ export class WaSession {
       if (loggedOut || this.closedByUser) {
         this.setStatus("disconnected");
         logger.warn({ session: this.id }, "sessão encerrada");
-      } else {
-        this.setStatus("connecting");
-        logger.warn({ session: this.id, statusCode }, "conexão caiu — reconectando");
-        setTimeout(() => {
-          void this.start();
-        }, RECONNECT_DELAY_MS);
+        return;
       }
+
+      this.reconnectAttempts += 1;
+      if (this.reconnectAttempts > MAX_AUTO_RECONNECT_ATTEMPTS) {
+        // Rede/servidor não estabiliza (ex.: timeout repetido) — parar de
+        // martelar sozinho. O usuário vê "desconectado" e pode tentar nas
+        // Configurações quando quiser (isso zera o contador de novo).
+        logger.error(
+          { session: this.id, attempts: this.reconnectAttempts, statusCode },
+          "muitas falhas de reconexão seguidas — parando tentativas automáticas",
+        );
+        this.setStatus("disconnected");
+        return;
+      }
+
+      const delay = Math.min(
+        RECONNECT_DELAY_MS * 2 ** (this.reconnectAttempts - 1),
+        RECONNECT_BACKOFF_MAX_MS,
+      );
+      this.setStatus("connecting");
+      logger.warn(
+        { session: this.id, statusCode, attempt: this.reconnectAttempts, delayMs: delay },
+        "conexão caiu — reconectando",
+      );
+      setTimeout(() => {
+        void this.start({ isRetry: true });
+      }, delay);
     }
   }
 
@@ -662,6 +728,28 @@ async function step<T>(fn: () => Promise<T>, label: string): Promise<T> {
   } catch (err) {
     throw new Error(`${label}: ${(err as Error).message}`);
   }
+}
+
+/**
+ * Garante que `promise` não fique pendurada para sempre — rejeita após `ms`
+ * se ela nunca resolver nem rejeitar sozinha (ex.: chamada de rede sem timeout
+ * próprio). Sem isso, uma promise presa deixaria `starting` travado em `true`
+ * e a sessão nunca mais aceitaria uma nova tentativa de conexão.
+ */
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} (timeout de ${ms}ms)`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
 }
 
 /** Converte number | Long | string do protobuf para number seguro. */

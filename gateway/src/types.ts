@@ -27,6 +27,12 @@ export interface WaChat {
   lastText: string;
   lastFromMe: boolean;
   isGroup: boolean;
+  /** Silenciada — não dispara notificação do navegador (independente do `notify` da conta). */
+  muted?: boolean;
+  /** Fixada no topo da lista. */
+  pinned?: boolean;
+  /** Arquivada — some da lista principal, fica só na visão "Arquivadas". */
+  archived?: boolean;
 }
 
 /** Uma reação (emoji) de um participante a uma mensagem. Texto vazio = removida. */
@@ -99,4 +105,5 @@ export type SessionEvent =
   | { type: "status"; state: SessionState }
   | { type: "message"; message: WaMessage }
   | { type: "chat"; chat: WaChat }
+  | { type: "chat-deleted"; chatId: string }
   | { type: "presence"; chatId: string; presence: WaPresenceValue };

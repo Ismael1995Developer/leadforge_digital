@@ -186,6 +186,38 @@ export class SessionStore {
     return chat;
   }
 
+  /** Marca como não lida (pelo menos 1) — sem esperar mensagem nova de verdade. */
+  markUnread(jid: string): WaChat | undefined {
+    const chat = this.chats.get(jid);
+    if (chat && chat.unread === 0) {
+      chat.unread = 1;
+      this.chats.set(jid, chat);
+      this.scheduleSave();
+    }
+    return chat;
+  }
+
+  /** Ajusta flags de exibição da conversa (silenciar/fixar/arquivar). */
+  setChatFlags(
+    jid: string,
+    patch: Partial<Pick<WaChat, "muted" | "pinned" | "archived">>,
+  ): WaChat | undefined {
+    const chat = this.chats.get(jid);
+    if (!chat) return undefined;
+    const updated = { ...chat, ...patch };
+    this.chats.set(jid, updated);
+    this.scheduleSave();
+    return updated;
+  }
+
+  /** Remove a conversa e seu histórico do cache local — não apaga no WhatsApp. */
+  deleteChat(jid: string): boolean {
+    const had = this.chats.delete(jid);
+    this.messages.delete(jid);
+    if (had) this.scheduleSave();
+    return had;
+  }
+
   clear(): void {
     this.chats.clear();
     this.contacts.clear();

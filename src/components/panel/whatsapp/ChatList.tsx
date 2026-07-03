@@ -1,20 +1,41 @@
 "use client";
 
 import { useState } from "react";
-import { MessageSquare, PenSquare, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  Archive,
+  BellOff,
+  MessageSquare,
+  PenSquare,
+  Pin,
+  Search,
+} from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { formatStamp, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
 import type { WaChat } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { ContactAvatar } from "./ContactAvatar";
+import { ChatMenu } from "./ChatMenu";
 
 /** Lista de conversas com busca + atalho para iniciar uma nova conversa. */
 export function ChatList({ account }: { account: SpaceId }) {
-  const { chatsOf, activeJid, openChat, markRead, startNewChat } =
-    useWhatsApp();
-  const chats = chatsOf(account);
+  const {
+    chatsOf,
+    archivedChatsOf,
+    activeJid,
+    openChat,
+    markRead,
+    markChatUnread,
+    setChatFlags,
+    deleteChat,
+    startNewChat,
+  } = useWhatsApp();
   const [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+
+  const archived = archivedChatsOf(account);
+  const chats = showArchived ? archived : chatsOf(account);
 
   const q = search.trim().toLowerCase();
   const filtered = chats.filter((c) => {
@@ -29,6 +50,49 @@ export function ChatList({ account }: { account: SpaceId }) {
   const handleOpen = (jid: string) => {
     openChat(jid);
     void markRead(account, jid);
+  };
+
+  const handleTogglePin = (chat: WaChat) => {
+    void setChatFlags(account, chat.id, { pinned: !chat.pinned }).catch(
+      () => undefined,
+    );
+  };
+
+  const handleToggleMute = (chat: WaChat) => {
+    void setChatFlags(account, chat.id, { muted: !chat.muted }).catch(
+      () => undefined,
+    );
+  };
+
+  const handleToggleRead = (chat: WaChat) => {
+    if (chat.unread > 0) void markRead(account, chat.id);
+    else void markChatUnread(account, chat.id).catch(() => undefined);
+  };
+
+  const handleToggleArchive = (chat: WaChat) => {
+    void setChatFlags(account, chat.id, { archived: !chat.archived }).catch(
+      () => undefined,
+    );
+  };
+
+  const handleDelete = (chat: WaChat) => {
+    if (
+      !confirm(
+        `Apagar a conversa com "${chat.name || jidToNumber(chat.id)}"? Isso só remove daqui — não apaga no WhatsApp.`,
+      )
+    )
+      return;
+    void deleteChat(account, chat.id).catch(() =>
+      alert("Não foi possível apagar a conversa."),
+    );
+  };
+
+  const rowActions = {
+    onTogglePin: handleTogglePin,
+    onToggleMute: handleToggleMute,
+    onToggleRead: handleToggleRead,
+    onToggleArchive: handleToggleArchive,
+    onDelete: handleDelete,
   };
 
   // Separa grupos das conversas individuais — só mostra os cabeçalhos quando
@@ -61,13 +125,51 @@ export function ChatList({ account }: { account: SpaceId }) {
         </button>
       </div>
 
+      {showArchived ? (
+        <button
+          type="button"
+          onClick={() => setShowArchived(false)}
+          className="flex items-center gap-2 border-b border-white/10 px-3 py-2.5 text-left text-sm font-medium text-white transition-colors hover:bg-white/5"
+        >
+          <ArrowLeft className="h-4 w-4 text-navy-100/60" />
+          Arquivadas
+        </button>
+      ) : (
+        archived.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowArchived(true)}
+            className="flex items-center gap-2 border-b border-white/10 px-3 py-2.5 text-left text-sm text-navy-100/70 transition-colors hover:bg-white/5"
+          >
+            <Archive className="h-4 w-4 shrink-0 text-navy-100/40" />
+            <span className="flex-1">Arquivadas</span>
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/50">
+              {archived.length}
+            </span>
+          </button>
+        )
+      )}
+
       {chats.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-          <MessageSquare className="h-9 w-9 text-navy-100/15" />
-          <p className="text-sm text-navy-100/40">Nenhuma conversa ainda.</p>
-          <p className="max-w-[15rem] text-xs text-navy-100/25">
-            Toque em nova conversa para começar um atendimento.
-          </p>
+          {showArchived ? (
+            <>
+              <Archive className="h-9 w-9 text-navy-100/15" />
+              <p className="text-sm text-navy-100/40">
+                Nenhuma conversa arquivada.
+              </p>
+            </>
+          ) : (
+            <>
+              <MessageSquare className="h-9 w-9 text-navy-100/15" />
+              <p className="text-sm text-navy-100/40">
+                Nenhuma conversa ainda.
+              </p>
+              <p className="max-w-[15rem] text-xs text-navy-100/25">
+                Toque em nova conversa para começar um atendimento.
+              </p>
+            </>
+          )}
         </div>
       ) : filtered.length === 0 ? (
         <p className="p-6 text-center text-xs text-navy-100/40">
@@ -82,6 +184,7 @@ export function ChatList({ account }: { account: SpaceId }) {
               chats={individualChats}
               activeJid={activeJid}
               onOpen={handleOpen}
+              {...rowActions}
             />
           )}
           {groupChats.length > 0 && (
@@ -91,6 +194,7 @@ export function ChatList({ account }: { account: SpaceId }) {
               chats={groupChats}
               activeJid={activeJid}
               onOpen={handleOpen}
+              {...rowActions}
             />
           )}
         </div>
@@ -99,19 +203,28 @@ export function ChatList({ account }: { account: SpaceId }) {
   );
 }
 
+interface RowActions {
+  onTogglePin: (chat: WaChat) => void;
+  onToggleMute: (chat: WaChat) => void;
+  onToggleRead: (chat: WaChat) => void;
+  onToggleArchive: (chat: WaChat) => void;
+  onDelete: (chat: WaChat) => void;
+}
+
 function ChatSection({
   account,
   title,
   chats,
   activeJid,
   onOpen,
+  ...rowActions
 }: {
   account: SpaceId;
   title?: string;
   chats: WaChat[];
   activeJid: string | null;
   onOpen: (jid: string) => void;
-}) {
+} & RowActions) {
   return (
     <div>
       {title && (
@@ -127,6 +240,7 @@ function ChatSection({
             chat={chat}
             active={chat.id === activeJid}
             onOpen={onOpen}
+            {...rowActions}
           />
         ))}
       </ul>
@@ -139,20 +253,29 @@ function ChatRow({
   chat,
   active,
   onOpen,
+  onTogglePin,
+  onToggleMute,
+  onToggleRead,
+  onToggleArchive,
+  onDelete,
 }: {
   account: SpaceId;
   chat: WaChat;
   active: boolean;
   onOpen: (jid: string) => void;
-}) {
+} & RowActions) {
   const isGroup = chat.isGroup || isGroupJid(chat.id);
   return (
     <li>
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => onOpen(chat.id)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onOpen(chat.id);
+        }}
         className={cn(
-          "flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors",
+          "group flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition-colors",
           active ? "bg-white/10" : "hover:bg-white/5",
         )}
       >
@@ -164,10 +287,16 @@ function ChatRow({
           size={40}
         />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {chat.pinned && (
+              <Pin className="h-3 w-3 shrink-0 text-navy-100/40" />
+            )}
             <p className="truncate text-sm font-medium text-white">
               {chat.name || jidToNumber(chat.id)}
             </p>
+            {chat.muted && (
+              <BellOff className="h-3 w-3 shrink-0 text-navy-100/30" />
+            )}
             <span className="ml-auto shrink-0 text-[10px] text-navy-100/40">
               {formatStamp(chat.timestamp)}
             </span>
@@ -189,7 +318,15 @@ function ChatRow({
             )}
           </div>
         </div>
-      </button>
+        <ChatMenu
+          chat={chat}
+          onTogglePin={() => onTogglePin(chat)}
+          onToggleMute={() => onToggleMute(chat)}
+          onToggleRead={() => onToggleRead(chat)}
+          onToggleArchive={() => onToggleArchive(chat)}
+          onDelete={() => onDelete(chat)}
+        />
+      </div>
     </li>
   );
 }

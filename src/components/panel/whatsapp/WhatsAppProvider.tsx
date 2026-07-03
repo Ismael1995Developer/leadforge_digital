@@ -46,7 +46,10 @@ interface WhatsAppContextValue {
   statusOf: (id: SpaceId) => SessionStatus;
   phoneOf: (id: SpaceId) => string | undefined;
   qrOf: (id: SpaceId) => string | undefined;
+  /** Conversas visíveis (sem as arquivadas), fixadas primeiro. */
   chatsOf: (id: SpaceId) => WaChat[];
+  /** Só as conversas arquivadas. */
+  archivedChatsOf: (id: SpaceId) => WaChat[];
   unreadOf: (id: SpaceId) => number;
   totalUnread: number;
   /** Presença ao vivo (digitando/gravando/online) de uma conversa específica. */
@@ -86,6 +89,15 @@ interface WhatsAppContextValue {
     mid: string,
     emoji: string,
   ) => Promise<WaMessage>;
+  markChatUnread: (id: SpaceId, jid: string) => Promise<WaChat>;
+  /** Silencia/fixa/arquiva uma conversa (patch parcial). */
+  setChatFlags: (
+    id: SpaceId,
+    jid: string,
+    patch: { muted?: boolean; pinned?: boolean; archived?: boolean },
+  ) => Promise<WaChat>;
+  /** Apaga a conversa do cache local — não apaga do WhatsApp. */
+  deleteChat: (id: SpaceId, jid: string) => Promise<void>;
   /** Assina mensagens ao vivo de uma conversa; retorna a função de cancelamento. */
   subscribeMessages: (id: SpaceId, jid: string, cb: MessageSub) => () => void;
 }
@@ -130,6 +142,8 @@ export function WhatsAppProvider({
   activeAccRef.current = activeAccountId;
   const activeJidRef = useRef(activeJid);
   activeJidRef.current = activeJid;
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
 
   const subs = useRef<Map<string, Set<MessageSub>>>(new Map());
   const presenceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(
@@ -182,6 +196,8 @@ export function WhatsAppProvider({
   const notify = useCallback((id: SpaceId, message: WaMessage) => {
     if (message.fromMe) return;
     if (sessionsRef.current[id]?.notify === false) return; // conta silenciada
+    const chat = chatsRef.current[id]?.find((c) => c.id === message.chatId);
+    if (chat?.muted) return; // conversa silenciada
     const focused =
       openRef.current &&
       activeAccRef.current === id &&
@@ -268,6 +284,19 @@ export function WhatsAppProvider({
       es.addEventListener("chat", (event) => {
         const ev = JSON.parse((event as MessageEvent).data) as { chat: WaChat };
         upsertChat(id, ev.chat);
+      });
+
+      es.addEventListener("chat-deleted", (event) => {
+        const ev = JSON.parse((event as MessageEvent).data) as {
+          chatId: string;
+        };
+        setChats((prev) => ({
+          ...prev,
+          [id]: (prev[id] ?? []).filter((c) => c.id !== ev.chatId),
+        }));
+        if (activeAccRef.current === id && activeJidRef.current === ev.chatId) {
+          setActiveJid(null);
+        }
       });
 
       es.addEventListener("message", (event) => {
@@ -410,6 +439,25 @@ export function WhatsAppProvider({
     [],
   );
 
+  const markChatUnread = useCallback(
+    (id: SpaceId, jid: string) => api.markChatUnread(id, jid),
+    [],
+  );
+
+  const setChatFlags = useCallback(
+    (
+      id: SpaceId,
+      jid: string,
+      patch: { muted?: boolean; pinned?: boolean; archived?: boolean },
+    ) => api.setChatFlags(id, jid, patch),
+    [],
+  );
+
+  const deleteChat = useCallback(
+    (id: SpaceId, jid: string) => api.deleteChat(id, jid),
+    [],
+  );
+
   const subscribeMessages = useCallback(
     (id: SpaceId, jid: string, cb: MessageSub) => {
       const key = `${id}:${jid}`;
@@ -427,11 +475,12 @@ export function WhatsAppProvider({
     [],
   );
 
+  // Conversas arquivadas não contam no total (mesmo comportamento do WhatsApp).
   const totalUnread = useMemo(
     () =>
       Object.values(chats)
         .flat()
-        .reduce((sum, c) => sum + (c.unread || 0), 0),
+        .reduce((sum, c) => sum + (c.archived ? 0 : c.unread || 0), 0),
     [chats],
   );
 
@@ -447,9 +496,20 @@ export function WhatsAppProvider({
       statusOf: (id) => sessions[id]?.status ?? "unknown",
       phoneOf: (id) => sessions[id]?.phone,
       qrOf: (id) => sessions[id]?.qr,
-      chatsOf: (id) => chats[id] ?? [],
+      chatsOf: (id) =>
+        (chats[id] ?? [])
+          .filter((c) => !c.archived)
+          .sort((a, b) => {
+            if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+              return a.pinned ? -1 : 1;
+            }
+            return b.timestamp - a.timestamp;
+          }),
+      archivedChatsOf: (id) => (chats[id] ?? []).filter((c) => c.archived),
       unreadOf: (id) =>
-        (chats[id] ?? []).reduce((s, c) => s + (c.unread || 0), 0),
+        (chats[id] ?? [])
+          .filter((c) => !c.archived)
+          .reduce((s, c) => s + (c.unread || 0), 0),
       totalUnread,
       presenceOf: (id, jid) => presences[`${id}:${jid}`],
       activeAccountId,
@@ -465,6 +525,9 @@ export function WhatsAppProvider({
       forwardMessage,
       deleteMessage,
       react,
+      markChatUnread,
+      setChatFlags,
+      deleteChat,
       subscribeMessages,
     }),
     [
@@ -490,6 +553,9 @@ export function WhatsAppProvider({
       forwardMessage,
       deleteMessage,
       react,
+      markChatUnread,
+      setChatFlags,
+      deleteChat,
       subscribeMessages,
     ],
   );

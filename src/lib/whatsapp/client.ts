@@ -245,3 +245,44 @@ export async function sendPresence(
     body: JSON.stringify({ jid, presence }),
   }).catch(() => undefined);
 }
+
+export async function markChatUnread(
+  account: string,
+  jid: string,
+): Promise<WaChat> {
+  const data = await toJson<{ chat: WaChat }>(
+    await fetch(`${base(account)}/chats/mark-unread`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jid }),
+    }),
+  );
+  return data.chat;
+}
+
+/** Silencia/fixa/arquiva uma conversa (patch parcial). */
+export async function setChatFlags(
+  account: string,
+  jid: string,
+  patch: { muted?: boolean; pinned?: boolean; archived?: boolean },
+): Promise<WaChat> {
+  const data = await toJson<{ chat: WaChat }>(
+    await fetch(`${base(account)}/chats/flags`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jid, ...patch }),
+    }),
+  );
+  return data.chat;
+}
+
+/** Apaga a conversa do cache local — não apaga do WhatsApp. */
+export async function deleteChat(account: string, jid: string): Promise<void> {
+  await toJson(
+    await fetch(`${base(account)}/chats/delete`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jid }),
+    }),
+  );
+}

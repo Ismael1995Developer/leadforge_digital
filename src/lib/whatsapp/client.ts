@@ -146,6 +146,20 @@ export async function sendMedia(
   return data.message;
 }
 
+export async function sendVoice(
+  account: string,
+  jid: string,
+  blob: Blob,
+): Promise<WaMessage> {
+  const form = new FormData();
+  form.append("file", blob, "voice");
+  form.append("jid", jid);
+  const data = await toJson<{ message: WaMessage }>(
+    await fetch(`${base(account)}/send-voice`, { method: "POST", body: form }),
+  );
+  return data.message;
+}
+
 export async function markChatRead(
   account: string,
   jid: string,

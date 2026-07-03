@@ -112,3 +112,39 @@ export async function gwSendMedia(
   }
   return (await res.json()) as { message: WaMessage };
 }
+
+/** Envia uma nota de voz (bytes crus; o gateway transcodifica para ogg/opus). */
+export async function gwSendVoice(
+  account: string,
+  buffer: Buffer,
+  jid: string,
+): Promise<{ message: WaMessage }> {
+  const headers: Record<string, string> = {
+    "x-gateway-token": TOKEN,
+    "content-type": "application/octet-stream",
+    "x-wa-jid": encodeURIComponent(jid),
+  };
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/sessions/${account}/send-voice`, {
+      method: "POST",
+      headers,
+      body: new Uint8Array(buffer),
+      cache: "no-store",
+    });
+  } catch {
+    throw new GatewayError(502, "Gateway de WhatsApp indisponível.");
+  }
+  if (!res.ok) {
+    let message = `Erro ${res.status} do gateway.`;
+    try {
+      const b = (await res.json()) as { error?: string };
+      if (b?.error) message = b.error;
+    } catch {
+      /* corpo não-JSON */
+    }
+    throw new GatewayError(res.status, message);
+  }
+  return (await res.json()) as { message: WaMessage };
+}

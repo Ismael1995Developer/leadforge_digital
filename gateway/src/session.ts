@@ -13,6 +13,7 @@ import makeWASocket, {
   type WASocket,
 } from "@whiskeysockets/baileys";
 import type { Boom } from "@hapi/boom";
+import { transcodeToOggOpus } from "./audio";
 import { baileysLogger, logger } from "./logger";
 import { SessionStore } from "./store";
 import type {
@@ -417,6 +418,55 @@ export class WaSession {
       isGroup: jid.endsWith("@g.us"),
       timestamp: waMsg.timestamp,
       lastText: caption || placeholderFor(kind),
+      lastFromMe: true,
+      unread: 0,
+    };
+    this.store.upsertChat(chat);
+
+    this.emit({ type: "message", message: waMsg });
+    this.emit({ type: "chat", chat });
+    return waMsg;
+  }
+
+  /**
+   * Envia uma nota de voz (ptt). O buffer de entrada vem cru do navegador
+   * (webm/opus ou mp4/aac) e é transcodificado para ogg/opus antes do envio —
+   * formato exigido pelo WhatsApp para a nota de voz.
+   */
+  async sendVoice(jidInput: string, rawAudio: Buffer): Promise<WaMessage> {
+    if (!this.sock || this.status !== "connected") {
+      throw new Error("Sessão não conectada");
+    }
+    const jid = normalizeJid(jidInput);
+    const ogg = await transcodeToOggOpus(rawAudio);
+    await this.throttle();
+
+    const sent = await this.sock.sendMessage(jid, {
+      audio: ogg,
+      mimetype: "audio/ogg; codecs=opus",
+      ptt: true,
+    });
+    const id = sent?.key?.id ?? `${Date.now()}`;
+    if (sent) this.cacheRaw(id, sent);
+
+    const waMsg: WaMessage = {
+      id,
+      chatId: jid,
+      fromMe: true,
+      timestamp: toNum(sent?.messageTimestamp) || Math.floor(Date.now() / 1000),
+      text: "",
+      type: "audio",
+      mimetype: "audio/ogg; codecs=opus",
+    };
+    this.store.addMessage(waMsg);
+
+    const existing = this.store.getChat(jid);
+    const chat: WaChat = {
+      id: jid,
+      name: existing?.name || this.store.contactName(jid) || jidToNumber(jid),
+      isGroup: jid.endsWith("@g.us"),
+      timestamp: waMsg.timestamp,
+      lastText: placeholderFor("audio"),
       lastFromMe: true,
       unread: 0,
     };

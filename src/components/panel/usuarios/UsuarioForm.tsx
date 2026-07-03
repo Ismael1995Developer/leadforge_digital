@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { MessageCircle, Shield, User as UserIcon } from "lucide-react";
+import {
+  MessageCircle,
+  Shield,
+  ShieldOff,
+  User as UserIcon,
+} from "lucide-react";
 import { SPACE_OPTIONS, type SpaceId } from "@/lib/spaces/config";
 import {
   ROLES,
@@ -14,13 +19,20 @@ interface Props {
   initial?: UserDTO;
   onCancel: () => void;
   onSuccess: (user: UserDTO) => void;
+  /** Chamado após uma alteração que não fecha o modal (ex.: desativar 2FA) — atualiza a lista por trás. */
+  onUserChanged?: () => void;
 }
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
-export function UsuarioForm({ initial, onCancel, onSuccess }: Props) {
+export function UsuarioForm({
+  initial,
+  onCancel,
+  onSuccess,
+  onUserChanged,
+}: Props) {
   const isEdit = Boolean(initial);
   const [name, setName] = useState(initial?.name ?? "");
   const [email, setEmail] = useState(initial?.email ?? "");
@@ -31,8 +43,38 @@ export function UsuarioForm({ initial, onCancel, onSuccess }: Props) {
     initial?.whatsappSpaces ?? [],
   );
   const [active, setActive] = useState(initial?.active ?? true);
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(
+    initial?.twoFactorEnabled ?? false,
+  );
+  const [disabling2fa, setDisabling2fa] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const disable2fa = async () => {
+    if (!initial) return;
+    if (
+      !confirm(
+        `Desativar a verificação em duas etapas de "${initial.name}"? Na próxima vez, o login pedirá só a senha.`,
+      )
+    )
+      return;
+    setDisabling2fa(true);
+    try {
+      const res = await fetch(
+        `/api/painel/usuarios/${initial.id}/2fa/disable`,
+        { method: "POST" },
+      );
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        alert(j?.error || "Não foi possível desativar o 2FA.");
+        return;
+      }
+      setTwoFactorEnabled(false);
+      onUserChanged?.();
+    } finally {
+      setDisabling2fa(false);
+    }
+  };
 
   const toggleSpace = (id: SpaceId) =>
     setSpaces((prev) => {
@@ -135,6 +177,29 @@ export function UsuarioForm({ initial, onCancel, onSuccess }: Props) {
           autoComplete="new-password"
         />
       </div>
+
+      {/* Verificação em duas etapas (só ao editar, e só se estiver ativa) */}
+      {isEdit && twoFactorEnabled && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-navy-950/40 p-3">
+          <div>
+            <p className="text-sm font-medium text-white">
+              Verificação em duas etapas
+            </p>
+            <p className="text-xs text-navy-100/40">
+              Ativa — o login pede um código do autenticador.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void disable2fa()}
+            disabled={disabling2fa}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/30 px-3 py-1.5 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/10 disabled:opacity-50"
+          >
+            <ShieldOff className="h-3.5 w-3.5" />
+            {disabling2fa ? "Desativando…" : "Desativar 2FA"}
+          </button>
+        </div>
+      )}
 
       {/* Nível de acesso */}
       <div>

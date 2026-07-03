@@ -34,6 +34,9 @@ const RECONNECT_DELAY_MS = 2500;
 const AUTO_REPLY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 // Últimas mensagens com mídia mantidas em memória para download sob demanda.
 const RAW_MEDIA_CAP = 300;
+// Retry da checagem de versão do WhatsApp Web (ponto comum de flakiness de rede).
+const VERSION_FETCH_ATTEMPTS = 3;
+const VERSION_FETCH_RETRY_MS = 1500;
 // Cache de foto de perfil — evita bater no WhatsApp a cada render da lista.
 const AVATAR_TTL_MS = 30 * 60 * 1000;
 
@@ -139,7 +142,31 @@ export class WaSession {
     this.emit({ type: "status", state: this.state() });
   }
 
-  /** Inicia (ou retoma) a conexão. Idempotente enquanto já ativa. */
+  /**
+   * Busca a versão do WhatsApp Web com retry curto — é uma chamada de rede
+   * (à CDN do Baileys) e o ponto mais comum de flakiness ao reconectar.
+   */
+  private async fetchVersionWithRetry(): ReturnType<typeof fetchLatestBaileysVersion> {
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= VERSION_FETCH_ATTEMPTS; attempt++) {
+      try {
+        return await fetchLatestBaileysVersion();
+      } catch (err) {
+        lastErr = err;
+        if (attempt < VERSION_FETCH_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, VERSION_FETCH_RETRY_MS));
+        }
+      }
+    }
+    throw lastErr;
+  }
+
+  /**
+   * Inicia (ou retoma) a conexão. Idempotente enquanto já ativa.
+   * Lança em caso de falha não-recuperável (rede, disco, etc.) — quem chama
+   * (rota HTTP) deve propagar isso como erro real; nunca engolir aqui, senão
+   * a UI acha que "clicar em conectar" não fez nada.
+   */
   async start(): Promise<SessionState> {
     if (
       this.sock &&
@@ -151,8 +178,15 @@ export class WaSession {
     this.starting = true;
     this.closedByUser = false;
     try {
-      const { state, saveCreds } = await useMultiFileAuthState(this.dir);
-      const { version } = await fetchLatestBaileysVersion();
+      const { state, saveCreds } = await step(
+        () => useMultiFileAuthState(this.dir),
+        "falha ao ler credenciais salvas",
+      );
+      const { version } = await step(
+        () => this.fetchVersionWithRetry(),
+        "falha ao checar versão do WhatsApp",
+      );
+
       const sock = makeWASocket({
         version,
         auth: state,
@@ -206,8 +240,15 @@ export class WaSession {
         }
       });
     } catch (err) {
-      logger.error({ session: this.id, err }, "falha ao iniciar sessão");
+      logger.error(
+        { session: this.id, err: (err as Error).message },
+        "falha ao iniciar sessão",
+      );
+      this.sock = null;
       this.setStatus("disconnected");
+      // Propaga: a rota HTTP precisa devolver um erro real, senão a UI acha
+      // que "conectar" não fez nada (o botão parecia travado após um logout).
+      throw err;
     } finally {
       this.starting = false;
     }
@@ -613,6 +654,15 @@ export class WaSession {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** Roda `fn`; em falha, relança com uma mensagem que identifica a etapa. */
+async function step<T>(fn: () => Promise<T>, label: string): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw new Error(`${label}: ${(err as Error).message}`);
+  }
+}
 
 /** Converte number | Long | string do protobuf para number seguro. */
 function toNum(value: unknown): number {

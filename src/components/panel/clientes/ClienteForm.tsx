@@ -16,7 +16,7 @@ import {
  * normalização ("" → undefined) acontece via `createClientSchema.safeParse`
  * no submit, evitando o conflito de tipos input/output do z.preprocess com RHF.
  */
-interface FormValues {
+export interface FormValues {
   companyName: string;
   contactName: string;
   whatsapp: string;
@@ -62,6 +62,8 @@ interface ClienteFormProps {
   initial?: ClientDTO;
   /** Segmentos sugeridos do espaço ativo (beleza/advocacia... ou residencial/comercial...). */
   segments: string[];
+  /** Valores iniciais ao criar (ignorado em modo edição) — ex.: vindo de uma conversa do WhatsApp. */
+  prefill?: Partial<FormValues>;
   onSuccess: (client: ClientDTO) => void;
   onCancel: () => void;
 }
@@ -73,6 +75,7 @@ const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 export function ClienteForm({
   initial,
   segments,
+  prefill,
   onSuccess,
   onCancel,
 }: ClienteFormProps) {
@@ -92,7 +95,7 @@ export function ClienteForm({
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
-    defaultValues: initial ? dtoToForm(initial) : EMPTY,
+    defaultValues: initial ? dtoToForm(initial) : { ...EMPTY, ...prefill },
   });
 
   const whatsappReg = register("whatsapp");

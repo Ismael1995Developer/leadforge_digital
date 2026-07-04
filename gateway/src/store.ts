@@ -9,6 +9,7 @@ interface Persisted {
   chats: WaChat[];
   contacts: WaContact[];
   messages: Record<string, WaMessage[]>;
+  customNames?: Record<string, string>;
 }
 
 /**
@@ -21,6 +22,8 @@ export class SessionStore {
   private chats = new Map<string, WaChat>();
   private contacts = new Map<string, WaContact>();
   private messages = new Map<string, WaMessage[]>();
+  /** Nomes customizados por jid — sobrepõem o nome do WhatsApp em `upsertChat`. */
+  private customNames = new Map<string, string>();
   private saveTimer: NodeJS.Timeout | null = null;
   private readonly file: string;
 
@@ -37,6 +40,9 @@ export class SessionStore {
       for (const c of raw.contacts ?? []) this.contacts.set(c.id, c);
       for (const [jid, msgs] of Object.entries(raw.messages ?? {})) {
         this.messages.set(jid, msgs);
+      }
+      for (const [jid, name] of Object.entries(raw.customNames ?? {})) {
+        this.customNames.set(jid, name);
       }
     } catch {
       /* store corrompido → começa vazio */
@@ -58,6 +64,7 @@ export class SessionStore {
         chats: [...this.chats.values()],
         contacts: [...this.contacts.values()],
         messages: Object.fromEntries(this.messages),
+        customNames: Object.fromEntries(this.customNames),
       };
       fs.writeFileSync(this.file, JSON.stringify(data));
     } catch {
@@ -80,9 +87,42 @@ export class SessionStore {
     return this.chats.get(jid);
   }
 
+  /**
+   * Salva a conversa — se houver um nome customizado para o jid, ele sempre
+   * prevalece sobre o nome recém-calculado do WhatsApp (pushName/contato),
+   * assim uma mensagem nova não derruba o apelido definido pelo atendente.
+   */
   upsertChat(chat: WaChat): void {
-    this.chats.set(chat.id, chat);
+    const custom = this.customNames.get(chat.id);
+    const finalChat = custom ? { ...chat, name: custom, customName: custom } : chat;
+    this.chats.set(chat.id, finalChat);
     this.scheduleSave();
+  }
+
+  /**
+   * Define (nome não-vazio) ou remove (`""`) o nome customizado da conversa.
+   * Ao remover, `fallbackName` (calculado por quem chama, com acesso ao
+   * pushName/contato) é usado como o nome "de volta ao normal".
+   */
+  setChatCustomName(
+    jid: string,
+    customName: string,
+    fallbackName: string,
+  ): WaChat | undefined {
+    const trimmed = customName.trim();
+    if (trimmed) this.customNames.set(jid, trimmed);
+    else this.customNames.delete(jid);
+
+    const chat = this.chats.get(jid);
+    if (!chat) return undefined;
+    const updated: WaChat = {
+      ...chat,
+      name: trimmed || fallbackName,
+      customName: trimmed || undefined,
+    };
+    this.chats.set(jid, updated);
+    this.scheduleSave();
+    return updated;
   }
 
   getChats(): WaChat[] {
@@ -214,6 +254,7 @@ export class SessionStore {
   deleteChat(jid: string): boolean {
     const had = this.chats.delete(jid);
     this.messages.delete(jid);
+    this.customNames.delete(jid);
     if (had) this.scheduleSave();
     return had;
   }
@@ -222,6 +263,7 @@ export class SessionStore {
     this.chats.clear();
     this.contacts.clear();
     this.messages.clear();
+    this.customNames.clear();
     try {
       if (fs.existsSync(this.file)) fs.rmSync(this.file);
     } catch {

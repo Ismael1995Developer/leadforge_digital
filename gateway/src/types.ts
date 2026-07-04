@@ -33,6 +33,8 @@ export interface WaChat {
   pinned?: boolean;
   /** Arquivada — some da lista principal, fica só na visão "Arquivadas". */
   archived?: boolean;
+  /** Nome customizado definido pelo atendente — sobrepõe o nome do WhatsApp. */
+  customName?: string;
 }
 
 /** Uma reação (emoji) de um participante a uma mensagem. Texto vazio = removida. */

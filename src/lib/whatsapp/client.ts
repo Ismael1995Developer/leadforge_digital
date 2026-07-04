@@ -286,3 +286,19 @@ export async function deleteChat(account: string, jid: string): Promise<void> {
     }),
   );
 }
+
+/** Define (nome não-vazio) ou remove (`""`) o nome customizado do contato. */
+export async function setChatName(
+  account: string,
+  jid: string,
+  name: string,
+): Promise<WaChat> {
+  const data = await toJson<{ chat: WaChat }>(
+    await fetch(`${base(account)}/chats/name`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jid, name }),
+    }),
+  );
+  return data.chat;
+}

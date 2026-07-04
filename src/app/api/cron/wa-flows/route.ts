@@ -1,0 +1,62 @@
+/**
+ * POST /api/cron/wa-flows — avança as instâncias de fluxo automático de
+ * WhatsApp cujo `nextSendAt` já venceu, mandando o próximo passo. Protegido
+ * por segredo: exige o header `x-cron-secret` igual a CRON_SECRET (mesmo
+ * segredo/padrão do /api/cron/retencao). Acionar pelo N8N a cada poucos
+ * minutos.
+ *
+ * Sem CRON_SECRET configurado o endpoint fica desligado (503).
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api";
+import { GatewayError, gwJson } from "@/lib/whatsapp/gateway";
+import { advanceDueInstances } from "@/lib/whatsapp/flows/repository";
+import type { WaMessage } from "@/lib/whatsapp/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+// Pode avançar várias instâncias na mesma chamada.
+export const maxDuration = 60;
+
+export async function POST(req: NextRequest) {
+  try {
+    const secret = process.env.CRON_SECRET;
+    if (!secret) {
+      return NextResponse.json(
+        { error: "Fluxos desativados: CRON_SECRET não configurado." },
+        { status: 503 },
+      );
+    }
+    const provided = req.headers.get("x-cron-secret");
+    if (!provided || provided !== secret) {
+      return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
+    }
+
+    const jobs = await advanceDueInstances();
+    let sent = 0;
+    let failed = 0;
+    for (const job of jobs) {
+      try {
+        await gwJson<{ message: WaMessage }>(`/sessions/${job.account}/send`, {
+          method: "POST",
+          body: JSON.stringify({ jid: job.jid, text: job.text }),
+        });
+        sent++;
+      } catch (err) {
+        // Uma conta desconectada não deve travar o avanço das outras.
+        if (!(err instanceof GatewayError)) throw err;
+        failed++;
+      }
+    }
+
+    return NextResponse.json({
+      ok: true,
+      advanced: jobs.length,
+      sent,
+      failed,
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

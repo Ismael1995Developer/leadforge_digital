@@ -858,6 +858,62 @@ model WaQuickReply {
   @@index([tenantId, space])
 }
 
+// ---------- WHATSAPP: FLUXOS AUTOMÁTICOS (Fase E - frente 3) ----------
+// Evolui o autoReply simples (uma mensagem estática por conta) pra uma
+// sequência de mensagens com espera entre elas. v1 é só linear (sem
+// ramificação por palavra-chave/opção — isso vem numa fase seguinte). Um
+// fluxo ativo por espaço; ao chegar a primeira mensagem de uma conversa sem
+// instância, o gateway avisa um webhook que cria a WaFlowInstance e manda o
+// primeiro step; um cron externo (N8N, mesmo CRON_SECRET da retenção) avança
+// as instâncias cujo nextSendAt já venceu.
+model WaFlow {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  space     String // marketing | solar | myfamily
+  name      String
+  active    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  steps     WaFlowStep[]
+  instances WaFlowInstance[]
+
+  @@index([tenantId, space])
+}
+
+model WaFlowStep {
+  id     String @id @default(cuid())
+  flowId String
+  order  Int
+  text   String @db.Text
+  // Minutos de espera DEPOIS de mandar este step até mandar o próximo (0 = imediato).
+  waitMinutes Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  flow WaFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+
+  @@index([flowId, order])
+}
+
+model WaFlowInstance {
+  id     String @id @default(cuid())
+  flowId String
+  space  String
+  chatId String // jid da conversa
+  // Índice do último step já enviado.
+  stepIndex  Int       @default(0)
+  status     String    @default("running") // running | completed
+  nextSendAt DateTime? // quando mandar o próximo step (null = concluído)
+  startedAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  flow WaFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+
+  @@unique([flowId, chatId])
+  @@index([space, status, nextSendAt])
+}
+
 // ---------- REUNIÕES (fluxo de reunião cronometrada) ----------
 // Ao iniciar uma reunião, o painel pausa os demais cronômetros e inicia o da
 // reunião, ancorado numa Task real (taskId) — assim o tempo entra na Jornada de

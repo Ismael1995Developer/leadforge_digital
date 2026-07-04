@@ -1,9 +1,10 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { Plug, Settings, Zap } from "lucide-react";
+import { Plug, Settings, Workflow, Zap } from "lucide-react";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { WhatsAppSettings } from "@/components/panel/configuracoes/WhatsAppSettings";
 import { QuickRepliesSettings } from "@/components/panel/configuracoes/QuickRepliesSettings";
+import { WaFlowsSettings } from "@/components/panel/configuracoes/WaFlowsSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,21 @@ export default async function ConfiguracoesPage() {
           gerenciar outro espaço, troque no seletor de espaço (topo do menu).
         </p>
         <QuickRepliesSettings space={space.id} spaceName={space.name} />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <Workflow className="h-4 w-4 text-cyan-300" />
+          <h2 className="text-sm font-semibold text-white">
+            Fluxos automáticos
+          </h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Sequência de mensagens enviada automaticamente quando alguém fala pela
+          primeira vez com este número. Só um fluxo pode ficar ativo por vez
+          neste espaço.
+        </p>
+        <WaFlowsSettings space={space.id} spaceName={space.name} />
       </section>
     </div>
   );

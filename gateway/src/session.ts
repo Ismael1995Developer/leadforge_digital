@@ -14,6 +14,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import type { Boom } from "@hapi/boom";
 import { transcodeToOggOpus } from "./audio";
+import { env } from "./env";
 import { baileysLogger, logger } from "./logger";
 import { SessionStore } from "./store";
 import type {
@@ -433,7 +434,10 @@ export class WaSession {
     if (live) {
       this.emit({ type: "message", message: waMsg });
       this.emit({ type: "chat", chat });
-      if (!fromMe) void this.maybeAutoReply(jid);
+      if (!fromMe) {
+        void this.maybeAutoReply(jid);
+        void this.notifyFlowWebhook(jid);
+      }
     }
   }
 
@@ -994,6 +998,29 @@ export class WaSession {
       await this.send(jid, this.config.autoReplyText);
     } catch {
       /* offline/erro — ignora */
+    }
+  }
+
+  /**
+   * Avisa o Next.js (fire-and-forget) que uma mensagem ao vivo chegou, pra
+   * ele decidir se inicia um fluxo automático nesta conversa. Best-effort:
+   * sem WPP_FLOW_WEBHOOK_URL/SECRET configurados, ou se o Next.js estiver
+   * fora, não trava nem afeta o recebimento normal de mensagens.
+   */
+  private async notifyFlowWebhook(jid: string): Promise<void> {
+    if (!env.flowWebhookUrl || !env.flowWebhookSecret) return;
+    try {
+      await fetch(env.flowWebhookUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-wpp-flow-secret": env.flowWebhookSecret,
+        },
+        body: JSON.stringify({ account: this.id, jid }),
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      /* best-effort — nunca trava o recebimento de mensagens */
     }
   }
 

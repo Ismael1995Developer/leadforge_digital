@@ -43,4 +43,8 @@ export const env = {
     .filter(Boolean),
   logLevel: process.env.LOG_LEVEL ?? "info",
   baileysLogLevel: process.env.BAILEYS_LOG_LEVEL ?? "silent",
+  // Fluxos automáticos (opcional — sem isto, o gateway simplesmente não avisa
+  // ninguém quando uma mensagem chega, e segue funcionando normalmente).
+  flowWebhookUrl: process.env.WPP_FLOW_WEBHOOK_URL,
+  flowWebhookSecret: process.env.WPP_FLOW_WEBHOOK_SECRET,
 } as const;

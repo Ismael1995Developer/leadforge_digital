@@ -1,0 +1,74 @@
+/**
+ * POST /api/whatsapp-webhooks/flow-message — chamado pelo gateway (fire-and-
+ * forget) sempre que uma mensagem ao vivo chega de alguém. NÃO é uma rota de
+ * usuário logado — quem chama é o próprio gateway (server-to-server),
+ * protegido por segredo compartilhado (header `x-wpp-flow-secret`).
+ *
+ * Se houver um fluxo ativo no espaço e a conversa ainda não tiver passado por
+ * ele, inicia a instância e manda o primeiro passo agora mesmo.
+ *
+ * Sem WPP_FLOW_WEBHOOK_SECRET configurado o endpoint fica desligado (503) —
+ * mesma cautela do /api/cron/retencao.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api";
+import { GatewayError, gwJson } from "@/lib/whatsapp/gateway";
+import { startInstanceIfNeeded } from "@/lib/whatsapp/flows/repository";
+import type { WaMessage } from "@/lib/whatsapp/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  try {
+    const secret = process.env.WPP_FLOW_WEBHOOK_SECRET;
+    if (!secret) {
+      return NextResponse.json(
+        {
+          error: "Fluxos desativados: WPP_FLOW_WEBHOOK_SECRET não configurado.",
+        },
+        { status: 503 },
+      );
+    }
+    const provided = req.headers.get("x-wpp-flow-secret");
+    if (!provided || provided !== secret) {
+      return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
+    }
+
+    const body = (await req.json().catch(() => ({}))) as {
+      account?: string;
+      jid?: string;
+    };
+    if (!body.account || !body.jid) {
+      return NextResponse.json(
+        { error: "account e jid obrigatórios" },
+        { status: 400 },
+      );
+    }
+
+    const job = await startInstanceIfNeeded(body.account, body.jid);
+    if (job) {
+      try {
+        await gwJson<{ message: WaMessage }>(`/sessions/${job.account}/send`, {
+          method: "POST",
+          body: JSON.stringify({ jid: job.jid, text: job.text }),
+        });
+      } catch (err) {
+        // A instância já foi criada — se o envio falhar agora (conta
+        // desconectada etc.), não derruba o webhook; o gateway não deveria
+        // ficar reenviando isso.
+        if (!(err instanceof GatewayError)) throw err;
+        return NextResponse.json({
+          ok: true,
+          started: true,
+          sendError: err.message,
+        });
+      }
+    }
+
+    return NextResponse.json({ ok: true, started: Boolean(job) });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

@@ -73,7 +73,8 @@ services:
     restart: unless-stopped
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
-    # WPP_GATEWAY_TOKEN vem do .env compartilhado (mesmo segredo do website).
+    # WPP_GATEWAY_TOKEN e WPP_FLOW_WEBHOOK_SECRET vêm do .env compartilhado
+    # (mesmo segredo do website; o SECRET é novo — ver Fluxos automáticos).
     env_file:
       - .env
     environment:
@@ -81,6 +82,10 @@ services:
       - WPP_SESSIONS_DIR=/app/sessions
       - WPP_ALLOWED_SESSIONS=marketing,solar,myfamily
       - LOG_LEVEL=info
+      # URL interna do site (rede db_internal) — usada só pra avisar quando
+      # chega mensagem nova, pros fluxos automáticos. Sem WPP_FLOW_WEBHOOK_SECRET
+      # no .env, o aviso é feito mas o site recusa (fluxos ficam desligados).
+      - WPP_FLOW_WEBHOOK_URL=http://website:3000/api/whatsapp-webhooks/flow-message
     # Credenciais Baileys + cache; persistem entre deploys (sem isto = reler QR).
     volumes:
       - wpp_sessions:/app/sessions

@@ -97,18 +97,32 @@ function PanelBody({
   activeJid: string | null;
   newChat: boolean;
 }) {
-  // Maximizado (largo): lista + conversa lado a lado (estilo WhatsApp Web).
+  // Maximizado: lista + conversa lado a lado (estilo WhatsApp Web) só a
+  // partir de lg — abaixo disso o painel maximizado ainda é estreito demais
+  // pras duas colunas (some a sidebar, mas a largura é a mesma do modo
+  // normal), então cai pro mesmo master-detail do modo normal.
   if (maximized) {
+    const showList = !activeJid && !newChat;
     return (
       <>
-        <div className="w-[320px] shrink-0 border-r border-white/10">
+        <div
+          className={cn(
+            "shrink-0 border-r border-white/10 lg:block lg:w-[320px]",
+            showList ? "block w-full" : "hidden",
+          )}
+        >
           <ChatList account={account} />
         </div>
-        <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            "min-w-0 flex-1 lg:block",
+            showList ? "hidden" : "block",
+          )}
+        >
           {newChat ? (
-            <NewChat account={account} />
+            <NewChat account={account} showBack />
           ) : activeJid ? (
-            <Conversation account={account} jid={activeJid} />
+            <Conversation account={account} jid={activeJid} showBack />
           ) : (
             <PanelEmpty text="Selecione uma conversa para começar." icon />
           )}

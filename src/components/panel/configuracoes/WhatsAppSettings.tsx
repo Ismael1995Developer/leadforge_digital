@@ -26,7 +26,7 @@ export function WhatsAppSettings() {
   }
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
       {accountIds.map((id) => (
         <AccountCard key={id} account={id} />
       ))}

@@ -159,7 +159,7 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
       {loading ? (
         <p className="text-sm text-navy-100/40">Carregando métricas...</p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {space.showClients && (
             <Distribution
               title="Clientes por status"

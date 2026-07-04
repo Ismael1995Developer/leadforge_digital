@@ -353,7 +353,7 @@ export function TicketForm({
         )}
 
         {/* Solicitante */}
-        <section className="grid gap-3 sm:grid-cols-2">
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <p className="mb-2 text-sm font-semibold text-white">Seus dados</p>
           </div>
@@ -407,7 +407,7 @@ export function TicketForm({
         </section>
 
         {/* Prioridade + prazo */}
-        <section className="grid gap-4 sm:grid-cols-2">
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className={labelCls}>Prioridade</label>
             <div className="grid grid-cols-4 gap-1.5">

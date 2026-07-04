@@ -194,7 +194,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
           )}
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {combos.length === 0 ? (
             <div className="col-span-full rounded-xl border border-white/10 p-12 text-center">
               <Layers className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />

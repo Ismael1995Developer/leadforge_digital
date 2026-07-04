@@ -270,7 +270,7 @@ export function TarefaForm({
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {showClients && (
           <div>
             <label className={labelCls} htmlFor="clientId">
@@ -327,7 +327,7 @@ export function TarefaForm({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls} htmlFor="status">
             Status
@@ -357,7 +357,7 @@ export function TarefaForm({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls} htmlFor="nextAction">
             Próxima ação
@@ -391,7 +391,7 @@ export function TarefaForm({
           </span>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {/* Tempo estimado */}
           <div>
             <label className={labelCls}>Tempo estimado</label>

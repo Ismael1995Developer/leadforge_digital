@@ -11,12 +11,14 @@ import {
   Search,
 } from "lucide-react";
 import { cn } from "@/utils/utils";
-import type { SpaceId } from "@/lib/spaces/config";
+import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import { formatStamp, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
 import type { WaChat } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { ContactAvatar } from "./ContactAvatar";
 import { ChatMenu } from "./ChatMenu";
+import { CreateClientModal } from "./CreateClientModal";
+import { RenameContactModal } from "./RenameContactModal";
 
 /** Lista de conversas com busca + atalho para iniciar uma nova conversa. */
 export function ChatList({ account }: { account: SpaceId }) {
@@ -33,6 +35,11 @@ export function ChatList({ account }: { account: SpaceId }) {
   } = useWhatsApp();
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [renamingChat, setRenamingChat] = useState<WaChat | null>(null);
+  const [creatingClientChat, setCreatingClientChat] = useState<WaChat | null>(
+    null,
+  );
+  const canCreateClient = getSpace(account).showClients;
 
   const archived = archivedChatsOf(account);
   const chats = showArchived ? archived : chatsOf(account);
@@ -88,10 +95,13 @@ export function ChatList({ account }: { account: SpaceId }) {
   };
 
   const rowActions = {
+    canCreateClient,
     onTogglePin: handleTogglePin,
     onToggleMute: handleToggleMute,
     onToggleRead: handleToggleRead,
     onToggleArchive: handleToggleArchive,
+    onRename: setRenamingChat,
+    onCreateClient: setCreatingClientChat,
     onDelete: handleDelete,
   };
 
@@ -199,15 +209,34 @@ export function ChatList({ account }: { account: SpaceId }) {
           )}
         </div>
       )}
+
+      {renamingChat && (
+        <RenameContactModal
+          account={account}
+          chat={renamingChat}
+          onClose={() => setRenamingChat(null)}
+        />
+      )}
+
+      {creatingClientChat && (
+        <CreateClientModal
+          account={account}
+          chat={creatingClientChat}
+          onClose={() => setCreatingClientChat(null)}
+        />
+      )}
     </div>
   );
 }
 
 interface RowActions {
+  canCreateClient: boolean;
   onTogglePin: (chat: WaChat) => void;
   onToggleMute: (chat: WaChat) => void;
   onToggleRead: (chat: WaChat) => void;
   onToggleArchive: (chat: WaChat) => void;
+  onRename: (chat: WaChat) => void;
+  onCreateClient: (chat: WaChat) => void;
   onDelete: (chat: WaChat) => void;
 }
 
@@ -253,10 +282,13 @@ function ChatRow({
   chat,
   active,
   onOpen,
+  canCreateClient,
   onTogglePin,
   onToggleMute,
   onToggleRead,
   onToggleArchive,
+  onRename,
+  onCreateClient,
   onDelete,
 }: {
   account: SpaceId;
@@ -320,10 +352,13 @@ function ChatRow({
         </div>
         <ChatMenu
           chat={chat}
+          canCreateClient={canCreateClient}
           onTogglePin={() => onTogglePin(chat)}
           onToggleMute={() => onToggleMute(chat)}
           onToggleRead={() => onToggleRead(chat)}
           onToggleArchive={() => onToggleArchive(chat)}
+          onRename={() => onRename(chat)}
+          onCreateClient={() => onCreateClient(chat)}
           onDelete={() => onDelete(chat)}
         />
       </div>

@@ -928,6 +928,21 @@ export class WaSession {
     return chat;
   }
 
+  /**
+   * Define (ou remove, com `name: ""`) um nome customizado pra conversa —
+   * sobrepõe o nome do WhatsApp até ser removido. Ao remover, recalcula o
+   * nome "normal" (contato salvo → pushName do último recebido → fallback).
+   */
+  setCustomName(jid: string, name: string): WaChat | undefined {
+    const fallback =
+      this.store.contactName(jid) ||
+      this.store.getChat(jid)?.name ||
+      this.lastResortName(jid);
+    const chat = this.store.setChatCustomName(jid, name, fallback);
+    if (chat) this.emit({ type: "chat", chat });
+    return chat;
+  }
+
   /** Apaga a conversa e seu histórico do cache local — não apaga no WhatsApp. */
   deleteChat(jid: string): void {
     this.store.deleteChat(jid);

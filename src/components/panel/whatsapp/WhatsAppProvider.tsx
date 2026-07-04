@@ -98,6 +98,8 @@ interface WhatsAppContextValue {
   ) => Promise<WaChat>;
   /** Apaga a conversa do cache local — não apaga do WhatsApp. */
   deleteChat: (id: SpaceId, jid: string) => Promise<void>;
+  /** Define (nome não-vazio) ou remove (`""`) o nome customizado do contato. */
+  setChatName: (id: SpaceId, jid: string, name: string) => Promise<WaChat>;
   /** Assina mensagens ao vivo de uma conversa; retorna a função de cancelamento. */
   subscribeMessages: (id: SpaceId, jid: string, cb: MessageSub) => () => void;
 }
@@ -458,6 +460,11 @@ export function WhatsAppProvider({
     [],
   );
 
+  const setChatName = useCallback(
+    (id: SpaceId, jid: string, name: string) => api.setChatName(id, jid, name),
+    [],
+  );
+
   const subscribeMessages = useCallback(
     (id: SpaceId, jid: string, cb: MessageSub) => {
       const key = `${id}:${jid}`;
@@ -528,6 +535,7 @@ export function WhatsAppProvider({
       markChatUnread,
       setChatFlags,
       deleteChat,
+      setChatName,
       subscribeMessages,
     }),
     [
@@ -556,6 +564,7 @@ export function WhatsAppProvider({
       markChatUnread,
       setChatFlags,
       deleteChat,
+      setChatName,
       subscribeMessages,
     ],
   );

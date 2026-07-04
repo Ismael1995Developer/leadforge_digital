@@ -129,6 +129,20 @@ app.put<{
   return { chat };
 });
 
+app.put<{ Params: { id: string }; Body: { jid?: string; name?: string } }>(
+  "/sessions/:id/chats/name",
+  async (req, reply) => {
+    if (!ensureAllowed(req.params.id, reply)) return;
+    const { jid, name } = req.body ?? {};
+    if (!jid || name === undefined) {
+      return reply.code(400).send({ error: "jid e name obrigatórios" });
+    }
+    const chat = manager.get(req.params.id).setCustomName(jid, name);
+    if (!chat) return reply.code(404).send({ error: "conversa não encontrada" });
+    return { chat };
+  },
+);
+
 app.post<{ Params: { id: string }; Body: { jid?: string } }>(
   "/sessions/:id/chats/delete",
   async (req, reply) => {

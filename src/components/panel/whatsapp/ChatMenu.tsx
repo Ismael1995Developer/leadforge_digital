@@ -9,27 +9,36 @@ import {
   CircleDot,
   MailOpen,
   MoreVertical,
+  Pencil,
   Pin,
   PinOff,
   Trash2,
+  UserPlus,
 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { WaChat } from "@/lib/whatsapp/types";
 
-/** Botão "mais ações" de um item da lista: fixar, silenciar, ler/não lida, arquivar, apagar. */
+/** Botão "mais ações" de um item da lista: fixar, silenciar, ler/não lida, arquivar, renomear, criar cliente, apagar. */
 export function ChatMenu({
   chat,
+  canCreateClient,
   onTogglePin,
   onToggleMute,
   onToggleRead,
   onToggleArchive,
+  onRename,
+  onCreateClient,
   onDelete,
 }: {
   chat: WaChat;
+  /** Se o espaço ativo tem módulo de Clientes (esconde a ação senão). */
+  canCreateClient: boolean;
   onTogglePin: () => void;
   onToggleMute: () => void;
   onToggleRead: () => void;
   onToggleArchive: () => void;
+  onRename: () => void;
+  onCreateClient: () => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -94,6 +103,18 @@ export function ChatMenu({
             label={chat.archived ? "Desarquivar" : "Arquivar"}
             onClick={run(onToggleArchive)}
           />
+          <MenuItem
+            icon={Pencil}
+            label="Renomear contato"
+            onClick={run(onRename)}
+          />
+          {canCreateClient && (
+            <MenuItem
+              icon={UserPlus}
+              label="Criar cliente no CRM"
+              onClick={run(onCreateClient)}
+            />
+          )}
           <MenuItem
             icon={Trash2}
             label="Apagar conversa"

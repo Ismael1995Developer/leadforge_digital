@@ -232,12 +232,12 @@ export function PropostaForm({
         </select>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {picker("Combos", combos, selC, setSelC)}
         {picker("Serviços", services, selS, setSelS)}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls} htmlFor="discount">
             Desconto (R$)

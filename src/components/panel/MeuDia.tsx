@@ -165,7 +165,7 @@ function RadarSection({
           Nada precisa de atenção agora ✅
         </p>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {reminders.map((r) => {
             const style = RADAR_STYLES[r.severity];
             return (
@@ -278,7 +278,7 @@ export function MeuDia({
       ) : (
         <>
           <div
-            className={`grid gap-4 ${hasNextActions ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}
+            className={`grid grid-cols-1 gap-4 ${hasNextActions ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}
           >
             <Section
               icon={AlertTriangle}

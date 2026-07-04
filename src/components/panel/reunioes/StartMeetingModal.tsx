@@ -74,7 +74,7 @@ export function StartMeetingModal({
           <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-navy-100/50">
             Modelo de reunião
           </label>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {templates.map((t) => {
               const active = t.ref === templateRef;
               return (

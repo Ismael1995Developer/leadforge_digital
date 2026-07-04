@@ -135,7 +135,7 @@ export function UsuarioForm({
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls} htmlFor="u-name">
             Nome *
@@ -236,7 +236,7 @@ export function UsuarioForm({
       {role === "colaborador" && (
         <div>
           <label className={labelCls}>Espaços liberados</label>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {SPACE_OPTIONS.map((o) => {
               const checked = spaces.includes(o.id);
               return (
@@ -280,7 +280,7 @@ export function UsuarioForm({
               Selecione ao menos um espaço acima para liberar o WhatsApp dele.
             </p>
           ) : (
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {SPACE_OPTIONS.filter((o) => spaces.includes(o.id)).map((o) => {
                 const checked = whatsappSpaces.includes(o.id);
                 return (

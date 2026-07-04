@@ -589,7 +589,7 @@ function DocumentStep({
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
             {group}
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {gfields.map((f) => (
               <div
                 key={f.name}
@@ -1004,7 +1004,7 @@ export function ProjetoForm({
       {step === 0 && (
         <>
           {/* Identificação */}
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label className={labelCls}>Título *</label>
               <input
@@ -1026,7 +1026,7 @@ export function ProjetoForm({
           </div>
 
           {/* Tipo de projeto → muda etapas e campos */}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className={labelCls}>Tipo de projeto *</label>
               <select
@@ -1093,7 +1093,7 @@ export function ProjetoForm({
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <label className={labelCls}>Cliente</label>
               <select
@@ -1150,7 +1150,7 @@ export function ProjetoForm({
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
                 {group}
               </p>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {gfields.map((f) => (
                   <div
                     key={f.name}

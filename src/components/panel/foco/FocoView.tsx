@@ -295,7 +295,7 @@ export function FocoView({ space }: { space: SpaceConfig }) {
             {list.length} {list.length === 1 ? "tarefa cabe" : "tarefas cabem"}
             {time > 0 ? ` em ${labelTime(time).toLowerCase()}` : ""}.
           </p>
-          <div className="grid gap-2 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {list.map((t) => (
               <FocoCard key={t.id} task={t} onOpen={goToBoard} />
             ))}

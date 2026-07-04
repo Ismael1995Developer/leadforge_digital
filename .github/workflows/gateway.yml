@@ -4,10 +4,18 @@ name: CD - Build & Push wpp-gateway
 # gateway/** muda — assim o site pode fazer deploy sem recriar o container do
 # WhatsApp (o que derrubaria as sessões conectadas). Mesmo padrão pull-based:
 # publica a imagem :latest e o Watchtower na VPS redeploya em ~2 min.
+#
+# Em PR: builda a imagem (sem push) como check — pega quebra de Dockerfile
+# antes do merge. Isso faltava e foi como o build quebrado (tsconfig.build.json
+# não copiado pro Docker) só apareceu DEPOIS de já mesclado em main.
 
 on:
   push:
     branches: ["main"]
+    paths:
+      - "gateway/**"
+      - ".github/workflows/gateway.yml"
+  pull_request:
     paths:
       - "gateway/**"
       - ".github/workflows/gateway.yml"
@@ -48,12 +56,22 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Login no Docker Hub
+        if: github.event_name == 'push'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Build da imagem (PR — só valida, sem publicar)
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./gateway
+          file: ./gateway/Dockerfile
+          push: false
+
       - name: Build & Push da imagem
+        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v5
         with:
           context: ./gateway
@@ -66,4 +84,5 @@ jobs:
           cache-to: type=inline
 
       - name: Resumo
+        if: github.event_name != 'pull_request'
         run: echo "✅ Imagem wpp-gateway publicada. Watchtower fará o redeploy em ~2 min."

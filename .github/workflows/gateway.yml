@@ -40,6 +40,10 @@ jobs:
         run: npm run typecheck
         working-directory: gateway
 
+      - name: Rodar testes
+        run: npm test
+        working-directory: gateway
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 

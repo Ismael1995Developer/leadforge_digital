@@ -26,7 +26,7 @@ npm run dev               # sobe em http://localhost:8080
 | `PORT` | Porta HTTP interna (default 8080). |
 | `WPP_GATEWAY_TOKEN` | Segredo exigido no header `x-gateway-token` de toda rota (exceto `/health`). |
 | `WPP_SESSIONS_DIR` | Pasta de credenciais Baileys + cache de conversas (volume no Docker). |
-| `WPP_ALLOWED_SESSIONS` | CSV de IDs de sessão permitidos (= espaços: `marketing,solar,myfamily`). |
+| `WPP_ALLOWED_SESSIONS` | CSV de IDs de sessão permitidos (= espaços: `marketing,solar,myfamily,particular`). |
 | `LOG_LEVEL` | Nível do log pino. |
 
 ## Rotas (todas exigem `x-gateway-token`, exceto `/health`)

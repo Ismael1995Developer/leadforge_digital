@@ -25,6 +25,7 @@ interface FormValues {
   clientId: string;
   status: InvoiceStatus;
   recurring: boolean;
+  category: string;
   notes: string;
 }
 
@@ -36,6 +37,7 @@ const EMPTY: FormValues = {
   clientId: "",
   status: "PENDING",
   recurring: false,
+  category: "",
   notes: "",
 };
 
@@ -48,6 +50,7 @@ function dtoToForm(i: InvoiceDTO): FormValues {
     clientId: i.clientId ?? "",
     status: i.status,
     recurring: i.recurring,
+    category: i.category ?? "",
     notes: i.notes ?? "",
   };
 }
@@ -59,17 +62,27 @@ const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 export function InvoiceForm({
   initial,
   defaultType,
+  categories = [],
   onSuccess,
   onCancel,
 }: {
   initial?: InvoiceDTO;
   defaultType?: InvoiceType;
+  /** Sugestões de categoria do espaço ativo (ver SpaceConfig.categories). */
+  categories?: string[];
   onSuccess: (i: InvoiceDTO) => void;
   onCancel: () => void;
 }) {
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
+
+  // Inclui a categoria atual (legada/de outro espaço) caso não esteja mais
+  // entre as sugestões — mesmo padrão de `segment` em ClienteForm.tsx.
+  const categoryOptions =
+    initial?.category && !categories.includes(initial.category)
+      ? [initial.category, ...categories]
+      : categories;
 
   const {
     register,
@@ -215,6 +228,24 @@ export function InvoiceForm({
           ))}
         </select>
       </div>
+
+      {categoryOptions.length > 0 && (
+        <div>
+          <label className={labelCls} htmlFor="category">
+            Categoria
+          </label>
+          <select id="category" className={inputCls} {...register("category")}>
+            <option value="" className="bg-navy-950">
+              Sem categoria
+            </option>
+            {categoryOptions.map((c) => (
+              <option key={c} value={c} className="bg-navy-950">
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <label className="flex items-center gap-2 text-sm text-navy-100/70">
         <input

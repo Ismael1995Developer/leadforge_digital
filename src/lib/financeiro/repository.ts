@@ -78,6 +78,7 @@ export async function listInvoices(
   };
   if (filters.type) where.type = filters.type;
   if (filters.status) where.status = filters.status;
+  if (filters.category) where.category = filters.category;
   if (filters.overdueOnly) {
     where.status = "PENDING";
     where.dueDate = { lt: startOfToday() };
@@ -194,6 +195,7 @@ export async function generateRecurringInvoices(
           status: "PENDING",
           recurring: true,
           recurringSpawned: false,
+          category: inv.category,
           notes: inv.notes,
           createdById: userId ?? inv.createdById,
         },

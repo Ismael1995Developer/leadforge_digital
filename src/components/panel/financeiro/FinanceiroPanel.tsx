@@ -32,6 +32,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const firstLoad = useRef(true);
   const [typeTab, setTypeTab] = useState<TypeTab>("");
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -46,6 +47,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       const params = new URLSearchParams();
       if (typeTab) params.set("type", typeTab);
       if (overdueOnly) params.set("overdue", "1");
+      if (categoryFilter) params.set("category", categoryFilter);
       const res = await fetch(`/api/painel/financeiro?${params.toString()}`);
       if (res.ok) {
         const j = await res.json();
@@ -55,7 +57,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     } finally {
       setLoading(false);
     }
-  }, [typeTab, overdueOnly]);
+  }, [typeTab, overdueOnly, categoryFilter]);
 
   useEffect(() => {
     fetchData();
@@ -140,7 +142,9 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Wallet className={`h-6 w-6 ${space.accent.text}`} />
-          <h1 className="text-2xl font-bold text-white">Financeiro</h1>
+          <h1 className="text-2xl font-bold text-white">
+            {space.nav.finance ?? "Financeiro"}
+          </h1>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -201,6 +205,22 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           />
           Só em atraso
         </label>
+        {(space.categories?.length ?? 0) > 0 && (
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="ml-auto rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+          >
+            <option value="" className="bg-navy-950">
+              Todas as categorias
+            </option>
+            {space.categories?.map((c) => (
+              <option key={c} value={c} className="bg-navy-950">
+                {c}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       <div className="overflow-hidden rounded-xl border border-white/10">
@@ -244,6 +264,11 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
                         }`}
                       />
                       {i.description}
+                      {i.category && (
+                        <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-normal text-navy-100/50">
+                          {i.category}
+                        </span>
+                      )}
                       {i.recurring && (
                         <span className="ml-2 text-[10px] uppercase text-navy-100/30">
                           recorrente
@@ -303,6 +328,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         <Modal title="Novo lançamento" onClose={() => setShowForm(false)}>
           <InvoiceForm
             defaultType={typeTab || "RECEIVABLE"}
+            categories={space.categories}
             onCancel={() => setShowForm(false)}
             onSuccess={() => {
               setShowForm(false);
@@ -325,6 +351,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           </div>
           <InvoiceForm
             initial={editing}
+            categories={space.categories}
             onCancel={() => setEditing(null)}
             onSuccess={() => {
               setEditing(null);

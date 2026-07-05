@@ -209,6 +209,33 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
     notifyEmails: [],
     supportContact: "contato@ismaelcode.dev.br",
   },
+
+  // -------------------------------------------------------------------------
+  // Particular — sem chamados (espaço pessoal, sem cliente externo)
+  // -------------------------------------------------------------------------
+  particular: {
+    enabled: false,
+    codePrefix: "PT",
+    brand: {
+      name: "Particular",
+      tagline: "Finanças e organização pessoal",
+      logoUrl: "",
+      initial: "P",
+      color: "#8b5cf6", // violet-500
+      colorTo: "#a78bfa", // violet-400
+      accent: "orange",
+    },
+    intro: {
+      title: "Abrir um chamado",
+      subtitle: "",
+    },
+    types: [],
+    categories: [],
+    showAddress: false,
+    showDesiredDate: false,
+    priorityNote: PRIORITY_NOTE,
+    notifyEmails: [],
+  },
 };
 
 /** Config do espaço, ou null se o slug for inválido. */

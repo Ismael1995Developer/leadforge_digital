@@ -29,9 +29,10 @@ export async function GET(req: NextRequest) {
       ? (statusParam as InvoiceStatus)
       : undefined;
     const overdueOnly = searchParams.get("overdue") === "1";
+    const category = searchParams.get("category")?.trim() || undefined;
 
     const [invoices, stats] = await Promise.all([
-      listInvoices({ q, type, status, overdueOnly }),
+      listInvoices({ q, type, status, category, overdueOnly }),
       getFinanceStats(),
     ]);
     return NextResponse.json({ invoices, stats });

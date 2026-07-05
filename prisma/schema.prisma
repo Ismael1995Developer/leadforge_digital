@@ -99,6 +99,7 @@ model Client {
   adCampaigns      AdCampaign[]
   adBudgets        AdBudget[]
   adGoals          AdGoals?
+  onboardingSubmissions OnboardingSubmission[]
 
   @@index([tenantId, space, status])
 }
@@ -453,6 +454,45 @@ enum ProposalStatus {
   SENT
   ACCEPTED
   REJECTED
+}
+
+// ---------- ONBOARDING (CRM) ----------
+// Formulário de diagnóstico técnico de negócio ("Onboarding"), alternativa
+// mais completa ao botão "Novo lead": cria Client + Deal como um lead normal
+// e guarda o resto das ~90 perguntas como Json — mesmo raciocínio de
+// Project.data, evita inflar o schema a cada pergunta nova do formulário.
+model OnboardingSubmission {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("leadforge")
+  space       String   @default("marketing")
+  clientId    String?
+  dealId      String? // negócio criado no CRM a partir deste onboarding
+  answers     Json // { [questionId]: string | string[] }
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  client    Client?              @relation(fields: [clientId], references: [id])
+  documents OnboardingDocument[]
+
+  @@index([tenantId, space])
+  @@index([dealId])
+}
+
+// Logotipo e materiais (fotos/vídeos/portfólio) anexados no onboarding.
+model OnboardingDocument {
+  id           String   @id @default(cuid())
+  submissionId String
+  kind         String // logotipo | materiais
+  fileName     String
+  filePath     String
+  mimeType     String
+  size         Int
+  createdAt    DateTime @default(now())
+
+  submission OnboardingSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
 }
 
 // ---------- FINANCEIRO (LeadForge OS — Fase 4) ----------

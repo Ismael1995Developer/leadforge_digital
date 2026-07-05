@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import type { Invoice, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import type { SpaceId } from "@/lib/spaces/config";
 import type { InvoiceDTO, InvoiceListFilters, FinanceStats } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
 
@@ -161,11 +162,17 @@ export async function softDeleteInvoice(id: string): Promise<void> {
  * lançamento gera no máximo um sucessor (marca `recurringSpawned`), formando
  * uma cadeia mês a mês. Idempotente: rodar de novo no mesmo mês não duplica.
  * Retorna quantas foram criadas.
+ *
+ * `spaceOverride` permite chamar fora do escopo de uma requisição de painel
+ * (ex.: o cron em /api/cron/financeiro-recorrentes, que não tem cookie/sessão
+ * pra resolver o espaço ativo — por isso itera os espaços explicitamente).
+ * Sem isso, usa o espaço ativo da requisição (botão "Gerar recorrentes").
  */
 export async function generateRecurringInvoices(
   userId?: string,
+  spaceOverride?: SpaceId,
 ): Promise<number> {
-  const space = await getActiveSpaceId();
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const limit = startOfNextMonth();
 
   const due = await prisma.invoice.findMany({

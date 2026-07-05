@@ -213,6 +213,7 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
           <InvoiceForm
             defaultType="PAYABLE"
             categories={space.categories}
+            showClientField={space.showClients}
             onCancel={() => setShowForm(false)}
             onSuccess={() => {
               setShowForm(false);
@@ -236,6 +237,7 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
           <InvoiceForm
             initial={editing}
             categories={space.categories}
+            showClientField={space.showClients}
             onCancel={() => setEditing(null)}
             onSuccess={() => {
               setEditing(null);

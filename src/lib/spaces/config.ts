@@ -54,7 +54,7 @@ export interface SpaceConfig {
   /** Exibe o módulo CRM (funil de leads). Espaços com funil próprio (ex.: solar
    *  usa o Kanban de Projetos) não precisam. */
   showCrm: boolean;
-  /** Exibe o módulo Financeiro (contas a receber/pagar, mensalidades). */
+  /** Exibe o módulo Financeiro (contas a receber/pagar, cobranças recorrentes). */
   showFinance: boolean;
   /** Exibe o Cofre de Acessos (status dos acessos dos clientes, sem senha). */
   showAccessVault?: boolean;

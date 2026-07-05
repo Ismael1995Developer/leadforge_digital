@@ -23,9 +23,10 @@ const reqDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe a data de vencimento");
 
-/** Valor obrigatório (> 0). */
+/** Valor obrigatório (> 0). Aceita texto mascarado pt-BR (ex.: "1.234,56"). */
 const reqNum = z.preprocess((v) => {
-  if (typeof v === "string") return Number(v.replace(",", "."));
+  if (typeof v === "string")
+    return Number(v.replace(/\./g, "").replace(",", "."));
   return v;
 }, z.number().positive("Informe um valor válido"));
 

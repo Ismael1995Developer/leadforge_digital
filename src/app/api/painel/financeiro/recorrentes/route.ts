@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * POST /api/painel/financeiro/recorrentes
- * Gera a próxima ocorrência das mensalidades recorrentes cujo ciclo chegou.
+ * Gera a próxima ocorrência das cobranças recorrentes cujo ciclo chegou.
  * Idempotente no mês. (Pode ser automatizado por cron/N8N no futuro.)
  */
 export async function POST() {

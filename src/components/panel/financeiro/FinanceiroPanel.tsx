@@ -85,8 +85,8 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         const n: number = j.created ?? 0;
         setGenMsg(
           n === 0
-            ? "Nenhuma mensalidade nova a gerar este mês."
-            : `${n} mensalidade${n === 1 ? "" : "s"} gerada${n === 1 ? "" : "s"}.`,
+            ? "Nenhuma cobrança nova a gerar este mês."
+            : `${n} cobrança${n === 1 ? "" : "s"} gerada${n === 1 ? "" : "s"}.`,
         );
         if (n > 0) fetchData();
       } else {
@@ -151,7 +151,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
             type="button"
             onClick={generateRecurring}
             disabled={generating}
-            title="Gera a próxima mensalidade das recorrentes cujo ciclo chegou"
+            title="Gera a próxima cobrança das recorrentes cujo ciclo chegou"
             className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
           >
             <RefreshCw
@@ -241,7 +241,9 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
               <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
                 <tr>
                   <th className="px-4 py-3 font-medium">Descrição</th>
-                  <th className="px-4 py-3 font-medium">Cliente</th>
+                  {space.showClients && (
+                    <th className="px-4 py-3 font-medium">Cliente</th>
+                  )}
                   <th className="px-4 py-3 font-medium">Valor</th>
                   <th className="px-4 py-3 font-medium">Vencimento</th>
                   <th className="px-4 py-3 font-medium">Status</th>
@@ -275,9 +277,11 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-navy-100/60">
-                      {i.clientName || "—"}
-                    </td>
+                    {space.showClients && (
+                      <td className="px-4 py-3 text-navy-100/60">
+                        {i.clientName || "—"}
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-navy-100/70">
                       {brl.format(i.amount)}
                     </td>
@@ -329,6 +333,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           <InvoiceForm
             defaultType={typeTab || "RECEIVABLE"}
             categories={space.categories}
+            showClientField={space.showClients}
             onCancel={() => setShowForm(false)}
             onSuccess={() => {
               setShowForm(false);
@@ -352,6 +357,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           <InvoiceForm
             initial={editing}
             categories={space.categories}
+            showClientField={space.showClients}
             onCancel={() => setEditing(null)}
             onSuccess={() => {
               setEditing(null);

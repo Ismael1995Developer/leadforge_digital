@@ -80,7 +80,7 @@ services:
     environment:
       - PORT=8080
       - WPP_SESSIONS_DIR=/app/sessions
-      - WPP_ALLOWED_SESSIONS=marketing,solar,myfamily
+      - WPP_ALLOWED_SESSIONS=marketing,solar,myfamily,particular
       - LOG_LEVEL=info
       # URL interna do site (rede db_internal) — usada só pra avisar quando
       # chega mensagem nova, pros fluxos automáticos. Sem WPP_FLOW_WEBHOOK_SECRET

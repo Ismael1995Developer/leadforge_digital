@@ -3,6 +3,9 @@
  */
 
 import { z } from "zod";
+import { SPACE_IDS } from "@/lib/spaces/config";
+
+const spaceEnum = z.enum(SPACE_IDS as unknown as [string, ...string[]]);
 
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
@@ -79,10 +82,7 @@ export const templateSchema = z.object({
     z.string().trim().max(400).optional(),
   ),
   /** null/undefined = disponível em todos os espaços. */
-  space: z.preprocess(
-    emptyToUndef,
-    z.enum(["marketing", "solar", "myfamily"]).optional().nullable(),
-  ),
+  space: z.preprocess(emptyToUndef, spaceEnum.optional().nullable()),
   questions: z.array(questionSchema).max(50),
   defaultItems: z.array(templateItemSchema).max(100),
   builtinSlug: z.preprocess(emptyToUndef, z.string().trim().max(80).optional()),

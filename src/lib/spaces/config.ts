@@ -13,9 +13,14 @@ import type { TaskStatus } from "@prisma/client";
 
 export const SPACE_COOKIE = "lf_space";
 
-export type SpaceId = "marketing" | "solar" | "myfamily";
+export type SpaceId = "marketing" | "solar" | "myfamily" | "particular";
 
-export const SPACE_IDS: SpaceId[] = ["marketing", "solar", "myfamily"];
+export const SPACE_IDS: SpaceId[] = [
+  "marketing",
+  "solar",
+  "myfamily",
+  "particular",
+];
 export const DEFAULT_SPACE: SpaceId = "marketing";
 
 export interface KanbanColumn {
@@ -74,14 +79,21 @@ export interface SpaceConfig {
   showMeetings?: boolean;
   /** Permite vincular um colaborador responsável à tarefa (em vez de cliente). */
   showAssignee?: boolean;
+  /** Exibe a aba "Planejamento" (contas a pagar agrupadas por mês). */
+  showBillPlanning?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
+  /** Sugestões de categoria de lançamento no Financeiro (mesmo padrão de
+   *  `segments`, mas para o módulo Financeiro em vez de Clientes). */
+  categories?: string[];
   /** Rótulos das abas que mudam por espaço. */
   nav: {
     /** Aba inicial (rota /dashboard). */
     home: string;
     /** Aba do Kanban (rota /dashboard/tarefas). */
     board: string;
+    /** Aba Financeiro — default "Financeiro" quando ausente. */
+    finance?: string;
   };
   board: {
     /** Colunas exibidas no Kanban, na ordem. */
@@ -232,10 +244,56 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       inactiveStatuses: ["DONE", "CANCELLED"],
     },
   },
+
+  // -------------------------------------------------------------------------
+  // Particular — finanças e organização pessoal (sem clientes/negócio)
+  // -------------------------------------------------------------------------
+  particular: {
+    id: "particular",
+    name: "Particular",
+    tagline: "Finanças e organização pessoal",
+    initial: "P",
+    accent: {
+      badge: "from-violet-500 to-violet-400",
+      text: "text-violet-400",
+      dot: "bg-violet-400",
+    },
+    showClients: false,
+    showCommercial: false,
+    showCrm: false,
+    showFinance: true,
+    showBillPlanning: true,
+    showAccessVault: true,
+    showAutomations: false,
+    showFiles: true,
+    categories: [
+      "Moradia",
+      "Alimentação",
+      "Transporte",
+      "Saúde",
+      "Lazer",
+      "Educação",
+      "Assinaturas",
+      "Outros",
+    ],
+    segments: [],
+    nav: { home: "Meu Dia", board: "Tarefas", finance: "Financeiro Pessoal" },
+    board: {
+      columns: [
+        { status: "TODO", label: "A Fazer" },
+        { status: "IN_PROGRESS", label: "Em Andamento" },
+        { status: "REVIEW", label: "Em Revisão" },
+        { status: "DONE", label: "Concluído" },
+      ],
+      defaultStatus: "TODO",
+      doneStatuses: ["DONE"],
+      inactiveStatuses: ["DONE", "CANCELLED"],
+    },
+  },
 };
 
 export function isSpaceId(value: unknown): value is SpaceId {
-  return value === "marketing" || value === "solar" || value === "myfamily";
+  return SPACE_IDS.includes(value as SpaceId);
 }
 
 /** Retorna a config do espaço (fallback para o padrão se inválido). */

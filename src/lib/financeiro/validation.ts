@@ -47,6 +47,7 @@ const invoiceObject = z.object({
     z.enum(["PENDING", "PAID", "CANCELLED"]).optional(),
   ),
   paidAt: optDate,
+  category: optStr(120),
   notes: optStr(2000),
 });
 

@@ -511,6 +511,7 @@ model Invoice {
   paidAt      DateTime?
   recurring   Boolean       @default(false) // mensalidade recorrente
   recurringSpawned Boolean   @default(false) // já gerou a próxima ocorrência
+  category    String? // moradia, alimentação, transporte... (livre por espaço)
   notes       String?
   createdById String?
   createdAt   DateTime      @default(now())

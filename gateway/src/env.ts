@@ -37,7 +37,9 @@ export const env = {
   port: Number(process.env.PORT ?? 8080),
   token: required("WPP_GATEWAY_TOKEN"),
   sessionsDir: path.resolve(process.env.WPP_SESSIONS_DIR ?? "./sessions"),
-  allowedSessions: (process.env.WPP_ALLOWED_SESSIONS ?? "marketing,solar,myfamily")
+  allowedSessions: (
+    process.env.WPP_ALLOWED_SESSIONS ?? "marketing,solar,myfamily,particular"
+  )
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),

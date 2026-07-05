@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Wallet,
   Wrench,
+  CalendarClock,
   KeyRound,
   Zap,
   Megaphone,
@@ -122,9 +123,15 @@ export function PanelShell({
     },
     {
       href: "/dashboard/financeiro",
-      label: "Financeiro",
+      label: space.nav.finance ?? "Financeiro",
       icon: Wallet,
       show: space.showFinance,
+    },
+    {
+      href: "/dashboard/planejamento",
+      label: "Planejamento",
+      icon: CalendarClock,
+      show: Boolean(space.showBillPlanning),
     },
     {
       href: "/dashboard/ferramentas",

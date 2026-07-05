@@ -45,6 +45,7 @@ export interface InvoiceListFilters {
   q?: string;
   type?: InvoiceType;
   status?: InvoiceStatus;
+  category?: string;
   overdueOnly?: boolean;
 }
 

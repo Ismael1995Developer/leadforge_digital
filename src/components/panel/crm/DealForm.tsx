@@ -77,6 +77,7 @@ export function DealForm({
     handleSubmit,
     setError,
     watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial
@@ -97,9 +98,16 @@ export function DealForm({
               companyName: c.companyName,
             })),
           );
+          // Select nativo é uncontrolled: se o defaultValue chegou antes das
+          // options existirem, o browser ignora e volta pro option vazio.
+          // Reaplica o valor agora que a lista de clientes já está no DOM.
+          if (initial?.clientId) {
+            setValue("clientId", initial.clientId);
+          }
         }
       })
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const onSubmit = async (values: FormValues) => {

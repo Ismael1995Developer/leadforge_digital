@@ -64,8 +64,13 @@ function daysSince(date: Date, now: Date): number {
   return Math.floor((now.getTime() - date.getTime()) / 86_400_000);
 }
 
+/** `d` é sempre meia-noite UTC de uma data-only; formatar em UTC evita exibir o dia anterior quando o servidor roda em fuso atrás de UTC. */
 function fmtDay(d: Date): string {
-  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return d.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  });
 }
 
 function fmtMoney(value: number): string {

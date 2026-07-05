@@ -201,7 +201,9 @@ export function PropostaDetail({
         {proposal.validUntil && (
           <p className="mt-4 text-xs text-navy-100/50 print:text-gray-500">
             Válida até{" "}
-            {new Date(proposal.validUntil).toLocaleDateString("pt-BR")}
+            {new Date(proposal.validUntil).toLocaleDateString("pt-BR", {
+              timeZone: "UTC",
+            })}
           </p>
         )}
 

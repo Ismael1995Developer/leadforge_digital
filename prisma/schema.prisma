@@ -509,9 +509,11 @@ model Invoice {
   dueDate     DateTime
   status      InvoiceStatus @default(PENDING)
   paidAt      DateTime?
-  recurring   Boolean       @default(false) // mensalidade recorrente
+  recurring   Boolean       @default(false) // cobrança recorrente
   recurringSpawned Boolean   @default(false) // já gerou a próxima ocorrência
   category    String? // moradia, alimentação, transporte... (livre por espaço)
+  toolId      String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
+  proposalId  String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
   notes       String?
   createdById String?
   createdAt   DateTime      @default(now())

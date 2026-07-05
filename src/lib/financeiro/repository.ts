@@ -104,7 +104,7 @@ export async function getInvoice(id: string): Promise<InvoiceDTO | null> {
 }
 
 export async function createInvoice(
-  input: InvoiceCreateInput,
+  input: InvoiceCreateInput & Partial<Pick<Invoice, "toolId" | "proposalId">>,
   userId?: string,
 ): Promise<InvoiceDTO> {
   const space = await getActiveSpaceId();
@@ -156,7 +156,7 @@ export async function softDeleteInvoice(id: string): Promise<void> {
 }
 
 /**
- * Gera a PRÓXIMA ocorrência das mensalidades recorrentes cujo ciclo já chegou
+ * Gera a PRÓXIMA ocorrência das cobranças recorrentes cujo ciclo já chegou
  * (vencimento neste mês ou antes e que ainda não geraram a próxima). Cada
  * lançamento gera no máximo um sucessor (marca `recurringSpawned`), formando
  * uma cadeia mês a mês. Idempotente: rodar de novo no mesmo mês não duplica.

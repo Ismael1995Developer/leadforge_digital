@@ -12,6 +12,7 @@ import {
   type InvoiceStatus,
   type InvoiceDTO,
 } from "@/lib/financeiro/types";
+import { formatCurrencyValue, formatCurrencyInput } from "@/lib/currency";
 
 interface ClientOption {
   id: string;
@@ -45,7 +46,7 @@ function dtoToForm(i: InvoiceDTO): FormValues {
   return {
     type: i.type,
     description: i.description,
-    amount: String(i.amount),
+    amount: formatCurrencyValue(i.amount),
     dueDate: i.dueDate.slice(0, 10),
     clientId: i.clientId ?? "",
     status: i.status,
@@ -63,6 +64,7 @@ export function InvoiceForm({
   initial,
   defaultType,
   categories = [],
+  showClientField = true,
   onSuccess,
   onCancel,
 }: {
@@ -70,6 +72,8 @@ export function InvoiceForm({
   defaultType?: InvoiceType;
   /** Sugestões de categoria do espaço ativo (ver SpaceConfig.categories). */
   categories?: string[];
+  /** Exibe o vínculo com Cliente (ver SpaceConfig.showClients). Default true. */
+  showClientField?: boolean;
   onSuccess: (i: InvoiceDTO) => void;
   onCancel: () => void;
 }) {
@@ -96,11 +100,12 @@ export function InvoiceForm({
   });
 
   useEffect(() => {
+    if (!showClientField) return;
     fetch("/api/painel/clientes?page=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => j?.clients && setClients(j.clients))
       .catch(() => {});
-  }, []);
+  }, [showClientField]);
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
@@ -184,13 +189,23 @@ export function InvoiceForm({
           <label className={labelCls} htmlFor="amount">
             Valor (R$) *
           </label>
-          <input
-            id="amount"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            {...register("amount")}
-          />
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-navy-100/40">
+              R$
+            </span>
+            <input
+              id="amount"
+              type="text"
+              inputMode="decimal"
+              placeholder="0,00"
+              className={`${inputCls} pl-9`}
+              {...register("amount", {
+                onChange: (e) => {
+                  e.target.value = formatCurrencyInput(e.target.value);
+                },
+              })}
+            />
+          </div>
           {errors.amount && (
             <p className="mt-1 text-xs text-red-400">{errors.amount.message}</p>
           )}
@@ -213,21 +228,23 @@ export function InvoiceForm({
         </div>
       </div>
 
-      <div>
-        <label className={labelCls} htmlFor="clientId">
-          Cliente
-        </label>
-        <select id="clientId" className={inputCls} {...register("clientId")}>
-          <option value="" className="bg-navy-950">
-            Sem cliente vinculado
-          </option>
-          {clients.map((c) => (
-            <option key={c.id} value={c.id} className="bg-navy-950">
-              {c.companyName}
+      {showClientField && (
+        <div>
+          <label className={labelCls} htmlFor="clientId">
+            Cliente
+          </label>
+          <select id="clientId" className={inputCls} {...register("clientId")}>
+            <option value="" className="bg-navy-950">
+              Sem cliente vinculado
             </option>
-          ))}
-        </select>
-      </div>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id} className="bg-navy-950">
+                {c.companyName}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {categoryOptions.length > 0 && (
         <div>
@@ -253,7 +270,7 @@ export function InvoiceForm({
           className="h-4 w-4 accent-orange-500"
           {...register("recurring")}
         />
-        Mensalidade recorrente
+        Cobrança recorrente
       </label>
 
       <div>

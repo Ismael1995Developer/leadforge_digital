@@ -8,6 +8,7 @@ import type { Proposal, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { createDeal } from "@/lib/crm/repository";
+import { createInvoice } from "@/lib/financeiro/repository";
 import type { ProposalDTO, ProposalItem, ProposalListFilters } from "./types";
 import type { ProposalCreateInput, ProposalUpdateInput } from "./validation";
 
@@ -98,6 +99,42 @@ function computeTotal(items: ProposalItem[], discount: number | null): number {
   return Math.max(0, sum - (discount ?? 0));
 }
 
+/** Data de hoje (YYYY-MM-DD) a partir dos componentes locais — evita o
+ *  desvio de fuso de `toISOString()` (que converte pra UTC). */
+function todayStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * Sincroniza a proposta aprovada como receita no Financeiro — valor
+ * congelado no momento da aprovação (mesmo princípio de `items`, que já é
+ * um snapshot; não resincroniza se o total mudar depois). Idempotente
+ * (não duplica se já existe um Invoice com esse `proposalId`).
+ */
+async function syncProposalInvoice(
+  proposal: ProposalDTO,
+  userId?: string,
+): Promise<void> {
+  const existing = await prisma.invoice.findFirst({
+    where: { proposalId: proposal.id, deletedAt: null },
+    select: { id: true },
+  });
+  if (existing) return;
+  await createInvoice(
+    {
+      type: "RECEIVABLE",
+      description: proposal.title,
+      amount: proposal.total,
+      dueDate: todayStr(),
+      clientId: proposal.clientId ?? undefined,
+      recurring: false,
+      proposalId: proposal.id,
+    },
+    userId,
+  );
+}
+
 export async function listProposals(
   filters: ProposalListFilters = {},
 ): Promise<ProposalDTO[]> {
@@ -158,6 +195,7 @@ export async function createProposal(
 export async function updateProposal(
   id: string,
   input: ProposalUpdateInput,
+  userId?: string,
 ): Promise<ProposalDTO> {
   const space = await getActiveSpaceId();
   const existing = await getProposal(id);
@@ -192,7 +230,13 @@ export async function updateProposal(
     data,
     include: includeClient,
   });
-  return toProposalDTO(p);
+  const dto = toProposalDTO(p);
+
+  const becameAccepted =
+    existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
+  if (becameAccepted) await syncProposalInvoice(dto, userId);
+
+  return dto;
 }
 
 export async function softDeleteProposal(id: string): Promise<void> {

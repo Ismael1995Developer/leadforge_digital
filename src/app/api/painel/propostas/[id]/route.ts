@@ -27,7 +27,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
     const { id } = await params;
     const body = await req.json();
     const parsed = updateProposalSchema.safeParse(body);
@@ -37,7 +37,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         { status: 400 },
       );
     }
-    const proposal = await updateProposal(id, parsed.data);
+    const proposal = await updateProposal(id, parsed.data, user.id);
     return NextResponse.json({ proposal });
   } catch (error) {
     return handleApiError(error);

@@ -7,12 +7,64 @@ import { prisma } from "@/lib/prisma";
 import type { Tool, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { createInvoice } from "@/lib/financeiro/repository";
 import type { ToolDTO, ToolListFilters, ToolStats } from "./types";
 import type { ToolCreateInput, ToolUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
 
 type ToolWithClient = Tool & { client?: { companyName: string } | null };
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** Próxima data (YYYY-MM-DD) com esse dia do mês a partir de hoje (clampa no
+ *  último dia do mês; sem `dueDay`, usa dia 5 como default). */
+function nextOccurrence(dueDay: number | null): string {
+  const day = dueDay ?? 5;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const build = (year: number, month: number) => {
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    return new Date(year, month, Math.min(day, lastDay));
+  };
+
+  let candidate = build(today.getFullYear(), today.getMonth());
+  if (candidate < today) {
+    candidate = build(today.getFullYear(), today.getMonth() + 1);
+  }
+  return `${candidate.getFullYear()}-${pad2(candidate.getMonth() + 1)}-${pad2(candidate.getDate())}`;
+}
+
+/**
+ * Sincroniza a ferramenta ativa (ciclo mensal) como despesa recorrente no
+ * Financeiro. Idempotente (não duplica se já existe um Invoice com esse
+ * `toolId`). Ferramentas anuais não sincronizam automaticamente — não há
+ * mês de vencimento anual armazenado no schema hoje.
+ */
+async function syncToolInvoice(tool: ToolDTO, userId?: string): Promise<void> {
+  if (!tool.active || tool.cycle !== "MONTHLY") return;
+  const existing = await prisma.invoice.findFirst({
+    where: { toolId: tool.id, deletedAt: null },
+    select: { id: true },
+  });
+  if (existing) return;
+  await createInvoice(
+    {
+      type: "PAYABLE",
+      description: tool.name,
+      amount: tool.cost,
+      dueDate: nextOccurrence(tool.dueDay),
+      clientId: tool.clientId ?? undefined,
+      recurring: true,
+      category: tool.category ?? undefined,
+      toolId: tool.id,
+    },
+    userId,
+  );
+}
 
 /** Custo normalizado para o mês. */
 function monthly(cost: number, cycle: Tool["cycle"]): number {
@@ -81,12 +133,15 @@ export async function createTool(
     },
     include: includeClient,
   });
-  return toToolDTO(t);
+  const dto = toToolDTO(t);
+  await syncToolInvoice(dto, userId);
+  return dto;
 }
 
 export async function updateTool(
   id: string,
   input: ToolUpdateInput,
+  userId?: string,
 ): Promise<ToolDTO> {
   const existing = await getTool(id);
   if (!existing) throw new NotFoundError("Ferramenta não encontrada");
@@ -95,7 +150,9 @@ export async function updateTool(
     data: input as Prisma.ToolUncheckedUpdateInput,
     include: includeClient,
   });
-  return toToolDTO(t);
+  const dto = toToolDTO(t);
+  await syncToolInvoice(dto, userId);
+  return dto;
 }
 
 export async function softDeleteTool(id: string): Promise<void> {

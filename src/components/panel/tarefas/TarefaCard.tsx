@@ -30,7 +30,11 @@ function formatDue(iso: string): { label: string; overdue: boolean } {
   today.setHours(0, 0, 0, 0);
   const overdue = d < today;
   return {
-    label: d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
+    label: d.toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      timeZone: "UTC",
+    }),
     overdue,
   };
 }

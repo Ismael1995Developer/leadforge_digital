@@ -5,6 +5,7 @@ import { CalendarClock, Check, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
 import { INVOICE_STATUS_LABELS, type InvoiceDTO } from "@/lib/financeiro/types";
+import { groupByMonth } from "@/lib/financeiro/dateGroups";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -17,44 +18,6 @@ const fmtDate = (iso: string) =>
     month: "2-digit",
     year: "2-digit",
   });
-
-/** Chave de agrupamento "AAAA-MM" a partir do vencimento (ISO). */
-function monthKey(iso: string): string {
-  return iso.slice(0, 7);
-}
-
-function monthLabel(key: string): string {
-  const [year, month] = key.split("-").map(Number);
-  const d = new Date(year!, month! - 1, 1);
-  const label = d.toLocaleDateString("pt-BR", {
-    month: "long",
-    year: "numeric",
-  });
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
-interface MonthGroup {
-  key: string;
-  label: string;
-  items: InvoiceDTO[];
-  total: number;
-}
-
-/** Agrupa contas a pagar por mês de vencimento (assume `invoices` já ordenado por dueDate). */
-function groupByMonth(invoices: InvoiceDTO[]): MonthGroup[] {
-  const groups: MonthGroup[] = [];
-  for (const inv of invoices) {
-    const key = monthKey(inv.dueDate);
-    let group = groups.at(-1);
-    if (!group || group.key !== key) {
-      group = { key, label: monthLabel(key), items: [], total: 0 };
-      groups.push(group);
-    }
-    group.items.push(inv);
-    group.total += inv.amount;
-  }
-  return groups;
-}
 
 /**
  * Planejamento de pagamento de contas — visão das contas A PAGAR agrupadas
@@ -137,7 +100,7 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
                   {group.label}
                 </h2>
                 <span className="text-xs text-navy-100/50">
-                  Total: {brl.format(group.total)}
+                  Total: {brl.format(group.totalPayable)}
                 </span>
               </div>
               <div className="overflow-hidden rounded-xl border border-white/10">

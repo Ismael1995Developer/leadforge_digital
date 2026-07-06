@@ -1,13 +1,23 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState, useRef } from "react";
-import { Wallet, Plus, Trash2, Check, RefreshCw } from "lucide-react";
+import {
+  Wallet,
+  Plus,
+  Trash2,
+  Check,
+  RefreshCw,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
+} from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
 import {
   INVOICE_STATUS_LABELS,
   type InvoiceDTO,
   type InvoiceType,
+  type InvoiceStatus,
   type FinanceStats,
 } from "@/lib/financeiro/types";
 import { groupByMonth } from "@/lib/financeiro/dateGroups";
@@ -31,6 +41,41 @@ const MONTH_OPTIONS = [
   "Dezembro",
 ];
 
+type SortColumn =
+  | "description"
+  | "clientName"
+  | "amount"
+  | "dueDate"
+  | "status";
+type SortDirection = "asc" | "desc";
+
+// Pendente antes de Pago/Cancelado — não é ordem alfabética, é a ordem que
+// importa pro usuário (o que ainda precisa de ação primeiro).
+const STATUS_SORT_ORDER: Record<InvoiceStatus, number> = {
+  PENDING: 0,
+  PAID: 1,
+  CANCELLED: 2,
+};
+
+function compareInvoices(
+  a: InvoiceDTO,
+  b: InvoiceDTO,
+  column: SortColumn,
+): number {
+  switch (column) {
+    case "description":
+      return a.description.localeCompare(b.description, "pt-BR");
+    case "clientName":
+      return (a.clientName ?? "").localeCompare(b.clientName ?? "", "pt-BR");
+    case "amount":
+      return a.amount - b.amount;
+    case "dueDate":
+      return a.dueDate.localeCompare(b.dueDate);
+    case "status":
+      return STATUS_SORT_ORDER[a.status] - STATUS_SORT_ORDER[b.status];
+  }
+}
+
 export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [invoices, setInvoices] = useState<InvoiceDTO[]>([]);
   const [stats, setStats] = useState<FinanceStats | null>(null);
@@ -45,6 +90,17 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genMsg, setGenMsg] = useState<string | null>(null);
+  const [sortColumn, setSortColumn] = useState<SortColumn>("status");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+
+  const toggleSort = (column: SortColumn) => {
+    if (column === sortColumn) {
+      setSortDirection((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortColumn(column);
+      setSortDirection("asc");
+    }
+  };
 
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
@@ -156,6 +212,27 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     >
       {label}
     </button>
+  );
+
+  const sortableHeader = (column: SortColumn, label: string) => (
+    <th className="px-4 py-3 font-medium">
+      <button
+        type="button"
+        onClick={() => toggleSort(column)}
+        className="flex items-center gap-1 hover:text-white"
+      >
+        {label}
+        {sortColumn === column ? (
+          sortDirection === "asc" ? (
+            <ArrowUp className="h-3 w-3" />
+          ) : (
+            <ArrowDown className="h-3 w-3" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-30" />
+        )}
+      </button>
+    </th>
   );
 
   return (
@@ -300,13 +377,11 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Descrição</th>
-                  {space.showClients && (
-                    <th className="px-4 py-3 font-medium">Cliente</th>
-                  )}
-                  <th className="px-4 py-3 font-medium">Valor</th>
-                  <th className="px-4 py-3 font-medium">Vencimento</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
+                  {sortableHeader("description", "Descrição")}
+                  {space.showClients && sortableHeader("clientName", "Cliente")}
+                  {sortableHeader("amount", "Valor")}
+                  {sortableHeader("dueDate", "Vencimento")}
+                  {sortableHeader("status", "Status")}
                   <th className="px-4 py-3" />
                 </tr>
               </thead>
@@ -325,77 +400,83 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
                         </span>
                       </td>
                     </tr>
-                    {group.items.map((i) => (
-                      <tr
-                        key={i.id}
-                        onClick={() => setEditing(i)}
-                        className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
-                      >
-                        <td className="px-4 py-3 font-medium text-white">
-                          <span
-                            className={`mr-2 inline-block h-2 w-2 rounded-full ${
-                              i.type === "RECEIVABLE"
-                                ? "bg-cyan-400"
-                                : "bg-orange-400"
-                            }`}
-                          />
-                          {i.description}
-                          {i.category && (
-                            <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-normal text-navy-100/50">
-                              {i.category}
-                            </span>
-                          )}
-                          {i.recurring && (
-                            <span className="ml-2 text-[10px] uppercase text-navy-100/30">
-                              recorrente
-                            </span>
-                          )}
-                        </td>
-                        {space.showClients && (
-                          <td className="px-4 py-3 text-navy-100/60">
-                            {i.clientName || "—"}
-                          </td>
-                        )}
-                        <td className="px-4 py-3 text-navy-100/70">
-                          {brl.format(i.amount)}
-                        </td>
-                        <td
-                          className={`px-4 py-3 ${i.overdue ? "font-medium text-red-300" : "text-navy-100/60"}`}
+                    {[...group.items]
+                      .sort(
+                        (a, b) =>
+                          compareInvoices(a, b, sortColumn) *
+                          (sortDirection === "asc" ? 1 : -1),
+                      )
+                      .map((i) => (
+                        <tr
+                          key={i.id}
+                          onClick={() => setEditing(i)}
+                          className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
                         >
-                          {fmtDate(i.dueDate)}
-                        </td>
-                        <td className="px-4 py-3">
-                          {i.status === "PAID" ? (
-                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
-                              Pago
-                            </span>
-                          ) : i.overdue ? (
-                            <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-300">
-                              Em atraso
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/60">
-                              {INVOICE_STATUS_LABELS[i.status]}
-                            </span>
+                          <td className="px-4 py-3 font-medium text-white">
+                            <span
+                              className={`mr-2 inline-block h-2 w-2 rounded-full ${
+                                i.type === "RECEIVABLE"
+                                  ? "bg-cyan-400"
+                                  : "bg-orange-400"
+                              }`}
+                            />
+                            {i.description}
+                            {i.category && (
+                              <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-normal text-navy-100/50">
+                                {i.category}
+                              </span>
+                            )}
+                            {i.recurring && (
+                              <span className="ml-2 text-[10px] uppercase text-navy-100/30">
+                                recorrente
+                              </span>
+                            )}
+                          </td>
+                          {space.showClients && (
+                            <td className="px-4 py-3 text-navy-100/60">
+                              {i.clientName || "—"}
+                            </td>
                           )}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {i.status === "PENDING" && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                markPaid(i.id);
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              Pago
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                          <td className="px-4 py-3 text-navy-100/70">
+                            {brl.format(i.amount)}
+                          </td>
+                          <td
+                            className={`px-4 py-3 ${i.overdue ? "font-medium text-red-300" : "text-navy-100/60"}`}
+                          >
+                            {fmtDate(i.dueDate)}
+                          </td>
+                          <td className="px-4 py-3">
+                            {i.status === "PAID" ? (
+                              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+                                Pago
+                              </span>
+                            ) : i.overdue ? (
+                              <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-300">
+                                Em atraso
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/60">
+                                {INVOICE_STATUS_LABELS[i.status]}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {i.status === "PENDING" && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  markPaid(i.id);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                Pago
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
                   </Fragment>
                 ))}
               </tbody>

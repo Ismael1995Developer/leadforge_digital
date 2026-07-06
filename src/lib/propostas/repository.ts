@@ -285,7 +285,9 @@ export function buildProposalText(p: ProposalDTO): string {
   lines.push(`*Total: ${brl.format(p.total)}*`);
   if (p.validUntil) {
     lines.push(
-      `Válida até ${new Date(p.validUntil).toLocaleDateString("pt-BR")}`,
+      `Válida até ${new Date(p.validUntil).toLocaleDateString("pt-BR", {
+        timeZone: "UTC",
+      })}`,
     );
   }
   if (p.notes) {

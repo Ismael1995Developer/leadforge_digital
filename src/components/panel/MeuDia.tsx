@@ -30,11 +30,13 @@ const PRIORITY_DOT: Record<Priority, string> = {
   URGENT: "bg-red-400",
 };
 
+/** `iso` é sempre meia-noite UTC de uma data-only; formatar em UTC evita exibir o dia anterior em fusos atrás de UTC. */
 function fmt(iso: string | null): string | null {
   if (!iso) return null;
   return new Date(iso).toLocaleDateString("pt-BR", {
     day: "2-digit",
     month: "2-digit",
+    timeZone: "UTC",
   });
 }
 

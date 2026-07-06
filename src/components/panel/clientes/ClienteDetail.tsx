@@ -218,7 +218,9 @@ export function ClienteDetail({
             label="Início do contrato"
             value={
               client.startDate
-                ? new Date(client.startDate).toLocaleDateString("pt-BR")
+                ? new Date(client.startDate).toLocaleDateString("pt-BR", {
+                    timeZone: "UTC",
+                  })
                 : null
             }
           />

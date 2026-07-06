@@ -6,18 +6,8 @@ import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
 import { INVOICE_STATUS_LABELS, type InvoiceDTO } from "@/lib/financeiro/types";
 import { groupByMonth } from "@/lib/financeiro/dateGroups";
+import { brl, fmtDate } from "@/lib/financeiro/format";
 import type { SpaceConfig } from "@/lib/spaces/config";
-
-const brl = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
-const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "2-digit",
-  });
 
 /**
  * Planejamento de pagamento de contas — visão das contas A PAGAR agrupadas

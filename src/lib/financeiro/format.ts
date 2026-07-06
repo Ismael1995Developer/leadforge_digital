@@ -7,6 +7,21 @@ export const brl = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
+export const MONTH_OPTIONS = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+
 /**
  * `iso` é sempre meia-noite UTC de uma data-only (ver `toPrismaData` em
  * repository.ts). Formatar em UTC evita exibir o dia anterior em fusos

@@ -9,6 +9,7 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { monthLabel } from "./dateGroups";
 
 const TENANT_ID = "leadforge";
 
@@ -17,14 +18,6 @@ const TENANT_ID = "leadforge";
 const RESERVE_CATEGORY = "Fundo de Reserva";
 const INVESTMENT_CATEGORY = "Investimentos";
 
-export interface ExpenseRankItem {
-  id: string;
-  description: string;
-  category: string | null;
-  amount: number;
-  dueDate: string;
-}
-
 export interface PersonalFinanceDashboard {
   receitaMes: number;
   receitaAno: number;
@@ -32,10 +25,15 @@ export interface PersonalFinanceDashboard {
   despesaAno: number;
   saldoFundoReserva: number;
   saldoInvestimentos: number;
-  /** Despesas do mês atual agrupadas por categoria, maior primeiro. */
+  /**
+   * Top 10 categorias por gasto (PAYABLE somado por categoria, maior
+   * primeiro) no período escolhido — um mês específico ou o ano inteiro.
+   */
   gastosPorCategoria: { category: string; total: number }[];
-  maioresGastosMes: ExpenseRankItem[];
-  maioresGastosAno: ExpenseRankItem[];
+  /** Rótulo do período de `gastosPorCategoria`, ex.: "Julho de 2026" ou "2026". */
+  periodoLabel: string;
+  /** Anos com algum lançamento no espaço, pro seletor (sempre inclui o ano atual). */
+  availableYears: string[];
 }
 
 /**
@@ -58,10 +56,13 @@ function monthYearBoundsUTC(now: Date) {
   };
 }
 
-export async function getPersonalFinanceDashboard(): Promise<PersonalFinanceDashboard> {
+export async function getPersonalFinanceDashboard(
+  filters: { month?: string; year?: string } = {},
+): Promise<PersonalFinanceDashboard> {
   const space = await getActiveSpaceId();
+  const now = new Date();
   const { startOfMonth, startOfNextMonth, startOfYear, startOfNextYear } =
-    monthYearBoundsUTC(new Date());
+    monthYearBoundsUTC(now);
 
   const base: Prisma.InvoiceWhereInput = {
     tenantId: TENANT_ID,
@@ -71,6 +72,24 @@ export async function getPersonalFinanceDashboard(): Promise<PersonalFinanceDash
   };
   const n = (v: Prisma.Decimal | null | undefined) =>
     v == null ? 0 : Number(v);
+
+  // Período do ranking de categorias: ano+mês exatos se `month` vier
+  // preenchido, senão o ano inteiro. `year` sempre vem do frontend (o
+  // seletor não tem opção "todos os anos" — ver FinanceDashboard.tsx).
+  const periodYear = Number(filters.year) || now.getFullYear();
+  const periodMonth = filters.month ? Number(filters.month) : undefined;
+  const periodRange = periodMonth
+    ? {
+        gte: new Date(Date.UTC(periodYear, periodMonth - 1, 1)),
+        lt: new Date(Date.UTC(periodYear, periodMonth, 1)),
+      }
+    : {
+        gte: new Date(Date.UTC(periodYear, 0, 1)),
+        lt: new Date(Date.UTC(periodYear + 1, 0, 1)),
+      };
+  const periodoLabel = periodMonth
+    ? monthLabel(`${periodYear}-${String(periodMonth).padStart(2, "0")}`)
+    : String(periodYear);
 
   const [
     receitaMesAgg,
@@ -82,8 +101,7 @@ export async function getPersonalFinanceDashboard(): Promise<PersonalFinanceDash
     reservaResgatada,
     investPago,
     investResgatado,
-    maioresGastosMes,
-    maioresGastosAno,
+    dueDateRange,
   ] = await Promise.all([
     prisma.invoice.aggregate({
       _sum: { amount: true },
@@ -123,7 +141,7 @@ export async function getPersonalFinanceDashboard(): Promise<PersonalFinanceDash
       where: {
         ...base,
         type: "PAYABLE",
-        dueDate: { gte: startOfMonth, lt: startOfNextMonth },
+        dueDate: periodRange,
       },
     }),
     prisma.invoice.aggregate({
@@ -162,48 +180,22 @@ export async function getPersonalFinanceDashboard(): Promise<PersonalFinanceDash
         category: INVESTMENT_CATEGORY,
       },
     }),
-    prisma.invoice.findMany({
-      where: {
-        ...base,
-        type: "PAYABLE",
-        dueDate: { gte: startOfMonth, lt: startOfNextMonth },
-      },
-      orderBy: { amount: "desc" },
-      take: 10,
-      select: {
-        id: true,
-        description: true,
-        category: true,
-        amount: true,
-        dueDate: true,
-      },
-    }),
-    prisma.invoice.findMany({
-      where: {
-        ...base,
-        type: "PAYABLE",
-        dueDate: { gte: startOfYear, lt: startOfNextYear },
-      },
-      orderBy: { amount: "desc" },
-      take: 10,
-      select: {
-        id: true,
-        description: true,
-        category: true,
-        amount: true,
-        dueDate: true,
-      },
+    prisma.invoice.aggregate({
+      _min: { dueDate: true },
+      _max: { dueDate: true },
+      where: base,
     }),
   ]);
 
-  const rank = (items: typeof maioresGastosMes): ExpenseRankItem[] =>
-    items.map((item) => ({
-      id: item.id,
-      description: item.description,
-      category: item.category,
-      amount: n(item.amount),
-      dueDate: item.dueDate.toISOString(),
-    }));
+  const currentYear = now.getFullYear();
+  const minYear = dueDateRange._min.dueDate?.getUTCFullYear() ?? currentYear;
+  const maxYear = Math.max(
+    dueDateRange._max.dueDate?.getUTCFullYear() ?? currentYear,
+    currentYear,
+  );
+  const availableYears = Array.from({ length: maxYear - minYear + 1 }, (_, i) =>
+    String(minYear + i),
+  );
 
   return {
     receitaMes: n(receitaMesAgg._sum.amount),
@@ -220,8 +212,9 @@ export async function getPersonalFinanceDashboard(): Promise<PersonalFinanceDash
     gastosPorCategoria: categoriaGroups
       .filter((g): g is typeof g & { category: string } => g.category != null)
       .map((g) => ({ category: g.category, total: n(g._sum.amount) }))
-      .sort((a, b) => b.total - a.total),
-    maioresGastosMes: rank(maioresGastosMes),
-    maioresGastosAno: rank(maioresGastosAno),
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 10),
+    periodoLabel,
+    availableYears,
   };
 }

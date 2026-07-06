@@ -116,7 +116,26 @@ export async function createInvoice(
     },
     include: includeClient,
   });
-  return toInvoiceDTO(i);
+
+  let spawnedCount = 0;
+  if (i.recurring) {
+    try {
+      spawnedCount = await materializeThroughYearEnd(i, userId);
+    } catch (err) {
+      // A linha semente já existe e é válida sozinha; o botão "Gerar
+      // recorrentes"/cron (idempotente) cobre o que faltar. Não falha a
+      // criação por causa disso.
+      console.error(
+        "[financeiro] Falha ao materializar ano do lançamento recorrente:",
+        err,
+      );
+    }
+  }
+
+  return toInvoiceDTO({
+    ...i,
+    recurringSpawned: i.recurringSpawned || spawnedCount > 0,
+  });
 }
 
 export async function updateInvoice(
@@ -171,6 +190,66 @@ export async function softDeleteInvoice(id: string): Promise<void> {
 }
 
 /**
+ * Cria a próxima ocorrência de `inv` (clona os campos, avança `dueDate` 1 mês
+ * via `addOneMonth`) e marca `inv` como já gerada (`recurringSpawned: true`).
+ * Retorna a ocorrência recém-criada.
+ */
+async function spawnNextOccurrence(
+  inv: Invoice,
+  userId?: string,
+): Promise<Invoice> {
+  const [created] = await prisma.$transaction([
+    prisma.invoice.create({
+      data: {
+        tenantId: inv.tenantId,
+        space: inv.space,
+        clientId: inv.clientId,
+        type: inv.type,
+        description: inv.description,
+        amount: inv.amount,
+        dueDate: addOneMonth(inv.dueDate),
+        status: "PENDING",
+        recurring: true,
+        recurringSpawned: false,
+        category: inv.category,
+        notes: inv.notes,
+        createdById: userId ?? inv.createdById,
+      },
+    }),
+    prisma.invoice.update({
+      where: { id: inv.id },
+      data: { recurringSpawned: true },
+    }),
+  ]);
+  return created;
+}
+
+/**
+ * Ao nascer uma cobrança recorrente, já gera as ocorrências dos meses
+ * seguintes até dezembro do ANO do vencimento inicial (ex.: criada em abril
+ * → já cria maio..dezembro de uma vez) — não precisa esperar o botão/cron
+ * avançar mês a mês pra ver o ano inteiro. A última ocorrência gerada fica
+ * com `recurringSpawned: false`, então o mecanismo existente (botão "Gerar
+ * recorrentes"/cron) continua a cadeia pro ano seguinte sem mudança nenhuma
+ * neles. Retorna quantas ocorrências novas foram criadas.
+ */
+async function materializeThroughYearEnd(
+  seed: Invoice,
+  userId?: string,
+): Promise<number> {
+  const year = seed.dueDate.getUTCFullYear();
+  let current = seed;
+  let count = 0;
+  while (true) {
+    const nextDue = addOneMonth(current.dueDate);
+    if (nextDue.getUTCFullYear() > year) break;
+    current = await spawnNextOccurrence(current, userId);
+    count++;
+  }
+  return count;
+}
+
+/**
  * Gera a PRÓXIMA ocorrência das cobranças recorrentes cujo ciclo já chegou
  * (vencimento neste mês ou antes e que ainda não geraram a próxima). Cada
  * lançamento gera no máximo um sucessor (marca `recurringSpawned`), formando
@@ -203,29 +282,7 @@ export async function generateRecurringInvoices(
 
   let created = 0;
   for (const inv of due) {
-    await prisma.$transaction([
-      prisma.invoice.create({
-        data: {
-          tenantId: inv.tenantId,
-          space: inv.space,
-          clientId: inv.clientId,
-          type: inv.type,
-          description: inv.description,
-          amount: inv.amount,
-          dueDate: addOneMonth(inv.dueDate),
-          status: "PENDING",
-          recurring: true,
-          recurringSpawned: false,
-          category: inv.category,
-          notes: inv.notes,
-          createdById: userId ?? inv.createdById,
-        },
-      }),
-      prisma.invoice.update({
-        where: { id: inv.id },
-        data: { recurringSpawned: true },
-      }),
-    ]);
+    await spawnNextOccurrence(inv, userId);
     created++;
   }
   return created;

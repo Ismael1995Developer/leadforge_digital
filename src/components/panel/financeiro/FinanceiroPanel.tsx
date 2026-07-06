@@ -16,6 +16,21 @@ import type { SpaceConfig } from "@/lib/spaces/config";
 
 type TypeTab = "" | InvoiceType;
 
+const MONTH_OPTIONS = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+
 export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [invoices, setInvoices] = useState<InvoiceDTO[]>([]);
   const [stats, setStats] = useState<FinanceStats | null>(null);
@@ -24,6 +39,8 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [typeTab, setTypeTab] = useState<TypeTab>("");
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [monthFilter, setMonthFilter] = useState("");
+  const [yearFilter, setYearFilter] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -114,6 +131,17 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     },
   ];
 
+  const allGroups = groupByMonth(invoices);
+  const availableYears = [
+    ...new Set(allGroups.map((g) => g.key.slice(0, 4))),
+  ].sort();
+  const groups = allGroups.filter((g) => {
+    const [y, m] = g.key.split("-");
+    if (yearFilter && y !== yearFilter) return false;
+    if (monthFilter && m !== monthFilter) return false;
+    return true;
+  });
+
   const tab = (key: TypeTab, label: string) => (
     <button
       type="button"
@@ -196,11 +224,43 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           />
           Só em atraso
         </label>
+        <select
+          value={monthFilter}
+          onChange={(e) => setMonthFilter(e.target.value)}
+          className="ml-auto rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+        >
+          <option value="" className="bg-navy-950">
+            Todos os meses
+          </option>
+          {MONTH_OPTIONS.map((label, idx) => (
+            <option
+              key={label}
+              value={String(idx + 1).padStart(2, "0")}
+              className="bg-navy-950"
+            >
+              {label}
+            </option>
+          ))}
+        </select>
+        <select
+          value={yearFilter}
+          onChange={(e) => setYearFilter(e.target.value)}
+          className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+        >
+          <option value="" className="bg-navy-950">
+            Todos os anos
+          </option>
+          {availableYears.map((y) => (
+            <option key={y} value={y} className="bg-navy-950">
+              {y}
+            </option>
+          ))}
+        </select>
         {(space.categories?.length ?? 0) > 0 && (
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="ml-auto rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
           >
             <option value="" className="bg-navy-950">
               Todas as categorias
@@ -226,6 +286,13 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
               Nenhum lançamento. Crie o primeiro!
             </p>
           </div>
+        ) : groups.length === 0 ? (
+          <div className="p-12 text-center">
+            <Wallet className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+            <p className="text-sm text-navy-100/50">
+              Nenhum lançamento nesse período.
+            </p>
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-sm">
@@ -242,7 +309,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
                 </tr>
               </thead>
               <tbody>
-                {groupByMonth(invoices).map((group) => (
+                {groups.map((group) => (
                   <Fragment key={group.key}>
                     <tr className="border-b border-white/10 bg-white/[0.03]">
                       <td

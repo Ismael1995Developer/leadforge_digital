@@ -26,6 +26,8 @@ interface FormValues {
   clientId: string;
   status: InvoiceStatus;
   recurring: boolean;
+  skipThisMonth: boolean;
+  missedThisMonth: boolean;
   category: string;
   notes: string;
 }
@@ -38,6 +40,8 @@ const EMPTY: FormValues = {
   clientId: "",
   status: "PENDING",
   recurring: false,
+  skipThisMonth: false,
+  missedThisMonth: false,
   category: "",
   notes: "",
 };
@@ -51,6 +55,8 @@ function dtoToForm(i: InvoiceDTO): FormValues {
     clientId: i.clientId ?? "",
     status: i.status,
     recurring: i.recurring,
+    skipThisMonth: false,
+    missedThisMonth: false,
     category: i.category ?? "",
     notes: i.notes ?? "",
   };
@@ -92,6 +98,8 @@ export function InvoiceForm({
     register,
     handleSubmit,
     setError,
+    setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial
@@ -109,6 +117,20 @@ export function InvoiceForm({
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
+    const shouldPostpone = values.skipThisMonth || values.missedThisMonth;
+    if (isEdit && initial?.type === "PAYABLE" && shouldPostpone) {
+      try {
+        const res = await fetch(`/api/painel/financeiro/${initial.id}/adiar`, {
+          method: "POST",
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || "Erro ao adiar conta");
+        onSuccess(json.invoice);
+      } catch (e) {
+        setServerError(e instanceof Error ? e.message : "Erro ao adiar conta");
+      }
+      return;
+    }
     const parsed = createInvoiceSchema.safeParse(values);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
@@ -137,6 +159,11 @@ export function InvoiceForm({
       setServerError(e instanceof Error ? e.message : "Erro ao salvar");
     }
   };
+
+  const showPostponeOptions =
+    isEdit && initial?.type === "PAYABLE" && initial.status !== "CANCELLED";
+  const skipThisMonth = watch("skipThisMonth");
+  const missedThisMonth = watch("missedThisMonth");
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -272,6 +299,54 @@ export function InvoiceForm({
         />
         Cobrança recorrente
       </label>
+
+      {showPostponeOptions && (
+        <div className="rounded-lg border border-orange-400/20 bg-orange-500/5 p-3">
+          <p className="mb-2 text-xs font-medium text-orange-200">
+            Adiar esta conta
+          </p>
+          <div className="space-y-2">
+            <label className="flex items-start gap-2 text-sm text-navy-100/70">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-orange-500"
+                {...register("skipThisMonth", {
+                  onChange: (e) => {
+                    if (e.target.checked) setValue("missedThisMonth", false);
+                  },
+                })}
+              />
+              <span>
+                Conta não vai ser paga este mês
+                {skipThisMonth && (
+                  <span className="block text-xs text-navy-100/40">
+                    Ao salvar, o vencimento vai para o próximo mês.
+                  </span>
+                )}
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-navy-100/70">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-orange-500"
+                {...register("missedThisMonth", {
+                  onChange: (e) => {
+                    if (e.target.checked) setValue("skipThisMonth", false);
+                  },
+                })}
+              />
+              <span>
+                Conta não foi paga este mês
+                {missedThisMonth && (
+                  <span className="block text-xs text-navy-100/40">
+                    Ao salvar, ela volta para pendente no próximo mês.
+                  </span>
+                )}
+              </span>
+            </label>
+          </div>
+        </div>
+      )}
 
       <div>
         <label className={labelCls} htmlFor="notes">

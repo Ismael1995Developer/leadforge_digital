@@ -17,6 +17,14 @@ const TENANT_ID = "leadforge";
 const RESERVE_CATEGORY = "Fundo de Reserva";
 const INVESTMENT_CATEGORY = "Investimentos";
 
+export interface ExpenseRankItem {
+  id: string;
+  description: string;
+  category: string | null;
+  amount: number;
+  dueDate: string;
+}
+
 export interface PersonalFinanceDashboard {
   receitaMes: number;
   receitaAno: number;
@@ -26,6 +34,8 @@ export interface PersonalFinanceDashboard {
   saldoInvestimentos: number;
   /** Despesas do mês atual agrupadas por categoria, maior primeiro. */
   gastosPorCategoria: { category: string; total: number }[];
+  maioresGastosMes: ExpenseRankItem[];
+  maioresGastosAno: ExpenseRankItem[];
 }
 
 /**
@@ -72,6 +82,8 @@ export async function getPersonalFinanceDashboard(): Promise<PersonalFinanceDash
     reservaResgatada,
     investPago,
     investResgatado,
+    maioresGastosMes,
+    maioresGastosAno,
   ] = await Promise.all([
     prisma.invoice.aggregate({
       _sum: { amount: true },
@@ -150,7 +162,48 @@ export async function getPersonalFinanceDashboard(): Promise<PersonalFinanceDash
         category: INVESTMENT_CATEGORY,
       },
     }),
+    prisma.invoice.findMany({
+      where: {
+        ...base,
+        type: "PAYABLE",
+        dueDate: { gte: startOfMonth, lt: startOfNextMonth },
+      },
+      orderBy: { amount: "desc" },
+      take: 10,
+      select: {
+        id: true,
+        description: true,
+        category: true,
+        amount: true,
+        dueDate: true,
+      },
+    }),
+    prisma.invoice.findMany({
+      where: {
+        ...base,
+        type: "PAYABLE",
+        dueDate: { gte: startOfYear, lt: startOfNextYear },
+      },
+      orderBy: { amount: "desc" },
+      take: 10,
+      select: {
+        id: true,
+        description: true,
+        category: true,
+        amount: true,
+        dueDate: true,
+      },
+    }),
   ]);
+
+  const rank = (items: typeof maioresGastosMes): ExpenseRankItem[] =>
+    items.map((item) => ({
+      id: item.id,
+      description: item.description,
+      category: item.category,
+      amount: n(item.amount),
+      dueDate: item.dueDate.toISOString(),
+    }));
 
   return {
     receitaMes: n(receitaMesAgg._sum.amount),
@@ -168,5 +221,7 @@ export async function getPersonalFinanceDashboard(): Promise<PersonalFinanceDash
       .filter((g): g is typeof g & { category: string } => g.category != null)
       .map((g) => ({ category: g.category, total: n(g._sum.amount) }))
       .sort((a, b) => b.total - a.total),
+    maioresGastosMes: rank(maioresGastosMes),
+    maioresGastosAno: rank(maioresGastosAno),
   };
 }

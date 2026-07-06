@@ -30,13 +30,11 @@ function startOfNextMonth(): Date {
 
 /** Soma 1 mês preservando o dia (clampando ao último dia do mês alvo). */
 function addOneMonth(date: Date): Date {
-  const day = date.getDate();
-  const r = new Date(date);
-  r.setDate(1);
-  r.setMonth(r.getMonth() + 1);
-  const lastDay = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate();
-  r.setDate(Math.min(day, lastDay));
-  return r;
+  const day = date.getUTCDate();
+  const year = date.getUTCFullYear();
+  const nextMonth = date.getUTCMonth() + 1;
+  const lastDay = new Date(Date.UTC(year, nextMonth + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, nextMonth, Math.min(day, lastDay)));
 }
 
 export function toInvoiceDTO(i: InvoiceWithClient): InvoiceDTO {
@@ -142,6 +140,22 @@ export async function markPaid(id: string): Promise<InvoiceDTO> {
   const i = await prisma.invoice.update({
     where: { id },
     data: { status: "PAID", paidAt: new Date() },
+    include: includeClient,
+  });
+  return toInvoiceDTO(i);
+}
+
+export async function postponeInvoice(id: string): Promise<InvoiceDTO> {
+  const existing = await getInvoice(id);
+  if (!existing) throw new NotFoundError("Lançamento não encontrado");
+  const i = await prisma.invoice.update({
+    where: { id },
+    data: {
+      dueDate: addOneMonth(new Date(existing.dueDate)),
+      status: "PENDING",
+      paidAt: null,
+      recurringSpawned: false,
+    },
     include: includeClient,
   });
   return toInvoiceDTO(i);

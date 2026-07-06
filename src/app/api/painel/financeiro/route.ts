@@ -33,10 +33,17 @@ export async function GET(req: NextRequest) {
       : undefined;
     const overdueOnly = searchParams.get("overdue") === "1";
     const category = searchParams.get("category")?.trim() || undefined;
+    const monthParam = searchParams.get("month");
+    const month =
+      monthParam && /^(0[1-9]|1[0-2])$/.test(monthParam)
+        ? monthParam
+        : undefined;
+    const yearParam = searchParams.get("year");
+    const year = yearParam && /^\d{4}$/.test(yearParam) ? yearParam : undefined;
 
     const [invoices, stats] = await Promise.all([
       listInvoices({ q, type, status, category, overdueOnly }),
-      getFinanceStats(),
+      getFinanceStats({ category, month, year }),
     ]);
     return NextResponse.json({ invoices, stats });
   } catch (error) {

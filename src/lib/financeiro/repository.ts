@@ -282,38 +282,106 @@ export async function generateRecurringInvoices(
 
   let created = 0;
   for (const inv of due) {
-    await spawnNextOccurrence(inv, userId);
-    created++;
+    // Materializa até o fim do ANO DO VENCIMENTO de `inv`, não só a próxima
+    // ocorrência — mesma lógica usada ao criar um lançamento recorrente novo.
+    // Isso também corrige recorrentes antigas (criadas antes dessa lógica
+    // existir) que só tinham a próxima ocorrência gerada mês a mês: no
+    // próximo clique/cron elas pulam direto pro fim do ano.
+    created += await materializeThroughYearEnd(inv, userId);
   }
   return created;
 }
 
-export async function getFinanceStats(): Promise<FinanceStats> {
+function monthRangeUTC(year: number, month: number) {
+  return {
+    gte: new Date(Date.UTC(year, month - 1, 1)),
+    lt: new Date(Date.UTC(year, month, 1)),
+  };
+}
+
+function yearRangeUTC(year: number) {
+  return {
+    gte: new Date(Date.UTC(year, 0, 1)),
+    lt: new Date(Date.UTC(year + 1, 0, 1)),
+  };
+}
+
+/**
+ * Filtro extra de `dueDate` a partir de month ("01".."12")/year ("AAAA")
+ * opcionais, espelhando o filtro client-side de FinanceiroPanel
+ * (groupByMonth + filtro pela chave "AAAA-MM"): com os dois, mês exato daquele
+ * ano; só ano, o ano inteiro; só mês (qualquer ano), OR do mesmo mês em cada
+ * ano que tiver lançamento no espaço (não dá pra fazer "mês de qualquer ano"
+ * num único filtro de range, por isso o OR).
+ */
+async function dueDateRangeFilter(
+  base: Prisma.InvoiceWhereInput,
+  month?: string,
+  year?: string,
+): Promise<Prisma.InvoiceWhereInput> {
+  if (!month && !year) return {};
+  if (year && month)
+    return { dueDate: monthRangeUTC(Number(year), Number(month)) };
+  if (year) return { dueDate: yearRangeUTC(Number(year)) };
+
+  const range = await prisma.invoice.aggregate({
+    _min: { dueDate: true },
+    _max: { dueDate: true },
+    where: base,
+  });
+  if (!range._min.dueDate || !range._max.dueDate) return {};
+  const minYear = range._min.dueDate.getUTCFullYear();
+  const maxYear = range._max.dueDate.getUTCFullYear();
+  const monthNum = Number(month);
+  return {
+    OR: Array.from({ length: maxYear - minYear + 1 }, (_, i) => ({
+      dueDate: monthRangeUTC(minYear + i, monthNum),
+    })),
+  };
+}
+
+export async function getFinanceStats(
+  filters: { category?: string; month?: string; year?: string } = {},
+): Promise<FinanceStats> {
   const space = await getActiveSpaceId();
   const base: Prisma.InvoiceWhereInput = {
     tenantId: TENANT_ID,
     space,
     deletedAt: null,
+    ...(filters.category ? { category: filters.category } : {}),
   };
   const today = startOfToday();
+  const dateFilter = await dueDateRangeFilter(
+    base,
+    filters.month,
+    filters.year,
+  );
 
   const [aReceber, recebido, aPagar, emAtraso] = await Promise.all([
     prisma.invoice.aggregate({
       _sum: { amount: true },
-      where: { ...base, type: "RECEIVABLE", status: "PENDING" },
+      where: {
+        AND: [base, dateFilter, { type: "RECEIVABLE", status: "PENDING" }],
+      },
     }),
     prisma.invoice.aggregate({
       _sum: { amount: true },
-      where: { ...base, type: "RECEIVABLE", status: "PAID" },
+      where: {
+        AND: [base, dateFilter, { type: "RECEIVABLE", status: "PAID" }],
+      },
     }),
     prisma.invoice.aggregate({
       _sum: { amount: true },
-      where: { ...base, type: "PAYABLE", status: "PENDING" },
+      where: {
+        AND: [base, dateFilter, { type: "PAYABLE", status: "PENDING" }],
+      },
     }),
     prisma.invoice.aggregate({
       _sum: { amount: true },
       _count: { _all: true },
-      where: { ...base, status: "PENDING", dueDate: { lt: today } },
+      where: {
+        AND: [base, dateFilter, { status: "PENDING", dueDate: { lt: today } }],
+      },
     }),
   ]);
 

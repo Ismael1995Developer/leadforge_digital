@@ -56,6 +56,8 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       if (typeTab) params.set("type", typeTab);
       if (overdueOnly) params.set("overdue", "1");
       if (categoryFilter) params.set("category", categoryFilter);
+      if (monthFilter) params.set("month", monthFilter);
+      if (yearFilter) params.set("year", yearFilter);
       const res = await fetch(`/api/painel/financeiro?${params.toString()}`);
       if (res.ok) {
         const j = await res.json();
@@ -65,7 +67,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     } finally {
       setLoading(false);
     }
-  }, [typeTab, overdueOnly, categoryFilter]);
+  }, [typeTab, overdueOnly, categoryFilter, monthFilter, yearFilter]);
 
   useEffect(() => {
     fetchData();

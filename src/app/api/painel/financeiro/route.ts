@@ -11,6 +11,9 @@ import type { InvoiceType, InvoiceStatus } from "@/lib/financeiro/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Criar uma cobrança recorrente pode materializar várias ocorrências até o
+// fim do ano numa só chamada (ver createInvoice/materializeThroughYearEnd).
+export const maxDuration = 60;
 
 const TYPES: InvoiceType[] = ["RECEIVABLE", "PAYABLE"];
 const STATUSES: InvoiceStatus[] = ["PENDING", "PAID", "CANCELLED"];

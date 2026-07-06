@@ -1,14 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
-import { Wrench, Plus, Trash2 } from "lucide-react";
+import {
+  Wrench,
+  Plus,
+  Trash2,
+  CreditCard as CreditCardIcon,
+} from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ToolForm } from "./ToolForm";
+import { CreditCardsPanel } from "@/components/panel/cartoes/CreditCardsPanel";
 import {
   TOOL_CYCLE_LABELS,
   type ToolDTO,
   type ToolStats,
 } from "@/lib/ferramentas/types";
+import type { CreditCardDTO } from "@/lib/cartoes/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -23,6 +30,14 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
   const firstLoad = useRef(true);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<ToolDTO | null>(null);
+  const [cards, setCards] = useState<CreditCardDTO[]>([]);
+  const [showCards, setShowCards] = useState(false);
+
+  // Rótulo do módulo muda por espaço (ex.: "Assinaturas" no Particular). O
+  // singular é derivado tirando o "s" final — os dois rótulos usados hoje
+  // (Ferramentas/Assinaturas) são plurais regulares.
+  const label = space.nav.tools ?? "Ferramentas";
+  const singular = label.slice(0, -1);
 
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
@@ -41,9 +56,19 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
     }
   }, []);
 
+  const fetchCards = useCallback(async () => {
+    if (!space.showCreditCards) return;
+    const res = await fetch("/api/painel/cartoes");
+    if (res.ok) {
+      const j = await res.json();
+      setCards(j.cards ?? []);
+    }
+  }, [space.showCreditCards]);
+
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+    fetchCards();
+  }, [fetchData, fetchCards]);
 
   const remove = async (id: string) => {
     setEditing(null);
@@ -63,7 +88,7 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
       accent: "text-cyan-300",
     },
     {
-      label: "Ferramentas ativas",
+      label: `${label} ativas`,
       value: String(stats?.count ?? 0),
       accent: "text-white",
     },
@@ -74,16 +99,28 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Wrench className={`h-6 w-6 ${space.accent.text}`} />
-          <h1 className="text-2xl font-bold text-white">Ferramentas</h1>
+          <h1 className="text-2xl font-bold text-white">{label}</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowForm(true)}
-          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-        >
-          <Plus className="h-4 w-4" />
-          Nova ferramenta
-        </button>
+        <div className="flex items-center gap-2">
+          {space.showCreditCards && (
+            <button
+              type="button"
+              onClick={() => setShowCards(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+            >
+              <CreditCardIcon className="h-4 w-4" />
+              Cartões
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+          >
+            <Plus className="h-4 w-4" />
+            Nova {singular.toLowerCase()}
+          </button>
+        </div>
       </div>
 
       <div className="mb-6 grid grid-cols-3 gap-3">
@@ -109,7 +146,8 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
           <div className="p-12 text-center">
             <Wrench className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
             <p className="text-sm text-navy-100/50">
-              Nenhuma ferramenta. Adicione Canva, ChatGPT, VPS, domínios...
+              Nenhuma {singular.toLowerCase()}. Adicione Canva, ChatGPT, VPS,
+              domínios...
             </p>
           </div>
         ) : (
@@ -117,11 +155,15 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Ferramenta</th>
+                  <th className="px-4 py-3 font-medium">{singular}</th>
                   <th className="px-4 py-3 font-medium">Custo</th>
                   <th className="px-4 py-3 font-medium">/mês</th>
                   <th className="px-4 py-3 font-medium">Venc.</th>
-                  <th className="px-4 py-3 font-medium">Repasse</th>
+                  {space.showCreditCards ? (
+                    <th className="px-4 py-3 font-medium">Cartão</th>
+                  ) : (
+                    <th className="px-4 py-3 font-medium">Repasse</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -154,7 +196,9 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
                       {t.dueDay ? `dia ${t.dueDay}` : "—"}
                     </td>
                     <td className="px-4 py-3 text-navy-100/60">
-                      {t.clientName || "—"}
+                      {space.showCreditCards
+                        ? t.creditCardName || "—"
+                        : t.clientName || "—"}
                     </td>
                   </tr>
                 ))}
@@ -165,8 +209,13 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
       </div>
 
       {showForm && (
-        <Modal title="Nova ferramenta" onClose={() => setShowForm(false)}>
+        <Modal
+          title={`Nova ${singular.toLowerCase()}`}
+          onClose={() => setShowForm(false)}
+        >
           <ToolForm
+            categories={space.categories}
+            creditCards={space.showCreditCards ? cards : undefined}
             onCancel={() => setShowForm(false)}
             onSuccess={() => {
               setShowForm(false);
@@ -176,7 +225,10 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
         </Modal>
       )}
       {editing && (
-        <Modal title="Editar ferramenta" onClose={() => setEditing(null)}>
+        <Modal
+          title={`Editar ${singular.toLowerCase()}`}
+          onClose={() => setEditing(null)}
+        >
           <div className="mb-3 flex justify-end">
             <button
               type="button"
@@ -189,6 +241,8 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
           </div>
           <ToolForm
             initial={editing}
+            categories={space.categories}
+            creditCards={space.showCreditCards ? cards : undefined}
             onCancel={() => setEditing(null)}
             onSuccess={() => {
               setEditing(null);
@@ -196,6 +250,12 @@ export function FerramentasPanel({ space }: { space: SpaceConfig }) {
             }}
           />
         </Modal>
+      )}
+      {showCards && (
+        <CreditCardsPanel
+          onClose={() => setShowCards(false)}
+          onChange={fetchCards}
+        />
       )}
     </div>
   );

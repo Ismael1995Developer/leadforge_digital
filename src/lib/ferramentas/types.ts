@@ -33,6 +33,8 @@ export interface ToolDTO
   updatedAt: string;
   deletedAt: string | null;
   clientName?: string | null;
+  /** Nome do cartão vinculado (espaço Particular — ver lib/cartoes). */
+  creditCardName?: string | null;
 }
 
 export interface ToolListFilters {

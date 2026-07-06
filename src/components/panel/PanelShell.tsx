@@ -135,7 +135,7 @@ export function PanelShell({
     },
     {
       href: "/dashboard/ferramentas",
-      label: "Ferramentas",
+      label: space.nav.tools ?? "Ferramentas",
       icon: Wrench,
       show: space.showFinance,
     },

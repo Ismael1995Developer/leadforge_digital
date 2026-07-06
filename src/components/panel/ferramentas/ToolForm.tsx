@@ -15,6 +15,10 @@ interface ClientOption {
   id: string;
   companyName: string;
 }
+interface CreditCardOption {
+  id: string;
+  name: string;
+}
 interface FormValues {
   name: string;
   category: string;
@@ -22,6 +26,7 @@ interface FormValues {
   cycle: ToolCycle;
   dueDay: string;
   clientId: string;
+  creditCardId: string;
   active: boolean;
   notes: string;
 }
@@ -33,6 +38,7 @@ const EMPTY: FormValues = {
   cycle: "MONTHLY",
   dueDay: "",
   clientId: "",
+  creditCardId: "",
   active: true,
   notes: "",
 };
@@ -45,6 +51,7 @@ function dtoToForm(t: ToolDTO): FormValues {
     cycle: t.cycle,
     dueDay: t.dueDay != null ? String(t.dueDay) : "",
     clientId: t.clientId ?? "",
+    creditCardId: t.creditCardId ?? "",
     active: t.active,
     notes: t.notes ?? "",
   };
@@ -56,10 +63,18 @@ const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
 export function ToolForm({
   initial,
+  categories,
+  creditCards,
   onSuccess,
   onCancel,
 }: {
   initial?: ToolDTO;
+  /** Categorias do espaço ativo (space.categories) — substitui a lista fixa
+   *  TOOL_CATEGORIES quando presente, pra bater com o Financeiro. */
+  categories?: string[];
+  /** Cartões cadastrados (espaço Particular) — omitido em espaços sem
+   *  showCreditCards, aí o campo nem aparece. */
+  creditCards?: CreditCardOption[];
   onSuccess: (t: ToolDTO) => void;
   onCancel: () => void;
 }) {
@@ -67,10 +82,11 @@ export function ToolForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
 
+  const baseCategories = categories ?? TOOL_CATEGORIES;
   const categoryOptions =
-    initial?.category && !TOOL_CATEGORIES.includes(initial.category)
-      ? [initial.category, ...TOOL_CATEGORIES]
-      : TOOL_CATEGORIES;
+    initial?.category && !baseCategories.includes(initial.category)
+      ? [initial.category, ...baseCategories]
+      : baseCategories;
 
   const {
     register,
@@ -214,6 +230,28 @@ export function ToolForm({
           ))}
         </select>
       </div>
+
+      {creditCards && (
+        <div>
+          <label className={labelCls} htmlFor="creditCardId">
+            Cartão de crédito
+          </label>
+          <select
+            id="creditCardId"
+            className={inputCls}
+            {...register("creditCardId")}
+          >
+            <option value="" className="bg-navy-950">
+              — não vinculado —
+            </option>
+            {creditCards.map((c) => (
+              <option key={c.id} value={c.id} className="bg-navy-950">
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <label className="flex items-center gap-2 text-sm text-navy-100/70">
         <input

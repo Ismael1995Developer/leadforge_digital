@@ -28,6 +28,7 @@ const toolObject = z.object({
   cycle: z.preprocess(emptyToUndef, z.enum(["MONTHLY", "YEARLY"]).optional()),
   dueDay: optDueDay,
   clientId: optStr(40),
+  creditCardId: optStr(40),
   active: z.preprocess(
     (v) => (v === "" || v == null ? undefined : v),
     z.boolean().optional(),

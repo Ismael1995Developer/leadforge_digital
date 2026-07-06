@@ -176,6 +176,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       accent: "text-emerald-300",
     },
     { label: "A pagar", value: stats?.aPagar ?? 0, accent: "text-orange-300" },
+    { label: "Pago", value: stats?.pago ?? 0, accent: "text-violet-300" },
     {
       label: `Em atraso${stats?.emAtrasoCount ? ` (${stats.emAtrasoCount})` : ""}`,
       value: stats?.emAtrasoTotal ?? 0,
@@ -275,7 +276,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       )}
 
       {/* KPIs */}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         {kpis.map((k) => (
           <div
             key={k.label}

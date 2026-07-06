@@ -53,6 +53,7 @@ export interface FinanceStats {
   aReceber: number;
   recebido: number;
   aPagar: number;
+  pago: number;
   emAtrasoCount: number;
   emAtrasoTotal: number;
   saldoPrevisto: number;

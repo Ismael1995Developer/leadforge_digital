@@ -357,7 +357,7 @@ export async function getFinanceStats(
     filters.year,
   );
 
-  const [aReceber, recebido, aPagar, emAtraso] = await Promise.all([
+  const [aReceber, recebido, aPagar, pago, emAtraso] = await Promise.all([
     prisma.invoice.aggregate({
       _sum: { amount: true },
       where: {
@@ -378,6 +378,12 @@ export async function getFinanceStats(
     }),
     prisma.invoice.aggregate({
       _sum: { amount: true },
+      where: {
+        AND: [base, dateFilter, { type: "PAYABLE", status: "PAID" }],
+      },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
       _count: { _all: true },
       where: {
         AND: [base, dateFilter, { status: "PENDING", dueDate: { lt: today } }],
@@ -393,6 +399,7 @@ export async function getFinanceStats(
     aReceber: aReceberV,
     recebido: n(recebido._sum.amount),
     aPagar: aPagarV,
+    pago: n(pago._sum.amount),
     emAtrasoCount: emAtraso._count._all,
     emAtrasoTotal: n(emAtraso._sum.amount),
     saldoPrevisto: aReceberV - aPagarV,

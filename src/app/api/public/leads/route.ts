@@ -10,6 +10,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handleApiError } from "@/lib/api";
+import { triggerAutomationsByType } from "@/lib/automacoes/repository";
+import { LEAD_NOVO_AUTOMATION_TYPE } from "@/lib/automacoes/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -90,6 +92,16 @@ export async function POST(req: NextRequest) {
         interest: data.description.slice(0, 200),
         nextAction: `Entrar em contato pelo WhatsApp: ${data.whatsapp}`,
       },
+    });
+
+    // Notifica quem cadastrou uma automação de categoria "lead" (N8N →
+    // Telegram/WhatsApp etc.). Nunca falha o cadastro do lead por causa disso.
+    await triggerAutomationsByType("marketing", LEAD_NOVO_AUTOMATION_TYPE, {
+      clientId: client.id,
+      clientName: client.companyName,
+      whatsapp: client.whatsapp,
+      email: client.email,
+      origem,
     });
 
     lastByIp.set(ip, Date.now());

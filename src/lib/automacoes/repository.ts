@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import type { Automation, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import type { SpaceId } from "@/lib/spaces/config";
 import {
   n8nHealth,
   latestExecutionByWorkflow,
@@ -207,4 +208,64 @@ export async function triggerAutomation(
   );
 
   return { ok: result.ok, status: result.status };
+}
+
+/**
+ * Dispara sozinha toda automação ativa de uma categoria (`type`) num espaço —
+ * ex.: `LEAD_NOVO_AUTOMATION_TYPE` quando `/api/public/leads` cria um lead.
+ * Roda fora do contexto de sessão/cookie (rota pública), por isso recebe
+ * `space` explícito em vez de `getActiveSpaceId()` (mesmo motivo do
+ * `spaceOverride` em `generateRecurringInvoices`, financeiro/repository.ts).
+ * Nunca lança: o gatilho de negócio (criar o lead) não pode falhar por causa
+ * de automação/N8N fora do ar. Retorna quantas dispararam com sucesso.
+ */
+export async function triggerAutomationsByType(
+  space: SpaceId,
+  type: string,
+  payload?: Record<string, unknown>,
+): Promise<number> {
+  try {
+    const automations = await prisma.automation.findMany({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        type,
+        active: true,
+        deletedAt: null,
+        webhookUrl: { not: null },
+      },
+    });
+
+    let triggered = 0;
+    for (const a of automations) {
+      try {
+        const result = await triggerWebhook(a.webhookUrl!, {
+          automationId: a.id,
+          type,
+          at: new Date().toISOString(),
+          ...payload,
+        });
+        await recordRun(
+          a.id,
+          result.ok ? "triggered" : "error",
+          type,
+          { httpStatus: result.status, ...payload },
+          result.ok ? undefined : (result.error ?? `HTTP ${result.status}`),
+        );
+        if (result.ok) triggered++;
+      } catch (err) {
+        console.error(
+          `[automacoes] Falha ao disparar automação ${a.id} (${type}):`,
+          err,
+        );
+      }
+    }
+    return triggered;
+  } catch (err) {
+    console.error(
+      `[automacoes] Falha ao buscar automações da categoria ${type}:`,
+      err,
+    );
+    return 0;
+  }
 }

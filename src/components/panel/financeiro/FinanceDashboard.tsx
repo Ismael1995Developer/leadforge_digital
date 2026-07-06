@@ -9,72 +9,31 @@ import {
   LineChart,
 } from "lucide-react";
 import { Kpi, Distribution } from "@/components/panel/Dashboard";
-import type {
-  ExpenseRankItem,
-  PersonalFinanceDashboard,
-} from "@/lib/financeiro/dashboard";
+import type { PersonalFinanceDashboard } from "@/lib/financeiro/dashboard";
+import { brl, MONTH_OPTIONS } from "@/lib/financeiro/format";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
-const brl = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
-
-const fmtDate = (iso: string) =>
-  new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: "UTC",
-  }).format(new Date(iso));
-
-function ExpenseRankList({
-  title,
-  items,
-}: {
-  title: string;
-  items: ExpenseRankItem[];
-}) {
-  return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-      <h2 className="mb-3 text-sm font-semibold text-white">{title}</h2>
-      {items.length === 0 ? (
-        <p className="text-sm text-navy-100/40">Nenhum gasto no período.</p>
-      ) : (
-        <ol className="space-y-2">
-          {items.map((item, index) => (
-            <li
-              key={item.id}
-              className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.03] px-3 py-2"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-white">
-                  {index + 1}. {item.description}
-                </p>
-                <p className="truncate text-xs text-navy-100/40">
-                  {item.category ?? "Sem categoria"} • {fmtDate(item.dueDate)}
-                </p>
-              </div>
-              <span className="shrink-0 text-sm font-semibold text-orange-200">
-                {brl.format(item.amount)}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  );
-}
+const nowUTC = new Date();
+const CURRENT_MONTH = String(nowUTC.getMonth() + 1).padStart(2, "0");
+const CURRENT_YEAR = String(nowUTC.getFullYear());
 
 export function FinanceDashboard({ space }: { space: SpaceConfig }) {
   const [data, setData] = useState<PersonalFinanceDashboard | null>(null);
   const [loading, setLoading] = useState(true);
+  const [monthFilter, setMonthFilter] = useState(CURRENT_MONTH);
+  const [yearFilter, setYearFilter] = useState(CURRENT_YEAR);
 
   useEffect(() => {
-    fetch("/api/painel/dashboard/financeiro")
+    const params = new URLSearchParams();
+    if (monthFilter) params.set("month", monthFilter);
+    params.set("year", yearFilter);
+    fetch(`/api/painel/dashboard/financeiro?${params.toString()}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setData(j))
       .finally(() => setLoading(false));
-  }, []);
+  }, [monthFilter, yearFilter]);
+
+  const availableYears = data?.availableYears ?? [CURRENT_YEAR];
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
@@ -126,36 +85,55 @@ export function FinanceDashboard({ space }: { space: SpaceConfig }) {
         </div>
       </div>
 
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+        <select
+          value={monthFilter}
+          onChange={(e) => setMonthFilter(e.target.value)}
+          className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+        >
+          <option value="" className="bg-navy-950">
+            Ano inteiro
+          </option>
+          {MONTH_OPTIONS.map((label, idx) => (
+            <option
+              key={label}
+              value={String(idx + 1).padStart(2, "0")}
+              className="bg-navy-950"
+            >
+              {label}
+            </option>
+          ))}
+        </select>
+        <select
+          value={yearFilter}
+          onChange={(e) => setYearFilter(e.target.value)}
+          className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+        >
+          {availableYears.map((y) => (
+            <option key={y} value={y} className="bg-navy-950">
+              {y}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {loading ? (
         <p className="text-sm text-navy-100/40">Carregando métricas...</p>
       ) : (data?.gastosPorCategoria.length ?? 0) === 0 ? (
         <div className="rounded-2xl border border-white/10 bg-white/5 p-8 text-center">
           <p className="text-sm text-navy-100/50">
-            Nenhum gasto categorizado este mês ainda.
+            Nenhum gasto categorizado em {data?.periodoLabel} ainda.
           </p>
         </div>
       ) : (
         <Distribution
-          title="Gastos por categoria (este mês)"
+          title={`Top gastos por categoria — ${data?.periodoLabel}`}
           rows={(data?.gastosPorCategoria ?? []).map((g) => ({
             label: g.category,
             value: g.total,
             display: brl.format(g.total),
           }))}
         />
-      )}
-
-      {!loading && (
-        <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <ExpenseRankList
-            title="Top 10 maiores gastos do mês"
-            items={data?.maioresGastosMes ?? []}
-          />
-          <ExpenseRankList
-            title="Top 10 maiores gastos do ano"
-            items={data?.maioresGastosAno ?? []}
-          />
-        </div>
       )}
     </div>
   );

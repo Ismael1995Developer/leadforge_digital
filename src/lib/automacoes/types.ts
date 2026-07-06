@@ -4,6 +4,14 @@
 
 import type { Automation, AutomationRun } from "@prisma/client";
 
+/**
+ * Categoria (`Automation.type`) que dispara sozinha quando um lead novo chega
+ * pelo formulário público (`/api/public/leads`) — ver `triggerAutomationsByType`
+ * em `repository.ts`. Pra uma automação disparar automaticamente nesse gatilho,
+ * cadastre-a com essa categoria exata no campo "Categoria" do formulário.
+ */
+export const LEAD_NOVO_AUTOMATION_TYPE = "lead";
+
 export interface AutomationRunDTO
   extends Omit<AutomationRun, "runAt" | "payload"> {
   runAt: string;

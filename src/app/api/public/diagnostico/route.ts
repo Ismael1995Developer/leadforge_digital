@@ -15,6 +15,8 @@ import {
   isPublicHttpUrl,
 } from "@/lib/diagnostico/audit";
 import type { DiagnosticResult } from "@/lib/diagnostico/types";
+import { triggerAutomationsByType } from "@/lib/automacoes/repository";
+import { LEAD_NOVO_AUTOMATION_TYPE } from "@/lib/automacoes/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -145,6 +147,16 @@ export async function POST(req: NextRequest) {
           interest: `Nota ${result.score}/100 — ${result.url}`,
           nextAction: `Apresentar diagnóstico e proposta. WhatsApp: ${data.whatsapp}`,
         },
+      });
+
+      // Notifica quem cadastrou uma automação de categoria "lead" (N8N →
+      // Telegram/WhatsApp etc.). Nunca falha o diagnóstico por causa disso.
+      await triggerAutomationsByType("marketing", LEAD_NOVO_AUTOMATION_TYPE, {
+        clientId: client.id,
+        clientName: client.companyName,
+        whatsapp: client.whatsapp,
+        email: client.email,
+        origem: "Diagnóstico digital",
       });
     } catch {
       // Não falha o diagnóstico se o registro do lead der erro.

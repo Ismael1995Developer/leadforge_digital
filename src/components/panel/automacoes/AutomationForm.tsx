@@ -145,6 +145,11 @@ export function AutomationForm({
           placeholder="lead, cobrança, relatório..."
           {...register("type")}
         />
+        <p className="mt-1 text-xs text-navy-100/40">
+          Categoria <span className="text-navy-100/60">lead</span> dispara
+          sozinha (sem precisar clicar em &quot;Executar agora&quot;) sempre que
+          um lead novo chegar pelo site ou pelo Diagnóstico digital.
+        </p>
       </div>
 
       <div>

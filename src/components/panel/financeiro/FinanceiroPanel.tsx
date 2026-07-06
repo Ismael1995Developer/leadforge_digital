@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useRef } from "react";
+import { Fragment, useCallback, useEffect, useState, useRef } from "react";
 import { Wallet, Plus, Trash2, Check, RefreshCw } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
@@ -10,6 +10,7 @@ import {
   type InvoiceType,
   type FinanceStats,
 } from "@/lib/financeiro/types";
+import { groupByMonth } from "@/lib/financeiro/dateGroups";
 import { brl, fmtDate } from "@/lib/financeiro/format";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
@@ -241,76 +242,92 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
                 </tr>
               </thead>
               <tbody>
-                {invoices.map((i) => (
-                  <tr
-                    key={i.id}
-                    onClick={() => setEditing(i)}
-                    className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
-                  >
-                    <td className="px-4 py-3 font-medium text-white">
-                      <span
-                        className={`mr-2 inline-block h-2 w-2 rounded-full ${
-                          i.type === "RECEIVABLE"
-                            ? "bg-cyan-400"
-                            : "bg-orange-400"
-                        }`}
-                      />
-                      {i.description}
-                      {i.category && (
-                        <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-normal text-navy-100/50">
-                          {i.category}
+                {groupByMonth(invoices).map((group) => (
+                  <Fragment key={group.key}>
+                    <tr className="border-b border-white/10 bg-white/[0.03]">
+                      <td
+                        colSpan={space.showClients ? 6 : 5}
+                        className="px-4 py-2 text-xs font-semibold text-navy-100/70"
+                      >
+                        {group.label}
+                        <span className="ml-3 font-normal text-navy-100/40">
+                          Receitas: {brl.format(group.totalReceivable)} ·
+                          Despesas: {brl.format(group.totalPayable)}
                         </span>
-                      )}
-                      {i.recurring && (
-                        <span className="ml-2 text-[10px] uppercase text-navy-100/30">
-                          recorrente
-                        </span>
-                      )}
-                    </td>
-                    {space.showClients && (
-                      <td className="px-4 py-3 text-navy-100/60">
-                        {i.clientName || "—"}
                       </td>
-                    )}
-                    <td className="px-4 py-3 text-navy-100/70">
-                      {brl.format(i.amount)}
-                    </td>
-                    <td
-                      className={`px-4 py-3 ${i.overdue ? "font-medium text-red-300" : "text-navy-100/60"}`}
-                    >
-                      {fmtDate(i.dueDate)}
-                    </td>
-                    <td className="px-4 py-3">
-                      {i.status === "PAID" ? (
-                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
-                          Pago
-                        </span>
-                      ) : i.overdue ? (
-                        <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-300">
-                          Em atraso
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/60">
-                          {INVOICE_STATUS_LABELS[i.status]}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {i.status === "PENDING" && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            markPaid(i.id);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
+                    </tr>
+                    {group.items.map((i) => (
+                      <tr
+                        key={i.id}
+                        onClick={() => setEditing(i)}
+                        className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
+                      >
+                        <td className="px-4 py-3 font-medium text-white">
+                          <span
+                            className={`mr-2 inline-block h-2 w-2 rounded-full ${
+                              i.type === "RECEIVABLE"
+                                ? "bg-cyan-400"
+                                : "bg-orange-400"
+                            }`}
+                          />
+                          {i.description}
+                          {i.category && (
+                            <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-normal text-navy-100/50">
+                              {i.category}
+                            </span>
+                          )}
+                          {i.recurring && (
+                            <span className="ml-2 text-[10px] uppercase text-navy-100/30">
+                              recorrente
+                            </span>
+                          )}
+                        </td>
+                        {space.showClients && (
+                          <td className="px-4 py-3 text-navy-100/60">
+                            {i.clientName || "—"}
+                          </td>
+                        )}
+                        <td className="px-4 py-3 text-navy-100/70">
+                          {brl.format(i.amount)}
+                        </td>
+                        <td
+                          className={`px-4 py-3 ${i.overdue ? "font-medium text-red-300" : "text-navy-100/60"}`}
                         >
-                          <Check className="h-3.5 w-3.5" />
-                          Pago
-                        </button>
-                      )}
-                    </td>
-                  </tr>
+                          {fmtDate(i.dueDate)}
+                        </td>
+                        <td className="px-4 py-3">
+                          {i.status === "PAID" ? (
+                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+                              Pago
+                            </span>
+                          ) : i.overdue ? (
+                            <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-300">
+                              Em atraso
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/60">
+                              {INVOICE_STATUS_LABELS[i.status]}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {i.status === "PENDING" && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                markPaid(i.id);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Pago
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

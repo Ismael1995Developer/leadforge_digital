@@ -81,6 +81,9 @@ export interface SpaceConfig {
   showAssignee?: boolean;
   /** Exibe a aba "Planejamento" (contas a pagar agrupadas por mês). */
   showBillPlanning?: boolean;
+  /** Troca o Dashboard (visão geral) padrão de Tarefas/Projetos por uma visão
+   *  financeira (receita/despesa do mês e ano, saldo por categoria). */
+  showFinanceDashboard?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Sugestões de categoria de lançamento no Financeiro (mesmo padrão de
@@ -263,6 +266,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCrm: false,
     showFinance: true,
     showBillPlanning: true,
+    showFinanceDashboard: true,
     showAccessVault: true,
     showAutomations: false,
     showFiles: true,
@@ -274,6 +278,17 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       "Lazer",
       "Educação",
       "Assinaturas",
+      "Energia Elétrica",
+      "Internet",
+      "Cartão de Crédito",
+      "Prestação Apartamento",
+      "Prestação Carro",
+      "Dívida",
+      "Impostos (IPTU/IPVA)",
+      "Multas de Trânsito",
+      "Religião",
+      "Investimentos",
+      "Fundo de Reserva",
       "Outros",
     ],
     segments: [],

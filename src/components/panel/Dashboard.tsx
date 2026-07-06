@@ -27,7 +27,7 @@ const PRIORITY_BAR: Record<Priority, string> = {
   LOW: "bg-navy-100/40",
 };
 
-function Kpi({
+export function Kpi({
   icon: Icon,
   label,
   value,
@@ -50,12 +50,12 @@ function Kpi({
 }
 
 /** Lista de distribuição com barra proporcional. */
-function Distribution({
+export function Distribution({
   title,
   rows,
 }: {
   title: string;
-  rows: { label: string; value: number; bar?: string }[];
+  rows: { label: string; value: number; display?: string; bar?: string }[];
 }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
@@ -66,7 +66,9 @@ function Distribution({
           <div key={r.label}>
             <div className="mb-1 flex items-center justify-between text-xs">
               <span className="text-navy-100/60">{r.label}</span>
-              <span className="font-medium text-white">{r.value}</span>
+              <span className="font-medium text-white">
+                {r.display ?? r.value}
+              </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
               <div

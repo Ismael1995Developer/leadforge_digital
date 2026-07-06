@@ -9,26 +9,26 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  password  String
-  name      String   @default("Admin")
-  role      String   @default("admin") // "admin" | "colaborador"
+  id                   String    @id @default(cuid())
+  email                String    @unique
+  password             String
+  name                 String    @default("Admin")
+  role                 String    @default("admin") // "admin" | "colaborador"
   // Espaços que o colaborador pode acessar (marketing|solar|myfamily).
   // Admin ignora esta lista (vê todos). Vazio + colaborador = sem acesso.
-  spaces    String[] @default([])
+  spaces               String[]  @default([])
   // Espaços cujo WhatsApp o colaborador pode ver/usar — subconjunto de
   // `spaces`, liberado à parte pelo admin (ver src/lib/whatsapp/guard.ts).
   // Admin ignora esta lista (vê o WhatsApp de todos). Vazio = nenhum.
-  whatsappSpaces String[] @default([])
-  active    Boolean  @default(true) // desligar acesso sem apagar o usuário
+  whatsappSpaces       String[]  @default([])
+  active               Boolean   @default(true) // desligar acesso sem apagar o usuário
   // Verificação em duas etapas (TOTP). Opt-in: vazio = login só com senha.
-  twoFactorEnabled     Boolean  @default(false)
+  twoFactorEnabled     Boolean   @default(false)
   twoFactorSecret      String? // segredo TOTP CRIPTOGRAFADO (AES-256-GCM)
-  twoFactorBackupCodes String[] @default([]) // códigos de recuperação (bcrypt)
-  lastLoginAt DateTime? // último login bem-sucedido (null = nunca logou)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  twoFactorBackupCodes String[]  @default([]) // códigos de recuperação (bcrypt)
+  lastLoginAt          DateTime? // último login bem-sucedido (null = nunca logou)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
   passwordResetTokens PasswordResetToken[]
   schedule            WorkSchedule?
@@ -38,10 +38,10 @@ model User {
 // Jornada/horário de trabalho de um colaborador. Define a janela de expediente,
 // os intervalos (almoço etc.) e se o cronômetro deve pausar sozinho fora dela.
 model WorkSchedule {
-  id        String   @id @default(cuid())
-  userId    String   @unique
-  workDays  Int[]    @default([1, 2, 3, 4, 5]) // 0=domingo … 6=sábado
-  workStart String   @default("08:00") // HH:MM
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  workDays       Int[]    @default([1, 2, 3, 4, 5]) // 0=domingo … 6=sábado
+  workStart      String   @default("08:00") // HH:MM
   workEnd        String   @default("18:00") // HH:MM
   breaks         Json? // [{ start: "HH:MM", end: "HH:MM", label }]
   autoPause      Boolean  @default(true) // pausar cronômetros fora do expediente/intervalo
@@ -88,17 +88,17 @@ model Client {
   updatedAt   DateTime     @updatedAt
   deletedAt   DateTime? // soft delete (nunca apagar histórico)
 
-  tasks            Task[]
-  deals            Deal[]
-  proposals        Proposal[]
-  invoices         Invoice[]
-  tools            Tool[]
-  accesses         ClientAccess[]
-  projects         Project[]
-  projectDocuments ProjectDocument[]
-  adCampaigns      AdCampaign[]
-  adBudgets        AdBudget[]
-  adGoals          AdGoals?
+  tasks                 Task[]
+  deals                 Deal[]
+  proposals             Proposal[]
+  invoices              Invoice[]
+  tools                 Tool[]
+  accesses              ClientAccess[]
+  projects              Project[]
+  projectDocuments      ProjectDocument[]
+  adCampaigns           AdCampaign[]
+  adBudgets             AdBudget[]
+  adGoals               AdGoals?
   onboardingSubmissions OnboardingSubmission[]
 
   @@index([tenantId, space, status])
@@ -499,26 +499,26 @@ model OnboardingDocument {
 // Contas a receber/pagar. "Em atraso" é derivado (PENDING + dueDate < hoje),
 // não é um status armazenado — evita precisar de cron pra virar o status.
 model Invoice {
-  id          String        @id @default(cuid())
-  tenantId    String        @default("leadforge")
-  space       String        @default("marketing")
-  clientId    String?
-  type        InvoiceType   @default(RECEIVABLE)
-  description String
-  amount      Decimal       @db.Decimal(10, 2)
-  dueDate     DateTime
-  status      InvoiceStatus @default(PENDING)
-  paidAt      DateTime?
-  recurring   Boolean       @default(false) // cobrança recorrente
-  recurringSpawned Boolean   @default(false) // já gerou a próxima ocorrência
-  category    String? // moradia, alimentação, transporte... (livre por espaço)
-  toolId      String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
-  proposalId  String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
-  notes       String?
-  createdById String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  deletedAt   DateTime?
+  id               String        @id @default(cuid())
+  tenantId         String        @default("leadforge")
+  space            String        @default("marketing")
+  clientId         String?
+  type             InvoiceType   @default(RECEIVABLE)
+  description      String
+  amount           Decimal       @db.Decimal(10, 2)
+  dueDate          DateTime
+  status           InvoiceStatus @default(PENDING)
+  paidAt           DateTime?
+  recurring        Boolean       @default(false) // cobrança recorrente
+  recurringSpawned Boolean       @default(false) // já gerou a próxima ocorrência
+  category         String? // moradia, alimentação, transporte... (livre por espaço)
+  toolId           String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
+  proposalId       String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
+  notes            String?
+  createdById      String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  deletedAt        DateTime?
 
   client Client? @relation(fields: [clientId], references: [id])
 
@@ -577,23 +577,47 @@ model AutomationRun {
 // Custos fixos (Canva, ChatGPT, N8N, VPS, domínios...). Total mensal derivado
 // do ciclo (anual = custo/12).
 model Tool {
+  id           String    @id @default(cuid())
+  tenantId     String    @default("leadforge")
+  space        String    @default("marketing")
+  name         String
+  category     String? // design, IA, infra, domínio...
+  cost         Decimal   @db.Decimal(10, 2)
+  cycle        ToolCycle @default(MONTHLY)
+  dueDay       Int? // dia de vencimento (1-31)
+  clientId     String? // repassado a um cliente
+  creditCardId String? // cartão em que a assinatura é cobrada (espaço Particular)
+  active       Boolean   @default(true)
+  notes        String?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  client     Client?     @relation(fields: [clientId], references: [id])
+  creditCard CreditCard? @relation(fields: [creditCardId], references: [id])
+
+  @@index([tenantId, space, active])
+}
+
+// Cadastro de cartões de crédito (espaço Particular) — a que assinatura/
+// ferramenta (Tool) se vincula pra saber onde a cobrança cai.
+model CreditCard {
   id          String    @id @default(cuid())
   tenantId    String    @default("leadforge")
-  space       String    @default("marketing")
-  name        String
-  category    String? // design, IA, infra, domínio...
-  cost        Decimal   @db.Decimal(10, 2)
-  cycle       ToolCycle @default(MONTHLY)
-  dueDay      Int? // dia de vencimento (1-31)
-  clientId    String? // repassado a um cliente
+  space       String    @default("particular")
+  name        String // Nubank, Itaú Click...
+  brand       String? // Visa, Mastercard, Elo...
+  lastDigits  String? // últimos 4 dígitos
+  closingDay  Int? // dia de fechamento da fatura (1-31)
+  dueDay      Int? // dia de vencimento da fatura (1-31)
   active      Boolean   @default(true)
-  notes       String?
   createdById String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
-  client Client? @relation(fields: [clientId], references: [id])
+  tools Tool[]
 
   @@index([tenantId, space, active])
 }
@@ -925,10 +949,10 @@ model WaFlow {
 }
 
 model WaFlowStep {
-  id     String @id @default(cuid())
-  flowId String
-  order  Int
-  text   String @db.Text
+  id          String   @id @default(cuid())
+  flowId      String
+  order       Int
+  text        String   @db.Text
   // Minutos de espera DEPOIS de mandar este step até mandar o próximo (0 = imediato).
   waitMinutes Int      @default(0)
   createdAt   DateTime @default(now())
@@ -940,10 +964,10 @@ model WaFlowStep {
 }
 
 model WaFlowInstance {
-  id     String @id @default(cuid())
-  flowId String
-  space  String
-  chatId String // jid da conversa
+  id         String    @id @default(cuid())
+  flowId     String
+  space      String
+  chatId     String // jid da conversa
   // Índice do último step já enviado.
   stepIndex  Int       @default(0)
   status     String    @default("running") // running | completed
@@ -966,23 +990,23 @@ model WaFlowInstance {
 // Config-driven por template (3 built-in + customizáveis). Reutilizável nos 3
 // espaços (marketing | solar | myfamily).
 model Meeting {
-  id          String        @id @default(cuid())
-  tenantId    String        @default("leadforge")
-  space       String // marketing | solar | myfamily
-  taskId      String? // tarefa-âncora que carrega o tempo cronometrado (→ Jornada)
-  templateRef String? // slug do built-in ou MeetingTemplate.id usado
-  title       String
-  status      MeetingStatus @default(IN_PROGRESS)
-  answers     Json? // respostas das perguntas [{ id, label, value }]
-  items       Json? // itens de checklist/pauta [{ id, text, note, done }]
-  notes       String? // anotações livres da reunião
-  startedAt   DateTime      @default(now())
-  endedAt     DateTime?
-  durationSeconds Int       @default(0) // duração final (do total da tarefa-âncora)
-  createdById String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  deletedAt   DateTime? // soft delete
+  id              String        @id @default(cuid())
+  tenantId        String        @default("leadforge")
+  space           String // marketing | solar | myfamily
+  taskId          String? // tarefa-âncora que carrega o tempo cronometrado (→ Jornada)
+  templateRef     String? // slug do built-in ou MeetingTemplate.id usado
+  title           String
+  status          MeetingStatus @default(IN_PROGRESS)
+  answers         Json? // respostas das perguntas [{ id, label, value }]
+  items           Json? // itens de checklist/pauta [{ id, text, note, done }]
+  notes           String? // anotações livres da reunião
+  startedAt       DateTime      @default(now())
+  endedAt         DateTime?
+  durationSeconds Int           @default(0) // duração final (do total da tarefa-âncora)
+  createdById     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  deletedAt       DateTime? // soft delete
 
   @@index([tenantId, space, status])
 }

@@ -13,7 +13,10 @@ import type { ToolCreateInput, ToolUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
 
-type ToolWithClient = Tool & { client?: { companyName: string } | null };
+type ToolWithClient = Tool & {
+  client?: { companyName: string } | null;
+  creditCard?: { name: string } | null;
+};
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -81,11 +84,13 @@ export function toToolDTO(t: ToolWithClient): ToolDTO {
     updatedAt: t.updatedAt.toISOString(),
     deletedAt: t.deletedAt ? t.deletedAt.toISOString() : null,
     clientName: t.client?.companyName ?? null,
+    creditCardName: t.creditCard?.name ?? null,
   };
 }
 
 const includeClient = {
   client: { select: { companyName: true } },
+  creditCard: { select: { name: true } },
 } satisfies Prisma.ToolInclude;
 
 export async function listTools(

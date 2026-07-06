@@ -84,10 +84,16 @@ export interface SpaceConfig {
   /** Troca o Dashboard (visão geral) padrão de Tarefas/Projetos por uma visão
    *  financeira (receita/despesa do mês e ano, saldo por categoria). */
   showFinanceDashboard?: boolean;
+  /** Exibe o cadastro de Cartões de Crédito e o vínculo de cartão nas
+   *  Ferramentas/Assinaturas (espaço Particular). */
+  showCreditCards?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Sugestões de categoria de lançamento no Financeiro (mesmo padrão de
-   *  `segments`, mas para o módulo Financeiro em vez de Clientes). */
+   *  `segments`, mas para o módulo Financeiro em vez de Clientes). Quando
+   *  presente, também é reaproveitada pelo módulo Ferramentas/Assinaturas
+   *  em vez da lista fixa (TOOL_CATEGORIES) — assim o Invoice sincronizado
+   *  usa uma categoria que já existe no Financeiro deste espaço. */
   categories?: string[];
   /** Rótulos das abas que mudam por espaço. */
   nav: {
@@ -97,6 +103,9 @@ export interface SpaceConfig {
     board: string;
     /** Aba Financeiro — default "Financeiro" quando ausente. */
     finance?: string;
+    /** Aba Ferramentas — default "Ferramentas" quando ausente (ex.:
+     *  "Assinaturas" no espaço Particular). */
+    tools?: string;
   };
   board: {
     /** Colunas exibidas no Kanban, na ordem. */
@@ -270,6 +279,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showAccessVault: true,
     showAutomations: false,
     showFiles: true,
+    showCreditCards: true,
     categories: [
       "Moradia",
       "Alimentação",
@@ -292,7 +302,12 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       "Outros",
     ],
     segments: [],
-    nav: { home: "Meu Dia", board: "Tarefas", finance: "Financeiro Pessoal" },
+    nav: {
+      home: "Meu Dia",
+      board: "Tarefas",
+      finance: "Financeiro Pessoal",
+      tools: "Assinaturas",
+    },
     board: {
       columns: [
         { status: "TODO", label: "A Fazer" },

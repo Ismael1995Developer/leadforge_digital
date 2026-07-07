@@ -1037,3 +1037,31 @@ model MeetingTemplate {
 
   @@index([tenantId, space, active])
 }
+
+// ---------- PAGAMENTOS (gateway reutilizável — Mercado Pago) ----------
+// Registra cada cobrança criada pelo módulo de pagamentos (src/lib/pagamentos).
+// Provider-agnóstico (hoje só mercadopago); externalId = id do pagamento no
+// provedor. O webhook atualiza status pelo externalId.
+model Payment {
+  id           String   @id @default(cuid())
+  tenantId     String   @default("leadforge")
+  space        String? // espaço de origem (marketing/solar/particular…), opcional
+  provider     String   @default("mercadopago")
+  externalId   String?  @unique // id do pagamento no provedor (Mercado Pago)
+  status       String // pending|approved|authorized|in_process|rejected|refunded|cancelled
+  statusDetail String?
+  amount       Decimal  @db.Decimal(10, 2)
+  currency     String   @default("BRL")
+  description  String?
+  method       String? // pix | credit_card | debit_card | boleto | account_money
+  payerEmail   String?
+  reference    String? // referência nossa (ex.: "curso:123", orderId)
+  metadata     Json? // dados livres da feature que originou
+  rawPayload   Json? // resposta bruta do provedor (auditoria)
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([tenantId, status])
+  @@index([externalId])
+}

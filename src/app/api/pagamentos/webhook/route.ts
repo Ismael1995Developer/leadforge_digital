@@ -1,0 +1,73 @@
+/**
+ * POST /api/pagamentos/webhook — notificação do Mercado Pago. NÃO confia no
+ * corpo: pega o id do pagamento, RE-BUSCA no MP (com nosso access token) e
+ * atualiza o Payment local pelo externalId. Valida a assinatura `x-signature`
+ * se MERCADOPAGO_WEBHOOK_SECRET estiver setado. Responde 200 sempre (o MP
+ * reenvia em erro; um 200 rápido evita retries desnecessários).
+ *
+ * Configurar no painel do Mercado Pago apontando para
+ * https://ismaelcode.dev.br/api/pagamentos/webhook (evento: payments).
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import {
+  gateway,
+  paymentsConfigured,
+  updatePaymentByExternalId,
+  verifyMercadoPagoWebhook,
+  mpWebhookSecret,
+} from "@/lib/pagamentos";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  try {
+    if (!paymentsConfigured()) {
+      return NextResponse.json({ ok: true, skipped: "not_configured" });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const body = await req.json().catch(() => ({}));
+
+    // O MP manda o id ora no query (?data.id=), ora no corpo (data.id / id).
+    const dataId =
+      searchParams.get("data.id") ||
+      searchParams.get("id") ||
+      body?.data?.id ||
+      body?.id ||
+      null;
+
+    // Só nos interessa evento de pagamento.
+    const type = searchParams.get("type") || body?.type || body?.topic;
+    if (type && !String(type).includes("payment")) {
+      return NextResponse.json({ ok: true, ignored: type });
+    }
+
+    const valid = verifyMercadoPagoWebhook({
+      secret: mpWebhookSecret(),
+      xSignature: req.headers.get("x-signature"),
+      xRequestId: req.headers.get("x-request-id"),
+      dataId: dataId ? String(dataId) : null,
+    });
+    if (!valid) {
+      return NextResponse.json(
+        { error: "assinatura inválida" },
+        { status: 401 },
+      );
+    }
+
+    if (dataId) {
+      const result = await gateway.getPayment(String(dataId));
+      if (result.externalId) {
+        await updatePaymentByExternalId(result.externalId, result);
+      }
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    // Nunca devolve 5xx pro MP por erro nosso — logamos e seguimos.
+    console.error("[pagamentos/webhook] erro:", err);
+    return NextResponse.json({ ok: true });
+  }
+}

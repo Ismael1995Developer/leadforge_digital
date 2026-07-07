@@ -38,9 +38,14 @@ export async function POST(req: NextRequest) {
       body?.id ||
       null;
 
-    // Só nos interessa evento de pagamento.
+    // Só nos interessa evento de pedido/pagamento (API Orders manda
+    // "type=order"; a API clássica manda "payment" — aceitamos os dois).
     const type = searchParams.get("type") || body?.type || body?.topic;
-    if (type && !String(type).includes("payment")) {
+    if (
+      type &&
+      !String(type).includes("payment") &&
+      !String(type).includes("order")
+    ) {
       return NextResponse.json({ ok: true, ignored: type });
     }
 

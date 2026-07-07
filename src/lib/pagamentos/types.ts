@@ -25,6 +25,8 @@ export interface CreatePaymentInput {
   token?: string;
   /** Ex.: "visa", "master", "pix". */
   paymentMethodId: string;
+  /** Tipo do meio de pagamento: "credit_card" | "debit_card" | "bank_transfer" | "ticket". A API Orders do MP exige esse campo (não infere pelo id). */
+  paymentType: string;
   /** Parcelas (cartão). Default 1. */
   installments?: number;
   /** E-mail do pagador (obrigatório no MP). */
@@ -56,6 +58,12 @@ export interface PaymentResult {
     qrCodeBase64?: string; // imagem base64 do QR
     ticketUrl?: string;
   };
+  /**
+   * Desafio 3DS pendente (cartão). Quando presente, o checkout deve abrir a
+   * `url` num iframe e aguardar a conclusão antes de saber o status final —
+   * ver ThreeDsChallenge.tsx.
+   */
+  threeDs?: { url: string };
   /** Resposta bruta do provedor (auditoria). */
   raw?: unknown;
 }

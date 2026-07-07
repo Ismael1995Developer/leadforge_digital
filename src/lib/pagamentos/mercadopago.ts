@@ -1,13 +1,18 @@
 /**
- * Implementação Mercado Pago do gateway (Checkout Transparente / Payment API).
- * SDK oficial v2 (`mercadopago`). Só backend (usa o access token secreto).
+ * Implementação Mercado Pago do gateway (Checkout Transparente / API Orders).
+ * SDK oficial v3 (`mercadopago`). Só backend (usa o access token secreto).
  *
- * O Payment Brick tokeniza o cartão no navegador; aqui criamos o pagamento de
- * fato via API. Pix/boleto não têm token — o MP devolve o QR/linha digitável.
+ * A aplicação do usuário está provisionada para a **API Orders**
+ * (`/v1/orders`), não a API clássica de Pagamentos (`/v1/payments`) — esta
+ * última responde 401 "Unauthorized use of live credentials" mesmo com
+ * credencial de teste válida (confirmado via diagnóstico direto na API).
+ * O Payment Brick tokeniza o cartão no navegador; aqui criamos o "pedido" de
+ * fato via API. Pix não tem token — o MP devolve o QR/copia-e-cola dentro de
+ * `transactions.payments[0].payment_method`.
  */
 
 import crypto from "node:crypto";
-import { MercadoPagoConfig, Payment } from "mercadopago";
+import { MercadoPagoConfig, Order } from "mercadopago";
 import { mpAccessToken } from "./config";
 import type {
   CreatePaymentInput,
@@ -24,85 +29,109 @@ function client(): MercadoPagoConfig {
   return new MercadoPagoConfig({ accessToken });
 }
 
-/** payment_type_id do MP → método normalizado nosso. */
-function normalizeMethod(paymentTypeId?: string): string | undefined {
-  switch (paymentTypeId) {
+/** Nosso `paymentType` (credit_card/debit_card/bank_transfer/ticket) → método normalizado. */
+function normalizeMethod(paymentType?: string): string | undefined {
+  switch (paymentType) {
     case "credit_card":
       return "credit_card";
     case "debit_card":
       return "debit_card";
     case "bank_transfer":
-    case "digital_currency":
       return "pix";
     case "ticket":
       return "boleto";
-    case "account_money":
-      return "account_money";
     default:
-      return paymentTypeId ?? undefined;
+      return paymentType ?? undefined;
   }
 }
 
-// MP e nosso PaymentStatus usam as mesmas strings; esta função só garante o
-// tipo (qualquer valor inesperado cai em "pending" pra não quebrar).
-const KNOWN_STATUSES: PaymentStatus[] = [
-  "pending",
-  "approved",
-  "authorized",
-  "in_process",
-  "in_mediation",
-  "rejected",
-  "cancelled",
-  "refunded",
-  "charged_back",
-];
-function normalizeStatus(status?: string): PaymentStatus {
-  return KNOWN_STATUSES.includes(status as PaymentStatus)
-    ? (status as PaymentStatus)
-    : "pending";
+// Status de order da API Orders → nosso PaymentStatus normalizado.
+const STATUS_MAP: Record<string, PaymentStatus> = {
+  processed: "approved",
+  action_required: "pending",
+  created: "pending",
+  expired: "cancelled",
+  cancelled: "cancelled",
+};
+function normalizeStatus(
+  status?: string,
+  statusDetail?: string,
+): PaymentStatus {
+  if (statusDetail === "rejected" || statusDetail?.startsWith("cc_rejected"))
+    return "rejected";
+  if (statusDetail === "accredited") return "approved";
+  if (status && STATUS_MAP[status]) return STATUS_MAP[status];
+  return "pending";
 }
 
-interface MpPaymentResponse {
-  id?: number | string;
+interface MpOrderPaymentMethod {
+  type?: string;
+  qr_code?: string;
+  qr_code_base64?: string;
+  ticket_url?: string;
+  transaction_security?: { url?: string };
+}
+interface MpOrderPayment {
   status?: string;
   status_detail?: string;
-  payment_type_id?: string;
-  point_of_interaction?: {
-    transaction_data?: {
-      qr_code?: string;
-      qr_code_base64?: string;
-      ticket_url?: string;
-    };
-  };
+  payment_method?: MpOrderPaymentMethod;
+}
+interface MpOrderResponse {
+  id?: string;
+  status?: string;
+  status_detail?: string;
+  external_reference?: string;
+  transactions?: { payments?: MpOrderPayment[] };
 }
 
-function toResult(res: MpPaymentResponse): PaymentResult {
-  const pixData = res.point_of_interaction?.transaction_data;
+function toResult(res: MpOrderResponse, paymentType?: string): PaymentResult {
+  const firstPayment = res.transactions?.payments?.[0];
+  const pm = firstPayment?.payment_method;
+  // Status/detail do pagamento individual é mais preciso que o da order.
+  const status = firstPayment?.status ?? res.status;
+  const statusDetail = firstPayment?.status_detail ?? res.status_detail;
   return {
     externalId: String(res.id ?? ""),
-    status: normalizeStatus(res.status),
-    statusDetail: res.status_detail,
-    method: normalizeMethod(res.payment_type_id),
-    pix: pixData?.qr_code
+    status: normalizeStatus(status, statusDetail),
+    statusDetail,
+    method: normalizeMethod(paymentType),
+    pix: pm?.qr_code
       ? {
-          qrCode: pixData.qr_code,
-          qrCodeBase64: pixData.qr_code_base64,
-          ticketUrl: pixData.ticket_url,
+          qrCode: pm.qr_code,
+          qrCodeBase64: pm.qr_code_base64,
+          ticketUrl: pm.ticket_url,
         }
       : undefined,
+    threeDs:
+      statusDetail === "pending_challenge" && pm?.transaction_security?.url
+        ? { url: pm.transaction_security.url }
+        : undefined,
     raw: res,
   };
 }
 
+// external_reference da Orders API só aceita [A-Za-z0-9_-]. Reaproveita a
+// `reference` da feature de origem (ex.: projectId do Ultratech) quando dá —
+// isso permite recuperar essa referência de volta em qualquer order.get(),
+// sem precisar de banco (é como o Ultratech, sem Prisma, sabe a qual projeto
+// um webhook pertence). Cai pra um id opaco quando não há referência.
+function orderExternalReference(reference?: string): string {
+  const sanitized = reference?.replace(/[^A-Za-z0-9_-]/g, "");
+  return sanitized || crypto.randomUUID().replace(/-/g, "");
+}
+
 export const mercadoPagoGateway: PaymentGateway = {
   async createPayment(input: CreatePaymentInput): Promise<PaymentResult> {
-    const payment = new Payment(client());
+    const order = new Order(client());
+    const amount = input.amount.toFixed(2);
+    const isCard =
+      input.paymentType === "credit_card" || input.paymentType === "debit_card";
 
-    const body: Record<string, unknown> = {
-      transaction_amount: Number(input.amount),
-      description: input.description,
-      payment_method_id: input.paymentMethodId,
-      installments: input.installments ?? 1,
+    const body = {
+      type: "online",
+      processing_mode: "automatic",
+      total_amount: amount,
+      external_reference: orderExternalReference(input.reference),
       payer: {
         email: input.payerEmail,
         ...(input.payerDocType && input.payerDocNumber
@@ -114,23 +143,69 @@ export const mercadoPagoGateway: PaymentGateway = {
             }
           : {}),
       },
+      // 3DS (cartão): a API rejeita `transaction_security` dentro do
+      // payment_method (apesar do tipo do SDK sugerir isso) — confirmado
+      // via teste direto na API. O lugar aceito de verdade é aqui,
+      // `config.online`. MP decide se pede desafio ao banco emissor
+      // conforme o risco; liability_shift transfere a responsabilidade de
+      // chargeback pra rede do cartão.
+      ...(isCard
+        ? {
+            config: {
+              online: {
+                transaction_security: {
+                  validation: "on_fraud_risk",
+                  liability_shift: "required",
+                },
+              },
+            },
+          }
+        : {}),
+      transactions: {
+        payments: [
+          {
+            amount,
+            payment_method: {
+              id: input.paymentMethodId,
+              type: input.paymentType,
+              ...(isCard && input.token ? { token: input.token } : {}),
+              ...(isCard ? { installments: input.installments ?? 1 } : {}),
+            },
+          },
+        ],
+      },
     };
-    if (input.token) body.token = input.token;
-    if (input.issuerId) body.issuer_id = input.issuerId;
 
-    const res = (await payment.create({
-      body,
+    const res = (await order.create({
+      body: body as Parameters<typeof order.create>[0]["body"],
       // Idempotência: evita cobrança duplicada em retry de rede.
       requestOptions: { idempotencyKey: crypto.randomUUID() },
-    })) as MpPaymentResponse;
+    })) as MpOrderResponse;
 
-    return toResult(res);
+    // Pix: o QR às vezes não vem no create síncrono (o MP ainda está gerando
+    // a cobrança). Espera curto + re-busca antes de devolver ao checkout.
+    if (
+      input.paymentType === "bank_transfer" &&
+      !res.transactions?.payments?.[0]?.payment_method?.qr_code &&
+      res.id
+    ) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await new Promise((r) => setTimeout(r, 700));
+        const retry = (await order.get({ id: res.id })) as MpOrderResponse;
+        if (retry.transactions?.payments?.[0]?.payment_method?.qr_code) {
+          return toResult(retry, input.paymentType);
+        }
+      }
+    }
+
+    return toResult(res, input.paymentType);
   },
 
   async getPayment(externalId: string): Promise<PaymentResult> {
-    const payment = new Payment(client());
-    const res = (await payment.get({ id: externalId })) as MpPaymentResponse;
-    return toResult(res);
+    const order = new Order(client());
+    const res = (await order.get({ id: externalId })) as MpOrderResponse;
+    const paymentType = res.transactions?.payments?.[0]?.payment_method?.type;
+    return toResult(res, paymentType);
   },
 };
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import HeaderHome from "../../../components/layout/HeaderHome";
 import { Footer } from "../../../components/layout/Footer";
+import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
 import { DesenvolvimentoSection } from "../../../components/sections/DesenvolvimentoSection";
 import { BeyondWebsiteSection } from "../../../components/sections/BeyondWebsiteSection";
 import { Contact } from "../../../components/sections/Contact";
@@ -21,6 +22,7 @@ export default function DesenvolvimentoModernoPage() {
         <Contact />
       </main>
       <Footer />
+      <WhatsAppFloat />
     </>
   );
 }

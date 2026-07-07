@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import HeaderHome from "../../components/layout/HeaderHome";
 import { Footer } from "../../components/layout/Footer";
+import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
 import { Projects } from "../../components/sections/Projects";
 import { Contact } from "../../components/sections/Contact";
 
@@ -19,6 +20,7 @@ export default function PortfolioPage() {
         <Contact />
       </main>
       <Footer />
+      <WhatsAppFloat />
     </>
   );
 }

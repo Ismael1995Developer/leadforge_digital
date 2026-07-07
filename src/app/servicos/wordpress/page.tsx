@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import HeaderHome from "../../../components/layout/HeaderHome";
 import { Footer } from "../../../components/layout/Footer";
+import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
 import { ServiceSalesTemplate } from "../../../components/templates/ServiceSalesTemplate";
 import { Contact } from "../../../components/sections/Contact";
 
@@ -77,6 +78,7 @@ export default function WordPressPage() {
         <Contact />
       </main>
       <Footer />
+      <WhatsAppFloat />
     </>
   );
 }

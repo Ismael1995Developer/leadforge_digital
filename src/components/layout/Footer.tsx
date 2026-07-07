@@ -51,7 +51,7 @@ export function Footer() {
             </p>
             <div className="flex space-x-4">
               <a
-                href="https://www.instagram.com/"
+                href="https://www.instagram.com/leadforge_digitalbrasil/"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-navy-100/70 transition-colors hover:text-cyan-400"

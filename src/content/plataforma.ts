@@ -28,7 +28,7 @@ export const PLATAFORMA = {
    * o arquivo em /public e preencha o caminho aqui (ex.: "/imgs/arte-whatsapp.png").
    * Proporção sugerida: 4:5 (ex.: 1080×1350).
    */
-  arteUrl: "/imgs/arte-whatsapp-ia.png" as string,
+  arteUrl: "/imgs/arte-whatsapp-ia.webp" as string,
 } as const;
 
 /** Tipos de ferramenta (chave → ícone resolvido no componente). */

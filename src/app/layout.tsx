@@ -41,12 +41,34 @@ export const metadata: Metadata = {
     apple: [{ url: "/logo-leadforge.png", sizes: "512x512" }],
   },
   manifest: "/manifest.json",
+  // Canonical auto-referente por rota ("./" resolve pro path atual sobre o
+  // metadataBase) — páginas podem sobrescrever se precisarem.
+  alternates: {
+    canonical: "./",
+  },
   openGraph: {
     type: "website",
     locale: "pt_BR",
     siteName: "LeadForge Digital",
     url: "https://ismaelcode.dev.br",
-    images: [{ url: "/logo-leadforge.png", alt: "LeadForge Digital" }],
+    // og-image real 1200x630 — antes usava o logo quadrado 512px, que fica
+    // cortado no compartilhamento do WhatsApp/LinkedIn.
+    images: [
+      {
+        url: "/og-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: "LeadForge Digital — Marketing, Automação e Sites",
+        type: "image/jpeg",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "LeadForge Digital — Marketing, Automação e Sites em Caxias do Sul",
+    description:
+      "Tráfego pago, criação de sites, CRM e automação para pequenos negócios da Serra Gaúcha.",
+    images: ["/og-image.jpg"],
   },
   other: {
     "geo.region": "BR-RS",
@@ -62,6 +84,16 @@ const localBusinessSchema = {
   name: "LeadForge Digital",
   url: "https://ismaelcode.dev.br",
   email: "contato@ismaelcode.dev.br",
+  // Mesmo número do WhatsApp de vendas (PLATAFORMA.whatsapp).
+  telephone: "+55-54-99149-2210",
+  logo: "https://ismaelcode.dev.br/logo-leadforge.png",
+  image: "https://ismaelcode.dev.br/og-image.jpg",
+  // sameAs liga a entidade aos perfis oficiais — sinal de autoridade
+  // pro Google e pra respostas de IA (IAO).
+  sameAs: [
+    "https://www.instagram.com/leadforge_digitalbrasil/",
+    "https://www.linkedin.com/in/joseismaelcorreia/",
+  ],
   description:
     "Agência de marketing digital especializada em pequenos negócios: tráfego pago, sites, CRM, automação e SEO local em Caxias do Sul e Serra Gaúcha.",
   address: {

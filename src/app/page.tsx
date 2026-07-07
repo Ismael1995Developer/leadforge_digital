@@ -12,6 +12,7 @@ import { ProcessSection } from "../components/sections/ProcessSection";
 import { Projects } from "../components/sections/Projects";
 import { FAQ } from "../components/sections/FAQ";
 import { Contact } from "../components/sections/Contact";
+import { WhatsAppFloat } from "../components/shared/WhatsAppFloat";
 
 export const metadata: Metadata = {
   title: {
@@ -40,6 +41,7 @@ export default function HomePage() {
         <Contact />
       </main>
       <Footer />
+      <WhatsAppFloat />
     </>
   );
 }

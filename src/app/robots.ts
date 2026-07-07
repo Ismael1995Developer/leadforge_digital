@@ -8,7 +8,17 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: ["/", "/icon.svg", "/logo-leadforge.png"],
-        disallow: ["/api/", "/_next/", "/admin/", "/private/", "/painel/"],
+        // O painel interno fica em /dashboard (a versão antiga bloqueava
+        // /painel/, rota que nem existe). Login/recuperação e o formulário
+        // de chamados são páginas utilitárias — fora do índice.
+        disallow: [
+          "/api/",
+          "/dashboard/",
+          "/login",
+          "/recuperar-senha",
+          "/redefinir-senha",
+          "/abrir-chamado/",
+        ],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

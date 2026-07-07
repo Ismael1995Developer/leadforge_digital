@@ -13,6 +13,12 @@ RUN npm ci --prefer-offline --no-audit --maxsockets=1
 COPY . .
 # Definir variável para indicar que estamos em Docker durante o build
 ENV DOCKER=true
+# NEXT_PUBLIC_* precisa estar presente NO BUILD (o Next inlina no bundle do
+# client). A chave pública do Mercado Pago (Payment Brick) vem como build-arg
+# do workflow. É pública por natureza (aparece no navegador), mas passa por
+# secret do GitHub pra ficar fácil de trocar/rotacionar.
+ARG NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
+ENV NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY=$NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
 RUN npm run build
 
 # -------- runtime image --------

@@ -1,0 +1,120 @@
+/**
+ * POST /api/pagamentos/criar — cria um pagamento no Mercado Pago a partir do
+ * payload do Payment Brick (cartão tokenizado ou Pix) e registra um Payment.
+ * Público (o checkout é público), com honeypot + rate-limit por IP.
+ *
+ * Sem MERCADOPAGO_ACCESS_TOKEN configurado, responde 503 (gateway desligado).
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { handleApiError } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
+import {
+  gateway,
+  paymentsConfigured,
+  recordPayment,
+  type CreatePaymentInput,
+} from "@/lib/pagamentos";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const schema = z.object({
+  amount: z.number().positive("Valor inválido").max(1_000_000),
+  description: z.string().trim().min(1).max(255),
+  token: z.string().trim().max(200).optional(),
+  paymentMethodId: z.string().trim().min(1).max(60),
+  installments: z.number().int().min(1).max(24).optional(),
+  payerEmail: z.string().trim().email("E-mail inválido").max(160),
+  payerDocType: z.string().trim().max(10).optional(),
+  payerDocNumber: z.string().trim().max(30).optional(),
+  issuerId: z.string().trim().max(40).optional(),
+  reference: z.string().trim().max(120).optional(),
+  space: z.string().trim().max(40).optional(),
+  // honeypot — se vier preenchido, descarta silenciosamente.
+  website: z.string().max(0).optional().or(z.literal("")),
+});
+
+function clientIp(req: NextRequest): string {
+  const fwd = req.headers.get("x-forwarded-for");
+  if (fwd) return fwd.split(",")[0].trim();
+  return req.headers.get("x-real-ip") ?? "unknown";
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    if (!paymentsConfigured()) {
+      return NextResponse.json(
+        { error: "Pagamento indisponível no momento." },
+        { status: 503 },
+      );
+    }
+
+    const rl = rateLimit(`pagamentos:${clientIp(req)}`, 15, 60_000);
+    if (!rl.ok) {
+      return NextResponse.json(
+        { error: "Muitas tentativas. Aguarde alguns segundos." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        },
+      );
+    }
+
+    const body = await req.json().catch(() => ({}));
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+    if (parsed.data.website) {
+      return NextResponse.json({ ok: true, status: "pending" });
+    }
+
+    const { website, ...input } = parsed.data;
+    void website;
+
+    let result;
+    try {
+      result = await gateway.createPayment(input as CreatePaymentInput);
+    } catch (gatewayErr) {
+      // Erro vindo do Mercado Pago (credencial, validação, recusa). Surface a
+      // mensagem/status do provedor em vez de um 500 genérico — ajuda a
+      // diagnosticar e dá um retorno útil ao checkout.
+      const mp = gatewayErr as {
+        status?: number;
+        message?: string;
+        cause?: Array<{ description?: string }>;
+      };
+      const detail =
+        mp?.cause?.[0]?.description || mp?.message || "Falha no gateway.";
+      console.error("[pagamentos/criar] erro do Mercado Pago:", {
+        status: mp?.status,
+        detail,
+      });
+      const status =
+        mp?.status && mp.status >= 400 && mp.status < 500 ? mp.status : 502;
+      return NextResponse.json(
+        { error: "Não foi possível processar o pagamento.", detail },
+        { status },
+      );
+    }
+
+    const saved = await recordPayment(input as CreatePaymentInput, result);
+
+    return NextResponse.json({
+      ok: true,
+      id: saved.id,
+      externalId: result.externalId,
+      status: result.status,
+      statusDetail: result.statusDetail,
+      method: result.method,
+      pix: result.pix ?? null,
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

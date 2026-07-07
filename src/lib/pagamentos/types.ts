@@ -1,0 +1,67 @@
+/**
+ * Tipos do gateway de pagamento (provider-agnóstico). A implementação atual é
+ * Mercado Pago (mercadopago.ts), mas o contrato aqui não depende dele — dá pra
+ * plugar outro provedor no futuro sem tocar nas rotas/UI.
+ */
+
+/** Status normalizado (independente do provedor). */
+export type PaymentStatus =
+  | "pending"
+  | "approved"
+  | "authorized"
+  | "in_process"
+  | "in_mediation"
+  | "rejected"
+  | "cancelled"
+  | "refunded"
+  | "charged_back";
+
+/** Entrada pra criar um pagamento (o que o Payment Brick envia + contexto nosso). */
+export interface CreatePaymentInput {
+  /** Valor em reais (ex.: 10.0). */
+  amount: number;
+  description: string;
+  /** Token do cartão gerado no navegador (Payment Brick). Ausente em Pix. */
+  token?: string;
+  /** Ex.: "visa", "master", "pix". */
+  paymentMethodId: string;
+  /** Parcelas (cartão). Default 1. */
+  installments?: number;
+  /** E-mail do pagador (obrigatório no MP). */
+  payerEmail: string;
+  /** Tipo/número do documento do pagador (Payment Brick envia). */
+  payerDocType?: string;
+  payerDocNumber?: string;
+  /** id do emissor do cartão (Payment Brick pode enviar). */
+  issuerId?: string;
+  /** Referência da feature que originou (ex.: "curso:123"). */
+  reference?: string;
+  /** Espaço de origem (marketing/solar/particular…). */
+  space?: string;
+  /** Metadados livres pra guardar junto do Payment. */
+  metadata?: Record<string, unknown>;
+}
+
+/** Resultado normalizado de um pagamento. */
+export interface PaymentResult {
+  /** id do pagamento NO PROVEDOR (Mercado Pago). */
+  externalId: string;
+  status: PaymentStatus;
+  statusDetail?: string;
+  /** Método efetivo (pix | credit_card | debit_card | boleto | account_money). */
+  method?: string;
+  /** Dados do Pix quando aplicável (QR code + copia-e-cola). */
+  pix?: {
+    qrCode?: string; // copia-e-cola
+    qrCodeBase64?: string; // imagem base64 do QR
+    ticketUrl?: string;
+  };
+  /** Resposta bruta do provedor (auditoria). */
+  raw?: unknown;
+}
+
+/** Contrato do gateway. */
+export interface PaymentGateway {
+  createPayment(input: CreatePaymentInput): Promise<PaymentResult>;
+  getPayment(externalId: string): Promise<PaymentResult>;
+}

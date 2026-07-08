@@ -6,6 +6,7 @@ import {
   type CheckoutResult,
 } from "@/components/pagamentos/CheckoutBrick";
 import { ThreeDsChallenge } from "@/components/pagamentos/ThreeDsChallenge";
+import { PixPayment } from "@/components/pagamentos/PixPayment";
 
 const AMOUNT = 10; // R$ 10,00 — item de teste fixo
 const DESCRIPTION = "Pagamento de teste — LeadForge";
@@ -81,27 +82,27 @@ export function CheckoutTeste() {
                   {result.statusDetail}
                 </p>
               )}
-              {result.pix?.qrCodeBase64 && (
-                <div className="mt-4">
-                  <p className="mb-2 text-sm text-navy-100/70">
-                    Escaneie o QR Code do Pix:
-                  </p>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`data:image/png;base64,${result.pix.qrCodeBase64}`}
-                    alt="QR Code Pix"
-                    className="h-48 w-48 rounded-lg bg-white p-2"
+              {result.pix?.qrCodeBase64 &&
+                result.status === "pending" &&
+                result.id && (
+                  <PixPayment
+                    qrCodeBase64={result.pix.qrCodeBase64}
+                    qrCode={result.pix.qrCode}
+                    paymentId={result.id}
+                    onConfirmed={(r) =>
+                      setResult((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              status: r.status,
+                              statusDetail: r.statusDetail,
+                              method: r.method ?? prev.method,
+                            }
+                          : prev,
+                      )
+                    }
                   />
-                  {result.pix.qrCode && (
-                    <textarea
-                      readOnly
-                      value={result.pix.qrCode}
-                      className="mt-2 w-full rounded-lg bg-navy-900 p-2 text-xs text-navy-100/70"
-                      rows={3}
-                    />
-                  )}
-                </div>
-              )}
+                )}
             </>
           ) : (
             <p className="text-red-300">{result.error}</p>

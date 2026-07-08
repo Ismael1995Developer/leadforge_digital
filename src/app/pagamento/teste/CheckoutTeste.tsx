@@ -6,7 +6,7 @@ import {
   type CheckoutResult,
 } from "@/components/pagamentos/CheckoutBrick";
 import { ThreeDsChallenge } from "@/components/pagamentos/ThreeDsChallenge";
-import { PixPayment } from "@/components/pagamentos/PixPayment";
+import { PendingPayment } from "@/components/pagamentos/PendingPayment";
 
 const AMOUNT = 10; // R$ 10,00 — item de teste fixo
 const DESCRIPTION = "Pagamento de teste — LeadForge";
@@ -82,27 +82,25 @@ export function CheckoutTeste() {
                   {result.statusDetail}
                 </p>
               )}
-              {result.pix?.qrCodeBase64 &&
-                result.status === "pending" &&
-                result.id && (
-                  <PixPayment
-                    qrCodeBase64={result.pix.qrCodeBase64}
-                    qrCode={result.pix.qrCode}
-                    paymentId={result.id}
-                    onConfirmed={(r) =>
-                      setResult((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              status: r.status,
-                              statusDetail: r.statusDetail,
-                              method: r.method ?? prev.method,
-                            }
-                          : prev,
-                      )
-                    }
-                  />
-                )}
+              {result.status === "pending" && result.id && (
+                <PendingPayment
+                  qrCodeBase64={result.pix?.qrCodeBase64}
+                  qrCode={result.pix?.qrCode}
+                  paymentId={result.id}
+                  onConfirmed={(r) =>
+                    setResult((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            status: r.status,
+                            statusDetail: r.statusDetail,
+                            method: r.method ?? prev.method,
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              )}
             </>
           ) : (
             <p className="text-red-300">{result.error}</p>

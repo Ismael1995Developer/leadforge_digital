@@ -5,6 +5,7 @@ import {
   CheckoutBrick,
   type CheckoutResult,
 } from "@/components/pagamentos/CheckoutBrick";
+import { ThreeDsChallenge } from "@/components/pagamentos/ThreeDsChallenge";
 
 const AMOUNT = 10; // R$ 10,00 — item de teste fixo
 const DESCRIPTION = "Pagamento de teste — LeadForge";
@@ -36,6 +37,33 @@ export function CheckoutTeste() {
           <span className="text-lg font-bold">{brl.format(AMOUNT)}</span>
         </div>
       </div>
+
+      {result?.ok && result.threeDs?.url && result.id && (
+        <ThreeDsChallenge
+          url={result.threeDs.url}
+          paymentId={result.id}
+          onResolved={(r) =>
+            setResult((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: r.status,
+                    statusDetail: r.statusDetail,
+                    method: r.method ?? prev.method,
+                    threeDs: null,
+                  }
+                : prev,
+            )
+          }
+          onTimeout={() =>
+            setResult((prev) =>
+              prev
+                ? { ...prev, status: "rejected", statusDetail: "3ds_timeout" }
+                : prev,
+            )
+          }
+        />
+      )}
 
       {result ? (
         <div className="rounded-xl border border-white/10 bg-white/5 p-5">

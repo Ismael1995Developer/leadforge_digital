@@ -23,6 +23,8 @@ export interface CheckoutResult {
     qrCodeBase64?: string;
     ticketUrl?: string;
   } | null;
+  /** Desafio 3DS pendente (cartão) — abrir com <ThreeDsChallenge url=... />. */
+  threeDs?: { url: string } | null;
   error?: string;
 }
 
@@ -52,6 +54,14 @@ interface BrickFormData {
     identification?: { type?: string; number?: string };
   };
 }
+
+// paymentType do Brick (camelCase) → type que a API Orders do MP espera.
+const PAYMENT_TYPE_MAP: Record<string, string> = {
+  creditCard: "credit_card",
+  debitCard: "debit_card",
+  bank_transfer: "bank_transfer",
+  ticket: "ticket",
+};
 
 export function CheckoutBrick({
   amount,
@@ -84,7 +94,13 @@ export function CheckoutBrick({
   }
   if (!ready) return null;
 
-  const handleSubmit = async ({ formData }: { formData: BrickFormData }) => {
+  const handleSubmit = async ({
+    paymentType,
+    formData,
+  }: {
+    paymentType: string;
+    formData: BrickFormData;
+  }) => {
     try {
       const res = await fetch("/api/pagamentos/criar", {
         method: "POST",
@@ -96,6 +112,7 @@ export function CheckoutBrick({
           space: ctx.current.space,
           token: formData.token,
           paymentMethodId: formData.payment_method_id,
+          paymentType: PAYMENT_TYPE_MAP[paymentType] ?? paymentType,
           installments: formData.installments,
           issuerId: formData.issuer_id ? String(formData.issuer_id) : undefined,
           payerEmail: formData.payer?.email || payerEmail,

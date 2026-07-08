@@ -1065,3 +1065,29 @@ model Payment {
   @@index([tenantId, status])
   @@index([externalId])
 }
+
+// ---------- CUPONS DE DESCONTO (aba Comercial) ----------
+// Cupons por espaço, com validade, limite de uso e gasto mínimo. Usados hoje
+// pelo formulário público de orçamento do site Ultratech (validação real via
+// /api/public/projetos-solar/cupom), reutilizável por outros espaços/sites.
+model Coupon {
+  id                 String    @id @default(cuid())
+  tenantId           String    @default("leadforge")
+  space              String
+  code               String
+  description        String?
+  discountPercentage Int
+  minSpend           Decimal?  @db.Decimal(10, 2)
+  usageLimit         Int?
+  usageCount         Int       @default(0)
+  validFrom          DateTime?
+  validUntil         DateTime?
+  active             Boolean   @default(true)
+  createdById        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  deletedAt          DateTime?
+
+  @@unique([tenantId, space, code])
+  @@index([tenantId, space, active])
+}

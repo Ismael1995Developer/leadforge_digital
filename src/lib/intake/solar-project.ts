@@ -19,6 +19,7 @@ import {
   getServiceType,
   getFlowBoardStages,
 } from "@/lib/projetos/config";
+import { incrementCouponUsage } from "@/lib/cupons/repository";
 
 const TENANT_ID = "leadforge";
 const SPACE = "solar"; // espaço Ultratech no LeadForge OS
@@ -189,6 +190,17 @@ export async function createSolarProjectIntake(
     },
     select: { id: true, title: true },
   });
+
+  // 2.1) Cupom aplicado → conta o uso agora que o projeto foi de fato
+  //      enviado (não na validação, que só consulta). Best-effort: um cupom
+  //      que sumiu entre a validação e o envio não pode derrubar a solicitação.
+  if (input.cupom) {
+    try {
+      await incrementCouponUsage(SPACE, input.cupom);
+    } catch (err) {
+      console.error("[intake-solar] Falha ao contar uso do cupom:", err);
+    }
+  }
 
   // 3) Documentos anexados → volume de uploads + ProjectDocument.
   let documentsSaved = 0;

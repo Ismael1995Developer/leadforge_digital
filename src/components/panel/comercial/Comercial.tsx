@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
-import { Package, Plus, Trash2, Layers } from "lucide-react";
+import { Package, Plus, Trash2, Layers, Ticket } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ServicoForm } from "./ServicoForm";
 import { ComboForm } from "./ComboForm";
+import { CouponForm } from "./CouponForm";
 import {
   SERVICE_TYPE_LABELS,
   COMBO_STATUS_LABELS,
@@ -12,6 +13,7 @@ import {
   type ComboDTO,
   type ComercialStats,
 } from "@/lib/comercial/types";
+import type { CouponDTO } from "@/lib/cupons/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -29,12 +31,26 @@ function priceLabel(item: {
   return v != null ? brl.format(v) : "—";
 }
 
-type Tab = "servicos" | "combos";
+type Tab = "servicos" | "combos" | "cupons";
+
+/** Status calculado do cupom no client (o backend só guarda os campos crus). */
+function couponStatus(c: CouponDTO): { label: string; cls: string } {
+  if (!c.active) return { label: "Inativo", cls: "text-navy-100/40" };
+  const now = new Date();
+  if (c.validUntil && now > new Date(c.validUntil))
+    return { label: "Expirado", cls: "text-red-400" };
+  if (c.validFrom && now < new Date(c.validFrom))
+    return { label: "Agendado", cls: "text-amber-400" };
+  if (c.usageLimit != null && c.usageCount >= c.usageLimit)
+    return { label: "Esgotado", cls: "text-red-400" };
+  return { label: "Ativo", cls: "text-emerald-400" };
+}
 
 export function Comercial({ space }: { space: SpaceConfig }) {
   const [tab, setTab] = useState<Tab>("servicos");
   const [services, setServices] = useState<ServiceDTO[]>([]);
   const [combos, setCombos] = useState<ComboDTO[]>([]);
+  const [coupons, setCoupons] = useState<CouponDTO[]>([]);
   const [stats, setStats] = useState<ComercialStats | null>(null);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
@@ -43,6 +59,8 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const [editService, setEditService] = useState<ServiceDTO | null>(null);
   const [newCombo, setNewCombo] = useState(false);
   const [editCombo, setEditCombo] = useState<ComboDTO | null>(null);
+  const [newCoupon, setNewCoupon] = useState(false);
+  const [editCoupon, setEditCoupon] = useState<CouponDTO | null>(null);
 
   const fetchAll = useCallback(async () => {
     if (firstLoad.current) {
@@ -50,9 +68,10 @@ export function Comercial({ space }: { space: SpaceConfig }) {
       firstLoad.current = false;
     }
     try {
-      const [rs, rc] = await Promise.all([
+      const [rs, rc, rcp] = await Promise.all([
         fetch("/api/painel/servicos"),
         fetch("/api/painel/combos"),
+        fetch("/api/painel/cupons"),
       ]);
       if (rs.ok) {
         const j = await rs.json();
@@ -62,6 +81,10 @@ export function Comercial({ space }: { space: SpaceConfig }) {
       if (rc.ok) {
         const j = await rc.json();
         setCombos(j.combos ?? []);
+      }
+      if (rcp.ok) {
+        const j = await rcp.json();
+        setCoupons(j.coupons ?? []);
       }
     } finally {
       setLoading(false);
@@ -82,6 +105,11 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const deleteCombo = async (id: string) => {
     setEditCombo(null);
     await fetch(`/api/painel/combos/${id}`, { method: "DELETE" });
+    fetchAll();
+  };
+  const deleteCoupon = async (id: string) => {
+    setEditCoupon(null);
+    await fetch(`/api/painel/cupons/${id}`, { method: "DELETE" });
     fetchAll();
   };
 
@@ -114,13 +142,19 @@ export function Comercial({ space }: { space: SpaceConfig }) {
         </div>
         <button
           type="button"
-          onClick={() =>
-            tab === "servicos" ? setNewService(true) : setNewCombo(true)
-          }
+          onClick={() => {
+            if (tab === "servicos") setNewService(true);
+            else if (tab === "combos") setNewCombo(true);
+            else setNewCoupon(true);
+          }}
           className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
         >
           <Plus className="h-4 w-4" />
-          {tab === "servicos" ? "Novo serviço" : "Novo combo"}
+          {tab === "servicos"
+            ? "Novo serviço"
+            : tab === "combos"
+              ? "Novo combo"
+              : "Novo cupom"}
         </button>
       </div>
 
@@ -141,6 +175,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
       <div className="mb-4 flex gap-2">
         {tabBtn("servicos", "Serviços")}
         {tabBtn("combos", "Combos")}
+        {tabBtn("cupons", "Cupons")}
       </div>
 
       {loading ? (
@@ -193,7 +228,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
             </div>
           )}
         </div>
-      ) : (
+      ) : tab === "combos" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {combos.length === 0 ? (
             <div className="col-span-full rounded-xl border border-white/10 p-12 text-center">
@@ -228,6 +263,66 @@ export function Comercial({ space }: { space: SpaceConfig }) {
                 </p>
               </button>
             ))
+          )}
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-white/10">
+          {coupons.length === 0 ? (
+            <div className="p-12 text-center">
+              <Ticket className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+              <p className="text-sm text-navy-100/50">
+                Nenhum cupom ainda. Crie o primeiro!
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Código</th>
+                    <th className="px-4 py-3 font-medium">Desconto</th>
+                    <th className="px-4 py-3 font-medium">Gasto mínimo</th>
+                    <th className="px-4 py-3 font-medium">Uso</th>
+                    <th className="px-4 py-3 font-medium">Validade</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {coupons.map((c) => {
+                    const st = couponStatus(c);
+                    return (
+                      <tr
+                        key={c.id}
+                        onClick={() => setEditCoupon(c)}
+                        className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
+                      >
+                        <td className="px-4 py-3 font-medium text-white">
+                          {c.code}
+                        </td>
+                        <td className="px-4 py-3 text-navy-100/60">
+                          {c.discountPercentage}%
+                        </td>
+                        <td className="px-4 py-3 text-navy-100/60">
+                          {c.minSpend != null ? brl.format(c.minSpend) : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-navy-100/60">
+                          {c.usageCount}
+                          {c.usageLimit != null ? `/${c.usageLimit}` : ""}
+                        </td>
+                        <td className="px-4 py-3 text-navy-100/60">
+                          {c.validUntil
+                            ? new Date(c.validUntil).toLocaleDateString("pt-BR")
+                            : "Sem prazo"}
+                        </td>
+                        <td className={`px-4 py-3 font-medium ${st.cls}`}>
+                          {st.label}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -296,6 +391,39 @@ export function Comercial({ space }: { space: SpaceConfig }) {
             onCancel={() => setEditCombo(null)}
             onSuccess={() => {
               setEditCombo(null);
+              fetchAll();
+            }}
+          />
+        </Modal>
+      )}
+      {newCoupon && (
+        <Modal title="Novo cupom" onClose={() => setNewCoupon(false)}>
+          <CouponForm
+            onCancel={() => setNewCoupon(false)}
+            onSuccess={() => {
+              setNewCoupon(false);
+              fetchAll();
+            }}
+          />
+        </Modal>
+      )}
+      {editCoupon && (
+        <Modal title="Editar cupom" onClose={() => setEditCoupon(null)}>
+          <div className="mb-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => deleteCoupon(editCoupon.id)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Excluir
+            </button>
+          </div>
+          <CouponForm
+            initial={editCoupon}
+            onCancel={() => setEditCoupon(null)}
+            onSuccess={() => {
+              setEditCoupon(null);
               fetchAll();
             }}
           />

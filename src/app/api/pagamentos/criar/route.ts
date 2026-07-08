@@ -25,12 +25,7 @@ const schema = z.object({
   description: z.string().trim().min(1).max(255),
   token: z.string().trim().max(200).optional(),
   paymentMethodId: z.string().trim().min(1).max(60),
-  paymentType: z.enum([
-    "credit_card",
-    "debit_card",
-    "bank_transfer",
-    "ticket",
-  ]),
+  paymentType: z.enum(["credit_card", "debit_card", "bank_transfer", "ticket"]),
   installments: z.number().int().min(1).max(24).optional(),
   payerEmail: z.string().trim().email("E-mail inválido").max(160),
   payerDocType: z.string().trim().max(10).optional(),

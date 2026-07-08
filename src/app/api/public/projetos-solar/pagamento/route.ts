@@ -52,7 +52,9 @@ export async function POST(req: NextRequest) {
     const secret = process.env.LEADFORGE_INTAKE_SECRET;
     if (!secret) {
       return NextResponse.json(
-        { error: "Registro de pagamento desativado (segredo não configurado)." },
+        {
+          error: "Registro de pagamento desativado (segredo não configurado).",
+        },
         { status: 503 },
       );
     }

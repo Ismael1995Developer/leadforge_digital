@@ -10,7 +10,11 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
-import { getPaymentById, gateway, updatePaymentByExternalId } from "@/lib/pagamentos";
+import {
+  getPaymentById,
+  gateway,
+  updatePaymentByExternalId,
+} from "@/lib/pagamentos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

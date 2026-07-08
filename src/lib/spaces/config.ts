@@ -183,7 +183,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       dot: "bg-cyan-400",
     },
     showClients: true,
-    showCommercial: false,
+    showCommercial: true,
     showCrm: false,
     showFinance: false,
     showAutomations: false,

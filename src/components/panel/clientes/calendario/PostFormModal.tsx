@@ -1,0 +1,291 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2, Trash2 } from "lucide-react";
+import { Modal } from "@/components/panel/Modal";
+import { FUNNEL_STAGES } from "@/lib/campanhas/constants";
+import {
+  NETWORKS,
+  POST_TYPES,
+  STATUS_OPTIONS,
+} from "@/lib/calendario-editorial/types";
+import type {
+  ContentItemType,
+  ContentPostDTO,
+  ContentPostStatus,
+} from "@/lib/calendario-editorial/types";
+
+interface PostFormModalProps {
+  clientId: string;
+  /** yyyy-mm-dd — dia selecionado no grid (fixo, não editável aqui). */
+  date: string;
+  /** Presente = editando um item existente; ausente = criando novo. */
+  existing?: ContentPostDTO | null;
+  /** Prefill da descrição (ex.: nome da data comemorativa clicada). */
+  defaultDescription?: string;
+  onClose: () => void;
+  onSaved: (post: ContentPostDTO) => void;
+  onDeleted?: (id: string) => void;
+}
+
+const inputCls =
+  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:outline-none focus:ring-1 focus:border-cyan-400/60 focus:ring-cyan-400/40";
+const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
+
+export function PostFormModal({
+  clientId,
+  date,
+  existing,
+  defaultDescription,
+  onClose,
+  onSaved,
+  onDeleted,
+}: PostFormModalProps) {
+  const [type, setType] = useState<ContentItemType>(existing?.type ?? "POST");
+  const [network, setNetwork] = useState(existing?.network ?? "");
+  const [description, setDescription] = useState(
+    existing?.description ?? defaultDescription ?? "",
+  );
+  const [funnel, setFunnel] = useState(existing?.funnel ?? "");
+  const [postType, setPostType] = useState(existing?.postType ?? "");
+  const [status, setStatus] = useState<ContentPostStatus>(
+    existing?.status ?? "RASCUNHO",
+  );
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const dateLabel = new Date(`${date}T00:00:00`).toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (type === "POST" && !network) {
+      setError("Selecione a rede social.");
+      return;
+    }
+
+    const payload = {
+      date,
+      type,
+      network: type === "POST" ? network : undefined,
+      description: description || undefined,
+      funnel: type === "POST" ? funnel || undefined : undefined,
+      postType: type === "POST" ? postType || undefined : undefined,
+      status,
+    };
+
+    setSaving(true);
+    try {
+      const url = existing
+        ? `/api/painel/clientes/${clientId}/calendario/${existing.id}`
+        : `/api/painel/clientes/${clientId}/calendario`;
+      const res = await fetch(url, {
+        method: existing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || "Não foi possível salvar.");
+      }
+      onSaved(json.post);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao salvar.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!existing) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(
+        `/api/painel/clientes/${clientId}/calendario/${existing.id}`,
+        {
+          method: "DELETE",
+        },
+      );
+      if (res.ok) onDeleted?.(existing.id);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <Modal title={existing ? "Editar item" : "Novo item"} onClose={onClose}>
+      <p className="mb-4 text-sm capitalize text-navy-100/60">{dateLabel}</p>
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setType("POST")}
+            className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+              type === "POST"
+                ? "border-cyan-400/60 bg-cyan-400/10 text-cyan-200"
+                : "border-white/10 text-navy-100/60 hover:bg-white/5"
+            }`}
+          >
+            Post
+          </button>
+          <button
+            type="button"
+            onClick={() => setType("REUNIAO")}
+            className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+              type === "REUNIAO"
+                ? "border-amber-400/60 bg-amber-400/10 text-amber-200"
+                : "border-white/10 text-navy-100/60 hover:bg-white/5"
+            }`}
+          >
+            Reunião
+          </button>
+        </div>
+
+        {type === "POST" && (
+          <>
+            <div>
+              <label className={labelCls} htmlFor="cal-network">
+                Rede social *
+              </label>
+              <select
+                id="cal-network"
+                value={network}
+                onChange={(e) => setNetwork(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Selecione...</option>
+                {NETWORKS.map((n) => (
+                  <option key={n.value} value={n.value}>
+                    {n.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls} htmlFor="cal-funnel">
+                  Funil
+                </label>
+                <select
+                  id="cal-funnel"
+                  value={funnel}
+                  onChange={(e) => setFunnel(e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="">Sem funil</option>
+                  {FUNNEL_STAGES.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="cal-postType">
+                  Tipo de peça
+                </label>
+                <input
+                  id="cal-postType"
+                  list="cal-post-types"
+                  value={postType}
+                  onChange={(e) => setPostType(e.target.value)}
+                  placeholder="Reels, Carrossel..."
+                  className={inputCls}
+                />
+                <datalist id="cal-post-types">
+                  {POST_TYPES.map((t) => (
+                    <option key={t} value={t} />
+                  ))}
+                </datalist>
+              </div>
+            </div>
+          </>
+        )}
+
+        <div>
+          <label className={labelCls} htmlFor="cal-description">
+            {type === "POST" ? "Descrição" : "Pauta da reunião"}
+          </label>
+          <textarea
+            id="cal-description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={3}
+            className={`${inputCls} resize-none`}
+            placeholder={
+              type === "POST"
+                ? "Do que se trata o post..."
+                : "Assunto da reunião..."
+            }
+          />
+        </div>
+
+        <div>
+          <label className={labelCls} htmlFor="cal-status">
+            Status
+          </label>
+          <select
+            id="cal-status"
+            value={status}
+            onChange={(e) => setStatus(e.target.value as ContentPostStatus)}
+            className={inputCls}
+          >
+            {STATUS_OPTIONS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {error && (
+          <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+            {error}
+          </p>
+        )}
+
+        <div className="flex items-center justify-between pt-2">
+          {existing ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className="inline-flex items-center gap-2 rounded-lg border border-red-500/30 px-3 py-2 text-sm font-medium text-red-300 transition-colors hover:bg-red-500/10 disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              {deleting ? "Excluindo..." : "Excluir"}
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 hover:text-white"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-5 py-2 text-sm font-semibold text-navy-950 transition-colors hover:bg-cyan-400 disabled:opacity-50"
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {saving ? "Salvando..." : "Salvar"}
+            </button>
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+}

@@ -101,6 +101,7 @@ model Client {
   adBudgets             AdBudget[]
   adGoals               AdGoals?
   onboardingSubmissions OnboardingSubmission[]
+  contentPosts          ContentPost[]
 
   @@index([tenantId, space, status])
 }
@@ -111,6 +112,42 @@ enum ClientStatus {
   ACTIVE
   PAUSED
   CANCELLED
+}
+
+// Calendário editorial (aba "Calendário" do detalhe do Cliente, espaço
+// marketing) — posts de social mídia planejados + reuniões marcadas por dia.
+// Datas comemorativas do ano NÃO são gravadas aqui (computadas em runtime por
+// lib/calendario-editorial/datas-comemorativas.ts), só os itens do usuário.
+model ContentPost {
+  id          String            @id @default(cuid())
+  tenantId    String            @default("leadforge")
+  space       String            @default("marketing")
+  clientId    String
+  client      Client            @relation(fields: [clientId], references: [id])
+  date        DateTime // dia do post/reunião (sem hora — meia-noite UTC)
+  type        ContentItemType   @default(POST)
+  network     String? // instagram | facebook | whatsapp | email | linkedin | tiktok | outro (POST) — null em REUNIAO
+  description String?
+  funnel      String? // TOFU | MOFU | BOFU (mesmo vocabulário de lib/campanhas/constants.ts)
+  postType    String? // feed, reels, stories, carrossel... (texto livre)
+  status      ContentPostStatus @default(RASCUNHO)
+  createdById String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  deletedAt   DateTime? // soft delete
+
+  @@index([tenantId, space, clientId, date])
+}
+
+enum ContentItemType {
+  POST
+  REUNIAO
+}
+
+enum ContentPostStatus {
+  RASCUNHO
+  APROVADO
+  PUBLICADO
 }
 
 // ---------- TAREFAS / KANBAN (LeadForge OS — Fase 1) ----------

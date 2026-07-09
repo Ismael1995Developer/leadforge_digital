@@ -1,0 +1,43 @@
+"use client";
+
+import type { ContentPostDTO } from "@/lib/calendario-editorial/types";
+import { NETWORK_LABELS } from "@/lib/calendario-editorial/types";
+import { networkIcon, MeetingIcon } from "./icons";
+
+interface PostChipProps {
+  post: ContentPostDTO;
+  onClick: () => void;
+}
+
+/** Cor por status (posts) — reunião tem esquema próprio, fixo. */
+const STATUS_CLS: Record<ContentPostDTO["status"], string> = {
+  RASCUNHO: "border-white/15 bg-white/5 text-navy-100/70",
+  APROVADO: "border-cyan-400/30 bg-cyan-400/10 text-cyan-200",
+  PUBLICADO: "border-emerald-400/30 bg-emerald-400/10 text-emerald-200",
+};
+
+const MEETING_CLS = "border-amber-400/30 bg-amber-400/10 text-amber-200";
+
+export function PostChip({ post, onClick }: PostChipProps) {
+  const isMeeting = post.type === "REUNIAO";
+  const Icon = isMeeting ? MeetingIcon : networkIcon(post.network);
+  const label = isMeeting
+    ? post.description || "Reunião"
+    : (post.network ? NETWORK_LABELS[post.network] : null) ||
+      post.postType ||
+      "Post";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={post.description || label}
+      className={`flex w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-[11px] font-medium transition-colors hover:brightness-125 ${
+        isMeeting ? MEETING_CLS : STATUS_CLS[post.status]
+      }`}
+    >
+      <Icon className="h-3 w-3 shrink-0" />
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}

@@ -10,5 +10,5 @@ export default async function ClienteDetailPage({
 }) {
   const { id } = await params;
   const space = await getActiveSpace();
-  return <ClienteDetail id={id} segments={space.segments} />;
+  return <ClienteDetail id={id} segments={space.segments} spaceId={space.id} />;
 }

@@ -15,7 +15,9 @@ import {
 import { Modal } from "@/components/panel/Modal";
 import { ClienteForm } from "./ClienteForm";
 import { ClientStatusBadge } from "./ClientStatusBadge";
+import { CalendarioEditorialTab } from "./calendario/CalendarioEditorialTab";
 import type { ClientDTO } from "@/lib/clientes/types";
+import type { SpaceId } from "@/lib/spaces/config";
 
 function Field({
   icon: Icon,
@@ -54,9 +56,11 @@ function Field({
 export function ClienteDetail({
   id,
   segments,
+  spaceId,
 }: {
   id: string;
   segments: string[];
+  spaceId: SpaceId;
 }) {
   const router = useRouter();
   const [client, setClient] = useState<ClientDTO | null>(null);
@@ -66,6 +70,8 @@ export function ClienteDetail({
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [tab, setTab] = useState<"dados" | "calendario">("dados");
+  const showCalendario = spaceId === "marketing";
 
   const fetchClient = async () => {
     if (firstLoad.current) {
@@ -178,66 +184,97 @@ export function ClienteDetail({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Contato */}
-        <div className="rounded-xl border border-white/10 bg-white/5 p-6">
-          <h2 className="mb-2 text-sm font-semibold text-white">Contato</h2>
-          <Field
-            icon={Phone}
-            label="WhatsApp"
-            value={client.whatsapp}
-            href={waLink}
-          />
-          <Field
-            icon={Mail}
-            label="E-mail"
-            value={client.email}
-            href={client.email ? `mailto:${client.email}` : undefined}
-          />
-          <Field
-            icon={Globe}
-            label="Site"
-            value={client.website}
-            href={siteLink}
-          />
-          <Field
-            icon={Instagram}
-            label="Instagram"
-            value={client.instagram}
-            href={igLink}
-          />
-          {client.contactName && (
-            <Field label="Pessoa de contato" value={client.contactName} />
-          )}
+      {showCalendario && (
+        <div className="mb-6 flex gap-2 border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => setTab("dados")}
+            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+              tab === "dados"
+                ? "border-cyan-400 text-white"
+                : "border-transparent text-navy-100/50 hover:text-white"
+            }`}
+          >
+            Dados
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("calendario")}
+            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+              tab === "calendario"
+                ? "border-cyan-400 text-white"
+                : "border-transparent text-navy-100/50 hover:text-white"
+            }`}
+          >
+            Calendário Editorial
+          </button>
         </div>
+      )}
 
-        {/* Detalhes */}
-        <div className="rounded-xl border border-white/10 bg-white/5 p-6">
-          <h2 className="mb-2 text-sm font-semibold text-white">Detalhes</h2>
-          <Field
-            label="Início do contrato"
-            value={
-              client.startDate
-                ? new Date(client.startDate).toLocaleDateString("pt-BR", {
-                    timeZone: "UTC",
-                  })
-                : null
-            }
-          />
-          <Field
-            label="Cadastrado em"
-            value={new Date(client.createdAt).toLocaleDateString("pt-BR")}
-          />
-          {client.notes && (
-            <div className="py-2">
-              <p className="text-xs text-navy-100/40">Observações</p>
-              <p className="whitespace-pre-wrap text-sm text-white">
-                {client.notes}
-              </p>
-            </div>
-          )}
+      {tab === "calendario" && showCalendario ? (
+        <CalendarioEditorialTab clientId={client.id} />
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Contato */}
+          <div className="rounded-xl border border-white/10 bg-white/5 p-6">
+            <h2 className="mb-2 text-sm font-semibold text-white">Contato</h2>
+            <Field
+              icon={Phone}
+              label="WhatsApp"
+              value={client.whatsapp}
+              href={waLink}
+            />
+            <Field
+              icon={Mail}
+              label="E-mail"
+              value={client.email}
+              href={client.email ? `mailto:${client.email}` : undefined}
+            />
+            <Field
+              icon={Globe}
+              label="Site"
+              value={client.website}
+              href={siteLink}
+            />
+            <Field
+              icon={Instagram}
+              label="Instagram"
+              value={client.instagram}
+              href={igLink}
+            />
+            {client.contactName && (
+              <Field label="Pessoa de contato" value={client.contactName} />
+            )}
+          </div>
+
+          {/* Detalhes */}
+          <div className="rounded-xl border border-white/10 bg-white/5 p-6">
+            <h2 className="mb-2 text-sm font-semibold text-white">Detalhes</h2>
+            <Field
+              label="Início do contrato"
+              value={
+                client.startDate
+                  ? new Date(client.startDate).toLocaleDateString("pt-BR", {
+                      timeZone: "UTC",
+                    })
+                  : null
+              }
+            />
+            <Field
+              label="Cadastrado em"
+              value={new Date(client.createdAt).toLocaleDateString("pt-BR")}
+            />
+            {client.notes && (
+              <div className="py-2">
+                <p className="text-xs text-navy-100/40">Observações</p>
+                <p className="whitespace-pre-wrap text-sm text-white">
+                  {client.notes}
+                </p>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Modal de edição */}
       {editing && (

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const generateBioSchema = z.object({
+  visitorToken: z.string().trim().min(8).max(120),
   handle: z.string().trim().max(60).optional().or(z.literal("")),
   activity: z.string().trim().min(3, "Conte o que você faz").max(200),
   audience: z.string().trim().max(200).optional().or(z.literal("")),
@@ -12,7 +13,9 @@ export const generateBioSchema = z.object({
 
 export type GenerateBioSchema = z.infer<typeof generateBioSchema>;
 
-export const registerContactSchema = z.object({
+export const grantCreditsSchema = z.object({
+  visitorToken: z.string().trim().min(8).max(120),
+  paymentId: z.string().trim().min(1).max(120),
   contactName: z.string().trim().max(120).optional().or(z.literal("")),
   contactEmail: z
     .string()
@@ -25,4 +28,4 @@ export const registerContactSchema = z.object({
   consent: z.boolean().optional().default(false),
 });
 
-export type RegisterContactSchema = z.infer<typeof registerContactSchema>;
+export type GrantCreditsSchema = z.infer<typeof grantCreditsSchema>;

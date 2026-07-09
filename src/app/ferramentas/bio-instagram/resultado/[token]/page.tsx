@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Lock, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import HeaderHome from "@/components/layout/HeaderHome";
 import { Footer } from "@/components/layout/Footer";
 import { getGenerationView } from "@/lib/bio-instagram/repository";
@@ -39,23 +39,6 @@ export default async function BioResultadoPage({
                 Gerar minha bio
               </Link>
             </div>
-          ) : view.status !== "unlocked" || !view.bios ? (
-            <div className="rounded-2xl border border-navy-200 bg-white p-8 text-center">
-              <Lock className="mx-auto h-8 w-8 text-navy-800/40" />
-              <h1 className="mt-3 text-xl font-bold text-navy-900">
-                Ainda não desbloqueado
-              </h1>
-              <p className="mt-2 text-sm text-navy-800/70">
-                Volte à home para concluir o pagamento e liberar suas 5 versões
-                completas.
-              </p>
-              <Link
-                href="/#gerador-de-bio"
-                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2.5 text-sm font-semibold text-white shadow-lg"
-              >
-                Voltar ao gerador
-              </Link>
-            </div>
           ) : (
             <>
               <div className="mb-8 text-center">
@@ -64,7 +47,7 @@ export default async function BioResultadoPage({
                   Pagamento aprovado
                 </span>
                 <h1 className="mt-4 text-2xl font-extrabold text-navy-900 sm:text-3xl">
-                  Suas 5 bios estão prontas
+                  Suas bios estão prontas
                 </h1>
               </div>
 

@@ -1,52 +1,41 @@
 /**
- * Fluxo do Gerador de Bio para Instagram: cota grátis + créditos pagos.
- * Cada visitante (identificado por `visitorToken`, um id anônimo gerado no
- * navegador) tem 3 gerações grátis via IA — o resultado completo fica
- * mascarado até a compra de um pacote de +3 créditos (R$ 4,90 na 1ª compra,
- * R$ 2,45 nas seguintes). A compra também libera as bios das gerações
- * grátis anteriores. Gerações feitas usando crédito pago já nascem
- * desbloqueadas (o crédito já "pagou" por elas). Reaproveita o gateway de
- * pagamentos existente — o checkout chama /api/pagamentos/criar direto,
- * com `reference: visitorToken`.
+ * Fluxo do Gerador de Bio para Instagram: a IA (bio-ai) só é chamada depois
+ * de um pagamento aprovado — nunca antes. Sem créditos, `createGeneration`
+ * devolve um exemplo genérico curado por nicho (BioNicheExample, sem custo
+ * de IA nenhum). Ao pagar (reference = visitorToken, reaproveitando o
+ * gateway de pagamentos existente), `unlockAndGenerate` concede 3 créditos e
+ * já gera a bio real do visitante na hora, consumindo 1 crédito — os outros
+ * 2 ficam disponíveis pra gerar de novo depois sem pagar de novo.
  */
 
 import crypto from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { NotFoundError, BadRequestError } from "@/lib/api";
-import { generateBios } from "@/lib/bio-ai/client";
+import {
+  NotFoundError,
+  BadRequestError,
+  ServiceUnavailableError,
+} from "@/lib/api";
+import { generateBios, configured as aiConfigured } from "@/lib/bio-ai/client";
+import type { BioAiResult, BioGoal, BioStyle } from "@/lib/bio-ai/types";
 import { triggerAutomationsByType } from "@/lib/automacoes/repository";
 import { LEAD_NOVO_AUTOMATION_TYPE } from "@/lib/automacoes/types";
 import type {
   GenerateBioInput,
   GenerateBioResult,
-  GrantCreditsInput,
-  GrantCreditsOutput,
+  DesbloquearInput,
+  DesbloquearOutput,
   BioGenerationView,
 } from "./types";
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
-const PREVIEW_LINE_MAX = 42;
-const FREE_LIMIT = 3;
 const CREDIT_BATCH = 3;
 const PRICE_FIRST = 4.9;
 const PRICE_REPEAT = 2.45;
 
 export function priceForPurchase(purchaseCount: number): number {
   return purchaseCount === 0 ? PRICE_FIRST : PRICE_REPEAT;
-}
-
-function buildPreviewLines(firstBioText: string): string[] {
-  const lines = firstBioText
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((l) =>
-      l.length > PREVIEW_LINE_MAX ? `${l.slice(0, PREVIEW_LINE_MAX)}…` : l,
-    );
-  return lines.length ? lines : ["Sua bio está pronta! 🎉"];
 }
 
 async function getOrCreateVisitor(token: string) {
@@ -57,17 +46,22 @@ async function getOrCreateVisitor(token: string) {
   });
 }
 
-export async function createGeneration(
-  input: GenerateBioInput,
-): Promise<GenerateBioResult> {
-  const visitor = await getOrCreateVisitor(input.visitorToken);
+interface RealBioInput {
+  visitorToken: string;
+  handle?: string;
+  activity: string;
+  audience?: string;
+  goal: BioGoal;
+  style: BioStyle;
+}
 
-  const hasFreeLeft = visitor.freeGenerationsUsed < FREE_LIMIT;
-  if (!hasFreeLeft && visitor.paidCredits <= 0) {
-    return {
-      status: "limit_reached",
-      nextPrice: priceForPurchase(visitor.purchaseCount),
-    };
+/** Chama a IA de verdade, grava a geração e consome 1 crédito do visitante. */
+async function generateRealBioAndConsumeCredit(
+  input: RealBioInput,
+  visitorId: string,
+): Promise<string> {
+  if (!aiConfigured()) {
+    throw new ServiceUnavailableError("Ferramenta indisponível no momento.");
   }
 
   const result = await generateBios({
@@ -78,9 +72,7 @@ export async function createGeneration(
     style: input.style,
   });
 
-  const previewLines = buildPreviewLines(result.variants[0]?.text ?? "");
   const token = crypto.randomUUID();
-  const status = hasFreeLeft ? "generated" : "unlocked";
 
   await prisma.$transaction([
     prisma.bioGeneration.create({
@@ -93,21 +85,47 @@ export async function createGeneration(
         audience: input.audience || null,
         goal: input.goal,
         style: input.style,
-        previewLines,
         bios: result as unknown as object,
-        status,
         token,
       },
     }),
     prisma.bioVisitor.update({
-      where: { id: visitor.id },
-      data: hasFreeLeft
-        ? { freeGenerationsUsed: { increment: 1 } }
-        : { paidCredits: { decrement: 1 } },
+      where: { id: visitorId },
+      data: { paidCredits: { decrement: 1 } },
     }),
   ]);
 
-  return { status, token, previewLines };
+  return token;
+}
+
+/**
+ * Com créditos disponíveis: gera a bio real via IA (consome 1 crédito).
+ * Sem créditos: devolve o exemplo curado do nicho (grátis, sem IA) + o
+ * preço do próximo pacote de créditos.
+ */
+export async function createGeneration(
+  input: GenerateBioInput,
+): Promise<GenerateBioResult> {
+  const visitor = await getOrCreateVisitor(input.visitorToken);
+
+  if (visitor.paidCredits <= 0) {
+    const example = await prisma.bioNicheExample.findFirst({
+      where: { niche: input.niche, active: true, tenantId: TENANT_ID },
+    });
+    if (!example) {
+      throw new NotFoundError("Exemplo não encontrado para este nicho.");
+    }
+    return {
+      status: "example",
+      niche: input.niche,
+      label: example.label,
+      bios: example.bios as unknown as BioAiResult,
+      nextPrice: priceForPurchase(visitor.purchaseCount),
+    };
+  }
+
+  const token = await generateRealBioAndConsumeCredit(input, visitor.id);
+  return { status: "unlocked", token };
 }
 
 export async function getGenerationView(
@@ -119,29 +137,64 @@ export async function getGenerationView(
   if (!generation) {
     throw new NotFoundError("Geração não encontrada.");
   }
+  return { bios: generation.bios as unknown as BioAiResult };
+}
 
-  const previewLines = generation.previewLines as unknown as string[];
+async function registerLead(
+  visitorId: string,
+  input: DesbloquearInput,
+): Promise<void> {
+  const client = await prisma.client.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      companyName: input.contactName || "Lead Gerador de Bio",
+      contactName: input.contactName || null,
+      whatsapp: input.contactWhatsapp || null,
+      email: input.contactEmail || null,
+      status: "LEAD",
+      notes: `Comprou créditos do Gerador de Bio Instagram. Consentimento LGPD: autorizou o contato em ${new Date().toLocaleString("pt-BR")}.`,
+    },
+  });
 
-  if (generation.status === "unlocked") {
-    return {
-      status: "unlocked",
-      previewLines,
-      bios: generation.bios as never,
-    };
-  }
+  await prisma.deal.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      title: `Gerador de Bio Instagram — ${input.contactName || "lead"}`,
+      clientId: client.id,
+      stage: "NEW_LEAD",
+      source: "Gerador de Bio Instagram",
+      interest: "Ferramenta paga — pacote de créditos de bio",
+    },
+  });
 
-  return { status: "generated", previewLines };
+  await prisma.bioVisitor.update({
+    where: { id: visitorId },
+    data: { clientId: client.id },
+  });
+
+  await triggerAutomationsByType(SPACE, LEAD_NOVO_AUTOMATION_TYPE, {
+    clientId: client.id,
+    clientName: client.companyName,
+    whatsapp: client.whatsapp,
+    email: client.email,
+    origem: "Gerador de Bio Instagram",
+  }).catch(() => {
+    // Nunca falha o desbloqueio por causa da automação.
+  });
 }
 
 /**
  * Chamado depois que o checkout aprova o pagamento (reference = visitorToken).
- * Idempotente via `BioCreditGrant.paymentId` (unique) — reenvios não
- * duplicam créditos. Libera todas as gerações grátis já feitas pelo
- * visitante e, com consentimento, cria o lead no CRM (só na 1ª compra).
+ * Concede +3 créditos e já gera a bio real com 1 deles. Idempotente via
+ * `BioCreditGrant.paymentId` (unique) + `generatedToken`: um reenvio (retry
+ * de rede, duplo clique) nunca concede créditos nem gera 2x — devolve o
+ * mesmo resultado da primeira vez.
  */
-export async function grantCredits(
-  input: GrantCreditsInput,
-): Promise<GrantCreditsOutput> {
+export async function unlockAndGenerate(
+  input: DesbloquearInput,
+): Promise<DesbloquearOutput> {
   const payment = await prisma.payment.findFirst({
     where: {
       id: input.paymentId,
@@ -162,89 +215,62 @@ export async function grantCredits(
     throw new NotFoundError("Visitante não encontrado.");
   }
 
-  try {
-    await prisma.bioCreditGrant.create({
-      data: {
-        visitorToken: input.visitorToken,
-        paymentId: payment.id,
-        credits: CREDIT_BATCH,
-      },
-    });
-  } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      // Créditos já concedidos por este pagamento — idempotente.
-      return {
-        paidCredits: visitor.paidCredits,
-        purchaseCount: visitor.purchaseCount,
-      };
-    }
-    throw err;
+  let grant = await prisma.bioCreditGrant.findUnique({
+    where: { paymentId: payment.id },
+  });
+
+  if (grant?.generatedToken) {
+    return { token: grant.generatedToken };
   }
 
-  const updated = await prisma.bioVisitor.update({
-    where: { id: visitor.id },
-    data: {
-      paidCredits: { increment: CREDIT_BATCH },
-      purchaseCount: { increment: 1 },
-    },
-  });
-
-  await prisma.bioGeneration.updateMany({
-    where: { visitorToken: input.visitorToken, status: "generated" },
-    data: { status: "unlocked" },
-  });
+  if (!grant) {
+    try {
+      grant = await prisma.bioCreditGrant.create({
+        data: {
+          visitorToken: input.visitorToken,
+          paymentId: payment.id,
+          credits: CREDIT_BATCH,
+        },
+      });
+      await prisma.bioVisitor.update({
+        where: { id: visitor.id },
+        data: {
+          paidCredits: { increment: CREDIT_BATCH },
+          purchaseCount: { increment: 1 },
+        },
+      });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002"
+      ) {
+        // Outra requisição concorrente já concedeu os créditos deste pagamento.
+        grant = await prisma.bioCreditGrant.findUniqueOrThrow({
+          where: { paymentId: payment.id },
+        });
+      } else {
+        throw err;
+      }
+    }
+  }
 
   if (
     input.consent &&
     !visitor.clientId &&
     (input.contactName || input.contactEmail)
   ) {
-    const client = await prisma.client.create({
-      data: {
-        tenantId: TENANT_ID,
-        space: SPACE,
-        companyName: input.contactName || "Lead Gerador de Bio",
-        contactName: input.contactName || null,
-        whatsapp: input.contactWhatsapp || null,
-        email: input.contactEmail || null,
-        status: "LEAD",
-        notes: `Comprou créditos do Gerador de Bio Instagram. Consentimento LGPD: autorizou o contato em ${new Date().toLocaleString("pt-BR")}.`,
-      },
-    });
-
-    await prisma.deal.create({
-      data: {
-        tenantId: TENANT_ID,
-        space: SPACE,
-        title: `Gerador de Bio Instagram — ${input.contactName || "lead"}`,
-        clientId: client.id,
-        stage: "NEW_LEAD",
-        source: "Gerador de Bio Instagram",
-        interest: "Ferramenta paga — pacote de créditos de bio",
-      },
-    });
-
-    await prisma.bioVisitor.update({
-      where: { id: visitor.id },
-      data: { clientId: client.id },
-    });
-
-    await triggerAutomationsByType(SPACE, LEAD_NOVO_AUTOMATION_TYPE, {
-      clientId: client.id,
-      clientName: client.companyName,
-      whatsapp: client.whatsapp,
-      email: client.email,
-      origem: "Gerador de Bio Instagram",
-    }).catch(() => {
-      // Nunca falha a concessão de créditos por causa da automação.
-    });
+    await registerLead(visitor.id, input);
   }
 
-  return {
-    paidCredits: updated.paidCredits,
-    purchaseCount: updated.purchaseCount,
-  };
+  const freshVisitor = await prisma.bioVisitor.findUniqueOrThrow({
+    where: { id: visitor.id },
+  });
+  const token = await generateRealBioAndConsumeCredit(input, freshVisitor.id);
+
+  await prisma.bioCreditGrant.update({
+    where: { paymentId: payment.id },
+    data: { generatedToken: token },
+  });
+
+  return { token };
 }

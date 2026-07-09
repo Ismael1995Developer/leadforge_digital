@@ -1,7 +1,7 @@
 /**
- * GET /api/public/ferramentas/bio-instagram/[token] — status da geração +
- * bios completas quando já houver pagamento aprovado (ver
- * bio-instagram/repository.ts getGenerationView). Público, sem auth.
+ * GET /api/public/ferramentas/bio-instagram/[token] — bios completas de uma
+ * geração real (só existe depois de paga — ver bio-instagram/repository.ts
+ * getGenerationView). Público, sem auth.
  */
 
 import { NextRequest, NextResponse } from "next/server";

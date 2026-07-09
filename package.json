@@ -42,7 +42,8 @@
     "db:seed-comercial": "tsx prisma/seed-comercial.ts",
     "db:seed-templates": "tsx prisma/seed-templates.ts",
     "db:seed-myfamily": "tsx prisma/seed-myfamily.ts",
-    "db:seed-concessionarias": "tsx prisma/seed-concessionarias.ts"
+    "db:seed-concessionarias": "tsx prisma/seed-concessionarias.ts",
+    "db:seed-bio-nichos": "tsx prisma/seed-bio-nichos.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

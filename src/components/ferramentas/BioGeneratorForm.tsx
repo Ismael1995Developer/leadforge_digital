@@ -1,30 +1,39 @@
 "use client";
 
 /**
- * Mini-gerador de bio embutido na home (BioGeneratorSection). Modelo de cota
- * + créditos: cada visitante (identificado por um token anônimo salvo no
- * navegador) tem 3 gerações grátis via IA. Ao esgotar a cota, a próxima
- * tentativa é bloqueada (402) e mostramos o checkout para comprar +3
- * créditos — a compra libera as bios das 3 gerações grátis anteriores.
- * Reaproveita o CheckoutBrick/PendingPayment/ThreeDsChallenge já usados em
- * pagamento/teste; `reference` do pagamento é o token do visitante, não o
- * de uma geração específica.
+ * Mini-gerador de bio embutido na home (BioGeneratorSection). A IA só é
+ * chamada depois de pagar: sem créditos, o servidor devolve um exemplo
+ * genérico curado por nicho (grátis, sem custo de IA) — ao pagar (checkout
+ * reaproveitado, reference = token do visitante), o servidor concede 3
+ * créditos e já gera a bio REAL do visitante com 1 deles. Anti-bot via
+ * Cloudflare Turnstile (opcional — só aparece se configurado no servidor).
  */
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Sparkles, Loader2, Lock } from "lucide-react";
+import { Sparkles, Loader2 } from "lucide-react";
 import {
   CheckoutBrick,
   type CheckoutResult,
 } from "@/components/pagamentos/CheckoutBrick";
 import { ThreeDsChallenge } from "@/components/pagamentos/ThreeDsChallenge";
 import { PendingPayment } from "@/components/pagamentos/PendingPayment";
+import { TurnstileWidget } from "@/components/TurnstileWidget";
 import type { BioGoal, BioStyle } from "@/lib/bio-ai/types";
+import type { BioNiche } from "@/lib/bio-instagram/types";
 
 const VISITOR_KEY = "lf_bio_visitor";
-const TOKENS_KEY = "lf_bio_tokens";
-const DEFAULT_PRICE = 4.9;
+
+interface ExampleData {
+  niche: BioNiche;
+  label: string;
+  bios: {
+    variants: { label: string; text: string }[];
+    emojiSuggestions: string[];
+    ctaSuggestion: string;
+  };
+  nextPrice: number;
+}
 
 function brl(n: number): string {
   return `R$ ${n.toFixed(2).replace(".", ",")}`;
@@ -40,15 +49,13 @@ function loadVisitorToken(): string {
   return v;
 }
 
-function loadGenTokens(): string[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(TOKENS_KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
+const NICHE_OPTIONS: { value: BioNiche; label: string }[] = [
+  { value: "advocacia", label: "Advocacia" },
+  { value: "beleza", label: "Beleza e Estética" },
+  { value: "fitness", label: "Fitness e Saúde" },
+  { value: "consultoria", label: "Consultoria e Serviços" },
+  { value: "geral", label: "Outro / Geral" },
+];
 
 const GOAL_OPTIONS: { value: BioGoal; label: string }[] = [
   { value: "vender_mais", label: "Vender mais" },
@@ -97,7 +104,7 @@ function ChipGroup<T extends string>({
   );
 }
 
-type Step = "form" | "preview" | "paywall" | "credited";
+type Step = "form" | "example" | "paywall";
 
 export function BioGeneratorForm() {
   const router = useRouter();
@@ -106,12 +113,18 @@ export function BioGeneratorForm() {
   const [error, setError] = useState<string | null>(null);
 
   const [visitorToken, setVisitorToken] = useState("");
-  const [genTokens, setGenTokens] = useState<string[]>([]);
-  const [nextPrice, setNextPrice] = useState(DEFAULT_PRICE);
-
   useEffect(() => {
     setVisitorToken(loadVisitorToken());
-    setGenTokens(loadGenTokens());
+  }, []);
+
+  // Anti-bot (Cloudflare Turnstile) — null = desligado no servidor.
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  useEffect(() => {
+    fetch("/api/turnstile")
+      .then((r) => (r.ok ? r.json() : { siteKey: null }))
+      .then((j) => setTurnstileSiteKey(j.siteKey ?? null))
+      .catch(() => setTurnstileSiteKey(null));
   }, []);
 
   const [handle, setHandle] = useState("");
@@ -119,9 +132,10 @@ export function BioGeneratorForm() {
   const [audience, setAudience] = useState("");
   const [goal, setGoal] = useState<BioGoal | null>(null);
   const [style, setStyle] = useState<BioStyle | null>(null);
+  const [niche, setNiche] = useState<BioNiche | null>(null);
   const [website, setWebsite] = useState(""); // honeypot
 
-  const [previewLines, setPreviewLines] = useState<string[]>([]);
+  const [example, setExample] = useState<ExampleData | null>(null);
 
   // Checkout do pacote de créditos
   const [contactName, setContactName] = useState("");
@@ -133,19 +147,10 @@ export function BioGeneratorForm() {
     null,
   );
 
-  const rememberToken = (token: string) => {
-    if (!token) return;
-    const next = [...genTokens, token];
-    setGenTokens(next);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(TOKENS_KEY, JSON.stringify(next));
-    }
-  };
-
   const submitGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!goal || !style) {
-      setError("Escolha o objetivo e o estilo da sua bio.");
+    if (!goal || !style || !niche) {
+      setError("Escolha o segmento, o objetivo e o estilo da sua bio.");
       return;
     }
     if (!visitorToken) {
@@ -160,33 +165,27 @@ export function BioGeneratorForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           visitorToken,
+          niche,
           handle,
           activity,
           audience,
           goal,
           style,
           website,
+          turnstileToken: turnstileToken || undefined,
         }),
       });
       const json = await res.json();
-
-      if (res.status === 402 && json.limitReached) {
-        setNextPrice(json.nextPrice ?? DEFAULT_PRICE);
-        setStep("paywall");
-        return;
-      }
       if (!res.ok)
         throw new Error(json.error || "Não foi possível gerar sua bio.");
-
-      rememberToken(json.token);
 
       if (json.status === "unlocked") {
         router.push(`/ferramentas/bio-instagram/resultado/${json.token}`);
         return;
       }
 
-      setPreviewLines(json.previewLines ?? []);
-      setStep("preview");
+      setExample(json as ExampleData);
+      setStep("example");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao gerar sua bio.");
     } finally {
@@ -194,84 +193,71 @@ export function BioGeneratorForm() {
     }
   };
 
-  const finalizeCredits = async (paymentId: string) => {
+  const finalizeUnlock = async (paymentId: string) => {
+    setError(null);
     try {
-      await fetch("/api/public/ferramentas/bio-instagram/creditos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          visitorToken,
-          paymentId,
-          contactName,
-          contactEmail,
-          contactWhatsapp,
-          consent,
-        }),
-      });
-    } catch {
-      // O desbloqueio já aconteceu no Mercado Pago; um erro aqui só afeta
-      // o registro do lead, não o acesso às bios.
+      const res = await fetch(
+        "/api/public/ferramentas/bio-instagram/desbloquear",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            visitorToken,
+            paymentId,
+            handle,
+            activity,
+            audience,
+            goal,
+            style,
+            contactName,
+            contactEmail,
+            contactWhatsapp,
+            consent,
+          }),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok || !json.token) {
+        throw new Error(json.error || "Não conseguimos gerar sua bio agora.");
+      }
+      router.push(`/ferramentas/bio-instagram/resultado/${json.token}`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Pagamento aprovado, mas houve um erro ao gerar sua bio.",
+      );
     }
-    setStep("credited");
   };
 
   const handleCheckoutResult = (result: CheckoutResult) => {
     setCheckoutResult(result);
     if (result.ok && result.status === "approved" && result.id) {
-      void finalizeCredits(result.id);
+      void finalizeUnlock(result.id);
     }
   };
 
   const backToForm = () => {
     setStep("form");
-    setPreviewLines([]);
+    setExample(null);
     setCheckoutStarted(false);
     setCheckoutResult(null);
   };
 
-  if (step === "credited") {
-    return (
-      <div className="rounded-2xl border border-navy-200 bg-white p-6 text-center shadow-xl sm:p-8">
-        <p className="text-lg font-bold text-emerald-600">
-          Pagamento aprovado! 🎉
-        </p>
-        <p className="mt-2 text-sm text-navy-800/70">
-          Suas bios grátis já estão liberadas e você ganhou mais 3 gerações.
-        </p>
-        <div className="mt-5 space-y-2">
-          {genTokens.map((t, i) => (
-            <a
-              key={t}
-              href={`/ferramentas/bio-instagram/resultado/${t}`}
-              className="block rounded-lg border border-navy-200 px-4 py-2 text-sm font-medium text-navy-900 hover:bg-navy-950/[0.03]"
-            >
-              Ver bio #{i + 1}
-            </a>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={backToForm}
-          className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-3 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]"
-        >
-          Gerar mais uma bio
-        </button>
-      </div>
-    );
-  }
-
-  if (step === "paywall") {
+  if (step === "paywall" && example) {
     return (
       <div className="rounded-2xl border border-navy-200 bg-white p-6 shadow-xl sm:p-8">
         <p className="text-sm font-semibold text-orange-600">
-          Você já usou suas 3 gerações grátis 🎉
+          Desbloqueie a sua bio de verdade
         </p>
         <h3 className="mt-2 text-lg font-bold text-navy-900">
-          Desbloqueie tudo e ganhe mais 3 gerações
+          Gere a bio personalizada com os SEUS dados
         </h3>
         <p className="mt-1 text-sm text-navy-800/70">
-          Libere as bios completas das suas 3 gerações grátis e ganhe mais 3
-          créditos por apenas <strong>{brl(nextPrice)}</strong>.
+          Você acabou de ver um exemplo genérico. Pague{" "}
+          <strong>{brl(example.nextPrice)}</strong> e a IA gera 3 versões reais
+          e personalizadas pra você — já com mais 2 créditos pra gerar de novo
+          depois, sem pagar de novo.
         </p>
 
         {!checkoutStarted ? (
@@ -327,12 +313,18 @@ export function BioGeneratorForm() {
 
             <div className="flex items-center justify-between rounded-lg border border-navy-200 p-3">
               <span className="text-sm text-navy-800/70">
-                Pacote de +3 créditos
+                Bio real + 3 créditos
               </span>
               <span className="text-lg font-bold text-navy-900">
-                {brl(nextPrice)}
+                {brl(example.nextPrice)}
               </span>
             </div>
+
+            {error && (
+              <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-600">
+                {error}
+              </p>
+            )}
 
             <button
               type="button"
@@ -341,6 +333,13 @@ export function BioGeneratorForm() {
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-3 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.02] disabled:opacity-60"
             >
               Continuar para pagamento
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep("example")}
+              className="mx-auto block text-xs font-medium text-navy-800/50 hover:text-navy-900"
+            >
+              Voltar
             </button>
           </div>
         ) : (
@@ -351,7 +350,7 @@ export function BioGeneratorForm() {
                 paymentId={checkoutResult.id ?? ""}
                 onResolved={(r) => {
                   if (r.status === "approved" && checkoutResult.id) {
-                    void finalizeCredits(checkoutResult.id);
+                    void finalizeUnlock(checkoutResult.id);
                     return;
                   }
                   setCheckoutResult((prev) =>
@@ -382,8 +381,8 @@ export function BioGeneratorForm() {
 
             {!checkoutResult && (
               <CheckoutBrick
-                amount={nextPrice}
-                description="Gerador de Bio Instagram — pacote de créditos"
+                amount={example.nextPrice}
+                description="Gerador de Bio Instagram — bio real + créditos"
                 reference={visitorToken}
                 space="marketing"
                 payerEmail={contactEmail}
@@ -400,7 +399,7 @@ export function BioGeneratorForm() {
                   paymentId={checkoutResult.id}
                   onConfirmed={(r) => {
                     if (r.status === "approved" && checkoutResult.id) {
-                      void finalizeCredits(checkoutResult.id);
+                      void finalizeUnlock(checkoutResult.id);
                       return;
                     }
                     setCheckoutResult((prev) =>
@@ -416,6 +415,12 @@ export function BioGeneratorForm() {
                   }}
                 />
               )}
+
+            {error && (
+              <p className="mt-3 rounded-lg bg-red-500/10 p-3 text-sm text-red-600">
+                {error}
+              </p>
+            )}
 
             {checkoutResult &&
               (!checkoutResult.ok ||
@@ -440,37 +445,55 @@ export function BioGeneratorForm() {
     );
   }
 
-  if (step === "preview") {
+  if (step === "example" && example) {
     return (
       <div className="rounded-2xl border border-navy-200 bg-white p-6 shadow-xl sm:p-8">
         <p className="text-sm font-semibold text-emerald-600">
-          Sua bio está pronta! 🎉
+          Exemplo · {example.label}
         </p>
-        <div className="mt-3 space-y-1.5 rounded-lg bg-navy-950/[0.03] p-4">
-          {previewLines.map((line, i) => (
-            <p key={i} className="text-sm text-navy-900">
-              {line}
-            </p>
+        <p className="mt-1 text-xs text-navy-800/60">
+          Isto é um exemplo genérico do segmento — a sua bio real vem
+          personalizada com os dados que você preencheu.
+        </p>
+
+        <div
+          className="mt-3 select-none space-y-3 rounded-lg bg-navy-950/[0.03] p-4"
+          onCopy={(e) => e.preventDefault()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {example.bios.variants.map((v) => (
+            <div key={v.label}>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-orange-500">
+                {v.label}
+              </p>
+              <p className="whitespace-pre-line text-sm text-navy-900">
+                {v.text}
+              </p>
+            </div>
           ))}
-          <p className="flex items-center gap-1.5 pt-1 text-sm font-medium text-navy-800/50">
-            <Lock className="h-3.5 w-3.5" />
-            Desbloqueie para visualizar a bio completa
-          </p>
         </div>
 
-        <p className="mt-5 text-center text-xs text-navy-800/50">
-          Prévia grátis {Math.min(genTokens.length, 3)}/3
+        <p className="mt-5 text-center text-sm text-navy-800/70">
+          Gostou do estilo? Gere a SUA bio real por apenas{" "}
+          <strong className="text-navy-900">{brl(example.nextPrice)}</strong>.
+        </p>
+        <button
+          type="button"
+          onClick={() => setStep("paywall")}
+          className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-3 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]"
+        >
+          🔓 Gerar minha bio real
+        </button>
+        <p className="mt-2 text-center text-xs text-navy-800/50">
+          Pix ou cartão · Inclui mais 2 créditos pra gerar de novo
         </p>
         <button
           type="button"
           onClick={backToForm}
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-3 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]"
+          className="mx-auto mt-4 block text-xs font-medium text-navy-800/50 hover:text-navy-900"
         >
-          Gerar outra bio
+          Voltar ao formulário
         </button>
-        <p className="mt-2 text-center text-xs text-navy-800/50">
-          Ao esgotar as gerações grátis, você desbloqueia todas de uma vez.
-        </p>
       </div>
     );
   }
@@ -521,6 +544,11 @@ export function BioGeneratorForm() {
       </div>
 
       <div className="mb-4">
+        <p className={labelCls}>Qual o segmento do seu negócio? *</p>
+        <ChipGroup options={NICHE_OPTIONS} value={niche} onChange={setNiche} />
+      </div>
+
+      <div className="mb-4">
         <p className={labelCls}>Qual seu principal objetivo? *</p>
         <ChipGroup options={GOAL_OPTIONS} value={goal} onChange={setGoal} />
       </div>
@@ -541,6 +569,15 @@ export function BioGeneratorForm() {
         aria-hidden="true"
       />
 
+      {turnstileSiteKey && (
+        <div className="mb-4">
+          <TurnstileWidget
+            siteKey={turnstileSiteKey}
+            onToken={setTurnstileToken}
+          />
+        </div>
+      )}
+
       {error && (
         <p className="mb-4 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-600">
           {error}
@@ -555,7 +592,7 @@ export function BioGeneratorForm() {
         {loading ? (
           <>
             <Loader2 className="h-4 w-4 animate-spin" />
-            Gerando sua bio...
+            Gerando...
           </>
         ) : (
           <>
@@ -565,7 +602,7 @@ export function BioGeneratorForm() {
         )}
       </button>
       <p className="mt-3 text-center text-xs text-navy-800/50">
-        3 gerações grátis, sem cadastro.
+        Veja um exemplo grátis do seu segmento.
       </p>
     </form>
   );

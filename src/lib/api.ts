@@ -52,6 +52,15 @@ export class BadRequestError extends Error {
   }
 }
 
+/** Integração externa desligada/indisponível (ex.: sem chave de API) → HTTP 503. */
+export class ServiceUnavailableError extends Error {
+  status = 503;
+  constructor(message = "Serviço indisponível") {
+    super(message);
+    this.name = "ServiceUnavailableError";
+  }
+}
+
 /** Mapeia exceções conhecidas para respostas HTTP; o resto vira 500. */
 export function handleApiError(error: unknown): NextResponse {
   if (error instanceof ZodError) {
@@ -66,7 +75,8 @@ export function handleApiError(error: unknown): NextResponse {
     error instanceof UnauthorizedError ||
     error instanceof ForbiddenError ||
     error instanceof ConflictError ||
-    error instanceof BadRequestError
+    error instanceof BadRequestError ||
+    error instanceof ServiceUnavailableError
   ) {
     return NextResponse.json(
       { error: error.message },

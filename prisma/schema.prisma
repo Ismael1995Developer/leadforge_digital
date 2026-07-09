@@ -1105,41 +1105,61 @@ model Payment {
 }
 
 // ---------- GERADOR DE BIO PARA INSTAGRAM (ferramenta paga, IA) ----------
-// Primeiro produto digital de compra imediata do site: gera 5 variantes de
-// bio via IA (src/lib/bio-ai). Modelo de cota + créditos (não é mais 1
-// pagamento por geração): cada visitante anônimo (identificado por um token
-// salvo no navegador — ver BioVisitor) tem 3 gerações grátis; ao esgotar,
-// precisa comprar um pacote de +3 créditos (R$ 4,90 na 1ª compra, R$ 2,45 nas
-// seguintes) — a compra também libera as bios das 3 gerações grátis
-// anteriores. Gerações feitas usando crédito pago já nascem desbloqueadas.
-// `bios` nunca é enviado ao navegador antes do desbloqueio.
+// Primeiro produto digital de compra imediata do site. A IA (src/lib/bio-ai)
+// SÓ é chamada depois de um pagamento aprovado — sem isso, custaria dinheiro
+// de verdade a cada visitante que só quer espiar o produto. Antes de pagar,
+// o "preview" é um exemplo genérico pré-cadastrado por nicho (BioNicheExample,
+// grátis, sem IA). Ao pagar (R$ 4,90 na 1ª vez, R$ 2,45 nas seguintes — ver
+// priceForPurchase), o visitante ganha 3 créditos e a IA já gera a bio real
+// dele na hora, consumindo 1 crédito (os outros 2 ficam disponíveis pra
+// gerar de novo depois, sem pagar de novo).
 model BioVisitor {
-  id                  String   @id @default(cuid())
-  tenantId            String   @default("leadforge")
-  space               String   @default("marketing")
-  token               String   @unique // id anônimo gerado no navegador (localStorage)
-  freeGenerationsUsed Int      @default(0) // máx. 3
-  paidCredits         Int      @default(0) // gerações pagas ainda não usadas
-  purchaseCount       Int      @default(0) // quantos pacotes de créditos já comprou (define o preço do próximo)
-  clientId            String? // lead criado no CRM (consentimento LGPD) na 1ª compra
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  id            String   @id @default(cuid())
+  tenantId      String   @default("leadforge")
+  space         String   @default("marketing")
+  token         String   @unique // id anônimo gerado no navegador (localStorage)
+  paidCredits   Int      @default(0) // gerações reais (via IA) ainda não usadas
+  purchaseCount Int      @default(0) // quantos pacotes de créditos já comprou (define o preço do próximo)
+  clientId      String? // lead criado no CRM (consentimento LGPD) na 1ª compra
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@index([tenantId, space])
 }
 
-// Registra qual Payment já concedeu créditos — evita conceder 2x se o
-// endpoint de créditos for chamado de novo (retry do navegador, etc.).
+// Registra qual Payment já concedeu créditos — evita conceder/gerar 2x se o
+// endpoint de desbloqueio for chamado de novo (retry do navegador, etc.).
+// `generatedToken` guarda o resultado da geração feita com o crédito recém
+// concedido, pra um retry devolver o MESMO resultado em vez de gerar de novo.
 model BioCreditGrant {
-  id           String   @id @default(cuid())
-  visitorToken String
-  paymentId    String   @unique
-  credits      Int      @default(3)
-  createdAt    DateTime @default(now())
+  id             String   @id @default(cuid())
+  visitorToken   String
+  paymentId      String   @unique
+  credits        Int      @default(3)
+  generatedToken String?
+  createdAt      DateTime @default(now())
 
   @@index([visitorToken])
 }
 
+// Exemplo genérico e curado por nicho (NÃO gerado por IA, cadastrado à mão —
+// ver prisma/seed-bio-nichos.ts) usado como prévia grátis antes do pagamento.
+model BioNicheExample {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  space     String   @default("marketing")
+  niche     String   @unique // advocacia | beleza | fitness | consultoria | geral
+  label     String // rótulo exibido no chip, ex.: "Advocacia"
+  bios      Json // mesmo formato de BioAiResult (variants/emojiSuggestions/ctaSuggestion)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, space, active])
+}
+
+// Uma linha por geração REAL (só existe depois de um pagamento aprovado —
+// nunca fica "bloqueada" esperando pagamento, por isso não tem campo status).
 model BioGeneration {
   id           String   @id @default(cuid())
   tenantId     String   @default("leadforge")
@@ -1150,14 +1170,12 @@ model BioGeneration {
   audience     String?
   goal         String // vender_mais | seguidores | autoridade | contatos
   style        String // profissional | criativa | direta | elegante
-  previewLines Json // 1-2 linhas mascaradas mostradas antes do desbloqueio
   bios         Json // resultado completo (variants/emojiSuggestions/ctaSuggestion)
-  status       String   @default("generated") // generated | unlocked
   token        String   @unique
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  @@index([tenantId, space, status])
+  @@index([tenantId, space])
   @@index([visitorToken])
 }
 

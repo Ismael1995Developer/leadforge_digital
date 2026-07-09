@@ -1,8 +1,10 @@
 /**
  * POST /api/public/ferramentas/bio-instagram — gera as bios via IA e
  * devolve só uma prévia mascarada (o resultado completo fica no banco até o
- * pagamento ser aprovado). Público (sem auth): honeypot + rate limit por IP.
- * Sem ANTHROPIC_API_KEY configurada, responde 503.
+ * desbloqueio). Cota de 3 gerações grátis por visitante (`visitorToken`);
+ * esgotada a cota e sem créditos pagos, responde 402 com o preço do próximo
+ * pacote de créditos em vez de chamar a IA. Público (sem auth): honeypot +
+ * rate limit por IP. Sem ANTHROPIC_API_KEY configurada, responde 503.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -45,12 +47,17 @@ export async function POST(req: NextRequest) {
     const data = generateBioSchema.parse(body);
 
     if (data.website) {
-      return NextResponse.json({ token: "", previewLines: [] });
+      return NextResponse.json({
+        status: "generated",
+        token: "",
+        previewLines: [],
+      });
     }
 
     let result;
     try {
       result = await createGeneration({
+        visitorToken: data.visitorToken,
         handle: data.handle || undefined,
         activity: data.activity,
         audience: data.audience || undefined,
@@ -64,6 +71,17 @@ export async function POST(req: NextRequest) {
             "Não conseguimos gerar sua bio agora. Tente novamente em instantes.",
         },
         { status: 502 },
+      );
+    }
+
+    if (result.status === "limit_reached") {
+      return NextResponse.json(
+        {
+          error: "Você já usou suas gerações grátis.",
+          limitReached: true,
+          nextPrice: result.nextPrice,
+        },
+        { status: 402 },
       );
     }
 

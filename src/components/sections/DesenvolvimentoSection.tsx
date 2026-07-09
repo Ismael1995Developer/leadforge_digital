@@ -80,10 +80,12 @@ export function DesenvolvimentoSection() {
                   </Badge>
                 </div>
               )}
-              {/* Popular / Novo: canto superior direito */}
+              {/* Popular / Novo: canto superior direito, flutuando acima da
+                  borda do card (mesmo tratamento do badge "Recomendado") para
+                  nunca sobrepor o título, mesmo em títulos longos. */}
               {(isNew(service.slug) ||
                 (isPopular(service.slug) && !isRecommended(service.slug))) && (
-                <div className="absolute right-4 top-4 z-10">
+                <div className="absolute -top-3 right-4 z-10">
                   {isNew(service.slug) && (
                     <Badge className="bg-gradient-to-r from-cyan-500 to-cyan-600 px-3 py-1 text-xs text-white">
                       <Sparkles className="mr-1 inline h-3 w-3" />

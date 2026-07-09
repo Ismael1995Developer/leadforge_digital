@@ -4,6 +4,7 @@ import { Footer } from "../components/layout/Footer";
 import { HeroSection } from "../components/sections/HeroSection";
 import { Publico } from "../components/sections/Publico";
 import { WhatsAppIaSection } from "../components/sections/WhatsAppIaSection";
+import { BioGeneratorSection } from "../components/sections/BioGeneratorSection";
 import { MarketingSection } from "../components/sections/MarketingSection";
 import { DesenvolvimentoSection } from "../components/sections/DesenvolvimentoSection";
 import { BeyondWebsiteSection } from "../components/sections/BeyondWebsiteSection";
@@ -31,6 +32,7 @@ export default function HomePage() {
         <HeroSection />
         <Publico />
         <WhatsAppIaSection />
+        <BioGeneratorSection />
         <MarketingSection />
         <DesenvolvimentoSection />
         <BeyondWebsiteSection />

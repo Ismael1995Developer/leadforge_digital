@@ -9,6 +9,8 @@ import {
   type DealStage,
   type DealDTO,
 } from "@/lib/crm/types";
+import { CurrencyField } from "@/components/panel/shared/CurrencyField";
+import { formatCurrencyValue } from "@/lib/currency";
 
 interface ClientOption {
   id: string;
@@ -44,7 +46,8 @@ function dtoToForm(d: DealDTO): FormValues {
     title: d.title,
     clientId: d.clientId ?? "",
     stage: d.stage,
-    estimatedValue: d.estimatedValue != null ? String(d.estimatedValue) : "",
+    estimatedValue:
+      d.estimatedValue != null ? formatCurrencyValue(d.estimatedValue) : "",
     source: d.source ?? "",
     interest: d.interest ?? "",
     nextAction: d.nextAction ?? "",
@@ -78,6 +81,7 @@ export function DealForm({
     setError,
     watch,
     setValue,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial
@@ -187,18 +191,12 @@ export function DealForm({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="estimatedValue">
-            Valor estimado (R$)
-          </label>
-          <input
-            id="estimatedValue"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            {...register("estimatedValue")}
-          />
-        </div>
+        <CurrencyField
+          control={control}
+          name="estimatedValue"
+          label="Valor estimado (R$)"
+          error={errors.estimatedValue?.message}
+        />
         <div>
           <label className={labelCls} htmlFor="source">
             Origem

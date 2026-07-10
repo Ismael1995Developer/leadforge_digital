@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Modal } from "@/components/panel/Modal";
 import type { AdBudgetDTO } from "@/lib/campanhas/types";
+import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
+import { formatCurrencyValue } from "@/lib/currency";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -24,9 +26,15 @@ export function OrcamentoModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [total, setTotal] = useState(String(initial.totalBudget || ""));
-  const [fb, setFb] = useState(String(initial.facebookBudget || ""));
-  const [google, setGoogle] = useState(String(initial.googleBudget || ""));
+  const [total, setTotal] = useState(
+    initial.totalBudget ? formatCurrencyValue(initial.totalBudget) : "",
+  );
+  const [fb, setFb] = useState(
+    initial.facebookBudget ? formatCurrencyValue(initial.facebookBudget) : "",
+  );
+  const [google, setGoogle] = useState(
+    initial.googleBudget ? formatCurrencyValue(initial.googleBudget) : "",
+  );
   const [notes, setNotes] = useState(initial.notes ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,34 +71,16 @@ export function OrcamentoModal({
       <div className="space-y-4">
         <div>
           <label className={labelCls}>Orçamento total (R$)</label>
-          <input
-            type="number"
-            step="0.01"
-            value={total}
-            onChange={(e) => setTotal(e.target.value)}
-            className={inputCls}
-          />
+          <CurrencyInput value={total} onChange={setTotal} />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className={labelCls}>Orçamento Facebook (R$)</label>
-            <input
-              type="number"
-              step="0.01"
-              value={fb}
-              onChange={(e) => setFb(e.target.value)}
-              className={inputCls}
-            />
+            <CurrencyInput value={fb} onChange={setFb} />
           </div>
           <div>
             <label className={labelCls}>Orçamento Google (R$)</label>
-            <input
-              type="number"
-              step="0.01"
-              value={google}
-              onChange={(e) => setGoogle(e.target.value)}
-              className={inputCls}
-            />
+            <CurrencyInput value={google} onChange={setGoogle} />
           </div>
         </div>
         <div>

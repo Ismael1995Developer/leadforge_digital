@@ -12,6 +12,7 @@ import {
   contactFormSchema,
   type ContactFormData,
 } from "../../utils/validations";
+import { maskPhone } from "../../utils/masks";
 
 export function Contact() {
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -22,9 +23,12 @@ export function Contact() {
     handleSubmit,
     formState: { errors },
     reset,
+    setValue,
   } = useForm<ContactFormData>({
     resolver: zodResolver(contactFormSchema),
   });
+
+  const telefoneReg = register("telefone");
 
   const onSubmit = async (data: ContactFormData) => {
     setIsSubmitting(true);
@@ -162,7 +166,13 @@ export function Contact() {
                     <input
                       type="tel"
                       id="telefone"
-                      {...register("telefone")}
+                      {...telefoneReg}
+                      onChange={(e) => {
+                        const masked = maskPhone(e.target.value);
+                        setValue("telefone", masked);
+                        e.target.value = masked;
+                        telefoneReg.onChange(e);
+                      }}
                       className="w-full px-4 py-3 border border-zinc-300 dark:border-zinc-600 rounded-lg focus:ring-2 focus:ring-navy-500 focus:border-transparent bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
                       placeholder="(xx) xxxxx-xxxx"
                     />

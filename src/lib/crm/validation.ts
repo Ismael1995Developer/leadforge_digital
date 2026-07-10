@@ -30,7 +30,10 @@ const optDate = z.preprocess(
 
 const optNum = z.preprocess((v) => {
   if (v === "" || v === null || v === undefined) return undefined;
-  const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
+  const n =
+    typeof v === "number"
+      ? v
+      : Number(String(v).replace(/\./g, "").replace(",", "."));
   return Number.isFinite(n) ? n : undefined;
 }, z.number().nonnegative("Valor inválido").optional());
 

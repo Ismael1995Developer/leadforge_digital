@@ -14,14 +14,9 @@ const emptyToUndef = (v: unknown): unknown =>
 const optStr = (max = 255) =>
   z.preprocess(emptyToUndef, z.string().trim().max(max).optional());
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const optEmail = z.preprocess(
   emptyToUndef,
-  z
-    .string()
-    .trim()
-    .refine((v) => EMAIL_RE.test(v), "E-mail inválido")
-    .optional(),
+  z.string().trim().email("E-mail inválido").optional(),
 );
 
 /** Data opcional no formato YYYY-MM-DD (input type=date); "" vira undefined. */

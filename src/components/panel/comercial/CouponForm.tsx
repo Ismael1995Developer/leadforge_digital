@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createCouponSchema } from "@/lib/cupons/validation";
 import type { CouponDTO } from "@/lib/cupons/types";
+import { CurrencyField } from "@/components/panel/shared/CurrencyField";
+import { formatCurrencyValue } from "@/lib/currency";
 
 interface FormValues {
   code: string;
@@ -36,7 +38,7 @@ function dtoToForm(c: CouponDTO): FormValues {
     code: c.code,
     description: c.description ?? "",
     discountPercentage: String(c.discountPercentage),
-    minSpend: c.minSpend != null ? String(c.minSpend) : "",
+    minSpend: c.minSpend != null ? formatCurrencyValue(c.minSpend) : "",
     usageLimit: c.usageLimit != null ? String(c.usageLimit) : "",
     validFrom: toDateInput(c.validFrom),
     validUntil: toDateInput(c.validUntil),
@@ -63,6 +65,7 @@ export function CouponForm({
     register,
     handleSubmit,
     setError,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
@@ -136,19 +139,12 @@ export function CouponForm({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="minSpend">
-            Gasto mínimo (R$)
-          </label>
-          <input
-            id="minSpend"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            placeholder="Sem mínimo"
-            {...register("minSpend")}
-          />
-        </div>
+        <CurrencyField
+          control={control}
+          name="minSpend"
+          label="Gasto mínimo (R$)"
+          placeholder="Sem mínimo"
+        />
         <div>
           <label className={labelCls} htmlFor="usageLimit">
             Limite de uso

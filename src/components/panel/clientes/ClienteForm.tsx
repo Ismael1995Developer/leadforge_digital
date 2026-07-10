@@ -189,6 +189,7 @@ export function ClienteForm({
           </label>
           <input
             id="email"
+            type="email"
             className={inputCls}
             placeholder="contato@negocio.com"
             {...register("email")}

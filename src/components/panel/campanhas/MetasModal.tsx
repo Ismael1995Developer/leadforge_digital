@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Modal } from "@/components/panel/Modal";
 import type { AdGoalsDTO } from "@/lib/campanhas/types";
+import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
+import { formatCurrencyValue } from "@/lib/currency";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -45,15 +47,16 @@ type GoalsForm = Record<string, string>;
 
 function toForm(g: AdGoalsDTO): GoalsForm {
   const v = (n: number) => (n ? String(n) : "");
+  const money = (n: number) => (n ? formatCurrencyValue(n) : "");
   return {
     ctrBom: v(g.ctrBom),
     ctrOtimo: v(g.ctrOtimo),
-    cpcBom: v(g.cpcBom),
-    cpcOtimo: v(g.cpcOtimo),
-    cpmBom: v(g.cpmBom),
-    cpmOtimo: v(g.cpmOtimo),
-    cpaBom: v(g.cpaBom),
-    cpaOtimo: v(g.cpaOtimo),
+    cpcBom: money(g.cpcBom),
+    cpcOtimo: money(g.cpcOtimo),
+    cpmBom: money(g.cpmBom),
+    cpmOtimo: money(g.cpmOtimo),
+    cpaBom: money(g.cpaBom),
+    cpaOtimo: money(g.cpaOtimo),
   };
 }
 
@@ -123,27 +126,41 @@ export function MetasModal({
                   <span className="mb-1 block text-[11px] text-amber-300">
                     Bom a partir de
                   </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={form[`${m.key}Bom`]}
-                    onChange={(e) => set(`${m.key}Bom`, e.target.value)}
-                    className={inputCls}
-                  />
+                  {m.unit === "R$" ? (
+                    <CurrencyInput
+                      value={form[`${m.key}Bom`]}
+                      onChange={(v) => set(`${m.key}Bom`, v)}
+                    />
+                  ) : (
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={form[`${m.key}Bom`]}
+                      onChange={(e) => set(`${m.key}Bom`, e.target.value)}
+                      className={inputCls}
+                    />
+                  )}
                 </label>
                 <label className="block">
                   <span className="mb-1 block text-[11px] text-emerald-300">
                     Ótimo a partir de
                   </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={form[`${m.key}Otimo`]}
-                    onChange={(e) => set(`${m.key}Otimo`, e.target.value)}
-                    className={inputCls}
-                  />
+                  {m.unit === "R$" ? (
+                    <CurrencyInput
+                      value={form[`${m.key}Otimo`]}
+                      onChange={(v) => set(`${m.key}Otimo`, v)}
+                    />
+                  ) : (
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={form[`${m.key}Otimo`]}
+                      onChange={(e) => set(`${m.key}Otimo`, e.target.value)}
+                      className={inputCls}
+                    />
+                  )}
                 </label>
               </div>
               <p className="mt-1.5 text-[10px] leading-tight text-navy-100/40">

@@ -381,6 +381,11 @@
   print-color-adjust: exact;
 }
 
+.proposal-page {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
 @media print {
   .print-hide {
     display: none !important;
@@ -394,6 +399,17 @@
     box-shadow: none !important;
     border-radius: 0 !important;
     padding: 0 !important;
+  }
+  .proposal-print-area {
+    max-width: none !important;
+    margin: 0 !important;
+    gap: 0 !important;
+  }
+  .proposal-page {
+    min-height: 0 !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    break-inside: avoid;
   }
   @page {
     margin: 14mm;

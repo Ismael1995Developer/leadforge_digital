@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
+import { Check, Layers3, Package } from "lucide-react";
 import { createProposalSchema } from "@/lib/propostas/validation";
 import type { ProposalDTO } from "@/lib/propostas/types";
 
@@ -9,6 +10,9 @@ interface Pickable {
   id: string;
   name: string;
   price: number;
+  description?: string | null;
+  audience?: string | null;
+  services?: { id: string; name: string }[];
 }
 interface ClientOption {
   id: string;
@@ -49,11 +53,14 @@ export function PropostaForm({
   onCancel: () => void;
 }) {
   const [serverError, setServerError] = useState<string | null>(null);
+  const [solutionError, setSolutionError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [services, setServices] = useState<Pickable[]>([]);
   const [combos, setCombos] = useState<Pickable[]>([]);
-  const [selS, setSelS] = useState<Set<string>>(new Set());
-  const [selC, setSelC] = useState<Set<string>>(new Set());
+  const [solution, setSolution] = useState<{
+    kind: "service" | "combo";
+    id: string;
+  } | null>(null);
 
   const {
     register,
@@ -75,16 +82,10 @@ export function PropostaForm({
           j?.services &&
           setServices(
             j.services.map(
-              (
-                s: Pickable & {
-                  idealPrice: number | null;
-                  minPrice: number | null;
-                },
-              ) => ({
-                id: s.id,
-                name: s.name,
-                price: priceOf(s),
-              }),
+              (s: Pickable & {
+                idealPrice: number | null;
+                minPrice: number | null;
+              }) => ({ ...s, price: priceOf(s) }),
             ),
           ),
       )
@@ -96,53 +97,47 @@ export function PropostaForm({
           j?.combos &&
           setCombos(
             j.combos.map(
-              (
-                c: Pickable & {
-                  idealPrice: number | null;
-                  minPrice: number | null;
-                },
-              ) => ({
-                id: c.id,
-                name: c.name,
-                price: priceOf(c),
-              }),
+              (c: Pickable & {
+                idealPrice: number | null;
+                minPrice: number | null;
+              }) => ({ ...c, price: priceOf(c) }),
             ),
           ),
       )
       .catch(() => {});
   }, []);
 
-  const toggle = (
-    set: Set<string>,
-    setter: (s: Set<string>) => void,
-    id: string,
-  ) => {
-    const next = new Set(set);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setter(next);
-  };
+  const selected = useMemo(() => {
+    if (!solution) return null;
+    return (solution.kind === "combo" ? combos : services).find(
+      (item) => item.id === solution.id,
+    );
+  }, [combos, services, solution]);
 
   const discountStr = watch("discount");
   const previewTotal = useMemo(() => {
-    const sum =
-      combos.filter((c) => selC.has(c.id)).reduce((a, c) => a + c.price, 0) +
-      services.filter((s) => selS.has(s.id)).reduce((a, s) => a + s.price, 0);
-    const disc = Number(String(discountStr).replace(",", ".")) || 0;
-    return Math.max(0, sum - disc);
-  }, [combos, services, selC, selS, discountStr]);
+    const discount = Number(String(discountStr).replace(",", ".")) || 0;
+    return Math.max(0, (selected?.price ?? 0) - discount);
+  }, [discountStr, selected]);
+
+  const choose = (kind: "service" | "combo", id: string) => {
+    setSolution({ kind, id });
+    setSolutionError(null);
+  };
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
+    setSolutionError(null);
     const payload = {
       ...values,
-      serviceIds: [...selS],
-      comboIds: [...selC],
+      serviceIds: solution?.kind === "service" ? [solution.id] : [],
+      comboIds: solution?.kind === "combo" ? [solution.id] : [],
     };
     const parsed = createProposalSchema.safeParse(payload);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
+        if (key === "serviceIds") setSolutionError(issue.message);
         if (typeof key === "string" && key in EMPTY) {
           setError(key as keyof FormValues, { message: issue.message });
         }
@@ -163,41 +158,46 @@ export function PropostaForm({
     }
   };
 
-  const picker = (
-    title: string,
-    items: Pickable[],
-    set: Set<string>,
-    setter: (s: Set<string>) => void,
-  ) => (
-    <div>
-      <label className={labelCls}>{title}</label>
-      {items.length === 0 ? (
-        <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
-          Nada cadastrado.
-        </p>
-      ) : (
-        <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-navy-950/40 p-2">
-          {items.map((it) => (
-            <label
-              key={it.id}
-              className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm text-navy-100/80 hover:bg-white/5"
-            >
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-orange-500"
-                checked={set.has(it.id)}
-                onChange={() => toggle(set, setter, it.id)}
-              />
-              <span className="flex-1">{it.name}</span>
-              <span className="text-xs text-navy-100/40">
-                {it.price > 0 ? brl.format(it.price) : "—"}
-              </span>
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  const solutionCard = (item: Pickable, kind: "service" | "combo") => {
+    const active = solution?.id === item.id && solution.kind === kind;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => choose(kind, item.id)}
+        aria-pressed={active}
+        className={`relative w-full rounded-xl border p-3 text-left transition ${
+          active
+            ? "border-blue-400 bg-blue-500/10 shadow-[0_0_0_1px_rgba(96,165,250,.25)]"
+            : "border-white/10 bg-navy-950/35 hover:border-white/25 hover:bg-white/5"
+        }`}
+      >
+        {active && (
+          <span className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-blue-500 text-white">
+            <Check className="h-3.5 w-3.5" />
+          </span>
+        )}
+        <span className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-300">
+          {kind === "combo" ? <Layers3 className="h-4 w-4" /> : <Package className="h-4 w-4" />}
+          {kind === "combo" ? "Combo" : "Serviço"}
+        </span>
+        <span className="block pr-7 text-sm font-semibold text-white">{item.name}</span>
+        {item.description && (
+          <span className="mt-1 block line-clamp-2 text-xs leading-5 text-navy-100/50">
+            {item.description}
+          </span>
+        )}
+        {kind === "combo" && item.services?.length ? (
+          <span className="mt-2 block text-xs text-navy-100/40">
+            {item.services.length} serviços incluídos
+          </span>
+        ) : null}
+        <span className="mt-3 block text-sm font-bold text-emerald-300">
+          {item.price > 0 ? brl.format(item.price) : "Sob consulta"}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -208,12 +208,10 @@ export function PropostaForm({
         <input
           id="title"
           className={inputCls}
-          placeholder="Ex.: Proposta — Salão da Ana"
+          placeholder="Ex.: Presença Digital — Empresa X"
           {...register("title")}
         />
-        {errors.title && (
-          <p className="mt-1 text-xs text-red-400">{errors.title.message}</p>
-        )}
+        {errors.title && <p className="mt-1 text-xs text-red-400">{errors.title.message}</p>}
       </div>
 
       <div>
@@ -221,89 +219,63 @@ export function PropostaForm({
           Cliente
         </label>
         <select id="clientId" className={inputCls} {...register("clientId")}>
-          <option value="" className="bg-navy-950">
-            Sem cliente vinculado
-          </option>
-          {clients.map((c) => (
-            <option key={c.id} value={c.id} className="bg-navy-950">
-              {c.companyName}
+          <option value="" className="bg-navy-950">Sem cliente vinculado</option>
+          {clients.map((client) => (
+            <option key={client.id} value={client.id} className="bg-navy-950">
+              {client.companyName}
             </option>
           ))}
         </select>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {picker("Combos", combos, selC, setSelC)}
-        {picker("Serviços", services, selS, setSelS)}
-      </div>
+      <fieldset>
+        <legend className={labelCls}>Solução recomendada *</legend>
+        <p className="mb-3 text-xs leading-5 text-navy-100/45">
+          Selecione apenas um serviço ou combo. A proposta será gerada como uma solução única e personalizada.
+        </p>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">Combos</p>
+            <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+              {combos.length ? combos.map((item) => solutionCard(item, "combo")) : <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">Nenhum combo cadastrado.</p>}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">Serviços</p>
+            <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+              {services.length ? services.map((item) => solutionCard(item, "service")) : <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">Nenhum serviço cadastrado.</p>}
+            </div>
+          </div>
+        </div>
+        {solutionError && <p className="mt-2 text-xs text-red-400">{solutionError}</p>}
+      </fieldset>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className={labelCls} htmlFor="discount">
-            Desconto (R$)
-          </label>
-          <input
-            id="discount"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            {...register("discount")}
-          />
+          <label className={labelCls} htmlFor="discount">Desconto (R$)</label>
+          <input id="discount" type="number" step="0.01" className={inputCls} {...register("discount")} />
         </div>
         <div>
-          <label className={labelCls} htmlFor="validUntil">
-            Válida até
-          </label>
-          <input
-            id="validUntil"
-            type="date"
-            className={inputCls}
-            {...register("validUntil")}
-          />
+          <label className={labelCls} htmlFor="validUntil">Válida até</label>
+          <input id="validUntil" type="date" className={inputCls} {...register("validUntil")} />
         </div>
       </div>
 
       <div>
-        <label className={labelCls} htmlFor="notes">
-          Observações
-        </label>
-        <textarea
-          id="notes"
-          rows={2}
-          className={`${inputCls} resize-none`}
-          placeholder="Condições, prazos, escopo extra..."
-          {...register("notes")}
-        />
+        <label className={labelCls} htmlFor="notes">Observações comerciais</label>
+        <textarea id="notes" rows={2} className={`${inputCls} resize-none`} placeholder="Condições, prazo de início ou informações importantes..." {...register("notes")} />
       </div>
 
-      <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-4 py-3">
-        <span className="text-sm text-navy-100/60">Total estimado</span>
-        <span className="text-lg font-bold text-emerald-300">
-          {brl.format(previewTotal)}
-        </span>
+      <div className="flex items-center justify-between rounded-xl border border-blue-400/20 bg-blue-500/10 px-4 py-3">
+        <span className="text-sm text-navy-100/70">Investimento da solução</span>
+        <span className="text-lg font-bold text-emerald-300">{brl.format(previewTotal)}</span>
       </div>
 
-      {serverError && (
-        <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">
-          {serverError}
-        </p>
-      )}
+      {serverError && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">{serverError}</p>}
 
       <div className="flex justify-end gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white"
-        >
-          Cancelar
-        </button>
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
-        >
-          {isSubmitting ? "Gerando..." : "Gerar proposta"}
-        </button>
+        <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white">Cancelar</button>
+        <button type="submit" disabled={isSubmitting} className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50">{isSubmitting ? "Gerando..." : "Gerar proposta"}</button>
       </div>
     </form>
   );

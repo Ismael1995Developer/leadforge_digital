@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Link2,
   MessageCircle,
+  Pencil,
   Printer,
   Target,
   Trash2,
@@ -19,6 +20,8 @@ import {
   PROPOSAL_STATUS_LABELS,
   type ProposalDTO,
 } from "@/lib/propostas/types";
+import { Modal } from "@/components/panel/Modal";
+import { PropostaForm } from "./PropostaForm";
 import { ProposalPreview } from "./ProposalPreview";
 
 export function PropostaDetail({
@@ -32,6 +35,7 @@ export function PropostaDetail({
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [publicUrl, setPublicUrl] = useState("");
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     if (proposal.shareToken) {
@@ -170,6 +174,13 @@ export function PropostaDetail({
           )}
           <button
             type="button"
+            onClick={() => setEditing(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <Pencil className="h-4 w-4" /> Editar
+          </button>
+          <button
+            type="button"
             onClick={remove}
             disabled={busy}
             aria-label="Excluir proposta"
@@ -203,6 +214,19 @@ export function PropostaDetail({
         </div>
       ) : null}
       <ProposalPreview proposal={proposal} />
+
+      {editing && (
+        <Modal title="Editar proposta" onClose={() => setEditing(false)}>
+          <PropostaForm
+            initial={proposal}
+            onCancel={() => setEditing(false)}
+            onSuccess={() => {
+              setEditing(false);
+              router.refresh();
+            }}
+          />
+        </Modal>
+      )}
     </div>
   );
 }

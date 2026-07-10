@@ -3,9 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Check, Layers3, Package } from "lucide-react";
-import { createProposalSchema } from "@/lib/propostas/validation";
+import {
+  createProposalSchema,
+  updateProposalSchema,
+} from "@/lib/propostas/validation";
 import type { ProposalDTO } from "@/lib/propostas/types";
 import { CurrencyField } from "@/components/panel/shared/CurrencyField";
+import { formatCurrencyValue } from "@/lib/currency";
 
 interface Pickable {
   id: string;
@@ -35,6 +39,16 @@ const EMPTY: FormValues = {
   notes: "",
 };
 
+function dtoToForm(p: ProposalDTO): FormValues {
+  return {
+    title: p.title,
+    clientId: p.clientId ?? "",
+    discount: p.discount != null ? formatCurrencyValue(p.discount) : "",
+    validUntil: p.validUntil ? p.validUntil.slice(0, 10) : "",
+    notes: p.notes ?? "",
+  };
+}
+
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -47,12 +61,15 @@ const inputCls =
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
 export function PropostaForm({
+  initial,
   onSuccess,
   onCancel,
 }: {
+  initial?: ProposalDTO;
   onSuccess: (p: ProposalDTO) => void;
   onCancel: () => void;
 }) {
+  const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
   const [solutionError, setSolutionError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
@@ -61,21 +78,34 @@ export function PropostaForm({
   const [solution, setSolution] = useState<{
     kind: "service" | "combo";
     id: string;
-  } | null>(null);
+  } | null>(() => {
+    const item = initial?.items[0];
+    return item ? { kind: item.kind, id: item.refId } : null;
+  });
 
   const {
     register,
     handleSubmit,
     watch,
     setError,
+    setValue,
     control,
     formState: { errors, isSubmitting },
-  } = useForm<FormValues>({ defaultValues: EMPTY });
+  } = useForm<FormValues>({
+    defaultValues: initial ? dtoToForm(initial) : EMPTY,
+  });
 
   useEffect(() => {
     fetch("/api/painel/clientes?page=1")
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => j?.clients && setClients(j.clients))
+      .then((j) => {
+        if (!j?.clients) return;
+        setClients(j.clients);
+        // O <select> só ganha as <option> depois deste fetch; sem isto, o
+        // defaultValue do RHF (aplicado no mount, com a lista ainda vazia)
+        // não encontra a opção e a proposta perde a exibição do cliente.
+        if (initial?.clientId) setValue("clientId", initial.clientId);
+      })
       .catch(() => {});
     fetch("/api/painel/servicos")
       .then((r) => (r.ok ? r.json() : null))
@@ -111,6 +141,9 @@ export function PropostaForm({
           ),
       )
       .catch(() => {});
+    // Roda só uma vez, ao montar (dropdown de cliente/serviço/combo não
+    // muda durante a sessão do modal); ignora exhaustive-deps de propósito.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const selected = useMemo(() => {
@@ -140,7 +173,8 @@ export function PropostaForm({
       serviceIds: solution?.kind === "service" ? [solution.id] : [],
       comboIds: solution?.kind === "combo" ? [solution.id] : [],
     };
-    const parsed = createProposalSchema.safeParse(payload);
+    const schema = isEdit ? updateProposalSchema : createProposalSchema;
+    const parsed = schema.safeParse(payload);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
@@ -152,13 +186,22 @@ export function PropostaForm({
       return;
     }
     try {
-      const res = await fetch("/api/painel/propostas", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed.data),
-      });
+      const res = await fetch(
+        isEdit
+          ? `/api/painel/propostas/${initial!.id}`
+          : "/api/painel/propostas",
+        {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(parsed.data),
+        },
+      );
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Erro ao criar proposta");
+      if (!res.ok)
+        throw new Error(
+          json.error ||
+            (isEdit ? "Erro ao salvar proposta" : "Erro ao criar proposta"),
+        );
       onSuccess(json.proposal);
     } catch (e) {
       setServerError(e instanceof Error ? e.message : "Erro ao salvar");
@@ -347,7 +390,13 @@ export function PropostaForm({
           disabled={isSubmitting}
           className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
         >
-          {isSubmitting ? "Gerando..." : "Gerar proposta"}
+          {isSubmitting
+            ? isEdit
+              ? "Salvando..."
+              : "Gerando..."
+            : isEdit
+              ? "Salvar alterações"
+              : "Gerar proposta"}
         </button>
       </div>
     </form>

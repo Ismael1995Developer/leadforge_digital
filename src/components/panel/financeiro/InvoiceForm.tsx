@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { createInvoiceSchema } from "@/lib/financeiro/validation";
 import {
   INVOICE_TYPES,
@@ -100,6 +100,7 @@ export function InvoiceForm({
     setError,
     setValue,
     watch,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial
@@ -220,17 +221,24 @@ export function InvoiceForm({
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-navy-100/40">
               R$
             </span>
-            <input
-              id="amount"
-              type="text"
-              inputMode="decimal"
-              placeholder="0,00"
-              className={`${inputCls} pl-9`}
-              {...register("amount", {
-                onChange: (e) => {
-                  e.target.value = formatCurrencyInput(e.target.value);
-                },
-              })}
+            <Controller
+              name="amount"
+              control={control}
+              render={({ field }) => (
+                <input
+                  id="amount"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className={`${inputCls} pl-9`}
+                  value={field.value}
+                  onChange={(e) =>
+                    field.onChange(formatCurrencyInput(e.target.value))
+                  }
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                />
+              )}
             />
           </div>
           {errors.amount && (

@@ -10,10 +10,17 @@ const emptyToUndef = (v: unknown): unknown =>
 const optStr = (max = 255) =>
   z.preprocess(emptyToUndef, z.string().trim().max(max).optional());
 
-/** Valor monetário opcional ("" / inválido → undefined; aceita vírgula decimal). */
+/**
+ * Valor monetário opcional ("" / inválido → undefined). Aceita texto
+ * mascarado pt-BR (ex.: "1.234,56" — ver src/lib/currency.ts) ou um número
+ * puro já convertido.
+ */
 const optNum = z.preprocess((v) => {
   if (v === "" || v === null || v === undefined) return undefined;
-  const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
+  const n =
+    typeof v === "number"
+      ? v
+      : Number(String(v).replace(/\./g, "").replace(",", "."));
   return Number.isFinite(n) ? n : undefined;
 }, z.number().nonnegative("Valor inválido").optional());
 

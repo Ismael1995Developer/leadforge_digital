@@ -17,6 +17,7 @@ import {
 import { PRIORITIES, PRIORITY_LABELS } from "@/lib/tarefas/types";
 import type { Priority } from "@/lib/tarefas/types";
 import type { TicketFormConfig } from "@/lib/tickets/form-config";
+import { maskPhone } from "@/utils/masks";
 
 /** Classes Tailwind LITERAIS por accent (JIT-safe). */
 const ACCENT: Record<
@@ -65,16 +66,6 @@ interface SavedRequester {
   email: string;
   phone: string;
   address: AddressValues;
-}
-
-/** Máscara de telefone BR: (00) 00000-0000 / (00) 0000-0000. */
-function formatPhone(raw: string): string {
-  const d = raw.replace(/\D/g, "").slice(0, 11);
-  if (d.length <= 2) return d;
-  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
-  if (d.length <= 10)
-    return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
-  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -389,7 +380,7 @@ export function TicketForm({
               placeholder="(00) 00000-0000"
               value={phone}
               inputMode="tel"
-              onChange={(e) => setPhone(formatPhone(e.target.value))}
+              onChange={(e) => setPhone(maskPhone(e.target.value))}
             />
           </div>
         </section>

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { PLATAFORMA } from "@/content/plataforma";
 import type { DiagnosticResult, CheckStatus } from "@/lib/diagnostico/types";
+import { maskPhone } from "@/utils/masks";
 
 const inputCls =
   "w-full rounded-lg border border-navy-200 bg-white px-3 py-2.5 text-sm text-navy-900 placeholder:text-navy-400 focus:border-orange-400 focus:outline-none focus:ring-1 focus:ring-orange-400/40 dark:border-white/10 dark:bg-navy-950/60 dark:text-white dark:placeholder:text-navy-100/30";
@@ -232,9 +233,9 @@ export function DiagnosticoClient() {
           <input
             id="whatsapp"
             className={inputCls}
-            placeholder="(54) 9 9999-9999"
+            placeholder="(54) 99999-9999"
             value={whatsapp}
-            onChange={(e) => setWhatsapp(e.target.value)}
+            onChange={(e) => setWhatsapp(maskPhone(e.target.value))}
             required
           />
         </div>

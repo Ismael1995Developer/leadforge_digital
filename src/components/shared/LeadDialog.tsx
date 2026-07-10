@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
+import { maskPhone } from "@/utils/masks";
 
 type PersonType = "PF" | "CNPJ";
 
@@ -163,10 +164,10 @@ export function LeadDialog({
               <Field label="WhatsApp" required>
                 <input
                   value={data.whatsapp}
-                  onChange={(e) => set("whatsapp", e.target.value)}
+                  onChange={(e) => set("whatsapp", maskPhone(e.target.value))}
                   placeholder="(54) 99999-9999"
                   required
-                  maxLength={40}
+                  maxLength={20}
                   inputMode="tel"
                   className={inputCls}
                 />

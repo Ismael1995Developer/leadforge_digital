@@ -11,7 +11,9 @@ const optStr = (max = 255) =>
   z.preprocess(emptyToUndef, z.string().trim().max(max).optional());
 
 const reqNum = z.preprocess((v) => {
-  if (typeof v === "string") return Number(v.replace(",", "."));
+  if (typeof v === "string") {
+    return Number(v.replace(/\./g, "").replace(",", "."));
+  }
   return v;
 }, z.number().nonnegative("Informe um valor válido"));
 

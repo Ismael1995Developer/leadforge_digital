@@ -19,6 +19,7 @@ import {
 import { ThreeDsChallenge } from "@/components/pagamentos/ThreeDsChallenge";
 import { PendingPayment } from "@/components/pagamentos/PendingPayment";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { maskPhone } from "@/utils/masks";
 import type { BioGoal, BioStyle } from "@/lib/bio-ai/types";
 import type { BioNiche } from "@/lib/bio-instagram/types";
 
@@ -293,9 +294,9 @@ export function BioGeneratorForm() {
               <input
                 id="contactWhatsapp"
                 className={inputCls}
-                placeholder="(54) 9 9999-9999"
+                placeholder="(54) 99999-9999"
                 value={contactWhatsapp}
-                onChange={(e) => setContactWhatsapp(e.target.value)}
+                onChange={(e) => setContactWhatsapp(maskPhone(e.target.value))}
               />
             </div>
             <label className="flex cursor-pointer items-start gap-2.5 text-xs text-navy-800/70">

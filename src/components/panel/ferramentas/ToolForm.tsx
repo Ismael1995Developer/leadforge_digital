@@ -10,6 +10,8 @@ import {
   type ToolCycle,
   type ToolDTO,
 } from "@/lib/ferramentas/types";
+import { CurrencyField } from "@/components/panel/shared/CurrencyField";
+import { formatCurrencyValue } from "@/lib/currency";
 
 interface ClientOption {
   id: string;
@@ -47,7 +49,7 @@ function dtoToForm(t: ToolDTO): FormValues {
   return {
     name: t.name,
     category: t.category ?? "",
-    cost: String(t.cost),
+    cost: formatCurrencyValue(t.cost),
     cycle: t.cycle,
     dueDay: t.dueDay != null ? String(t.dueDay) : "",
     clientId: t.clientId ?? "",
@@ -92,6 +94,7 @@ export function ToolForm({
     register,
     handleSubmit,
     setError,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
@@ -170,21 +173,13 @@ export function ToolForm({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div>
-          <label className={labelCls} htmlFor="cost">
-            Custo (R$) *
-          </label>
-          <input
-            id="cost"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            {...register("cost")}
-          />
-          {errors.cost && (
-            <p className="mt-1 text-xs text-red-400">{errors.cost.message}</p>
-          )}
-        </div>
+        <CurrencyField
+          control={control}
+          name="cost"
+          label="Custo (R$)"
+          required
+          error={errors.cost?.message}
+        />
         <div>
           <label className={labelCls} htmlFor="cycle">
             Ciclo

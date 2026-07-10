@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { Check, Layers3, Package } from "lucide-react";
 import { createProposalSchema } from "@/lib/propostas/validation";
 import type { ProposalDTO } from "@/lib/propostas/types";
+import { CurrencyField } from "@/components/panel/shared/CurrencyField";
 
 interface Pickable {
   id: string;
@@ -67,6 +68,7 @@ export function PropostaForm({
     handleSubmit,
     watch,
     setError,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ defaultValues: EMPTY });
 
@@ -120,7 +122,8 @@ export function PropostaForm({
 
   const discountStr = watch("discount");
   const previewTotal = useMemo(() => {
-    const discount = Number(String(discountStr).replace(",", ".")) || 0;
+    const discount =
+      Number(String(discountStr).replace(/\./g, "").replace(",", ".")) || 0;
     return Math.max(0, (selected?.price ?? 0) - discount);
   }, [discountStr, selected]);
 
@@ -284,18 +287,12 @@ export function PropostaForm({
       </fieldset>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="discount">
-            Desconto (R$)
-          </label>
-          <input
-            id="discount"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            {...register("discount")}
-          />
-        </div>
+        <CurrencyField
+          control={control}
+          name="discount"
+          label="Desconto (R$)"
+          error={errors.discount?.message}
+        />
         <div>
           <label className={labelCls} htmlFor="validUntil">
             Válida até

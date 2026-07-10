@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { createInvoiceSchema } from "@/lib/financeiro/validation";
 import {
   INVOICE_TYPES,
@@ -12,7 +12,8 @@ import {
   type InvoiceStatus,
   type InvoiceDTO,
 } from "@/lib/financeiro/types";
-import { formatCurrencyValue, formatCurrencyInput } from "@/lib/currency";
+import { formatCurrencyValue } from "@/lib/currency";
+import { CurrencyField } from "@/components/panel/shared/CurrencyField";
 
 interface ClientOption {
   id: string;
@@ -213,38 +214,13 @@ export function InvoiceForm({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="amount">
-            Valor (R$) *
-          </label>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-navy-100/40">
-              R$
-            </span>
-            <Controller
-              name="amount"
-              control={control}
-              render={({ field }) => (
-                <input
-                  id="amount"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="0,00"
-                  className={`${inputCls} pl-9`}
-                  value={field.value}
-                  onChange={(e) =>
-                    field.onChange(formatCurrencyInput(e.target.value))
-                  }
-                  onBlur={field.onBlur}
-                  ref={field.ref}
-                />
-              )}
-            />
-          </div>
-          {errors.amount && (
-            <p className="mt-1 text-xs text-red-400">{errors.amount.message}</p>
-          )}
-        </div>
+        <CurrencyField
+          control={control}
+          name="amount"
+          label="Valor (R$)"
+          required
+          error={errors.amount?.message}
+        />
         <div>
           <label className={labelCls} htmlFor="dueDate">
             Vencimento *

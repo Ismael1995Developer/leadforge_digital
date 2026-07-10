@@ -12,6 +12,8 @@ import {
   type AdPlatform,
 } from "@/lib/campanhas/constants";
 import type { AdCampaignDTO } from "@/lib/campanhas/types";
+import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
+import { formatCurrencyValue } from "@/lib/currency";
 
 interface Props {
   clientId: string;
@@ -47,7 +49,9 @@ export function CampanhaForm({
   );
   const [kpiPrincipal, setKpiPrincipal] = useState(initial?.kpiPrincipal ?? "");
   const [dailyBudget, setDailyBudget] = useState(
-    initial?.dailyBudget != null ? String(initial.dailyBudget) : "",
+    initial?.dailyBudget != null
+      ? formatCurrencyValue(initial.dailyBudget)
+      : "",
   );
   const [startDate, setStartDate] = useState(
     initial?.startDate ? initial.startDate.slice(0, 10) : "",
@@ -228,13 +232,7 @@ export function CampanhaForm({
         </div>
         <div>
           <label className={labelCls}>Verba diária (R$)</label>
-          <input
-            type="number"
-            step="0.01"
-            value={dailyBudget}
-            onChange={(e) => setDailyBudget(e.target.value)}
-            className={inputCls}
-          />
+          <CurrencyInput value={dailyBudget} onChange={setDailyBudget} />
         </div>
       </div>
 

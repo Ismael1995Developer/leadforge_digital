@@ -9,7 +9,12 @@ import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { createDeal } from "@/lib/crm/repository";
 import { createInvoice } from "@/lib/financeiro/repository";
-import type { ProposalDTO, ProposalItem, ProposalListFilters } from "./types";
+import type {
+  ProposalDTO,
+  ProposalItem,
+  ProposalListFilters,
+  ProposalDeliverable,
+} from "./types";
 import type { ProposalCreateInput, ProposalUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
@@ -24,7 +29,7 @@ const brl = new Intl.NumberFormat("pt-BR", {
 });
 
 type ProposalWithClient = Proposal & {
-  client?: { companyName: string } | null;
+  client?: { companyName: string; contactName: string | null } | null;
 };
 
 export function toProposalDTO(p: ProposalWithClient): ProposalDTO {
@@ -42,8 +47,23 @@ export function toProposalDTO(p: ProposalWithClient): ProposalDTO {
 }
 
 const includeClient = {
-  client: { select: { companyName: true } },
+  client: { select: { companyName: true, contactName: true } },
 } satisfies Prisma.ProposalInclude;
+
+function checklistDeliverables(
+  checklist: unknown,
+  fallback: ProposalDeliverable,
+): ProposalDeliverable[] {
+  if (!Array.isArray(checklist)) return [fallback];
+  const items = checklist
+    .map((item) => {
+      if (!item || typeof item !== "object" || !("text" in item)) return null;
+      const text = String(item.text).trim();
+      return text ? { title: text } : null;
+    })
+    .filter((item): item is ProposalDeliverable => item !== null);
+  return items.length ? items : [fallback];
+}
 
 /** Monta os itens (snapshot) a partir dos serviços/combos do espaço. */
 async function snapshot(
@@ -68,6 +88,12 @@ async function snapshot(
         refId: s.id,
         name: s.name,
         price: Number(s.idealPrice ?? s.minPrice ?? 0),
+        description: s.description,
+        recurrence: s.recurrence,
+        deliverables: checklistDeliverables(s.checklist, {
+          title: s.name,
+          description: s.description,
+        }),
       });
     }
   }
@@ -80,6 +106,15 @@ async function snapshot(
         space,
         deletedAt: null,
       },
+      include: {
+        services: {
+          include: {
+            service: {
+              select: { name: true, description: true, checklist: true },
+            },
+          },
+        },
+      },
     });
     for (const c of combos) {
       items.push({
@@ -87,6 +122,15 @@ async function snapshot(
         refId: c.id,
         name: c.name,
         price: Number(c.idealPrice ?? c.minPrice ?? 0),
+        description: c.description,
+        audience: c.audience,
+        setupPrice: c.setupPrice == null ? null : Number(c.setupPrice),
+        deliverables: c.services.flatMap(({ service }) =>
+          checklistDeliverables(service.checklist, {
+            title: service.name,
+            description: service.description,
+          }),
+        ),
       });
     }
   }

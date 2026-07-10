@@ -21,11 +21,21 @@ export const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
 };
 
 /** Item congelado na proposta (snapshot de nome + preço). */
+export interface ProposalDeliverable {
+  title: string;
+  description?: string | null;
+}
+
 export interface ProposalItem {
   kind: "service" | "combo";
   refId: string;
   name: string;
   price: number;
+  description?: string | null;
+  audience?: string | null;
+  recurrence?: string | null;
+  setupPrice?: number | null;
+  deliverables?: ProposalDeliverable[];
 }
 
 export interface ProposalDTO

@@ -1,0 +1,363 @@
+"use client";
+
+import {
+  BarChart3,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Settings2,
+  Target,
+  UsersRound,
+} from "lucide-react";
+import Image from "next/image";
+import type { ProposalDTO, ProposalDeliverable } from "@/lib/propostas/types";
+
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
+const dateLabel = (value: string) =>
+  new Date(value).toLocaleDateString("pt-BR", {
+    timeZone: "UTC",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+
+const recurrenceLabel: Record<string, string> = {
+  MONTHLY: "mensal",
+  BIWEEKLY: "quinzenal",
+  QUARTERLY: "trimestral",
+  YEARLY: "anual",
+};
+
+const defaultDeliverables: ProposalDeliverable[] = [
+  {
+    title: "Planejamento estratégico",
+    description: "Direcionamento mensal com foco nas prioridades do negócio.",
+  },
+  {
+    title: "Execução organizada",
+    description: "Ações coordenadas para gerar consistência e evolução.",
+  },
+  {
+    title: "Acompanhamento de resultados",
+    description: "Leitura das métricas e ajustes para melhorar o desempenho.",
+  },
+  {
+    title: "Suporte próximo",
+    description: "Comunicação clara para manter o projeto avançando.",
+  },
+];
+
+export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
+  const solution = proposal.items[0];
+  const deliverables = solution?.deliverables?.length
+    ? solution.deliverables
+    : defaultDeliverables;
+  const solutionName = solution?.name ?? "Solução recomendada";
+  const description =
+    solution?.description ??
+    "Uma solução estruturada para fortalecer a presença digital, organizar processos e criar novas oportunidades para o negócio.";
+  const validUntil = proposal.validUntil
+    ? dateLabel(proposal.validUntil)
+    : "15 dias";
+  const issueDate = dateLabel(proposal.createdAt);
+  const number = `LF-${proposal.createdAt.slice(0, 4)}-${proposal.id.slice(-4).toUpperCase()}`;
+  const cadence = solution?.recurrence
+    ? (recurrenceLabel[solution.recurrence] ?? "personalizada")
+    : "mensal";
+
+  return (
+    <div className="proposal-print-area mx-auto max-w-[1120px] space-y-7">
+      <section className="proposal-page relative isolate overflow-hidden rounded-[28px] bg-[#031a38] text-white shadow-2xl shadow-black/20 print:rounded-none print:shadow-none">
+        <div className="absolute inset-y-0 right-0 w-[53%] bg-[radial-gradient(circle_at_66%_30%,rgba(32,112,255,.42),transparent_26%),linear-gradient(125deg,rgba(4,31,68,.1),rgba(0,0,0,.48))]" />
+        <div className="absolute right-[5%] top-[13%] h-[42%] w-[43%] rotate-[-8deg] rounded-xl border border-blue-300/20 bg-[#061d3f]/90 p-5 shadow-2xl shadow-black/70">
+          <div className="mb-4 flex items-center justify-between text-[7px] text-blue-200/50">
+            <span>LEADFORGE ANALYTICS</span>
+            <span>ATUALIZADO AGORA</span>
+          </div>
+          <div className="grid h-[73%] grid-cols-5 items-end gap-2 border-b border-blue-300/20 pb-3">
+            {[36, 60, 44, 76, 56].map((height, index) => (
+              <span
+                key={index}
+                style={{ height: `${height}%` }}
+                className="rounded-t bg-gradient-to-t from-blue-700 to-cyan-400/90"
+              />
+            ))}
+          </div>
+          <div className="mt-4 flex gap-2">
+            <span className="h-2 flex-1 rounded bg-blue-400/50" />
+            <span className="h-2 w-1/3 rounded bg-orange-400/80" />
+          </div>
+        </div>
+        <div className="absolute -bottom-20 -right-16 h-64 w-64 rotate-[-30deg] rounded-[38%] border-[28px] border-blue-500/80" />
+        <div className="absolute inset-0 bg-[linear-gradient(105deg,#031a38_0%,#031a38_40%,transparent_67%)]" />
+
+        <div className="relative flex min-h-[760px] flex-col p-7 sm:p-10 lg:p-12">
+          <div className="flex items-center gap-3">
+            <Image
+              src="/logo-leadforge.png"
+              alt="LeadForge Digital"
+              width={250}
+              height={70}
+              className="h-12 w-auto object-contain sm:h-14"
+              priority
+            />
+            <span className="border-l border-white/20 pl-3 text-[10px] font-semibold uppercase tracking-[0.28em] text-blue-200/80">
+              Digital
+            </span>
+          </div>
+
+          <div className="mt-16 max-w-[570px] sm:mt-24">
+            <div className="mb-5 h-1 w-16 bg-orange-500" />
+            <p className="text-sm font-semibold uppercase tracking-[0.12em] text-blue-400">
+              Proposta comercial
+            </p>
+            <h1 className="mt-3 text-4xl font-bold leading-[1.03] sm:text-6xl">
+              {solutionName}
+              <span className="block text-blue-500">
+                para crescer com estratégia.
+              </span>
+            </h1>
+            <p className="mt-6 max-w-[490px] text-base leading-7 text-blue-50/85 sm:text-lg">
+              {description}
+            </p>
+          </div>
+
+          <div className="mt-auto grid gap-5 pt-14 sm:grid-cols-[1fr_270px]">
+            <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+              {[
+                [Target, "Foco em resultados"],
+                [Settings2, "Tecnologia e automação"],
+                [UsersRound, "Parceria transparente"],
+                [BarChart3, "Crescimento sustentável"],
+              ].map(([Icon, label]) => {
+                const MetricIcon = Icon as typeof Target;
+                return (
+                  <div
+                    key={label as string}
+                    className="border-l border-white/20 pl-3"
+                  >
+                    <MetricIcon className="h-6 w-6 text-orange-400" />
+                    <p className="mt-3 text-xs font-semibold uppercase leading-4 text-white">
+                      {label as string}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-[#061d3f]/80 p-5 backdrop-blur-sm">
+              <p className="border-b border-blue-400/50 pb-3 text-xs font-semibold text-blue-200">
+                {number}
+              </p>
+              <div className="mt-4 space-y-3 text-xs">
+                <InfoLine
+                  icon={Building2}
+                  label="Cliente"
+                  value={proposal.clientName ?? "Nome da empresa"}
+                />
+                <InfoLine icon={CalendarDays} label="Data" value={issueDate} />
+                <InfoLine icon={Clock3} label="Validade" value={validUntil} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="proposal-page break-after-page overflow-hidden rounded-[28px] bg-white text-navy-950 shadow-2xl shadow-black/15 print:rounded-none print:shadow-none">
+        <div className="grid min-h-[760px] lg:grid-cols-[1.16fr_.84fr]">
+          <div className="p-7 sm:p-10 lg:p-12">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-5">
+              <Image
+                src="/logo-leadforge.png"
+                alt="LeadForge Digital"
+                width={250}
+                height={70}
+                className="h-10 w-auto object-contain"
+              />
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
+                Solução recomendada
+              </span>
+            </div>
+            <h2 className="mt-8 max-w-xl text-3xl font-bold leading-tight text-navy-950 sm:text-4xl">
+              Mais estratégia. Mais organização.{" "}
+              <span className="text-blue-600">Mais resultados.</span>
+            </h2>
+            <p className="mt-4 max-w-xl text-sm leading-7 text-slate-600">
+              A LeadForge Digital une marketing, tecnologia e processos para
+              transformar objetivos comerciais em uma operação digital clara,
+              mensurável e sustentável.
+            </p>
+
+            <div className="mt-8 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-5 sm:p-6">
+              <p className="text-xs font-bold uppercase tracking-wide text-blue-600">
+                Nossa solução recomendada
+              </p>
+              <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h3 className="text-2xl font-bold text-blue-700">
+                    {solutionName}
+                  </h3>
+                  <p className="mt-2 max-w-md text-sm leading-6 text-slate-600">
+                    {description}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-navy-950 px-5 py-4 text-white">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-200">
+                    Investimento {cadence}
+                  </p>
+                  <p className="mt-1 text-2xl font-bold text-white">
+                    {brl.format(proposal.total)}
+                  </p>
+                  {solution?.setupPrice ? (
+                    <p className="mt-1 text-xs text-blue-100/70">
+                      Implantação: {brl.format(solution.setupPrice)}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              {solution?.audience ? (
+                <p className="mt-5 border-t border-blue-100 pt-4 text-xs text-slate-500">
+                  <strong className="text-slate-700">Indicado para:</strong>{" "}
+                  {solution.audience}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="mt-8">
+              <p className="text-sm font-bold uppercase tracking-wide text-navy-950">
+                O que está incluso
+              </p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {deliverables.map((deliverable, index) => (
+                  <div
+                    key={`${deliverable.title}-${index}`}
+                    className="flex gap-3 rounded-xl border border-slate-100 p-3"
+                  >
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
+                    <div>
+                      <p className="text-sm font-semibold text-navy-950">
+                        {deliverable.title}
+                      </p>
+                      {deliverable.description ? (
+                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                          {deliverable.description}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <aside className="flex flex-col bg-[#031a38] p-7 text-white sm:p-10">
+            <p className="text-xs font-semibold uppercase tracking-[.17em] text-blue-300">
+              Como vamos trabalhar
+            </p>
+            <ol className="mt-7 space-y-5">
+              {[
+                [
+                  "01",
+                  "Diagnóstico",
+                  "Entendemos o momento, prioridades e oportunidades do negócio.",
+                ],
+                [
+                  "02",
+                  "Estratégia",
+                  "Organizamos o plano de ação com foco nos resultados esperados.",
+                ],
+                [
+                  "03",
+                  "Execução",
+                  "Colocamos as ações em prática com comunicação constante.",
+                ],
+                [
+                  "04",
+                  "Análise",
+                  "Acompanhamos os indicadores e evoluímos o que funciona.",
+                ],
+              ].map(([numberStep, title, body]) => (
+                <li
+                  key={numberStep}
+                  className="flex gap-4 border-b border-white/10 pb-5"
+                >
+                  <span className="text-lg font-bold text-orange-400">
+                    {numberStep}
+                  </span>
+                  <div>
+                    <p className="font-semibold">{title}</p>
+                    <p className="mt-1 text-xs leading-5 text-blue-100/70">
+                      {body}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            {proposal.notes ? (
+              <div className="mt-7 rounded-xl border border-white/10 bg-white/5 p-4">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-300">
+                  Observações comerciais
+                </p>
+                <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-blue-50/80">
+                  {proposal.notes}
+                </p>
+              </div>
+            ) : null}
+            <div className="mt-auto border-t border-white/15 pt-7">
+              <p className="text-sm font-semibold text-blue-200">
+                Próximos passos
+              </p>
+              <p className="mt-2 text-xs leading-5 text-blue-50/75">
+                Aprovação da proposta, alinhamento inicial e início organizado
+                do projeto.
+              </p>
+              <div className="mt-6 space-y-3 text-xs text-blue-100">
+                <p className="flex items-center gap-2">
+                  <MessageCircle className="h-4 w-4 text-orange-400" />
+                  (54) 99999-9999
+                </p>
+                <p className="flex items-center gap-2">
+                  <Mail className="h-4 w-4 text-orange-400" />
+                  contato@leadforgedigital.com.br
+                </p>
+                <p className="flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-orange-400" />
+                  Serra Gaúcha · RS
+                </p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function InfoLine({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: typeof Building2;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex items-start gap-3">
+      <Icon className="h-5 w-5 shrink-0 text-blue-400" />
+      <div>
+        <p className="font-semibold uppercase tracking-wide text-blue-100/60">
+          {label}
+        </p>
+        <p className="mt-0.5 leading-4 text-white">{value}</p>
+      </div>
+    </div>
+  );
+}

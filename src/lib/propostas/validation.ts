@@ -38,8 +38,33 @@ const proposalObject = z.object({
   ),
 });
 
-export const createProposalSchema = proposalObject;
-export const updateProposalSchema = proposalObject.partial();
+function validateSingleSolution(
+  value: { serviceIds?: string[]; comboIds?: string[] },
+  ctx: z.RefinementCtx,
+  required: boolean,
+) {
+  const count = (value.serviceIds?.length ?? 0) + (value.comboIds?.length ?? 0);
+  if ((required && count !== 1) || (!required && count > 1)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["serviceIds"],
+      message: required
+        ? "Selecione um servi\u00e7o ou um combo para esta proposta"
+        : "Cada proposta pode ter apenas uma solu\u00e7\u00e3o principal",
+    });
+  }
+}
+
+export const createProposalSchema = proposalObject.superRefine((value, ctx) =>
+  validateSingleSolution(value, ctx, true),
+);
+export const updateProposalSchema = proposalObject
+  .partial()
+  .superRefine((value, ctx) => {
+    if (value.serviceIds !== undefined || value.comboIds !== undefined) {
+      validateSingleSolution(value, ctx, true);
+    }
+  });
 
 export type ProposalCreateInput = z.infer<typeof createProposalSchema>;
 export type ProposalUpdateInput = z.infer<typeof updateProposalSchema>;

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
+import { formatCurrencyValue, formatCurrencyInput } from "@/lib/currency";
 import { createComboSchema } from "@/lib/comercial/validation";
 import {
   COMBO_STATUSES,
@@ -42,10 +43,11 @@ function dtoToForm(c: ComboDTO): FormValues {
     audience: c.audience ?? "",
     level: c.level ?? "",
     status: c.status,
-    minPrice: c.minPrice != null ? String(c.minPrice) : "",
-    idealPrice: c.idealPrice != null ? String(c.idealPrice) : "",
-    premiumPrice: c.premiumPrice != null ? String(c.premiumPrice) : "",
-    setupPrice: c.setupPrice != null ? String(c.setupPrice) : "",
+    minPrice: c.minPrice != null ? formatCurrencyValue(c.minPrice) : "",
+    idealPrice: c.idealPrice != null ? formatCurrencyValue(c.idealPrice) : "",
+    premiumPrice:
+      c.premiumPrice != null ? formatCurrencyValue(c.premiumPrice) : "",
+    setupPrice: c.setupPrice != null ? formatCurrencyValue(c.setupPrice) : "",
     priceNote: c.priceNote ?? "",
     description: c.description ?? "",
   };
@@ -76,6 +78,7 @@ export function ComboForm({
     register,
     handleSubmit,
     setError,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
@@ -178,49 +181,137 @@ export function ComboForm({
           <label className={labelCls} htmlFor="minPrice">
             Mín. (R$)
           </label>
-          <input
-            id="minPrice"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            {...register("minPrice")}
-          />
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-navy-100/40">
+              R$
+            </span>
+            <Controller
+              name="minPrice"
+              control={control}
+              render={({ field }) => (
+                <input
+                  id="minPrice"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className={`${inputCls} pl-9`}
+                  value={field.value}
+                  onChange={(e) =>
+                    field.onChange(formatCurrencyInput(e.target.value))
+                  }
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                />
+              )}
+            />
+          </div>
+          {errors.minPrice && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.minPrice.message}
+            </p>
+          )}
         </div>
         <div>
           <label className={labelCls} htmlFor="idealPrice">
             Ideal (R$)
           </label>
-          <input
-            id="idealPrice"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            {...register("idealPrice")}
-          />
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-navy-100/40">
+              R$
+            </span>
+            <Controller
+              name="idealPrice"
+              control={control}
+              render={({ field }) => (
+                <input
+                  id="idealPrice"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className={`${inputCls} pl-9`}
+                  value={field.value}
+                  onChange={(e) =>
+                    field.onChange(formatCurrencyInput(e.target.value))
+                  }
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                />
+              )}
+            />
+          </div>
+          {errors.idealPrice && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.idealPrice.message}
+            </p>
+          )}
         </div>
         <div>
           <label className={labelCls} htmlFor="premiumPrice">
             Premium (R$)
           </label>
-          <input
-            id="premiumPrice"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            {...register("premiumPrice")}
-          />
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-navy-100/40">
+              R$
+            </span>
+            <Controller
+              name="premiumPrice"
+              control={control}
+              render={({ field }) => (
+                <input
+                  id="premiumPrice"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className={`${inputCls} pl-9`}
+                  value={field.value}
+                  onChange={(e) =>
+                    field.onChange(formatCurrencyInput(e.target.value))
+                  }
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                />
+              )}
+            />
+          </div>
+          {errors.premiumPrice && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.premiumPrice.message}
+            </p>
+          )}
         </div>
         <div>
           <label className={labelCls} htmlFor="setupPrice">
             Setup (R$)
           </label>
-          <input
-            id="setupPrice"
-            type="number"
-            step="0.01"
-            className={inputCls}
-            {...register("setupPrice")}
-          />
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-navy-100/40">
+              R$
+            </span>
+            <Controller
+              name="setupPrice"
+              control={control}
+              render={({ field }) => (
+                <input
+                  id="setupPrice"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className={`${inputCls} pl-9`}
+                  value={field.value}
+                  onChange={(e) =>
+                    field.onChange(formatCurrencyInput(e.target.value))
+                  }
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                />
+              )}
+            />
+          </div>
+          {errors.setupPrice && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.setupPrice.message}
+            </p>
+          )}
         </div>
       </div>
 
@@ -261,7 +352,7 @@ export function ComboForm({
             Nenhum serviço cadastrado ainda. Crie serviços para compor combos.
           </p>
         ) : (
-          <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-navy-950/40 p-2">
+          <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-navy-950/40 p-2">
             {services.map((s) => (
               <label
                 key={s.id}

@@ -8,6 +8,8 @@ import {
   updateProposalSchema,
 } from "@/lib/propostas/validation";
 import type { ProposalDTO } from "@/lib/propostas/types";
+import { TERMINAL_STAGES } from "@/lib/crm/types";
+import type { DealDTO, DealBoard } from "@/lib/crm/types";
 import { CurrencyField } from "@/components/panel/shared/CurrencyField";
 import { formatCurrencyValue } from "@/lib/currency";
 
@@ -25,6 +27,7 @@ interface ClientOption {
 }
 interface FormValues {
   title: string;
+  dealId: string;
   clientId: string;
   discount: string;
   validUntil: string;
@@ -33,6 +36,7 @@ interface FormValues {
 
 const EMPTY: FormValues = {
   title: "",
+  dealId: "",
   clientId: "",
   discount: "",
   validUntil: "",
@@ -42,6 +46,7 @@ const EMPTY: FormValues = {
 function dtoToForm(p: ProposalDTO): FormValues {
   return {
     title: p.title,
+    dealId: p.dealId ?? "",
     clientId: p.clientId ?? "",
     discount: p.discount != null ? formatCurrencyValue(p.discount) : "",
     validUntil: p.validUntil ? p.validUntil.slice(0, 10) : "",
@@ -73,6 +78,7 @@ export function PropostaForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [solutionError, setSolutionError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
+  const [deals, setDeals] = useState<DealDTO[]>([]);
   const [services, setServices] = useState<Pickable[]>([]);
   const [combos, setCombos] = useState<Pickable[]>([]);
   const [solution, setSolution] = useState<{
@@ -82,6 +88,9 @@ export function PropostaForm({
     const item = initial?.items[0];
     return item ? { kind: item.kind, id: item.refId } : null;
   });
+  const [linkMode, setLinkModeState] = useState<"deal" | "client">(() =>
+    initial?.dealId ? "deal" : initial?.clientId ? "client" : "deal",
+  );
 
   const {
     register,
@@ -95,6 +104,15 @@ export function PropostaForm({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
   });
 
+  // Negócio e Cliente direto são mutuamente exclusivos — trocar de modo
+  // limpa o outro campo (o backend deriva o cliente a partir do negócio
+  // quando dealId está preenchido, então isto é só higiene).
+  const setLinkMode = (mode: "deal" | "client") => {
+    setLinkModeState(mode);
+    if (mode === "deal") setValue("clientId", "");
+    else setValue("dealId", "");
+  };
+
   useEffect(() => {
     fetch("/api/painel/clientes?page=1")
       .then((r) => (r.ok ? r.json() : null))
@@ -105,6 +123,17 @@ export function PropostaForm({
         // defaultValue do RHF (aplicado no mount, com a lista ainda vazia)
         // não encontra a opção e a proposta perde a exibição do cliente.
         if (initial?.clientId) setValue("clientId", initial.clientId);
+      })
+      .catch(() => {});
+    fetch("/api/painel/crm")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { board?: DealBoard } | null) => {
+        if (!j?.board) return;
+        const flat = Object.values(j.board)
+          .flat()
+          .filter((d) => !TERMINAL_STAGES.includes(d.stage));
+        setDeals(flat);
+        if (initial?.dealId) setValue("dealId", initial.dealId);
       })
       .catch(() => {});
     fetch("/api/painel/servicos")
@@ -273,19 +302,62 @@ export function PropostaForm({
       </div>
 
       <div>
-        <label className={labelCls} htmlFor="clientId">
-          Cliente
-        </label>
-        <select id="clientId" className={inputCls} {...register("clientId")}>
-          <option value="" className="bg-navy-950">
-            Sem cliente vinculado
-          </option>
-          {clients.map((client) => (
-            <option key={client.id} value={client.id} className="bg-navy-950">
-              {client.companyName}
+        <label className={labelCls}>Vincular a</label>
+        <div className="mb-2 inline-flex rounded-lg border border-white/10 bg-navy-950/40 p-1">
+          <button
+            type="button"
+            onClick={() => setLinkMode("deal")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              linkMode === "deal"
+                ? "bg-blue-500 text-white"
+                : "text-navy-100/60 hover:text-white"
+            }`}
+          >
+            Negócio (CRM)
+          </button>
+          <button
+            type="button"
+            onClick={() => setLinkMode("client")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              linkMode === "client"
+                ? "bg-blue-500 text-white"
+                : "text-navy-100/60 hover:text-white"
+            }`}
+          >
+            Cliente direto
+          </button>
+        </div>
+        {linkMode === "deal" ? (
+          <>
+            <select id="dealId" className={inputCls} {...register("dealId")}>
+              <option value="" className="bg-navy-950">
+                Selecione um negócio...
+              </option>
+              {deals.map((deal) => (
+                <option key={deal.id} value={deal.id} className="bg-navy-950">
+                  {deal.title}
+                  {deal.clientName ? ` — ${deal.clientName}` : ""}
+                </option>
+              ))}
+            </select>
+            {deals.length === 0 && (
+              <p className="mt-1 text-xs text-navy-100/40">
+                Nenhum negócio em aberto no CRM.
+              </p>
+            )}
+          </>
+        ) : (
+          <select id="clientId" className={inputCls} {...register("clientId")}>
+            <option value="" className="bg-navy-950">
+              Sem cliente vinculado
             </option>
-          ))}
-        </select>
+            {clients.map((client) => (
+              <option key={client.id} value={client.id} className="bg-navy-950">
+                {client.companyName}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       <fieldset>

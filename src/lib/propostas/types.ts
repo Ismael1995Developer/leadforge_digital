@@ -64,6 +64,7 @@ export interface ProposalDTO
   deletedAt: string | null;
   clientName?: string | null;
   clientWhatsapp?: string | null;
+  dealTitle?: string | null;
 }
 
 export interface ProposalListFilters {

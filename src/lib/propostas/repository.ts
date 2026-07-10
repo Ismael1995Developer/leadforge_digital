@@ -30,15 +30,16 @@ const brl = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
-type ProposalWithClient = Proposal & {
+type ProposalWithRelations = Proposal & {
   client?: {
     companyName: string;
     contactName: string | null;
     whatsapp: string | null;
   } | null;
+  deal?: { title: string } | null;
 };
 
-export function toProposalDTO(p: ProposalWithClient): ProposalDTO {
+export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
   return {
     ...p,
     items: Array.isArray(p.items) ? (p.items as unknown as ProposalItem[]) : [],
@@ -50,12 +51,38 @@ export function toProposalDTO(p: ProposalWithClient): ProposalDTO {
     deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
     clientName: p.client?.companyName ?? null,
     clientWhatsapp: p.client?.whatsapp ?? null,
+    dealTitle: p.deal?.title ?? null,
   };
 }
 
-const includeClient = {
+const includeRelations = {
   client: { select: { companyName: true, contactName: true, whatsapp: true } },
+  deal: { select: { title: true } },
 } satisfies Prisma.ProposalInclude;
+
+/**
+ * Deriva o `clientId` a partir do negócio (CRM) quando a proposta está
+ * vinculada a um `dealId` — o cliente do negócio prevalece sobre um
+ * `clientId` enviado à parte, mantendo os dois sempre consistentes.
+ * `undefined` = nem `dealId` nem `clientId` foram tocados neste PATCH.
+ */
+async function resolveClientId(input: {
+  dealId?: string;
+  clientId?: string;
+}): Promise<string | null | undefined> {
+  if (input.dealId) {
+    const deal = await prisma.deal.findUnique({
+      where: { id: input.dealId },
+      select: { clientId: true },
+    });
+    return deal?.clientId ?? null;
+  }
+  // dealId === "" é um clear explícito (troca de Negócio pra Cliente
+  // direto) — nesse caso o clientId enviado junto passa a valer, mesmo
+  // que também vazio (undefined -> null, "sem cliente vinculado").
+  if (input.dealId === "") return input.clientId ?? null;
+  return input.clientId; // undefined = nem dealId nem clientId foram tocados
+}
 
 function checklistDeliverables(
   checklist: unknown,
@@ -205,7 +232,7 @@ export async function listProposals(
   const rows = await prisma.proposal.findMany({
     where,
     orderBy: { createdAt: "desc" },
-    include: includeClient,
+    include: includeRelations,
   });
   return rows.map(toProposalDTO);
 }
@@ -214,7 +241,7 @@ export async function getProposal(id: string): Promise<ProposalDTO | null> {
   const space = await getActiveSpaceId();
   const p = await prisma.proposal.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
-    include: includeClient,
+    include: includeRelations,
   });
   return p ? toProposalDTO(p) : null;
 }
@@ -226,12 +253,14 @@ export async function createProposal(
   const space = await getActiveSpaceId();
   const items = await snapshot(input.serviceIds, input.comboIds, space);
   const total = computeTotal(items, input.discount ?? null);
+  const clientId = (await resolveClientId(input)) ?? null;
 
   const p = await prisma.proposal.create({
     data: {
       tenantId: TENANT_ID,
       space,
-      clientId: input.clientId ?? null,
+      clientId,
+      dealId: input.dealId || null,
       shareToken: randomUUID(),
       title: input.title,
       items: items as unknown as Prisma.InputJsonValue,
@@ -242,7 +271,7 @@ export async function createProposal(
       notes: input.notes ?? null,
       createdById: userId ?? null,
     },
-    include: includeClient,
+    include: includeRelations,
   });
   return toProposalDTO(p);
 }
@@ -266,12 +295,14 @@ export async function updateProposal(
   const discount =
     input.discount !== undefined ? input.discount : existing.discount;
   const total = computeTotal(items, discount ?? null);
+  const clientId = await resolveClientId(input);
 
   const data: Prisma.ProposalUncheckedUpdateInput = {
     total,
     items: items as unknown as Prisma.InputJsonValue,
     ...(input.title !== undefined ? { title: input.title } : {}),
-    ...(input.clientId !== undefined ? { clientId: input.clientId } : {}),
+    ...(clientId !== undefined ? { clientId } : {}),
+    ...(input.dealId !== undefined ? { dealId: input.dealId || null } : {}),
     ...(input.discount !== undefined ? { discount: input.discount } : {}),
     ...(input.notes !== undefined ? { notes: input.notes } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
@@ -283,7 +314,7 @@ export async function updateProposal(
   const p = await prisma.proposal.update({
     where: { id },
     data,
-    include: includeClient,
+    include: includeRelations,
   });
   const dto = toProposalDTO(p);
 
@@ -314,7 +345,7 @@ export async function ensureProposalShareToken(
   const p = await prisma.proposal.update({
     where: { id },
     data: { shareToken: randomUUID() },
-    include: includeClient,
+    include: includeRelations,
   });
   return toProposalDTO(p);
 }
@@ -325,7 +356,7 @@ export async function getProposalByShareToken(
 ): Promise<ProposalDTO | null> {
   const p = await prisma.proposal.findFirst({
     where: { shareToken, tenantId: TENANT_ID, deletedAt: null },
-    include: includeClient,
+    include: includeRelations,
   });
   return p ? toProposalDTO(p) : null;
 }

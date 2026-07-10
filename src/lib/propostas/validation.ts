@@ -27,9 +27,18 @@ const optNum = z.preprocess((v) => {
   return Number.isFinite(n) ? n : undefined;
 }, z.number().nonnegative("Valor inválido").optional());
 
+// dealId NÃO usa optStr: precisa distinguir "" (limpar o vínculo, ex.: ao
+// trocar de Negócio pra Cliente direto no form) de "campo não enviado"
+// (undefined, ex.: o PATCH de mudança de status só manda { status }).
+const dealIdField = z.preprocess(
+  (v) => (typeof v === "string" ? v.trim() : v),
+  z.string().max(40).optional(),
+);
+
 const proposalObject = z.object({
   title: z.string().trim().min(2, "Informe um título").max(200),
   clientId: optStr(40),
+  dealId: dealIdField,
   serviceIds: z.array(z.string().min(1)).optional(),
   comboIds: z.array(z.string().min(1)).optional(),
   discount: optNum,

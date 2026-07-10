@@ -82,10 +82,12 @@ export function PropostaForm({
           j?.services &&
           setServices(
             j.services.map(
-              (s: Pickable & {
-                idealPrice: number | null;
-                minPrice: number | null;
-              }) => ({ ...s, price: priceOf(s) }),
+              (
+                s: Pickable & {
+                  idealPrice: number | null;
+                  minPrice: number | null;
+                },
+              ) => ({ ...s, price: priceOf(s) }),
             ),
           ),
       )
@@ -97,10 +99,12 @@ export function PropostaForm({
           j?.combos &&
           setCombos(
             j.combos.map(
-              (c: Pickable & {
-                idealPrice: number | null;
-                minPrice: number | null;
-              }) => ({ ...c, price: priceOf(c) }),
+              (
+                c: Pickable & {
+                  idealPrice: number | null;
+                  minPrice: number | null;
+                },
+              ) => ({ ...c, price: priceOf(c) }),
             ),
           ),
       )
@@ -178,10 +182,16 @@ export function PropostaForm({
           </span>
         )}
         <span className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-300">
-          {kind === "combo" ? <Layers3 className="h-4 w-4" /> : <Package className="h-4 w-4" />}
+          {kind === "combo" ? (
+            <Layers3 className="h-4 w-4" />
+          ) : (
+            <Package className="h-4 w-4" />
+          )}
           {kind === "combo" ? "Combo" : "Serviço"}
         </span>
-        <span className="block pr-7 text-sm font-semibold text-white">{item.name}</span>
+        <span className="block pr-7 text-sm font-semibold text-white">
+          {item.name}
+        </span>
         {item.description && (
           <span className="mt-1 block line-clamp-2 text-xs leading-5 text-navy-100/50">
             {item.description}
@@ -211,7 +221,9 @@ export function PropostaForm({
           placeholder="Ex.: Presença Digital — Empresa X"
           {...register("title")}
         />
-        {errors.title && <p className="mt-1 text-xs text-red-400">{errors.title.message}</p>}
+        {errors.title && (
+          <p className="mt-1 text-xs text-red-400">{errors.title.message}</p>
+        )}
       </div>
 
       <div>
@@ -219,7 +231,9 @@ export function PropostaForm({
           Cliente
         </label>
         <select id="clientId" className={inputCls} {...register("clientId")}>
-          <option value="" className="bg-navy-950">Sem cliente vinculado</option>
+          <option value="" className="bg-navy-950">
+            Sem cliente vinculado
+          </option>
           {clients.map((client) => (
             <option key={client.id} value={client.id} className="bg-navy-950">
               {client.companyName}
@@ -231,51 +245,113 @@ export function PropostaForm({
       <fieldset>
         <legend className={labelCls}>Solução recomendada *</legend>
         <p className="mb-3 text-xs leading-5 text-navy-100/45">
-          Selecione apenas um serviço ou combo. A proposta será gerada como uma solução única e personalizada.
+          Selecione apenas um serviço ou combo. A proposta será gerada como uma
+          solução única e personalizada.
         </p>
         <div className="grid gap-3 lg:grid-cols-2">
           <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">Combos</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+              Combos
+            </p>
             <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-              {combos.length ? combos.map((item) => solutionCard(item, "combo")) : <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">Nenhum combo cadastrado.</p>}
+              {combos.length ? (
+                combos.map((item) => solutionCard(item, "combo"))
+              ) : (
+                <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
+                  Nenhum combo cadastrado.
+                </p>
+              )}
             </div>
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">Serviços</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+              Serviços
+            </p>
             <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-              {services.length ? services.map((item) => solutionCard(item, "service")) : <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">Nenhum serviço cadastrado.</p>}
+              {services.length ? (
+                services.map((item) => solutionCard(item, "service"))
+              ) : (
+                <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
+                  Nenhum serviço cadastrado.
+                </p>
+              )}
             </div>
           </div>
         </div>
-        {solutionError && <p className="mt-2 text-xs text-red-400">{solutionError}</p>}
+        {solutionError && (
+          <p className="mt-2 text-xs text-red-400">{solutionError}</p>
+        )}
       </fieldset>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className={labelCls} htmlFor="discount">Desconto (R$)</label>
-          <input id="discount" type="number" step="0.01" className={inputCls} {...register("discount")} />
+          <label className={labelCls} htmlFor="discount">
+            Desconto (R$)
+          </label>
+          <input
+            id="discount"
+            type="number"
+            step="0.01"
+            className={inputCls}
+            {...register("discount")}
+          />
         </div>
         <div>
-          <label className={labelCls} htmlFor="validUntil">Válida até</label>
-          <input id="validUntil" type="date" className={inputCls} {...register("validUntil")} />
+          <label className={labelCls} htmlFor="validUntil">
+            Válida até
+          </label>
+          <input
+            id="validUntil"
+            type="date"
+            className={inputCls}
+            {...register("validUntil")}
+          />
         </div>
       </div>
 
       <div>
-        <label className={labelCls} htmlFor="notes">Observações comerciais</label>
-        <textarea id="notes" rows={2} className={`${inputCls} resize-none`} placeholder="Condições, prazo de início ou informações importantes..." {...register("notes")} />
+        <label className={labelCls} htmlFor="notes">
+          Observações comerciais
+        </label>
+        <textarea
+          id="notes"
+          rows={2}
+          className={`${inputCls} resize-none`}
+          placeholder="Condições, prazo de início ou informações importantes..."
+          {...register("notes")}
+        />
       </div>
 
       <div className="flex items-center justify-between rounded-xl border border-blue-400/20 bg-blue-500/10 px-4 py-3">
-        <span className="text-sm text-navy-100/70">Investimento da solução</span>
-        <span className="text-lg font-bold text-emerald-300">{brl.format(previewTotal)}</span>
+        <span className="text-sm text-navy-100/70">
+          Investimento da solução
+        </span>
+        <span className="text-lg font-bold text-emerald-300">
+          {brl.format(previewTotal)}
+        </span>
       </div>
 
-      {serverError && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">{serverError}</p>}
+      {serverError && (
+        <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">
+          {serverError}
+        </p>
+      )}
 
       <div className="flex justify-end gap-3 pt-2">
-        <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white">Cancelar</button>
-        <button type="submit" disabled={isSubmitting} className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50">{isSubmitting ? "Gerando..." : "Gerar proposta"}</button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
+        >
+          {isSubmitting ? "Gerando..." : "Gerar proposta"}
+        </button>
       </div>
     </form>
   );

@@ -58,11 +58,13 @@ function validateSingleSolution(
 export const createProposalSchema = proposalObject.superRefine((value, ctx) =>
   validateSingleSolution(value, ctx, true),
 );
-export const updateProposalSchema = proposalObject.partial().superRefine((value, ctx) => {
-  if (value.serviceIds !== undefined || value.comboIds !== undefined) {
-    validateSingleSolution(value, ctx, true);
-  }
-});
+export const updateProposalSchema = proposalObject
+  .partial()
+  .superRefine((value, ctx) => {
+    if (value.serviceIds !== undefined || value.comboIds !== undefined) {
+      validateSingleSolution(value, ctx, true);
+    }
+  });
 
 export type ProposalCreateInput = z.infer<typeof createProposalSchema>;
 export type ProposalUpdateInput = z.infer<typeof updateProposalSchema>;

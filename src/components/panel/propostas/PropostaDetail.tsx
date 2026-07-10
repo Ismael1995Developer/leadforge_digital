@@ -11,7 +11,13 @@ import {
 } from "@/lib/propostas/types";
 import { ProposalPreview } from "./ProposalPreview";
 
-export function PropostaDetail({ proposal, text }: { proposal: ProposalDTO; text: string }) {
+export function PropostaDetail({
+  proposal,
+  text,
+}: {
+  proposal: ProposalDTO;
+  text: string;
+}) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -43,7 +49,9 @@ export function PropostaDetail({ proposal, text }: { proposal: ProposalDTO; text
   const registerCrm = async () => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/painel/propostas/${proposal.id}/crm`, { method: "POST" });
+      const res = await fetch(`/api/painel/propostas/${proposal.id}/crm`, {
+        method: "POST",
+      });
       if (res.ok) router.refresh();
     } finally {
       setBusy(false);
@@ -53,7 +61,9 @@ export function PropostaDetail({ proposal, text }: { proposal: ProposalDTO; text
   const remove = async () => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/painel/propostas/${proposal.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/painel/propostas/${proposal.id}`, {
+        method: "DELETE",
+      });
       if (res.ok) router.push("/dashboard/propostas");
     } finally {
       setBusy(false);
@@ -63,21 +73,63 @@ export function PropostaDetail({ proposal, text }: { proposal: ProposalDTO; text
   return (
     <div className="p-4 sm:p-6 lg:p-8">
       <div className="print-hide mx-auto mb-5 flex max-w-[1120px] flex-wrap items-center justify-between gap-3">
-        <Link href="/dashboard/propostas" className="inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white">
+        <Link
+          href="/dashboard/propostas"
+          className="inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
+        >
           <ArrowLeft className="h-4 w-4" /> Voltar
         </Link>
         <div className="flex flex-wrap items-center gap-2">
-          <select value={proposal.status} disabled={busy} onChange={(event) => changeStatus(event.target.value)} className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:outline-none">
-            {PROPOSAL_STATUSES.map((status) => <option key={status} value={status} className="bg-navy-950">{PROPOSAL_STATUS_LABELS[status]}</option>)}
+          <select
+            value={proposal.status}
+            disabled={busy}
+            onChange={(event) => changeStatus(event.target.value)}
+            className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:outline-none"
+          >
+            {PROPOSAL_STATUSES.map((status) => (
+              <option key={status} value={status} className="bg-navy-950">
+                {PROPOSAL_STATUS_LABELS[status]}
+              </option>
+            ))}
           </select>
-          <button type="button" onClick={copy} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white">
-            {copied ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />} {copied ? "Copiado!" : "Copiar (WhatsApp)"}
+          <button
+            type="button"
+            onClick={copy}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            {copied ? (
+              <Check className="h-4 w-4 text-emerald-300" />
+            ) : (
+              <Copy className="h-4 w-4" />
+            )}{" "}
+            {copied ? "Copiado!" : "Copiar (WhatsApp)"}
           </button>
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+          >
             <Printer className="h-4 w-4" /> Imprimir / PDF
           </button>
-          {!proposal.dealId && <button type="button" onClick={registerCrm} disabled={busy} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"><Target className="h-4 w-4" /> Registrar no CRM</button>}
-          <button type="button" onClick={remove} disabled={busy} aria-label="Excluir proposta" className="inline-flex items-center gap-2 rounded-lg border border-red-500/30 px-3 py-2 text-sm font-medium text-red-300 transition-colors hover:bg-red-500/10 disabled:opacity-50"><Trash2 className="h-4 w-4" /></button>
+          {!proposal.dealId && (
+            <button
+              type="button"
+              onClick={registerCrm}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+            >
+              <Target className="h-4 w-4" /> Registrar no CRM
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={remove}
+            disabled={busy}
+            aria-label="Excluir proposta"
+            className="inline-flex items-center gap-2 rounded-lg border border-red-500/30 px-3 py-2 text-sm font-medium text-red-300 transition-colors hover:bg-red-500/10 disabled:opacity-50"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
         </div>
       </div>
       <ProposalPreview proposal={proposal} />

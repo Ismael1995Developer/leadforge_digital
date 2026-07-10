@@ -19,6 +19,7 @@ export default function robots(): MetadataRoute.Robots {
           "/redefinir-senha",
           "/abrir-chamado/",
           "/ferramentas/*/resultado/",
+          "/proposta/",
         ],
       },
     ],

@@ -7,8 +7,14 @@ import { createComboSchema } from "@/lib/comercial/validation";
 import {
   COMBO_STATUSES,
   COMBO_STATUS_LABELS,
+  RECURRENCES,
+  RECURRENCE_LABELS,
+  SERVICE_TYPES,
+  SERVICE_TYPE_LABELS,
   type ComboStatus,
   type ComboDTO,
+  type Recurrence,
+  type ServiceType,
 } from "@/lib/comercial/types";
 
 interface FormValues {
@@ -16,6 +22,8 @@ interface FormValues {
   audience: string;
   level: string;
   status: ComboStatus;
+  type: ServiceType;
+  recurrence: Recurrence | "";
   minPrice: string;
   idealPrice: string;
   premiumPrice: string;
@@ -29,6 +37,8 @@ const EMPTY: FormValues = {
   audience: "",
   level: "",
   status: "ACTIVE",
+  type: "RECURRING",
+  recurrence: "MONTHLY",
   minPrice: "",
   idealPrice: "",
   premiumPrice: "",
@@ -43,6 +53,8 @@ function dtoToForm(c: ComboDTO): FormValues {
     audience: c.audience ?? "",
     level: c.level ?? "",
     status: c.status,
+    type: c.type,
+    recurrence: c.recurrence ?? "",
     minPrice: c.minPrice != null ? formatCurrencyValue(c.minPrice) : "",
     idealPrice: c.idealPrice != null ? formatCurrencyValue(c.idealPrice) : "",
     premiumPrice:
@@ -79,10 +91,12 @@ export function ComboForm({
     handleSubmit,
     setError,
     control,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
   });
+  const isRecurring = watch("type") === "RECURRING";
 
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -170,6 +184,45 @@ export function ComboForm({
             {COMBO_STATUSES.map((s) => (
               <option key={s} value={s} className="bg-navy-950">
                 {COMBO_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="type">
+            Tipo de investimento
+          </label>
+          <select id="type" className={inputCls} {...register("type")}>
+            {SERVICE_TYPES.map((type) => (
+              <option key={type} value={type} className="bg-navy-950">
+                {SERVICE_TYPE_LABELS[type]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="recurrence">
+            Recorrência
+          </label>
+          <select
+            id="recurrence"
+            disabled={!isRecurring}
+            className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-45`}
+            {...register("recurrence")}
+          >
+            <option value="" className="bg-navy-950">
+              Sem recorrência
+            </option>
+            {RECURRENCES.map((recurrence) => (
+              <option
+                key={recurrence}
+                value={recurrence}
+                className="bg-navy-950"
+              >
+                {RECURRENCE_LABELS[recurrence]}
               </option>
             ))}
           </select>

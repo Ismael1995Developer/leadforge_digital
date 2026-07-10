@@ -76,10 +76,12 @@ export function ServicoForm({
     handleSubmit,
     setError,
     control,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
   });
+  const isRecurring = watch("type") === "RECURRING";
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
@@ -160,7 +162,8 @@ export function ServicoForm({
           </label>
           <select
             id="recurrence"
-            className={inputCls}
+            disabled={!isRecurring}
+            className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-45`}
             {...register("recurrence")}
           >
             <option value="" className="bg-navy-950">

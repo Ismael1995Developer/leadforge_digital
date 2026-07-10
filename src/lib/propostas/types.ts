@@ -34,8 +34,14 @@ export interface ProposalItem {
   description?: string | null;
   audience?: string | null;
   recurrence?: string | null;
+  billingType?: "RECURRING" | "ONE_TIME";
   setupPrice?: number | null;
   deliverables?: ProposalDeliverable[];
+}
+
+/** Também aceita propostas antigas que só gravaram a recorrência no snapshot. */
+export function isRecurringProposalItem(item?: ProposalItem): boolean {
+  return item?.billingType === "RECURRING" || Boolean(item?.recurrence);
 }
 
 export interface ProposalDTO
@@ -57,6 +63,7 @@ export interface ProposalDTO
   updatedAt: string;
   deletedAt: string | null;
   clientName?: string | null;
+  clientWhatsapp?: string | null;
 }
 
 export interface ProposalListFilters {

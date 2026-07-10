@@ -1,9 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Check, Copy, Printer, Target, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  ExternalLink,
+  Link2,
+  MessageCircle,
+  Printer,
+  Target,
+  Trash2,
+} from "lucide-react";
 import {
   PROPOSAL_STATUSES,
   PROPOSAL_STATUS_LABELS,
@@ -21,15 +31,44 @@ export function PropostaDetail({
   const router = useRouter();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [publicUrl, setPublicUrl] = useState("");
+
+  useEffect(() => {
+    if (proposal.shareToken) {
+      setPublicUrl(`${window.location.origin}/proposta/${proposal.shareToken}`);
+    }
+  }, [proposal.shareToken]);
+
+  const whatsappUrl = () => {
+    const message = [
+      proposal.clientName ? `Olá, ${proposal.clientName}!` : "Olá!",
+      `Sua proposta digital \"${proposal.title}\" está disponível aqui: ${publicUrl}`,
+    ].join("\n\n");
+    const digits = (proposal.clientWhatsapp ?? "").replace(/\D/g, "");
+    const number =
+      digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
+    const base = number
+      ? `https://wa.me/${number}`
+      : "https://api.whatsapp.com/send";
+    return `${base}?text=${encodeURIComponent(message)}`;
+  };
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      const message = publicUrl
+        ? `${text}\n\nAcesse a proposta digital: ${publicUrl}`
+        : text;
+      await navigator.clipboard.writeText(message);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       // Clipboard may be blocked by the browser context.
     }
+  };
+
+  const openWhatsApp = () => {
+    if (!publicUrl) return;
+    window.open(whatsappUrl(), "_blank", "noopener,noreferrer");
   };
 
   const changeStatus = async (status: string) => {
@@ -102,7 +141,15 @@ export function PropostaDetail({
             ) : (
               <Copy className="h-4 w-4" />
             )}{" "}
-            {copied ? "Copiado!" : "Copiar (WhatsApp)"}
+            {copied ? "Copiado!" : "Copiar mensagem"}
+          </button>
+          <button
+            type="button"
+            onClick={openWhatsApp}
+            disabled={!publicUrl}
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <MessageCircle className="h-4 w-4" /> Enviar no WhatsApp
           </button>
           <button
             type="button"
@@ -132,6 +179,29 @@ export function PropostaDetail({
           </button>
         </div>
       </div>
+      {publicUrl ? (
+        <div className="print-hide mx-auto mb-5 max-w-[1120px] rounded-xl border border-white/10 bg-white/5 p-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/45">
+            <Link2 className="h-3.5 w-3.5" /> Proposta digital compartilhável
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input
+              readOnly
+              value={publicUrl}
+              onFocus={(event) => event.currentTarget.select()}
+              className="w-full flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-navy-100/70"
+            />
+            <a
+              href={publicUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5"
+            >
+              <ExternalLink className="h-3.5 w-3.5" /> Abrir proposta
+            </a>
+          </div>
+        </div>
+      ) : null}
       <ProposalPreview proposal={proposal} />
     </div>
   );

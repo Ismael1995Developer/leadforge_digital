@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProposalPreview } from "@/components/panel/propostas/ProposalPreview";
 import { getProposalByShareToken } from "@/lib/propostas/repository";
+import { getCompanyInfo } from "@/lib/empresa/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export default async function PublicProposalPage({ params }: Params) {
   const { token } = await params;
   const proposal = await getProposalByShareToken(token);
   if (!proposal) notFound();
+  const company = await getCompanyInfo();
 
   return (
     <main className="min-h-screen bg-slate-100 px-3 py-5 sm:px-6 sm:py-8 print:bg-white print:p-0">
@@ -34,7 +36,7 @@ export default async function PublicProposalPage({ params }: Params) {
           Proposta comercial digital
         </p>
       </div>
-      <ProposalPreview proposal={proposal} />
+      <ProposalPreview proposal={proposal} company={company} />
     </main>
   );
 }

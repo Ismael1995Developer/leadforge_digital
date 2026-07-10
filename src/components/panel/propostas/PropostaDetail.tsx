@@ -20,6 +20,7 @@ import {
   PROPOSAL_STATUS_LABELS,
   type ProposalDTO,
 } from "@/lib/propostas/types";
+import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import { Modal } from "@/components/panel/Modal";
 import { PropostaForm } from "./PropostaForm";
 import { ProposalPreview } from "./ProposalPreview";
@@ -27,9 +28,11 @@ import { ProposalPreview } from "./ProposalPreview";
 export function PropostaDetail({
   proposal,
   text,
+  company,
 }: {
   proposal: ProposalDTO;
   text: string;
+  company: CompanyInfoDTO;
 }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
@@ -213,7 +216,7 @@ export function PropostaDetail({
           </div>
         </div>
       ) : null}
-      <ProposalPreview proposal={proposal} />
+      <ProposalPreview proposal={proposal} company={company} />
 
       {editing && (
         <Modal title="Editar proposta" onClose={() => setEditing(false)}>

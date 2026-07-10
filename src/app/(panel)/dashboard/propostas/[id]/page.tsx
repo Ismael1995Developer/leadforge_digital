@@ -6,6 +6,7 @@ import {
   buildProposalText,
   ensureProposalShareToken,
 } from "@/lib/propostas/repository";
+import { getCompanyInfo } from "@/lib/empresa/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -33,11 +34,13 @@ export default async function PropostaDetailPage({
   }
 
   const shareableProposal = await ensureProposalShareToken(proposal.id);
+  const company = await getCompanyInfo();
 
   return (
     <PropostaDetail
       proposal={shareableProposal}
       text={buildProposalText(shareableProposal)}
+      company={company}
     />
   );
 }

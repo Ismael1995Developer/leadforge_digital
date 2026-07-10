@@ -1207,3 +1207,15 @@ model Coupon {
   @@unique([tenantId, space, code])
   @@index([tenantId, space, active])
 }
+
+// ---------- DADOS DA EMPRESA (Configurações) ----------
+// Contato exibido na proposta comercial (telefone, e-mail, cidade) — uma
+// única linha por tenant, editável em Configurações (admin).
+model CompanyInfo {
+  id        String   @id @default(cuid())
+  tenantId  String   @unique @default("leadforge")
+  phone     String   @default("")
+  email     String   @default("")
+  location  String   @default("")
+  updatedAt DateTime @updatedAt
+}

@@ -19,6 +19,7 @@ import {
   type ProposalDTO,
   type ProposalDeliverable,
 } from "@/lib/propostas/types";
+import type { CompanyInfoDTO } from "@/lib/empresa/types";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -59,7 +60,13 @@ const defaultDeliverables: ProposalDeliverable[] = [
   },
 ];
 
-export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
+export function ProposalPreview({
+  proposal,
+  company,
+}: {
+  proposal: ProposalDTO;
+  company: CompanyInfoDTO;
+}) {
   const solution = proposal.items[0];
   const deliverables = solution?.deliverables?.length
     ? solution.deliverables
@@ -345,15 +352,15 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
               <div className="mt-6 space-y-3 text-xs text-blue-100">
                 <p className="flex items-center gap-2">
                   <MessageCircle className="h-4 w-4 text-orange-400" />
-                  (54) 99999-9999
+                  {company.phone}
                 </p>
                 <p className="flex items-center gap-2">
                   <Mail className="h-4 w-4 text-orange-400" />
-                  contato@leadforgedigital.com.br
+                  {company.email}
                 </p>
                 <p className="flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-orange-400" />
-                  Serra Gaúcha · RS
+                  {company.location}
                 </p>
               </div>
             </div>

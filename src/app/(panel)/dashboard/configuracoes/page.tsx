@@ -1,10 +1,11 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { Plug, Settings, Workflow, Zap } from "lucide-react";
+import { Building2, Plug, Settings, Workflow, Zap } from "lucide-react";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { WhatsAppSettings } from "@/components/panel/configuracoes/WhatsAppSettings";
 import { QuickRepliesSettings } from "@/components/panel/configuracoes/QuickRepliesSettings";
 import { WaFlowsSettings } from "@/components/panel/configuracoes/WaFlowsSettings";
+import { EmpresaSettings } from "@/components/panel/configuracoes/EmpresaSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,17 @@ export default async function ConfiguracoesPage() {
       </div>
 
       <section>
+        <div className="mb-3 flex items-center gap-2">
+          <Building2 className="h-4 w-4 text-orange-300" />
+          <h2 className="text-sm font-semibold text-white">Dados da empresa</h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Telefone, e-mail e cidade exibidos na proposta comercial.
+        </p>
+        <EmpresaSettings />
+      </section>
+
+      <section className="mt-8">
         <div className="mb-3 flex items-center gap-2">
           <Plug className="h-4 w-4 text-emerald-300" />
           <h2 className="text-sm font-semibold text-white">

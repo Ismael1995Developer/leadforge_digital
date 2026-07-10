@@ -4,6 +4,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
+import { randomUUID } from "crypto";
 import type { Proposal, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
@@ -15,6 +16,7 @@ import type {
   ProposalListFilters,
   ProposalDeliverable,
 } from "./types";
+import { isRecurringProposalItem } from "./types";
 import type { ProposalCreateInput, ProposalUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
@@ -29,7 +31,11 @@ const brl = new Intl.NumberFormat("pt-BR", {
 });
 
 type ProposalWithClient = Proposal & {
-  client?: { companyName: string; contactName: string | null } | null;
+  client?: {
+    companyName: string;
+    contactName: string | null;
+    whatsapp: string | null;
+  } | null;
 };
 
 export function toProposalDTO(p: ProposalWithClient): ProposalDTO {
@@ -43,11 +49,12 @@ export function toProposalDTO(p: ProposalWithClient): ProposalDTO {
     updatedAt: p.updatedAt.toISOString(),
     deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
     clientName: p.client?.companyName ?? null,
+    clientWhatsapp: p.client?.whatsapp ?? null,
   };
 }
 
 const includeClient = {
-  client: { select: { companyName: true, contactName: true } },
+  client: { select: { companyName: true, contactName: true, whatsapp: true } },
 } satisfies Prisma.ProposalInclude;
 
 function checklistDeliverables(
@@ -90,6 +97,7 @@ async function snapshot(
         price: Number(s.idealPrice ?? s.minPrice ?? 0),
         description: s.description,
         recurrence: s.recurrence,
+        billingType: s.type === "RECURRING" ? "RECURRING" : "ONE_TIME",
         deliverables: checklistDeliverables(s.checklist, {
           title: s.name,
           description: s.description,
@@ -124,6 +132,8 @@ async function snapshot(
         price: Number(c.idealPrice ?? c.minPrice ?? 0),
         description: c.description,
         audience: c.audience,
+        recurrence: c.recurrence,
+        billingType: c.type === "RECURRING" ? "RECURRING" : "ONE_TIME",
         setupPrice: c.setupPrice == null ? null : Number(c.setupPrice),
         deliverables: c.services.flatMap(({ service }) =>
           checklistDeliverables(service.checklist, {
@@ -172,7 +182,7 @@ async function syncProposalInvoice(
       amount: proposal.total,
       dueDate: todayStr(),
       clientId: proposal.clientId ?? undefined,
-      recurring: false,
+      recurring: isRecurringProposalItem(proposal.items[0]),
       proposalId: proposal.id,
     },
     userId,
@@ -222,6 +232,7 @@ export async function createProposal(
       tenantId: TENANT_ID,
       space,
       clientId: input.clientId ?? null,
+      shareToken: randomUUID(),
       title: input.title,
       items: items as unknown as Prisma.InputJsonValue,
       discount: input.discount ?? null,
@@ -290,6 +301,33 @@ export async function softDeleteProposal(id: string): Promise<void> {
     where: { id },
     data: { deletedAt: new Date() },
   });
+}
+
+/** Garante o token persistente necessário para compartilhar propostas antigas. */
+export async function ensureProposalShareToken(
+  id: string,
+): Promise<ProposalDTO> {
+  const existing = await getProposal(id);
+  if (!existing) throw new NotFoundError("Proposta não encontrada");
+  if (existing.shareToken) return existing;
+
+  const p = await prisma.proposal.update({
+    where: { id },
+    data: { shareToken: randomUUID() },
+    include: includeClient,
+  });
+  return toProposalDTO(p);
+}
+
+/** Busca pública: o token aleatório é a única credencial do link digital. */
+export async function getProposalByShareToken(
+  shareToken: string,
+): Promise<ProposalDTO | null> {
+  const p = await prisma.proposal.findFirst({
+    where: { shareToken, tenantId: TENANT_ID, deletedAt: null },
+    include: includeClient,
+  });
+  return p ? toProposalDTO(p) : null;
 }
 
 /** Cria um negócio no CRM (estágio Proposta Enviada) a partir da proposta. */

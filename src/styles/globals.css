@@ -387,6 +387,20 @@
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  html,
+  body {
+    width: 210mm !important;
+    min-height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
   .print-hide {
     display: none !important;
   }
@@ -401,17 +415,135 @@
     padding: 0 !important;
   }
   .proposal-print-area {
+    width: 210mm !important;
     max-width: none !important;
     margin: 0 !important;
     gap: 0 !important;
   }
   .proposal-page {
-    min-height: 0 !important;
-    width: 100% !important;
+    width: 210mm !important;
+    min-width: 210mm !important;
+    height: 297mm !important;
+    min-height: 297mm !important;
+    max-height: 297mm !important;
+    margin: 0 !important;
+    overflow: hidden !important;
     box-shadow: none !important;
     break-inside: avoid;
+    break-after: page;
+    page-break-after: always;
   }
-  @page {
-    margin: 14mm;
+
+  .proposal-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .proposal-cover-content {
+    min-height: 297mm !important;
+    padding: 15mm !important;
+  }
+
+  .proposal-cover-intro {
+    margin-top: 27mm !important;
+    max-width: 104mm !important;
+  }
+
+  .proposal-cover-intro h1 {
+    font-size: 16.5mm !important;
+    line-height: 0.98 !important;
+  }
+
+  .proposal-cover-intro p {
+    font-size: 10.5pt !important;
+    line-height: 1.55 !important;
+  }
+
+  .proposal-cover-footer {
+    grid-template-columns: minmax(0, 1fr) 57mm !important;
+    gap: 7mm !important;
+    padding-top: 12mm !important;
+  }
+
+  .proposal-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 3mm !important;
+  }
+
+  .proposal-metrics > div {
+    padding-left: 2.5mm !important;
+  }
+
+  .proposal-metrics p {
+    font-size: 6.5pt !important;
+    line-height: 1.25 !important;
+  }
+
+  .proposal-details-grid {
+    display: grid !important;
+    min-height: 297mm !important;
+    height: 297mm !important;
+    grid-template-columns: 128mm 82mm !important;
+  }
+
+  .proposal-details-content {
+    min-width: 0 !important;
+    padding: 12mm !important;
+  }
+
+  .proposal-details-content h2 {
+    margin-top: 8mm !important;
+    font-size: 23pt !important;
+    line-height: 1.08 !important;
+  }
+
+  .proposal-client-caption {
+    margin-top: 3mm !important;
+    font-size: 9pt !important;
+  }
+
+  .proposal-details-content > p {
+    margin-top: 4mm !important;
+    font-size: 8.5pt !important;
+    line-height: 1.55 !important;
+  }
+
+  .proposal-details-content > div {
+    margin-top: 6mm !important;
+  }
+
+  .proposal-deliverables {
+    gap: 2.5mm !important;
+  }
+
+  .proposal-deliverables > div {
+    min-height: 23mm !important;
+    padding: 3mm !important;
+  }
+
+  .proposal-deliverables p {
+    font-size: 7.5pt !important;
+    line-height: 1.35 !important;
+  }
+
+  .proposal-details-aside {
+    min-width: 0 !important;
+    padding: 12mm 9mm !important;
+  }
+
+  .proposal-details-aside ol {
+    margin-top: 6mm !important;
+    gap: 3mm !important;
+  }
+
+  .proposal-details-aside li {
+    gap: 3mm !important;
+    padding-bottom: 3mm !important;
+  }
+
+  .proposal-details-aside p,
+  .proposal-details-aside span {
+    font-size: 7.5pt !important;
+    line-height: 1.35 !important;
   }
 }

@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { PropostaDetail } from "@/components/panel/propostas/PropostaDetail";
-import { getProposal, buildProposalText } from "@/lib/propostas/repository";
+import {
+  getProposal,
+  buildProposalText,
+  ensureProposalShareToken,
+} from "@/lib/propostas/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +32,12 @@ export default async function PropostaDetailPage({
     );
   }
 
+  const shareableProposal = await ensureProposalShareToken(proposal.id);
+
   return (
-    <PropostaDetail proposal={proposal} text={buildProposalText(proposal)} />
+    <PropostaDetail
+      proposal={shareableProposal}
+      text={buildProposalText(shareableProposal)}
+    />
   );
 }

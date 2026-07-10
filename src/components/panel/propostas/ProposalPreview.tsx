@@ -14,7 +14,11 @@ import {
   UsersRound,
 } from "lucide-react";
 import Image from "next/image";
-import type { ProposalDTO, ProposalDeliverable } from "@/lib/propostas/types";
+import {
+  isRecurringProposalItem,
+  type ProposalDTO,
+  type ProposalDeliverable,
+} from "@/lib/propostas/types";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -72,10 +76,15 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
   const cadence = solution?.recurrence
     ? (recurrenceLabel[solution.recurrence] ?? "personalizada")
     : "mensal";
+  const isRecurring = isRecurringProposalItem(solution);
+  const clientName = proposal.clientName?.trim() || null;
+  const displayedDeliverables = deliverables.slice(0, 6);
+  const remainingDeliverables =
+    deliverables.length - displayedDeliverables.length;
 
   return (
     <div className="proposal-print-area mx-auto max-w-[1120px] space-y-7">
-      <section className="proposal-page relative isolate overflow-hidden rounded-[28px] bg-[#031a38] text-white shadow-2xl shadow-black/20 print:rounded-none print:shadow-none">
+      <section className="proposal-page proposal-cover relative isolate overflow-hidden rounded-[28px] bg-[#031a38] text-white shadow-2xl shadow-black/20 print:rounded-none print:shadow-none">
         <div className="absolute inset-y-0 right-0 w-[53%] bg-[radial-gradient(circle_at_66%_30%,rgba(32,112,255,.42),transparent_26%),linear-gradient(125deg,rgba(4,31,68,.1),rgba(0,0,0,.48))]" />
         <div className="absolute right-[5%] top-[13%] h-[42%] w-[43%] rotate-[-8deg] rounded-xl border border-blue-300/20 bg-[#061d3f]/90 p-5 shadow-2xl shadow-black/70">
           <div className="mb-4 flex items-center justify-between text-[7px] text-blue-200/50">
@@ -99,7 +108,7 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
         <div className="absolute -bottom-20 -right-16 h-64 w-64 rotate-[-30deg] rounded-[38%] border-[28px] border-blue-500/80" />
         <div className="absolute inset-0 bg-[linear-gradient(105deg,#031a38_0%,#031a38_40%,transparent_67%)]" />
 
-        <div className="relative flex min-h-[760px] flex-col p-7 sm:p-10 lg:p-12">
+        <div className="proposal-cover-content relative flex min-h-[760px] flex-col p-7 sm:p-10 lg:p-12">
           <div className="flex items-center gap-3">
             <Image
               src="/logo-leadforge.png"
@@ -114,7 +123,7 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
             </span>
           </div>
 
-          <div className="mt-16 max-w-[570px] sm:mt-24">
+          <div className="proposal-cover-intro mt-16 max-w-[570px] sm:mt-24">
             <div className="mb-5 h-1 w-16 bg-orange-500" />
             <p className="text-sm font-semibold uppercase tracking-[0.12em] text-blue-400">
               Proposta comercial
@@ -130,8 +139,8 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
             </p>
           </div>
 
-          <div className="mt-auto grid gap-5 pt-14 sm:grid-cols-[1fr_270px]">
-            <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+          <div className="proposal-cover-footer mt-auto grid gap-5 pt-14 sm:grid-cols-[1fr_270px]">
+            <div className="proposal-metrics grid grid-cols-2 gap-5 sm:grid-cols-4">
               {[
                 [Target, "Foco em resultados"],
                 [Settings2, "Tecnologia e automação"],
@@ -159,8 +168,8 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
               <div className="mt-4 space-y-3 text-xs">
                 <InfoLine
                   icon={Building2}
-                  label="Cliente"
-                  value={proposal.clientName ?? "Nome da empresa"}
+                  label={clientName ? "Cliente vinculado" : "Cliente"}
+                  value={clientName ?? "Nenhum cliente vinculado"}
                 />
                 <InfoLine icon={CalendarDays} label="Data" value={issueDate} />
                 <InfoLine icon={Clock3} label="Validade" value={validUntil} />
@@ -170,9 +179,9 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
         </div>
       </section>
 
-      <section className="proposal-page break-after-page overflow-hidden rounded-[28px] bg-white text-navy-950 shadow-2xl shadow-black/15 print:rounded-none print:shadow-none">
-        <div className="grid min-h-[760px] lg:grid-cols-[1.16fr_.84fr]">
-          <div className="p-7 sm:p-10 lg:p-12">
+      <section className="proposal-page proposal-details break-after-page overflow-hidden rounded-[28px] bg-white text-navy-950 shadow-2xl shadow-black/15 print:rounded-none print:shadow-none">
+        <div className="proposal-details-grid grid min-h-[760px] lg:grid-cols-[1.16fr_.84fr]">
+          <div className="proposal-details-content p-7 sm:p-10 lg:p-12">
             <div className="flex items-center justify-between border-b border-slate-200 pb-5">
               <Image
                 src="/logo-leadforge.png"
@@ -189,6 +198,11 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
               Mais estratégia. Mais organização.{" "}
               <span className="text-blue-600">Mais resultados.</span>
             </h2>
+            {clientName ? (
+              <p className="proposal-client-caption mt-3 text-sm font-semibold text-blue-700">
+                Proposta preparada para {clientName}
+              </p>
+            ) : null}
             <p className="mt-4 max-w-xl text-sm leading-7 text-slate-600">
               A LeadForge Digital une marketing, tecnologia e processos para
               transformar objetivos comerciais em uma operação digital clara,
@@ -210,7 +224,9 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
                 </div>
                 <div className="rounded-xl bg-navy-950 px-5 py-4 text-white">
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-200">
-                    Investimento {cadence}
+                    {isRecurring
+                      ? `Investimento ${cadence}`
+                      : "Investimento único"}
                   </p>
                   <p className="mt-1 text-2xl font-bold text-white">
                     {brl.format(proposal.total)}
@@ -234,8 +250,8 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
               <p className="text-sm font-bold uppercase tracking-wide text-navy-950">
                 O que está incluso
               </p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {deliverables.map((deliverable, index) => (
+              <div className="proposal-deliverables mt-4 grid gap-3 sm:grid-cols-2">
+                {displayedDeliverables.map((deliverable, index) => (
                   <div
                     key={`${deliverable.title}-${index}`}
                     className="flex gap-3 rounded-xl border border-slate-100 p-3"
@@ -254,10 +270,18 @@ export function ProposalPreview({ proposal }: { proposal: ProposalDTO }) {
                   </div>
                 ))}
               </div>
+              {remainingDeliverables > 0 ? (
+                <p className="mt-3 text-xs font-medium text-slate-500">
+                  + {remainingDeliverables} entrega
+                  {remainingDeliverables > 1 ? "s" : ""} adicional
+                  {remainingDeliverables > 1 ? "is" : ""} prevista
+                  {remainingDeliverables > 1 ? "s" : ""} no escopo.
+                </p>
+              ) : null}
             </div>
           </div>
 
-          <aside className="flex flex-col bg-[#031a38] p-7 text-white sm:p-10">
+          <aside className="proposal-details-aside flex flex-col bg-[#031a38] p-7 text-white sm:p-10">
             <p className="text-xs font-semibold uppercase tracking-[.17em] text-blue-300">
               Como vamos trabalhar
             </p>

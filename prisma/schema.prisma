@@ -392,6 +392,8 @@ model Combo {
   name         String
   audience     String? // advocacia, beleza, salões...
   level        String? // entrada, intermediário, completo
+  type         ServiceType @default(RECURRING)
+  recurrence   Recurrence?
   minPrice     Decimal?    @db.Decimal(10, 2)
   idealPrice   Decimal?    @db.Decimal(10, 2)
   premiumPrice Decimal?    @db.Decimal(10, 2)
@@ -470,6 +472,7 @@ model Proposal {
   space       String         @default("marketing")
   clientId    String?
   dealId      String? // negócio criado no CRM a partir desta proposta
+  shareToken  String?        @unique // link público da proposta digital
   title       String
   items       Json? // [{ kind: "service"|"combo", refId, name, price }]
   discount    Decimal?       @db.Decimal(10, 2)

@@ -64,6 +64,16 @@ const comboObject = z.object({
   name: z.string().trim().min(2, "Informe o nome do combo").max(180),
   audience: optStr(180),
   level: optStr(80),
+  type: z.preprocess(
+    emptyToUndef,
+    z
+      .enum(["RECURRING", "SETUP", "ONE_OFF", "CONSULTING", "MAINTENANCE"])
+      .optional(),
+  ),
+  recurrence: z.preprocess(
+    emptyToUndef,
+    z.enum(["MONTHLY", "BIWEEKLY", "QUARTERLY", "YEARLY"]).optional(),
+  ),
   minPrice: optNum,
   idealPrice: optNum,
   premiumPrice: optNum,

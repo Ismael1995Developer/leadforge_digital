@@ -448,7 +448,8 @@ model Deal {
   updatedAt      DateTime  @updatedAt
   deletedAt      DateTime?
 
-  client Client? @relation(fields: [clientId], references: [id])
+  client    Client?    @relation(fields: [clientId], references: [id])
+  proposals Proposal[]
 
   @@index([tenantId, space, stage, position])
 }
@@ -471,7 +472,7 @@ model Proposal {
   tenantId    String         @default("leadforge")
   space       String         @default("marketing")
   clientId    String?
-  dealId      String? // negócio criado no CRM a partir desta proposta
+  dealId      String? // negócio do CRM ao qual esta proposta está vinculada
   shareToken  String?        @unique // link público da proposta digital
   title       String
   items       Json? // [{ kind: "service"|"combo", refId, name, price }]
@@ -486,6 +487,7 @@ model Proposal {
   deletedAt   DateTime?
 
   client Client? @relation(fields: [clientId], references: [id])
+  deal   Deal?   @relation(fields: [dealId], references: [id])
 
   @@index([tenantId, space, status])
 }

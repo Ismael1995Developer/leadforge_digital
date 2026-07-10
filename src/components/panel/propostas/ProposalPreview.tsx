@@ -178,6 +178,13 @@ export function ProposalPreview({
                   label={clientName ? "Cliente vinculado" : "Cliente"}
                   value={clientName ?? "Nenhum cliente vinculado"}
                 />
+                {proposal.dealTitle && (
+                  <InfoLine
+                    icon={Target}
+                    label="Negócio (CRM)"
+                    value={proposal.dealTitle}
+                  />
+                )}
                 <InfoLine icon={CalendarDays} label="Data" value={issueDate} />
                 <InfoLine icon={Clock3} label="Validade" value={validUntil} />
               </div>

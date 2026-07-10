@@ -1,0 +1,35 @@
+/**
+ * Dados de contato da empresa (telefone, e-mail, cidade) — linha única por
+ * tenant, usada na proposta comercial. Ver src/lib/empresa/types.ts.
+ */
+
+import { prisma } from "@/lib/prisma";
+import type { CompanyInfoDTO } from "./types";
+import type { UpdateCompanyInfoInput } from "./validation";
+
+const TENANT_ID = "leadforge";
+
+const DEFAULTS: CompanyInfoDTO = {
+  phone: "(54) 99149-2210",
+  email: "contato@leadforgedigital.com.br",
+  location: "Caxias do Sul - RS",
+};
+
+export async function getCompanyInfo(): Promise<CompanyInfoDTO> {
+  const row = await prisma.companyInfo.findUnique({
+    where: { tenantId: TENANT_ID },
+  });
+  if (!row) return DEFAULTS;
+  return { phone: row.phone, email: row.email, location: row.location };
+}
+
+export async function updateCompanyInfo(
+  input: UpdateCompanyInfoInput,
+): Promise<CompanyInfoDTO> {
+  const row = await prisma.companyInfo.upsert({
+    where: { tenantId: TENANT_ID },
+    create: { tenantId: TENANT_ID, ...input },
+    update: input,
+  });
+  return { phone: row.phone, email: row.email, location: row.location };
+}

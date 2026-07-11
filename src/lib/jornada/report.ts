@@ -172,7 +172,7 @@ export function renderJornadaReportHtml(
       </table>
 
       <p style="margin:28px 0 0;font-size:11px;color:#9ca3af;text-align:center;">
-        Gerado automaticamente pelo LeadForge OS · ismaelcode.dev.br
+        Gerado automaticamente pelo LeadForge OS · leadforgedigital.com.br
       </p>
     </div>
   </div>

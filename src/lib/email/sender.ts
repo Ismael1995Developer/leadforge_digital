@@ -203,7 +203,7 @@ export const emailTemplates = {
             
             <div style="margin-top: 30px; padding: 15px; background: #fff; border-radius: 5px; text-align: center;">
               <p style="margin: 0; color: #777; font-size: 12px;">
-                Esta mensagem foi enviada através do formulário de contato do site ismaelcode.dev.br
+                Esta mensagem foi enviada através do formulário de contato do site leadforgedigital.com.br
               </p>
             </div>
           </div>

@@ -20,7 +20,7 @@
     "Rio Grande do Sul",
     "Brasil"
   ],
-  "homepage": "https://ismaelcode.dev.br/",
+  "homepage": "https://leadforgedigital.com.br/",
   "scripts": {
     "dev": "next dev --turbo -p 3000",
     "dev:webpack": "next dev -p 3000",

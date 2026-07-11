@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     // Aplica logo dinâmico (salvo no banco pelo admin) nos e-mails.
     const dbLogo = await getSpaceLogo(data.space);
     const baseUrl =
-      process.env.NEXT_PUBLIC_BASE_URL || "https://ismaelcode.dev.br";
+      process.env.NEXT_PUBLIC_BASE_URL || "https://leadforgedigital.com.br";
     const emailCfg: TicketFormConfig = dbLogo
       ? {
           ...cfg,

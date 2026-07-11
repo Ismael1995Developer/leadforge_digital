@@ -5,11 +5,12 @@
 
 import { prisma } from "@/lib/prisma";
 import { randomUUID } from "crypto";
-import type { Proposal, Prisma } from "@prisma/client";
+import type { Proposal, Prisma, Recurrence } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { createDeal } from "@/lib/crm/repository";
 import { createInvoice } from "@/lib/financeiro/repository";
+import { updateClient } from "@/lib/clientes/repository";
 import type {
   ProposalDTO,
   ProposalItem,
@@ -187,11 +188,45 @@ function todayStr(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** Cadências válidas de cobrança recorrente do Financeiro (sem BIWEEKLY, que
+ *  o Zod de `billingCadence` já nunca permite gravar aqui — só estreita o
+ *  tipo pro TS, já que `ProposalDTO.billingCadence` herda o enum completo do
+ *  Prisma). */
+function toInvoiceCadence(
+  cadence: Recurrence | null,
+): "MONTHLY" | "QUARTERLY" | "SEMIANNUAL" | "YEARLY" | undefined {
+  return cadence && cadence !== "BIWEEKLY" ? cadence : undefined;
+}
+
+/** Mesmo dia do mês seguinte (clampa no último dia do mês alvo). Usada para
+ *  o valor de setup/avulso, que só deve ser lançado no mês subsequente ao
+ *  aceite da proposta, nunca no mesmo mês. */
+function nextMonthStr(): string {
+  const d = new Date();
+  const day = d.getDate();
+  const year = d.getFullYear();
+  const month = d.getMonth() + 1; // já é o mês seguinte (getMonth() é 0-based)
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  const target = new Date(year, month, Math.min(day, lastDay));
+  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, "0")}-${String(target.getDate()).padStart(2, "0")}`;
+}
+
 /**
  * Sincroniza a proposta aprovada como receita no Financeiro — valor
  * congelado no momento da aprovação (mesmo princípio de `items`, que já é
- * um snapshot; não resincroniza se o total mudar depois). Idempotente
- * (não duplica se já existe um Invoice com esse `proposalId`).
+ * um snapshot; não resincroniza se o total mudar depois). Idempotente (não
+ * duplica se já existe QUALQUER Invoice com esse `proposalId`).
+ *
+ * Gera até dois lançamentos:
+ * - Recorrente (se o item for recorrente): `proposal.total` já é o valor
+ *   recorrente com o desconto aplicado (ver `computeTotal`, que só soma
+ *   `item.price` — nunca `setupPrice` — e floora em 0), então o desconto já
+ *   "abate o recorrente primeiro" de graça, sem recálculo. Vence hoje,
+ *   materializa 1 ano cheio na cadência escolhida (`createInvoice`).
+ * - Setup/avulso: taxa de entrada do combo (`setupPrice`), ou o valor cheio
+ *   quando o item não é recorrente. O que sobrar de desconto além do
+ *   recorrente abate o setup. Vence só no mês seguinte (nunca no mesmo mês
+ *   do aceite).
  */
 async function syncProposalInvoice(
   proposal: ProposalDTO,
@@ -202,18 +237,52 @@ async function syncProposalInvoice(
     select: { id: true },
   });
   if (existing) return;
-  await createInvoice(
-    {
-      type: "RECEIVABLE",
-      description: proposal.title,
-      amount: proposal.total,
-      dueDate: todayStr(),
-      clientId: proposal.clientId ?? undefined,
-      recurring: isRecurringProposalItem(proposal.items[0]),
-      proposalId: proposal.id,
-    },
-    userId,
-  );
+
+  const item = proposal.items[0];
+  const recurring = isRecurringProposalItem(item);
+  const discount = proposal.discount ?? 0;
+
+  if (recurring && proposal.total > 0) {
+    await createInvoice(
+      {
+        type: "RECEIVABLE",
+        description: proposal.title,
+        amount: proposal.total,
+        dueDate: todayStr(),
+        clientId: proposal.clientId ?? undefined,
+        recurring: true,
+        recurrenceCadence: toInvoiceCadence(proposal.billingCadence),
+        proposalId: proposal.id,
+      },
+      userId,
+    );
+  }
+
+  const recurringGross = item?.price ?? 0;
+  const discountRemainder = recurring
+    ? Math.max(0, discount - recurringGross)
+    : 0;
+  const setupGross = recurring ? (item?.setupPrice ?? 0) : recurringGross;
+  const setupAmount = recurring
+    ? Math.max(0, setupGross - discountRemainder)
+    : proposal.total;
+
+  if (setupAmount > 0) {
+    await createInvoice(
+      {
+        type: "RECEIVABLE",
+        description: recurring
+          ? `${proposal.title} — Implantação`
+          : proposal.title,
+        amount: setupAmount,
+        dueDate: nextMonthStr(),
+        clientId: proposal.clientId ?? undefined,
+        recurring: false,
+        proposalId: proposal.id,
+      },
+      userId,
+    );
+  }
 }
 
 export async function listProposals(
@@ -265,6 +334,7 @@ export async function createProposal(
       title: input.title,
       items: items as unknown as Prisma.InputJsonValue,
       discount: input.discount ?? null,
+      billingCadence: input.billingCadence ?? null,
       total,
       status: input.status ?? "DRAFT",
       validUntil: input.validUntil ? new Date(input.validUntil) : null,
@@ -304,6 +374,9 @@ export async function updateProposal(
     ...(clientId !== undefined ? { clientId } : {}),
     ...(input.dealId !== undefined ? { dealId: input.dealId || null } : {}),
     ...(input.discount !== undefined ? { discount: input.discount } : {}),
+    ...(input.billingCadence !== undefined
+      ? { billingCadence: input.billingCadence ?? null }
+      : {}),
     ...(input.notes !== undefined ? { notes: input.notes } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
     ...(input.validUntil !== undefined
@@ -320,7 +393,10 @@ export async function updateProposal(
 
   const becameAccepted =
     existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
-  if (becameAccepted) await syncProposalInvoice(dto, userId);
+  if (becameAccepted) {
+    await syncProposalInvoice(dto, userId);
+    if (dto.clientId) await updateClient(dto.clientId, { status: "ACTIVE" });
+  }
 
   return dto;
 }

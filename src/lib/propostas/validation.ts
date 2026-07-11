@@ -42,6 +42,12 @@ const proposalObject = z.object({
   serviceIds: z.array(z.string().min(1)).optional(),
   comboIds: z.array(z.string().min(1)).optional(),
   discount: optNum,
+  // Cadência de cobrança do recorrente (sem BIWEEKLY — não é baseada em
+  // meses). undefined/null = mensal.
+  billingCadence: z.preprocess(
+    emptyToUndef,
+    z.enum(["MONTHLY", "QUARTERLY", "SEMIANNUAL", "YEARLY"]).optional(),
+  ),
   validUntil: optDate,
   notes: optStr(5000),
   status: z.preprocess(

@@ -4,7 +4,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Invoice, Prisma } from "@prisma/client";
+import type { Invoice, Prisma, Recurrence } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -28,13 +28,34 @@ function startOfNextMonth(): Date {
   return d;
 }
 
-/** Soma 1 mês preservando o dia (clampando ao último dia do mês alvo). */
-function addOneMonth(date: Date): Date {
+/** Soma N meses preservando o dia (clampando ao último dia do mês alvo). */
+function addMonths(date: Date, months: number): Date {
   const day = date.getUTCDate();
   const year = date.getUTCFullYear();
-  const nextMonth = date.getUTCMonth() + 1;
-  const lastDay = new Date(Date.UTC(year, nextMonth + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(year, nextMonth, Math.min(day, lastDay)));
+  const targetMonth = date.getUTCMonth() + months;
+  const lastDay = new Date(Date.UTC(year, targetMonth + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, targetMonth, Math.min(day, lastDay)));
+}
+
+/** `postponeInvoice` sempre empurra 1 mês, independente da cadência. */
+function addOneMonth(date: Date): Date {
+  return addMonths(date, 1);
+}
+
+/** Meses entre ocorrências conforme a cadência (null/ausente = mensal). Nunca
+ *  recebe BIWEEKLY na prática (Zod restringe `recurrenceCadence` a
+ *  MONTHLY|QUARTERLY|SEMIANNUAL|YEARLY) — cai no default mensal por segurança. */
+function monthsForCadence(cadence: Recurrence | null | undefined): number {
+  switch (cadence) {
+    case "QUARTERLY":
+      return 3;
+    case "SEMIANNUAL":
+      return 6;
+    case "YEARLY":
+      return 12;
+    default:
+      return 1;
+  }
 }
 
 export function toInvoiceDTO(i: InvoiceWithClient): InvoiceDTO {
@@ -120,7 +141,12 @@ export async function createInvoice(
   let spawnedCount = 0;
   if (i.recurring) {
     try {
-      spawnedCount = await materializeThroughYearEnd(i, userId);
+      // Propostas: front-load de 1 ano cheio a partir do aceite (cadência
+      // pode ser trimestral/semestral/anual). Ferramentas/demais recorrentes:
+      // materializa só até 31/dez do ano do vencimento, como já era.
+      spawnedCount = i.proposalId
+        ? await materializeProposalYear(i, userId)
+        : await materializeThroughYearEnd(i, userId);
     } catch (err) {
       // A linha semente já existe e é válida sozinha; o botão "Gerar
       // recorrentes"/cron (idempotente) cobre o que faltar. Não falha a
@@ -190,9 +216,9 @@ export async function softDeleteInvoice(id: string): Promise<void> {
 }
 
 /**
- * Cria a próxima ocorrência de `inv` (clona os campos, avança `dueDate` 1 mês
- * via `addOneMonth`) e marca `inv` como já gerada (`recurringSpawned: true`).
- * Retorna a ocorrência recém-criada.
+ * Cria a próxima ocorrência de `inv` (clona os campos, avança `dueDate`
+ * conforme `recurrenceCadence` — mensal por padrão) e marca `inv` como já
+ * gerada (`recurringSpawned: true`). Retorna a ocorrência recém-criada.
  */
 async function spawnNextOccurrence(
   inv: Invoice,
@@ -207,10 +233,14 @@ async function spawnNextOccurrence(
         type: inv.type,
         description: inv.description,
         amount: inv.amount,
-        dueDate: addOneMonth(inv.dueDate),
+        dueDate: addMonths(
+          inv.dueDate,
+          monthsForCadence(inv.recurrenceCadence),
+        ),
         status: "PENDING",
         recurring: true,
         recurringSpawned: false,
+        recurrenceCadence: inv.recurrenceCadence,
         category: inv.category,
         notes: inv.notes,
         createdById: userId ?? inv.createdById,
@@ -225,11 +255,12 @@ async function spawnNextOccurrence(
 }
 
 /**
- * Ao nascer uma cobrança recorrente, já gera as ocorrências dos meses
- * seguintes até dezembro do ANO do vencimento inicial (ex.: criada em abril
- * → já cria maio..dezembro de uma vez) — não precisa esperar o botão/cron
- * avançar mês a mês pra ver o ano inteiro. A última ocorrência gerada fica
- * com `recurringSpawned: false`, então o mecanismo existente (botão "Gerar
+ * Ao nascer uma cobrança recorrente, já gera as ocorrências seguintes até
+ * dezembro do ANO do vencimento inicial (ex.: criada em abril → já cria
+ * maio..dezembro de uma vez), respeitando a cadência (mensal/trimestral/
+ * semestral/anual) — não precisa esperar o botão/cron avançar ciclo a ciclo
+ * pra ver o ano inteiro. A última ocorrência gerada fica com
+ * `recurringSpawned: false`, então o mecanismo existente (botão "Gerar
  * recorrentes"/cron) continua a cadeia pro ano seguinte sem mudança nenhuma
  * neles. Retorna quantas ocorrências novas foram criadas.
  */
@@ -238,11 +269,37 @@ async function materializeThroughYearEnd(
   userId?: string,
 ): Promise<number> {
   const year = seed.dueDate.getUTCFullYear();
+  const months = monthsForCadence(seed.recurrenceCadence);
   let current = seed;
   let count = 0;
   while (true) {
-    const nextDue = addOneMonth(current.dueDate);
+    const nextDue = addMonths(current.dueDate, months);
     if (nextDue.getUTCFullYear() > year) break;
+    current = await spawnNextOccurrence(current, userId);
+    count++;
+  }
+  return count;
+}
+
+/**
+ * Front-load de uma Proposta aceita: gera as ocorrências restantes até
+ * completar exatamente 12 meses de contrato a partir da semente (a semente já
+ * conta como a 1ª), independente de virada de ano calendário — diferente de
+ * `materializeThroughYearEnd` (que para em 31/dez e sub-geraria para aceites
+ * no meio do ano). Ex.: cadência trimestral → 4 ocorrências no total (a
+ * semente + 3); anual → só a semente. A última ocorrência gerada fica com
+ * `recurringSpawned: false`, então o motor existente (`generateRecurringInvoices`)
+ * continua a cadeia pros anos seguintes, na mesma cadência.
+ */
+async function materializeProposalYear(
+  seed: Invoice,
+  userId?: string,
+): Promise<number> {
+  const months = monthsForCadence(seed.recurrenceCadence);
+  const occurrencesPerYear = Math.round(12 / months);
+  let current = seed;
+  let count = 0;
+  for (let i = 1; i < occurrencesPerYear; i++) {
     current = await spawnNextOccurrence(current, userId);
     count++;
   }

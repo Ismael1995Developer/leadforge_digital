@@ -12,6 +12,18 @@ import { TERMINAL_STAGES } from "@/lib/crm/types";
 import type { DealDTO, DealBoard } from "@/lib/crm/types";
 import { CurrencyField } from "@/components/panel/shared/CurrencyField";
 import { formatCurrencyValue } from "@/lib/currency";
+import {
+  RECURRENCE_LABELS,
+  type ServiceType,
+  type Recurrence,
+} from "@/lib/comercial/types";
+
+const BILLING_CADENCES: Recurrence[] = [
+  "MONTHLY",
+  "QUARTERLY",
+  "SEMIANNUAL",
+  "YEARLY",
+];
 
 interface Pickable {
   id: string;
@@ -20,6 +32,8 @@ interface Pickable {
   description?: string | null;
   audience?: string | null;
   services?: { id: string; name: string }[];
+  type?: ServiceType;
+  recurrence?: Recurrence | null;
 }
 interface ClientOption {
   id: string;
@@ -30,6 +44,7 @@ interface FormValues {
   dealId: string;
   clientId: string;
   discount: string;
+  billingCadence: string;
   validUntil: string;
   notes: string;
 }
@@ -39,6 +54,7 @@ const EMPTY: FormValues = {
   dealId: "",
   clientId: "",
   discount: "",
+  billingCadence: "",
   validUntil: "",
   notes: "",
 };
@@ -49,6 +65,7 @@ function dtoToForm(p: ProposalDTO): FormValues {
     dealId: p.dealId ?? "",
     clientId: p.clientId ?? "",
     discount: p.discount != null ? formatCurrencyValue(p.discount) : "",
+    billingCadence: p.billingCadence ?? "",
     validUntil: p.validUntil ? p.validUntil.slice(0, 10) : "",
     notes: p.notes ?? "",
   };
@@ -194,11 +211,14 @@ export function PropostaForm({
     setSolutionError(null);
   };
 
+  const isRecurringSolution = selected?.type === "RECURRING";
+
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
     setSolutionError(null);
     const payload = {
       ...values,
+      billingCadence: isRecurringSolution ? values.billingCadence : "",
       serviceIds: solution?.kind === "service" ? [solution.id] : [],
       comboIds: solution?.kind === "combo" ? [solution.id] : [],
     };
@@ -420,6 +440,29 @@ export function PropostaForm({
           />
         </div>
       </div>
+
+      {isRecurringSolution && (
+        <div>
+          <label className={labelCls} htmlFor="billingCadence">
+            Cadência de cobrança
+          </label>
+          <select
+            id="billingCadence"
+            className={inputCls}
+            {...register("billingCadence")}
+          >
+            {BILLING_CADENCES.map((c) => (
+              <option
+                key={c}
+                value={c === "MONTHLY" ? "" : c}
+                className="bg-navy-950"
+              >
+                {RECURRENCE_LABELS[c]}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div>
         <label className={labelCls} htmlFor="notes">

@@ -38,6 +38,7 @@ const recurrenceLabel: Record<string, string> = {
   MONTHLY: "mensal",
   BIWEEKLY: "quinzenal",
   QUARTERLY: "trimestral",
+  SEMIANNUAL: "semestral",
   YEARLY: "anual",
 };
 
@@ -80,9 +81,11 @@ export function ProposalPreview({
     : "15 dias";
   const issueDate = dateLabel(proposal.createdAt);
   const number = `LF-${proposal.createdAt.slice(0, 4)}-${proposal.id.slice(-4).toUpperCase()}`;
-  const cadence = solution?.recurrence
-    ? (recurrenceLabel[solution.recurrence] ?? "personalizada")
-    : "mensal";
+  const cadence = proposal.billingCadence
+    ? (recurrenceLabel[proposal.billingCadence] ?? "personalizada")
+    : solution?.recurrence
+      ? (recurrenceLabel[solution.recurrence] ?? "personalizada")
+      : "mensal";
   const isRecurring = isRecurringProposalItem(solution);
   const clientName = proposal.clientName?.trim() || null;
   const displayedDeliverables = deliverables.slice(0, 6);

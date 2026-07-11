@@ -6,7 +6,7 @@
  * reenvia em erro; um 200 rápido evita retries desnecessários).
  *
  * Configurar no painel do Mercado Pago apontando para
- * https://ismaelcode.dev.br/api/pagamentos/webhook (evento: payments).
+ * https://leadforgedigital.com.br/api/pagamentos/webhook (evento: payments).
  */
 
 import { NextRequest, NextResponse } from "next/server";

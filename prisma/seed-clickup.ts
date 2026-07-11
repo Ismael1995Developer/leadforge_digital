@@ -192,7 +192,7 @@ const DATA: ClientSeed[] = [
     contactName: "Ismael Correia",
     segment: "marketing",
     status: "ACTIVE",
-    website: "https://ismaelcode.dev.br",
+    website: "https://leadforgedigital.com.br",
     instagram: "@leadforgedigital",
     notes:
       "Conteúdo próprio da agência. Tarefas de planejamento mensal e posicionamento.",

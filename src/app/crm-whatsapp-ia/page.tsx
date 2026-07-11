@@ -32,7 +32,7 @@ import {
   type Recurso,
 } from "../../content/plataforma";
 
-const BASE_URL = "https://ismaelcode.dev.br";
+const BASE_URL = "https://leadforgedigital.com.br";
 const PAGE_PATH = "/crm-whatsapp-ia";
 
 export const metadata: Metadata = {

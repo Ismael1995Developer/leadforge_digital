@@ -2,8 +2,8 @@
 # The humans responsible & technology colophon
 
 # TEAM
-    José Ismael Correia -- Desenvolvedor Front-end -- ismael1995internacional.com.br
-    Site: https://ismaelcode.dev.br/
+    José Ismael Correia -- Desenvolvedor Front-end -- ismael1995internacional@gmail.com
+    Site: https://leadforgedigital.com.br/
     Localização: Caxias do Sul, Rio Grande do Sul, Brasil
     Endereço: Rua Henrique Leonard, 645, Caxias do Sul, RS
 

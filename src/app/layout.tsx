@@ -12,7 +12,7 @@ const montserrat = Montserrat({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://ismaelcode.dev.br"),
+  metadataBase: new URL("https://leadforgedigital.com.br"),
   title: {
     default:
       "LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios em Caxias do Sul",
@@ -50,7 +50,7 @@ export const metadata: Metadata = {
     type: "website",
     locale: "pt_BR",
     siteName: "LeadForge Digital",
-    url: "https://ismaelcode.dev.br",
+    url: "https://leadforgedigital.com.br",
     // og-image real 1200x630 — antes usava o logo quadrado 512px, que fica
     // cortado no compartilhamento do WhatsApp/LinkedIn.
     images: [
@@ -82,12 +82,12 @@ const localBusinessSchema = {
   "@context": "https://schema.org",
   "@type": ["LocalBusiness", "MarketingAgency"],
   name: "LeadForge Digital",
-  url: "https://ismaelcode.dev.br",
+  url: "https://leadforgedigital.com.br",
   email: "contato@ismaelcode.dev.br",
   // Mesmo número do WhatsApp de vendas (PLATAFORMA.whatsapp).
   telephone: "+55-54-99149-2210",
-  logo: "https://ismaelcode.dev.br/logo-leadforge.png",
-  image: "https://ismaelcode.dev.br/og-image.jpg",
+  logo: "https://leadforgedigital.com.br/logo-leadforge.png",
+  image: "https://leadforgedigital.com.br/og-image.jpg",
   // sameAs liga a entidade aos perfis oficiais — sinal de autoridade
   // pro Google e pra respostas de IA (IAO).
   sameAs: [

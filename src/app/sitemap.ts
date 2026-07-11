@@ -1,7 +1,7 @@
 import { MetadataRoute } from "next";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = "https://ismaelcode.dev.br";
+  const baseUrl = "https://leadforgedigital.com.br";
   const currentDate = new Date();
 
   // Páginas estáticas principais

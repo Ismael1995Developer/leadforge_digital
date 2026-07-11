@@ -2,7 +2,7 @@ import { type Metadata } from "next";
 import { META_VERIFICATIONS } from "../../src/lib/tracking/config";
 
 export const baseMetadata: Metadata = {
-  metadataBase: new URL("https://ismaelcode.dev.br/"),
+  metadataBase: new URL("https://leadforgedigital.com.br/"),
   title: "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
   description:
     "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital (Google/Meta Ads) e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
@@ -56,7 +56,7 @@ export const baseMetadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "pt_BR",
-    url: "https://ismaelcode.dev.br/",
+    url: "https://leadforgedigital.com.br/",
     title:
       "José Ismael Correia — Desenvolvedor Front-end & Analista de Sistemas",
     description:
@@ -111,9 +111,9 @@ export const structuredData = {
   jobTitle: "Desenvolvedor Front-end & Analista de Sistemas",
   description:
     "Desenvolvedor Front-end em JavaScript, TypeScript, React e Next.js. Trabalho na MyFamily Brasil como Analista de Sistemas. Também atuo com Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
-  url: "https://ismaelcode.dev.br/",
-  image: "https://ismaelcode.dev.br/logo-leadforge.png", // Logo para aparecer no Google
-  email: "ismael1995internacional.com.br",
+  url: "https://leadforgedigital.com.br/",
+  image: "https://leadforgedigital.com.br/logo-leadforge.png", // Logo para aparecer no Google
+  email: "ismael1995internacional@gmail.com",
   address: {
     "@type": "PostalAddress",
     streetAddress: "Rua Henrique Leonard, 645",
@@ -184,9 +184,9 @@ export const organizationStructuredData = {
   "@context": "https://schema.org",
   "@type": "Organization",
   name: "José Ismael Correia - Desenvolvedor Front-end",
-  url: "https://ismaelcode.dev.br/",
-  logo: "https://ismaelcode.dev.br/logo-leadforge.png", // Logo da organização
-  image: "https://ismaelcode.dev.br/logo-leadforge.png",
+  url: "https://leadforgedigital.com.br/",
+  logo: "https://leadforgedigital.com.br/logo-leadforge.png", // Logo da organização
+  image: "https://leadforgedigital.com.br/logo-leadforge.png",
   description:
     "Desenvolvedor Front-end especializado em JavaScript, TypeScript, React e Next.js. Serviços: Landing Pages, Manutenção de Sites, Marketing Digital e Projetos Fotovoltaicos/Elétricos em Caxias do Sul, RS.",
   address: {

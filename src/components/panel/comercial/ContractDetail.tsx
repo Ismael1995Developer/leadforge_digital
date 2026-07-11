@@ -1,0 +1,230 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  ExternalLink,
+  Link2,
+  MessageCircle,
+  Pencil,
+  Printer,
+  Trash2,
+} from "lucide-react";
+import {
+  CONTRACT_STATUSES,
+  CONTRACT_STATUS_LABELS,
+  type ContractDTO,
+} from "@/lib/contratos/types";
+import { ContractPreview } from "./ContractPreview";
+
+export function ContractDetail({ contract }: { contract: ContractDTO }) {
+  const router = useRouter();
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [publicUrl, setPublicUrl] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [contentDraft, setContentDraft] = useState(contract.content);
+
+  useEffect(() => {
+    if (contract.shareToken) {
+      setPublicUrl(`${window.location.origin}/contrato/${contract.shareToken}`);
+    }
+  }, [contract.shareToken]);
+
+  const whatsappUrl = () => {
+    const message = [
+      contract.clientName ? `Olá, ${contract.clientName}!` : "Olá!",
+      `Seu contrato "${contract.title}" está disponível aqui: ${publicUrl}`,
+    ].join("\n\n");
+    const digits = (contract.clientWhatsapp ?? "").replace(/\D/g, "");
+    const number =
+      digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
+    const base = number
+      ? `https://wa.me/${number}`
+      : "https://api.whatsapp.com/send";
+    return `${base}?text=${encodeURIComponent(message)}`;
+  };
+
+  const copy = async () => {
+    try {
+      const message = publicUrl
+        ? `Acesse o contrato: ${publicUrl}`
+        : contract.content;
+      await navigator.clipboard.writeText(message);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard pode ser bloqueado pelo navegador.
+    }
+  };
+
+  const openWhatsApp = () => {
+    if (!publicUrl) return;
+    window.open(whatsappUrl(), "_blank", "noopener,noreferrer");
+  };
+
+  const changeStatus = async (status: string) => {
+    setBusy(true);
+    try {
+      await fetch(`/api/painel/contratos/${contract.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveContent = async () => {
+    setBusy(true);
+    try {
+      await fetch(`/api/painel/contratos/${contract.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: contentDraft }),
+      });
+      setEditing(false);
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/painel/contratos/${contract.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) router.push("/dashboard/comercial");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8">
+      <div className="print-hide mx-auto mb-5 flex max-w-[860px] flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/dashboard/comercial"
+          className="inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4" /> Voltar
+        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={contract.status}
+            disabled={busy}
+            onChange={(event) => changeStatus(event.target.value)}
+            className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:outline-none"
+          >
+            {CONTRACT_STATUSES.map((status) => (
+              <option key={status} value={status} className="bg-navy-950">
+                {CONTRACT_STATUS_LABELS[status]}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={copy}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            {copied ? (
+              <Check className="h-4 w-4 text-emerald-300" />
+            ) : (
+              <Copy className="h-4 w-4" />
+            )}{" "}
+            {copied ? "Copiado!" : "Copiar mensagem"}
+          </button>
+          <button
+            type="button"
+            onClick={openWhatsApp}
+            disabled={!publicUrl}
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <MessageCircle className="h-4 w-4" /> Enviar no WhatsApp
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <Printer className="h-4 w-4" /> Imprimir / PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setContentDraft(contract.content);
+              setEditing((v) => !v);
+            }}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <Pencil className="h-4 w-4" />{" "}
+            {editing ? "Cancelar edição" : "Editar"}
+          </button>
+          <button
+            type="button"
+            onClick={remove}
+            disabled={busy}
+            aria-label="Excluir contrato"
+            className="inline-flex items-center gap-2 rounded-lg border border-red-500/30 px-3 py-2 text-sm font-medium text-red-300 transition-colors hover:bg-red-500/10 disabled:opacity-50"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+      {publicUrl ? (
+        <div className="print-hide mx-auto mb-5 max-w-[860px] rounded-xl border border-white/10 bg-white/5 p-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/45">
+            <Link2 className="h-3.5 w-3.5" /> Contrato compartilhável
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input
+              readOnly
+              value={publicUrl}
+              onFocus={(event) => event.currentTarget.select()}
+              className="w-full flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-navy-100/70"
+            />
+            <a
+              href={publicUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5"
+            >
+              <ExternalLink className="h-3.5 w-3.5" /> Abrir contrato
+            </a>
+          </div>
+        </div>
+      ) : null}
+
+      {editing ? (
+        <div className="print-hide mx-auto max-w-[860px] space-y-3">
+          <textarea
+            rows={28}
+            value={contentDraft}
+            onChange={(e) => setContentDraft(e.target.value)}
+            className="w-full rounded-xl border border-white/10 bg-navy-950/60 p-4 font-mono text-xs leading-6 text-white focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40"
+          />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={saveContent}
+              disabled={busy}
+              className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
+            >
+              {busy ? "Salvando..." : "Salvar alterações"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <ContractPreview contract={contract} />
+      )}
+    </div>
+  );
+}

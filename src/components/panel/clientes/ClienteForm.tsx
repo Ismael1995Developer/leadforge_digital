@@ -3,11 +3,14 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createClientSchema } from "@/lib/clientes/validation";
-import { maskPhone } from "@/utils/masks";
+import { maskPhone, maskCpfCnpj } from "@/utils/masks";
 import {
   CLIENT_STATUSES,
   CLIENT_STATUS_LABELS,
+  CLIENT_PERSON_TYPES,
+  CLIENT_PERSON_TYPE_LABELS,
   type ClientStatus,
+  type ClientPersonType,
   type ClientDTO,
 } from "@/lib/clientes/types";
 
@@ -25,6 +28,8 @@ export interface FormValues {
   instagram: string;
   segment: string;
   status: ClientStatus;
+  personType: ClientPersonType | "";
+  cpfCnpj: string;
   startDate: string;
   notes: string;
 }
@@ -38,6 +43,8 @@ const EMPTY: FormValues = {
   instagram: "",
   segment: "",
   status: "LEAD",
+  personType: "",
+  cpfCnpj: "",
   startDate: "",
   notes: "",
 };
@@ -52,6 +59,8 @@ function dtoToForm(c: ClientDTO): FormValues {
     instagram: c.instagram ?? "",
     segment: c.segment ?? "",
     status: c.status,
+    personType: c.personType ?? "",
+    cpfCnpj: c.cpfCnpj ? maskCpfCnpj(c.cpfCnpj) : "",
     startDate: c.startDate ? c.startDate.slice(0, 10) : "",
     notes: c.notes ?? "",
   };
@@ -93,12 +102,16 @@ export function ClienteForm({
     handleSubmit,
     setError,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : { ...EMPTY, ...prefill },
   });
 
   const whatsappReg = register("whatsapp");
+  const cpfCnpjReg = register("cpfCnpj");
+  const personType = watch("personType");
+  const isPJ = personType === "PJ";
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
@@ -134,26 +147,66 @@ export function ClienteForm({
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <div>
-        <label className={labelCls} htmlFor="companyName">
-          Nome do negócio *
-        </label>
-        <input
-          id="companyName"
-          className={inputCls}
-          placeholder="Ex.: Salão da Ana"
-          {...register("companyName")}
-        />
-        {errors.companyName && (
-          <p className="mt-1 text-xs text-red-400">
-            {errors.companyName.message}
-          </p>
-        )}
+        <label className={labelCls}>Tipo de pessoa</label>
+        <div className="inline-flex rounded-lg border border-white/10 bg-navy-950/40 p-1">
+          {CLIENT_PERSON_TYPES.map((pt) => (
+            <button
+              key={pt}
+              type="button"
+              onClick={() => setValue("personType", pt)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                personType === pt
+                  ? "bg-blue-500 text-white"
+                  : "text-navy-100/60 hover:text-white"
+              }`}
+            >
+              {CLIENT_PERSON_TYPE_LABELS[pt]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="companyName">
+            {isPJ ? "Nome da empresa *" : "Nome completo *"}
+          </label>
+          <input
+            id="companyName"
+            className={inputCls}
+            placeholder={isPJ ? "Ex.: Salão da Ana Ltda" : "Ex.: Ana Souza"}
+            {...register("companyName")}
+          />
+          {errors.companyName && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.companyName.message}
+            </p>
+          )}
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="cpfCnpj">
+            {isPJ ? "CNPJ" : "CPF"}
+          </label>
+          <input
+            id="cpfCnpj"
+            className={inputCls}
+            placeholder={isPJ ? "00.000.000/0000-00" : "000.000.000-00"}
+            inputMode="numeric"
+            {...cpfCnpjReg}
+            onChange={(e) => {
+              const masked = maskCpfCnpj(e.target.value);
+              setValue("cpfCnpj", masked);
+              e.target.value = masked;
+              cpfCnpjReg.onChange(e);
+            }}
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls} htmlFor="contactName">
-            Contato
+            {isPJ ? "Nome do responsável" : "Contato"}
           </label>
           <input
             id="contactName"

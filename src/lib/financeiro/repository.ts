@@ -4,10 +4,11 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Invoice, Prisma, Recurrence } from "@prisma/client";
+import type { Invoice, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
+import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
 import type { InvoiceDTO, InvoiceListFilters, FinanceStats } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
 
@@ -28,34 +29,9 @@ function startOfNextMonth(): Date {
   return d;
 }
 
-/** Soma N meses preservando o dia (clampando ao último dia do mês alvo). */
-function addMonths(date: Date, months: number): Date {
-  const day = date.getUTCDate();
-  const year = date.getUTCFullYear();
-  const targetMonth = date.getUTCMonth() + months;
-  const lastDay = new Date(Date.UTC(year, targetMonth + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(year, targetMonth, Math.min(day, lastDay)));
-}
-
 /** `postponeInvoice` sempre empurra 1 mês, independente da cadência. */
 function addOneMonth(date: Date): Date {
   return addMonths(date, 1);
-}
-
-/** Meses entre ocorrências conforme a cadência (null/ausente = mensal). Nunca
- *  recebe BIWEEKLY na prática (Zod restringe `recurrenceCadence` a
- *  MONTHLY|QUARTERLY|SEMIANNUAL|YEARLY) — cai no default mensal por segurança. */
-function monthsForCadence(cadence: Recurrence | null | undefined): number {
-  switch (cadence) {
-    case "QUARTERLY":
-      return 3;
-    case "SEMIANNUAL":
-      return 6;
-    case "YEARLY":
-      return 12;
-    default:
-      return 1;
-  }
 }
 
 export function toInvoiceDTO(i: InvoiceWithClient): InvoiceDTO {

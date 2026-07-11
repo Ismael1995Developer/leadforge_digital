@@ -4,9 +4,9 @@
  * `./validation` — validação e tipos numa única fonte.
  */
 
-import type { Client, ClientStatus } from "@prisma/client";
+import type { Client, ClientStatus, ClientPersonType } from "@prisma/client";
 
-export type { ClientStatus };
+export type { ClientStatus, ClientPersonType };
 
 export const CLIENT_STATUSES: ClientStatus[] = [
   "LEAD",
@@ -23,6 +23,13 @@ export const CLIENT_STATUS_LABELS: Record<ClientStatus, string> = {
   ACTIVE: "Ativo",
   PAUSED: "Pausado",
   CANCELLED: "Cancelado",
+};
+
+export const CLIENT_PERSON_TYPES: ClientPersonType[] = ["PF", "PJ"];
+
+export const CLIENT_PERSON_TYPE_LABELS: Record<ClientPersonType, string> = {
+  PF: "Pessoa Física",
+  PJ: "Pessoa Jurídica",
 };
 
 /** Registro de cliente serializado para a UI (datas em ISO string). */

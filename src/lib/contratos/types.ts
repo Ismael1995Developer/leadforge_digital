@@ -1,0 +1,63 @@
+/**
+ * Tipos do módulo Contratos (Gerador de Contrato) — gerado a partir de uma
+ * Proposta aceita, itens/valores já congelados lá.
+ */
+
+import type { Contract, ContractStatus, Recurrence } from "@prisma/client";
+import { RECURRENCE_LABELS } from "@/lib/comercial/types";
+
+export type { ContractStatus };
+
+export const CONTRACT_STATUSES: ContractStatus[] = [
+  "DRAFT",
+  "SENT",
+  "SIGNED",
+  "CANCELLED",
+];
+
+export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
+  DRAFT: "Rascunho",
+  SENT: "Enviado",
+  SIGNED: "Assinado",
+  CANCELLED: "Cancelado",
+};
+
+/** Vigências válidas de um contrato (sem BIWEEKLY — não é usada aqui). */
+export const CONTRACT_DURATIONS: Recurrence[] = [
+  "MONTHLY",
+  "QUARTERLY",
+  "SEMIANNUAL",
+  "YEARLY",
+];
+
+/** Mesmos rótulos de `comercial/types.ts`, exceto MONTHLY (relabelado como
+ *  "teste" no contexto de contrato — é o período curto pra validar a parceria). */
+export const CONTRACT_DURATION_LABELS: Record<Recurrence, string> = {
+  ...RECURRENCE_LABELS,
+  MONTHLY: "Teste (1 mês)",
+};
+
+export interface ContractDTO
+  extends Omit<
+    Contract,
+    | "startDate"
+    | "endDate"
+    | "totalValue"
+    | "createdAt"
+    | "updatedAt"
+    | "deletedAt"
+  > {
+  startDate: string;
+  endDate: string;
+  totalValue: number;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  clientName?: string | null;
+  clientWhatsapp?: string | null;
+}
+
+export interface ContractListFilters {
+  status?: ContractStatus;
+  q?: string;
+}

@@ -13,14 +13,35 @@ const DEFAULTS: CompanyInfoDTO = {
   phone: "(54) 99149-2210",
   email: "contato@leadforgedigital.com.br",
   location: "Caxias do Sul - RS",
+  legalName: "",
+  cpfCnpj: "",
+  fullAddress: "",
 };
+
+function toDTO(row: {
+  phone: string;
+  email: string;
+  location: string;
+  legalName: string;
+  cpfCnpj: string;
+  fullAddress: string;
+}): CompanyInfoDTO {
+  return {
+    phone: row.phone,
+    email: row.email,
+    location: row.location,
+    legalName: row.legalName,
+    cpfCnpj: row.cpfCnpj,
+    fullAddress: row.fullAddress,
+  };
+}
 
 export async function getCompanyInfo(): Promise<CompanyInfoDTO> {
   const row = await prisma.companyInfo.findUnique({
     where: { tenantId: TENANT_ID },
   });
   if (!row) return DEFAULTS;
-  return { phone: row.phone, email: row.email, location: row.location };
+  return toDTO(row);
 }
 
 export async function updateCompanyInfo(
@@ -31,5 +52,5 @@ export async function updateCompanyInfo(
     create: { tenantId: TENANT_ID, ...input },
     update: input,
   });
-  return { phone: row.phone, email: row.email, location: row.location };
+  return toDTO(row);
 }

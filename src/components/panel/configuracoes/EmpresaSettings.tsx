@@ -2,14 +2,21 @@
 
 import { useEffect, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
-import { maskPhone } from "@/utils/masks";
+import { maskPhone, maskCpfCnpj } from "@/utils/masks";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
-const EMPTY: CompanyInfoDTO = { phone: "", email: "", location: "" };
+const EMPTY: CompanyInfoDTO = {
+  phone: "",
+  email: "",
+  location: "",
+  legalName: "",
+  cpfCnpj: "",
+  fullAddress: "",
+};
 
 /** Dados de contato exibidos na proposta comercial (telefone, e-mail, cidade). Admin. */
 export function EmpresaSettings() {
@@ -100,6 +107,58 @@ export function EmpresaSettings() {
           value={data.location}
           onChange={(e) =>
             setData((prev) => ({ ...prev, location: e.target.value }))
+          }
+        />
+      </div>
+
+      <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-navy-100/40">
+        Dados para o Gerador de Contrato (CONTRATADA)
+      </p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="empresa-legalName">
+            Razão social / nome completo
+          </label>
+          <input
+            id="empresa-legalName"
+            className={inputCls}
+            placeholder="Ex.: José Ismael Correia"
+            value={data.legalName}
+            onChange={(e) =>
+              setData((prev) => ({ ...prev, legalName: e.target.value }))
+            }
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="empresa-cpfCnpj">
+            CPF / CNPJ
+          </label>
+          <input
+            id="empresa-cpfCnpj"
+            className={inputCls}
+            placeholder="000.000.000-00"
+            inputMode="numeric"
+            value={data.cpfCnpj}
+            onChange={(e) =>
+              setData((prev) => ({
+                ...prev,
+                cpfCnpj: maskCpfCnpj(e.target.value),
+              }))
+            }
+          />
+        </div>
+      </div>
+      <div>
+        <label className={labelCls} htmlFor="empresa-fullAddress">
+          Endereço completo
+        </label>
+        <input
+          id="empresa-fullAddress"
+          className={inputCls}
+          placeholder="Rua Exemplo, 123 - Bairro, Caxias do Sul - RS"
+          value={data.fullAddress}
+          onChange={(e) =>
+            setData((prev) => ({ ...prev, fullAddress: e.target.value }))
           }
         />
       </div>

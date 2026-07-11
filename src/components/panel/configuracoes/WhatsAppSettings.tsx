@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Loader2, LogOut, ShieldAlert, Smartphone } from "lucide-react";
+import {
+  Check,
+  Loader2,
+  LogOut,
+  RefreshCw,
+  ShieldAlert,
+  Smartphone,
+} from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -152,6 +159,42 @@ function AccountCard({ account }: { account: SpaceId }) {
           Conectar por QR code
         </button>
       )}
+
+      {status !== "connected" &&
+        (confirmingLogout ? (
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={doLogout}
+              disabled={busy}
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-500/90 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-red-500 disabled:opacity-60"
+            >
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              Confirmar reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingLogout(false)}
+              disabled={busy}
+              className="rounded-lg border border-white/10 px-3 py-2 text-sm text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+            >
+              Cancelar
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmingLogout(true)}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/50 transition-colors hover:bg-white/5 hover:text-navy-100/80"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Travado ou não conecta? Resetar sessão e gerar novo QR
+          </button>
+        ))}
 
       {error && (
         <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">

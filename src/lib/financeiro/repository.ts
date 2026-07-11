@@ -392,39 +392,45 @@ export async function getFinanceStats(
     filters.year,
   );
 
-  const [aReceber, recebido, aPagar, pago, emAtraso] = await Promise.all([
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        AND: [base, dateFilter, { type: "RECEIVABLE", status: "PENDING" }],
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        AND: [base, dateFilter, { type: "RECEIVABLE", status: "PAID" }],
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        AND: [base, dateFilter, { type: "PAYABLE", status: "PENDING" }],
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        AND: [base, dateFilter, { type: "PAYABLE", status: "PAID" }],
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      _count: { _all: true },
-      where: {
-        AND: [base, dateFilter, { status: "PENDING", dueDate: { lt: today } }],
-      },
-    }),
-  ]);
+  const [aReceber, recebido, aPagar, pago, emAtraso, saldoCaixa] =
+    await Promise.all([
+      prisma.invoice.aggregate({
+        _sum: { amount: true },
+        where: {
+          AND: [base, dateFilter, { type: "RECEIVABLE", status: "PENDING" }],
+        },
+      }),
+      prisma.invoice.aggregate({
+        _sum: { amount: true },
+        where: {
+          AND: [base, dateFilter, { type: "RECEIVABLE", status: "PAID" }],
+        },
+      }),
+      prisma.invoice.aggregate({
+        _sum: { amount: true },
+        where: {
+          AND: [base, dateFilter, { type: "PAYABLE", status: "PENDING" }],
+        },
+      }),
+      prisma.invoice.aggregate({
+        _sum: { amount: true },
+        where: {
+          AND: [base, dateFilter, { type: "PAYABLE", status: "PAID" }],
+        },
+      }),
+      prisma.invoice.aggregate({
+        _sum: { amount: true },
+        _count: { _all: true },
+        where: {
+          AND: [
+            base,
+            dateFilter,
+            { status: "PENDING", dueDate: { lt: today } },
+          ],
+        },
+      }),
+      getCashBalance(space),
+    ]);
 
   const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
   const aReceberV = n(aReceber._sum.amount);
@@ -438,7 +444,43 @@ export async function getFinanceStats(
     emAtrasoCount: emAtraso._count._all,
     emAtrasoTotal: n(emAtraso._sum.amount),
     saldoPrevisto: aReceberV - aPagarV,
+    saldoCaixa,
   };
+}
+
+/**
+ * Saldo de caixa acumulado (todo o histórico, sem filtro de período): soma de
+ * TODAS as receitas já pagas menos TODAS as despesas já pagas — inclui as
+ * distribuições de lucro já pagas aos sócios (diferente de
+ * `getRealizedProfit`, que as exclui de propósito pra não gerar um cálculo
+ * circular no lucro operacional do mês). Representa o dinheiro que realmente
+ * ficou "dentro" da empresa.
+ */
+export async function getCashBalance(space: SpaceId): Promise<number> {
+  const [receitas, despesas] = await Promise.all([
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        type: "RECEIVABLE",
+        status: "PAID",
+      },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        type: "PAYABLE",
+        status: "PAID",
+      },
+    }),
+  ]);
+  const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
+  return n(receitas._sum.amount) - n(despesas._sum.amount);
 }
 
 /** Categoria usada nos lançamentos de distribuição de lucro — excluída do

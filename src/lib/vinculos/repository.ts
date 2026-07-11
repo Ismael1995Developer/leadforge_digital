@@ -169,9 +169,6 @@ export async function generatePartnerPayouts(
   });
   if (!socios.length) return 0;
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
-
   let created = 0;
   for (const role of socios) {
     const percent = role.profitSharePercent
@@ -179,12 +176,17 @@ export async function generatePartnerPayouts(
       : 0;
     if (percent <= 0) continue;
 
+    // A fatura é sempre lançada com dueDate = hoje (data de geração), não a
+    // data do mês/ano do lucro distribuído — então a checagem de idempotência
+    // não pode filtrar por dueDate. O período distribuído fica gravado no
+    // início da descrição (sem o percentual, que pode mudar entre chamadas).
+    const periodMarker = `${PARTNER_PAYOUT_CATEGORY} — ${pad2(month)}/${year}`;
     const existing = await prisma.invoice.findFirst({
       where: {
         userSpaceRoleId: role.id,
         category: PARTNER_PAYOUT_CATEGORY,
         deletedAt: null,
-        dueDate: { gte: monthStart, lt: monthEnd },
+        description: { startsWith: periodMarker },
       },
       select: { id: true },
     });
@@ -193,7 +195,7 @@ export async function generatePartnerPayouts(
     await createInvoice(
       {
         type: "PAYABLE",
-        description: `${PARTNER_PAYOUT_CATEGORY} — ${pad2(month)}/${year} (${percent}%)`,
+        description: `${periodMarker} (${percent}%)`,
         amount: (profit * percent) / 100,
         dueDate: todayStr(),
         recurring: false,

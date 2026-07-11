@@ -57,4 +57,7 @@ export interface FinanceStats {
   emAtrasoCount: number;
   emAtrasoTotal: number;
   saldoPrevisto: number;
+  /** Saldo de caixa acumulado (todo o histórico) — receitas pagas menos
+   *  despesas pagas, incluindo distribuições de lucro já pagas aos sócios. */
+  saldoCaixa: number;
 }

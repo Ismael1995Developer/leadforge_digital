@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Montserrat } from "next/font/google";
 import "../styles/globals.css";
 import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
-import { GoogleAnalytics } from "@/lib/tracking";
+import { GoogleAnalytics, META_VERIFICATIONS } from "@/lib/tracking";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -75,6 +75,23 @@ export const metadata: Metadata = {
     "geo.placename": "Caxias do Sul",
     "geo.position": "-29.1678;-51.1794",
     ICBM: "-29.1678, -51.1794",
+  },
+  // Meta tags de verificação de propriedade (Search Console, Bing, Yandex,
+  // Facebook/Meta Business) — cada uma só aparece se a env var correspondente
+  // estiver setada (ver src/lib/tracking/config.ts).
+  verification: {
+    google: META_VERIFICATIONS.google || undefined,
+    other: {
+      ...(META_VERIFICATIONS.bing
+        ? { "msvalidate.01": META_VERIFICATIONS.bing }
+        : {}),
+      ...(META_VERIFICATIONS.yandex
+        ? { "yandex-verification": META_VERIFICATIONS.yandex }
+        : {}),
+      ...(META_VERIFICATIONS.facebook
+        ? { "facebook-domain-verification": META_VERIFICATIONS.facebook }
+        : {}),
+    },
   },
 };
 

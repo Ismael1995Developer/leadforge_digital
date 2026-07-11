@@ -33,6 +33,7 @@ export const RECURRENCES: Recurrence[] = [
   "MONTHLY",
   "BIWEEKLY",
   "QUARTERLY",
+  "SEMIANNUAL",
   "YEARLY",
 ];
 
@@ -40,6 +41,7 @@ export const RECURRENCE_LABELS: Record<Recurrence, string> = {
   MONTHLY: "Mensal",
   BIWEEKLY: "Quinzenal",
   QUARTERLY: "Trimestral",
+  SEMIANNUAL: "Semestral",
   YEARLY: "Anual",
 };
 

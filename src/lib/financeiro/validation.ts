@@ -43,6 +43,12 @@ const invoiceObject = z.object({
     (v) => (v === "" || v == null ? undefined : v),
     z.boolean().optional(),
   ),
+  // Cadência entre ocorrências recorrentes (sem BIWEEKLY — não é baseada em
+  // meses, e nunca é usada como cadência de cobrança de Proposta/Financeiro).
+  recurrenceCadence: z.preprocess(
+    emptyToUndef,
+    z.enum(["MONTHLY", "QUARTERLY", "SEMIANNUAL", "YEARLY"]).optional(),
+  ),
   status: z.preprocess(
     emptyToUndef,
     z.enum(["PENDING", "PAID", "CANCELLED"]).optional(),

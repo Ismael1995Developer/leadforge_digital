@@ -382,6 +382,7 @@ enum Recurrence {
   MONTHLY
   BIWEEKLY
   QUARTERLY
+  SEMIANNUAL
   YEARLY
 }
 
@@ -468,23 +469,24 @@ enum DealStage {
 // Itens são um snapshot (nome+preço no momento) — a proposta não muda se o
 // catálogo mudar depois.
 model Proposal {
-  id          String         @id @default(cuid())
-  tenantId    String         @default("leadforge")
-  space       String         @default("marketing")
-  clientId    String?
-  dealId      String? // negócio do CRM ao qual esta proposta está vinculada
-  shareToken  String?        @unique // link público da proposta digital
-  title       String
-  items       Json? // [{ kind: "service"|"combo", refId, name, price }]
-  discount    Decimal?       @db.Decimal(10, 2)
-  total       Decimal        @default(0) @db.Decimal(10, 2)
-  status      ProposalStatus @default(DRAFT)
-  validUntil  DateTime?
-  notes       String?
-  createdById String?
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
-  deletedAt   DateTime?
+  id             String         @id @default(cuid())
+  tenantId       String         @default("leadforge")
+  space          String         @default("marketing")
+  clientId       String?
+  dealId         String? // negócio do CRM ao qual esta proposta está vinculada
+  shareToken     String?        @unique // link público da proposta digital
+  title          String
+  items          Json? // [{ kind: "service"|"combo", refId, name, price }]
+  discount       Decimal?       @db.Decimal(10, 2)
+  billingCadence Recurrence? // cadência de cobrança do recorrente (null = mensal)
+  total          Decimal        @default(0) @db.Decimal(10, 2)
+  status         ProposalStatus @default(DRAFT)
+  validUntil     DateTime?
+  notes          String?
+  createdById    String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  deletedAt      DateTime?
 
   client Client? @relation(fields: [clientId], references: [id])
   deal   Deal?   @relation(fields: [dealId], references: [id])
@@ -542,26 +544,27 @@ model OnboardingDocument {
 // Contas a receber/pagar. "Em atraso" é derivado (PENDING + dueDate < hoje),
 // não é um status armazenado — evita precisar de cron pra virar o status.
 model Invoice {
-  id               String        @id @default(cuid())
-  tenantId         String        @default("leadforge")
-  space            String        @default("marketing")
-  clientId         String?
-  type             InvoiceType   @default(RECEIVABLE)
-  description      String
-  amount           Decimal       @db.Decimal(10, 2)
-  dueDate          DateTime
-  status           InvoiceStatus @default(PENDING)
-  paidAt           DateTime?
-  recurring        Boolean       @default(false) // cobrança recorrente
-  recurringSpawned Boolean       @default(false) // já gerou a próxima ocorrência
-  category         String? // moradia, alimentação, transporte... (livre por espaço)
-  toolId           String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
-  proposalId       String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
-  notes            String?
-  createdById      String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-  deletedAt        DateTime?
+  id                String        @id @default(cuid())
+  tenantId          String        @default("leadforge")
+  space             String        @default("marketing")
+  clientId          String?
+  type              InvoiceType   @default(RECEIVABLE)
+  description       String
+  amount            Decimal       @db.Decimal(10, 2)
+  dueDate           DateTime
+  status            InvoiceStatus @default(PENDING)
+  paidAt            DateTime?
+  recurring         Boolean       @default(false) // cobrança recorrente
+  recurringSpawned  Boolean       @default(false) // já gerou a próxima ocorrência
+  recurrenceCadence Recurrence? // intervalo entre ocorrências (null/ausente = mensal)
+  category          String? // moradia, alimentação, transporte... (livre por espaço)
+  toolId            String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
+  proposalId        String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
+  notes             String?
+  createdById       String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  deletedAt         DateTime?
 
   client Client? @relation(fields: [clientId], references: [id])
 

@@ -70,9 +70,9 @@ model PasswordResetToken {
 // Entidade-âncora: tarefas, CRM e financeiro se ligam a ela.
 // tenantId fixo por ora (seguro barato p/ multi-tenant futuro — PLANO §2.3).
 model Client {
-  id          String       @id @default(cuid())
-  tenantId    String       @default("leadforge")
-  space       String       @default("marketing") // espaço de trabalho: marketing | solar
+  id          String            @id @default(cuid())
+  tenantId    String            @default("leadforge")
+  space       String            @default("marketing") // espaço de trabalho: marketing | solar
   companyName String
   contactName String?
   whatsapp    String?
@@ -80,13 +80,17 @@ model Client {
   website     String?
   instagram   String?
   segment     String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
-  status      ClientStatus @default(LEAD)
+  status      ClientStatus      @default(LEAD)
   startDate   DateTime?
   notes       String?
-  data        Json? // dados livres por origem (ex.: CPF/CNPJ, endereço, plano assinado no site)
+  data        Json? // dados livres por origem (ex.: endereço, plano assinado no site)
+  // Pessoa Física/Jurídica + CPF/CNPJ — usados no Gerador de Contrato (cabeçalho
+  // CONTRATANTE); opcionais porque clientes antigos ainda não têm isso preenchido.
+  personType  ClientPersonType?
+  cpfCnpj     String?
   createdById String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
   deletedAt   DateTime? // soft delete (nunca apagar histórico)
 
   tasks                 Task[]
@@ -102,6 +106,7 @@ model Client {
   adGoals               AdGoals?
   onboardingSubmissions OnboardingSubmission[]
   contentPosts          ContentPost[]
+  contracts             Contract[]
 
   @@index([tenantId, space, status])
 }
@@ -112,6 +117,11 @@ enum ClientStatus {
   ACTIVE
   PAUSED
   CANCELLED
+}
+
+enum ClientPersonType {
+  PF
+  PJ
 }
 
 // Calendário editorial (aba "Calendário" do detalhe do Cliente, espaço
@@ -499,6 +509,42 @@ enum ProposalStatus {
   SENT
   ACCEPTED
   REJECTED
+}
+
+// ---------- CONTRATOS (LeadForge OS — Gerador de Contrato) ----------
+// Gerado a partir de uma Proposta aceita (itens/valores já congelados lá);
+// `content` é o texto completo e editável do contrato — modelo genérico +
+// escopo dinâmico, sem cláusula por serviço.
+model Contract {
+  id          String         @id @default(cuid())
+  tenantId    String         @default("leadforge")
+  space       String         @default("marketing")
+  clientId    String
+  proposalId  String? // proposta de origem (soft FK, snapshot já congelado no content)
+  shareToken  String?        @unique // link público (mesmo padrão de Proposal.shareToken)
+  title       String
+  duration    Recurrence // MONTHLY (teste 1 mês) | QUARTERLY | SEMIANNUAL | YEARLY
+  startDate   DateTime
+  endDate     DateTime
+  autoRenew   Boolean        @default(true)
+  status      ContractStatus @default(DRAFT)
+  totalValue  Decimal        @default(0) @db.Decimal(10, 2)
+  content     String // texto completo do contrato, editável
+  createdById String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  deletedAt   DateTime?
+
+  client Client @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId, space, status])
+}
+
+enum ContractStatus {
+  DRAFT
+  SENT
+  SIGNED
+  CANCELLED
 }
 
 // ---------- ONBOARDING (CRM) ----------
@@ -1217,10 +1263,14 @@ model Coupon {
 // Contato exibido na proposta comercial (telefone, e-mail, cidade) — uma
 // única linha por tenant, editável em Configurações (admin).
 model CompanyInfo {
-  id        String   @id @default(cuid())
-  tenantId  String   @unique @default("leadforge")
-  phone     String   @default("")
-  email     String   @default("")
-  location  String   @default("")
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(cuid())
+  tenantId    String   @unique @default("leadforge")
+  phone       String   @default("")
+  email       String   @default("")
+  location    String   @default("")
+  // Usados como CONTRATADA no Gerador de Contrato.
+  legalName   String   @default("") // razão social ou nome completo do responsável legal
+  cpfCnpj     String   @default("")
+  fullAddress String   @default("") // endereço completo (distinto de `location`, que é só cidade/UF)
+  updatedAt   DateTime @updatedAt
 }

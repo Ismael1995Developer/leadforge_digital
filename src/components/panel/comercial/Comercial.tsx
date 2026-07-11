@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
-import { Package, Plus, Trash2, Layers, Ticket } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Package, Plus, Trash2, Layers, Ticket, FileText } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ServicoForm } from "./ServicoForm";
 import { ComboForm } from "./ComboForm";
 import { CouponForm } from "./CouponForm";
+import { ContractForm } from "./ContractForm";
 import {
   SERVICE_TYPE_LABELS,
   COMBO_STATUS_LABELS,
@@ -14,6 +16,11 @@ import {
   type ComercialStats,
 } from "@/lib/comercial/types";
 import type { CouponDTO } from "@/lib/cupons/types";
+import {
+  CONTRACT_STATUS_LABELS,
+  CONTRACT_DURATION_LABELS,
+  type ContractDTO,
+} from "@/lib/contratos/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -31,7 +38,7 @@ function priceLabel(item: {
   return v != null ? brl.format(v) : "—";
 }
 
-type Tab = "servicos" | "combos" | "cupons";
+type Tab = "servicos" | "combos" | "cupons" | "contratos";
 
 /** Status calculado do cupom no client (o backend só guarda os campos crus). */
 function couponStatus(c: CouponDTO): { label: string; cls: string } {
@@ -47,10 +54,12 @@ function couponStatus(c: CouponDTO): { label: string; cls: string } {
 }
 
 export function Comercial({ space }: { space: SpaceConfig }) {
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("servicos");
   const [services, setServices] = useState<ServiceDTO[]>([]);
   const [combos, setCombos] = useState<ComboDTO[]>([]);
   const [coupons, setCoupons] = useState<CouponDTO[]>([]);
+  const [contracts, setContracts] = useState<ContractDTO[]>([]);
   const [stats, setStats] = useState<ComercialStats | null>(null);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
@@ -61,6 +70,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const [editCombo, setEditCombo] = useState<ComboDTO | null>(null);
   const [newCoupon, setNewCoupon] = useState(false);
   const [editCoupon, setEditCoupon] = useState<CouponDTO | null>(null);
+  const [newContract, setNewContract] = useState(false);
 
   const fetchAll = useCallback(async () => {
     if (firstLoad.current) {
@@ -68,10 +78,11 @@ export function Comercial({ space }: { space: SpaceConfig }) {
       firstLoad.current = false;
     }
     try {
-      const [rs, rc, rcp] = await Promise.all([
+      const [rs, rc, rcp, rct] = await Promise.all([
         fetch("/api/painel/servicos"),
         fetch("/api/painel/combos"),
         fetch("/api/painel/cupons"),
+        fetch("/api/painel/contratos"),
       ]);
       if (rs.ok) {
         const j = await rs.json();
@@ -85,6 +96,10 @@ export function Comercial({ space }: { space: SpaceConfig }) {
       if (rcp.ok) {
         const j = await rcp.json();
         setCoupons(j.coupons ?? []);
+      }
+      if (rct.ok) {
+        const j = await rct.json();
+        setContracts(j.contracts ?? []);
       }
     } finally {
       setLoading(false);
@@ -145,7 +160,8 @@ export function Comercial({ space }: { space: SpaceConfig }) {
           onClick={() => {
             if (tab === "servicos") setNewService(true);
             else if (tab === "combos") setNewCombo(true);
-            else setNewCoupon(true);
+            else if (tab === "cupons") setNewCoupon(true);
+            else setNewContract(true);
           }}
           className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
         >
@@ -154,7 +170,9 @@ export function Comercial({ space }: { space: SpaceConfig }) {
             ? "Novo serviço"
             : tab === "combos"
               ? "Novo combo"
-              : "Novo cupom"}
+              : tab === "cupons"
+                ? "Novo cupom"
+                : "Novo contrato"}
         </button>
       </div>
 
@@ -176,6 +194,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
         {tabBtn("servicos", "Serviços")}
         {tabBtn("combos", "Combos")}
         {tabBtn("cupons", "Cupons")}
+        {tabBtn("contratos", "Contratos")}
       </div>
 
       {loading ? (
@@ -263,6 +282,63 @@ export function Comercial({ space }: { space: SpaceConfig }) {
                 </p>
               </button>
             ))
+          )}
+        </div>
+      ) : tab === "contratos" ? (
+        <div className="overflow-hidden rounded-xl border border-white/10">
+          {contracts.length === 0 ? (
+            <div className="p-12 text-center">
+              <FileText className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+              <p className="text-sm text-navy-100/50">
+                Nenhum contrato ainda. Gere o primeiro a partir de uma proposta
+                aceita!
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Cliente</th>
+                    <th className="px-4 py-3 font-medium">Vigência</th>
+                    <th className="px-4 py-3 font-medium">Início–Fim</th>
+                    <th className="px-4 py-3 font-medium">Valor</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {contracts.map((c) => (
+                    <tr
+                      key={c.id}
+                      onClick={() => router.push(`/dashboard/contratos/${c.id}`)}
+                      className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
+                    >
+                      <td className="px-4 py-3 font-medium text-white">
+                        {c.clientName || "—"}
+                      </td>
+                      <td className="px-4 py-3 text-navy-100/60">
+                        {CONTRACT_DURATION_LABELS[c.duration]}
+                      </td>
+                      <td className="px-4 py-3 text-navy-100/60">
+                        {new Date(c.startDate).toLocaleDateString("pt-BR", {
+                          timeZone: "UTC",
+                        })}
+                        {" – "}
+                        {new Date(c.endDate).toLocaleDateString("pt-BR", {
+                          timeZone: "UTC",
+                        })}
+                      </td>
+                      <td className="px-4 py-3 text-navy-100/60">
+                        {brl.format(c.totalValue)}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-navy-100/60">
+                        {CONTRACT_STATUS_LABELS[c.status]}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       ) : (
@@ -425,6 +501,17 @@ export function Comercial({ space }: { space: SpaceConfig }) {
             onSuccess={() => {
               setEditCoupon(null);
               fetchAll();
+            }}
+          />
+        </Modal>
+      )}
+      {newContract && (
+        <Modal title="Novo contrato" onClose={() => setNewContract(false)}>
+          <ContractForm
+            onCancel={() => setNewContract(false)}
+            onSuccess={(contract) => {
+              setNewContract(false);
+              router.push(`/dashboard/contratos/${contract.id}`);
             }}
           />
         </Modal>

@@ -8,6 +8,8 @@ import {
   getUser,
 } from "@/lib/usuarios/repository";
 import { updateUserSchema } from "@/lib/usuarios/validation";
+import { replaceUserSpaceRoles } from "@/lib/vinculos/repository";
+import { userSpaceRolesSchema } from "@/lib/vinculos/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,6 +43,18 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
 
     const user = await updateUser(id, parsed.data);
+
+    if (body.vinculos !== undefined) {
+      const parsedVinculos = userSpaceRolesSchema.safeParse(body.vinculos);
+      if (!parsedVinculos.success) {
+        return NextResponse.json(
+          { error: "Vínculos inválidos.", issues: parsedVinculos.error.issues },
+          { status: 400 },
+        );
+      }
+      await replaceUserSpaceRoles(user.id, user.name, parsedVinculos.data);
+    }
+
     return NextResponse.json({ user });
   } catch (error) {
     return handleApiError(error);

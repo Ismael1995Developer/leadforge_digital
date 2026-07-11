@@ -1,0 +1,55 @@
+/**
+ * POST /api/cron/distribuicao-socios — distribui o lucro realizado do MÊS
+ * ANTERIOR (o lucro só é conhecido depois que o mês fecha) entre os vínculos
+ * Sócio de cada espaço, em TODOS os espaços com Financeiro habilitado (sem
+ * cookie/sessão pra resolver "o espaço ativo", por isso itera SPACE_IDS
+ * explicitamente). Protegido por segredo: exige o header `x-cron-secret`
+ * igual a CRON_SECRET (mesmo padrão de /api/cron/financeiro-recorrentes).
+ *
+ * Sem CRON_SECRET configurado o endpoint fica desligado (503).
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api";
+import { generatePartnerPayouts } from "@/lib/vinculos/repository";
+import { SPACE_IDS, getSpace } from "@/lib/spaces/config";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+export async function POST(req: NextRequest) {
+  try {
+    const secret = process.env.CRON_SECRET;
+    if (!secret) {
+      return NextResponse.json(
+        {
+          error:
+            "Distribuição de lucro desativada: CRON_SECRET não configurado.",
+        },
+        { status: 503 },
+      );
+    }
+    const provided = req.headers.get("x-cron-secret");
+    if (!provided || provided !== secret) {
+      return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
+    }
+
+    const now = new Date();
+    const prevMonthDate = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
+    );
+    const year = prevMonthDate.getUTCFullYear();
+    const month = prevMonthDate.getUTCMonth() + 1;
+
+    let created = 0;
+    for (const space of SPACE_IDS) {
+      if (!getSpace(space).showFinance) continue;
+      created += await generatePartnerPayouts(space, year, month);
+    }
+
+    return NextResponse.json({ ok: true, created, year, month });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

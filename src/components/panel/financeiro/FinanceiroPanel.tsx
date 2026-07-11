@@ -10,6 +10,7 @@ import {
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
+  Users,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
@@ -75,6 +76,8 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genMsg, setGenMsg] = useState<string | null>(null);
+  const [generatingPayouts, setGeneratingPayouts] = useState(false);
+  const [payoutMsg, setPayoutMsg] = useState<string | null>(null);
   const [sortColumn, setSortColumn] = useState<SortColumn>("status");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
 
@@ -149,6 +152,31 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     }
   };
 
+  const generatePayouts = async () => {
+    setGeneratingPayouts(true);
+    setPayoutMsg(null);
+    try {
+      const res = await fetch("/api/painel/financeiro/distribuicao-lucro", {
+        method: "POST",
+      });
+      const j = await res.json();
+      if (res.ok) {
+        const n: number = j.created ?? 0;
+        setPayoutMsg(
+          n === 0
+            ? "Nenhuma distribuição nova (sem lucro no mês ou já lançada)."
+            : `${n} distribuição${n === 1 ? "" : "ões"} de lucro gerada${n === 1 ? "" : "s"}.`,
+        );
+        if (n > 0) fetchData();
+      } else {
+        setPayoutMsg("Não foi possível gerar agora.");
+      }
+    } finally {
+      setGeneratingPayouts(false);
+      setTimeout(() => setPayoutMsg(null), 5000);
+    }
+  };
+
   const kpis = [
     {
       label: "A receber",
@@ -172,6 +200,12 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       value: stats?.saldoPrevisto ?? 0,
       accent:
         (stats?.saldoPrevisto ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
+    },
+    {
+      label: "Saldo de caixa",
+      value: stats?.saldoCaixa ?? 0,
+      accent:
+        (stats?.saldoCaixa ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
     },
   ];
 
@@ -328,6 +362,18 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           </button>
           <button
             type="button"
+            onClick={generatePayouts}
+            disabled={generatingPayouts}
+            title="Calcula o lucro do mês anterior e lança a distribuição pra cada sócio"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+          >
+            <Users
+              className={`h-4 w-4 ${generatingPayouts ? "animate-pulse" : ""}`}
+            />
+            Gerar distribuição do mês
+          </button>
+          <button
+            type="button"
             onClick={() => setShowForm(true)}
             className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
           >
@@ -342,9 +388,14 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           {genMsg}
         </p>
       )}
+      {payoutMsg && (
+        <p className="mb-4 rounded-lg bg-cyan-500/10 px-3 py-2 text-sm text-cyan-200">
+          {payoutMsg}
+        </p>
+      )}
 
       {/* KPIs */}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
         {kpis.map((k) => (
           <div
             key={k.label}

@@ -21,7 +21,10 @@ interface ProposalOption {
   total: number;
 }
 
-const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -155,7 +158,9 @@ export function ContractForm({
             </span>
           </p>
           {loadingClient && (
-            <p className="mt-1 text-xs text-navy-100/40">Carregando dados do cliente...</p>
+            <p className="mt-1 text-xs text-navy-100/40">
+              Carregando dados do cliente...
+            </p>
           )}
         </div>
       )}
@@ -187,7 +192,9 @@ export function ContractForm({
         <input
           id="cpfCnpj"
           className={inputCls}
-          placeholder={personType === "PJ" ? "00.000.000/0000-00" : "000.000.000-00"}
+          placeholder={
+            personType === "PJ" ? "00.000.000/0000-00" : "000.000.000-00"
+          }
           inputMode="numeric"
           value={cpfCnpj}
           onChange={(e) => setCpfCnpj(maskCpfCnpj(e.target.value))}

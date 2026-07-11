@@ -42,10 +42,7 @@ const clientObject = z.object({
   ),
   // Usados no Gerador de Contrato (cabeçalho CONTRATANTE); opcionais porque
   // clientes antigos ainda não têm isso preenchido.
-  personType: z.preprocess(
-    emptyToUndef,
-    z.enum(["PF", "PJ"]).optional(),
-  ),
+  personType: z.preprocess(emptyToUndef, z.enum(["PF", "PJ"]).optional()),
   cpfCnpj: optStr(20),
   startDate: optDate,
   notes: optStr(5000),

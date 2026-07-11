@@ -165,7 +165,8 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
             }}
             className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
           >
-            <Pencil className="h-4 w-4" /> {editing ? "Cancelar edição" : "Editar"}
+            <Pencil className="h-4 w-4" />{" "}
+            {editing ? "Cancelar edição" : "Editar"}
           </button>
           <button
             type="button"

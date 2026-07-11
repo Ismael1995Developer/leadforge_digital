@@ -40,7 +40,12 @@ export const CONTRACT_DURATION_LABELS: Record<Recurrence, string> = {
 export interface ContractDTO
   extends Omit<
     Contract,
-    "startDate" | "endDate" | "totalValue" | "createdAt" | "updatedAt" | "deletedAt"
+    | "startDate"
+    | "endDate"
+    | "totalValue"
+    | "createdAt"
+    | "updatedAt"
+    | "deletedAt"
   > {
   startDate: string;
   endDate: string;

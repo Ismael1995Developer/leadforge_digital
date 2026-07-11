@@ -85,7 +85,9 @@ export async function createContract(
   const proposal = await getProposal(input.proposalId);
   if (!proposal) throw new NotFoundError("Proposta não encontrada");
   if (proposal.status !== "ACCEPTED") {
-    throw new BadRequestError("A proposta precisa estar Aceita para gerar contrato");
+    throw new BadRequestError(
+      "A proposta precisa estar Aceita para gerar contrato",
+    );
   }
   if (!proposal.clientId) {
     throw new BadRequestError("Essa proposta não tem cliente vinculado");
@@ -178,7 +180,9 @@ export async function softDeleteContract(id: string): Promise<void> {
 }
 
 /** Garante o token persistente necessário para compartilhar contratos antigos. */
-export async function ensureContractShareToken(id: string): Promise<ContractDTO> {
+export async function ensureContractShareToken(
+  id: string,
+): Promise<ContractDTO> {
   const existing = await getContract(id);
   if (!existing) throw new NotFoundError("Contrato não encontrado");
   if (existing.shareToken) return existing;

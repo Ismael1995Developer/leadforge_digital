@@ -201,10 +201,7 @@ function buildFinalClause(company: CompanyInfoDTO): string {
   );
 }
 
-function buildHeader(
-  client: ContractParty,
-  company: CompanyInfoDTO,
-): string {
+function buildHeader(client: ContractParty, company: CompanyInfoDTO): string {
   const contratada =
     `CONTRATADA\n\n` +
     `LEADFORGE DIGITAL, nome fantasia de ${company.legalName || "[RAZÃO SOCIAL/NOME COMPLETO]"}, ` +
@@ -230,7 +227,10 @@ function buildHeader(
   );
 }
 
-function buildSignatureBlock(client: ContractParty, company: CompanyInfoDTO): string {
+function buildSignatureBlock(
+  client: ContractParty,
+  company: CompanyInfoDTO,
+): string {
   return (
     `[CIDADE], [DIA] de [MÊS] de [ANO].\n\n` +
     `CONTRATADA\n\nLEADFORGE DIGITAL\n\nNome/razão social: ${company.legalName || "______________________________________"}\n\nAssinatura: _____________________________________________\n\n` +

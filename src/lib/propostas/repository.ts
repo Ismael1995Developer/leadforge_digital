@@ -8,6 +8,7 @@ import { randomUUID } from "crypto";
 import type { Proposal, Prisma, Recurrence } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import type { SpaceId } from "@/lib/spaces/config";
 import { createDeal } from "@/lib/crm/repository";
 import { createInvoice } from "@/lib/financeiro/repository";
 import { updateClient } from "@/lib/clientes/repository";
@@ -306,8 +307,11 @@ export async function listProposals(
   return rows.map(toProposalDTO);
 }
 
-export async function getProposal(id: string): Promise<ProposalDTO | null> {
-  const space = await getActiveSpaceId();
+export async function getProposal(
+  id: string,
+  spaceOverride?: SpaceId,
+): Promise<ProposalDTO | null> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const p = await prisma.proposal.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
     include: includeRelations,
@@ -350,9 +354,10 @@ export async function updateProposal(
   id: string,
   input: ProposalUpdateInput,
   userId?: string,
+  spaceOverride?: SpaceId,
 ): Promise<ProposalDTO> {
-  const space = await getActiveSpaceId();
-  const existing = await getProposal(id);
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const existing = await getProposal(id, space);
   if (!existing) throw new NotFoundError("Proposta não encontrada");
 
   // Re-snapshot dos itens só quando a seleção é enviada.
@@ -396,6 +401,14 @@ export async function updateProposal(
   if (becameAccepted) {
     await syncProposalInvoice(dto, userId);
     if (dto.clientId) await updateClient(dto.clientId, { status: "ACTIVE" });
+    // Sai do funil ativo do CRM — o negócio que originou a proposta é
+    // considerado fechado assim que o cliente aceita.
+    if (dto.dealId) {
+      await prisma.deal.updateMany({
+        where: { id: dto.dealId, stage: { not: "WON" } },
+        data: { stage: "WON" },
+      });
+    }
   }
 
   return dto;

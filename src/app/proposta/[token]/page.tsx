@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ProposalPreview } from "@/components/panel/propostas/ProposalPreview";
+import { ProposalResponse } from "@/components/public/propostas/ProposalResponse";
 import { getProposalByShareToken } from "@/lib/propostas/repository";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 
@@ -36,7 +36,7 @@ export default async function PublicProposalPage({ params }: Params) {
           Proposta comercial digital
         </p>
       </div>
-      <ProposalPreview proposal={proposal} company={company} />
+      <ProposalResponse proposal={proposal} company={company} token={token} />
     </main>
   );
 }

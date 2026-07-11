@@ -100,10 +100,12 @@ export async function getInvoice(id: string): Promise<InvoiceDTO | null> {
 }
 
 export async function createInvoice(
-  input: InvoiceCreateInput & Partial<Pick<Invoice, "toolId" | "proposalId">>,
+  input: InvoiceCreateInput &
+    Partial<Pick<Invoice, "toolId" | "proposalId" | "userSpaceRoleId">>,
   userId?: string,
+  spaceOverride?: SpaceId,
 ): Promise<InvoiceDTO> {
-  const space = await getActiveSpaceId();
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const i = await prisma.invoice.create({
     data: {
       ...(toPrismaData(input) as Prisma.InvoiceUncheckedCreateInput),
@@ -437,4 +439,60 @@ export async function getFinanceStats(
     emAtrasoTotal: n(emAtraso._sum.amount),
     saldoPrevisto: aReceberV - aPagarV,
   };
+}
+
+/** Categoria usada nos lançamentos de distribuição de lucro — excluída do
+ *  cálculo do lucro pra não subtrair a própria distribuição já feita. */
+export const PARTNER_PAYOUT_CATEGORY = "Distribuição de lucro";
+
+/**
+ * Lucro REALIZADO de um espaço no mês/ano informado: receitas já pagas menos
+ * despesas já pagas (excluindo as próprias distribuições de lucro já
+ * lançadas, senão um mês recalculado depois passaria a descontar o que já
+ * foi distribuído aos sócios). Usada pelo cron de distribuição de lucro —
+ * por isso recebe `space` explícito (sem cookie/sessão de espaço ativo).
+ */
+export async function getRealizedProfit({
+  space,
+  month,
+  year,
+}: {
+  space: SpaceId;
+  month: number;
+  year: number;
+}): Promise<number> {
+  const range = monthRangeUTC(year, month);
+  const [receitas, despesas] = await Promise.all([
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        type: "RECEIVABLE",
+        status: "PAID",
+        dueDate: range,
+      },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        type: "PAYABLE",
+        status: "PAID",
+        dueDate: range,
+        // `category: { not: X }` no Prisma/SQL exclui linhas com category
+        // NULL (lógica de 3 valores do SQL) — a maioria das despesas não tem
+        // categoria, então precisa do OR explícito pra não zerar a despesa.
+        OR: [
+          { category: null },
+          { category: { not: PARTNER_PAYOUT_CATEGORY } },
+        ],
+      },
+    }),
+  ]);
+  const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
+  return n(receitas._sum.amount) - n(despesas._sum.amount);
 }

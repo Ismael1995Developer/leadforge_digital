@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   MessageCircle,
+  Plus,
   Shield,
   ShieldOff,
   User as UserIcon,
+  X,
 } from "lucide-react";
 import { SPACE_OPTIONS, type SpaceId } from "@/lib/spaces/config";
 import {
@@ -14,6 +16,28 @@ import {
   type Role,
   type UserDTO,
 } from "@/lib/usuarios/types";
+import {
+  VINCULO_TIPOS,
+  VINCULO_TIPO_LABELS,
+  type VinculoTipo,
+  type UserSpaceRoleDTO,
+} from "@/lib/vinculos/types";
+import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
+import { formatCurrencyValue } from "@/lib/currency";
+
+interface VinculoRow {
+  space: SpaceId;
+  tipo: VinculoTipo;
+  cargo: string;
+  salary: string;
+  profitSharePercent: string;
+  dueDay: string;
+}
+
+function parseMasked(value: string): number | undefined {
+  const n = Number(String(value).replace(/\./g, "").replace(",", "."));
+  return Number.isFinite(n) && value.trim() !== "" ? n : undefined;
+}
 
 interface Props {
   initial?: UserDTO;
@@ -49,6 +73,58 @@ export function UsuarioForm({
   const [disabling2fa, setDisabling2fa] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [vinculos, setVinculos] = useState<VinculoRow[]>([]);
+
+  useEffect(() => {
+    if (!initial) return;
+    fetch(`/api/painel/usuarios/${initial.id}/vinculos`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { roles?: UserSpaceRoleDTO[] } | null) => {
+        if (!j?.roles) return;
+        setVinculos(
+          j.roles.map((r) => ({
+            space: r.space,
+            tipo: r.tipo,
+            cargo: r.cargo ?? "",
+            salary: r.salary != null ? formatCurrencyValue(r.salary) : "",
+            profitSharePercent:
+              r.profitSharePercent != null ? String(r.profitSharePercent) : "",
+            dueDay: r.dueDay != null ? String(r.dueDay) : "",
+          })),
+        );
+      })
+      .catch(() => {});
+    // Roda só uma vez, ao montar (mesmo padrão já usado no fetch de
+    // clientes/negócios em PropostaForm.tsx).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const usedSpaces = new Set(vinculos.map((v) => v.space));
+  const canAddVinculo = SPACE_OPTIONS.some((o) => !usedSpaces.has(o.id));
+
+  const addVinculo = () => {
+    const next = SPACE_OPTIONS.find((o) => !usedSpaces.has(o.id));
+    if (!next) return;
+    setVinculos((prev) => [
+      ...prev,
+      {
+        space: next.id,
+        tipo: "CLT",
+        cargo: "",
+        salary: "",
+        profitSharePercent: "",
+        dueDay: "",
+      },
+    ]);
+  };
+
+  const updateVinculo = (index: number, patch: Partial<VinculoRow>) =>
+    setVinculos((prev) =>
+      prev.map((v, i) => (i === index ? { ...v, ...patch } : v)),
+    );
+
+  const removeVinculo = (index: number) =>
+    setVinculos((prev) => prev.filter((_, i) => i !== index));
 
   const disable2fa = async () => {
     if (!initial) return;
@@ -109,6 +185,17 @@ export function UsuarioForm({
       spaces: role === "admin" ? [] : spaces,
       whatsappSpaces: role === "admin" ? [] : whatsappSpaces,
       active,
+      vinculos: vinculos.map((v) => ({
+        space: v.space,
+        tipo: v.tipo,
+        cargo: v.cargo.trim() || undefined,
+        salary: v.tipo === "SOCIO" ? undefined : parseMasked(v.salary),
+        profitSharePercent:
+          v.tipo === "SOCIO"
+            ? (parseMasked(v.profitSharePercent) ?? undefined)
+            : undefined,
+        dueDay: v.dueDay.trim() ? Number(v.dueDay) : undefined,
+      })),
     };
     // Senha: obrigatória ao criar; no editar só envia se preenchida.
     if (!isEdit || password.trim()) payload.password = password;
@@ -315,6 +402,142 @@ export function UsuarioForm({
           </p>
         </div>
       )}
+
+      {/* Vínculos profissionais — independente do controle de acesso acima
+          (um admin não preenche `spaces`, mas ainda pode ter vínculos). */}
+      <div>
+        <div className="mb-1 flex items-center justify-between">
+          <label className={labelCls}>Vínculos profissionais</label>
+          <button
+            type="button"
+            onClick={addVinculo}
+            disabled={!canAddVinculo}
+            className="inline-flex items-center gap-1 text-xs font-medium text-orange-300 transition-colors hover:text-orange-200 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" /> Adicionar vínculo
+          </button>
+        </div>
+        {vinculos.length === 0 ? (
+          <p className="text-xs text-navy-100/30">
+            Sem vínculo cadastrado. Sócio recebe percentual do lucro; CLT/
+            Terceiro recebe salário fixo lançado no Financeiro.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {vinculos.map((v, i) => {
+              const spaceOptions = SPACE_OPTIONS.filter(
+                (o) => o.id === v.space || !usedSpaces.has(o.id),
+              );
+              return (
+                <div
+                  key={i}
+                  className="rounded-lg border border-white/10 bg-navy-950/40 p-3"
+                >
+                  <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <select
+                      className={inputCls}
+                      value={v.space}
+                      onChange={(e) =>
+                        updateVinculo(i, { space: e.target.value as SpaceId })
+                      }
+                    >
+                      {spaceOptions.map((o) => (
+                        <option key={o.id} value={o.id} className="bg-navy-950">
+                          {o.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className={inputCls}
+                      value={v.tipo}
+                      onChange={(e) =>
+                        updateVinculo(i, {
+                          tipo: e.target.value as VinculoTipo,
+                        })
+                      }
+                    >
+                      {VINCULO_TIPOS.map((t) => (
+                        <option key={t} value={t} className="bg-navy-950">
+                          {VINCULO_TIPO_LABELS[t]}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className={inputCls}
+                      placeholder="Cargo (ex.: Sócio, Analista de Sistemas)"
+                      value={v.cargo}
+                      onChange={(e) =>
+                        updateVinculo(i, { cargo: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="flex items-end gap-2">
+                    {v.tipo === "SOCIO" ? (
+                      <div className="flex-1">
+                        <label className="mb-1 block text-[11px] text-navy-100/40">
+                          % do lucro
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.01"
+                          className={inputCls}
+                          placeholder="0"
+                          value={v.profitSharePercent}
+                          onChange={(e) =>
+                            updateVinculo(i, {
+                              profitSharePercent: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex-1">
+                          <label className="mb-1 block text-[11px] text-navy-100/40">
+                            Salário (R$)
+                          </label>
+                          <CurrencyInput
+                            value={v.salary}
+                            onChange={(masked) =>
+                              updateVinculo(i, { salary: masked })
+                            }
+                          />
+                        </div>
+                        <div className="w-28">
+                          <label className="mb-1 block text-[11px] text-navy-100/40">
+                            Dia venc.
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={31}
+                            className={inputCls}
+                            placeholder="5"
+                            value={v.dueDay}
+                            onChange={(e) =>
+                              updateVinculo(i, { dueDay: e.target.value })
+                            }
+                          />
+                        </div>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeVinculo(i)}
+                      aria-label="Remover vínculo"
+                      className="rounded-lg border border-red-500/30 p-2 text-red-300 transition-colors hover:bg-red-500/10"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <label className="flex items-center gap-2 text-sm text-navy-100/70">
         <input

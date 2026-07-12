@@ -38,11 +38,15 @@ export async function recordPayment(
   return row;
 }
 
-/** Atualiza o status de um Payment pelo id do provedor (usado pelo webhook). */
+/**
+ * Atualiza o status de um Payment pelo id do provedor (usado pelo webhook).
+ * Retorna `{ id, reference, status }` do Payment atualizado (ou null se não
+ * existir) — o webhook usa a `reference` pra dar baixa na fatura vinculada.
+ */
 export async function updatePaymentByExternalId(
   externalId: string,
   result: PaymentResult,
-): Promise<void> {
+): Promise<{ id: string; reference: string | null; status: string } | null> {
   await prisma.payment.updateMany({
     where: { externalId, provider: "mercadopago" },
     data: {
@@ -52,6 +56,11 @@ export async function updatePaymentByExternalId(
       rawPayload: (result.raw as Prisma.InputJsonValue) ?? undefined,
     },
   });
+  const row = await prisma.payment.findFirst({
+    where: { externalId, provider: "mercadopago" },
+    select: { id: true, reference: true, status: true },
+  });
+  return row;
 }
 
 /** Busca um pagamento pelo id interno (pro checkout consultar o status). */

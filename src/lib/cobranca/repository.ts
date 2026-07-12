@@ -1,0 +1,289 @@
+/**
+ * Repositório do módulo Cobrança. Orquestra fatura↔pagamento↔cliente:
+ * gera o link público de pagamento (/cobranca/[token]), envia por e-mail, dá
+ * baixa na fatura quando o Mercado Pago confirma, e bloqueia o cliente quando
+ * uma fatura passa de 15 dias vencida. Isolado do gateway (lib/pagamentos).
+ */
+
+import { randomUUID } from "crypto";
+import { prisma } from "@/lib/prisma";
+import { NotFoundError, BadRequestError } from "@/lib/api";
+import { getSpace, isSpaceId, SPACE_IDS, type SpaceId } from "@/lib/spaces/config";
+import { getCompanyInfo } from "@/lib/empresa/repository";
+import { sendEmail } from "@/lib/email/sender";
+import { chargeEmail } from "./emails";
+import type { CobrancaView, BillingCycleResult } from "./types";
+
+const TENANT_ID = "leadforge";
+
+/** Bloqueia o cliente após a fatura passar deste nº de dias vencida. */
+export const BILLING_BLOCK_GRACE_DAYS = 15;
+/** Dias antes do vencimento em que o link de cobrança já pode ser enviado. */
+export const CHARGE_LEAD_DAYS = 3;
+
+/** Espaços em que a cobrança sincronizada roda (negócios com carteira de
+ *  clientes + Financeiro) — LeadForge Digital (marketing) e Ultratech (solar). */
+export const BILLING_SPACES: SpaceId[] = SPACE_IDS.filter(
+  (s) => getSpace(s).showClients && getSpace(s).showFinance,
+);
+
+function startOfToday(): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function addDays(base: Date, days: number): Date {
+  const d = new Date(base);
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+function brDate(d: Date): string {
+  return d.toLocaleDateString("pt-BR", { timeZone: "UTC" });
+}
+
+function baseUrl(): string {
+  return (
+    process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, "") ||
+    "https://leadforgedigital.com.br"
+  );
+}
+
+export function buildChargeLink(token: string): string {
+  return `${baseUrl()}/cobranca/${token}`;
+}
+
+/** Cria o `shareToken` da fatura sob demanda (idempotente). */
+export async function ensureInvoiceShareToken(
+  invoiceId: string,
+): Promise<string> {
+  const inv = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    select: { id: true, shareToken: true },
+  });
+  if (!inv) throw new NotFoundError("Fatura não encontrada");
+  if (inv.shareToken) return inv.shareToken;
+  const token = randomUUID();
+  await prisma.invoice.update({
+    where: { id: invoiceId },
+    data: { shareToken: token },
+  });
+  return token;
+}
+
+/** Leitura pública da fatura pelo token (o token é a única credencial). */
+export async function getInvoiceByShareToken(
+  token: string,
+): Promise<CobrancaView | null> {
+  const inv = await prisma.invoice.findFirst({
+    where: { shareToken: token, tenantId: TENANT_ID, deletedAt: null },
+    include: { client: { select: { companyName: true, email: true } } },
+  });
+  if (!inv) return null;
+  const company = await getCompanyInfo();
+  const brandName = isSpaceId(inv.space) ? getSpace(inv.space).name : "LeadForge";
+  return {
+    invoice: {
+      id: inv.id,
+      description: inv.description,
+      amount: Number(inv.amount),
+      dueDate: inv.dueDate.toISOString(),
+      status: inv.status,
+      space: inv.space,
+    },
+    clientName: inv.client?.companyName ?? null,
+    clientEmail: inv.client?.email ?? null,
+    company,
+    brandName,
+  };
+}
+
+/**
+ * Envia o e-mail de cobrança com o link de pagamento pro cliente da fatura.
+ * Garante o `shareToken`, envia via SMTP e grava `chargeSentAt`. Exige que a
+ * fatura seja a receber, pendente e com cliente que tenha e-mail.
+ */
+export async function sendChargeEmail(
+  invoiceId: string,
+): Promise<{ link: string; sentTo: string }> {
+  const inv = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    include: { client: { select: { companyName: true, email: true } } },
+  });
+  if (!inv) throw new NotFoundError("Fatura não encontrada");
+  if (inv.type !== "RECEIVABLE") {
+    throw new BadRequestError("Só faturas a receber podem ser cobradas");
+  }
+  if (inv.status !== "PENDING") {
+    throw new BadRequestError("Esta fatura não está pendente");
+  }
+  const email = inv.client?.email?.trim();
+  if (!email) {
+    throw new BadRequestError(
+      "O cliente não tem e-mail cadastrado para receber a cobrança",
+    );
+  }
+
+  const token = await ensureInvoiceShareToken(invoiceId);
+  const link = buildChargeLink(token);
+  const brandName = isSpaceId(inv.space) ? getSpace(inv.space).name : "LeadForge";
+
+  const { subject, html } = chargeEmail({
+    brandName,
+    clientName: inv.client?.companyName ?? null,
+    description: inv.description,
+    amount: Number(inv.amount),
+    dueDate: brDate(inv.dueDate),
+    link,
+  });
+
+  const sent = await sendEmail({ to: email, subject, html });
+  if (!sent.success) {
+    // Não grava chargeSentAt se o e-mail não saiu — assim o cron tenta de novo.
+    throw new BadRequestError(
+      sent.error || "Não foi possível enviar o e-mail de cobrança.",
+    );
+  }
+  await prisma.invoice.update({
+    where: { id: invoiceId },
+    data: { chargeSentAt: new Date() },
+  });
+
+  return { link, sentTo: email };
+}
+
+/** Retorna só o link (garante token) sem enviar e-mail — pro botão "Copiar
+ *  link" (WhatsApp). */
+export async function getOrCreateChargeLink(invoiceId: string): Promise<string> {
+  const token = await ensureInvoiceShareToken(invoiceId);
+  return buildChargeLink(token);
+}
+
+/**
+ * Dá baixa numa fatura a partir de um pagamento aprovado do Mercado Pago
+ * (chamado pelo webhook). `reference` vem no formato "invoice:<id>". Idempotente
+ * (não faz nada se a fatura já está paga). Após quitar, reavalia o bloqueio do
+ * cliente e o desbloqueia se ele não tiver mais nenhuma fatura vencida.
+ */
+export async function settleInvoiceFromApprovedPayment(
+  reference: string | null | undefined,
+  paymentId: string | null,
+): Promise<boolean> {
+  if (!reference || !reference.startsWith("invoice:")) return false;
+  const invoiceId = reference.slice("invoice:".length);
+  const inv = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    select: { id: true, status: true, clientId: true },
+  });
+  if (!inv) return false;
+  if (inv.status !== "PAID") {
+    await prisma.invoice.update({
+      where: { id: inv.id },
+      data: { status: "PAID", paidAt: new Date(), paymentId },
+    });
+  }
+  if (inv.clientId) await reevaluateClientBlock(inv.clientId);
+  return true;
+}
+
+/** Desbloqueia o cliente se ele não tiver mais nenhuma fatura a receber vencida
+ *  e pendente. */
+async function reevaluateClientBlock(clientId: string): Promise<void> {
+  const client = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: { billingBlocked: true },
+  });
+  if (!client?.billingBlocked) return;
+  const stillOverdue = await prisma.invoice.count({
+    where: {
+      clientId,
+      type: "RECEIVABLE",
+      status: "PENDING",
+      deletedAt: null,
+      dueDate: { lt: startOfToday() },
+    },
+  });
+  if (stillOverdue === 0) {
+    await prisma.client.update({
+      where: { id: clientId },
+      data: { billingBlocked: false, billingBlockedAt: null },
+    });
+  }
+}
+
+/** Bloqueia/desbloqueia manualmente um cliente (override do painel). */
+export async function setClientBillingBlock(
+  clientId: string,
+  blocked: boolean,
+): Promise<void> {
+  await prisma.client.update({
+    where: { id: clientId },
+    data: {
+      billingBlocked: blocked,
+      billingBlockedAt: blocked ? new Date() : null,
+    },
+  });
+}
+
+/**
+ * Ciclo de cobrança de um espaço (chamado pelo cron):
+ * (a) envia o link das faturas a receber cujo vencimento chegou (dentro de
+ *     CHARGE_LEAD_DAYS) e que ainda não foram cobradas (cliente com e-mail);
+ * (b) bloqueia o cliente de faturas vencidas há mais de 15 dias.
+ */
+export async function runBillingCycle(
+  space: SpaceId,
+): Promise<BillingCycleResult> {
+  const today = startOfToday();
+  const chargeLimit = addDays(today, CHARGE_LEAD_DAYS);
+  const blockLimit = addDays(today, -BILLING_BLOCK_GRACE_DAYS);
+
+  // (a) Enviar cobranças pendentes com vencimento próximo/chegado.
+  const toCharge = await prisma.invoice.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      type: "RECEIVABLE",
+      status: "PENDING",
+      deletedAt: null,
+      chargeSentAt: null,
+      dueDate: { lte: chargeLimit },
+      client: { is: { email: { not: null } } },
+    },
+    select: { id: true },
+  });
+  let charged = 0;
+  for (const { id } of toCharge) {
+    try {
+      await sendChargeEmail(id);
+      charged++;
+    } catch (err) {
+      console.error("[cobranca] falha ao enviar cobrança", id, err);
+    }
+  }
+
+  // (b) Bloquear clientes com fatura vencida há +15 dias.
+  const overdue = await prisma.invoice.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      type: "RECEIVABLE",
+      status: "PENDING",
+      deletedAt: null,
+      dueDate: { lt: blockLimit },
+      clientId: { not: null },
+      client: { is: { billingBlocked: false } },
+    },
+    select: { clientId: true },
+    distinct: ["clientId"],
+  });
+  let blocked = 0;
+  for (const { clientId } of overdue) {
+    if (!clientId) continue;
+    await setClientBillingBlock(clientId, true);
+    blocked++;
+  }
+
+  return { space, charged, blocked };
+}

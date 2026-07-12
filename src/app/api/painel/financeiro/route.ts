@@ -7,6 +7,7 @@ import {
   getFinanceStats,
 } from "@/lib/financeiro/repository";
 import { createInvoiceSchema } from "@/lib/financeiro/validation";
+import { assertClientNotBlocked } from "@/lib/clientes/blocking";
 import type { InvoiceType, InvoiceStatus } from "@/lib/financeiro/types";
 
 export const runtime = "nodejs";
@@ -61,6 +62,10 @@ export async function POST(req: NextRequest) {
         { error: "Dados inválidos.", issues: parsed.error.issues },
         { status: 400 },
       );
+    }
+    // Bloqueia lançar nova cobrança a receber pra cliente inadimplente.
+    if (parsed.data.type !== "PAYABLE") {
+      await assertClientNotBlocked(parsed.data.clientId ?? null);
     }
     const invoice = await createInvoice(parsed.data, user.id);
     return NextResponse.json({ invoice }, { status: 201 });

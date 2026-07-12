@@ -11,6 +11,7 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
 import { getProposal } from "@/lib/propostas/repository";
 import { getClient } from "@/lib/clientes/repository";
+import { assertClientNotBlocked } from "@/lib/clientes/blocking";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { buildContractContent } from "./template";
 import type { ContractDTO, ContractListFilters } from "./types";
@@ -92,6 +93,8 @@ export async function createContract(
   if (!proposal.clientId) {
     throw new BadRequestError("Essa proposta não tem cliente vinculado");
   }
+
+  await assertClientNotBlocked(proposal.clientId);
 
   const client = await getClient(proposal.clientId);
   if (!client) throw new NotFoundError("Cliente não encontrado");

@@ -34,11 +34,15 @@ export const CLIENT_PERSON_TYPE_LABELS: Record<ClientPersonType, string> = {
 
 /** Registro de cliente serializado para a UI (datas em ISO string). */
 export interface ClientDTO
-  extends Omit<Client, "createdAt" | "updatedAt" | "startDate" | "deletedAt"> {
+  extends Omit<
+    Client,
+    "createdAt" | "updatedAt" | "startDate" | "deletedAt" | "billingBlockedAt"
+  > {
   startDate: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  billingBlockedAt: string | null;
 }
 
 /** Filtros aceitos pela listagem paginada. */

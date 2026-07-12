@@ -28,17 +28,27 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
 export interface InvoiceDTO
   extends Omit<
     Invoice,
-    "amount" | "dueDate" | "paidAt" | "createdAt" | "updatedAt" | "deletedAt"
+    | "amount"
+    | "dueDate"
+    | "paidAt"
+    | "chargeSentAt"
+    | "createdAt"
+    | "updatedAt"
+    | "deletedAt"
   > {
   amount: number;
   dueDate: string;
   paidAt: string | null;
+  /** Quando a cobrança (link de pagamento) foi enviada ao cliente. */
+  chargeSentAt: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
   /** Derivado: pendente e vencido. */
   overdue: boolean;
   clientName?: string | null;
+  /** Derivado: o cliente vinculado está bloqueado por inadimplência. */
+  clientBillingBlocked?: boolean;
 }
 
 export interface InvoiceListFilters {

@@ -117,6 +117,10 @@ model Client {
   // CONTRATANTE); opcionais porque clientes antigos ainda não têm isso preenchido.
   personType  ClientPersonType?
   cpfCnpj     String?
+  // Inadimplência: bloqueio por fatura vencida há +15 dias (independente de
+  // ClientStatus). Trava novas propostas/contratos/faturas e pausa recorrentes.
+  billingBlocked   Boolean   @default(false)
+  billingBlockedAt DateTime?
   createdById String?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
@@ -636,6 +640,9 @@ model Invoice {
   toolId            String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
   proposalId        String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
   userSpaceRoleId   String? // origem: vínculo (salário CLT/Terceiro ou distribuição de lucro Sócio) — soft FK, sem @relation
+  shareToken        String?       @unique // link público de cobrança (/cobranca/[token]) — gerado sob demanda
+  chargeSentAt      DateTime? // quando o e-mail/link de cobrança foi enviado (dedupe do cron + UI)
+  paymentId         String? // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
   notes             String?
   createdById       String?
   createdAt         DateTime      @default(now())

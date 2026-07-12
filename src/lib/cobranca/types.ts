@@ -1,0 +1,29 @@
+/**
+ * Tipos do módulo Cobrança — o "elo" entre uma fatura a receber (Invoice), o
+ * link público de pagamento e o Payment do Mercado Pago.
+ */
+
+import type { CompanyInfoDTO } from "@/lib/empresa/types";
+
+/** Dados que a página pública /cobranca/[token] precisa renderizar. */
+export interface CobrancaView {
+  invoice: {
+    id: string;
+    description: string;
+    amount: number;
+    dueDate: string;
+    status: "PENDING" | "PAID" | "CANCELLED";
+    space: string;
+  };
+  clientName: string | null;
+  clientEmail: string | null;
+  company: CompanyInfoDTO;
+  /** Nome do negócio (espaço) que está cobrando — cabeçalho da página/e-mail. */
+  brandName: string;
+}
+
+export interface BillingCycleResult {
+  space: string;
+  charged: number;
+  blocked: number;
+}

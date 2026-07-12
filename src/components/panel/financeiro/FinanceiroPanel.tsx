@@ -11,6 +11,9 @@ import {
   ArrowDown,
   ArrowUpDown,
   Users,
+  Send,
+  Link2,
+  Lock,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
@@ -78,6 +81,8 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [genMsg, setGenMsg] = useState<string | null>(null);
   const [generatingPayouts, setGeneratingPayouts] = useState(false);
   const [payoutMsg, setPayoutMsg] = useState<string | null>(null);
+  const [chargingId, setChargingId] = useState<string | null>(null);
+  const [chargeMsg, setChargeMsg] = useState<string | null>(null);
   const [sortColumn, setSortColumn] = useState<SortColumn>("status");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
 
@@ -120,6 +125,51 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const markPaid = async (id: string) => {
     await fetch(`/api/painel/financeiro/${id}/pagar`, { method: "POST" });
     fetchData();
+  };
+
+  const flashCharge = (msg: string) => {
+    setChargeMsg(msg);
+    setTimeout(() => setChargeMsg(null), 5000);
+  };
+
+  const sendCharge = async (id: string) => {
+    setChargingId(id);
+    try {
+      const res = await fetch(`/api/painel/financeiro/${id}/cobranca`, {
+        method: "POST",
+      });
+      const j = await res.json();
+      if (res.ok) {
+        flashCharge(`Cobrança enviada para ${j.sentTo}.`);
+        fetchData();
+      } else {
+        flashCharge(j.error || "Não foi possível enviar a cobrança.");
+      }
+    } finally {
+      setChargingId(null);
+    }
+  };
+
+  const copyChargeLink = async (id: string) => {
+    setChargingId(id);
+    try {
+      const res = await fetch(`/api/painel/financeiro/${id}/cobranca?send=0`, {
+        method: "POST",
+      });
+      const j = await res.json();
+      if (res.ok && j.link) {
+        try {
+          await navigator.clipboard.writeText(j.link);
+          flashCharge("Link de pagamento copiado.");
+        } catch {
+          flashCharge(j.link);
+        }
+      } else {
+        flashCharge(j.error || "Não foi possível gerar o link.");
+      }
+    } finally {
+      setChargingId(null);
+    }
   };
   const remove = async (id: string) => {
     setEditing(null);
@@ -265,7 +315,17 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         )}
       </td>
       {space.showClients && (
-        <td className="px-4 py-3 text-navy-100/60">{i.clientName || "—"}</td>
+        <td className="px-4 py-3 text-navy-100/60">
+          <span className="inline-flex items-center gap-1">
+            {i.clientBillingBlocked && (
+              <Lock
+                className="h-3 w-3 text-red-400"
+                aria-label="Cliente bloqueado por inadimplência"
+              />
+            )}
+            {i.clientName || "—"}
+          </span>
+        </td>
       )}
       <td className="px-4 py-3 text-navy-100/70">{brl.format(i.amount)}</td>
       <td
@@ -289,19 +349,54 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         )}
       </td>
       <td className="px-4 py-3 text-right">
-        {i.status === "PENDING" && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              markPaid(i.id);
-            }}
-            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
-          >
-            <Check className="h-3.5 w-3.5" />
-            Pago
-          </button>
-        )}
+        <div className="flex items-center justify-end gap-1.5">
+          {i.type === "RECEIVABLE" && i.status === "PENDING" && (
+            <>
+              <button
+                type="button"
+                disabled={chargingId === i.id}
+                title={
+                  i.chargeSentAt
+                    ? `Cobrança enviada em ${fmtDate(i.chargeSentAt)} — reenviar`
+                    : "Enviar cobrança por e-mail"
+                }
+                onClick={(e) => {
+                  e.stopPropagation();
+                  sendCharge(i.id);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 px-2.5 py-1 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {i.chargeSentAt ? "Reenviar" : "Cobrar"}
+              </button>
+              <button
+                type="button"
+                disabled={chargingId === i.id}
+                title="Copiar link de pagamento (WhatsApp)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  copyChargeLink(i.id);
+                }}
+                className="inline-flex items-center rounded-lg border border-white/15 px-2 py-1 text-xs text-navy-100/70 transition-colors hover:bg-white/5 disabled:opacity-50"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+          {i.status === "PENDING" && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                markPaid(i.id);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
+            >
+              <Check className="h-3.5 w-3.5" />
+              Pago
+            </button>
+          )}
+        </div>
       </td>
     </tr>
   );
@@ -391,6 +486,11 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       {payoutMsg && (
         <p className="mb-4 rounded-lg bg-cyan-500/10 px-3 py-2 text-sm text-cyan-200">
           {payoutMsg}
+        </p>
+      )}
+      {chargeMsg && (
+        <p className="mb-4 break-all rounded-lg bg-cyan-500/10 px-3 py-2 text-sm text-cyan-200">
+          {chargeMsg}
         </p>
       )}
 

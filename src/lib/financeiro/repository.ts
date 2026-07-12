@@ -14,7 +14,9 @@ import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
 
-type InvoiceWithClient = Invoice & { client?: { companyName: string } | null };
+type InvoiceWithClient = Invoice & {
+  client?: { companyName: string; billingBlocked?: boolean } | null;
+};
 
 function startOfToday(): Date {
   const d = new Date();
@@ -40,11 +42,13 @@ export function toInvoiceDTO(i: InvoiceWithClient): InvoiceDTO {
     amount: Number(i.amount),
     dueDate: i.dueDate.toISOString(),
     paidAt: i.paidAt ? i.paidAt.toISOString() : null,
+    chargeSentAt: i.chargeSentAt ? i.chargeSentAt.toISOString() : null,
     createdAt: i.createdAt.toISOString(),
     updatedAt: i.updatedAt.toISOString(),
     deletedAt: i.deletedAt ? i.deletedAt.toISOString() : null,
     overdue: i.status === "PENDING" && i.dueDate < startOfToday(),
     clientName: i.client?.companyName ?? null,
+    clientBillingBlocked: i.client?.billingBlocked ?? false,
   };
 }
 
@@ -60,7 +64,7 @@ function toPrismaData(input: InvoiceCreateInput | InvoiceUpdateInput) {
 }
 
 const includeClient = {
-  client: { select: { companyName: true } },
+  client: { select: { companyName: true, billingBlocked: true } },
 } satisfies Prisma.InvoiceInclude;
 
 export async function listInvoices(
@@ -312,6 +316,9 @@ export async function generateRecurringInvoices(
       recurringSpawned: false,
       status: { not: "CANCELLED" },
       dueDate: { lt: limit },
+      // Pausa a cobrança de cliente inadimplente/bloqueado: não gera a próxima
+      // ocorrência até ele regularizar (faturas sem cliente seguem normal).
+      OR: [{ clientId: null }, { client: { billingBlocked: false } }],
     },
   });
 

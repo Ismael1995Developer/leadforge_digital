@@ -12,6 +12,7 @@ import type { SpaceId } from "@/lib/spaces/config";
 import { createDeal } from "@/lib/crm/repository";
 import { createInvoice } from "@/lib/financeiro/repository";
 import { updateClient } from "@/lib/clientes/repository";
+import { assertClientNotBlocked } from "@/lib/clientes/blocking";
 import type {
   ProposalDTO,
   ProposalItem,
@@ -327,6 +328,7 @@ export async function createProposal(
   const items = await snapshot(input.serviceIds, input.comboIds, space);
   const total = computeTotal(items, input.discount ?? null);
   const clientId = (await resolveClientId(input)) ?? null;
+  await assertClientNotBlocked(clientId);
 
   const p = await prisma.proposal.create({
     data: {

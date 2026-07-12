@@ -145,6 +145,7 @@ export function CheckoutBrick({
           creditCard: "all",
           debitCard: "all",
           bankTransfer: "all", // Pix
+          ticket: "all", // Boleto (via API Orders → payment_method type "ticket")
           maxInstallments: 12,
         },
       }}

@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Users, Plus, Search, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Users,
+  Plus,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+} from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ClienteForm } from "./ClienteForm";
 import { ClientStatusBadge } from "./ClientStatusBadge";
@@ -172,7 +179,15 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
                     className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
                   >
                     <td className="px-4 py-3 font-medium text-white">
-                      {c.companyName}
+                      <span className="inline-flex items-center gap-2">
+                        {c.companyName}
+                        {c.billingBlocked && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-300">
+                            <Lock className="h-3 w-3" />
+                            Inadimplente
+                          </span>
+                        )}
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-navy-100/60">
                       {c.contactName || c.whatsapp || c.email || "—"}

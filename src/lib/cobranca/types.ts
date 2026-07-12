@@ -17,6 +17,10 @@ export interface CobrancaView {
   };
   clientName: string | null;
   clientEmail: string | null;
+  /** CPF/CNPJ do cliente já cadastrado (quando houver) — pré-preenche a
+   *  identificação no checkout, obrigatória pro boleto. */
+  clientDocType: "CPF" | "CNPJ" | null;
+  clientDocNumber: string | null;
   company: CompanyInfoDTO;
   /** Nome do negócio (espaço) que está cobrando — cabeçalho da página/e-mail. */
   brandName: string;

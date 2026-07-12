@@ -33,7 +33,15 @@ export default async function CobrancaPage({ params }: Params) {
   const view = await getInvoiceByShareToken(token);
   if (!view) notFound();
 
-  const { invoice, clientName, clientEmail, company, brandName } = view;
+  const {
+    invoice,
+    clientName,
+    clientEmail,
+    clientDocType,
+    clientDocNumber,
+    company,
+    brandName,
+  } = view;
   const paid = invoice.status === "PAID";
   const cancelled = invoice.status === "CANCELLED";
 
@@ -98,6 +106,8 @@ export default async function CobrancaPage({ params }: Params) {
                 description={invoice.description}
                 space={invoice.space}
                 payerEmail={clientEmail}
+                payerDocType={clientDocType}
+                payerDocNumber={clientDocNumber}
               />
             )}
           </div>

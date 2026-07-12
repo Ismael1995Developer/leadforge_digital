@@ -84,13 +84,23 @@ export async function getInvoiceByShareToken(
 ): Promise<CobrancaView | null> {
   const inv = await prisma.invoice.findFirst({
     where: { shareToken: token, tenantId: TENANT_ID, deletedAt: null },
-    include: { client: { select: { companyName: true, email: true } } },
+    include: {
+      client: {
+        select: {
+          companyName: true,
+          email: true,
+          personType: true,
+          cpfCnpj: true,
+        },
+      },
+    },
   });
   if (!inv) return null;
   const company = await getCompanyInfo();
   const brandName = isSpaceId(inv.space)
     ? getSpace(inv.space).name
     : "LeadForge";
+  const cpfCnpjDigits = inv.client?.cpfCnpj?.replace(/\D/g, "") || null;
   return {
     invoice: {
       id: inv.id,
@@ -102,6 +112,13 @@ export async function getInvoiceByShareToken(
     },
     clientName: inv.client?.companyName ?? null,
     clientEmail: inv.client?.email ?? null,
+    clientDocType:
+      cpfCnpjDigits && inv.client?.personType
+        ? inv.client.personType === "PJ"
+          ? "CNPJ"
+          : "CPF"
+        : null,
+    clientDocNumber: cpfCnpjDigits,
     company,
     brandName,
   };

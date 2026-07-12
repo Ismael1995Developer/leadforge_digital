@@ -86,6 +86,7 @@ export function CheckoutTeste() {
                 <PendingPayment
                   qrCodeBase64={result.pix?.qrCodeBase64}
                   qrCode={result.pix?.qrCode}
+                  boletoUrl={result.boleto?.ticketUrl}
                   paymentId={result.id}
                   onConfirmed={(r) =>
                     setResult((prev) =>

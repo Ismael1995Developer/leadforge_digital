@@ -23,6 +23,7 @@ export interface CheckoutResult {
     qrCodeBase64?: string;
     ticketUrl?: string;
   } | null;
+  boleto?: { ticketUrl: string } | null;
   /** Desafio 3DS pendente (cartão) — abrir com <ThreeDsChallenge url=... />. */
   threeDs?: { url: string } | null;
   error?: string;
@@ -34,6 +35,10 @@ interface CheckoutBrickProps {
   reference?: string;
   payerEmail?: string;
   space?: string;
+  /** Pré-preenche o CPF/CNPJ do cliente (quando já cadastrado) no formulário
+   *  do Brick — obrigatório pro boleto, evita o pagador ter que redigitar. */
+  payerDocType?: "CPF" | "CNPJ";
+  payerDocNumber?: string;
   onResult?: (result: CheckoutResult) => void;
 }
 
@@ -69,6 +74,8 @@ export function CheckoutBrick({
   reference,
   payerEmail,
   space,
+  payerDocType,
+  payerDocNumber,
   onResult,
 }: CheckoutBrickProps) {
   const [ready, setReady] = useState(false);
@@ -138,7 +145,21 @@ export function CheckoutBrick({
     <Payment
       initialization={{
         amount,
-        ...(payerEmail ? { payer: { email: payerEmail } } : {}),
+        ...(payerEmail || (payerDocType && payerDocNumber)
+          ? {
+              payer: {
+                ...(payerEmail ? { email: payerEmail } : {}),
+                ...(payerDocType && payerDocNumber
+                  ? {
+                      identification: {
+                        type: payerDocType,
+                        number: payerDocNumber,
+                      },
+                    }
+                  : {}),
+              },
+            }
+          : {}),
       }}
       customization={{
         paymentMethods: {

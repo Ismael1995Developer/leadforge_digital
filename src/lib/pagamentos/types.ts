@@ -58,6 +58,11 @@ export interface PaymentResult {
     qrCodeBase64?: string; // imagem base64 do QR
     ticketUrl?: string;
   };
+  /** Link do boleto (PDF) quando aplicável. Independente de `pix` — boleto
+   *  nunca tem `qr_code`, então não pode depender dele pra aparecer. */
+  boleto?: {
+    ticketUrl: string;
+  };
   /**
    * Desafio 3DS pendente (cartão). Quando presente, o checkout deve abrir a
    * `url` num iframe e aguardar a conclusão antes de saber o status final —

@@ -20,12 +20,16 @@ export function CobrancaCheckout({
   description,
   space,
   payerEmail,
+  payerDocType,
+  payerDocNumber,
 }: {
   invoiceId: string;
   amount: number;
   description: string;
   space: string;
   payerEmail?: string | null;
+  payerDocType?: "CPF" | "CNPJ" | null;
+  payerDocNumber?: string | null;
 }) {
   const [result, setResult] = useState<CheckoutResult | null>(null);
 
@@ -96,6 +100,7 @@ export function CobrancaCheckout({
             <PendingPayment
               qrCodeBase64={result.pix?.qrCodeBase64}
               qrCode={result.pix?.qrCode}
+              boletoUrl={result.boleto?.ticketUrl}
               paymentId={result.id}
               onConfirmed={(r) =>
                 setResult((prev) =>
@@ -121,6 +126,8 @@ export function CobrancaCheckout({
           reference={`invoice:${invoiceId}`}
           space={space}
           payerEmail={payerEmail ?? undefined}
+          payerDocType={payerDocType ?? undefined}
+          payerDocNumber={payerDocNumber ?? undefined}
           onResult={setResult}
         />
       )}

@@ -6,6 +6,7 @@ import { WhatsAppSettings } from "@/components/panel/configuracoes/WhatsAppSetti
 import { QuickRepliesSettings } from "@/components/panel/configuracoes/QuickRepliesSettings";
 import { WaFlowsSettings } from "@/components/panel/configuracoes/WaFlowsSettings";
 import { EmpresaSettings } from "@/components/panel/configuracoes/EmpresaSettings";
+import { N8nSettings } from "@/components/panel/configuracoes/N8nSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,18 @@ export default async function ConfiguracoesPage() {
           oficial (Cloud) entra numa fase seguinte.
         </p>
         <WhatsAppSettings />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <Workflow className="h-4 w-4 text-cyan-300" />
+          <h2 className="text-sm font-semibold text-white">Integração · n8n</h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Cadastre a URL e a API key do n8n para listar workflows, acompanhar
+          execuções e diagnosticar a conexão da aba Automações.
+        </p>
+        <N8nSettings />
       </section>
 
       <section className="mt-8">

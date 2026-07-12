@@ -20,6 +20,7 @@ interface N8nInfo {
   connected: boolean;
   baseUrl: string;
   workflows: { id: string; name: string }[];
+  error?: string;
 }
 interface RunDTO {
   id: string;
@@ -96,6 +97,7 @@ export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
           connected: j.connected,
           baseUrl: j.baseUrl ?? "",
           workflows: j.workflows ?? [],
+          error: j.error,
         });
       }
     } finally {
@@ -133,12 +135,14 @@ export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
   const banner = !n8n.configured
     ? {
         cls: "border-amber-500/30 bg-amber-500/10 text-amber-200",
-        text: "N8N não conectado — defina N8N_BASE_URL e N8N_API_KEY no .env da VPS para monitorar status. Você já pode cadastrar automações e disparar por webhook.",
+        text: "N8N não conectado — configure a URL e a API key em Configurações para monitorar status. Você já pode cadastrar automações e disparar por webhook.",
       }
     : !n8n.connected
       ? {
           cls: "border-red-500/30 bg-red-500/10 text-red-200",
-          text: "N8N configurado, mas não respondeu — verifique a API key e a URL.",
+          text:
+            n8n.error ??
+            "N8N configurado, mas não respondeu — verifique a API key e a URL.",
         }
       : null;
 
@@ -168,7 +172,13 @@ export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
         <div
           className={`mb-4 rounded-lg border px-4 py-3 text-sm ${banner.cls}`}
         >
-          {banner.text}
+          <div>{banner.text}</div>
+          <a
+            href="/dashboard/configuracoes"
+            className="mt-1 inline-block text-xs font-semibold underline underline-offset-2"
+          >
+            Configurar e testar conexão
+          </a>
         </div>
       )}
 

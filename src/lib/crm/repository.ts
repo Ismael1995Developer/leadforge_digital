@@ -157,6 +157,40 @@ export async function moveDeal(
   ]);
 }
 
+/**
+ * Move o negócio para o estágio "Fechado" (WON) ao final da coluna, renumerando
+ * as posições — mesmo cuidado do `moveDeal`, mas derivando o espaço do próprio
+ * negócio (não do cookie da requisição), pra poder rodar também no aceite
+ * público da proposta (sem sessão). No-op se já estiver em WON.
+ */
+export async function markDealWon(dealId: string): Promise<void> {
+  const deal = await prisma.deal.findFirst({
+    where: { id: dealId, deletedAt: null },
+    select: { id: true, tenantId: true, space: true, stage: true },
+  });
+  if (!deal || deal.stage === "WON") return;
+
+  const wonColumn = await prisma.deal.findMany({
+    where: {
+      tenantId: deal.tenantId,
+      space: deal.space,
+      stage: "WON",
+      deletedAt: null,
+      NOT: { id: dealId },
+    },
+    orderBy: { position: "asc" },
+    select: { id: true },
+  });
+
+  const ordered = [...wonColumn.map((d) => d.id), dealId];
+  await prisma.$transaction([
+    prisma.deal.update({ where: { id: dealId }, data: { stage: "WON" } }),
+    ...ordered.map((id, i) =>
+      prisma.deal.update({ where: { id }, data: { position: i } }),
+    ),
+  ]);
+}
+
 export async function softDeleteDeal(id: string): Promise<void> {
   const existing = await getDeal(id);
   if (!existing) throw new NotFoundError("Negócio não encontrado");

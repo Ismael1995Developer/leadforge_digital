@@ -9,7 +9,7 @@ import type { Proposal, Prisma, Recurrence } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
-import { createDeal } from "@/lib/crm/repository";
+import { createDeal, markDealWon } from "@/lib/crm/repository";
 import { createInvoice } from "@/lib/financeiro/repository";
 import { updateClient } from "@/lib/clientes/repository";
 import { assertClientNotBlocked } from "@/lib/clientes/blocking";
@@ -404,13 +404,9 @@ export async function updateProposal(
     await syncProposalInvoice(dto, userId);
     if (dto.clientId) await updateClient(dto.clientId, { status: "ACTIVE" });
     // Sai do funil ativo do CRM — o negócio que originou a proposta é
-    // considerado fechado assim que o cliente aceita.
-    if (dto.dealId) {
-      await prisma.deal.updateMany({
-        where: { id: dto.dealId, stage: { not: "WON" } },
-        data: { stage: "WON" },
-      });
-    }
+    // considerado fechado assim que o cliente aceita. `markDealWon` renumera a
+    // coluna "Fechado" (não deixa a posição antiga colidir com os de lá).
+    if (dto.dealId) await markDealWon(dto.dealId);
   }
 
   return dto;

@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
+import { DistribuicaoModal } from "./DistribuicaoModal";
+import { CobrancasView } from "./CobrancasView";
 import {
   INVOICE_STATUS_LABELS,
   type InvoiceDTO,
@@ -79,7 +81,10 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genMsg, setGenMsg] = useState<string | null>(null);
-  const [generatingPayouts, setGeneratingPayouts] = useState(false);
+  const [showDistribuicao, setShowDistribuicao] = useState(false);
+  const [viewMode, setViewMode] = useState<"lancamentos" | "cobrancas">(
+    "lancamentos",
+  );
   const [payoutMsg, setPayoutMsg] = useState<string | null>(null);
   const [chargingId, setChargingId] = useState<string | null>(null);
   const [chargeMsg, setChargeMsg] = useState<string | null>(null);
@@ -202,29 +207,10 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     }
   };
 
-  const generatePayouts = async () => {
-    setGeneratingPayouts(true);
-    setPayoutMsg(null);
-    try {
-      const res = await fetch("/api/painel/financeiro/distribuicao-lucro", {
-        method: "POST",
-      });
-      const j = await res.json();
-      if (res.ok) {
-        const n: number = j.created ?? 0;
-        setPayoutMsg(
-          n === 0
-            ? "Nenhuma distribuição nova (sem lucro no mês ou já lançada)."
-            : `${n} distribuição${n === 1 ? "" : "ões"} de lucro gerada${n === 1 ? "" : "s"}.`,
-        );
-        if (n > 0) fetchData();
-      } else {
-        setPayoutMsg("Não foi possível gerar agora.");
-      }
-    } finally {
-      setGeneratingPayouts(false);
-      setTimeout(() => setPayoutMsg(null), 5000);
-    }
+  const onDistribuicaoDone = (msg: string) => {
+    setPayoutMsg(msg);
+    fetchData();
+    setTimeout(() => setPayoutMsg(null), 5000);
   };
 
   const kpis = [
@@ -240,6 +226,18 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     },
     { label: "A pagar", value: stats?.aPagar ?? 0, accent: "text-orange-300" },
     { label: "Pago", value: stats?.pago ?? 0, accent: "text-violet-300" },
+    {
+      label: "Lucro do período",
+      value: stats?.lucroPeriodo ?? 0,
+      accent:
+        (stats?.lucroPeriodo ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
+    },
+    {
+      label: "Lucro acum. disponível",
+      value: stats?.lucroAcumulado ?? 0,
+      accent:
+        (stats?.lucroAcumulado ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
+    },
     {
       label: `Em atraso${stats?.emAtrasoCount ? ` (${stats.emAtrasoCount})` : ""}`,
       value: stats?.emAtrasoTotal ?? 0,
@@ -457,15 +455,12 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           </button>
           <button
             type="button"
-            onClick={generatePayouts}
-            disabled={generatingPayouts}
-            title="Calcula o lucro do mês anterior e lança a distribuição pra cada sócio"
-            className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+            onClick={() => setShowDistribuicao(true)}
+            title="Distribuir lucro aos sócios (por lucro do mês ou lucro acumulado)"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
           >
-            <Users
-              className={`h-4 w-4 ${generatingPayouts ? "animate-pulse" : ""}`}
-            />
-            Gerar distribuição do mês
+            <Users className="h-4 w-4" />
+            Distribuir lucro
           </button>
           <button
             type="button"
@@ -495,7 +490,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       )}
 
       {/* KPIs */}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
         {kpis.map((k) => (
           <div
             key={k.label}
@@ -509,145 +504,177 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         ))}
       </div>
 
-      {/* Filtros */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        {tab("", "Tudo")}
-        {tab("RECEIVABLE", "A receber")}
-        {tab("PAYABLE", "A pagar")}
-        <label className="ml-2 flex items-center gap-2 text-sm text-navy-100/60">
-          <input
-            type="checkbox"
-            checked={overdueOnly}
-            onChange={(e) => setOverdueOnly(e.target.checked)}
-            className="h-4 w-4 accent-orange-500"
-          />
-          Só em atraso
-        </label>
-        <select
-          value={monthFilter}
-          onChange={(e) => setMonthFilter(e.target.value)}
-          className="ml-auto rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
-        >
-          <option value="" className="bg-navy-950">
-            Todos os meses
-          </option>
-          {MONTH_OPTIONS.map((label, idx) => (
-            <option
-              key={label}
-              value={String(idx + 1).padStart(2, "0")}
-              className="bg-navy-950"
+      {space.showClients && (
+        <div className="mb-4 flex gap-2 border-b border-white/10">
+          {(["lancamentos", "cobrancas"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setViewMode(v)}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                viewMode === v
+                  ? "border-orange-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-white"
+              }`}
             >
-              {label}
-            </option>
+              {v === "lancamentos" ? "Lançamentos" : "Cobranças"}
+            </button>
           ))}
-        </select>
-        <select
-          value={yearFilter}
-          onChange={(e) => setYearFilter(e.target.value)}
-          className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
-        >
-          <option value="" className="bg-navy-950">
-            Todos os anos
-          </option>
-          {availableYears.map((y) => (
-            <option key={y} value={y} className="bg-navy-950">
-              {y}
-            </option>
-          ))}
-        </select>
-        {(space.categories?.length ?? 0) > 0 && (
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
-          >
-            <option value="" className="bg-navy-950">
-              Todas as categorias
-            </option>
-            {space.categories?.map((c) => (
-              <option key={c} value={c} className="bg-navy-950">
-                {c}
+        </div>
+      )}
+
+      {viewMode === "cobrancas" ? (
+        <CobrancasView />
+      ) : (
+        <>
+          {/* Filtros */}
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            {tab("", "Tudo")}
+            {tab("RECEIVABLE", "A receber")}
+            {tab("PAYABLE", "A pagar")}
+            <label className="ml-2 flex items-center gap-2 text-sm text-navy-100/60">
+              <input
+                type="checkbox"
+                checked={overdueOnly}
+                onChange={(e) => setOverdueOnly(e.target.checked)}
+                className="h-4 w-4 accent-orange-500"
+              />
+              Só em atraso
+            </label>
+            <select
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              className="ml-auto rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            >
+              <option value="" className="bg-navy-950">
+                Todos os meses
               </option>
-            ))}
-          </select>
-        )}
-      </div>
+              {MONTH_OPTIONS.map((label, idx) => (
+                <option
+                  key={label}
+                  value={String(idx + 1).padStart(2, "0")}
+                  className="bg-navy-950"
+                >
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            >
+              <option value="" className="bg-navy-950">
+                Todos os anos
+              </option>
+              {availableYears.map((y) => (
+                <option key={y} value={y} className="bg-navy-950">
+                  {y}
+                </option>
+              ))}
+            </select>
+            {(space.categories?.length ?? 0) > 0 && (
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+              >
+                <option value="" className="bg-navy-950">
+                  Todas as categorias
+                </option>
+                {space.categories?.map((c) => (
+                  <option key={c} value={c} className="bg-navy-950">
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
 
-      <div className="overflow-hidden rounded-xl border border-white/10">
-        {loading ? (
-          <div className="p-8 text-center text-sm text-navy-100/40">
-            Carregando...
+          <div className="overflow-hidden rounded-xl border border-white/10">
+            {loading ? (
+              <div className="p-8 text-center text-sm text-navy-100/40">
+                Carregando...
+              </div>
+            ) : invoices.length === 0 ? (
+              <div className="p-12 text-center">
+                <Wallet className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+                <p className="text-sm text-navy-100/50">
+                  Nenhum lançamento. Crie o primeiro!
+                </p>
+              </div>
+            ) : groups.length === 0 ? (
+              <div className="p-12 text-center">
+                <Wallet className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+                <p className="text-sm text-navy-100/50">
+                  Nenhum lançamento nesse período.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-sm">
+                  <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                    <tr>
+                      {sortableHeader("description", "Descrição")}
+                      {space.showClients &&
+                        sortableHeader("clientName", "Cliente")}
+                      {sortableHeader("amount", "Valor")}
+                      {sortableHeader("dueDate", "Vencimento")}
+                      {sortableHeader("status", "Status")}
+                      <th className="px-4 py-3" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groups.map((group) => {
+                      const entradas = sortedByActiveColumn(
+                        group.items.filter((i) => i.type === "RECEIVABLE"),
+                      );
+                      const saidas = sortedByActiveColumn(
+                        group.items.filter((i) => i.type === "PAYABLE"),
+                      );
+                      return (
+                        <Fragment key={group.key}>
+                          <tr className="border-b border-white/10 bg-white/[0.03]">
+                            <td
+                              colSpan={space.showClients ? 6 : 5}
+                              className="px-4 py-2 text-xs font-semibold text-navy-100/70"
+                            >
+                              {group.label}
+                              <span className="ml-3 font-normal text-navy-100/40">
+                                Receitas: {brl.format(group.totalReceivable)} ·
+                                Despesas: {brl.format(group.totalPayable)}
+                              </span>
+                            </td>
+                          </tr>
+                          {entradas.length > 0 && (
+                            <>
+                              {subHeaderRow("Entradas")}
+                              {entradas.map(invoiceRow)}
+                            </>
+                          )}
+                          {saidas.length > 0 && (
+                            <>
+                              {subHeaderRow("Saídas")}
+                              {saidas.map(invoiceRow)}
+                            </>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        ) : invoices.length === 0 ? (
-          <div className="p-12 text-center">
-            <Wallet className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
-            <p className="text-sm text-navy-100/50">
-              Nenhum lançamento. Crie o primeiro!
-            </p>
-          </div>
-        ) : groups.length === 0 ? (
-          <div className="p-12 text-center">
-            <Wallet className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
-            <p className="text-sm text-navy-100/50">
-              Nenhum lançamento nesse período.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
-                <tr>
-                  {sortableHeader("description", "Descrição")}
-                  {space.showClients && sortableHeader("clientName", "Cliente")}
-                  {sortableHeader("amount", "Valor")}
-                  {sortableHeader("dueDate", "Vencimento")}
-                  {sortableHeader("status", "Status")}
-                  <th className="px-4 py-3" />
-                </tr>
-              </thead>
-              <tbody>
-                {groups.map((group) => {
-                  const entradas = sortedByActiveColumn(
-                    group.items.filter((i) => i.type === "RECEIVABLE"),
-                  );
-                  const saidas = sortedByActiveColumn(
-                    group.items.filter((i) => i.type === "PAYABLE"),
-                  );
-                  return (
-                    <Fragment key={group.key}>
-                      <tr className="border-b border-white/10 bg-white/[0.03]">
-                        <td
-                          colSpan={space.showClients ? 6 : 5}
-                          className="px-4 py-2 text-xs font-semibold text-navy-100/70"
-                        >
-                          {group.label}
-                          <span className="ml-3 font-normal text-navy-100/40">
-                            Receitas: {brl.format(group.totalReceivable)} ·
-                            Despesas: {brl.format(group.totalPayable)}
-                          </span>
-                        </td>
-                      </tr>
-                      {entradas.length > 0 && (
-                        <>
-                          {subHeaderRow("Entradas")}
-                          {entradas.map(invoiceRow)}
-                        </>
-                      )}
-                      {saidas.length > 0 && (
-                        <>
-                          {subHeaderRow("Saídas")}
-                          {saidas.map(invoiceRow)}
-                        </>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+        </>
+      )}
 
+      {showDistribuicao && (
+        <DistribuicaoModal
+          onClose={() => setShowDistribuicao(false)}
+          onDone={onDistribuicaoDone}
+        />
+      )}
       {showForm && (
         <Modal title="Novo lançamento" onClose={() => setShowForm(false)}>
           <InvoiceForm

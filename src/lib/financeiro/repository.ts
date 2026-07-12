@@ -404,59 +404,80 @@ export async function getFinanceStats(
     filters.year,
   );
 
-  const [aReceber, recebido, aPagar, pago, emAtraso, saldoCaixa] =
-    await Promise.all([
-      prisma.invoice.aggregate({
-        _sum: { amount: true },
-        where: {
-          AND: [base, dateFilter, { type: "RECEIVABLE", status: "PENDING" }],
-        },
-      }),
-      prisma.invoice.aggregate({
-        _sum: { amount: true },
-        where: {
-          AND: [base, dateFilter, { type: "RECEIVABLE", status: "PAID" }],
-        },
-      }),
-      prisma.invoice.aggregate({
-        _sum: { amount: true },
-        where: {
-          AND: [base, dateFilter, { type: "PAYABLE", status: "PENDING" }],
-        },
-      }),
-      prisma.invoice.aggregate({
-        _sum: { amount: true },
-        where: {
-          AND: [base, dateFilter, { type: "PAYABLE", status: "PAID" }],
-        },
-      }),
-      prisma.invoice.aggregate({
-        _sum: { amount: true },
-        _count: { _all: true },
-        where: {
-          AND: [
-            base,
-            dateFilter,
-            { status: "PENDING", dueDate: { lt: today } },
-          ],
-        },
-      }),
-      getCashBalance(space),
-    ]);
+  const [
+    aReceber,
+    recebido,
+    aPagar,
+    pago,
+    despesaOperPaga,
+    emAtraso,
+    saldoCaixa,
+    lucroAcumulado,
+  ] = await Promise.all([
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        AND: [base, dateFilter, { type: "RECEIVABLE", status: "PENDING" }],
+      },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        AND: [base, dateFilter, { type: "RECEIVABLE", status: "PAID" }],
+      },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        AND: [base, dateFilter, { type: "PAYABLE", status: "PENDING" }],
+      },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        AND: [base, dateFilter, { type: "PAYABLE", status: "PAID" }],
+      },
+    }),
+    // Despesa OPERACIONAL paga no período (exclui distribuições de lucro) — pro
+    // cálculo do lucro do período, que não deve descontar o pagamento a sócio.
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        AND: [
+          base,
+          dateFilter,
+          { type: "PAYABLE", status: "PAID" },
+          NOT_PAYOUT,
+        ],
+      },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      _count: { _all: true },
+      where: {
+        AND: [base, dateFilter, { status: "PENDING", dueDate: { lt: today } }],
+      },
+    }),
+    getCashBalance(space),
+    getDistributableProfit(space),
+  ]);
 
   const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
   const aReceberV = n(aReceber._sum.amount);
   const aPagarV = n(aPagar._sum.amount);
+  const recebidoV = n(recebido._sum.amount);
 
   return {
     aReceber: aReceberV,
-    recebido: n(recebido._sum.amount),
+    recebido: recebidoV,
     aPagar: aPagarV,
     pago: n(pago._sum.amount),
     emAtrasoCount: emAtraso._count._all,
     emAtrasoTotal: n(emAtraso._sum.amount),
     saldoPrevisto: aReceberV - aPagarV,
     saldoCaixa,
+    lucroPeriodo: recebidoV - n(despesaOperPaga._sum.amount),
+    lucroAcumulado,
   };
 }
 
@@ -498,6 +519,63 @@ export async function getCashBalance(space: SpaceId): Promise<number> {
 /** Categoria usada nos lançamentos de distribuição de lucro — excluída do
  *  cálculo do lucro pra não subtrair a própria distribuição já feita. */
 export const PARTNER_PAYOUT_CATEGORY = "Distribuição de lucro";
+
+/** Filtro Prisma "não é distribuição de lucro" (cobre category NULL, que o
+ *  `not` sozinho excluiria pela lógica de 3 valores do SQL). */
+const NOT_PAYOUT: Prisma.InvoiceWhereInput = {
+  OR: [{ category: null }, { category: { not: PARTNER_PAYOUT_CATEGORY } }],
+};
+
+/**
+ * Lucro acumulado DISPONÍVEL pra distribuir aos sócios (todo o histórico):
+ * (receitas pagas − despesas operacionais pagas, excluindo as próprias
+ * distribuições) menos TUDO que já foi comprometido aos sócios (distribuições
+ * lançadas, pagas ou pendentes). É o "fundo de caixa" distribuível — o lucro
+ * que a empresa gerou e ainda não repassou aos sócios. Pode ser distribuído
+ * mesmo que o mês corrente não tenha lucro isolado.
+ */
+export async function getDistributableProfit(space: SpaceId): Promise<number> {
+  const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
+  const [receitas, despesasOper, payouts] = await Promise.all([
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        type: "RECEIVABLE",
+        status: "PAID",
+      },
+    }),
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        type: "PAYABLE",
+        status: "PAID",
+        ...NOT_PAYOUT,
+      },
+    }),
+    // Tudo que já foi comprometido aos sócios (pago ou pendente).
+    prisma.invoice.aggregate({
+      _sum: { amount: true },
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        type: "PAYABLE",
+        category: PARTNER_PAYOUT_CATEGORY,
+      },
+    }),
+  ]);
+  return (
+    n(receitas._sum.amount) -
+    n(despesasOper._sum.amount) -
+    n(payouts._sum.amount)
+  );
+}
 
 /**
  * Lucro REALIZADO de um espaço no mês/ano informado: receitas já pagas menos

@@ -70,4 +70,10 @@ export interface FinanceStats {
   /** Saldo de caixa acumulado (todo o histórico) — receitas pagas menos
    *  despesas pagas, incluindo distribuições de lucro já pagas aos sócios. */
   saldoCaixa: number;
+  /** Lucro do período do filtro — receitas pagas menos despesas operacionais
+   *  pagas (exclui distribuições de lucro aos sócios). */
+  lucroPeriodo: number;
+  /** Lucro acumulado disponível pra distribuir aos sócios (todo o histórico):
+   *  lucro operacional acumulado menos o que já foi comprometido aos sócios. */
+  lucroAcumulado: number;
 }

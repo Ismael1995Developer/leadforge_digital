@@ -45,7 +45,11 @@ export async function POST(req: NextRequest) {
     let created = 0;
     for (const space of SPACE_IDS) {
       if (!getSpace(space).showFinance) continue;
-      created += await generatePartnerPayouts(space, year, month);
+      created += await generatePartnerPayouts(space, {
+        mode: "month",
+        year,
+        month,
+      });
     }
 
     return NextResponse.json({ ok: true, created, year, month });

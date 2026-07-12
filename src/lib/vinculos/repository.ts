@@ -11,6 +11,7 @@ import { isSpaceId, getSpace, type SpaceId } from "@/lib/spaces/config";
 import {
   createInvoice,
   getRealizedProfit,
+  getDistributableProfit,
   PARTNER_PAYOUT_CATEGORY,
 } from "@/lib/financeiro/repository";
 import type { UserSpaceRoleDTO } from "./types";
@@ -149,25 +150,44 @@ export async function replaceUserSpaceRoles(
   return results;
 }
 
+/** Base de cálculo da distribuição de lucro aos sócios. */
+export type PayoutBase =
+  | { mode: "month"; year: number; month: number }
+  | { mode: "accumulated" };
+
 /**
- * Distribui o lucro realizado de `space` no mês/ano informado entre todos os
- * vínculos Sócio daquele espaço, proporcional ao `profitSharePercent` de
- * cada um. Idempotente por sócio (não duplica se já existe uma distribuição
- * daquele mês pra aquele vínculo). Retorna quantas distribuições novas foram
- * criadas.
+ * Distribui lucro entre os vínculos Sócio de `space`, proporcional ao
+ * `profitSharePercent` de cada um. A base pode ser:
+ * - `month`: lucro REALIZADO do mês/ano (receitas−despesas pagas naquele mês).
+ *   Idempotente por sócio/mês (marcador `... — MM/AAAA` na descrição).
+ * - `accumulated`: lucro ACUMULADO disponível (fundo de caixa distribuível).
+ *   Cada distribuição vira um payout que reduz o pool, então reexecutar
+ *   recomputa o que resta (marcador com a data no lugar do mês).
+ * Retorna quantas distribuições novas foram criadas.
  */
 export async function generatePartnerPayouts(
   space: SpaceId,
-  year: number,
-  month: number,
+  base: PayoutBase,
 ): Promise<number> {
-  const profit = await getRealizedProfit({ space, month, year });
+  const profit =
+    base.mode === "month"
+      ? await getRealizedProfit({ space, month: base.month, year: base.year })
+      : await getDistributableProfit(space);
   if (profit <= 0) return 0;
 
   const socios = await prisma.userSpaceRole.findMany({
     where: { space, tipo: "SOCIO" },
   });
   if (!socios.length) return 0;
+
+  // Marcador do período distribuído, gravado no início da descrição (a fatura
+  // é sempre lançada com dueDate = hoje, então a idempotência é pela descrição,
+  // não por data). No modo mês é o próprio mês/ano (idempotente por mês); no
+  // acumulado é a data de hoje (self-limitante — o pool cai a cada distribuição).
+  const periodMarker =
+    base.mode === "month"
+      ? `${PARTNER_PAYOUT_CATEGORY} — ${pad2(base.month)}/${base.year}`
+      : `${PARTNER_PAYOUT_CATEGORY} — acumulado ${todayStr()}`;
 
   let created = 0;
   for (const role of socios) {
@@ -176,11 +196,6 @@ export async function generatePartnerPayouts(
       : 0;
     if (percent <= 0) continue;
 
-    // A fatura é sempre lançada com dueDate = hoje (data de geração), não a
-    // data do mês/ano do lucro distribuído — então a checagem de idempotência
-    // não pode filtrar por dueDate. O período distribuído fica gravado no
-    // início da descrição (sem o percentual, que pode mudar entre chamadas).
-    const periodMarker = `${PARTNER_PAYOUT_CATEGORY} — ${pad2(month)}/${year}`;
     const existing = await prisma.invoice.findFirst({
       where: {
         userSpaceRoleId: role.id,

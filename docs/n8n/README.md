@@ -85,17 +85,23 @@ Cada workflow já vem com `settings.timezone = "America/Sao_Paulo"` embutido no 
 cron roda nesse fuso independente do timezone padrão da instância N8N. Não precisa ajustar nada
 manualmente, mas se quiser conferir: ícone de engrenagem da workflow → **Settings** → **Timezone**.
 
-## Módulo Automações do painel (N8N_BASE_URL / N8N_API_KEY) — assunto separado
+## Módulo Automações do painel — assunto separado
 
 O painel tem uma aba **Automações** que lista as workflows do N8N e mostra o status da última
 execução de cada uma (usa a API REST do N8N, não os webhooks). Isso é **independente** dos 5 crons
-acima — não precisa disso pra eles funcionarem. Se quiser habilitar essa visão:
+acima — não precisa disso pra eles funcionarem.
 
-- `N8N_BASE_URL` — URL base da sua instância N8N (ex.: `https://n8n.seudominio.com.br`).
-- `N8N_API_KEY` — chave de API gerada em **N8N → Settings → API**.
+**Forma recomendada — tela de Configurações:** `/dashboard/configuracoes` → seção **n8n** (só
+administradores). Cole a URL da instância e a API key (gerada em **N8N → Settings → API**), use o
+botão de teste pra confirmar a conexão antes de salvar. A chave fica **criptografada no banco**
+(mesmo padrão do Cofre de Acessos) — não é um valor em texto plano num `.env`.
 
-Sem essas duas variáveis, a aba Automações simplesmente mostra "N8N não conectado" e o resto do
-painel funciona normalmente (degrada com elegância, não quebra nada).
+**Fallback legado — variáveis de ambiente:** enquanto não houver nada salvo em Configurações, o
+sistema cai pra `N8N_BASE_URL`/`N8N_API_KEY` do `.env`. Uma configuração salva no painel sempre
+prevalece sobre essas variáveis.
+
+Sem nenhuma das duas fontes configuradas, a aba Automações simplesmente mostra "N8N não conectado"
+e o resto do painel funciona normalmente (degrada com elegância, não quebra nada).
 
 ## Troubleshooting rápido
 

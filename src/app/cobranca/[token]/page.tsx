@@ -60,7 +60,9 @@ export default async function CobrancaPage({ params }: Params) {
                 <p className="text-[11px] uppercase tracking-wide text-blue-200/70">
                   Valor
                 </p>
-                <p className="text-3xl font-bold">{brl.format(invoice.amount)}</p>
+                <p className="text-3xl font-bold">
+                  {brl.format(invoice.amount)}
+                </p>
               </div>
               <div className="text-right">
                 <p className="text-[11px] uppercase tracking-wide text-blue-200/70">
@@ -86,7 +88,8 @@ export default async function CobrancaPage({ params }: Params) {
               </div>
             ) : cancelled ? (
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600">
-                Esta cobrança foi cancelada. Em caso de dúvida, fale com a gente.
+                Esta cobrança foi cancelada. Em caso de dúvida, fale com a
+                gente.
               </div>
             ) : (
               <CobrancaCheckout

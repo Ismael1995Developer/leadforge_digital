@@ -8,7 +8,12 @@
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { NotFoundError, BadRequestError } from "@/lib/api";
-import { getSpace, isSpaceId, SPACE_IDS, type SpaceId } from "@/lib/spaces/config";
+import {
+  getSpace,
+  isSpaceId,
+  SPACE_IDS,
+  type SpaceId,
+} from "@/lib/spaces/config";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { sendEmail } from "@/lib/email/sender";
 import { chargeEmail } from "./emails";
@@ -82,7 +87,9 @@ export async function getInvoiceByShareToken(
   });
   if (!inv) return null;
   const company = await getCompanyInfo();
-  const brandName = isSpaceId(inv.space) ? getSpace(inv.space).name : "LeadForge";
+  const brandName = isSpaceId(inv.space)
+    ? getSpace(inv.space).name
+    : "LeadForge";
   return {
     invoice: {
       id: inv.id,
@@ -127,7 +134,9 @@ export async function sendChargeEmail(
 
   const token = await ensureInvoiceShareToken(invoiceId);
   const link = buildChargeLink(token);
-  const brandName = isSpaceId(inv.space) ? getSpace(inv.space).name : "LeadForge";
+  const brandName = isSpaceId(inv.space)
+    ? getSpace(inv.space).name
+    : "LeadForge";
 
   const { subject, html } = chargeEmail({
     brandName,
@@ -155,7 +164,9 @@ export async function sendChargeEmail(
 
 /** Retorna só o link (garante token) sem enviar e-mail — pro botão "Copiar
  *  link" (WhatsApp). */
-export async function getOrCreateChargeLink(invoiceId: string): Promise<string> {
+export async function getOrCreateChargeLink(
+  invoiceId: string,
+): Promise<string> {
   const token = await ensureInvoiceShareToken(invoiceId);
   return buildChargeLink(token);
 }

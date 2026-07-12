@@ -34,3 +34,41 @@ export async function assertClientNotBlocked(
     );
   }
 }
+
+function startOfToday(): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/**
+ * Reavalia o bloqueio de um cliente e o DESBLOQUEIA se ele não tiver mais
+ * nenhuma fatura a receber vencida e pendente. Chamada sempre que uma fatura
+ * dele deixa de estar vencida — pagamento aprovado (webhook), baixa manual
+ * ("Pago") ou adiamento ("Adiar"). No-op se o cliente não estiver bloqueado.
+ */
+export async function reevaluateClientBillingBlock(
+  clientId: string | null | undefined,
+): Promise<void> {
+  if (!clientId) return;
+  const client = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: { billingBlocked: true },
+  });
+  if (!client?.billingBlocked) return;
+  const stillOverdue = await prisma.invoice.count({
+    where: {
+      clientId,
+      type: "RECEIVABLE",
+      status: "PENDING",
+      deletedAt: null,
+      dueDate: { lt: startOfToday() },
+    },
+  });
+  if (stillOverdue === 0) {
+    await prisma.client.update({
+      where: { id: clientId },
+      data: { billingBlocked: false, billingBlockedAt: null },
+    });
+  }
+}

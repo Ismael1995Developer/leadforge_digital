@@ -9,6 +9,7 @@ import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
+import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import type { InvoiceDTO, InvoiceListFilters, FinanceStats } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
 
@@ -169,6 +170,8 @@ export async function markPaid(id: string): Promise<InvoiceDTO> {
     data: { status: "PAID", paidAt: new Date() },
     include: includeClient,
   });
+  // Baixa manual também pode zerar a inadimplência do cliente → desbloqueia.
+  await reevaluateClientBillingBlock(i.clientId);
   return toInvoiceDTO(i);
 }
 
@@ -185,6 +188,8 @@ export async function postponeInvoice(id: string): Promise<InvoiceDTO> {
     },
     include: includeClient,
   });
+  // Adiar tira a fatura do vencido → reavalia (pode desbloquear o cliente).
+  await reevaluateClientBillingBlock(i.clientId);
   return toInvoiceDTO(i);
 }
 

@@ -16,6 +16,7 @@ import {
 } from "@/lib/spaces/config";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { sendEmail } from "@/lib/email/sender";
+import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { chargeEmail } from "./emails";
 import type { CobrancaView, BillingCycleResult } from "./types";
 
@@ -194,33 +195,8 @@ export async function settleInvoiceFromApprovedPayment(
       data: { status: "PAID", paidAt: new Date(), paymentId },
     });
   }
-  if (inv.clientId) await reevaluateClientBlock(inv.clientId);
+  await reevaluateClientBillingBlock(inv.clientId);
   return true;
-}
-
-/** Desbloqueia o cliente se ele não tiver mais nenhuma fatura a receber vencida
- *  e pendente. */
-async function reevaluateClientBlock(clientId: string): Promise<void> {
-  const client = await prisma.client.findUnique({
-    where: { id: clientId },
-    select: { billingBlocked: true },
-  });
-  if (!client?.billingBlocked) return;
-  const stillOverdue = await prisma.invoice.count({
-    where: {
-      clientId,
-      type: "RECEIVABLE",
-      status: "PENDING",
-      deletedAt: null,
-      dueDate: { lt: startOfToday() },
-    },
-  });
-  if (stillOverdue === 0) {
-    await prisma.client.update({
-      where: { id: clientId },
-      data: { billingBlocked: false, billingBlockedAt: null },
-    });
-  }
 }
 
 /** Bloqueia/desbloqueia manualmente um cliente (override do painel). */

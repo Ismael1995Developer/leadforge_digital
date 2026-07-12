@@ -102,6 +102,12 @@ function toResult(res: MpOrderResponse, paymentType?: string): PaymentResult {
           ticketUrl: pm.ticket_url,
         }
       : undefined,
+    // Boleto nunca tem qr_code — não pode ficar dentro do `pix` (senão o link
+    // do boleto nunca chega ao front-end, já que a condição acima nunca bate).
+    boleto:
+      paymentType === "ticket" && pm?.ticket_url
+        ? { ticketUrl: pm.ticket_url }
+        : undefined,
     threeDs:
       statusDetail === "pending_challenge" && pm?.transaction_security?.url
         ? { url: pm.transaction_security.url }
@@ -182,17 +188,20 @@ export const mercadoPagoGateway: PaymentGateway = {
       requestOptions: { idempotencyKey: crypto.randomUUID() },
     })) as MpOrderResponse;
 
-    // Pix: o QR às vezes não vem no create síncrono (o MP ainda está gerando
-    // a cobrança). Espera curto + re-busca antes de devolver ao checkout.
-    if (
-      input.paymentType === "bank_transfer" &&
-      !res.transactions?.payments?.[0]?.payment_method?.qr_code &&
-      res.id
-    ) {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        await new Promise((r) => setTimeout(r, 700));
+    // Pix (QR) e boleto (ticket_url) às vezes não vêm no create síncrono (o MP
+    // ainda está gerando a cobrança/o documento). Espera + re-busca antes de
+    // devolver ao checkout — sem isso o cliente nunca recebe o QR/link.
+    const pending = (r: MpOrderResponse) => {
+      const pm = r.transactions?.payments?.[0]?.payment_method;
+      if (input.paymentType === "bank_transfer") return !pm?.qr_code;
+      if (input.paymentType === "ticket") return !pm?.ticket_url;
+      return false;
+    };
+    if (pending(res) && res.id) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await new Promise((r) => setTimeout(r, 1000));
         const retry = (await order.get({ id: res.id })) as MpOrderResponse;
-        if (retry.transactions?.payments?.[0]?.payment_method?.qr_code) {
+        if (!pending(retry)) {
           return toResult(retry, input.paymentType);
         }
       }

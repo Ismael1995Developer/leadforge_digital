@@ -44,6 +44,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
             method: fresh.method ?? payment.method,
           },
           pix: fresh.pix ?? null,
+          boleto: fresh.boleto ?? null,
           threeDs: fresh.threeDs ?? null,
         });
       } catch (err) {

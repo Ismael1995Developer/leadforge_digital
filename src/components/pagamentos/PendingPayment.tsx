@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Copy, Check, Loader2 } from "lucide-react";
+import { Copy, Check, Loader2, FileText } from "lucide-react";
 
 export interface PendingPaymentResult {
   status?: string;
@@ -22,6 +22,8 @@ interface PendingPaymentProps {
   /** Presente só no Pix — quando ausente, mostra a tela genérica de "aguardando". */
   qrCodeBase64?: string;
   qrCode?: string;
+  /** Presente só no boleto — link do PDF pra abrir/baixar/imprimir. */
+  boletoUrl?: string;
   /** id interno do Payment (não o do Mercado Pago) — usado no polling. */
   paymentId: string;
   onConfirmed: (result: PendingPaymentResult) => void;
@@ -33,15 +35,17 @@ const TIMEOUT_MS = 15 * 60 * 1000;
 export function PendingPayment({
   qrCodeBase64,
   qrCode,
+  boletoUrl,
   paymentId,
   onConfirmed,
 }: PendingPaymentProps) {
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
-  // O Pix às vezes ainda não tem QR no resultado inicial (o MP pode levar
-  // alguns segundos pra gerar) — guarda em estado pra atualizar assim que o
-  // polling encontrar, mesmo enquanto o status continuar "pending".
+  // O Pix e o boleto às vezes ainda não têm QR/link no resultado inicial (o
+  // MP pode levar alguns segundos pra gerar) — guarda em estado pra atualizar
+  // assim que o polling encontrar, mesmo enquanto o status continuar "pending".
   const [pix, setPix] = useState({ qrCodeBase64, qrCode });
+  const [boleto, setBoleto] = useState(boletoUrl);
   const doneRef = useRef(false);
 
   useEffect(() => {
@@ -59,6 +63,9 @@ export function PendingPayment({
             qrCodeBase64: json.pix.qrCodeBase64,
             qrCode: json.pix.qrCode,
           });
+        }
+        if (json?.boleto?.ticketUrl) {
+          setBoleto(json.boleto.ticketUrl);
         }
         if (status && status !== "pending") {
           doneRef.current = true;
@@ -124,6 +131,25 @@ export function PendingPayment({
               {copied ? "Código copiado!" : "Copiar código Pix"}
             </button>
           )}
+        </>
+      ) : boleto ? (
+        <>
+          <p className="mb-3 text-sm text-navy-100/70">
+            Seu boleto foi gerado. Baixe, imprima ou pague pelo app do seu
+            banco.
+          </p>
+          <a
+            href={boleto}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-400"
+          >
+            <FileText className="h-4 w-4" />
+            Abrir boleto
+          </a>
+          <p className="mt-3 text-xs text-navy-100/40">
+            A confirmação pode levar até 1-2 dias úteis após o pagamento.
+          </p>
         </>
       ) : (
         <p className="text-sm text-navy-100/70">

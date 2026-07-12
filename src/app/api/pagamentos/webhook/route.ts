@@ -17,6 +17,7 @@ import {
   verifyMercadoPagoWebhook,
   mpWebhookSecret,
 } from "@/lib/pagamentos";
+import { settleInvoiceFromApprovedPayment } from "@/lib/cobranca";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,7 +66,15 @@ export async function POST(req: NextRequest) {
     if (dataId) {
       const result = await gateway.getPayment(String(dataId));
       if (result.externalId) {
-        await updatePaymentByExternalId(result.externalId, result);
+        const payment = await updatePaymentByExternalId(
+          result.externalId,
+          result,
+        );
+        // Pagamento aprovado vinculado a uma fatura (reference "invoice:<id>")
+        // → dá baixa na fatura e reavalia o bloqueio do cliente.
+        if (payment && result.status === "approved") {
+          await settleInvoiceFromApprovedPayment(payment.reference, payment.id);
+        }
       }
     }
 

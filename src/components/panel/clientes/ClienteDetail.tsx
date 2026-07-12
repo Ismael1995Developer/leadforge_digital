@@ -11,6 +11,8 @@ import {
   Phone,
   Globe,
   Instagram,
+  Lock,
+  Unlock,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ClienteForm } from "./ClienteForm";
@@ -71,6 +73,7 @@ export function ClienteDetail({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [tab, setTab] = useState<"dados" | "calendario">("dados");
+  const [togglingBlock, setTogglingBlock] = useState(false);
   const showCalendario = spaceId === "marketing";
 
   const fetchClient = async () => {
@@ -109,6 +112,23 @@ export function ClienteDetail({
       setDeleting(false);
     }
   };
+
+  const toggleBlock = async (blocked: boolean) => {
+    setTogglingBlock(true);
+    try {
+      const res = await fetch(`/api/painel/clientes/${id}/bloqueio`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blocked }),
+      });
+      if (res.ok) fetchClient();
+    } finally {
+      setTogglingBlock(false);
+    }
+  };
+
+  const blockDateLabel = (iso: string) =>
+    new Date(iso).toLocaleDateString("pt-BR");
 
   if (loading) {
     return <div className="p-8 text-sm text-navy-100/40">Carregando...</div>;
@@ -154,11 +174,17 @@ export function ClienteDetail({
       {/* Cabeçalho */}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="mb-2 flex items-center gap-3">
+          <div className="mb-2 flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold text-white">
               {client.companyName}
             </h1>
             <ClientStatusBadge status={client.status} />
+            {client.billingBlocked && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-red-300">
+                <Lock className="h-3 w-3" />
+                Inadimplente
+              </span>
+            )}
           </div>
           {client.segment && (
             <p className="text-sm text-navy-100/50">{client.segment}</p>
@@ -173,6 +199,27 @@ export function ClienteDetail({
             <Pencil className="h-4 w-4" />
             Editar
           </button>
+          {client.billingBlocked ? (
+            <button
+              type="button"
+              disabled={togglingBlock}
+              onClick={() => toggleBlock(false)}
+              className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 px-3 py-2 text-sm font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10 disabled:opacity-50"
+            >
+              <Unlock className="h-4 w-4" />
+              Desbloquear
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={togglingBlock}
+              onClick={() => toggleBlock(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-amber-500/30 px-3 py-2 text-sm font-medium text-amber-300 transition-colors hover:bg-amber-500/10 disabled:opacity-50"
+            >
+              <Lock className="h-4 w-4" />
+              Bloquear
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setConfirmDelete(true)}
@@ -183,6 +230,26 @@ export function ClienteDetail({
           </button>
         </div>
       </div>
+
+      {client.billingBlocked && (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-semibold">
+              Cliente bloqueado por inadimplência
+              {client.billingBlockedAt
+                ? ` desde ${blockDateLabel(client.billingBlockedAt)}`
+                : ""}
+              .
+            </p>
+            <p className="mt-1 text-red-200/80">
+              Novas propostas, contratos e cobranças estão bloqueados e as
+              cobranças recorrentes estão pausadas até a regularização das
+              faturas em atraso.
+            </p>
+          </div>
+        </div>
+      )}
 
       {showCalendario && (
         <div className="mb-6 flex gap-2 border-b border-white/10">

@@ -21,6 +21,9 @@ export function toClientDTO(c: Client): ClientDTO {
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
     deletedAt: c.deletedAt ? c.deletedAt.toISOString() : null,
+    billingBlockedAt: c.billingBlockedAt
+      ? c.billingBlockedAt.toISOString()
+      : null,
   };
 }
 

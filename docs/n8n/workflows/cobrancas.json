@@ -1,0 +1,64 @@
+{
+  "name": "LeadForge OS - Cobranças (link + bloqueio)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "a1a1a1a1-0002-4000-8000-000000000001",
+      "name": "Agendamento diário (08:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://leadforgedigital.com.br/api/cron/cobrancas",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-cron-secret",
+              "value": "SUBSTITUA_PELO_CRON_SECRET"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 55000
+        }
+      },
+      "id": "a1a1a1a1-0002-4000-8000-000000000002",
+      "name": "Chamar /api/cron/cobrancas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    }
+  ],
+  "connections": {
+    "Agendamento diário (08:00)": {
+      "main": [
+        [
+          {
+            "node": "Chamar /api/cron/cobrancas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "id": "leadforge-cron-cobrancas"
+}

@@ -702,6 +702,18 @@ model AutomationRun {
   @@index([automationId, runAt])
 }
 
+// ---------- CONEXÃO N8N (Configurações) ----------
+// Uma conexão por tenant. A API key nunca sai do servidor: fica criptografada
+// em apiKeyEnc usando a mesma chave AES-256-GCM do Cofre de Acessos.
+model N8nConnection {
+  id        String   @id @default(cuid())
+  tenantId  String   @unique @default("leadforge")
+  baseUrl   String
+  apiKeyEnc String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 // ---------- FERRAMENTAS / ASSINATURAS (LeadForge OS — Fase 4) ----------
 // Custos fixos (Canva, ChatGPT, N8N, VPS, domínios...). Total mensal derivado
 // do ciclo (anual = custo/12).

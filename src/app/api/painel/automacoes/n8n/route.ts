@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
-import { listWorkflows, n8nHealth, n8nBaseUrl } from "@/lib/n8n/client";
+import { listWorkflows, n8nHealth } from "@/lib/n8n/client";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export async function GET() {
       n8nHealth(),
       listWorkflows(),
     ]);
-    return NextResponse.json({ ...health, baseUrl: n8nBaseUrl(), workflows });
+    return NextResponse.json({ ...health, workflows });
   } catch (error) {
     return handleApiError(error);
   }

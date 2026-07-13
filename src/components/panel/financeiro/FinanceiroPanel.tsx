@@ -226,18 +226,26 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     },
     { label: "A pagar", value: stats?.aPagar ?? 0, accent: "text-orange-300" },
     { label: "Pago", value: stats?.pago ?? 0, accent: "text-violet-300" },
-    {
-      label: "Lucro do período",
-      value: stats?.lucroPeriodo ?? 0,
-      accent:
-        (stats?.lucroPeriodo ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
-    },
-    {
-      label: "Lucro acum. disponível",
-      value: stats?.lucroAcumulado ?? 0,
-      accent:
-        (stats?.lucroAcumulado ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
-    },
+    ...(space.showProfitDistribution
+      ? [
+          {
+            label: "Lucro do período",
+            value: stats?.lucroPeriodo ?? 0,
+            accent:
+              (stats?.lucroPeriodo ?? 0) >= 0
+                ? "text-emerald-300"
+                : "text-red-300",
+          },
+          {
+            label: "Lucro acum. disponível",
+            value: stats?.lucroAcumulado ?? 0,
+            accent:
+              (stats?.lucroAcumulado ?? 0) >= 0
+                ? "text-emerald-300"
+                : "text-red-300",
+          },
+        ]
+      : []),
     {
       label: `Em atraso${stats?.emAtrasoCount ? ` (${stats.emAtrasoCount})` : ""}`,
       value: stats?.emAtrasoTotal ?? 0,
@@ -453,15 +461,17 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
             />
             Gerar recorrentes
           </button>
-          <button
-            type="button"
-            onClick={() => setShowDistribuicao(true)}
-            title="Distribuir lucro aos sócios (por lucro do mês ou lucro acumulado)"
-            className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
-          >
-            <Users className="h-4 w-4" />
-            Distribuir lucro
-          </button>
+          {space.showProfitDistribution && (
+            <button
+              type="button"
+              onClick={() => setShowDistribuicao(true)}
+              title="Distribuir lucro aos sócios (por lucro do mês ou lucro acumulado)"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+            >
+              <Users className="h-4 w-4" />
+              Distribuir lucro
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowForm(true)}

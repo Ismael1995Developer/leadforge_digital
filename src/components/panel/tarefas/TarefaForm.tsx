@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { Clock, Pause, Play, Plus, X, GripVertical } from "lucide-react";
 import { createTaskSchema } from "@/lib/tarefas/validation";
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
@@ -125,6 +125,7 @@ export function TarefaForm({
 
   const {
     register,
+    control,
     handleSubmit,
     setError,
     setValue,
@@ -297,20 +298,28 @@ export function TarefaForm({
             <label className={labelCls} htmlFor="assigneeId">
               Responsável
             </label>
-            <select
-              id="assigneeId"
-              className={inputCls}
-              {...register("assigneeId")}
-            >
-              <option value="" className="bg-navy-950">
-                Sem responsável
-              </option>
-              {team.map((m) => (
-                <option key={m.id} value={m.id} className="bg-navy-950">
-                  {m.name}
-                </option>
-              ))}
-            </select>
+            {/* Controlado (Controller) de propósito: o responsável padrão é
+                aplicado via setValue logo após o fetch da equipe, ANTES das
+                <option> renderizarem. Num <select> não-controlado o valor não
+                "cola" (volta pra "Sem responsável") — por isso o Ismael não
+                vinha pré-selecionado e a tarefa salvava sem responsável. Como
+                controlado, o valor é reaplicado a cada render. */}
+            <Controller
+              control={control}
+              name="assigneeId"
+              render={({ field }) => (
+                <select id="assigneeId" className={inputCls} {...field}>
+                  <option value="" className="bg-navy-950">
+                    Sem responsável
+                  </option>
+                  {team.map((m) => (
+                    <option key={m.id} value={m.id} className="bg-navy-950">
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            />
           </div>
         )}
         <div>

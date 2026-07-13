@@ -1,16 +1,22 @@
 "use client";
 
 /**
- * Payment Brick do Mercado Pago (Checkout Transparente) — componente
- * reutilizável. Renderiza o formulário embutido (cartão + Pix), tokeniza no
- * navegador com a public key e envia pro backend (/api/pagamentos/criar), que
- * cria o pagamento de fato. Chama onResult com o status normalizado.
+ * Checkout do Mercado Pago — componente reutilizável. O Pix tem um botão
+ * próprio que pula a etapa nativa do Payment Brick ("insira o e-mail para
+ * receber o código Pix") e vai direto pra tela de QR code: já temos o e-mail
+ * do pagador (da fatura/cliente) na maioria dos casos, então não faz sentido
+ * pedir de novo — o Brick cuida só de cartão e boleto (que realmente
+ * precisam de um formulário: número do cartão, CPF/CNPJ do boleto etc.).
+ * Cartão/boleto tokenizam no navegador com a public key; ambos os fluxos
+ * terminam no mesmo backend (/api/pagamentos/criar), que cria o pagamento de
+ * fato. Chama onResult com o status normalizado.
  *
  * Props: amount (R$), description, reference?, payerEmail?, space?, onResult.
  */
 
 import { useEffect, useRef, useState } from "react";
 import { initMercadoPago, Payment } from "@mercadopago/sdk-react";
+import { Loader2, Zap } from "lucide-react";
 
 export interface CheckoutResult {
   ok: boolean;
@@ -64,9 +70,34 @@ interface BrickFormData {
 const PAYMENT_TYPE_MAP: Record<string, string> = {
   creditCard: "credit_card",
   debitCard: "debit_card",
-  bank_transfer: "bank_transfer",
   ticket: "ticket",
 };
+
+interface CreatePaymentBody {
+  amount: number;
+  description: string;
+  reference?: string;
+  space?: string;
+  token?: string;
+  paymentMethodId: string;
+  paymentType: string;
+  installments?: number;
+  issuerId?: string;
+  payerEmail?: string;
+  payerDocType?: string;
+  payerDocNumber?: string;
+}
+
+async function createPayment(body: CreatePaymentBody): Promise<CheckoutResult> {
+  const res = await fetch("/api/pagamentos/criar", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json()) as CheckoutResult;
+  if (!res.ok) throw new Error(json?.error || "Falha ao processar pagamento.");
+  return json;
+}
 
 export function CheckoutBrick({
   amount,
@@ -79,6 +110,9 @@ export function CheckoutBrick({
   onResult,
 }: CheckoutBrickProps) {
   const [ready, setReady] = useState(false);
+  const [pixEmail, setPixEmail] = useState("");
+  const [pixLoading, setPixLoading] = useState(false);
+  const [pixError, setPixError] = useState<string | null>(null);
   // Mantém os props atuais acessíveis dentro do onSubmit sem recriar o Brick.
   const ctx = useRef({ amount, description, reference, space });
   ctx.current = { amount, description, reference, space };
@@ -91,15 +125,33 @@ export function CheckoutBrick({
     setReady(true);
   }, []);
 
-  if (!PUBLIC_KEY) {
-    return (
-      <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
-        Pagamento indisponível: chave pública do Mercado Pago não configurada
-        (NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY).
-      </div>
-    );
-  }
-  if (!ready) return null;
+  const handlePixClick = async () => {
+    const email = (payerEmail || pixEmail).trim();
+    if (!email) {
+      setPixError("Informe seu e-mail para receber a confirmação do Pix.");
+      return;
+    }
+    setPixLoading(true);
+    setPixError(null);
+    try {
+      const result = await createPayment({
+        amount: ctx.current.amount,
+        description: ctx.current.description,
+        reference: ctx.current.reference,
+        space: ctx.current.space,
+        paymentMethodId: "pix",
+        paymentType: "bank_transfer",
+        payerEmail: email,
+        payerDocType,
+        payerDocNumber,
+      });
+      onResult?.(result);
+    } catch (err) {
+      setPixError(err instanceof Error ? err.message : "Erro ao gerar o Pix.");
+    } finally {
+      setPixLoading(false);
+    }
+  };
 
   const handleSubmit = async ({
     paymentType,
@@ -109,28 +161,21 @@ export function CheckoutBrick({
     formData: BrickFormData;
   }) => {
     try {
-      const res = await fetch("/api/pagamentos/criar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: ctx.current.amount,
-          description: ctx.current.description,
-          reference: ctx.current.reference,
-          space: ctx.current.space,
-          token: formData.token,
-          paymentMethodId: formData.payment_method_id,
-          paymentType: PAYMENT_TYPE_MAP[paymentType] ?? paymentType,
-          installments: formData.installments,
-          issuerId: formData.issuer_id ? String(formData.issuer_id) : undefined,
-          payerEmail: formData.payer?.email || payerEmail,
-          payerDocType: formData.payer?.identification?.type,
-          payerDocNumber: formData.payer?.identification?.number,
-        }),
+      const result = await createPayment({
+        amount: ctx.current.amount,
+        description: ctx.current.description,
+        reference: ctx.current.reference,
+        space: ctx.current.space,
+        token: formData.token,
+        paymentMethodId: formData.payment_method_id,
+        paymentType: PAYMENT_TYPE_MAP[paymentType] ?? paymentType,
+        installments: formData.installments,
+        issuerId: formData.issuer_id ? String(formData.issuer_id) : undefined,
+        payerEmail: formData.payer?.email || payerEmail,
+        payerDocType: formData.payer?.identification?.type,
+        payerDocNumber: formData.payer?.identification?.number,
       });
-      const json = (await res.json()) as CheckoutResult;
-      if (!res.ok)
-        throw new Error(json?.error || "Falha ao processar pagamento.");
-      onResult?.(json);
+      onResult?.(result);
     } catch (err) {
       onResult?.({
         ok: false,
@@ -142,39 +187,91 @@ export function CheckoutBrick({
   };
 
   return (
-    <Payment
-      initialization={{
-        amount,
-        ...(payerEmail || (payerDocType && payerDocNumber)
-          ? {
-              payer: {
-                ...(payerEmail ? { email: payerEmail } : {}),
-                ...(payerDocType && payerDocNumber
-                  ? {
-                      identification: {
-                        type: payerDocType,
-                        number: payerDocNumber,
-                      },
-                    }
-                  : {}),
-              },
-            }
-          : {}),
-      }}
-      customization={{
-        paymentMethods: {
-          creditCard: "all",
-          debitCard: "all",
-          bankTransfer: "all", // Pix
-          ticket: "all", // Boleto (via API Orders → payment_method type "ticket")
-          maxInstallments: 12,
-        },
-      }}
-      onSubmit={handleSubmit}
-      onError={(err: unknown) => {
-        console.error("[CheckoutBrick] erro do brick:", err);
-        onResult?.({ ok: false, error: "Erro ao carregar o formulário." });
-      }}
-    />
+    <div className="space-y-4">
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
+            <Zap className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="text-sm font-semibold text-navy-950">Pix</p>
+            <p className="text-xs text-slate-600">
+              Aprovação em instantes — gera o QR code na hora
+            </p>
+          </div>
+        </div>
+
+        {!payerEmail && (
+          <input
+            type="email"
+            value={pixEmail}
+            onChange={(e) => setPixEmail(e.target.value)}
+            placeholder="seu@email.com"
+            className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none"
+          />
+        )}
+        {pixError && <p className="mt-2 text-xs text-red-600">{pixError}</p>}
+
+        <button
+          type="button"
+          onClick={handlePixClick}
+          disabled={pixLoading}
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-600 disabled:opacity-60"
+        >
+          {pixLoading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Zap className="h-4 w-4" />
+          )}
+          {pixLoading ? "Gerando Pix..." : "Pagar com Pix"}
+        </button>
+      </div>
+
+      <p className="text-center text-xs uppercase tracking-wide text-slate-400">
+        ou pague com cartão / boleto
+      </p>
+
+      {!PUBLIC_KEY ? (
+        <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
+          Cartão/boleto indisponível: chave pública do Mercado Pago não
+          configurada (NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY). O Pix acima continua
+          funcionando normalmente.
+        </div>
+      ) : !ready ? null : (
+        <Payment
+          initialization={{
+            amount,
+            ...(payerEmail || (payerDocType && payerDocNumber)
+              ? {
+                  payer: {
+                    ...(payerEmail ? { email: payerEmail } : {}),
+                    ...(payerDocType && payerDocNumber
+                      ? {
+                          identification: {
+                            type: payerDocType,
+                            number: payerDocNumber,
+                          },
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
+          }}
+          customization={{
+            paymentMethods: {
+              creditCard: "all",
+              debitCard: "all",
+              ticket: "all", // Boleto (via API Orders → payment_method type "ticket")
+              maxInstallments: 12,
+            },
+          }}
+          onSubmit={handleSubmit}
+          onError={(err: unknown) => {
+            console.error("[CheckoutBrick] erro do brick:", err);
+            onResult?.({ ok: false, error: "Erro ao carregar o formulário." });
+          }}
+        />
+      )}
+    </div>
   );
 }

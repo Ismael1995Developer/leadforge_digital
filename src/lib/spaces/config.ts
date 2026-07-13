@@ -56,6 +56,10 @@ export interface SpaceConfig {
   showCrm: boolean;
   /** Exibe o módulo Financeiro (contas a receber/pagar, cobranças recorrentes). */
   showFinance: boolean;
+  /** Exibe o botão "Distribuir lucro" e os KPIs de Lucro no Financeiro —
+   *  só faz sentido em espaços de negócio com sócios (marketing/solar); em
+   *  espaços de finanças pessoais (particular) não há o que distribuir. */
+  showProfitDistribution?: boolean;
   /** Exibe o Cofre de Acessos (status dos acessos dos clientes, sem senha). */
   showAccessVault?: boolean;
   /** Exibe o módulo Automações (integração N8N). */
@@ -137,6 +141,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCommercial: true,
     showCrm: true,
     showFinance: true,
+    showProfitDistribution: true,
     showAccessVault: true,
     showAutomations: true,
     showCampaigns: true,
@@ -186,6 +191,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCommercial: true,
     showCrm: false,
     showFinance: true,
+    showProfitDistribution: true,
     showAutomations: false,
     showProjects: true,
     showJourney: true,

@@ -44,30 +44,51 @@ function toSubmissionDTO(
   };
 }
 
-/** Cria Cliente (LEAD) + Negócio (Novo Lead) + o diagnóstico completo, atômico. */
+/**
+ * Cria Negócio (Novo Lead) + o diagnóstico completo, atômico. O Cliente é
+ * reaproveitado quando `input.clientId` vem preenchido (onboarding vinculado
+ * a um cliente já existente do CRM, ver OnboardingForm/ClientLinkPicker) —
+ * senão cria um Cliente (LEAD) novo, como sempre foi.
+ */
 export async function createOnboarding(
   input: OnboardingCreateInput,
   userId?: string,
 ): Promise<OnboardingSubmissionDTO> {
   const space = await getActiveSpaceId();
-  const { answers, ...clientFields } = input;
+  const { answers, clientId: linkClientId, ...clientFields } = input;
 
   const submission = await prisma.$transaction(async (tx) => {
-    const client = await tx.client.create({
-      data: {
-        tenantId: TENANT_ID,
-        space,
-        companyName: clientFields.companyName,
-        contactName: clientFields.contactName ?? null,
-        whatsapp: clientFields.whatsapp ?? null,
-        email: clientFields.email ?? null,
-        website: clientFields.website ?? null,
-        instagram: clientFields.instagram ?? null,
-        segment: clientFields.segment ?? null,
-        status: "LEAD",
-        createdById: userId ?? null,
-      },
-    });
+    let clientId: string;
+    if (linkClientId) {
+      const existing = await tx.client.findFirst({
+        where: {
+          id: linkClientId,
+          tenantId: TENANT_ID,
+          space,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!existing) throw new NotFoundError("Cliente não encontrado");
+      clientId = existing.id;
+    } else {
+      const client = await tx.client.create({
+        data: {
+          tenantId: TENANT_ID,
+          space,
+          companyName: clientFields.companyName,
+          contactName: clientFields.contactName ?? null,
+          whatsapp: clientFields.whatsapp ?? null,
+          email: clientFields.email ?? null,
+          website: clientFields.website ?? null,
+          instagram: clientFields.instagram ?? null,
+          segment: clientFields.segment ?? null,
+          status: "LEAD",
+          createdById: userId ?? null,
+        },
+      });
+      clientId = client.id;
+    }
 
     const position = await tx.deal.count({
       where: { tenantId: TENANT_ID, space, stage: "NEW_LEAD", deletedAt: null },
@@ -77,7 +98,7 @@ export async function createOnboarding(
         tenantId: TENANT_ID,
         space,
         title: `Onboarding — ${clientFields.companyName}`,
-        clientId: client.id,
+        clientId,
         stage: "NEW_LEAD",
         source: "Onboarding",
         position,
@@ -89,7 +110,7 @@ export async function createOnboarding(
       data: {
         tenantId: TENANT_ID,
         space,
-        clientId: client.id,
+        clientId,
         dealId: deal.id,
         answers,
         createdById: userId ?? null,

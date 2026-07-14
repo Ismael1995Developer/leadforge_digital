@@ -315,7 +315,7 @@ export function ProjetosBoard() {
               }`}
             >
               <Archive className="h-4 w-4" />
-              Arquivado
+              Arquivos
             </button>
           </div>
 

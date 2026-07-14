@@ -81,6 +81,9 @@ export interface FieldDef {
 export interface ServiceType {
   /** Chave estável (ex.: "microgeracao_fv"). Gravado em Project.serviceType. */
   id: string;
+  /** Prefixo do código auto-gerado do projeto (ex.: "MICRO" → MICRO-0001).
+   *  Único por serviço; a numeração é sequencial DENTRO do prefixo. */
+  codePrefix: string;
   label: string;
   flow: ProjectFlowId;
   /** Etapas extras acrescentadas a este serviço (ex.: MT → aprovação). */
@@ -199,48 +202,95 @@ const mtApprovalStage: ProjectStage = {
 
 export const SERVICE_TYPES: ServiceType[] = [
   // --- Fluxo GD ---
-  { id: "microgeracao_fv", label: "Microgeração Fotovoltaica", flow: "gd" },
-  { id: "minigeracao_fv", label: "Minigeração Fotovoltaica", flow: "gd" },
-  { id: "usina_solo", label: "Usina Fotovoltaica em Solo", flow: "gd" },
-  { id: "bombeamento_solar", label: "Bombeamento Solar", flow: "gd" },
+  {
+    id: "microgeracao_fv",
+    codePrefix: "MICRO",
+    label: "Microgeração Fotovoltaica",
+    flow: "gd",
+  },
+  {
+    id: "minigeracao_fv",
+    codePrefix: "MINI",
+    label: "Minigeração Fotovoltaica",
+    flow: "gd",
+  },
+  {
+    id: "usina_solo",
+    codePrefix: "USINA",
+    label: "Usina Fotovoltaica em Solo",
+    flow: "gd",
+  },
+  {
+    id: "bombeamento_solar",
+    codePrefix: "BOMBA",
+    label: "Bombeamento Solar",
+    flow: "gd",
+  },
   {
     id: "regularizacao_gd",
+    codePrefix: "REGUL",
     label: "Regularização de GD Existente",
     flow: "gd",
   },
-  { id: "ampliacao_solar", label: "Ampliação de Sistema Solar", flow: "gd" },
+  {
+    id: "ampliacao_solar",
+    codePrefix: "AMPSOL",
+    label: "Ampliação de Sistema Solar",
+    flow: "gd",
+  },
 
   // --- Fluxo Padrão de Entrada / Ligação ---
-  { id: "ligacao_nova", label: "Ligação Nova", flow: "entrada" },
-  { id: "aumento_carga", label: "Aumento de Carga", flow: "entrada" },
+  {
+    id: "ligacao_nova",
+    codePrefix: "LIG",
+    label: "Ligação Nova",
+    flow: "entrada",
+  },
+  {
+    id: "aumento_carga",
+    codePrefix: "AUMCAR",
+    label: "Aumento de Carga",
+    flow: "entrada",
+  },
   {
     id: "alteracao_carga_fase",
+    codePrefix: "ALTCF",
     label: "Alteração de Carga/Fase",
     flow: "entrada",
   },
   {
     id: "padrao_residencial",
+    codePrefix: "PADRES",
     label: "Padrão de Entrada Residencial",
     flow: "entrada",
   },
   {
     id: "padrao_comercial",
+    codePrefix: "PADCOM",
     label: "Padrão de Entrada Comercial",
     flow: "entrada",
   },
   {
     id: "padrao_industrial",
+    codePrefix: "PADIND",
     label: "Padrão de Entrada Industrial",
     flow: "entrada",
   },
-  { id: "adequacao_medicao", label: "Adequação de Medição", flow: "entrada" },
+  {
+    id: "adequacao_medicao",
+    codePrefix: "ADQMED",
+    label: "Adequação de Medição",
+    flow: "entrada",
+  },
   {
     id: "separacao_medidores",
+    codePrefix: "SEPMED",
     label: "Separação de Medidores",
     flow: "entrada",
   },
   {
     id: "agrupamento_medidores",
+    codePrefix: "AGRMED",
     label: "Agrupamento de Medidores",
     flow: "entrada",
   },
@@ -248,61 +298,82 @@ export const SERVICE_TYPES: ServiceType[] = [
   // --- Fluxo Projeto Técnico ---
   {
     id: "projeto_eletrico_residencial",
+    codePrefix: "PROJRES",
     label: "Projeto Elétrico Residencial",
     flow: "projeto",
   },
   {
     id: "projeto_eletrico_comercial",
+    codePrefix: "PROJCOM",
     label: "Projeto Elétrico Comercial",
     flow: "projeto",
   },
   {
     id: "projeto_eletrico_predial",
+    codePrefix: "PROJPRED",
     label: "Projeto Elétrico Predial",
     flow: "projeto",
   },
   {
     id: "projeto_eletrico_industrial",
+    codePrefix: "PROJIND",
     label: "Projeto Elétrico Industrial",
     flow: "projeto",
   },
   {
     id: "projeto_qgbt_qdc",
+    codePrefix: "QGBT",
     label: "Projeto de QGBT/QDC/QDCA",
     flow: "projeto",
   },
   {
     id: "seletividade_protecao",
+    codePrefix: "SELET",
     label: "Coordenação e Seletividade de Proteção",
     flow: "projeto",
   },
   {
     id: "dimensionamento_condutores",
+    codePrefix: "DIMCON",
     label: "Dimensionamento de Condutores e Proteções",
     flow: "projeto",
   },
-  { id: "projeto_spda", label: "Projeto de SPDA", flow: "projeto" },
+  {
+    id: "projeto_spda",
+    codePrefix: "SPDA",
+    label: "Projeto de SPDA",
+    flow: "projeto",
+  },
   {
     id: "projeto_aterramento",
+    codePrefix: "ATERR",
     label: "Projeto de Aterramento Elétrico",
     flow: "projeto",
   },
-  { id: "projeto_dps", label: "Projeto de DPS", flow: "projeto" },
+  {
+    id: "projeto_dps",
+    codePrefix: "DPS",
+    label: "Projeto de DPS",
+    flow: "projeto",
+  },
   // Média tensão — fluxo de projeto + aprovação da concessionária
   {
     id: "projeto_subestacao",
+    codePrefix: "SUBEST",
     label: "Projeto de Subestação",
     flow: "projeto",
     extraStages: [mtApprovalStage],
   },
   {
     id: "projeto_cabine_primaria",
+    codePrefix: "CABINE",
     label: "Projeto de Cabine Primária",
     flow: "projeto",
     extraStages: [mtApprovalStage],
   },
   {
     id: "projeto_posto_transformacao",
+    codePrefix: "POSTO",
     label: "Projeto de Posto de Transformação",
     flow: "projeto",
     extraStages: [mtApprovalStage],
@@ -311,75 +382,118 @@ export const SERVICE_TYPES: ServiceType[] = [
   // --- Fluxo Laudo / Vistoria / Termografia ---
   {
     id: "laudo_instalacoes",
+    codePrefix: "LINST",
     label: "Laudo de Instalações Elétricas",
     flow: "laudo",
   },
-  { id: "laudo_nr10", label: "Laudo NR-10", flow: "laudo" },
+  { id: "laudo_nr10", codePrefix: "NR10", label: "Laudo NR-10", flow: "laudo" },
   {
     id: "pie",
+    codePrefix: "PIE",
     label: "Prontuário das Instalações Elétricas (PIE)",
     flow: "laudo",
   },
-  { id: "laudo_aterramento", label: "Laudo de Aterramento", flow: "laudo" },
-  { id: "laudo_spda", label: "Laudo de SPDA", flow: "laudo" },
-  { id: "inspecao_spda", label: "Inspeção de SPDA", flow: "laudo" },
+  {
+    id: "laudo_aterramento",
+    codePrefix: "LATERR",
+    label: "Laudo de Aterramento",
+    flow: "laudo",
+  },
+  {
+    id: "laudo_spda",
+    codePrefix: "LSPDA",
+    label: "Laudo de SPDA",
+    flow: "laudo",
+  },
+  {
+    id: "inspecao_spda",
+    codePrefix: "INSPDA",
+    label: "Inspeção de SPDA",
+    flow: "laudo",
+  },
   {
     id: "medicao_aterramento",
+    codePrefix: "MEDAT",
     label: "Medição de Resistência de Aterramento",
     flow: "laudo",
   },
-  { id: "termografia", label: "Laudo de Termografia", flow: "laudo" },
+  {
+    id: "termografia",
+    codePrefix: "TERMO",
+    label: "Laudo de Termografia",
+    flow: "laudo",
+  },
   {
     id: "laudo_eficiencia",
+    codePrefix: "LEFIC",
     label: "Laudo de Eficiência Energética",
     flow: "laudo",
   },
   {
     id: "relatorio_seguradora",
+    codePrefix: "RELSEG",
     label: "Relatório para Seguradora",
     flow: "laudo",
   },
   {
     id: "relatorio_licitacao",
+    codePrefix: "RELLIC",
     label: "Relatório para Licitação",
     flow: "laudo",
   },
-  { id: "parecer_tecnico", label: "Parecer Técnico Elétrico", flow: "laudo" },
+  {
+    id: "parecer_tecnico",
+    codePrefix: "PARECER",
+    label: "Parecer Técnico Elétrico",
+    flow: "laudo",
+  },
 
   // --- Fluxo Auditoria / Eficiência ---
   {
     id: "auditoria_energetica",
+    codePrefix: "AUDENER",
     label: "Auditoria Energética",
     flow: "auditoria",
   },
   {
     id: "analise_demanda",
+    codePrefix: "ANDEM",
     label: "Análise de Demanda Contratada",
     flow: "auditoria",
   },
   {
     id: "correcao_fp",
+    codePrefix: "CORRFP",
     label: "Correção de Fator de Potência",
     flow: "auditoria",
   },
-  { id: "analise_consumo", label: "Análise de Consumo", flow: "auditoria" },
+  {
+    id: "analise_consumo",
+    codePrefix: "ANCONS",
+    label: "Análise de Consumo",
+    flow: "auditoria",
+  },
   {
     id: "viabilidade_solar",
+    codePrefix: "VIABSOL",
     label: "Estudo de Viabilidade Solar",
     flow: "auditoria",
   },
   {
     id: "qualidade_energia",
+    codePrefix: "QUALEN",
     label: "Análise de Qualidade de Energia",
     flow: "auditoria",
   },
   {
     id: "monitoramento",
+    codePrefix: "MONIT",
     label: "Monitoramento de Performance",
     flow: "auditoria",
   },
   {
     id: "plano_economia",
+    codePrefix: "PLANOEC",
     label: "Plano de Economia de Energia",
     flow: "auditoria",
   },
@@ -404,6 +518,42 @@ export const BASE_FIELDS: FieldDef[] = [
     label: "Observações",
     type: "textarea",
     group: "Geral",
+  },
+  // Titular/contato — antes só existia (como texto) dentro do Anexo F da GD;
+  // todo tipo de projeto precisa poder registrar quem é o titular, mesmo sem
+  // Anexo E/F aplicável. "Cliente" acima é o parceiro/revenda, não sempre a
+  // mesma pessoa do titular da instalação.
+  {
+    name: "titularDoc",
+    label: "CPF/CNPJ do titular",
+    type: "text",
+    group: "Titular",
+  },
+  {
+    name: "titularTelefone",
+    label: "Telefone do titular",
+    type: "text",
+    group: "Titular",
+  },
+  {
+    name: "titularEmail",
+    label: "E-mail do titular",
+    type: "text",
+    group: "Titular",
+  },
+  // Concessionária/protocolo — antes só existia no fluxo GD; todo tipo de
+  // projeto protocola algo na concessionária.
+  {
+    name: "numeroProtocolo",
+    label: "Nº do protocolo (concessionária)",
+    type: "text",
+    group: "Concessionária",
+  },
+  {
+    name: "dataProtocolo",
+    label: "Data do protocolo",
+    type: "date",
+    group: "Concessionária",
   },
 ];
 
@@ -484,23 +634,12 @@ const GD_FIELDS: FieldDef[] = [
     type: "text",
     group: "Técnico",
   },
-  // Concessionária / protocolo
+  // Concessionária / protocolo (numeroProtocolo/dataProtocolo agora em
+  // BASE_FIELDS — universal, não só GD).
   {
     name: "numeroArt",
     label: "Nº da ART/TRT",
     type: "text",
-    group: "Homologação",
-  },
-  {
-    name: "numeroProtocolo",
-    label: "Nº do protocolo (concessionária)",
-    type: "text",
-    group: "Homologação",
-  },
-  {
-    name: "dataProtocolo",
-    label: "Data do protocolo",
-    type: "date",
     group: "Homologação",
   },
   {

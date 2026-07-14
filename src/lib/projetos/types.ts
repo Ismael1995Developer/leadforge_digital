@@ -65,7 +65,7 @@ export interface ArchivedProject extends ProjectDTO {
   pdfUrl: string;
 }
 
-/** Pasta de cliente na aba Arquivado. */
+/** Pasta de cliente na aba Arquivos (todo projeto, qualquer etapa). */
 export interface ArchivedGroup {
   clientId: string | null;
   clientName: string;

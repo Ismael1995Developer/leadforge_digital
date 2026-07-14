@@ -625,7 +625,6 @@ interface DraftState {
   uf: string;
   concessionaria: string;
   clientId: string;
-  code: string;
   priority: Priority;
   dueDate: string;
   data: Record<string, unknown>;
@@ -653,7 +652,6 @@ export function ProjetoForm({
     initial?.concessionaria ?? "",
   );
   const [clientId, setClientId] = useState(initial?.clientId ?? "");
-  const [code, setCode] = useState(initial?.code ?? "");
   const [priority, setPriority] = useState<Priority>(
     (initial?.priority as Priority) ?? "MEDIUM",
   );
@@ -686,7 +684,6 @@ export function ProjetoForm({
         if (d.uf !== undefined) setUf(d.uf);
         if (d.concessionaria !== undefined) setConcessionaria(d.concessionaria);
         if (d.clientId !== undefined) setClientId(d.clientId);
-        if (d.code !== undefined) setCode(d.code);
         if (d.priority) setPriority(d.priority);
         if (d.dueDate !== undefined) setDueDate(d.dueDate);
         if (d.data && typeof d.data === "object") setData(d.data);
@@ -705,7 +702,6 @@ export function ProjetoForm({
         uf,
         concessionaria,
         clientId,
-        code,
         priority,
         dueDate,
         data,
@@ -720,7 +716,6 @@ export function ProjetoForm({
     uf,
     concessionaria,
     clientId,
-    code,
     priority,
     dueDate,
     data,
@@ -917,7 +912,6 @@ export function ProjetoForm({
       uf: uf || undefined,
       concessionaria: concessionaria || undefined,
       clientId: clientId || undefined,
-      code: code || undefined,
       priority,
       dueDate: dueDate || undefined,
       data,
@@ -1017,10 +1011,12 @@ export function ProjetoForm({
             <div>
               <label className={labelCls}>Código</label>
               <input
-                className={inputCls}
-                placeholder="PRJ-0001"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
+                className={`${inputCls} cursor-not-allowed opacity-60`}
+                placeholder="Gerado automaticamente ao salvar"
+                value={initial?.code ?? ""}
+                disabled
+                readOnly
+                title="Gerado automaticamente a partir do tipo de projeto — não é editável."
               />
             </div>
           </div>

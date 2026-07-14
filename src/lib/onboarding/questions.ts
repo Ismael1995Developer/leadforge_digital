@@ -28,6 +28,8 @@ export interface OnboardingQuestion {
   allowOther?: boolean;
   /** Apenas type "file". */
   fileKind?: "logotipo" | "materiais";
+  /** Formatação ao vivo — apenas type "text". */
+  mask?: "cpfCnpj" | "phone";
 }
 
 export interface OnboardingSection {
@@ -45,10 +47,32 @@ export const ONBOARDING_SECTIONS: OnboardingSection[] = [
     questions: [
       { id: "q1_nomeCliente", label: "Nome do Cliente", type: "text" },
       { id: "q2_nomeEmpresa", label: "Nome Empresa", type: "text" },
-      { id: "q3_cnpjCpf", label: "CNPJ/CPF", type: "text" },
-      { id: "q4_whatsapp", label: "WhatsApp", type: "text" },
-      { id: "q5_email", label: "E-mail", type: "text" },
-      { id: "q6_cidade", label: "Cidade", type: "text" },
+      {
+        id: "q3_cnpjCpf",
+        label: "CNPJ/CPF",
+        type: "text",
+        mask: "cpfCnpj",
+        hint: "Ex.: 123.456.789-00 ou 12.345.678/0001-90",
+      },
+      {
+        id: "q4_whatsapp",
+        label: "WhatsApp",
+        type: "text",
+        mask: "phone",
+        hint: "Ex.: (54) 99999-9999",
+      },
+      {
+        id: "q5_email",
+        label: "E-mail",
+        type: "text",
+        hint: "Ex.: contato@suaempresa.com.br",
+      },
+      {
+        id: "q6_cidade",
+        label: "Cidade",
+        type: "text",
+        hint: "Ex.: Caxias do Sul",
+      },
       {
         id: "q7_uf",
         label: "UF",
@@ -112,11 +136,36 @@ export const ONBOARDING_SECTIONS: OnboardingSection[] = [
         ],
         allowOther: true,
       },
-      { id: "q10_website", label: "Website", type: "text" },
-      { id: "q11_instagram", label: "Instagram", type: "text" },
-      { id: "q12_facebook", label: "Facebook", type: "text" },
-      { id: "q13_linkedin", label: "LinkedIn", type: "text" },
-      { id: "q14_tiktok", label: "TikTok", type: "text" },
+      {
+        id: "q10_website",
+        label: "Website",
+        type: "text",
+        hint: "Ex.: https://suaempresa.com.br",
+      },
+      {
+        id: "q11_instagram",
+        label: "Instagram",
+        type: "text",
+        hint: "Ex.: @suaempresa",
+      },
+      {
+        id: "q12_facebook",
+        label: "Facebook",
+        type: "text",
+        hint: "Ex.: facebook.com/suaempresa",
+      },
+      {
+        id: "q13_linkedin",
+        label: "LinkedIn",
+        type: "text",
+        hint: "Ex.: linkedin.com/company/suaempresa",
+      },
+      {
+        id: "q14_tiktok",
+        label: "TikTok",
+        type: "text",
+        hint: "Ex.: @suaempresa",
+      },
       { id: "q15_outroCanal", label: "Outro canal digital", type: "text" },
     ],
   },
@@ -387,16 +436,19 @@ export const ONBOARDING_SECTIONS: OnboardingSection[] = [
         id: "q43_ticketMedio",
         label: "Qual é o ticket médio de venda?",
         type: "text",
+        hint: "Ex.: R$ 350,00",
       },
       {
         id: "q44_ltvMedio",
         label: "Qual é o LTV médio do cliente?",
         type: "text",
+        hint: "Ex.: R$ 1.200,00",
       },
       {
         id: "q45_margemMedia",
         label: "Qual é a margem média de lucro dos produtos ou serviços?",
         type: "text",
+        hint: "Ex.: 30%",
       },
       {
         id: "q46_resultado30Dias",
@@ -636,6 +688,7 @@ export const ONBOARDING_SECTIONS: OnboardingSection[] = [
         id: "q72_orcamentoMensal",
         label: "Qual orçamento mensal disponível para mídia paga?",
         type: "text",
+        hint: "Ex.: R$ 2.000,00",
       },
       {
         id: "q73_orcamentoIncluiGestao",
@@ -653,11 +706,13 @@ export const ONBOARDING_SECTIONS: OnboardingSection[] = [
         id: "q75_custoLeadAceitavel",
         label: "Qual seria um custo por lead aceitável?",
         type: "text",
+        hint: "Ex.: R$ 25,00",
       },
       {
         id: "q76_custoVendaAceitavel",
         label: "Qual seria um custo por venda ou aquisição aceitável?",
         type: "text",
+        hint: "Ex.: R$ 150,00",
       },
     ],
   },

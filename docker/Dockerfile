@@ -14,11 +14,22 @@ COPY . .
 # Definir variável para indicar que estamos em Docker durante o build
 ENV DOCKER=true
 # NEXT_PUBLIC_* precisa estar presente NO BUILD (o Next inlina no bundle do
-# client). A chave pública do Mercado Pago (Payment Brick) vem como build-arg
-# do workflow. É pública por natureza (aparece no navegador), mas passa por
-# secret do GitHub pra ficar fácil de trocar/rotacionar.
+# client) — colocar só no .env da VPS não tem efeito nenhum, porque o build
+# roda no GitHub Actions, que não enxerga aquele .env. São públicas por
+# natureza (aparecem no navegador/HTML), mas passam por secret do GitHub pra
+# ficar fácil de trocar/rotacionar sem editar código.
 ARG NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
 ENV NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY=$NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
+ARG NEXT_PUBLIC_GA_ID
+ENV NEXT_PUBLIC_GA_ID=$NEXT_PUBLIC_GA_ID
+ARG NEXT_PUBLIC_GOOGLE_SEARCH_CONSOLE
+ENV NEXT_PUBLIC_GOOGLE_SEARCH_CONSOLE=$NEXT_PUBLIC_GOOGLE_SEARCH_CONSOLE
+ARG NEXT_PUBLIC_BING_VERIFICATION
+ENV NEXT_PUBLIC_BING_VERIFICATION=$NEXT_PUBLIC_BING_VERIFICATION
+ARG NEXT_PUBLIC_YANDEX_VERIFICATION
+ENV NEXT_PUBLIC_YANDEX_VERIFICATION=$NEXT_PUBLIC_YANDEX_VERIFICATION
+ARG NEXT_PUBLIC_FACEBOOK_VERIFICATION
+ENV NEXT_PUBLIC_FACEBOOK_VERIFICATION=$NEXT_PUBLIC_FACEBOOK_VERIFICATION
 RUN npm run build
 
 # -------- runtime image --------

@@ -52,7 +52,8 @@ const projectObject = z.object({
   concessionaria,
   uf: z.preprocess(emptyToUndef, z.enum(["RS", "SC", "SP"]).optional()),
   clientId: optStr(40),
-  code: optStr(40),
+  // code NÃO é aceito do cliente — sempre gerado no servidor (ver
+  // nextProjectCode em repository.ts), com o prefixo do tipo de serviço.
   stage: optStr(60),
   priority: z.preprocess(
     emptyToUndef,

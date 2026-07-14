@@ -25,6 +25,9 @@ export const DOC_FIELD_FALLBACKS: Record<string, Record<string, string>> = {
     titularEndereco: "endereco",
     titularCep: "cep",
     titularMunicipio: "cidade",
+    titularDoc: "titularDoc",
+    titularTelefone: "titularTelefone",
+    titularEmail: "titularEmail",
   },
 };
 

@@ -20,7 +20,7 @@ const PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
  * GET /api/painel/projetos
  *  - ?flow=gd            → board (Kanban) agrupado por etapa do fluxo
  *  - ?view=table (+ filtros) → lista plana (visão Tabela/Cadastro)
- *  - ?view=archive       → concluídos agrupados por cliente (aba Arquivado)
+ *  - ?view=archive       → todo projeto agrupado por cliente (aba Arquivos)
  */
 export async function GET(req: NextRequest) {
   try {

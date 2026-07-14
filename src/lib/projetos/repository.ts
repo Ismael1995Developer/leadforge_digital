@@ -12,7 +12,6 @@ import { saveUpload, deleteUpload } from "@/lib/uploads/storage";
 import {
   getServiceType,
   getFlowBoardStages,
-  DONE_STAGE_IDS,
   REWORK_STAGE_ID,
   type ProjectFlowId,
 } from "./config";
@@ -64,6 +63,14 @@ function toPrismaData(input: ProjectCreateInput | ProjectUpdateInput) {
       ? { data: data as unknown as Prisma.InputJsonValue }
       : {}),
   };
+}
+
+/** Próximo código sequencial dentro do prefixo (ex.: MICRO-0001, MICRO-0002). */
+async function nextProjectCode(space: string, prefix: string): Promise<string> {
+  const count = await prisma.project.count({
+    where: { tenantId: TENANT_ID, space, code: { startsWith: `${prefix}-` } },
+  });
+  return `${prefix}-${String(count + 1).padStart(4, "0")}`;
 }
 
 async function baseWhere(): Promise<Prisma.ProjectWhereInput> {
@@ -121,9 +128,10 @@ export async function listProjects(
   return rows.map(toProjectDTO);
 }
 
-/** Aba Arquivado: projetos concluídos agrupados por cliente, com anexos. */
+/** Aba Arquivos: TODO projeto (qualquer etapa) agrupado por cliente, com
+ *  anexos — pasta viva desde a criação, não só ao concluir. */
 export async function listArchived(): Promise<ArchivedGroup[]> {
-  const where = { ...(await baseWhere()), stage: { in: DONE_STAGE_IDS } };
+  const where = await baseWhere();
 
   const rows = await prisma.project.findMany({
     where,
@@ -170,10 +178,14 @@ export async function createProject(
   const flow = flowOf(input.serviceType);
   const stages = getFlowBoardStages(flow);
   const stage = input.stage ?? stages[0].id;
+  const codePrefix = getServiceType(input.serviceType)?.codePrefix ?? "PRJ";
 
-  const count = await prisma.project.count({
-    where: { tenantId: TENANT_ID, space, flow, stage, deletedAt: null },
-  });
+  const [count, code] = await Promise.all([
+    prisma.project.count({
+      where: { tenantId: TENANT_ID, space, flow, stage, deletedAt: null },
+    }),
+    nextProjectCode(space, codePrefix),
+  ]);
 
   const p = await prisma.project.create({
     data: {
@@ -182,6 +194,7 @@ export async function createProject(
       space,
       flow,
       stage,
+      code, // sempre gerado — não é mais editável pelo usuário
       position: count,
       createdById: userId ?? null,
     },

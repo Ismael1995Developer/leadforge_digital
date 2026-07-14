@@ -55,8 +55,8 @@ export function ProjetosArquivado({ refreshKey }: { refreshKey: number }) {
   if (groups.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-white/10 p-8 text-center text-sm text-navy-100/40">
-        Nenhum projeto concluído ainda. Projetos chegam aqui ao entrar na etapa
-        final do fluxo.
+        Nenhum projeto ainda. Cada projeto ganha sua pasta aqui assim que é
+        criado.
       </div>
     );
   }

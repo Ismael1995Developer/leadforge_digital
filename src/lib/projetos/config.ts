@@ -1138,6 +1138,7 @@ const ANEXO_F: DocumentTemplate = {
   id: "anexo_f",
   label: "Anexo F — Dados para Registro",
   description: "Dados da UC, técnicos e da usina FV (GED 15303).",
+  docxTemplate: "anexo_f.docx",
   fields: [
     {
       name: "titularNome",

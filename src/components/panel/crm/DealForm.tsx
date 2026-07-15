@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { createDealSchema } from "@/lib/crm/validation";
 import {
   DEAL_STAGES,
@@ -102,9 +102,9 @@ export function DealForm({
               companyName: c.companyName,
             })),
           );
-          // Select nativo é uncontrolled: se o defaultValue chegou antes das
-          // options existirem, o browser ignora e volta pro option vazio.
-          // Reaplica o valor agora que a lista de clientes já está no DOM.
+          // O <select> só ganha as <option> depois deste fetch; sem isto, o
+          // defaultValue do RHF (aplicado no mount, com a lista ainda vazia)
+          // não encontra a opção e o negócio perde a exibição do cliente.
           if (initial?.clientId) {
             setValue("clientId", initial.clientId);
           }
@@ -165,16 +165,38 @@ export function DealForm({
           <label className={labelCls} htmlFor="clientId">
             Cliente
           </label>
-          <select id="clientId" className={inputCls} {...register("clientId")}>
-            <option value="" className="bg-navy-950">
-              Sem cliente vinculado
-            </option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id} className="bg-navy-950">
-                {c.companyName}
-              </option>
-            ))}
-          </select>
+          {/* Controlado (Controller) de propósito, mesmo fix do Responsável em
+              TarefaForm.tsx / Negócio em PropostaForm.tsx: as <option> só
+              existem depois do fetch de /api/painel/clientes — num <select>
+              não-controlado (register), o valor inicial (editar um negócio já
+              vinculado a um cliente) não "cola" e volta pra "Sem cliente
+              vinculado", apagando o vínculo se o negócio for salvo sem
+              reselecionar. */}
+          <Controller
+            control={control}
+            name="clientId"
+            render={({ field }) => (
+              <select id="clientId" className={inputCls} {...field}>
+                <option value="" className="bg-navy-950">
+                  Sem cliente vinculado
+                </option>
+                {/* Cliente vinculado mas excluído (soft delete) depois do
+                    vínculo: não aparece mais no fetch acima — mantém visível
+                    e selecionável pra não sumir do form. */}
+                {initial?.clientId &&
+                  !clients.some((c) => c.id === initial.clientId) && (
+                    <option value={initial.clientId} className="bg-navy-950">
+                      {initial.clientName ?? "Cliente"} (excluído)
+                    </option>
+                  )}
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-navy-950">
+                    {c.companyName}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
         </div>
         <div>
           <label className={labelCls} htmlFor="stage">

@@ -18,6 +18,7 @@ import { Modal } from "@/components/panel/Modal";
 import { ClienteForm } from "./ClienteForm";
 import { ClientStatusBadge } from "./ClientStatusBadge";
 import { CalendarioEditorialTab } from "./calendario/CalendarioEditorialTab";
+import { OnboardingTab } from "./onboarding/OnboardingTab";
 import type { ClientDTO } from "@/lib/clientes/types";
 import type { SpaceId } from "@/lib/spaces/config";
 
@@ -72,9 +73,13 @@ export function ClienteDetail({
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [tab, setTab] = useState<"dados" | "calendario">("dados");
+  const [tab, setTab] = useState<"dados" | "calendario" | "onboarding">(
+    "dados",
+  );
   const [togglingBlock, setTogglingBlock] = useState(false);
   const showCalendario = spaceId === "marketing";
+  const showOnboarding = spaceId === "marketing";
+  const showTabs = showCalendario || showOnboarding;
 
   const fetchClient = async () => {
     if (firstLoad.current) {
@@ -251,7 +256,7 @@ export function ClienteDetail({
         </div>
       )}
 
-      {showCalendario && (
+      {showTabs && (
         <div className="mb-6 flex gap-2 border-b border-white/10">
           <button
             type="button"
@@ -264,21 +269,38 @@ export function ClienteDetail({
           >
             Dados
           </button>
-          <button
-            type="button"
-            onClick={() => setTab("calendario")}
-            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-              tab === "calendario"
-                ? "border-cyan-400 text-white"
-                : "border-transparent text-navy-100/50 hover:text-white"
-            }`}
-          >
-            Calendário Editorial
-          </button>
+          {showOnboarding && (
+            <button
+              type="button"
+              onClick={() => setTab("onboarding")}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "onboarding"
+                  ? "border-cyan-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-white"
+              }`}
+            >
+              Onboarding
+            </button>
+          )}
+          {showCalendario && (
+            <button
+              type="button"
+              onClick={() => setTab("calendario")}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "calendario"
+                  ? "border-cyan-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-white"
+              }`}
+            >
+              Calendário Editorial
+            </button>
+          )}
         </div>
       )}
 
-      {tab === "calendario" && showCalendario ? (
+      {tab === "onboarding" && showOnboarding ? (
+        <OnboardingTab client={client} />
+      ) : tab === "calendario" && showCalendario ? (
         <CalendarioEditorialTab clientId={client.id} />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

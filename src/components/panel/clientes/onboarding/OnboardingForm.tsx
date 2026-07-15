@@ -1,36 +1,42 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  Paperclip,
-  Search,
-  UserCheck,
-  X,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, Paperclip, X } from "lucide-react";
 import { cn } from "@/utils/utils";
 import { maskCpfCnpj, maskPhone } from "@/utils/masks";
 import {
   ONBOARDING_SECTIONS,
   type OnboardingQuestion,
 } from "@/lib/onboarding/questions";
+import type { OnboardingSubmissionDTO } from "@/lib/onboarding/types";
 
 type AnswerValue = string | string[];
 type Answers = Record<string, AnswerValue>;
 type Files = Partial<Record<"logotipo" | "materiais", File>>;
 
-/** Perguntas que também viram campos nativos do Cliente/negócio ao salvar. */
-const CLIENT_FIELD_IDS = {
-  companyName: "q2_nomeEmpresa",
-  contactName: "q1_nomeCliente",
-  whatsapp: "q4_whatsapp",
-  email: "q5_email",
-  website: "q10_website",
-  instagram: "q11_instagram",
-  segment: "q9_segmento",
-} as const;
+/** Dados do cliente usados pra pré-preencher a etapa de Identificação. */
+export interface OnboardingClientPrefill {
+  companyName: string;
+  contactName?: string | null;
+  cpfCnpj?: string | null;
+  whatsapp?: string | null;
+  email?: string | null;
+  website?: string | null;
+  instagram?: string | null;
+  segment?: string | null;
+}
+
+/** Pergunta (id) ← campo do Cliente, pra prefill da Identificação ao criar. */
+const CLIENT_PREFILL: Record<string, keyof OnboardingClientPrefill> = {
+  q1_nomeCliente: "contactName",
+  q2_nomeEmpresa: "companyName",
+  q3_cnpjCpf: "cpfCnpj",
+  q4_whatsapp: "whatsapp",
+  q5_email: "email",
+  q9_segmento: "segment",
+  q10_website: "website",
+  q11_instagram: "instagram",
+};
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -46,133 +52,25 @@ function asArray(v: AnswerValue | undefined): string[] {
   return Array.isArray(v) ? v : [];
 }
 
-/** Cliente devolvido por GET /api/painel/clientes — só os campos usados aqui. */
-interface ClientSearchResult {
-  id: string;
-  companyName: string;
-  contactName: string | null;
-  whatsapp: string | null;
-  email: string | null;
-  website: string | null;
-  instagram: string | null;
-  segment: string | null;
-  cpfCnpj: string | null;
-}
-
-/** Busca (debounced) + vínculo a um Cliente já existente no CRM, pra
- *  reaproveitar dados em vez de redigitar (nome, empresa, CNPJ/CPF,
- *  WhatsApp, e-mail, site, Instagram, segmento). */
-function ClientLinkPicker({
-  linked,
-  onLink,
-  onUnlink,
-}: {
-  linked: ClientSearchResult | null;
-  onLink: (c: ClientSearchResult) => void;
-  onUnlink: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<ClientSearchResult[]>([]);
-  const [open, setOpen] = useState(false);
-  const [searching, setSearching] = useState(false);
-
-  useEffect(() => {
-    const q = query.trim();
-    if (q.length < 2) {
-      setResults([]);
-      setSearching(false);
-      return;
-    }
-    setSearching(true);
-    const timer = setTimeout(() => {
-      fetch(`/api/painel/clientes?q=${encodeURIComponent(q)}&page=1`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => setResults(j?.clients ?? []))
-        .catch(() => setResults([]))
-        .finally(() => setSearching(false));
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  if (linked) {
-    return (
-      <div className="mb-4 flex items-center gap-2 rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-sm">
-        <UserCheck className="h-4 w-4 shrink-0 text-cyan-300" />
-        <span className="min-w-0 flex-1 text-cyan-100">
-          Vinculado a <strong>{linked.companyName}</strong> — campos de
-          identificação preenchidos automaticamente.
-        </span>
-        <button
-          type="button"
-          onClick={onUnlink}
-          className="shrink-0 text-xs text-cyan-300/70 underline hover:text-cyan-200"
-        >
-          Trocar
-        </button>
-      </div>
-    );
+/** Respostas iniciais: edição carrega o salvo; criação pré-preenche do cliente. */
+function buildInitialAnswers(
+  initial: OnboardingSubmissionDTO | undefined,
+  client: OnboardingClientPrefill | undefined,
+): Answers {
+  if (initial) return { ...(initial.answers as Answers) };
+  if (!client) return {};
+  const answers: Answers = {};
+  for (const [questionId, field] of Object.entries(CLIENT_PREFILL)) {
+    const raw = client[field];
+    if (!raw) continue;
+    answers[questionId] =
+      field === "cpfCnpj"
+        ? maskCpfCnpj(raw)
+        : field === "whatsapp"
+          ? maskPhone(raw)
+          : raw;
   }
-
-  return (
-    <div className="relative mb-4">
-      <label className={labelCls}>
-        Vincular a um cliente existente (opcional)
-      </label>
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-navy-100/30" />
-        <input
-          className={cn(inputCls, "pl-8")}
-          placeholder="Buscar por nome, empresa, e-mail ou WhatsApp…"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setOpen(true);
-          }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
-        />
-      </div>
-      {open && query.trim().length >= 2 && (
-        <div className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-white/10 bg-navy-950 shadow-xl">
-          {searching ? (
-            <p className="px-3 py-2 text-xs text-navy-100/40">Buscando…</p>
-          ) : results.length === 0 ? (
-            <p className="px-3 py-2 text-xs text-navy-100/40">
-              Nenhum cliente encontrado.
-            </p>
-          ) : (
-            results.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  onLink(c);
-                  setQuery("");
-                  setResults([]);
-                  setOpen(false);
-                }}
-                className="block w-full px-3 py-2 text-left text-sm transition-colors hover:bg-white/5"
-              >
-                <span className="block font-medium text-white">
-                  {c.companyName}
-                </span>
-                <span className="block text-[11px] text-navy-100/40">
-                  {[c.contactName, c.email, c.whatsapp]
-                    .filter(Boolean)
-                    .join(" · ") || "Sem contato cadastrado"}
-                </span>
-              </button>
-            ))
-          )}
-        </div>
-      )}
-      <p className="mt-1 text-[11px] text-navy-100/30">
-        Busque para preencher nome, empresa, CNPJ/CPF, WhatsApp, e-mail e mais
-        automaticamente.
-      </p>
-    </div>
-  );
+  return answers;
 }
 
 function Field({
@@ -422,17 +320,22 @@ function Field({
 }
 
 export function OnboardingForm({
+  clientId,
+  client,
+  initial,
   onClose,
   onSuccess,
 }: {
+  clientId: string;
+  client?: OnboardingClientPrefill;
+  initial?: OnboardingSubmissionDTO;
   onClose: () => void;
-  onSuccess: (dealId: string | null) => void;
+  onSuccess: () => void;
 }) {
-  const [answers, setAnswers] = useState<Answers>({});
-  const [files, setFiles] = useState<Files>({});
-  const [linkedClient, setLinkedClient] = useState<ClientSearchResult | null>(
-    null,
+  const [answers, setAnswers] = useState<Answers>(() =>
+    buildInitialAnswers(initial, client),
   );
+  const [files, setFiles] = useState<Files>({});
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -458,57 +361,29 @@ export function OnboardingForm({
       return next;
     });
 
-  const handleLink = (c: ClientSearchResult) => {
-    setLinkedClient(c);
-    setAnswers((prev) => {
-      const next = { ...prev };
-      if (c.contactName) next[CLIENT_FIELD_IDS.contactName] = c.contactName;
-      if (c.companyName) next[CLIENT_FIELD_IDS.companyName] = c.companyName;
-      if (c.cpfCnpj) next.q3_cnpjCpf = maskCpfCnpj(c.cpfCnpj);
-      if (c.whatsapp) next[CLIENT_FIELD_IDS.whatsapp] = maskPhone(c.whatsapp);
-      if (c.email) next[CLIENT_FIELD_IDS.email] = c.email;
-      if (c.website) next[CLIENT_FIELD_IDS.website] = c.website;
-      if (c.instagram) next[CLIENT_FIELD_IDS.instagram] = c.instagram;
-      if (c.segment) next[CLIENT_FIELD_IDS.segment] = c.segment;
-      return next;
-    });
-  };
-
-  const companyName = asString(answers[CLIENT_FIELD_IDS.companyName]);
-  const companyNameValid = companyName.trim().length >= 2;
-  const canSave = companyNameValid && !saving;
-
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
-      const body = {
-        companyName,
-        contactName: asString(answers[CLIENT_FIELD_IDS.contactName]),
-        whatsapp: asString(answers[CLIENT_FIELD_IDS.whatsapp]),
-        email: asString(answers[CLIENT_FIELD_IDS.email]),
-        website: asString(answers[CLIENT_FIELD_IDS.website]),
-        instagram: asString(answers[CLIENT_FIELD_IDS.instagram]),
-        segment: asString(answers[CLIENT_FIELD_IDS.segment]),
-        clientId: linkedClient?.id,
-        answers,
-      };
-      const r = await fetch("/api/painel/onboarding", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const r = await fetch(
+        initial
+          ? `/api/painel/onboarding/${initial.id}`
+          : "/api/painel/onboarding",
+        {
+          method: initial ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(initial ? { answers } : { clientId, answers }),
+        },
+      );
       if (!r.ok) {
         const j = (await r.json().catch(() => ({}))) as { error?: string };
         setError(j.error ?? "Não foi possível salvar.");
         return;
       }
-      const j = (await r.json()) as {
-        submission: { id: string; dealId: string | null };
-      };
+      const j = (await r.json()) as { submission: { id: string } };
 
-      // Upload dos anexos é melhor-esforço: o lead já foi criado, então uma
-      // falha aqui não deve travar o fluxo nem ser reportada como erro geral.
+      // Upload dos anexos é melhor-esforço: o diagnóstico já foi salvo, então
+      // uma falha aqui não deve travar o fluxo nem ser reportada como erro.
       const uploads = (Object.entries(files) as [string, File][]).map(
         ([kind, file]) => {
           const fd = new FormData();
@@ -522,7 +397,7 @@ export function OnboardingForm({
       );
       await Promise.all(uploads);
 
-      onSuccess(j.submission.dealId);
+      onSuccess();
     } catch {
       setError("Não foi possível salvar.");
     } finally {
@@ -543,15 +418,10 @@ export function OnboardingForm({
   return (
     <div>
       <p className="mb-4 text-xs leading-relaxed text-navy-100/50">
-        Diagnóstico completo de negócio. Ao salvar, cria um cliente e um novo
-        lead no funil do CRM com todas as respostas anexadas.
+        Diagnóstico completo de negócio — fica na ficha do cliente e serve de
+        base pros projetos. As respostas ficam salvas e podem ser editadas
+        depois.
       </p>
-
-      <ClientLinkPicker
-        linked={linkedClient}
-        onLink={handleLink}
-        onUnlink={() => setLinkedClient(null)}
-      />
 
       <div className="mb-4">
         <div className="mb-1.5 flex items-center justify-between text-[11px] text-navy-100/40">
@@ -586,11 +456,6 @@ export function OnboardingForm({
         ))}
       </div>
 
-      {isFirstStep && !companyNameValid && (
-        <p className="mt-3 text-[11px] text-amber-300/70">
-          Informe ao menos o nome da empresa para avançar.
-        </p>
-      )}
       {error && <p className="mt-4 text-xs text-red-300">{error}</p>}
 
       <div className="mt-6 flex items-center justify-between gap-2 border-t border-white/10 pt-4">
@@ -616,13 +481,13 @@ export function OnboardingForm({
           <button
             type="button"
             onClick={goNext}
-            disabled={isFirstStep ? !companyNameValid || saving : !canSave}
+            disabled={saving}
             className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-amber-400 px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50 disabled:hover:scale-100"
           >
             {isLastStep ? (
               <>
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                Criar lead
+                {initial ? "Salvar" : "Salvar onboarding"}
               </>
             ) : (
               <>

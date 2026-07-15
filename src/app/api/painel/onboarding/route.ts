@@ -7,7 +7,7 @@ import { createOnboardingSchema } from "@/lib/onboarding/validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** POST /api/painel/onboarding — cria Cliente + Negócio + diagnóstico completo. */
+/** POST /api/painel/onboarding — cria o diagnóstico preso a um cliente existente. */
 export async function POST(req: NextRequest) {
   try {
     const user = await requireAuth();

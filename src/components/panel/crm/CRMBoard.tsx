@@ -20,12 +20,10 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Target, Plus, Trash2, ClipboardList, FileSearch } from "lucide-react";
+import { Target, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { DealForm } from "./DealForm";
 import { DealCard } from "./DealCard";
-import { OnboardingForm } from "./OnboardingForm";
-import { OnboardingViewer } from "./OnboardingViewer";
 import {
   DEAL_STAGES,
   DEAL_STAGE_LABELS,
@@ -118,10 +116,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
   const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [createStage, setCreateStage] = useState<DealStage>("NEW_LEAD");
-  const [showOnboarding, setShowOnboarding] = useState(false);
   const [editing, setEditing] = useState<DealDTO | null>(null);
-  const [onboardingId, setOnboardingId] = useState<string | null>(null);
-  const [viewingOnboarding, setViewingOnboarding] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -148,22 +143,6 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
   useEffect(() => {
     fetchBoard();
   }, [fetchBoard]);
-
-  // Verifica se o negócio em edição veio de um Onboarding (mostra "Ver diagnóstico").
-  useEffect(() => {
-    setOnboardingId(null);
-    if (!editing) return;
-    let active = true;
-    fetch(`/api/painel/onboarding/by-deal/${editing.id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (active) setOnboardingId(j?.submission?.id ?? null);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [editing]);
 
   const findContainer = (id: string): DealStage | undefined => {
     if (DEAL_STAGES.includes(id as DealStage)) return id as DealStage;
@@ -256,14 +235,6 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => setShowOnboarding(true)}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-semibold text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
-          >
-            <ClipboardList className="h-4 w-4" />
-            Onboarding
-          </button>
-          <button
-            type="button"
             onClick={() => {
               setCreateStage("NEW_LEAD");
               setShowCreate(true);
@@ -317,19 +288,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
 
       {editing && (
         <Modal title="Editar negócio" onClose={() => setEditing(null)}>
-          <div className="mb-3 flex items-center justify-between gap-2">
-            {onboardingId ? (
-              <button
-                type="button"
-                onClick={() => setViewingOnboarding(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
-              >
-                <FileSearch className="h-3.5 w-3.5" />
-                Ver diagnóstico
-              </button>
-            ) : (
-              <span />
-            )}
+          <div className="mb-3 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => handleDelete(editing.id)}
@@ -344,27 +303,6 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
             onCancel={() => setEditing(null)}
             onSuccess={() => {
               setEditing(null);
-              fetchBoard();
-            }}
-          />
-        </Modal>
-      )}
-
-      {viewingOnboarding && onboardingId && (
-        <Modal
-          title="Diagnóstico de Onboarding"
-          onClose={() => setViewingOnboarding(false)}
-        >
-          <OnboardingViewer submissionId={onboardingId} />
-        </Modal>
-      )}
-
-      {showOnboarding && (
-        <Modal title="Onboarding" onClose={() => setShowOnboarding(false)}>
-          <OnboardingForm
-            onClose={() => setShowOnboarding(false)}
-            onSuccess={() => {
-              setShowOnboarding(false);
               fetchBoard();
             }}
           />

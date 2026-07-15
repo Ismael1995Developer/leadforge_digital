@@ -1,7 +1,8 @@
 /**
- * Repositório do Onboarding — cria Client + Deal + OnboardingSubmission numa
- * transação (alternativa mais completa ao "Novo lead" simples do CRM) e
- * gerencia os 2 anexos possíveis (logotipo, materiais).
+ * Repositório do Onboarding — diagnóstico de negócio preso a um Cliente já
+ * existente (preenchido depois que o cliente vira ativo; vive na ficha do
+ * cliente, base pros projetos). NÃO cria cliente nem negócio no CRM. Cobre
+ * criar/editar/ler o diagnóstico e os 2 anexos possíveis (logotipo, materiais).
  */
 
 import { prisma } from "@/lib/prisma";
@@ -45,83 +46,55 @@ function toSubmissionDTO(
 }
 
 /**
- * Cria Negócio (Novo Lead) + o diagnóstico completo, atômico. O Cliente é
- * reaproveitado quando `input.clientId` vem preenchido (onboarding vinculado
- * a um cliente já existente do CRM, ver OnboardingForm/ClientLinkPicker) —
- * senão cria um Cliente (LEAD) novo, como sempre foi.
+ * Cria o diagnóstico de onboarding preso a um Cliente já existente. Não cria
+ * cliente nem negócio — o onboarding é feito depois que o cliente vira ativo e
+ * mora na ficha dele. Um cliente costuma ter um único onboarding (a UI só cria
+ * quando ainda não existe; senão edita — ver updateOnboarding).
  */
 export async function createOnboarding(
   input: OnboardingCreateInput,
   userId?: string,
 ): Promise<OnboardingSubmissionDTO> {
   const space = await getActiveSpaceId();
-  const { answers, clientId: linkClientId, ...clientFields } = input;
+  const { answers, clientId } = input;
 
-  const submission = await prisma.$transaction(async (tx) => {
-    let clientId: string;
-    if (linkClientId) {
-      const existing = await tx.client.findFirst({
-        where: {
-          id: linkClientId,
-          tenantId: TENANT_ID,
-          space,
-          deletedAt: null,
-        },
-        select: { id: true },
-      });
-      if (!existing) throw new NotFoundError("Cliente não encontrado");
-      clientId = existing.id;
-    } else {
-      const client = await tx.client.create({
-        data: {
-          tenantId: TENANT_ID,
-          space,
-          companyName: clientFields.companyName,
-          contactName: clientFields.contactName ?? null,
-          whatsapp: clientFields.whatsapp ?? null,
-          email: clientFields.email ?? null,
-          website: clientFields.website ?? null,
-          instagram: clientFields.instagram ?? null,
-          segment: clientFields.segment ?? null,
-          status: "LEAD",
-          createdById: userId ?? null,
-        },
-      });
-      clientId = client.id;
-    }
-
-    const position = await tx.deal.count({
-      where: { tenantId: TENANT_ID, space, stage: "NEW_LEAD", deletedAt: null },
-    });
-    const deal = await tx.deal.create({
-      data: {
-        tenantId: TENANT_ID,
-        space,
-        title: `Onboarding — ${clientFields.companyName}`,
-        clientId,
-        stage: "NEW_LEAD",
-        source: "Onboarding",
-        position,
-        createdById: userId ?? null,
-      },
-    });
-
-    const created = await tx.onboardingSubmission.create({
-      data: {
-        tenantId: TENANT_ID,
-        space,
-        clientId,
-        dealId: deal.id,
-        answers,
-        createdById: userId ?? null,
-      },
-      include: { documents: true, client: { select: { companyName: true } } },
-    });
-
-    return toSubmissionDTO(created, deal.title);
+  const client = await prisma.client.findFirst({
+    where: { id: clientId, tenantId: TENANT_ID, space, deletedAt: null },
+    select: { id: true },
   });
+  if (!client) throw new NotFoundError("Cliente não encontrado");
 
-  return submission;
+  const created = await prisma.onboardingSubmission.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      clientId: client.id,
+      answers,
+      createdById: userId ?? null,
+    },
+    include: { documents: true, client: { select: { companyName: true } } },
+  });
+  return toSubmissionDTO(created);
+}
+
+/** Atualiza as respostas de um diagnóstico já existente (editar na ficha). */
+export async function updateOnboarding(
+  id: string,
+  answers: OnboardingAnswers,
+): Promise<OnboardingSubmissionDTO> {
+  const space = await getActiveSpaceId();
+  const existing = await prisma.onboardingSubmission.findFirst({
+    where: { id, tenantId: TENANT_ID, space },
+    select: { id: true },
+  });
+  if (!existing) throw new NotFoundError("Onboarding não encontrado");
+
+  const updated = await prisma.onboardingSubmission.update({
+    where: { id },
+    data: { answers },
+    include: { documents: true, client: { select: { companyName: true } } },
+  });
+  return toSubmissionDTO(updated);
 }
 
 export async function getOnboarding(
@@ -142,21 +115,17 @@ export async function getOnboarding(
   return toSubmissionDTO(s, deal?.title);
 }
 
-/** Busca a submissão pelo negócio (usada no detalhe do Deal no board). */
-export async function getOnboardingByDealId(
-  dealId: string,
+/** Diagnóstico de um cliente (o mais recente), usado na aba Onboarding da ficha. */
+export async function getOnboardingByClientId(
+  clientId: string,
 ): Promise<OnboardingSubmissionDTO | null> {
   const space = await getActiveSpaceId();
   const s = await prisma.onboardingSubmission.findFirst({
-    where: { dealId, tenantId: TENANT_ID, space },
+    where: { clientId, tenantId: TENANT_ID, space },
     include: { documents: true, client: { select: { companyName: true } } },
+    orderBy: { createdAt: "desc" },
   });
-  if (!s) return null;
-  const deal = await prisma.deal.findUnique({
-    where: { id: dealId },
-    select: { title: true },
-  });
-  return toSubmissionDTO(s, deal?.title);
+  return s ? toSubmissionDTO(s) : null;
 }
 
 const MAX_BYTES = 15 * 1024 * 1024; // 15 MB

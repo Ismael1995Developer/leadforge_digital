@@ -116,6 +116,24 @@ function toResult(res: MpOrderResponse, paymentType?: string): PaymentResult {
   };
 }
 
+/**
+ * Vencimento do boleto = 1 DIA ÚTIL. A API Orders só aceita `expiration_time`
+ * como duração ISO-8601 (`P{n}D`) — não uma data absoluta — e interpreta como
+ * "fim do dia, n dias a partir de agora" no fuso da conta (BRT). Pra cair no
+ * próximo dia útil, `n` pula sábado/domingo (ex.: gerado na sexta → P3D = seg).
+ * Feriados nacionais NÃO são considerados (só fim de semana) — aproximação
+ * suficiente; refinar com calendário de feriados se necessário.
+ */
+function boletoExpirationTime(now: Date = new Date()): string {
+  const DAY = 24 * 60 * 60 * 1000;
+  // "Hoje" no fuso BRT (UTC-3) pra calcular o dia da semana certo no servidor.
+  const brtMs = now.getTime() - 3 * 60 * 60 * 1000;
+  let n = 1;
+  // Primeiro dia útil a partir de amanhã (0=domingo, 6=sábado).
+  while ([0, 6].includes(new Date(brtMs + n * DAY).getUTCDay())) n++;
+  return `P${n}D`;
+}
+
 // external_reference da Orders API só aceita [A-Za-z0-9_-]. Reaproveita a
 // `reference` da feature de origem (ex.: projectId do Ultratech) quando dá —
 // isso permite recuperar essa referência de volta em qualquer order.get(),
@@ -132,7 +150,9 @@ export const mercadoPagoGateway: PaymentGateway = {
     const amount = input.amount.toFixed(2);
     const isCard =
       input.paymentType === "credit_card" || input.paymentType === "debit_card";
+    const isBoleto = input.paymentType === "ticket";
 
+    const addr = input.payerAddress;
     const body = {
       type: "online",
       processing_mode: "automatic",
@@ -146,6 +166,28 @@ export const mercadoPagoGateway: PaymentGateway = {
                 type: input.payerDocType,
                 number: input.payerDocNumber,
               },
+            }
+          : {}),
+        // Boleto exige nome + endereço completo do pagador na API Orders (Pix e
+        // cartão não). O Payment Brick coleta esses dados no formulário do
+        // boleto; sem eles a order responde 400 "missing properties". `state`
+        // vira `state` do MP (o Brick manda como `federal_unit`).
+        ...(isBoleto
+          ? {
+              first_name: input.payerFirstName,
+              last_name: input.payerLastName,
+              ...(addr
+                ? {
+                    address: {
+                      zip_code: addr.zipCode,
+                      street_name: addr.streetName,
+                      street_number: addr.streetNumber,
+                      neighborhood: addr.neighborhood,
+                      city: addr.city,
+                      state: addr.state,
+                    },
+                  }
+                : {}),
             }
           : {}),
       },
@@ -171,6 +213,10 @@ export const mercadoPagoGateway: PaymentGateway = {
         payments: [
           {
             amount,
+            // Boleto vence em 1 dia útil — só libera o serviço/cobrança quando
+            // o pagamento for confirmado (status approved via webhook/polling),
+            // não ao gerar (que fica pending/waiting_payment).
+            ...(isBoleto ? { expiration_time: boletoExpirationTime() } : {}),
             payment_method: {
               id: input.paymentMethodId,
               type: input.paymentType,

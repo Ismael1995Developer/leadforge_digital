@@ -34,6 +34,21 @@ export interface CreatePaymentInput {
   /** Tipo/número do documento do pagador (Payment Brick envia). */
   payerDocType?: string;
   payerDocNumber?: string;
+  /** Nome/sobrenome do pagador. OBRIGATÓRIOS pro boleto na API Orders (o
+   *  Payment Brick coleta no formulário do boleto). */
+  payerFirstName?: string;
+  payerLastName?: string;
+  /** Endereço do pagador. OBRIGATÓRIO pro boleto na API Orders (o Payment
+   *  Brick resolve a partir do CEP). `state` = UF (o Brick chama de
+   *  `federal_unit`; o gateway faz o mapeamento). */
+  payerAddress?: {
+    zipCode?: string;
+    streetName?: string;
+    streetNumber?: string;
+    neighborhood?: string;
+    city?: string;
+    state?: string;
+  };
   /** id do emissor do cartão (Payment Brick pode enviar). */
   issuerId?: string;
   /** Referência da feature que originou (ex.: "curso:123"). */

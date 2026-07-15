@@ -30,6 +30,19 @@ const schema = z.object({
   payerEmail: z.string().trim().email("E-mail inválido").max(160),
   payerDocType: z.string().trim().max(10).optional(),
   payerDocNumber: z.string().trim().max(30).optional(),
+  // Nome + endereço do pagador — obrigatórios pro boleto (ver gateway).
+  payerFirstName: z.string().trim().max(120).optional(),
+  payerLastName: z.string().trim().max(120).optional(),
+  payerAddress: z
+    .object({
+      zipCode: z.string().trim().max(20).optional(),
+      streetName: z.string().trim().max(200).optional(),
+      streetNumber: z.string().trim().max(20).optional(),
+      neighborhood: z.string().trim().max(120).optional(),
+      city: z.string().trim().max(120).optional(),
+      state: z.string().trim().max(40).optional(),
+    })
+    .optional(),
   issuerId: z.string().trim().max(40).optional(),
   reference: z.string().trim().max(120).optional(),
   space: z.string().trim().max(40).optional(),
@@ -114,6 +127,7 @@ export async function POST(req: NextRequest) {
       statusDetail: result.statusDetail,
       method: result.method,
       pix: result.pix ?? null,
+      boleto: result.boleto ?? null,
       threeDs: result.threeDs ?? null,
     });
   } catch (error) {

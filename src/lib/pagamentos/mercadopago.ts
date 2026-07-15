@@ -132,7 +132,9 @@ export const mercadoPagoGateway: PaymentGateway = {
     const amount = input.amount.toFixed(2);
     const isCard =
       input.paymentType === "credit_card" || input.paymentType === "debit_card";
+    const isBoleto = input.paymentType === "ticket";
 
+    const addr = input.payerAddress;
     const body = {
       type: "online",
       processing_mode: "automatic",
@@ -146,6 +148,28 @@ export const mercadoPagoGateway: PaymentGateway = {
                 type: input.payerDocType,
                 number: input.payerDocNumber,
               },
+            }
+          : {}),
+        // Boleto exige nome + endereço completo do pagador na API Orders (Pix e
+        // cartão não). O Payment Brick coleta esses dados no formulário do
+        // boleto; sem eles a order responde 400 "missing properties". `state`
+        // vira `state` do MP (o Brick manda como `federal_unit`).
+        ...(isBoleto
+          ? {
+              first_name: input.payerFirstName,
+              last_name: input.payerLastName,
+              ...(addr
+                ? {
+                    address: {
+                      zip_code: addr.zipCode,
+                      street_name: addr.streetName,
+                      street_number: addr.streetNumber,
+                      neighborhood: addr.neighborhood,
+                      city: addr.city,
+                      state: addr.state,
+                    },
+                  }
+                : {}),
             }
           : {}),
       },

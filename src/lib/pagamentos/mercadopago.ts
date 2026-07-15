@@ -134,6 +134,60 @@ function boletoExpirationTime(now: Date = new Date()): string {
   return `P${n}D`;
 }
 
+// Valida o dígito verificador de CPF (11 dígitos).
+function isValidCpf(digits: string): boolean {
+  if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) return false;
+  const dv = (len: number) => {
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(digits[i]) * (len + 1 - i);
+    const r = (sum * 10) % 11;
+    return r === 10 ? 0 : r;
+  };
+  return dv(9) === Number(digits[9]) && dv(10) === Number(digits[10]);
+}
+
+// Valida o dígito verificador de CNPJ (14 dígitos).
+function isValidCnpj(digits: string): boolean {
+  if (digits.length !== 14 || /^(\d)\1{13}$/.test(digits)) return false;
+  const dv = (len: number) => {
+    const weights =
+      len === 12
+        ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+        : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(digits[i]) * weights[i];
+    const r = sum % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return dv(12) === Number(digits[12]) && dv(13) === Number(digits[13]);
+}
+
+/**
+ * Normaliza a identificação do pagador. Deriva o tipo pelo TAMANHO (11=CPF,
+ * 14=CNPJ) em vez de confiar no `payerDocType` declarado — assim um CPF válido
+ * gravado como "CNPJ" (ou vice-versa) ainda vai correto. Retorna `null` quando
+ * o documento é inválido/incompleto.
+ *
+ * ⚠️ PORQUÊ (bug real de produção): a Orders API do MP recusa o pagamento com
+ * `processing_error` (order `failed`) quando o documento do pagador é inválido
+ * — reproduzido byte a byte no sandbox (CNPJ com DV errado → processing_error;
+ * CNPJ válido → 201 + QR). O cadastro de cliente salva `cpfCnpj` como texto
+ * livre (sem validar DV), então um CNPJ digitado errado quebrava o Pix da
+ * cobrança. O Pix NÃO precisa de documento (funciona sem), então omitir um
+ * documento ruim é o certo — não bloqueia o pagamento por um dado sujo.
+ */
+export function normalizedIdentification(
+  type?: string,
+  number?: string,
+): { type: string; number: string } | null {
+  const digits = (number ?? "").replace(/\D/g, "");
+  if (digits.length === 11 && isValidCpf(digits))
+    return { type: "CPF", number: digits };
+  if (digits.length === 14 && isValidCnpj(digits))
+    return { type: "CNPJ", number: digits };
+  return null;
+}
+
 // external_reference da Orders API só aceita [A-Za-z0-9_-]. Reaproveita a
 // `reference` da feature de origem (ex.: projectId do Ultratech) quando dá —
 // isso permite recuperar essa referência de volta em qualquer order.get(),
@@ -153,6 +207,13 @@ export const mercadoPagoGateway: PaymentGateway = {
     const isBoleto = input.paymentType === "ticket";
 
     const addr = input.payerAddress;
+    // Só anexa a identificação quando o documento é VÁLIDO (DV correto) — um
+    // documento inválido faz a Orders API recusar com `processing_error`
+    // (ver normalizedIdentification). Pix funciona sem documento.
+    const identification = normalizedIdentification(
+      input.payerDocType,
+      input.payerDocNumber,
+    );
     const body = {
       type: "online",
       processing_mode: "automatic",
@@ -160,14 +221,7 @@ export const mercadoPagoGateway: PaymentGateway = {
       external_reference: orderExternalReference(input.reference),
       payer: {
         email: input.payerEmail,
-        ...(input.payerDocType && input.payerDocNumber
-          ? {
-              identification: {
-                type: input.payerDocType,
-                number: input.payerDocNumber,
-              },
-            }
-          : {}),
+        ...(identification ? { identification } : {}),
         // Boleto exige nome + endereço completo do pagador na API Orders (Pix e
         // cartão não). O Payment Brick coleta esses dados no formulário do
         // boleto; sem eles a order responde 400 "missing properties". `state`

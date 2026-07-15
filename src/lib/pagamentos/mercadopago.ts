@@ -116,6 +116,24 @@ function toResult(res: MpOrderResponse, paymentType?: string): PaymentResult {
   };
 }
 
+/**
+ * Vencimento do boleto = 1 DIA ÚTIL. A API Orders só aceita `expiration_time`
+ * como duração ISO-8601 (`P{n}D`) — não uma data absoluta — e interpreta como
+ * "fim do dia, n dias a partir de agora" no fuso da conta (BRT). Pra cair no
+ * próximo dia útil, `n` pula sábado/domingo (ex.: gerado na sexta → P3D = seg).
+ * Feriados nacionais NÃO são considerados (só fim de semana) — aproximação
+ * suficiente; refinar com calendário de feriados se necessário.
+ */
+function boletoExpirationTime(now: Date = new Date()): string {
+  const DAY = 24 * 60 * 60 * 1000;
+  // "Hoje" no fuso BRT (UTC-3) pra calcular o dia da semana certo no servidor.
+  const brtMs = now.getTime() - 3 * 60 * 60 * 1000;
+  let n = 1;
+  // Primeiro dia útil a partir de amanhã (0=domingo, 6=sábado).
+  while ([0, 6].includes(new Date(brtMs + n * DAY).getUTCDay())) n++;
+  return `P${n}D`;
+}
+
 // external_reference da Orders API só aceita [A-Za-z0-9_-]. Reaproveita a
 // `reference` da feature de origem (ex.: projectId do Ultratech) quando dá —
 // isso permite recuperar essa referência de volta em qualquer order.get(),
@@ -195,6 +213,10 @@ export const mercadoPagoGateway: PaymentGateway = {
         payments: [
           {
             amount,
+            // Boleto vence em 1 dia útil — só libera o serviço/cobrança quando
+            // o pagamento for confirmado (status approved via webhook/polling),
+            // não ao gerar (que fica pending/waiting_payment).
+            ...(isBoleto ? { expiration_time: boletoExpirationTime() } : {}),
             payment_method: {
               id: input.paymentMethodId,
               type: input.paymentType,

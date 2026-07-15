@@ -271,7 +271,9 @@ export function TarefaForm({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div
+        className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${showClients && showAssignee ? "lg:grid-cols-3" : ""}`}
+      >
         {showClients && (
           <div>
             <label className={labelCls} htmlFor="clientId">
@@ -301,9 +303,9 @@ export function TarefaForm({
             {/* Controlado (Controller) de propósito: o responsável padrão é
                 aplicado via setValue logo após o fetch da equipe, ANTES das
                 <option> renderizarem. Num <select> não-controlado o valor não
-                "cola" (volta pra "Sem responsável") — por isso o Ismael não
-                vinha pré-selecionado e a tarefa salvava sem responsável. Como
-                controlado, o valor é reaplicado a cada render. */}
+                "cola" (volta pra "Sem responsável") — por isso quem criava a
+                tarefa não vinha pré-selecionado e ela salvava sem responsável.
+                Como controlado, o valor é reaplicado a cada render. */}
             <Controller
               control={control}
               name="assigneeId"

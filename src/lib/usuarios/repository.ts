@@ -8,6 +8,7 @@ import bcrypt from "bcryptjs";
 import type { User, WorkSchedule } from "@prisma/client";
 import { NotFoundError, ConflictError } from "@/lib/api";
 import { isSpaceId, type SpaceId } from "@/lib/spaces/config";
+import { getActiveSpaceId } from "@/lib/spaces/server";
 import { defaultSchedule, sanitizeBreaks } from "./schedule";
 import type { UserDTO, WorkScheduleDTO, Role, WorkBreak } from "./types";
 import type {
@@ -36,10 +37,18 @@ export async function listUsers(): Promise<UserDTO[]> {
   return rows.map(toUserDTO);
 }
 
-/** Lista enxuta (id + nome) dos usuários ativos — para vincular responsável. */
+/**
+ * Lista enxuta (id + nome) dos usuários ativos que têm acesso ao espaço
+ * ativo — para vincular responsável a uma tarefa. Admin (spaces vazio por
+ * design) sempre aparece, já que ele acessa qualquer espaço.
+ */
 export async function listTeam(): Promise<{ id: string; name: string }[]> {
+  const space = await getActiveSpaceId();
   return prisma.user.findMany({
-    where: { active: true },
+    where: {
+      active: true,
+      OR: [{ role: "admin" }, { spaces: { has: space } }],
+    },
     orderBy: { name: "asc" },
     select: { id: true, name: true },
   });

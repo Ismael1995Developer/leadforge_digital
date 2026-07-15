@@ -81,7 +81,9 @@ export interface SpaceConfig {
   /** Exibe o módulo Reuniões (fluxo de reunião cronometrada com checklist que
    *  vira tarefas). Reutilizável em todos os espaços. */
   showMeetings?: boolean;
-  /** Permite vincular um colaborador responsável à tarefa (em vez de cliente). */
+  /** Permite vincular um colaborador responsável à tarefa (junto do cliente,
+   *  quando o espaço também tiver `showClients`, ou sozinho — ex.: MyFamily,
+   *  que não tem carteira de clientes). */
   showAssignee?: boolean;
   /** Exibe a aba "Planejamento" (contas a pagar agrupadas por mês). */
   showBillPlanning?: boolean;
@@ -148,6 +150,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showJourney: true,
     showFiles: true,
     showMeetings: true,
+    showAssignee: true,
     segments: [
       "beleza",
       "advocacia",

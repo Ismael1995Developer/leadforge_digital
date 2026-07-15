@@ -98,19 +98,57 @@ export async function POST(req: NextRequest) {
       // Erro vindo do Mercado Pago (credencial, validação, recusa). Surface a
       // mensagem/status do provedor em vez de um 500 genérico — ajuda a
       // diagnosticar e dá um retorno útil ao checkout.
+      //
+      // GOTCHA: o SDK do MP (restClient) faz `throw await response.json()` — ou
+      // seja, o erro lançado É o corpo JSON da API Orders:
+      //   { errors: [{ code, message, details: [...] }] }
+      // (sem `.status`). O código antigo lia `mp.cause[0].description` (shape da
+      // API clássica), que nunca casa com Orders → sempre caía no genérico
+      // "Falha no gateway", escondendo o motivo real (ex.: invalid_users_involved,
+      // documento inválido, etc.). Agora lê `mp.errors[0]` de verdade.
       const mp = gatewayErr as {
         status?: number;
         message?: string;
+        error?: string;
         cause?: Array<{ description?: string }>;
+        errors?: Array<{
+          code?: string;
+          message?: string;
+          details?: string[];
+        }>;
       };
+      const first = Array.isArray(mp?.errors) ? mp.errors[0] : undefined;
       const detail =
-        mp?.cause?.[0]?.description || mp?.message || "Falha no gateway.";
+        (Array.isArray(first?.details) && first.details.length
+          ? first.details.join("; ")
+          : undefined) ||
+        first?.message ||
+        first?.code ||
+        mp?.cause?.[0]?.description ||
+        mp?.message ||
+        mp?.error ||
+        "Falha no gateway.";
       console.error("[pagamentos/criar] erro do Mercado Pago:", {
         status: mp?.status,
         detail,
+        raw: (() => {
+          try {
+            return JSON.stringify(mp)?.slice(0, 600);
+          } catch {
+            return String(mp);
+          }
+        })(),
       });
+      // Erro do provedor COM corpo de erro (validação/negócio) é 4xx → devolve
+      // 422 pra o front receber o JSON com o motivo, em vez de o proxy trocar um
+      // 5xx por uma página HTML (o que quebrava o `res.json()` com "Unexpected
+      // token '<'"). Só falha de infra/rede (sem `errors`) fica 502.
       const status =
-        mp?.status && mp.status >= 400 && mp.status < 500 ? mp.status : 502;
+        mp?.status && mp.status >= 400 && mp.status < 500
+          ? mp.status
+          : first
+            ? 422
+            : 502;
       return NextResponse.json(
         { error: "Não foi possível processar o pagamento.", detail },
         { status },

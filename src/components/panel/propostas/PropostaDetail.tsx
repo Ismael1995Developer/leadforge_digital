@@ -68,6 +68,7 @@ export function PropostaDetail({
       await navigator.clipboard.writeText(message);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+      if (publicUrl) markSentIfDraft();
     } catch {
       // Clipboard may be blocked by the browser context.
     }
@@ -76,6 +77,7 @@ export function PropostaDetail({
   const openWhatsApp = () => {
     if (!publicUrl) return;
     window.open(whatsappUrl(), "_blank", "noopener,noreferrer");
+    markSentIfDraft();
   };
 
   const changeStatus = async (status: string) => {
@@ -90,6 +92,23 @@ export function PropostaDetail({
     } finally {
       setBusy(false);
     }
+  };
+
+  // Toda proposta nasce "Rascunho" — o botão de aceitar/recusar na página
+  // pública só aparece com status "Enviada" (ver ProposalResponse.tsx). Sem
+  // isto, compartilhar o link de uma proposta ainda em rascunho mostra tudo
+  // pro cliente, mas sem nenhum jeito de responder. Marca como enviada no
+  // primeiro compartilhamento de verdade (copiar ou WhatsApp) — silencioso,
+  // não bloqueia a ação principal se falhar.
+  const markSentIfDraft = () => {
+    if (proposal.status !== "DRAFT") return;
+    fetch(`/api/painel/propostas/${proposal.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "SENT" }),
+    })
+      .then(() => router.refresh())
+      .catch(() => {});
   };
 
   const registerCrm = async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { Check, Layers3, Package } from "lucide-react";
 import {
   createProposalSchema,
@@ -349,17 +349,46 @@ export function PropostaForm({
         </div>
         {linkMode === "deal" ? (
           <>
-            <select id="dealId" className={inputCls} {...register("dealId")}>
-              <option value="" className="bg-navy-950">
-                Selecione um negócio...
-              </option>
-              {deals.map((deal) => (
-                <option key={deal.id} value={deal.id} className="bg-navy-950">
-                  {deal.title}
-                  {deal.clientName ? ` — ${deal.clientName}` : ""}
-                </option>
-              ))}
-            </select>
+            {/* Controlado (Controller) de propósito, mesmo fix do Responsável
+                em TarefaForm.tsx: as <option> só existem depois do fetch de
+                /api/painel/crm — num <select> não-controlado (register), o
+                valor inicial (editar uma proposta já vinculada) não "cola" e
+                volta pra "Selecione um negócio...", apagando o vínculo se a
+                proposta for salva sem reselecionar. */}
+            <Controller
+              control={control}
+              name="dealId"
+              render={({ field }) => (
+                <select id="dealId" className={inputCls} {...field}>
+                  <option value="" className="bg-navy-950">
+                    Selecione um negócio...
+                  </option>
+                  {/* Negócio já vinculado mas que saiu da lista (fechado/
+                      perdido — TERMINAL_STAGES não entra no fetch acima):
+                      mantém visível e selecionável pra não sumir do form. */}
+                  {initial?.dealId &&
+                    !deals.some((d) => d.id === initial.dealId) && (
+                      <option value={initial.dealId} className="bg-navy-950">
+                        {initial.dealTitle ?? "Negócio"}
+                        {initial.clientName
+                          ? ` — ${initial.clientName}`
+                          : ""}{" "}
+                        (encerrado)
+                      </option>
+                    )}
+                  {deals.map((deal) => (
+                    <option
+                      key={deal.id}
+                      value={deal.id}
+                      className="bg-navy-950"
+                    >
+                      {deal.title}
+                      {deal.clientName ? ` — ${deal.clientName}` : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+            />
             {deals.length === 0 && (
               <p className="mt-1 text-xs text-navy-100/40">
                 Nenhum negócio em aberto no CRM.
@@ -367,16 +396,26 @@ export function PropostaForm({
             )}
           </>
         ) : (
-          <select id="clientId" className={inputCls} {...register("clientId")}>
-            <option value="" className="bg-navy-950">
-              Sem cliente vinculado
-            </option>
-            {clients.map((client) => (
-              <option key={client.id} value={client.id} className="bg-navy-950">
-                {client.companyName}
-              </option>
-            ))}
-          </select>
+          <Controller
+            control={control}
+            name="clientId"
+            render={({ field }) => (
+              <select id="clientId" className={inputCls} {...field}>
+                <option value="" className="bg-navy-950">
+                  Sem cliente vinculado
+                </option>
+                {clients.map((client) => (
+                  <option
+                    key={client.id}
+                    value={client.id}
+                    className="bg-navy-950"
+                  >
+                    {client.companyName}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
         )}
       </div>
 

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createClientSchema } from "@/lib/clientes/validation";
 import { maskPhone, maskCpfCnpj } from "@/utils/masks";
+import { isValidCpfCnpj } from "@/utils/documento";
 import {
   CLIENT_STATUSES,
   CLIENT_STATUS_LABELS,
@@ -102,6 +103,7 @@ export function ClienteForm({
     handleSubmit,
     setError,
     setValue,
+    getValues,
     watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
@@ -112,9 +114,26 @@ export function ClienteForm({
   const cpfCnpjReg = register("cpfCnpj");
   const personType = watch("personType");
   const isPJ = personType === "PJ";
+  const pt = personType || undefined;
+
+  // Troca o tipo de pessoa e re-mascara o documento já digitado pro formato
+  // novo (PF → CPF, PJ → CNPJ) — sem isso a máscara "não mudava" ao trocar.
+  const selectPersonType = (value: ClientPersonType) => {
+    setValue("personType", value);
+    setValue("cpfCnpj", maskCpfCnpj(getValues("cpfCnpj"), value));
+  };
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
+
+    // Documento inválido (DV errado) quebra o pagamento no Mercado Pago —
+    // bloqueia aqui na origem. Só valida quando preenchido (é opcional).
+    if (values.cpfCnpj.trim() && !isValidCpfCnpj(values.cpfCnpj, pt)) {
+      setError("cpfCnpj", {
+        message: isPJ ? "CNPJ inválido" : "CPF inválido",
+      });
+      return;
+    }
 
     const parsed = createClientSchema.safeParse(values);
     if (!parsed.success) {
@@ -149,18 +168,18 @@ export function ClienteForm({
       <div>
         <label className={labelCls}>Tipo de pessoa</label>
         <div className="inline-flex rounded-lg border border-white/10 bg-navy-950/40 p-1">
-          {CLIENT_PERSON_TYPES.map((pt) => (
+          {CLIENT_PERSON_TYPES.map((opt) => (
             <button
-              key={pt}
+              key={opt}
               type="button"
-              onClick={() => setValue("personType", pt)}
+              onClick={() => selectPersonType(opt)}
               className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                personType === pt
+                personType === opt
                   ? "bg-blue-500 text-white"
                   : "text-navy-100/60 hover:text-white"
               }`}
             >
-              {CLIENT_PERSON_TYPE_LABELS[pt]}
+              {CLIENT_PERSON_TYPE_LABELS[opt]}
             </button>
           ))}
         </div>
@@ -194,12 +213,17 @@ export function ClienteForm({
             inputMode="numeric"
             {...cpfCnpjReg}
             onChange={(e) => {
-              const masked = maskCpfCnpj(e.target.value);
+              const masked = maskCpfCnpj(e.target.value, pt);
               setValue("cpfCnpj", masked);
               e.target.value = masked;
               cpfCnpjReg.onChange(e);
             }}
           />
+          {errors.cpfCnpj && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.cpfCnpj.message}
+            </p>
+          )}
         </div>
       </div>
 

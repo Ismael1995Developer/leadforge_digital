@@ -20,6 +20,8 @@ interface AddressFieldsetProps {
   /** Cor de destaque do foco (cyan: Solar; orange: Marketing; emerald: MyFamily). */
   accent?: "cyan" | "orange" | "emerald";
   title?: string;
+  /** Mensagens de erro por campo (ex.: de validação Zod) — opcional. */
+  errors?: Partial<Record<keyof AddressValues, string>>;
 }
 
 /**
@@ -33,6 +35,7 @@ export function AddressFieldset({
   onChange,
   accent = "cyan",
   title = "Endereço",
+  errors,
 }: AddressFieldsetProps) {
   const [searching, setSearching] = useState(false);
   const [notFound, setNotFound] = useState(false);
@@ -93,6 +96,9 @@ export function AddressFieldset({
               CEP não encontrado — preencha manualmente.
             </p>
           )}
+          {errors?.cep && (
+            <p className="mt-1 text-[11px] text-red-400">{errors.cep}</p>
+          )}
         </div>
         {/* Endereço */}
         <div className="sm:col-span-4">
@@ -103,6 +109,9 @@ export function AddressFieldset({
             value={values.endereco ?? ""}
             onChange={(e) => onChange("endereco", e.target.value)}
           />
+          {errors?.endereco && (
+            <p className="mt-1 text-[11px] text-red-400">{errors.endereco}</p>
+          )}
         </div>
         {/* Número */}
         <div className="sm:col-span-2">
@@ -113,6 +122,9 @@ export function AddressFieldset({
             value={values.numero ?? ""}
             onChange={(e) => onChange("numero", e.target.value)}
           />
+          {errors?.numero && (
+            <p className="mt-1 text-[11px] text-red-400">{errors.numero}</p>
+          )}
         </div>
         {/* Complemento */}
         <div className="sm:col-span-4">
@@ -132,6 +144,9 @@ export function AddressFieldset({
             value={values.bairro ?? ""}
             onChange={(e) => onChange("bairro", e.target.value)}
           />
+          {errors?.bairro && (
+            <p className="mt-1 text-[11px] text-red-400">{errors.bairro}</p>
+          )}
         </div>
         {/* Cidade */}
         <div className="sm:col-span-3">
@@ -141,6 +156,9 @@ export function AddressFieldset({
             value={values.cidade ?? ""}
             onChange={(e) => onChange("cidade", e.target.value)}
           />
+          {errors?.cidade && (
+            <p className="mt-1 text-[11px] text-red-400">{errors.cidade}</p>
+          )}
         </div>
         {/* Estado */}
         <div className="sm:col-span-1">
@@ -153,6 +171,9 @@ export function AddressFieldset({
               onChange("estado", e.target.value.toUpperCase().slice(0, 2))
             }
           />
+          {errors?.estado && (
+            <p className="mt-1 text-[11px] text-red-400">{errors.estado}</p>
+          )}
         </div>
       </div>
     </div>

@@ -23,6 +23,16 @@ export interface CobrancaView {
   clientDocNumber: string | null;
   /** WhatsApp do cliente (quando cadastrado) — sinal antifraude opcional. */
   clientPhone: string | null;
+  /** Endereço já cadastrado (quando completo) — alimenta o payerAddress do
+   *  checkout (obrigatório pro boleto; sinal antifraude no Pix/cartão). */
+  clientAddress: {
+    zipCode: string;
+    streetName: string;
+    streetNumber: string;
+    neighborhood?: string;
+    city: string;
+    state: string;
+  } | null;
   company: CompanyInfoDTO;
   /** Nome do negócio (espaço) que está cobrando — cabeçalho da página/e-mail. */
   brandName: string;

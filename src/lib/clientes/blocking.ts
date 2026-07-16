@@ -11,6 +11,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError } from "@/lib/api";
+import { isValidCpfCnpj } from "@/utils/documento";
 
 export async function isClientBlocked(
   clientId: string | null | undefined,
@@ -33,6 +34,49 @@ export async function assertClientNotBlocked(
       "Cliente bloqueado por inadimplência. Regularize as faturas em atraso antes de criar novos lançamentos.",
     );
   }
+}
+
+/**
+ * O cliente tem os dados obrigatórios pra cobrança (documento válido +
+ * WhatsApp + endereço completo)? O Mercado Pago recusa Pix/boleto sem isso
+ * (ver lib/pagamentos) — usado pra travar a promoção automática do cliente
+ * a "Ativo" quando ele aceita uma proposta (ver lib/propostas/repository.ts)
+ * até o cadastro estar completo. Não lança — só retorna o veredito.
+ */
+export async function isClientBillingReady(
+  clientId: string | null | undefined,
+): Promise<boolean> {
+  if (!clientId) return false;
+  const c = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: {
+      personType: true,
+      cpfCnpj: true,
+      whatsapp: true,
+      zipCode: true,
+      streetName: true,
+      streetNumber: true,
+      neighborhood: true,
+      city: true,
+      state: true,
+    },
+  });
+  if (!c) return false;
+  if (!c.personType || !c.cpfCnpj || !isValidCpfCnpj(c.cpfCnpj, c.personType)) {
+    return false;
+  }
+  if (!c.whatsapp?.trim()) return false;
+  if (
+    !c.zipCode ||
+    !c.streetName ||
+    !c.streetNumber ||
+    !c.neighborhood ||
+    !c.city ||
+    !c.state
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function startOfToday(): Date {

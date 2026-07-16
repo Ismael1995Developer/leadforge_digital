@@ -92,6 +92,12 @@ export async function getInvoiceByShareToken(
           personType: true,
           cpfCnpj: true,
           whatsapp: true,
+          zipCode: true,
+          streetName: true,
+          streetNumber: true,
+          neighborhood: true,
+          city: true,
+          state: true,
         },
       },
     },
@@ -123,6 +129,25 @@ export async function getInvoiceByShareToken(
     // WhatsApp do cliente — sinal antifraude opcional pro checkout do
     // Mercado Pago (não coletado de novo, já existe no cadastro).
     clientPhone: inv.client?.whatsapp ?? null,
+    // Endereço já cadastrado — alimenta o payerAddress (obrigatório pro
+    // boleto; sinal antifraude via shipment.address no Pix/cartão). Só
+    // devolve quando os campos essenciais existem (cliente pode ser antigo,
+    // de antes do endereço virar obrigatório no cadastro).
+    clientAddress:
+      inv.client?.zipCode &&
+      inv.client?.streetName &&
+      inv.client?.streetNumber &&
+      inv.client?.city &&
+      inv.client?.state
+        ? {
+            zipCode: inv.client.zipCode,
+            streetName: inv.client.streetName,
+            streetNumber: inv.client.streetNumber,
+            neighborhood: inv.client.neighborhood ?? undefined,
+            city: inv.client.city,
+            state: inv.client.state,
+          }
+        : null,
     company,
     brandName,
   };

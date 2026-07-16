@@ -99,32 +99,43 @@ model PasswordResetToken {
 // Entidade-âncora: tarefas, CRM e financeiro se ligam a ela.
 // tenantId fixo por ora (seguro barato p/ multi-tenant futuro — PLANO §2.3).
 model Client {
-  id          String            @id @default(cuid())
-  tenantId    String            @default("leadforge")
-  space       String            @default("marketing") // espaço de trabalho: marketing | solar
-  companyName String
-  contactName String?
-  whatsapp    String?
-  email       String?
-  website     String?
-  instagram   String?
-  segment     String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
-  status      ClientStatus      @default(LEAD)
-  startDate   DateTime?
-  notes       String?
-  data        Json? // dados livres por origem (ex.: endereço, plano assinado no site)
+  id               String            @id @default(cuid())
+  tenantId         String            @default("leadforge")
+  space            String            @default("marketing") // espaço de trabalho: marketing | solar
+  companyName      String
+  contactName      String?
+  whatsapp         String?
+  email            String?
+  website          String?
+  instagram        String?
+  segment          String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
+  status           ClientStatus      @default(LEAD)
+  startDate        DateTime?
+  notes            String?
+  data             Json? // dados livres por origem (ex.: endereço, plano assinado no site)
   // Pessoa Física/Jurídica + CPF/CNPJ — usados no Gerador de Contrato (cabeçalho
   // CONTRATANTE); opcionais porque clientes antigos ainda não têm isso preenchido.
-  personType  ClientPersonType?
-  cpfCnpj     String?
+  personType       ClientPersonType?
+  cpfCnpj          String?
+  // Endereço — obrigatório no cadastro novo (junto com whatsapp/documento):
+  // o Mercado Pago exige pra boleto e usa como sinal antifraude (shipment)
+  // no Pix/cartão (ver lib/pagamentos). Nomes em inglês pra reuso direto em
+  // CreatePaymentInput.payerAddress, sem camada de tradução.
+  zipCode          String?
+  streetName       String?
+  streetNumber     String?
+  complement       String? // apto/sala/referência — opcional, não vai pro payerAddress
+  neighborhood     String?
+  city             String?
+  state            String?
   // Inadimplência: bloqueio por fatura vencida há +15 dias (independente de
   // ClientStatus). Trava novas propostas/contratos/faturas e pausa recorrentes.
-  billingBlocked   Boolean   @default(false)
+  billingBlocked   Boolean           @default(false)
   billingBlockedAt DateTime?
-  createdById String?
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-  deletedAt   DateTime? // soft delete (nunca apagar histórico)
+  createdById      String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  deletedAt        DateTime? // soft delete (nunca apagar histórico)
 
   tasks                 Task[]
   deals                 Deal[]

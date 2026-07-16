@@ -52,6 +52,18 @@ interface CheckoutBrickProps {
   payerName?: string;
   /** Telefone do pagador (ex.: WhatsApp já cadastrado). Qualquer formato. */
   payerPhone?: string;
+  /** Endereço já cadastrado do cliente — usado como FALLBACK quando o método
+   *  de pagamento não coleta endereço no próprio formulário (Pix, cartão —
+   *  só o boleto pergunta). Obrigatório pro boleto (o Brick pede de novo
+   *  nesse caso, mais atualizado); sinal antifraude opcional no Pix/cartão. */
+  payerAddress?: {
+    zipCode?: string;
+    streetName?: string;
+    streetNumber?: string;
+    neighborhood?: string;
+    city?: string;
+    state?: string;
+  };
   onResult?: (result: CheckoutResult) => void;
 }
 
@@ -186,6 +198,7 @@ export function CheckoutBrick({
   payerDocNumber,
   payerName,
   payerPhone,
+  payerAddress: payerAddressProp,
   onResult,
 }: CheckoutBrickProps) {
   const [ready, setReady] = useState(false);
@@ -229,6 +242,7 @@ export function CheckoutBrick({
         payerFirstName: splitName(payerName).first,
         payerLastName: splitName(payerName).last,
         payerPhone,
+        payerAddress: payerAddressProp,
         deviceId: getDeviceId(),
       });
       onResult?.(result);
@@ -267,6 +281,9 @@ export function CheckoutBrick({
         payerFirstName:
           formData.payer?.first_name || splitName(payerName).first,
         payerLastName: formData.payer?.last_name || splitName(payerName).last,
+        // Endereço do Brick (só o boleto pergunta, mais atualizado) tem
+        // prioridade; sem ele, cai pro endereço já cadastrado do cliente —
+        // assim cartão também manda shipment.address (sinal antifraude).
         payerAddress: addr
           ? {
               zipCode: addr.zip_code,
@@ -279,7 +296,7 @@ export function CheckoutBrick({
               city: addr.city,
               state: addr.federal_unit,
             }
-          : undefined,
+          : payerAddressProp,
         payerPhone,
         deviceId: getDeviceId(),
       });

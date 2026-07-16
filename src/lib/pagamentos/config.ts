@@ -20,6 +20,25 @@ export function mpWebhookSecret(): string {
   return process.env.MERCADOPAGO_WEBHOOK_SECRET ?? "";
 }
 
+/**
+ * Texto que aparece na fatura do cartão do pagador (`config.statement_descriptor`
+ * da Orders API). O MP recomenda ≈13 caracteres, sem acento/pontuação. Ajuda a
+ * evitar estornos (o cliente reconhece a compra) e é requisito da "Qualidade da
+ * integração". Configurável por `MERCADOPAGO_STATEMENT_DESCRIPTOR`; cai pra marca.
+ *
+ * O `normalize("NFD")` separa a letra do acento e o filtro `[^A-Za-z0-9 ]`
+ * remove tanto o acento (marca combinante) quanto qualquer pontuação.
+ */
+export function mpStatementDescriptor(): string {
+  const raw = process.env.MERCADOPAGO_STATEMENT_DESCRIPTOR || "LEADFORGE";
+  return raw
+    .normalize("NFD")
+    .replace(/[^A-Za-z0-9 ]/g, "")
+    .trim()
+    .slice(0, 13)
+    .toUpperCase();
+}
+
 /** O gateway está configurado o suficiente pra criar pagamentos? */
 export function paymentsConfigured(): boolean {
   return Boolean(mpAccessToken());

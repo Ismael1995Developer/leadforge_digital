@@ -22,21 +22,15 @@ export function mpWebhookSecret(): string {
 
 /**
  * Texto que aparece na fatura do cartão do pagador (`config.statement_descriptor`
- * da Orders API). O MP recomenda ≈13 caracteres, sem acento/pontuação. Ajuda a
- * evitar estornos (o cliente reconhece a compra) e é requisito da "Qualidade da
- * integração". Configurável por `MERCADOPAGO_STATEMENT_DESCRIPTOR`; cai pra marca.
- *
- * O `normalize("NFD")` separa a letra do acento e o filtro `[^A-Za-z0-9 ]`
- * remove tanto o acento (marca combinante) quanto qualquer pontuação.
+ * da Orders API) — fixo, é a marca do LeadForge. Ajuda a evitar estornos (o
+ * cliente reconhece a compra) e é requisito da "Qualidade da integração".
+ * Confirmado direto na API (sandbox): os 16 caracteres são aceitos sem
+ * truncar, apesar do comentário do SDK sugerir "≈10 chars" (recomendação de
+ * exibição, não limite da API). A Ultratech usa uma conta MP separada e vai
+ * ter seu próprio descriptor quando o checkout de lá for ajustado.
  */
 export function mpStatementDescriptor(): string {
-  const raw = process.env.MERCADOPAGO_STATEMENT_DESCRIPTOR || "LEADFORGE";
-  return raw
-    .normalize("NFD")
-    .replace(/[^A-Za-z0-9 ]/g, "")
-    .trim()
-    .slice(0, 13)
-    .toUpperCase();
+  return "LEADFORGEDIGITAL";
 }
 
 /** O gateway está configurado o suficiente pra criar pagamentos? */

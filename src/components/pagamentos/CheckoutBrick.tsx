@@ -33,6 +33,8 @@ export interface CheckoutResult {
   /** Desafio 3DS pendente (cartão) — abrir com <ThreeDsChallenge url=... />. */
   threeDs?: { url: string } | null;
   error?: string;
+  /** Motivo real vindo do provedor (Mercado Pago) — surfaced pra diagnóstico. */
+  detail?: string;
 }
 
 interface CheckoutBrickProps {
@@ -117,7 +119,17 @@ async function createPayment(body: CreatePaymentBody): Promise<CheckoutResult> {
     body: JSON.stringify(body),
   });
   const json = (await res.json()) as CheckoutResult;
-  if (!res.ok) throw new Error(json?.error || "Falha ao processar pagamento.");
+  if (!res.ok) {
+    // O backend agora manda o motivo real do Mercado Pago em `detail` (ver
+    // /api/pagamentos/criar). Loga o corpo inteiro no console (visível no
+    // devtools, sem expor jargão técnico pro cliente) e usa o `detail` na
+    // mensagem quando houver — ajuda a diagnosticar recusas sem depender do
+    // log do servidor.
+    console.error("[pagamentos/criar] resposta de erro:", json);
+    throw new Error(
+      json?.detail || json?.error || "Falha ao processar pagamento.",
+    );
+  }
   return json;
 }
 

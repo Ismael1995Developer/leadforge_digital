@@ -29,10 +29,23 @@ const optDate = z.preprocess(
     .optional(),
 );
 
+/** Celular BR válido: 10 (fixo) ou 11 (celular) dígitos, com ou sem máscara. */
+const isValidBrPhone = (v: string) => {
+  const d = v.replace(/\D/g, "");
+  return d.length === 10 || d.length === 11;
+};
+
 const clientObject = z.object({
   companyName: z.string().trim().min(2, "Informe o nome do negócio").max(180),
   contactName: optStr(180),
-  whatsapp: optStr(40),
+  // Obrigatório: usado no envio da cobrança e como sinal antifraude do
+  // Mercado Pago (payer.phone — ver lib/pagamentos).
+  whatsapp: z
+    .string()
+    .trim()
+    .min(1, "Informe o celular")
+    .max(40)
+    .refine(isValidBrPhone, "Celular inválido"),
   email: optEmail,
   website: optStr(255),
   instagram: optStr(120),
@@ -48,6 +61,16 @@ const clientObject = z.object({
   // de cobrar o cliente, tarde demais pra corrigir.
   personType: z.enum(["PF", "PJ"], { error: "Selecione o tipo de pessoa" }),
   cpfCnpj: z.string().trim().min(1, "Informe o CPF/CNPJ").max(20),
+  // Endereço — obrigatório pelo mesmo motivo (boleto exige; Pix/cartão usam
+  // como sinal antifraude via shipment.address). Nomes em inglês pra reuso
+  // direto em CreatePaymentInput.payerAddress.
+  zipCode: z.string().trim().min(8, "Informe um CEP válido").max(12),
+  streetName: z.string().trim().min(1, "Informe o endereço").max(200),
+  streetNumber: z.string().trim().min(1, "Informe o número").max(20),
+  complement: optStr(120),
+  neighborhood: z.string().trim().min(1, "Informe o bairro").max(120),
+  city: z.string().trim().min(1, "Informe a cidade").max(120),
+  state: z.string().trim().length(2, "UF inválida"),
   startDate: optDate,
   notes: optStr(5000),
 });

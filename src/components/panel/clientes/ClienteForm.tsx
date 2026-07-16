@@ -4,6 +4,11 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createClientSchema } from "@/lib/clientes/validation";
 import { maskPhone, maskCpfCnpj } from "@/utils/masks";
+import { formatCep } from "@/lib/cep";
+import {
+  AddressFieldset,
+  type AddressValues,
+} from "@/components/panel/forms/AddressFieldset";
 import {
   CLIENT_STATUSES,
   CLIENT_STATUS_LABELS,
@@ -30,6 +35,13 @@ export interface FormValues {
   status: ClientStatus;
   personType: ClientPersonType | "";
   cpfCnpj: string;
+  zipCode: string;
+  streetName: string;
+  streetNumber: string;
+  complement: string;
+  neighborhood: string;
+  city: string;
+  state: string;
   startDate: string;
   notes: string;
 }
@@ -45,6 +57,13 @@ const EMPTY: FormValues = {
   status: "LEAD",
   personType: "",
   cpfCnpj: "",
+  zipCode: "",
+  streetName: "",
+  streetNumber: "",
+  complement: "",
+  neighborhood: "",
+  city: "",
+  state: "",
   startDate: "",
   notes: "",
 };
@@ -61,6 +80,13 @@ function dtoToForm(c: ClientDTO): FormValues {
     status: c.status,
     personType: c.personType ?? "",
     cpfCnpj: c.cpfCnpj ? maskCpfCnpj(c.cpfCnpj, c.personType ?? undefined) : "",
+    zipCode: c.zipCode ? formatCep(c.zipCode) : "",
+    streetName: c.streetName ?? "",
+    streetNumber: c.streetNumber ?? "",
+    complement: c.complement ?? "",
+    neighborhood: c.neighborhood ?? "",
+    city: c.city ?? "",
+    state: c.state ?? "",
     startDate: c.startDate ? c.startDate.slice(0, 10) : "",
     notes: c.notes ?? "",
   };
@@ -120,6 +146,39 @@ export function ClienteForm({
   const selectPersonType = (value: ClientPersonType) => {
     setValue("personType", value);
     setValue("cpfCnpj", maskCpfCnpj(getValues("cpfCnpj"), value));
+  };
+
+  // Ponte entre o AddressFieldset compartilhado (chaves em PT-BR: cep/
+  // endereco/numero/...) e os campos do form (em inglês, iguais ao
+  // payerAddress do gateway de pagamento — ver lib/pagamentos).
+  const addressValues: AddressValues = {
+    cep: watch("zipCode"),
+    endereco: watch("streetName"),
+    numero: watch("streetNumber"),
+    complemento: watch("complement"),
+    bairro: watch("neighborhood"),
+    cidade: watch("city"),
+    estado: watch("state"),
+  };
+  const ADDRESS_FIELD_MAP: Record<keyof AddressValues, keyof FormValues> = {
+    cep: "zipCode",
+    endereco: "streetName",
+    numero: "streetNumber",
+    complemento: "complement",
+    bairro: "neighborhood",
+    cidade: "city",
+    estado: "state",
+  };
+  const handleAddressChange = (key: keyof AddressValues, value: string) => {
+    setValue(ADDRESS_FIELD_MAP[key], value, { shouldValidate: true });
+  };
+  const addressErrors: Partial<Record<keyof AddressValues, string>> = {
+    cep: errors.zipCode?.message,
+    endereco: errors.streetName?.message,
+    numero: errors.streetNumber?.message,
+    bairro: errors.neighborhood?.message,
+    cidade: errors.city?.message,
+    estado: errors.state?.message,
   };
 
   const onSubmit = async (values: FormValues) => {
@@ -239,7 +298,7 @@ export function ClienteForm({
         </div>
         <div>
           <label className={labelCls} htmlFor="whatsapp">
-            WhatsApp
+            WhatsApp *
           </label>
           <input
             id="whatsapp"
@@ -254,8 +313,20 @@ export function ClienteForm({
               whatsappReg.onChange(e);
             }}
           />
+          {errors.whatsapp && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.whatsapp.message}
+            </p>
+          )}
         </div>
       </div>
+
+      <AddressFieldset
+        values={addressValues}
+        onChange={handleAddressChange}
+        errors={addressErrors}
+        accent="orange"
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>

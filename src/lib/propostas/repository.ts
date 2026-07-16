@@ -12,7 +12,10 @@ import type { SpaceId } from "@/lib/spaces/config";
 import { createDeal, markDealWon } from "@/lib/crm/repository";
 import { createInvoice } from "@/lib/financeiro/repository";
 import { updateClient } from "@/lib/clientes/repository";
-import { assertClientNotBlocked } from "@/lib/clientes/blocking";
+import {
+  assertClientNotBlocked,
+  isClientBillingReady,
+} from "@/lib/clientes/blocking";
 import type {
   ProposalDTO,
   ProposalItem,
@@ -402,7 +405,17 @@ export async function updateProposal(
     existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
   if (becameAccepted) {
     await syncProposalInvoice(dto, userId);
-    if (dto.clientId) await updateClient(dto.clientId, { status: "ACTIVE" });
+    // Só promove o cliente a "Ativo" se o cadastro estiver completo pra
+    // cobrança (documento válido + WhatsApp + endereço — ver
+    // isClientBillingReady). Sem isso, a fatura/link de pagamento gerado
+    // pelo syncProposalInvoice acima já falharia no Mercado Pago (ver
+    // lib/pagamentos). NÃO bloqueia o aceite em si — essa é uma ação do
+    // PRÓPRIO cliente na página pública; a proposta continua sendo marcada
+    // ACCEPTED normalmente, só a promoção automática fica pendente até a
+    // equipe completar o cadastro (o cliente permanece no status atual).
+    if (dto.clientId && (await isClientBillingReady(dto.clientId))) {
+      await updateClient(dto.clientId, { status: "ACTIVE" });
+    }
     // Sai do funil ativo do CRM — o negócio que originou a proposta é
     // considerado fechado assim que o cliente aceita. `markDealWon` renumera a
     // coluna "Fechado" (não deixa a posição antiga colidir com os de lá).

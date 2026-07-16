@@ -24,13 +24,19 @@ export function mpWebhookSecret(): string {
  * Texto que aparece na fatura do cartão do pagador (`config.statement_descriptor`
  * da Orders API) — fixo, é a marca do LeadForge. Ajuda a evitar estornos (o
  * cliente reconhece a compra) e é requisito da "Qualidade da integração".
- * Confirmado direto na API (sandbox): os 16 caracteres são aceitos sem
- * truncar, apesar do comentário do SDK sugerir "≈10 chars" (recomendação de
- * exibição, não limite da API). A Ultratech usa uma conta MP separada e vai
- * ter seu próprio descriptor quando o checkout de lá for ajustado.
+ *
+ * "LEADFORGEDIGITAL" (16 chars) é aceito pela API sem erro (confirmado em
+ * sandbox — a validação da Orders API não rejeita), MAS o verificador de
+ * "Qualidade da integração" continuou marcando esse item como pendente
+ * mesmo com o valor deployado e confirmado no bundle de produção — ou seja,
+ * a API aceita, mas a análise de QUALIDADE (separada da validação) segue a
+ * recomendação de exibição do próprio SDK ("≈10 chars max") e não pontua
+ * acima disso. Encurtado pra "LEADFORGE" (9 chars) pra ficar dentro do
+ * limite recomendado. A Ultratech usa uma conta MP separada e vai ter seu
+ * próprio descriptor quando o checkout de lá for ajustado.
  */
 export function mpStatementDescriptor(): string {
-  return "LEADFORGEDIGITAL";
+  return "LEADFORGE";
 }
 
 /** O gateway está configurado o suficiente pra criar pagamentos? */

@@ -47,6 +47,13 @@ export function CobrancaCheckout({
   const [result, setResult] = useState<CheckoutResult | null>(null);
 
   const approved = result?.ok && result.status === "approved";
+  // status final "ruim" (recusado/cancelado) que a order retornou com sucesso
+  // (result.ok=true) — diferente de `!result.ok` (erro de rede/validação
+  // antes de a order existir). Sem essa checagem específica, o cliente ficava
+  // numa tela em branco: nenhuma das outras condições cobria esse caso.
+  const finalized =
+    result?.ok &&
+    (result.status === "rejected" || result.status === "cancelled");
 
   if (approved) {
     return (
@@ -94,6 +101,28 @@ export function CobrancaCheckout({
       {result && !result.ok && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           {result.error}
+          <button
+            type="button"
+            onClick={() => setResult(null)}
+            className="mt-3 block rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
+      {finalized && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <p className="font-semibold">
+            {result?.status === "cancelled"
+              ? "Pagamento cancelado."
+              : "Pagamento recusado."}
+          </p>
+          <p className="mt-1 text-red-600">
+            {result?.status === "cancelled"
+              ? "Você pode gerar uma nova cobrança quando quiser."
+              : "Verifique os dados do cartão ou tente outro meio de pagamento."}
+          </p>
           <button
             type="button"
             onClick={() => setResult(null)}

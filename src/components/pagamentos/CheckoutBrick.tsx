@@ -16,7 +16,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { initMercadoPago, Payment } from "@mercadopago/sdk-react";
-import { Loader2, Zap } from "lucide-react";
+import { Loader2, ShieldCheck, Zap } from "lucide-react";
 
 export interface CheckoutResult {
   ok: boolean;
@@ -397,6 +397,11 @@ export function CheckoutBrick({
           }}
         />
       )}
+
+      <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-slate-400">
+        <ShieldCheck className="h-3.5 w-3.5" />
+        Pagamento processado com segurança pelo Mercado Pago
+      </p>
     </div>
   );
 }

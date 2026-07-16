@@ -46,12 +46,16 @@ function normalizeMethod(paymentType?: string): string | undefined {
 }
 
 // Status de order da API Orders → nosso PaymentStatus normalizado.
+// ⚠️ GOTCHA: o MP manda "canceled" (inglês americano, 1 L) — confirmado
+// direto na API depois de cancelar uma order de verdade. A chave errada
+// ("cancelled", 2 L's) nunca batia e caía no fallback "pending" (bug real:
+// cancelar um Pix pendente voltava status "pending" em vez de "cancelled").
 const STATUS_MAP: Record<string, PaymentStatus> = {
   processed: "approved",
   action_required: "pending",
   created: "pending",
   expired: "cancelled",
-  cancelled: "cancelled",
+  canceled: "cancelled",
 };
 function normalizeStatus(
   status?: string,
@@ -375,6 +379,20 @@ export const mercadoPagoGateway: PaymentGateway = {
   async getPayment(externalId: string): Promise<PaymentResult> {
     const order = new Order(client());
     const res = (await order.get({ id: externalId })) as MpOrderResponse;
+    const paymentType = res.transactions?.payments?.[0]?.payment_method?.type;
+    return toResult(res, paymentType);
+  },
+
+  /**
+   * Cancela uma order AINDA NÃO capturada (`POST /v1/orders/{id}/cancel`) —
+   * só serve pra Pix/boleto "pending" (aguardando o pagador agir). MP recusa
+   * cancelar quando já processado (aprovado); o caller decide o que fazer
+   * com o erro (a rota já trata: guarda que só chama isso se local status
+   * ainda for "pending").
+   */
+  async cancelPayment(externalId: string): Promise<PaymentResult> {
+    const order = new Order(client());
+    const res = (await order.cancel({ id: externalId })) as MpOrderResponse;
     const paymentType = res.transactions?.payments?.[0]?.payment_method?.type;
     return toResult(res, paymentType);
   },

@@ -98,4 +98,8 @@ export interface PaymentResult {
 export interface PaymentGateway {
   createPayment(input: CreatePaymentInput): Promise<PaymentResult>;
   getPayment(externalId: string): Promise<PaymentResult>;
+  /** Cancela um pagamento AINDA NÃO capturado (Pix/boleto pending — não serve
+   *  pra estornar um pagamento já aprovado, isso é reembolso, operação
+   *  diferente). */
+  cancelPayment(externalId: string): Promise<PaymentResult>;
 }

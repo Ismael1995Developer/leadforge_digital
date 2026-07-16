@@ -46,6 +46,7 @@ export function PendingPayment({
 }: PendingPaymentProps) {
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   // O Pix e o boleto às vezes ainda não têm QR/link no resultado inicial (o
   // MP pode levar alguns segundos pra gerar) — guarda em estado pra atualizar
   // assim que o polling encontrar, mesmo enquanto o status continuar "pending".
@@ -106,6 +107,29 @@ export function PendingPayment({
       setTimeout(() => setCopied(false), 2000);
     } catch {
       // Clipboard indisponível (ex.: contexto não seguro) — ignora.
+    }
+  };
+
+  // Cancela a order ainda pendente (Pix/boleto aguardando, ou cartão em
+  // análise) — dá ao cliente uma saída pra tentar outro meio de pagamento
+  // sem precisar esperar o QR/boleto expirar sozinho.
+  const handleCancel = async () => {
+    setCancelling(true);
+    try {
+      const res = await fetch(`/api/pagamentos/${paymentId}/cancelar`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error);
+      doneRef.current = true;
+      onConfirmed({
+        status: json?.payment?.status ?? "cancelled",
+        statusDetail: json?.payment?.statusDetail,
+      });
+    } catch {
+      // Falha ao cancelar (ex.: já foi aprovado entre o clique e a chamada) —
+      // o polling normal segue rodando e vai pegar o status real.
+      setCancelling(false);
     }
   };
 
@@ -177,6 +201,16 @@ export function PendingPayment({
         {checking && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
         Aguardando confirmação do pagamento...
       </div>
+      <button
+        type="button"
+        onClick={handleCancel}
+        disabled={cancelling}
+        className={`mt-2 text-xs underline disabled:opacity-50 ${footerTextCls}`}
+      >
+        {cancelling
+          ? "Cancelando..."
+          : "Cancelar e tentar outro meio de pagamento"}
+      </button>
     </div>
   );
 }

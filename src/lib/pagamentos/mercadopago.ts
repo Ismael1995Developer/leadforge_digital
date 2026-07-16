@@ -245,9 +245,14 @@ export const mercadoPagoGateway: PaymentGateway = {
         ...(input.payerFirstName ? { first_name: input.payerFirstName } : {}),
         ...(input.payerLastName ? { last_name: input.payerLastName } : {}),
         ...(phone ? { phone } : {}),
-        // Boleto exige também o endereço completo do pagador (Pix e cartão não).
+        // payer.address: OBRIGATÓRIO pro boleto (400 sem ele); nos outros
+        // métodos é recomendação da "Qualidade da integração" (seção
+        // "Transacional" — CEP/rua/número/cidade/UF do pagador, campos
+        // payer.address.*). Enviado sempre que o endereço está disponível
+        // (boleto via form do Brick; Pix/cartão via payerAddress externo —
+        // hoje o endereço já cadastrado do cliente, ver lib/cobranca).
         // `state` vira `state` do MP (o Brick manda como `federal_unit`).
-        ...(isBoleto && addr
+        ...(addr
           ? {
               address: {
                 zip_code: addr.zipCode,

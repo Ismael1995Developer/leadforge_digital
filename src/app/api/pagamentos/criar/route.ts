@@ -44,6 +44,8 @@ const schema = z.object({
     })
     .optional(),
   issuerId: z.string().trim().max(40).optional(),
+  deviceId: z.string().trim().max(200).optional(),
+  payerPhone: z.string().trim().max(30).optional(),
   reference: z.string().trim().max(120).optional(),
   space: z.string().trim().max(40).optional(),
   // honeypot — se vier preenchido, descarta silenciosamente.

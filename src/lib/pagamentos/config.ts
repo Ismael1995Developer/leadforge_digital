@@ -20,6 +20,19 @@ export function mpWebhookSecret(): string {
   return process.env.MERCADOPAGO_WEBHOOK_SECRET ?? "";
 }
 
+/**
+ * Texto que aparece na fatura do cartão do pagador (`config.statement_descriptor`
+ * da Orders API) — fixo, é a marca do LeadForge. Ajuda a evitar estornos (o
+ * cliente reconhece a compra) e é requisito da "Qualidade da integração".
+ * Confirmado direto na API (sandbox): os 16 caracteres são aceitos sem
+ * truncar, apesar do comentário do SDK sugerir "≈10 chars" (recomendação de
+ * exibição, não limite da API). A Ultratech usa uma conta MP separada e vai
+ * ter seu próprio descriptor quando o checkout de lá for ajustado.
+ */
+export function mpStatementDescriptor(): string {
+  return "LEADFORGEDIGITAL";
+}
+
 /** O gateway está configurado o suficiente pra criar pagamentos? */
 export function paymentsConfigured(): boolean {
   return Boolean(mpAccessToken());

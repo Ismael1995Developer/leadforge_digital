@@ -21,6 +21,8 @@ export interface CobrancaView {
    *  identificação no checkout, obrigatória pro boleto. */
   clientDocType: "CPF" | "CNPJ" | null;
   clientDocNumber: string | null;
+  /** WhatsApp do cliente (quando cadastrado) — sinal antifraude opcional. */
+  clientPhone: string | null;
   company: CompanyInfoDTO;
   /** Nome do negócio (espaço) que está cobrando — cabeçalho da página/e-mail. */
   brandName: string;

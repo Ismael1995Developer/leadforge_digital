@@ -47,7 +47,20 @@ interface CheckoutBrickProps {
    *  do Brick — obrigatório pro boleto, evita o pagador ter que redigitar. */
   payerDocType?: "CPF" | "CNPJ";
   payerDocNumber?: string;
+  /** Nome do pagador (do cliente da cobrança). Vai como first/last name no Pix
+   *  — melhora a validação antifraude do MP e reduz recusas. */
+  payerName?: string;
+  /** Telefone do pagador (ex.: WhatsApp já cadastrado). Qualquer formato. */
+  payerPhone?: string;
   onResult?: (result: CheckoutResult) => void;
+}
+
+/** Quebra um nome completo em first/last (1ª palavra = first, resto = last). */
+function splitName(full?: string): { first?: string; last?: string } {
+  const parts = (full ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return {};
+  if (parts.length === 1) return { first: parts[0] };
+  return { first: parts[0], last: parts.slice(1).join(" ") };
 }
 
 const PUBLIC_KEY = process.env.NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY ?? "";
@@ -110,6 +123,36 @@ interface CreatePaymentBody {
     city?: string;
     state?: string;
   };
+  deviceId?: string;
+  payerPhone?: string;
+}
+
+// O script de segurança do MP (injetado abaixo) popula esse global com o
+// fingerprint do dispositivo. Vai pro backend e vira o header X-Meli-Session-Id.
+declare global {
+  interface Window {
+    MP_DEVICE_SESSION_ID?: string;
+  }
+}
+
+/** Device fingerprint do MP, quando o script de segurança já rodou. */
+function getDeviceId(): string | undefined {
+  return typeof window !== "undefined"
+    ? window.MP_DEVICE_SESSION_ID
+    : undefined;
+}
+
+const MP_SECURITY_SRC = "https://www.mercadopago.com/v2/security.js";
+
+/** Injeta o script de device fingerprint do MP uma vez (idempotente). */
+function loadMercadoPagoSecurity(): void {
+  if (typeof document === "undefined") return;
+  if (document.querySelector(`script[src="${MP_SECURITY_SRC}"]`)) return;
+  const s = document.createElement("script");
+  s.src = MP_SECURITY_SRC;
+  s.setAttribute("view", "home");
+  s.async = true;
+  document.body.appendChild(s);
 }
 
 async function createPayment(body: CreatePaymentBody): Promise<CheckoutResult> {
@@ -141,6 +184,8 @@ export function CheckoutBrick({
   space,
   payerDocType,
   payerDocNumber,
+  payerName,
+  payerPhone,
   onResult,
 }: CheckoutBrickProps) {
   const [ready, setReady] = useState(false);
@@ -156,6 +201,9 @@ export function CheckoutBrick({
       initMercadoPago(PUBLIC_KEY, { locale: "pt-BR" });
       mpInitialized = true;
     }
+    // Device fingerprint do MP — o script leva um instante pra popular o global;
+    // injetar já no mount dá tempo de estar pronto no clique de pagar.
+    loadMercadoPagoSecurity();
     setReady(true);
   }, []);
 
@@ -178,6 +226,10 @@ export function CheckoutBrick({
         payerEmail: email,
         payerDocType,
         payerDocNumber,
+        payerFirstName: splitName(payerName).first,
+        payerLastName: splitName(payerName).last,
+        payerPhone,
+        deviceId: getDeviceId(),
       });
       onResult?.(result);
     } catch (err) {
@@ -210,8 +262,11 @@ export function CheckoutBrick({
         payerEmail: formData.payer?.email || payerEmail,
         payerDocType: formData.payer?.identification?.type,
         payerDocNumber: formData.payer?.identification?.number,
-        payerFirstName: formData.payer?.first_name,
-        payerLastName: formData.payer?.last_name,
+        // Cartão: o Brick não coleta nome (só o boleto tem esse campo no
+        // form) — cai pro `payerName` (do cliente da cobrança) quando falta.
+        payerFirstName:
+          formData.payer?.first_name || splitName(payerName).first,
+        payerLastName: formData.payer?.last_name || splitName(payerName).last,
         payerAddress: addr
           ? {
               zipCode: addr.zip_code,
@@ -225,6 +280,8 @@ export function CheckoutBrick({
               state: addr.federal_unit,
             }
           : undefined,
+        payerPhone,
+        deviceId: getDeviceId(),
       });
       onResult?.(result);
     } catch (err) {

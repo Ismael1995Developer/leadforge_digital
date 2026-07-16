@@ -22,6 +22,8 @@ export function CobrancaCheckout({
   payerEmail,
   payerDocType,
   payerDocNumber,
+  payerName,
+  payerPhone,
 }: {
   invoiceId: string;
   amount: number;
@@ -30,6 +32,8 @@ export function CobrancaCheckout({
   payerEmail?: string | null;
   payerDocType?: "CPF" | "CNPJ" | null;
   payerDocNumber?: string | null;
+  payerName?: string | null;
+  payerPhone?: string | null;
 }) {
   const [result, setResult] = useState<CheckoutResult | null>(null);
 
@@ -128,6 +132,8 @@ export function CobrancaCheckout({
           payerEmail={payerEmail ?? undefined}
           payerDocType={payerDocType ?? undefined}
           payerDocNumber={payerDocNumber ?? undefined}
+          payerName={payerName ?? undefined}
+          payerPhone={payerPhone ?? undefined}
           onResult={setResult}
         />
       )}

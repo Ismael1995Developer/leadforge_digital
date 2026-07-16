@@ -387,6 +387,8 @@ export function BioGeneratorForm() {
                 reference={visitorToken}
                 space="marketing"
                 payerEmail={contactEmail}
+                payerName={contactName}
+                payerPhone={contactWhatsapp}
                 onResult={handleCheckoutResult}
               />
             )}

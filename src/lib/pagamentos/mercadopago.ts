@@ -13,7 +13,7 @@
 
 import crypto from "node:crypto";
 import { MercadoPagoConfig, Order } from "mercadopago";
-import { mpAccessToken } from "./config";
+import { mpAccessToken, mpStatementDescriptor } from "./config";
 import type {
   CreatePaymentInput,
   PaymentGateway,
@@ -188,6 +188,20 @@ export function normalizedIdentification(
   return null;
 }
 
+/**
+ * Extrai DDD + número de um telefone BR em qualquer formato (com/sem máscara,
+ * com/sem +55). Retorna `undefined` quando não dá pra extrair um DDD+número
+ * plausível (evita mandar lixo pro campo `payer.phone` do MP).
+ */
+export function parsePhone(
+  raw?: string,
+): { area_code: string; number: string } | undefined {
+  let d = (raw ?? "").replace(/\D/g, "");
+  if (d.length > 11 && d.startsWith("55")) d = d.slice(2);
+  if (d.length !== 10 && d.length !== 11) return undefined;
+  return { area_code: d.slice(0, 2), number: d.slice(2) };
+}
+
 // external_reference da Orders API só aceita [A-Za-z0-9_-]. Reaproveita a
 // `reference` da feature de origem (ex.: projectId do Ultratech) quando dá —
 // isso permite recuperar essa referência de volta em qualquer order.get(),
@@ -214,6 +228,8 @@ export const mercadoPagoGateway: PaymentGateway = {
       input.payerDocType,
       input.payerDocNumber,
     );
+    const phone = parsePhone(input.payerPhone);
+
     const body = {
       type: "online",
       processing_mode: "automatic",
@@ -222,47 +238,83 @@ export const mercadoPagoGateway: PaymentGateway = {
       payer: {
         email: input.payerEmail,
         ...(identification ? { identification } : {}),
-        // Boleto exige nome + endereço completo do pagador na API Orders (Pix e
-        // cartão não). O Payment Brick coleta esses dados no formulário do
-        // boleto; sem eles a order responde 400 "missing properties". `state`
-        // vira `state` do MP (o Brick manda como `federal_unit`).
-        ...(isBoleto
+        // Nome do pagador: melhora a validação antifraude e reduz recusas
+        // (recomendação da "Qualidade da integração" do MP). Boleto EXIGE (400
+        // "missing properties" sem). Enviado sempre que conhecido, todos os
+        // métodos. O Brick coleta no form; no Pix vem do cliente da cobrança.
+        ...(input.payerFirstName ? { first_name: input.payerFirstName } : {}),
+        ...(input.payerLastName ? { last_name: input.payerLastName } : {}),
+        ...(phone ? { phone } : {}),
+        // Boleto exige também o endereço completo do pagador (Pix e cartão não).
+        // `state` vira `state` do MP (o Brick manda como `federal_unit`).
+        ...(isBoleto && addr
           ? {
-              first_name: input.payerFirstName,
-              last_name: input.payerLastName,
-              ...(addr
-                ? {
-                    address: {
-                      zip_code: addr.zipCode,
-                      street_name: addr.streetName,
-                      street_number: addr.streetNumber,
-                      neighborhood: addr.neighborhood,
-                      city: addr.city,
-                      state: addr.state,
-                    },
-                  }
-                : {}),
+              address: {
+                zip_code: addr.zipCode,
+                street_name: addr.streetName,
+                street_number: addr.streetNumber,
+                neighborhood: addr.neighborhood,
+                city: addr.city,
+                state: addr.state,
+              },
             }
           : {}),
       },
-      // 3DS (cartão): a API rejeita `transaction_security` dentro do
-      // payment_method (apesar do tipo do SDK sugerir isso) — confirmado
-      // via teste direto na API. O lugar aceito de verdade é aqui,
-      // `config.online`. MP decide se pede desafio ao banco emissor
-      // conforme o risco; liability_shift transfere a responsabilidade de
-      // chargeback pra rede do cartão.
-      ...(isCard
+      // Descrição do pedido (aparece no painel do MP).
+      description: input.description,
+      // shipment: campo TOP-LEVEL da Orders API (não é `additional_info` —
+      // esse rejeita com 400 "additionalProperties not allowed" na Orders
+      // API, confirmado testando direto). Não é envio físico de fato (serviço
+      // digital) — reaproveita o MESMO endereço já coletado (hoje só no
+      // boleto), só como sinal de localização pro motor antifraude do MP.
+      // `mode: "not_specified"` porque não há entrega/frete real.
+      ...(addr && (addr.city || addr.zipCode || addr.state)
         ? {
-            config: {
+            shipment: {
+              mode: "not_specified" as const,
+              address: {
+                zip_code: addr.zipCode,
+                street_name: addr.streetName,
+                street_number: addr.streetNumber,
+                neighborhood: addr.neighborhood,
+                city: addr.city,
+                state: addr.state,
+              },
+            },
+          }
+        : {}),
+      // items: requisito da "Qualidade da integração" (title/quantity/unit_price
+      // /category_id) e insumo pra análise antifraude. Serviço digital → 1
+      // unidade, preço unitário = total. `category_id: "services"` é a categoria
+      // padrão de serviços do MP.
+      items: [
+        {
+          title: (input.description || "Pagamento").slice(0, 250),
+          quantity: 1,
+          unit_price: amount,
+          category_id: "services",
+        },
+      ],
+      config: {
+        // statement_descriptor: texto na fatura do cartão do pagador (requisito
+        // da Qualidade da integração; ajuda a evitar estornos).
+        statement_descriptor: mpStatementDescriptor(),
+        // 3DS (cartão): a API rejeita `transaction_security` dentro do
+        // payment_method (apesar do tipo do SDK sugerir isso) — confirmado via
+        // teste direto na API. O lugar aceito é aqui, `config.online`. MP decide
+        // se pede desafio ao banco emissor conforme o risco; liability_shift
+        // transfere a responsabilidade de chargeback pra rede do cartão.
+        ...(isCard
+          ? {
               online: {
                 transaction_security: {
                   validation: "on_fraud_risk",
                   liability_shift: "required",
                 },
               },
-            },
-          }
-        : {}),
+            }
+          : {}),
+      },
       transactions: {
         payments: [
           {
@@ -284,8 +336,13 @@ export const mercadoPagoGateway: PaymentGateway = {
 
     const res = (await order.create({
       body: body as Parameters<typeof order.create>[0]["body"],
-      // Idempotência: evita cobrança duplicada em retry de rede.
-      requestOptions: { idempotencyKey: crypto.randomUUID() },
+      requestOptions: {
+        // Idempotência: evita cobrança duplicada em retry de rede.
+        idempotencyKey: crypto.randomUUID(),
+        // Device fingerprint (X-Meli-Session-Id) quando o front conseguiu obter —
+        // melhora a análise de risco/aprovação do MP.
+        ...(input.deviceId ? { meliSessionId: input.deviceId } : {}),
+      },
     })) as MpOrderResponse;
 
     // Pix (QR) e boleto (ticket_url) às vezes não vêm no create síncrono (o MP

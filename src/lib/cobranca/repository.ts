@@ -91,6 +91,7 @@ export async function getInvoiceByShareToken(
           email: true,
           personType: true,
           cpfCnpj: true,
+          whatsapp: true,
         },
       },
     },
@@ -119,6 +120,9 @@ export async function getInvoiceByShareToken(
           : "CPF"
         : null,
     clientDocNumber: cpfCnpjDigits,
+    // WhatsApp do cliente — sinal antifraude opcional pro checkout do
+    // Mercado Pago (não coletado de novo, já existe no cadastro).
+    clientPhone: inv.client?.whatsapp ?? null,
     company,
     brandName,
   };

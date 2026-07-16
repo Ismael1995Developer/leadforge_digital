@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizedIdentification } from "./mercadopago";
+import { normalizedIdentification, parsePhone } from "./mercadopago";
 
 describe("normalizedIdentification", () => {
   it("aceita CPF válido e limpa a máscara", () => {
@@ -45,5 +45,38 @@ describe("normalizedIdentification", () => {
   it("retorna null quando falta o número", () => {
     expect(normalizedIdentification("CPF", undefined)).toBeNull();
     expect(normalizedIdentification(undefined, undefined)).toBeNull();
+  });
+});
+
+describe("parsePhone", () => {
+  it("extrai DDD+número de um celular mascarado", () => {
+    expect(parsePhone("(54) 99999-9999")).toEqual({
+      area_code: "54",
+      number: "999999999",
+    });
+  });
+
+  it("extrai DDD+número de um fixo mascarado", () => {
+    expect(parsePhone("(54) 3222-1111")).toEqual({
+      area_code: "54",
+      number: "32221111",
+    });
+  });
+
+  it("aceita já sem máscara e com +55", () => {
+    expect(parsePhone("5554999999999")).toEqual({
+      area_code: "54",
+      number: "999999999",
+    });
+    expect(parsePhone("54999999999")).toEqual({
+      area_code: "54",
+      number: "999999999",
+    });
+  });
+
+  it("retorna undefined pra número curto/vazio/inválido", () => {
+    expect(parsePhone("123")).toBeUndefined();
+    expect(parsePhone("")).toBeUndefined();
+    expect(parsePhone(undefined)).toBeUndefined();
   });
 });

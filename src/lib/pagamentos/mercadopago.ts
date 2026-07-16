@@ -188,6 +188,20 @@ export function normalizedIdentification(
   return null;
 }
 
+/**
+ * Extrai DDD + número de um telefone BR em qualquer formato (com/sem máscara,
+ * com/sem +55). Retorna `undefined` quando não dá pra extrair um DDD+número
+ * plausível (evita mandar lixo pro campo `payer.phone` do MP).
+ */
+export function parsePhone(
+  raw?: string,
+): { area_code: string; number: string } | undefined {
+  let d = (raw ?? "").replace(/\D/g, "");
+  if (d.length > 11 && d.startsWith("55")) d = d.slice(2);
+  if (d.length !== 10 && d.length !== 11) return undefined;
+  return { area_code: d.slice(0, 2), number: d.slice(2) };
+}
+
 // external_reference da Orders API só aceita [A-Za-z0-9_-]. Reaproveita a
 // `reference` da feature de origem (ex.: projectId do Ultratech) quando dá —
 // isso permite recuperar essa referência de volta em qualquer order.get(),
@@ -214,6 +228,8 @@ export const mercadoPagoGateway: PaymentGateway = {
       input.payerDocType,
       input.payerDocNumber,
     );
+    const phone = parsePhone(input.payerPhone);
+
     const body = {
       type: "online",
       processing_mode: "automatic",
@@ -228,6 +244,7 @@ export const mercadoPagoGateway: PaymentGateway = {
         // métodos. O Brick coleta no form; no Pix vem do cliente da cobrança.
         ...(input.payerFirstName ? { first_name: input.payerFirstName } : {}),
         ...(input.payerLastName ? { last_name: input.payerLastName } : {}),
+        ...(phone ? { phone } : {}),
         // Boleto exige também o endereço completo do pagador (Pix e cartão não).
         // `state` vira `state` do MP (o Brick manda como `federal_unit`).
         ...(isBoleto && addr
@@ -245,6 +262,27 @@ export const mercadoPagoGateway: PaymentGateway = {
       },
       // Descrição do pedido (aparece no painel do MP).
       description: input.description,
+      // shipment: campo TOP-LEVEL da Orders API (não é `additional_info` —
+      // esse rejeita com 400 "additionalProperties not allowed" na Orders
+      // API, confirmado testando direto). Não é envio físico de fato (serviço
+      // digital) — reaproveita o MESMO endereço já coletado (hoje só no
+      // boleto), só como sinal de localização pro motor antifraude do MP.
+      // `mode: "not_specified"` porque não há entrega/frete real.
+      ...(addr && (addr.city || addr.zipCode || addr.state)
+        ? {
+            shipment: {
+              mode: "not_specified" as const,
+              address: {
+                zip_code: addr.zipCode,
+                street_name: addr.streetName,
+                street_number: addr.streetNumber,
+                neighborhood: addr.neighborhood,
+                city: addr.city,
+                state: addr.state,
+              },
+            },
+          }
+        : {}),
       // items: requisito da "Qualidade da integração" (title/quantity/unit_price
       // /category_id) e insumo pra análise antifraude. Serviço digital → 1
       // unidade, preço unitário = total. `category_id: "services"` é a categoria

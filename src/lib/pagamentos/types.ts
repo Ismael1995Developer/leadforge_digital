@@ -54,6 +54,9 @@ export interface CreatePaymentInput {
   /** Device fingerprint do MP (window.MP_DEVICE_SESSION_ID). Vai como header
    *  X-Meli-Session-Id — requisito da Qualidade da integração, melhora aprovação. */
   deviceId?: string;
+  /** Telefone do pagador (ex.: WhatsApp já cadastrado). Qualquer formato — o
+   *  gateway extrai DDD+número. */
+  payerPhone?: string;
   /** Referência da feature que originou (ex.: "curso:123"). */
   reference?: string;
   /** Espaço de origem (marketing/solar/particular…). */

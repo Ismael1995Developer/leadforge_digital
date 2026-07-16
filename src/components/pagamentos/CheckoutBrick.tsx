@@ -50,6 +50,8 @@ interface CheckoutBrickProps {
   /** Nome do pagador (do cliente da cobrança). Vai como first/last name no Pix
    *  — melhora a validação antifraude do MP e reduz recusas. */
   payerName?: string;
+  /** Telefone do pagador (ex.: WhatsApp já cadastrado). Qualquer formato. */
+  payerPhone?: string;
   onResult?: (result: CheckoutResult) => void;
 }
 
@@ -122,6 +124,7 @@ interface CreatePaymentBody {
     state?: string;
   };
   deviceId?: string;
+  payerPhone?: string;
 }
 
 // O script de segurança do MP (injetado abaixo) popula esse global com o
@@ -182,6 +185,7 @@ export function CheckoutBrick({
   payerDocType,
   payerDocNumber,
   payerName,
+  payerPhone,
   onResult,
 }: CheckoutBrickProps) {
   const [ready, setReady] = useState(false);
@@ -224,6 +228,7 @@ export function CheckoutBrick({
         payerDocNumber,
         payerFirstName: splitName(payerName).first,
         payerLastName: splitName(payerName).last,
+        payerPhone,
         deviceId: getDeviceId(),
       });
       onResult?.(result);
@@ -257,8 +262,11 @@ export function CheckoutBrick({
         payerEmail: formData.payer?.email || payerEmail,
         payerDocType: formData.payer?.identification?.type,
         payerDocNumber: formData.payer?.identification?.number,
-        payerFirstName: formData.payer?.first_name,
-        payerLastName: formData.payer?.last_name,
+        // Cartão: o Brick não coleta nome (só o boleto tem esse campo no
+        // form) — cai pro `payerName` (do cliente da cobrança) quando falta.
+        payerFirstName:
+          formData.payer?.first_name || splitName(payerName).first,
+        payerLastName: formData.payer?.last_name || splitName(payerName).last,
         payerAddress: addr
           ? {
               zipCode: addr.zip_code,
@@ -272,6 +280,7 @@ export function CheckoutBrick({
               state: addr.federal_unit,
             }
           : undefined,
+        payerPhone,
         deviceId: getDeviceId(),
       });
       onResult?.(result);

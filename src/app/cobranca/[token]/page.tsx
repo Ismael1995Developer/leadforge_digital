@@ -39,6 +39,7 @@ export default async function CobrancaPage({ params }: Params) {
     clientEmail,
     clientDocType,
     clientDocNumber,
+    clientPhone,
     company,
     brandName,
   } = view;
@@ -109,6 +110,7 @@ export default async function CobrancaPage({ params }: Params) {
                 payerDocType={clientDocType}
                 payerDocNumber={clientDocNumber}
                 payerName={clientName}
+                payerPhone={clientPhone}
               />
             )}
           </div>

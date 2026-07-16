@@ -88,6 +88,7 @@ export function CheckoutTeste() {
                   qrCode={result.pix?.qrCode}
                   boletoUrl={result.boleto?.ticketUrl}
                   paymentId={result.id}
+                  dark
                   onConfirmed={(r) =>
                     setResult((prev) =>
                       prev

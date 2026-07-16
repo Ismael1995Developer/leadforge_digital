@@ -44,7 +44,13 @@ const schema = z.object({
     })
     .optional(),
   issuerId: z.string().trim().max(40).optional(),
-  deviceId: z.string().trim().max(200).optional(),
+  // Device fingerprint do MP (window.MP_DEVICE_SESSION_ID). O valor REAL tem
+  // ~231 chars ("armor.<hash>.<hash>") — o max(200) anterior rejeitava TODO
+  // pagamento em produção com 400 "Dados inválidos" (só passava nos testes
+  // locais porque eu usava um device id falso curto). Limite generoso +
+  // `.catch(undefined)`: um device id estranho/gigante NUNCA deve derrubar um
+  // pagamento — é só um sinal antifraude opcional, melhor descartar que barrar.
+  deviceId: z.string().trim().max(1000).optional().catch(undefined),
   payerPhone: z.string().trim().max(30).optional(),
   reference: z.string().trim().max(120).optional(),
   space: z.string().trim().max(40).optional(),

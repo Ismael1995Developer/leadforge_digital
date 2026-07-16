@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createClientSchema } from "@/lib/clientes/validation";
 import { maskPhone, maskCpfCnpj } from "@/utils/masks";
-import { isValidCpfCnpj } from "@/utils/documento";
 import {
   CLIENT_STATUSES,
   CLIENT_STATUS_LABELS,
@@ -61,7 +60,7 @@ function dtoToForm(c: ClientDTO): FormValues {
     segment: c.segment ?? "",
     status: c.status,
     personType: c.personType ?? "",
-    cpfCnpj: c.cpfCnpj ? maskCpfCnpj(c.cpfCnpj) : "",
+    cpfCnpj: c.cpfCnpj ? maskCpfCnpj(c.cpfCnpj, c.personType ?? undefined) : "",
     startDate: c.startDate ? c.startDate.slice(0, 10) : "",
     notes: c.notes ?? "",
   };
@@ -126,15 +125,9 @@ export function ClienteForm({
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
 
-    // Documento inválido (DV errado) quebra o pagamento no Mercado Pago —
-    // bloqueia aqui na origem. Só valida quando preenchido (é opcional).
-    if (values.cpfCnpj.trim() && !isValidCpfCnpj(values.cpfCnpj, pt)) {
-      setError("cpfCnpj", {
-        message: isPJ ? "CNPJ inválido" : "CPF inválido",
-      });
-      return;
-    }
-
+    // Tipo de pessoa + CPF/CNPJ válido são obrigatórios (schema) — documento
+    // ausente/inválido faz o Mercado Pago recusar o Pix/boleto na cobrança
+    // (ver lib/pagamentos). O schema é a fonte única de verdade dessa regra.
     const parsed = createClientSchema.safeParse(values);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
@@ -166,7 +159,7 @@ export function ClienteForm({
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <div>
-        <label className={labelCls}>Tipo de pessoa</label>
+        <label className={labelCls}>Tipo de pessoa *</label>
         <div className="inline-flex rounded-lg border border-white/10 bg-navy-950/40 p-1">
           {CLIENT_PERSON_TYPES.map((opt) => (
             <button
@@ -183,6 +176,11 @@ export function ClienteForm({
             </button>
           ))}
         </div>
+        {errors.personType && (
+          <p className="mt-1 text-xs text-red-400">
+            {errors.personType.message}
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -204,7 +202,7 @@ export function ClienteForm({
         </div>
         <div>
           <label className={labelCls} htmlFor="cpfCnpj">
-            {isPJ ? "CNPJ" : "CPF"}
+            {isPJ ? "CNPJ *" : "CPF *"}
           </label>
           <input
             id="cpfCnpj"

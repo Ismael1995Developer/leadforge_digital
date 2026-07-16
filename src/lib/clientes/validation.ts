@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { isValidCpfCnpj } from "@/utils/documento";
 
 /** "" / null / undefined → undefined; caso contrário mantém o valor. */
 const emptyToUndef = (v: unknown): unknown =>
@@ -40,16 +41,39 @@ const clientObject = z.object({
     emptyToUndef,
     z.enum(["LEAD", "NEGOTIATION", "ACTIVE", "PAUSED", "CANCELLED"]).optional(),
   ),
-  // Usados no Gerador de Contrato (cabeçalho CONTRATANTE); opcionais porque
-  // clientes antigos ainda não têm isso preenchido.
-  personType: z.preprocess(emptyToUndef, z.enum(["PF", "PJ"]).optional()),
-  cpfCnpj: optStr(20),
+  // Obrigatórios: usados no Gerador de Contrato (cabeçalho CONTRATANTE) e,
+  // principalmente, na Cobrança — o Mercado Pago recusa o Pix/boleto quando o
+  // documento do pagador está ausente ou inválido (ver lib/pagamentos). Sem
+  // isso obrigatório no cadastro, um CNPJ digitado errado só quebrava na hora
+  // de cobrar o cliente, tarde demais pra corrigir.
+  personType: z.enum(["PF", "PJ"], { error: "Selecione o tipo de pessoa" }),
+  cpfCnpj: z.string().trim().min(1, "Informe o CPF/CNPJ").max(20),
   startDate: optDate,
   notes: optStr(5000),
 });
 
-export const createClientSchema = clientObject;
-export const updateClientSchema = clientObject.partial();
+/** Valida que `cpfCnpj` bate com o dígito verificador esperado pro
+ *  `personType` informado — mesma regra que o gateway de pagamento aplica
+ *  (ver lib/pagamentos/mercadopago.ts normalizedIdentification). Só roda
+ *  quando pelo menos um dos dois campos está no payload, pra não quebrar um
+ *  PATCH parcial que não mexe neles. */
+function withDocValidation<T extends z.ZodObject<z.ZodRawShape>>(schema: T) {
+  return schema.superRefine((data, ctx) => {
+    const cpfCnpj = (data as { cpfCnpj?: string }).cpfCnpj;
+    const personType = (data as { personType?: "PF" | "PJ" }).personType;
+    if (cpfCnpj === undefined && personType === undefined) return;
+    if (!cpfCnpj || !isValidCpfCnpj(cpfCnpj, personType)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cpfCnpj"],
+        message: personType === "PJ" ? "CNPJ inválido" : "CPF inválido",
+      });
+    }
+  });
+}
+
+export const createClientSchema = withDocValidation(clientObject);
+export const updateClientSchema = withDocValidation(clientObject.partial());
 
 export type ClientCreateInput = z.infer<typeof createClientSchema>;
 export type ClientUpdateInput = z.infer<typeof updateClientSchema>;

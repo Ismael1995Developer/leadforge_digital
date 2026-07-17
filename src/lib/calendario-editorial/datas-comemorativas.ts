@@ -100,3 +100,21 @@ export function getDatasComemorativasDoMes(
   const prefix = `${year}-${String(month).padStart(2, "0")}`;
   return getDatasComemorativas(year).filter((d) => d.date.startsWith(prefix));
 }
+
+/** Converte datas customizadas (MM-DD) para o mesmo formato, dado um ano. */
+export function mergeCustomHolidays(
+  year: number,
+  builtIn: DataComemorativa[],
+  custom: { monthDay: string; nome: string }[],
+): DataComemorativa[] {
+  const all = [...builtIn];
+  const existing = new Set(builtIn.map((d) => `${d.date}|${d.nome}`));
+  for (const c of custom) {
+    const date = `${year}-${c.monthDay}`;
+    const key = `${date}|${c.nome}`;
+    if (!existing.has(key)) {
+      all.push({ date, nome: c.nome });
+    }
+  }
+  return all.sort((a, b) => a.date.localeCompare(b.date));
+}

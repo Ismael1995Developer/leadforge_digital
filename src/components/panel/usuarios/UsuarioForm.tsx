@@ -19,7 +19,10 @@ import {
 import {
   VINCULO_TIPOS,
   VINCULO_TIPO_LABELS,
+  DEPARTAMENTOS,
+  DEPARTAMENTO_LABELS,
   type VinculoTipo,
+  type Departamento,
   type UserSpaceRoleDTO,
 } from "@/lib/vinculos/types";
 import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
@@ -29,6 +32,7 @@ interface VinculoRow {
   space: SpaceId;
   tipo: VinculoTipo;
   cargo: string;
+  departamentos: string[];
   salary: string;
   profitSharePercent: string;
   dueDay: string;
@@ -86,6 +90,7 @@ export function UsuarioForm({
             space: r.space,
             tipo: r.tipo,
             cargo: r.cargo ?? "",
+            departamentos: r.departamentos ?? [],
             salary: r.salary != null ? formatCurrencyValue(r.salary) : "",
             profitSharePercent:
               r.profitSharePercent != null ? String(r.profitSharePercent) : "",
@@ -111,6 +116,7 @@ export function UsuarioForm({
         space: next.id,
         tipo: "CLT",
         cargo: "",
+        departamentos: [],
         salary: "",
         profitSharePercent: "",
         dueDay: "",
@@ -189,6 +195,7 @@ export function UsuarioForm({
         space: v.space,
         tipo: v.tipo,
         cargo: v.cargo.trim() || undefined,
+        departamentos: v.departamentos,
         salary: v.tipo === "SOCIO" ? undefined : parseMasked(v.salary),
         profitSharePercent:
           v.tipo === "SOCIO"
@@ -470,6 +477,39 @@ export function UsuarioForm({
                         updateVinculo(i, { cargo: e.target.value })
                       }
                     />
+                  </div>
+                  {/* Departamentos / Responsabilidades */}
+                  <div className="mb-2">
+                    <label className="mb-1 block text-[11px] text-navy-100/40">
+                      Responsabilidades
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DEPARTAMENTOS.map((dep) => {
+                        const active = v.departamentos.includes(dep);
+                        return (
+                          <button
+                            key={dep}
+                            type="button"
+                            onClick={() =>
+                              updateVinculo(i, {
+                                departamentos: active
+                                  ? v.departamentos.filter(
+                                      (d: string) => d !== dep,
+                                    )
+                                  : [...v.departamentos, dep],
+                              })
+                            }
+                            className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                              active
+                                ? "border-orange-400/40 bg-orange-500/15 text-orange-200"
+                                : "border-white/10 text-navy-100/50 hover:bg-white/5 hover:text-white"
+                            }`}
+                          >
+                            {DEPARTAMENTO_LABELS[dep as Departamento]}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   <div className="flex items-end gap-2">
                     {v.tipo === "SOCIO" ? (

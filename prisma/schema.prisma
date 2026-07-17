@@ -47,6 +47,7 @@ model UserSpaceRole {
   space              String
   tipo               VinculoTipo
   cargo              String?
+  departamentos      String[]    @default([])
   salary             Decimal?    @db.Decimal(10, 2) // CLT | TERCEIRO
   profitSharePercent Decimal?    @db.Decimal(5, 2) // SOCIO (0-100)
   dueDay             Int? // dia de vencimento do salário (1-31), default 5
@@ -1317,6 +1318,22 @@ model Coupon {
 
   @@unique([tenantId, space, code])
   @@index([tenantId, space, active])
+}
+
+// ---------- DATAS COMEMORATIVAS CUSTOMIZADAS ----------
+// Datas comemorativas adicionadas pelo admin em Configurações. Somam-se às
+// datas built-in (lib/calendario-editorial/datas-comemorativas.ts) e aparecem
+// no calendário editorial de TODOS os clientes. O campo `monthDay` guarda
+// "MM-DD" para repetir todo ano automaticamente.
+model CustomHoliday {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  monthDay  String // "MM-DD" — repetível todo ano
+  nome      String
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, monthDay, nome])
+  @@index([tenantId])
 }
 
 // ---------- DADOS DA EMPRESA (Configurações) ----------

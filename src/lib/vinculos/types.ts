@@ -16,14 +16,42 @@ export const VINCULO_TIPO_LABELS: Record<VinculoTipo, string> = {
   TERCEIRO: "Terceiro",
 };
 
+export const DEPARTAMENTOS = [
+  "social_midia",
+  "financeiro",
+  "analista_sistemas",
+  "web_site",
+  "comercial",
+  "atendimento",
+  "design",
+] as const;
+
+export type Departamento = (typeof DEPARTAMENTOS)[number];
+
+export const DEPARTAMENTO_LABELS: Record<Departamento, string> = {
+  social_midia: "Social Mídia",
+  financeiro: "Financeiro",
+  analista_sistemas: "Analista de Sistemas",
+  web_site: "Web Site",
+  comercial: "Comercial",
+  atendimento: "Atendimento",
+  design: "Design",
+};
+
 export interface UserSpaceRoleDTO
   extends Omit<
     UserSpaceRole,
-    "space" | "salary" | "profitSharePercent" | "createdAt" | "updatedAt"
+    | "space"
+    | "salary"
+    | "profitSharePercent"
+    | "departamentos"
+    | "createdAt"
+    | "updatedAt"
   > {
   space: SpaceId;
   salary: number | null;
   profitSharePercent: number | null;
+  departamentos: string[];
   createdAt: string;
   updatedAt: string;
 }

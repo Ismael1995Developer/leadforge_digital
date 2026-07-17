@@ -1,14 +1,11 @@
 name: CI - Build, Format, Typecheck, Lint & Test
 
-# Gate de qualidade que roda em TODA branch e PR (não publica nada).
-# Garante que o código compila, está formatado, tipado, sem erros de lint
-# e com os testes passando antes de chegar na main (onde o deploy dispara).
+# Gate de qualidade — roda só na main (merge de PR ou push direto).
+# Testes locais cobrem branches; o CI valida o estado final antes do deploy.
 
 on:
   push:
-    branches: ["**"]
-  pull_request:
-    branches: ["**"]
+    branches: ["main"]
 
 # Cancela execuções antigas da mesma branch quando chega um push novo.
 concurrency:

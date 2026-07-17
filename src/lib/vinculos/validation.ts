@@ -26,6 +26,7 @@ export const userSpaceRoleSchema = z.object({
   space: spaceEnum,
   tipo: z.enum(["SOCIO", "CLT", "TERCEIRO"]),
   cargo: optStr(120),
+  departamentos: z.array(z.string().trim().max(60)).max(10).default([]),
   salary: optNum,
   profitSharePercent: z.preprocess(
     (v) => (v === "" || v === null || v === undefined ? undefined : v),

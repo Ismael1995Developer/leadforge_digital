@@ -52,6 +52,7 @@ function toDTO(r: UserSpaceRole): UserSpaceRoleDTO {
     salary: r.salary == null ? null : Number(r.salary),
     profitSharePercent:
       r.profitSharePercent == null ? null : Number(r.profitSharePercent),
+    departamentos: r.departamentos ?? [],
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
   };
@@ -133,6 +134,7 @@ export async function replaceUserSpaceRoles(
     const data = {
       tipo: row.tipo,
       cargo: row.cargo ?? null,
+      departamentos: row.departamentos ?? [],
       salary: row.tipo === "SOCIO" ? null : (row.salary ?? null),
       profitSharePercent:
         row.tipo === "SOCIO" ? (row.profitSharePercent ?? null) : null,

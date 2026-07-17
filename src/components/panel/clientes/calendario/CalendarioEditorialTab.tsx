@@ -3,7 +3,11 @@
 import { useEffect, useState, useCallback } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { MONTHS } from "@/lib/campanhas/constants";
-import { getDatasComemorativasDoMes } from "@/lib/calendario-editorial/datas-comemorativas";
+import {
+  getDatasComemorativasDoMes,
+  mergeCustomHolidays,
+  type DataComemorativa,
+} from "@/lib/calendario-editorial/datas-comemorativas";
 import type { ContentPostDTO } from "@/lib/calendario-editorial/types";
 import { CalendarioGrid } from "./CalendarioGrid";
 import { PostFormModal } from "./PostFormModal";
@@ -21,6 +25,9 @@ export function CalendarioEditorialTab({
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [posts, setPosts] = useState<ContentPostDTO[]>([]);
+  const [customHolidays, setCustomHolidays] = useState<
+    { monthDay: string; nome: string }[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<{
     date: string;
@@ -47,6 +54,15 @@ export function CalendarioEditorialTab({
     fetchPosts();
   }, [fetchPosts]);
 
+  useEffect(() => {
+    fetch("/api/painel/configuracoes/datas-comemorativas")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.holidays) setCustomHolidays(j.holidays);
+      })
+      .catch(() => {});
+  }, []);
+
   const goPrevMonth = () => {
     if (month === 1) {
       setMonth(12);
@@ -65,7 +81,14 @@ export function CalendarioEditorialTab({
     }
   };
 
-  const holidays = getDatasComemorativasDoMes(year, month);
+  const builtInHolidays = getDatasComemorativasDoMes(year, month);
+  const holidays: DataComemorativa[] = mergeCustomHolidays(
+    year,
+    builtInHolidays,
+    customHolidays.filter((c) =>
+      c.monthDay.startsWith(`${String(month).padStart(2, "0")}-`),
+    ),
+  );
 
   const yearOptions = Array.from(
     { length: YEAR_RANGE * 2 + 1 },

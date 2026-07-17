@@ -5,11 +5,11 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { ContentPost } from "@prisma/client";
+import type { ContentPost, ContentPostMedia } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getClient } from "@/lib/clientes/repository";
-import type { ContentPostDTO } from "./types";
+import type { ContentPostDTO, ContentPostMediaDTO } from "./types";
 import type {
   ContentPostCreateInput,
   ContentPostUpdateInput,
@@ -17,7 +17,24 @@ import type {
 
 const TENANT_ID = "leadforge";
 
-function toDTO(p: ContentPost): ContentPostDTO {
+const mediaInclude = {
+  media: { orderBy: { position: "asc" as const } },
+};
+
+type ContentPostWithMedia = ContentPost & { media: ContentPostMedia[] };
+
+function toMediaDTO(m: ContentPostMedia): ContentPostMediaDTO {
+  return {
+    id: m.id,
+    fileName: m.fileName,
+    mimeType: m.mimeType,
+    size: m.size,
+    position: m.position,
+    kind: m.mimeType.startsWith("video/") ? "video" : "image",
+  };
+}
+
+function toDTO(p: ContentPostWithMedia): ContentPostDTO {
   return {
     id: p.id,
     clientId: p.clientId,
@@ -30,6 +47,7 @@ function toDTO(p: ContentPost): ContentPostDTO {
     status: p.status,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
+    media: p.media.map(toMediaDTO),
   };
 }
 
@@ -56,6 +74,7 @@ export async function listContentPosts(
       date: { gte: start, lt: end },
     },
     orderBy: { date: "asc" },
+    include: mediaInclude,
   });
   return rows.map(toDTO);
 }
@@ -81,6 +100,7 @@ export async function createContentPost(
       postType: input.postType || null,
       status: input.status,
     },
+    include: mediaInclude,
   });
   return toDTO(p);
 }
@@ -117,6 +137,7 @@ export async function updateContentPost(
         : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
     },
+    include: mediaInclude,
   });
   return toDTO(p);
 }
@@ -128,4 +149,9 @@ export async function deleteContentPost(id: string): Promise<void> {
     where: { id },
     data: { deletedAt: new Date() },
   });
+}
+
+/** Confirma que o post existe (mesmo escopo tenant/space) — usado pelo módulo de mídia. */
+export async function assertContentPostExists(id: string): Promise<void> {
+  await getContentPostOrThrow(id);
 }

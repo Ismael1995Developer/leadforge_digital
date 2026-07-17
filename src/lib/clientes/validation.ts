@@ -49,6 +49,7 @@ const clientObject = z.object({
   email: optEmail,
   website: optStr(255),
   instagram: optStr(120),
+  facebook: optStr(120),
   segment: optStr(120),
   status: z.preprocess(
     emptyToUndef,
@@ -73,6 +74,7 @@ const clientObject = z.object({
   state: z.string().trim().length(2, "UF inválida"),
   startDate: optDate,
   notes: optStr(5000),
+  strategic: z.boolean().optional(),
 });
 
 /** Valida que `cpfCnpj` bate com o dígito verificador esperado pro

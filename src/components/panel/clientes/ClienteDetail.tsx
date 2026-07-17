@@ -11,13 +11,22 @@ import {
   Phone,
   Globe,
   Instagram,
+  Facebook,
   Lock,
   Unlock,
+  Image as ImageIcon,
+  Upload,
+  X,
+  Copy,
+  Check,
+  IdCard,
+  MapPin,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ClienteForm } from "./ClienteForm";
 import { ClientStatusBadge } from "./ClientStatusBadge";
 import { CalendarioEditorialTab } from "./calendario/CalendarioEditorialTab";
+import { CLIENT_PERSON_TYPE_LABELS } from "@/lib/clientes/types";
 import type { ClientDTO } from "@/lib/clientes/types";
 import type { SpaceId } from "@/lib/spaces/config";
 
@@ -26,31 +35,61 @@ function Field({
   label,
   value,
   href,
+  copyValue,
 }: {
   icon?: React.ElementType;
   label: string;
   value?: string | null;
   href?: string;
+  /** Valor copiado ao clicar; omita para desabilitar o botão de copiar. */
+  copyValue?: string | null;
 }) {
+  const [copied, setCopied] = useState(false);
   if (!value) return null;
+
+  const copy = async () => {
+    if (!copyValue) return;
+    try {
+      await navigator.clipboard.writeText(copyValue);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard pode estar bloqueado pelo navegador.
+    }
+  };
+
   return (
-    <div className="flex items-start gap-3 py-2">
+    <div className="group flex items-start gap-3 py-2">
       {Icon && <Icon className="mt-0.5 h-4 w-4 shrink-0 text-orange-400/70" />}
-      <div>
+      <div className="min-w-0 flex-1">
         <p className="text-xs text-navy-100/40">{label}</p>
         {href ? (
           <a
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm text-cyan-300 hover:underline"
+            className="break-words text-sm text-cyan-300 hover:underline"
           >
             {value}
           </a>
         ) : (
-          <p className="text-sm text-white">{value}</p>
+          <p className="break-words text-sm text-white">{value}</p>
         )}
       </div>
+      {copyValue && (
+        <button
+          type="button"
+          onClick={copy}
+          title="Copiar"
+          className="shrink-0 rounded-md p-1.5 text-navy-100/30 opacity-0 transition-all hover:bg-white/10 hover:text-white group-hover:opacity-100"
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5 text-emerald-400" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+        </button>
+      )}
     </div>
   );
 }
@@ -74,6 +113,8 @@ export function ClienteDetail({
   const [deleting, setDeleting] = useState(false);
   const [tab, setTab] = useState<"dados" | "calendario">("dados");
   const [togglingBlock, setTogglingBlock] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
   const showCalendario = spaceId === "marketing";
 
   const fetchClient = async () => {
@@ -127,6 +168,43 @@ export function ClienteDetail({
     }
   };
 
+  const uploadCaseImage = async (file: File) => {
+    setUploadingImage(true);
+    setImageError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(`/api/painel/clientes/${id}/case-imagem`, {
+        method: "POST",
+        body: form,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Erro ao enviar imagem");
+      setClient(json.client);
+    } catch (e) {
+      setImageError(e instanceof Error ? e.message : "Erro ao enviar imagem");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const removeCaseImage = async () => {
+    setUploadingImage(true);
+    setImageError(null);
+    try {
+      const res = await fetch(`/api/painel/clientes/${id}/case-imagem`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Erro ao remover imagem");
+      setClient(json.client);
+    } catch (e) {
+      setImageError(e instanceof Error ? e.message : "Erro ao remover imagem");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   const blockDateLabel = (iso: string) =>
     new Date(iso).toLocaleDateString("pt-BR");
 
@@ -155,11 +233,32 @@ export function ClienteDetail({
   const igLink = client.instagram
     ? `https://instagram.com/${client.instagram.replace(/^@/, "")}`
     : undefined;
+  const fbLink = client.facebook
+    ? client.facebook.startsWith("http")
+      ? client.facebook
+      : `https://facebook.com/${client.facebook.replace(/^@/, "")}`
+    : undefined;
   const siteLink = client.website
     ? client.website.startsWith("http")
       ? client.website
       : `https://${client.website}`
     : undefined;
+  const caseImageUrl = client.caseImagePath
+    ? `/api/public/clientes/${client.id}/case-imagem`
+    : null;
+  const fullAddress = client.streetName
+    ? [
+        `${client.streetName}, ${client.streetNumber ?? "s/n"}`,
+        client.complement,
+        client.neighborhood,
+        client.city && client.state
+          ? `${client.city}/${client.state}`
+          : (client.city ?? client.state),
+        client.zipCode ? `CEP ${client.zipCode}` : null,
+      ]
+        .filter(Boolean)
+        .join(" — ")
+    : null;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
@@ -290,29 +389,132 @@ export function ClienteDetail({
               label="WhatsApp"
               value={client.whatsapp}
               href={waLink}
+              copyValue={client.whatsapp}
             />
             <Field
               icon={Mail}
               label="E-mail"
               value={client.email}
               href={client.email ? `mailto:${client.email}` : undefined}
+              copyValue={client.email}
             />
             <Field
               icon={Globe}
               label="Site"
               value={client.website}
               href={siteLink}
+              copyValue={client.website}
             />
             <Field
               icon={Instagram}
               label="Instagram"
               value={client.instagram}
               href={igLink}
+              copyValue={client.instagram}
+            />
+            <Field
+              icon={Facebook}
+              label="Facebook"
+              value={client.facebook}
+              href={fbLink}
+              copyValue={client.facebook}
             />
             {client.contactName && (
-              <Field label="Pessoa de contato" value={client.contactName} />
+              <Field
+                label="Pessoa de contato"
+                value={client.contactName}
+                copyValue={client.contactName}
+              />
             )}
           </div>
+
+          {/* Documento & Endereço */}
+          {(client.personType || client.cpfCnpj || fullAddress) && (
+            <div className="rounded-xl border border-white/10 bg-white/5 p-6">
+              <h2 className="mb-2 text-sm font-semibold text-white">
+                Documento &amp; Endereço
+              </h2>
+              {client.personType && (
+                <Field
+                  icon={IdCard}
+                  label="Tipo de pessoa"
+                  value={CLIENT_PERSON_TYPE_LABELS[client.personType]}
+                />
+              )}
+              <Field
+                icon={IdCard}
+                label={client.personType === "PJ" ? "CNPJ" : "CPF"}
+                value={client.cpfCnpj}
+                copyValue={client.cpfCnpj}
+              />
+              <Field
+                icon={MapPin}
+                label="Endereço"
+                value={fullAddress}
+                copyValue={fullAddress}
+              />
+            </div>
+          )}
+
+          {/* Case comercial (proposta) */}
+          {client.strategic && (
+            <div className="rounded-xl border border-white/10 bg-white/5 p-6 lg:col-span-2">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white">
+                  Foto do case (exibida nas propostas)
+                </h2>
+                {caseImageUrl && (
+                  <button
+                    type="button"
+                    onClick={removeCaseImage}
+                    disabled={uploadingImage}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-red-300 transition-colors hover:text-red-200 disabled:opacity-50"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Remover
+                  </button>
+                )}
+              </div>
+              {caseImageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={caseImageUrl}
+                  alt={`Case ${client.companyName}`}
+                  className="mb-3 h-40 w-full rounded-lg object-cover"
+                />
+              ) : (
+                <div className="mb-3 flex h-24 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/15 text-xs text-navy-100/40">
+                  <ImageIcon className="h-4 w-4" />
+                  Nenhuma imagem enviada
+                </div>
+              )}
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white">
+                <Upload className="h-4 w-4" />
+                {uploadingImage
+                  ? "Enviando..."
+                  : caseImageUrl
+                    ? "Substituir imagem"
+                    : "Enviar imagem"}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={uploadingImage}
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) uploadCaseImage(file);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {imageError && (
+                <p className="mt-2 text-xs text-red-400">{imageError}</p>
+              )}
+              <p className="mt-2 text-xs text-navy-100/40">
+                JPG, PNG ou WEBP, até 5MB.
+              </p>
+            </div>
+          )}
 
           {/* Detalhes */}
           <div className="rounded-xl border border-white/10 bg-white/5 p-6">

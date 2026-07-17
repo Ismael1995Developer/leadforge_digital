@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import {
+  Bell,
   Building2,
   CalendarDays,
   Plug,
@@ -15,6 +16,7 @@ import { WaFlowsSettings } from "@/components/panel/configuracoes/WaFlowsSetting
 import { EmpresaSettings } from "@/components/panel/configuracoes/EmpresaSettings";
 import { N8nSettings } from "@/components/panel/configuracoes/N8nSettings";
 import { DatasComemorativasSettings } from "@/components/panel/configuracoes/DatasComemorativasSettings";
+import { LembretesEditorialSettings } from "@/components/panel/configuracoes/LembretesEditorialSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +65,24 @@ export default async function ConfiguracoesPage() {
           (formato MM-DD).
         </p>
         <DatasComemorativasSettings />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <Bell className="h-4 w-4 text-pink-300" />
+          <h2 className="text-sm font-semibold text-white">
+            Lembretes do calendário editorial
+          </h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Liga/desliga, horário e antecedência do aviso por e-mail sobre posts e
+          reuniões agendados. Disparado pelo cron{" "}
+          <code className="text-navy-100/70">
+            /api/cron/lembretes-editorial
+          </code>{" "}
+          (ver docs/n8n) — precisa estar configurado no N8N pra funcionar.
+        </p>
+        <LembretesEditorialSettings />
       </section>
 
       <section className="mt-8">

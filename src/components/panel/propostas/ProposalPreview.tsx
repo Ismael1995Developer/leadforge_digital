@@ -1,11 +1,16 @@
 "use client";
 
 import {
+  ArrowUpRight,
+  Award,
   BarChart3,
   Building2,
   CalendarDays,
   CheckCircle2,
   Clock3,
+  ExternalLink,
+  Facebook,
+  Instagram,
   Mail,
   MapPin,
   MessageCircle,
@@ -20,6 +25,17 @@ import {
   type ProposalDeliverable,
 } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
+import { projects } from "@/content/projects";
+
+export interface StrategicClient {
+  id: string;
+  companyName: string;
+  segment: string | null;
+  website: string | null;
+  instagram: string | null;
+  facebook: string | null;
+  hasCaseImage: boolean;
+}
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -61,12 +77,18 @@ const defaultDeliverables: ProposalDeliverable[] = [
   },
 ];
 
+const publishedCases = projects.filter(
+  (p) => p.demo && p.status !== "em-desenvolvimento",
+);
+
 export function ProposalPreview({
   proposal,
   company,
+  strategicClients,
 }: {
   proposal: ProposalDTO;
   company: CompanyInfoDTO;
+  strategicClients?: StrategicClient[];
 }) {
   const solution = proposal.items[0];
   const deliverables = solution?.deliverables?.length
@@ -78,7 +100,7 @@ export function ProposalPreview({
     "Uma solução estruturada para fortalecer a presença digital, organizar processos e criar novas oportunidades para o negócio.";
   const validUntil = proposal.validUntil
     ? dateLabel(proposal.validUntil)
-    : "15 dias";
+    : "7 dias";
   const issueDate = dateLabel(proposal.createdAt);
   const number = `LF-${proposal.createdAt.slice(0, 4)}-${proposal.id.slice(-4).toUpperCase()}`;
   const cadence = proposal.billingCadence
@@ -92,8 +114,12 @@ export function ProposalPreview({
   const remainingDeliverables =
     deliverables.length - displayedDeliverables.length;
 
+  const showCases = publishedCases.length > 0;
+  const showStrategic = strategicClients && strategicClients.length > 0;
+
   return (
     <div className="proposal-print-area mx-auto max-w-[1120px] space-y-7">
+      {/* ─── CAPA ─── */}
       <section className="proposal-page proposal-cover relative isolate overflow-hidden rounded-[28px] bg-[#031a38] text-white shadow-2xl shadow-black/20 print:rounded-none print:shadow-none">
         <div className="absolute inset-y-0 right-0 w-[53%] bg-[radial-gradient(circle_at_66%_30%,rgba(32,112,255,.42),transparent_26%),linear-gradient(125deg,rgba(4,31,68,.1),rgba(0,0,0,.48))]" />
         <div className="absolute right-[5%] top-[13%] h-[42%] w-[43%] rotate-[-8deg] rounded-xl border border-blue-300/20 bg-[#061d3f]/90 p-5 shadow-2xl shadow-black/70">
@@ -196,6 +222,7 @@ export function ProposalPreview({
         </div>
       </section>
 
+      {/* ─── DETALHES (solução + processo) ─── */}
       <section className="proposal-page proposal-details break-after-page overflow-hidden rounded-[28px] bg-white text-navy-950 shadow-2xl shadow-black/15 print:rounded-none print:shadow-none">
         <div className="proposal-details-grid grid min-h-[760px] lg:grid-cols-[1.16fr_.84fr]">
           <div className="proposal-details-content p-7 sm:p-10 lg:p-12">
@@ -377,6 +404,154 @@ export function ProposalPreview({
           </aside>
         </div>
       </section>
+
+      {/* ─── CASES + CLIENTES ESTRATÉGICOS ─── */}
+      {(showCases || showStrategic) && (
+        <section className="proposal-page overflow-hidden rounded-[28px] bg-white text-navy-950 shadow-2xl shadow-black/15 print:rounded-none print:shadow-none">
+          <div className="p-7 sm:p-10 lg:p-12">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-5">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-blue-600">
+                  Prova social
+                </p>
+                <h2 className="mt-2 text-2xl font-bold text-navy-950 sm:text-3xl">
+                  Projetos que{" "}
+                  <span className="text-blue-600">já entregamos.</span>
+                </h2>
+              </div>
+              <Award className="h-8 w-8 text-orange-400" />
+            </div>
+
+            {showCases && (
+              <div className="mt-8">
+                <p className="text-sm font-bold uppercase tracking-wide text-navy-950">
+                  Portfólio de cases
+                </p>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  {publishedCases.map((c) => (
+                    <a
+                      key={c.slug}
+                      href={c.demo}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group flex flex-col justify-between rounded-2xl border border-slate-100 p-5 transition-all hover:border-blue-200 hover:shadow-lg"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-base font-bold text-navy-950 group-hover:text-blue-700">
+                            {c.titulo}
+                          </h3>
+                          <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-blue-500" />
+                        </div>
+                        <p className="mt-2 text-xs leading-5 text-slate-500">
+                          {c.resumo}
+                        </p>
+                      </div>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                        <div className="flex flex-wrap gap-1.5">
+                          {c.stack.slice(0, 3).map((t) => (
+                            <span
+                              key={t}
+                              className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700"
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                        {c.resultado && (
+                          <span className="text-[10px] font-semibold text-emerald-600">
+                            {c.resultado}
+                          </span>
+                        )}
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {showStrategic && (
+              <div className="mt-10">
+                <p className="text-sm font-bold uppercase tracking-wide text-navy-950">
+                  Clientes que confiam na LeadForge
+                </p>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {strategicClients!.map((sc) => {
+                    const siteHref = sc.website
+                      ? sc.website.startsWith("http")
+                        ? sc.website
+                        : `https://${sc.website}`
+                      : null;
+                    const igHref = sc.instagram
+                      ? `https://instagram.com/${sc.instagram.replace(/^@/, "")}`
+                      : null;
+                    const fbHref = sc.facebook
+                      ? sc.facebook.startsWith("http")
+                        ? sc.facebook
+                        : `https://facebook.com/${sc.facebook.replace(/^@/, "")}`
+                      : null;
+                    const links = [
+                      siteHref && { href: siteHref, Icon: ExternalLink },
+                      igHref && { href: igHref, Icon: Instagram },
+                      fbHref && { href: fbHref, Icon: Facebook },
+                    ].filter(
+                      (l): l is { href: string; Icon: typeof ExternalLink } =>
+                        Boolean(l),
+                    );
+
+                    return (
+                      <div
+                        key={sc.id}
+                        className="overflow-hidden rounded-2xl border border-slate-100"
+                      >
+                        {sc.hasCaseImage ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={`/api/public/clientes/${sc.id}/case-imagem`}
+                            alt={`Case ${sc.companyName}`}
+                            className="h-32 w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-32 w-full items-center justify-center bg-gradient-to-br from-blue-50 to-slate-50">
+                            <Building2 className="h-8 w-8 text-blue-300" />
+                          </div>
+                        )}
+                        <div className="flex items-center gap-3 p-4">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-navy-950">
+                              {sc.companyName}
+                            </p>
+                            {sc.segment && (
+                              <p className="truncate text-xs text-slate-400">
+                                {sc.segment}
+                              </p>
+                            )}
+                          </div>
+                          {links.length > 0 && (
+                            <div className="flex shrink-0 gap-2.5">
+                              {links.map(({ href, Icon }) => (
+                                <a
+                                  key={href}
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-slate-300 transition-colors hover:text-blue-500"
+                                >
+                                  <Icon className="h-4 w-4" />
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

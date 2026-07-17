@@ -109,6 +109,7 @@ model Client {
   email            String?
   website          String?
   instagram        String?
+  facebook         String?
   segment          String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
   status           ClientStatus      @default(LEAD)
   startDate        DateTime?
@@ -133,6 +134,8 @@ model Client {
   // ClientStatus). Trava novas propostas/contratos/faturas e pausa recorrentes.
   billingBlocked   Boolean           @default(false)
   billingBlockedAt DateTime?
+  strategic        Boolean           @default(false) // destaque em propostas comerciais
+  caseImagePath    String? // print/foto do case, upload manual (ver lib/uploads/storage)
   createdById      String?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
@@ -191,7 +194,25 @@ model ContentPost {
   updatedAt   DateTime          @updatedAt
   deletedAt   DateTime? // soft delete
 
+  media ContentPostMedia[]
+
   @@index([tenantId, space, clientId, date])
+}
+
+// Mídia do post (capa/carrossel/vídeo) — `position` 0 é a capa exibida no
+// chip do calendário; upload manual em disco (ver lib/uploads/storage).
+model ContentPostMedia {
+  id        String      @id @default(cuid())
+  postId    String
+  post      ContentPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  filePath  String
+  fileName  String
+  mimeType  String
+  size      Int
+  position  Int         @default(0)
+  createdAt DateTime    @default(now())
+
+  @@index([postId])
 }
 
 enum ContentItemType {
@@ -1349,5 +1370,20 @@ model CompanyInfo {
   legalName   String   @default("") // razão social ou nome completo do responsável legal
   cpfCnpj     String   @default("")
   fullAddress String   @default("") // endereço completo (distinto de `location`, que é só cidade/UF)
+  updatedAt   DateTime @updatedAt
+}
+
+// ---------- LEMBRETES DO CALENDÁRIO EDITORIAL (Configurações) ----------
+// Config única por tenant do cron /api/cron/lembretes-editorial — ver
+// lib/calendario-editorial/reminders.ts. O cron é disparado com frequência
+// (hora em hora, ver docs/n8n/workflows/lembretes-editorial.json) e só
+// efetivamente envia quando a hora atual (America/Sao_Paulo) bate com
+// `sendHour`, o que torna o horário configurável sem editar o N8N.
+model EditorialReminderSettings {
+  id          String   @id @default(cuid())
+  tenantId    String   @unique @default("leadforge")
+  enabled     Boolean  @default(true)
+  sendHour    Int      @default(8) // 0-23, horário local America/Sao_Paulo
+  advanceDays Int      @default(1) // 1 = avisa sobre amanhã
   updatedAt   DateTime @updatedAt
 }

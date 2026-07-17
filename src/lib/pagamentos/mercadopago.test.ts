@@ -1,5 +1,97 @@
 import { describe, it, expect } from "vitest";
-import { normalizedIdentification, parsePhone } from "./mercadopago";
+import crypto from "node:crypto";
+import {
+  normalizedIdentification,
+  parsePhone,
+  verifyMercadoPagoWebhook,
+} from "./mercadopago";
+
+// Assina um manifesto como o Mercado Pago faz (data.id em minúsculas quando
+// alfanumérico), pra montar um x-signature válido nos testes.
+function signWebhook(opts: {
+  secret: string;
+  dataId: string;
+  xRequestId: string;
+  ts: string;
+}): string {
+  const manifest = `id:${opts.dataId.toLowerCase()};request-id:${opts.xRequestId};ts:${opts.ts};`;
+  const v1 = crypto
+    .createHmac("sha256", opts.secret)
+    .update(manifest)
+    .digest("hex");
+  return `ts=${opts.ts},v1=${v1}`;
+}
+
+describe("verifyMercadoPagoWebhook", () => {
+  const secret = "test_webhook_secret";
+  const xRequestId = "req-abc-123";
+  const ts = "1789000000";
+  // data.id da Orders API — alfanumérico com MAIÚSCULAS (o caso que quebrava).
+  const ordersId = "ORD01KXPMS00F1DSQJBX4QMTMKZD0";
+
+  it("valida assinatura de webhook da Orders API (data.id com maiúsculas)", () => {
+    const xSignature = signWebhook({
+      secret,
+      dataId: ordersId,
+      xRequestId,
+      ts,
+    });
+    expect(
+      verifyMercadoPagoWebhook({
+        secret,
+        xSignature,
+        xRequestId,
+        dataId: ordersId,
+      }),
+    ).toBe(true);
+  });
+
+  it("rejeita quando a assinatura foi feita com outro segredo", () => {
+    const xSignature = signWebhook({
+      secret: "segredo_errado",
+      dataId: ordersId,
+      xRequestId,
+      ts,
+    });
+    expect(
+      verifyMercadoPagoWebhook({
+        secret,
+        xSignature,
+        xRequestId,
+        dataId: ordersId,
+      }),
+    ).toBe(false);
+  });
+
+  it("valida id numérico (API clássica) — lowercase é no-op", () => {
+    const numericId = "123456789";
+    const xSignature = signWebhook({
+      secret,
+      dataId: numericId,
+      xRequestId,
+      ts,
+    });
+    expect(
+      verifyMercadoPagoWebhook({
+        secret,
+        xSignature,
+        xRequestId,
+        dataId: numericId,
+      }),
+    ).toBe(true);
+  });
+
+  it("desliga a validação quando não há segredo configurado", () => {
+    expect(
+      verifyMercadoPagoWebhook({
+        secret: "",
+        xSignature: null,
+        xRequestId: null,
+        dataId: ordersId,
+      }),
+    ).toBe(true);
+  });
+});
 
 describe("normalizedIdentification", () => {
   it("aceita CPF válido e limpa a máscara", () => {

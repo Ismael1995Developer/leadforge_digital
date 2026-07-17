@@ -6,7 +6,9 @@
  * reenvia em erro; um 200 rápido evita retries desnecessários).
  *
  * Configurar no painel do Mercado Pago apontando para
- * https://leadforgedigital.com.br/api/pagamentos/webhook (evento: payments).
+ * https://leadforgedigital.com.br/api/pagamentos/webhook (eventos: Order +
+ * Pagamentos). O painel gera uma "Assinatura secreta" — ela precisa ser
+ * copiada pro MERCADOPAGO_WEBHOOK_SECRET do .env pra validação bater.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -57,6 +59,16 @@ export async function POST(req: NextRequest) {
       dataId: dataId ? String(dataId) : null,
     });
     if (!valid) {
+      // Diagnóstico (sem expor o segredo) — se ainda der 401 depois do fix do
+      // lowercase do data.id, o log mostra se é o segredo trocado (o
+      // MERCADOPAGO_WEBHOOK_SECRET do .env tem que ser IGUAL à "Assinatura
+      // secreta" cadastrada no painel do MP pra essa URL de webhook).
+      console.warn("[pagamentos/webhook] assinatura inválida:", {
+        secretConfigurado: Boolean(mpWebhookSecret()),
+        temXSignature: Boolean(req.headers.get("x-signature")),
+        dataId: dataId ? String(dataId) : null,
+        action: body?.action ?? null,
+      });
       return NextResponse.json(
         { error: "assinatura inválida" },
         { status: 401 },

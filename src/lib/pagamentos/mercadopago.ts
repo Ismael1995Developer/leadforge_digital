@@ -435,7 +435,12 @@ export function verifyMercadoPagoWebhook(params: {
   const v1 = parts["v1"];
   if (!ts || !v1) return false;
 
-  const manifest = `id:${dataId};request-id:${xRequestId ?? ""};ts:${ts};`;
+  // ⚠️ GOTCHA: o MP exige o `data.id` em MINÚSCULAS no manifesto quando ele é
+  // alfanumérico. Na API clássica o id era numérico (lowercase = no-op), mas
+  // a Orders API manda `ORD01KX...` (com letras MAIÚSCULAS) — usar o valor cru
+  // fazia o HMAC nunca bater → webhook 401 "Falha na entrega". lowercase é
+  // no-op pra id numérico, então é seguro aplicar sempre.
+  const manifest = `id:${dataId.toLowerCase()};request-id:${xRequestId ?? ""};ts:${ts};`;
   const expected = crypto
     .createHmac("sha256", secret)
     .update(manifest)

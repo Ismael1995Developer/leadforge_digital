@@ -12,6 +12,7 @@ import {
   CONTRACT_DURATION_LABELS,
   type ContractDTO,
 } from "@/lib/contratos/types";
+import type { ContractTemplateDTO } from "@/lib/contratos/template-types";
 
 interface ProposalOption {
   id: string;
@@ -43,7 +44,9 @@ export function ContractForm({
   onCancel: () => void;
 }) {
   const [proposals, setProposals] = useState<ProposalOption[]>([]);
+  const [templates, setTemplates] = useState<ContractTemplateDTO[]>([]);
   const [proposalId, setProposalId] = useState("");
+  const [templateId, setTemplateId] = useState("");
   const [duration, setDuration] = useState("MONTHLY");
   const [autoRenew, setAutoRenew] = useState(true);
   const [startDate, setStartDate] = useState(todayStr());
@@ -58,6 +61,15 @@ export function ContractForm({
     fetch("/api/painel/propostas?status=ACCEPTED")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => j?.proposals && setProposals(j.proposals))
+      .catch(() => {});
+    fetch("/api/painel/modelos-contrato")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j?.templates) return;
+        setTemplates(j.templates);
+        const def = j.templates.find((t: ContractTemplateDTO) => t.isDefault);
+        if (def) setTemplateId(def.id);
+      })
       .catch(() => {});
   }, []);
 
@@ -107,7 +119,13 @@ export function ContractForm({
       const res = await fetch("/api/painel/contratos", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ proposalId, duration, autoRenew, startDate }),
+        body: JSON.stringify({
+          proposalId,
+          templateId: templateId || undefined,
+          duration,
+          autoRenew,
+          startDate,
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Erro ao gerar contrato");
@@ -164,6 +182,28 @@ export function ContractForm({
           )}
         </div>
       )}
+
+      <div>
+        <label className={labelCls} htmlFor="templateId">
+          Modelo de contrato
+        </label>
+        <select
+          id="templateId"
+          className={inputCls}
+          value={templateId}
+          onChange={(e) => setTemplateId(e.target.value)}
+        >
+          <option value="" className="bg-navy-950">
+            Modelo padrão do sistema
+          </option>
+          {templates.map((t) => (
+            <option key={t.id} value={t.id} className="bg-navy-950">
+              {t.name}
+              {t.isDefault ? " (Padrão)" : ""}
+            </option>
+          ))}
+        </select>
+      </div>
 
       <div>
         <label className={labelCls}>Tipo de pessoa (do cliente)</label>

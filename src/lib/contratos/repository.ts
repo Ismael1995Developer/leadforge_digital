@@ -14,6 +14,8 @@ import { getClient } from "@/lib/clientes/repository";
 import { assertClientNotBlocked } from "@/lib/clientes/blocking";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { buildContractContent } from "./template";
+import { renderTemplate } from "./template-render";
+import { getTemplate, ensureDefaultTemplate } from "./template-repository";
 import type { ContractDTO, ContractListFilters } from "./types";
 import type { ContractCreateInput, ContractUpdateInput } from "./validation";
 
@@ -107,16 +109,37 @@ export async function createContract(
   const company = await getCompanyInfo();
   const startDate = new Date(`${input.startDate}T00:00:00`);
   const endDate = addMonths(startDate, monthsForCadence(input.duration));
+  const endDateStr = endDate.toISOString().slice(0, 10);
 
-  const content = buildContractContent({
-    client,
-    proposal,
-    company,
-    duration: input.duration,
-    startDate: input.startDate,
-    endDate: endDate.toISOString().slice(0, 10),
-    autoRenew: input.autoRenew ?? true,
-  });
+  let content: string;
+  let templateId: string | null = null;
+
+  const template = input.templateId
+    ? await getTemplate(input.templateId)
+    : await ensureDefaultTemplate();
+
+  if (template) {
+    templateId = template.id;
+    content = renderTemplate({
+      templateContent: template.content,
+      client,
+      proposal,
+      company,
+      duration: input.duration,
+      startDate: input.startDate,
+      endDate: endDateStr,
+    });
+  } else {
+    content = buildContractContent({
+      client,
+      proposal,
+      company,
+      duration: input.duration,
+      startDate: input.startDate,
+      endDate: endDateStr,
+      autoRenew: input.autoRenew ?? true,
+    });
+  }
 
   const c = await prisma.contract.create({
     data: {
@@ -124,6 +147,7 @@ export async function createContract(
       space,
       clientId: client.id,
       proposalId: proposal.id,
+      templateId,
       shareToken: randomUUID(),
       title: proposal.title,
       duration: input.duration,

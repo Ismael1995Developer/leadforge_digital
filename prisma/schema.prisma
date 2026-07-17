@@ -577,6 +577,19 @@ enum ProposalStatus {
   REJECTED
 }
 
+// ---------- MODELOS DE CONTRATO (templates reutilizáveis) ----------
+model ContractTemplate {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  name      String
+  content   String // texto com placeholders {{CONTRATANTE_NOME}}, etc.
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
 // ---------- CONTRATOS (LeadForge OS — Gerador de Contrato) ----------
 // Gerado a partir de uma Proposta aceita (itens/valores já congelados lá);
 // `content` é o texto completo e editável do contrato — modelo genérico +
@@ -587,6 +600,7 @@ model Contract {
   space       String         @default("marketing")
   clientId    String
   proposalId  String? // proposta de origem (soft FK, snapshot já congelado no content)
+  templateId  String? // modelo de contrato usado (soft FK)
   shareToken  String?        @unique // link público (mesmo padrão de Proposal.shareToken)
   title       String
   duration    Recurrence // MONTHLY (teste 1 mês) | QUARTERLY | SEMIANNUAL | YEARLY

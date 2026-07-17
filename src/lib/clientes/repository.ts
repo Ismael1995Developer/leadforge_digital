@@ -5,8 +5,9 @@
 
 import { prisma } from "@/lib/prisma";
 import type { Client, Prisma } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { saveUpload, deleteUpload } from "@/lib/uploads/storage";
 import type { ClientDTO, ClientListFilters, ClientListResult } from "./types";
 import type { ClientCreateInput, ClientUpdateInput } from "./validation";
 
@@ -137,6 +138,96 @@ export async function updateClient(
   const c = await prisma.client.update({
     where: { id },
     data: toPrismaData(input) as Prisma.ClientUncheckedUpdateInput,
+  });
+  return toClientDTO(c);
+}
+
+export interface StrategicClientRow {
+  id: string;
+  companyName: string;
+  segment: string | null;
+  website: string | null;
+  instagram: string | null;
+  facebook: string | null;
+  hasCaseImage: boolean;
+}
+
+/** Clientes marcados como estratégicos (para exibir nas propostas). */
+export async function getStrategicClients(): Promise<StrategicClientRow[]> {
+  const rows = await prisma.client.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      strategic: true,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      companyName: true,
+      segment: true,
+      website: true,
+      instagram: true,
+      facebook: true,
+      caseImagePath: true,
+    },
+    orderBy: { companyName: "asc" },
+  });
+  return rows.map(({ caseImagePath, ...rest }) => ({
+    ...rest,
+    hasCaseImage: caseImagePath !== null,
+  }));
+}
+
+const CASE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const CASE_IMAGE_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+/** Envia (substituindo a anterior) a foto de case usada nas propostas. */
+export async function setClientCaseImage(
+  id: string,
+  file: File,
+): Promise<ClientDTO> {
+  const existing = await getClient(id);
+  if (!existing) throw new NotFoundError("Cliente não encontrado");
+  if (!CASE_IMAGE_MIME_TYPES.has(file.type)) {
+    throw new BadRequestError("Envie uma imagem JPG, PNG ou WEBP.");
+  }
+  if (file.size > CASE_IMAGE_MAX_BYTES) {
+    throw new BadRequestError("Imagem muito grande (máx. 5MB).");
+  }
+
+  const saved = await saveUpload(file, "clientes/case");
+  if (existing.caseImagePath) await deleteUpload(existing.caseImagePath);
+
+  const c = await prisma.client.update({
+    where: { id },
+    data: { caseImagePath: saved.filePath },
+  });
+  return toClientDTO(c);
+}
+
+/** Caminho de armazenamento da foto de case (para servir publicamente). */
+export async function getClientCaseImagePath(
+  id: string,
+): Promise<string | null> {
+  const c = await prisma.client.findFirst({
+    where: { id, tenantId: TENANT_ID, deletedAt: null },
+    select: { caseImagePath: true },
+  });
+  return c?.caseImagePath ?? null;
+}
+
+/** Remove a foto de case do cliente. */
+export async function removeClientCaseImage(id: string): Promise<ClientDTO> {
+  const existing = await getClient(id);
+  if (!existing) throw new NotFoundError("Cliente não encontrado");
+  if (existing.caseImagePath) await deleteUpload(existing.caseImagePath);
+
+  const c = await prisma.client.update({
+    where: { id },
+    data: { caseImagePath: null },
   });
   return toClientDTO(c);
 }

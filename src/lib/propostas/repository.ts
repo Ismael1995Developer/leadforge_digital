@@ -346,7 +346,9 @@ export async function createProposal(
       billingCadence: input.billingCadence ?? null,
       total,
       status: input.status ?? "DRAFT",
-      validUntil: input.validUntil ? new Date(input.validUntil) : null,
+      validUntil: input.validUntil
+        ? new Date(input.validUntil)
+        : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       notes: input.notes ?? null,
       createdById: userId ?? null,
     },
@@ -459,6 +461,27 @@ export async function getProposalByShareToken(
     include: includeRelations,
   });
   return p ? toProposalDTO(p) : null;
+}
+
+/** Transiciona DRAFT → SENT ao abrir o link público (idempotente). */
+export async function markSentByShareToken(
+  shareToken: string,
+): Promise<ProposalDTO | null> {
+  const p = await prisma.proposal.findFirst({
+    where: {
+      shareToken,
+      tenantId: TENANT_ID,
+      deletedAt: null,
+      status: "DRAFT",
+    },
+  });
+  if (!p) return null;
+  const updated = await prisma.proposal.update({
+    where: { id: p.id },
+    data: { status: "SENT" },
+    include: includeRelations,
+  });
+  return toProposalDTO(updated);
 }
 
 /** Cria um negócio no CRM (estágio Proposta Enviada) a partir da proposta. */

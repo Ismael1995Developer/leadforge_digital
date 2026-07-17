@@ -23,16 +23,18 @@ import {
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import { Modal } from "@/components/panel/Modal";
 import { PropostaForm } from "./PropostaForm";
-import { ProposalPreview } from "./ProposalPreview";
+import { ProposalPreview, type StrategicClient } from "./ProposalPreview";
 
 export function PropostaDetail({
   proposal,
   text,
   company,
+  strategicClients,
 }: {
   proposal: ProposalDTO;
   text: string;
   company: CompanyInfoDTO;
+  strategicClients?: StrategicClient[];
 }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
@@ -235,7 +237,11 @@ export function PropostaDetail({
           </div>
         </div>
       ) : null}
-      <ProposalPreview proposal={proposal} company={company} />
+      <ProposalPreview
+        proposal={proposal}
+        company={company}
+        strategicClients={strategicClients}
+      />
 
       {editing && (
         <Modal title="Editar proposta" onClose={() => setEditing(false)}>

@@ -31,6 +31,7 @@ export interface FormValues {
   email: string;
   website: string;
   instagram: string;
+  facebook: string;
   segment: string;
   status: ClientStatus;
   personType: ClientPersonType | "";
@@ -44,6 +45,7 @@ export interface FormValues {
   state: string;
   startDate: string;
   notes: string;
+  strategic: boolean;
 }
 
 const EMPTY: FormValues = {
@@ -53,6 +55,7 @@ const EMPTY: FormValues = {
   email: "",
   website: "",
   instagram: "",
+  facebook: "",
   segment: "",
   status: "LEAD",
   personType: "",
@@ -66,6 +69,7 @@ const EMPTY: FormValues = {
   state: "",
   startDate: "",
   notes: "",
+  strategic: false,
 };
 
 function dtoToForm(c: ClientDTO): FormValues {
@@ -76,6 +80,7 @@ function dtoToForm(c: ClientDTO): FormValues {
     email: c.email ?? "",
     website: c.website ?? "",
     instagram: c.instagram ?? "",
+    facebook: c.facebook ?? "",
     segment: c.segment ?? "",
     status: c.status,
     personType: c.personType ?? "",
@@ -89,6 +94,7 @@ function dtoToForm(c: ClientDTO): FormValues {
     state: c.state ?? "",
     startDate: c.startDate ? c.startDate.slice(0, 10) : "",
     notes: c.notes ?? "",
+    strategic: c.strategic ?? false,
   };
 }
 
@@ -361,7 +367,7 @@ export function ClienteForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div>
           <label className={labelCls} htmlFor="website">
             Site
@@ -382,6 +388,17 @@ export function ClienteForm({
             className={inputCls}
             placeholder="@perfil"
             {...register("instagram")}
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="facebook">
+            Facebook
+          </label>
+          <input
+            id="facebook"
+            className={inputCls}
+            placeholder="@pagina ou URL"
+            {...register("facebook")}
           />
         </div>
       </div>
@@ -416,6 +433,20 @@ export function ClienteForm({
           )}
         </div>
       </div>
+
+      <label className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2.5 cursor-pointer">
+        <input
+          type="checkbox"
+          {...register("strategic")}
+          className="h-4 w-4 rounded border-white/20 bg-navy-950/60 text-orange-500 accent-orange-500 focus:ring-orange-400/40"
+        />
+        <span className="text-sm text-navy-100/80">
+          Cliente estratégico{" "}
+          <span className="text-navy-100/40">
+            — exibir como destaque nas propostas comerciais
+          </span>
+        </span>
+      </label>
 
       <div>
         <label className={labelCls} htmlFor="notes">

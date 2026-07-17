@@ -1,5 +1,6 @@
 "use client";
 
+import { Film } from "lucide-react";
 import type { ContentPostDTO } from "@/lib/calendario-editorial/types";
 import { NETWORK_LABELS } from "@/lib/calendario-editorial/types";
 import { networkIcon, MeetingIcon } from "./icons";
@@ -26,6 +27,10 @@ export function PostChip({ post, onClick }: PostChipProps) {
     : (post.network ? NETWORK_LABELS[post.network] : null) ||
       post.postType ||
       "Post";
+  const cover = post.media[0];
+  const coverUrl = cover
+    ? `/api/painel/clientes/${post.clientId}/calendario/${post.id}/midia/${cover.id}`
+    : null;
 
   return (
     <button
@@ -36,7 +41,20 @@ export function PostChip({ post, onClick }: PostChipProps) {
         isMeeting ? MEETING_CLS : STATUS_CLS[post.status]
       }`}
     >
-      <Icon className="h-3 w-3 shrink-0" />
+      {coverUrl ? (
+        cover.kind === "image" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={coverUrl}
+            alt=""
+            className="h-3.5 w-3.5 shrink-0 rounded-sm object-cover"
+          />
+        ) : (
+          <Film className="h-3 w-3 shrink-0" />
+        )
+      ) : (
+        <Icon className="h-3 w-3 shrink-0" />
+      )}
       <span className="truncate">{label}</span>
     </button>
   );

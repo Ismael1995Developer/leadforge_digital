@@ -5,6 +5,7 @@ import {
   mergeCustomHolidays,
 } from "./datas-comemorativas";
 import { getCustomHolidaysForMonth } from "./custom-holidays-repository";
+import { getEditorialReminderSettings } from "./reminder-settings";
 
 const TENANT_ID = "leadforge";
 
@@ -20,12 +21,24 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+/** Hora atual (0-23) em America/Sao_Paulo, independente do TZ do servidor. */
+function currentHourSaoPaulo(): number {
+  const hourStr = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo",
+    hour: "numeric",
+    hour12: false,
+  }).format(new Date());
+  return Number(hourStr) % 24;
+}
+
 function buildReminderHtml(
   userName: string,
   dateLabel: string,
   items: ReminderItem[],
   holidays: { date: string; nome: string }[],
+  advanceDays: number,
 ): string {
+  const whenLabel = advanceDays === 1 ? "amanha" : `em ${advanceDays} dias`;
   const postRows = items
     .map(
       (it) =>
@@ -58,7 +71,7 @@ function buildReminderHtml(
     <p style="color:#333;">Ola <strong>${userName}</strong>,</p>
     ${
       items.length > 0
-        ? `<p style="color:#555;">Voce tem <strong>${items.length}</strong> item(ns) agendado(s) para amanha:</p>
+        ? `<p style="color:#555;">Voce tem <strong>${items.length}</strong> item(ns) agendado(s) para ${whenLabel}:</p>
     <table style="width:100%;border-collapse:collapse;">
       <tr style="background:#eee;">
         <th style="padding:8px;text-align:left;font-size:13px;">Cliente</th>
@@ -86,9 +99,20 @@ function buildReminderHtml(
 export async function sendEditorialReminders(): Promise<{
   emailsSent: number;
   errors: number;
+  skipped?: "disabled" | "outside_window";
 }> {
+  const settings = await getEditorialReminderSettings();
+  if (!settings.enabled) {
+    return { emailsSent: 0, errors: 0, skipped: "disabled" };
+  }
+  // O cron chama esta rota a cada hora (ver docs/n8n) — só envia de fato na
+  // hora configurada, o que torna o horário ajustável sem editar o N8N.
+  if (currentHourSaoPaulo() !== settings.sendHour) {
+    return { emailsSent: 0, errors: 0, skipped: "outside_window" };
+  }
+
   const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setDate(tomorrow.getDate() + settings.advanceDays);
   tomorrow.setHours(0, 0, 0, 0);
 
   const dayAfter = new Date(tomorrow);
@@ -159,7 +183,13 @@ export async function sendEditorialReminders(): Promise<{
     let sent = 0;
     let errors = 0;
     for (const admin of admins) {
-      const html = buildReminderHtml(admin.name, dateLabel, items, allHolidays);
+      const html = buildReminderHtml(
+        admin.name,
+        dateLabel,
+        items,
+        allHolidays,
+        settings.advanceDays,
+      );
       const result = await sendEmail({
         to: admin.email,
         subject: `Lembrete: ${items.length} post(s) agendado(s) para ${dateLabel}`,
@@ -185,7 +215,13 @@ export async function sendEditorialReminders(): Promise<{
     if (seen.has(user.email)) continue;
     seen.add(user.email);
 
-    const html = buildReminderHtml(user.name, dateLabel, items, allHolidays);
+    const html = buildReminderHtml(
+      user.name,
+      dateLabel,
+      items,
+      allHolidays,
+      settings.advanceDays,
+    );
     const result = await sendEmail({
       to: user.email,
       subject: `Lembrete: ${items.length} post(s) agendado(s) para ${dateLabel}`,

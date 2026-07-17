@@ -1,11 +1,11 @@
 # Automações agendadas (N8N)
 
-O painel LeadForge OS expõe 5 rotinas internas que precisam ser **disparadas de fora** por um
+O painel LeadForge OS expõe 6 rotinas internas que precisam ser **disparadas de fora** por um
 agendador — hoje isso é feito pelo N8N. Todas são protegidas pelo mesmo segredo compartilhado
 (`CRON_SECRET`): sem ele configurado no servidor, a rota responde `503` (desligada); com o segredo
 errado, responde `401`. Nenhuma delas aceita chamada sem esse header.
 
-## As 5 rotinas
+## As 6 rotinas
 
 | Rotina | Endpoint | O que faz | Cadência | Cron (America/Sao_Paulo) | Workflow pronta |
 |---|---|---|---|---|---|
@@ -14,8 +14,15 @@ errado, responde `401`. Nenhuma delas aceita chamada sem esse header.
 | Distribuição de Lucro | `POST /api/cron/distribuicao-socios` | Distribui o lucro **do mês anterior** entre os sócios (por espaço) | Mensal, dia 1 | `0 4 1 * *` | [`workflows/distribuicao-socios.json`](workflows/distribuicao-socios.json) |
 | Retenção | `POST /api/cron/retencao` | Arquiva cards concluídos há mais de 30 dias (relatório + e-mail + apaga do banco) | Diária, madrugada | `0 2 * * *` | [`workflows/retencao.json`](workflows/retencao.json) |
 | Fluxos de WhatsApp | `POST /api/cron/wa-flows` | Avança as instâncias de fluxo automático cujo próximo passo já venceu | A cada 5 minutos | `*/5 * * * *` | [`workflows/wa-flows.json`](workflows/wa-flows.json) |
+| Lembretes do Calendário Editorial | `POST /api/cron/lembretes-editorial` | Avisa por e-mail sobre posts/reuniões próximos + datas comemorativas do dia | A cada hora (só envia na hora configurada em Configurações) | `0 * * * *` | [`workflows/lembretes-editorial.json`](workflows/lembretes-editorial.json) |
 
 Todas usam o domínio de produção `https://leadforgedigital.com.br` já embutido nas workflows.
+
+**A rotina de Lembretes é diferente das outras 5:** o cron dispara **de hora em hora**, mas a rota
+só efetivamente envia e-mail quando a hora atual (America/Sao_Paulo) bate com o horário escolhido em
+`/dashboard/configuracoes` → seção "Lembretes do calendário editorial" (liga/desliga, horário e
+antecedência em dias ficam lá, não no N8N). Isso deixa o horário ajustável pelo painel sem precisar
+editar a expressão cron da workflow.
 
 **Fora desta lista** (não são cron, não entram no N8N — chamadas de fora *para* o painel, não o
 contrário): `/api/pagamentos/webhook` (Mercado Pago, segredo `MERCADOPAGO_WEBHOOK_SECRET`) e
@@ -35,12 +42,12 @@ openssl rand -hex 32
    equivalente do seu deploy — ver `docker/entrypoint.sh`).
 3. Guarde esse mesmo valor: você vai colar em cada uma das 5 workflows no passo 3.
 
-Sem essa variável setada, as 5 rotas continuam respondendo `503` mesmo depois de importar e
+Sem essa variável setada, as 6 rotas continuam respondendo `503` mesmo depois de importar e
 ativar as workflows — o teste do passo 4 vai confirmar isso.
 
 ## Passo 2 — Importar as workflows
 
-Para cada um dos 5 arquivos em [`workflows/`](workflows/):
+Para cada um dos 6 arquivos em [`workflows/`](workflows/):
 
 1. No N8N: **Workflows → Import from File** → selecione o arquivo `.json`.
 2. A workflow importa **desativada** (`active: false`) de propósito — só ative depois de validar.
@@ -49,7 +56,7 @@ Para cada um dos 5 arquivos em [`workflows/`](workflows/):
 
 Cada workflow tem só dois nós: **Agendamento** → **Chamar /api/cron/...**. Abra o nó HTTP Request
 de cada uma e, na aba **Headers**, troque o valor de `x-cron-secret` — hoje está com o placeholder
-`SUBSTITUA_PELO_CRON_SECRET` — pelo valor real gerado no Passo 1 (o mesmo em todas as 5).
+`SUBSTITUA_PELO_CRON_SECRET` — pelo valor real gerado no Passo 1 (o mesmo em todas as 6).
 
 > As workflows não trazem o segredo real de propósito — nunca comitar um segredo de verdade num
 > arquivo versionado no git, nem como placeholder de "exemplo real".
@@ -112,3 +119,4 @@ e o resto do painel funciona normalmente (degrada com elegância, não quebra na
 | Distribuição de sócios "created: 0" | Sem lucro no mês anterior — use o botão "Distribuir lucro" no painel com a base "acumulado", ou aguarde o próximo mês fechar com lucro |
 | Cobranças não envia e-mail | Cliente sem e-mail cadastrado, ou SMTP (`SMTP_*`/`EMAIL_*`) não configurado no servidor |
 | WhatsApp flows não avança | Conta desconectada no gateway (`wpp-gateway`) — a rotina pula contas com erro sem travar as demais |
+| Lembretes editorial retorna 200 mas nunca envia e-mail | Normal na maioria das execuções — só envia na hora configurada em Configurações (`skipped: "outside_window"` no corpo da resposta). Se `skipped: "disabled"`, o toggle está desligado |

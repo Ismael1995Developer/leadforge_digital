@@ -114,6 +114,15 @@ export function CalendarioEditorialTab({
     setModal(null);
   };
 
+  const handleMediaChange = (
+    postId: string,
+    media: ContentPostDTO["media"],
+  ) => {
+    setPosts((prev) =>
+      prev.map((p) => (p.id === postId ? { ...p, media } : p)),
+    );
+  };
+
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -183,6 +192,7 @@ export function CalendarioEditorialTab({
           onClose={() => setModal(null)}
           onSaved={handleSaved}
           onDeleted={handleDeleted}
+          onMediaChange={handleMediaChange}
         />
       )}
     </div>

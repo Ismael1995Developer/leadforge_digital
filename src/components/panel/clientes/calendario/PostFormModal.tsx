@@ -12,8 +12,10 @@ import {
 import type {
   ContentItemType,
   ContentPostDTO,
+  ContentPostMediaDTO,
   ContentPostStatus,
 } from "@/lib/calendario-editorial/types";
+import { PostMediaManager } from "./PostMediaManager";
 
 interface PostFormModalProps {
   clientId: string;
@@ -26,6 +28,8 @@ interface PostFormModalProps {
   onClose: () => void;
   onSaved: (post: ContentPostDTO) => void;
   onDeleted?: (id: string) => void;
+  /** Chamado a cada upload/remoção de mídia — não fecha o modal. */
+  onMediaChange?: (postId: string, media: ContentPostMediaDTO[]) => void;
 }
 
 const inputCls =
@@ -40,6 +44,7 @@ export function PostFormModal({
   onClose,
   onSaved,
   onDeleted,
+  onMediaChange,
 }: PostFormModalProps) {
   const [type, setType] = useState<ContentItemType>(existing?.type ?? "POST");
   const [network, setNetwork] = useState(existing?.network ?? "");
@@ -48,6 +53,9 @@ export function PostFormModal({
   );
   const [funnel, setFunnel] = useState(existing?.funnel ?? "");
   const [postType, setPostType] = useState(existing?.postType ?? "");
+  const [media, setMedia] = useState<ContentPostMediaDTO[]>(
+    existing?.media ?? [],
+  );
   const [status, setStatus] = useState<ContentPostStatus>(
     existing?.status ?? "RASCUNHO",
   );
@@ -246,6 +254,23 @@ export function PostFormModal({
             ))}
           </select>
         </div>
+
+        {type === "POST" &&
+          (existing ? (
+            <PostMediaManager
+              clientId={clientId}
+              postId={existing.id}
+              media={media}
+              onChange={(next) => {
+                setMedia(next);
+                onMediaChange?.(existing.id, next);
+              }}
+            />
+          ) : (
+            <p className="rounded-lg border border-dashed border-white/10 px-3 py-2.5 text-xs text-navy-100/40">
+              Salve o item primeiro para adicionar foto, carrossel ou vídeo.
+            </p>
+          ))}
 
         {error && (
           <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">

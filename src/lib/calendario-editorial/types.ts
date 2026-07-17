@@ -6,6 +6,16 @@
 export type ContentItemType = "POST" | "REUNIAO";
 export type ContentPostStatus = "RASCUNHO" | "APROVADO" | "PUBLICADO";
 
+/** Mídia do post (imagem, carrossel ou vídeo) — `position` 0 é a capa. */
+export interface ContentPostMediaDTO {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  position: number;
+  kind: "image" | "video";
+}
+
 export interface ContentPostDTO {
   id: string;
   clientId: string;
@@ -19,6 +29,8 @@ export interface ContentPostDTO {
   status: ContentPostStatus;
   createdAt: string;
   updatedAt: string;
+  /** Ordenada por `position` — a primeira é a capa/miniatura. */
+  media: ContentPostMediaDTO[];
 }
 
 /** Redes/canais de postagem — inclui WhatsApp e e-mail marketing (não são "redes sociais" de verdade, mas entram no mesmo seletor). */

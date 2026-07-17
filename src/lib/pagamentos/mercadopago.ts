@@ -337,6 +337,16 @@ export const mercadoPagoGateway: PaymentGateway = {
               type: input.paymentType,
               ...(isCard && input.token ? { token: input.token } : {}),
               ...(isCard ? { installments: input.installments ?? 1 } : {}),
+              // statement_descriptor TAMBÉM aqui, no nível do pagamento (além
+              // do config.statement_descriptor). O verificador de "Qualidade da
+              // integração" ("Descrição - Fatura do cartão") lê este campo — o
+              // config-level sozinho, mesmo aceito+armazenado pela API (com
+              // "LEADFORGE" de 9 chars, confirmado no bundle deployado), não
+              // marcava o requisito como atendido. Só faz sentido no cartão (o
+              // texto vai pro extrato do cartão); Pix/boleto não têm fatura.
+              ...(isCard
+                ? { statement_descriptor: mpStatementDescriptor() }
+                : {}),
             },
           },
         ],

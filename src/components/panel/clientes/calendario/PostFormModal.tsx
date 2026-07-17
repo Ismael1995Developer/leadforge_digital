@@ -16,6 +16,7 @@ import type {
   ContentPostStatus,
 } from "@/lib/calendario-editorial/types";
 import { PostMediaManager } from "./PostMediaManager";
+import { PendingMediaPicker } from "./PendingMediaPicker";
 
 interface PostFormModalProps {
   clientId: string;
@@ -56,6 +57,7 @@ export function PostFormModal({
   const [media, setMedia] = useState<ContentPostMediaDTO[]>(
     existing?.media ?? [],
   );
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [status, setStatus] = useState<ContentPostStatus>(
     existing?.status ?? "RASCUNHO",
   );
@@ -103,7 +105,27 @@ export function PostFormModal({
       if (!res.ok) {
         throw new Error(json?.error || "Não foi possível salvar.");
       }
-      onSaved(json.post);
+
+      let post: ContentPostDTO = json.post;
+
+      // Item recém-criado com mídia selecionada antes de existir um ID —
+      // envia agora, uma de cada vez, e anexa ao post retornado.
+      if (!existing && pendingFiles.length > 0) {
+        const uploaded: ContentPostMediaDTO[] = [];
+        for (const file of pendingFiles) {
+          const form = new FormData();
+          form.append("file", file);
+          const mRes = await fetch(
+            `/api/painel/clientes/${clientId}/calendario/${post.id}/midia`,
+            { method: "POST", body: form },
+          );
+          const mJson = await mRes.json().catch(() => ({}));
+          if (mRes.ok) uploaded.push(mJson.media);
+        }
+        post = { ...post, media: uploaded };
+      }
+
+      onSaved(post);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao salvar.");
     } finally {
@@ -267,9 +289,11 @@ export function PostFormModal({
               }}
             />
           ) : (
-            <p className="rounded-lg border border-dashed border-white/10 px-3 py-2.5 text-xs text-navy-100/40">
-              Salve o item primeiro para adicionar foto, carrossel ou vídeo.
-            </p>
+            <PendingMediaPicker
+              files={pendingFiles}
+              onChange={setPendingFiles}
+              disabled={saving}
+            />
           ))}
 
         {error && (

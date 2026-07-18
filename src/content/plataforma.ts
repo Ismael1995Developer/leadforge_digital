@@ -114,7 +114,7 @@ export const PLANOS: Plano[] = [
       "Tarefas e produtos para organizar a operação",
     ],
     inscricaoUrl:
-      "https://app.bolten.io/enrollment/new?product=2720333f-f560-46a3-9327-242c0003644d",
+      "http://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Operations",
   },
   {
     id: "presence",
@@ -144,7 +144,7 @@ export const PLANOS: Plano[] = [
       "Tudo integrado: nada de leads perdidos",
     ],
     inscricaoUrl:
-      "https://app.bolten.io/enrollment/new?product=26c9f097-1ce8-4abe-b57e-5bd069c166b2",
+      "http://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Presence",
   },
   {
     id: "growth",
@@ -171,7 +171,7 @@ export const PLANOS: Plano[] = [
       "Ideal para quem recebe muito contato no WhatsApp",
     ],
     inscricaoUrl:
-      "https://app.bolten.io/enrollment/new?product=2ecf333a-bbc2-411d-b0f8-426775791e5a",
+      "http://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Growth",
   },
 ];
 

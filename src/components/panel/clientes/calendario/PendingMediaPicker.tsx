@@ -34,7 +34,6 @@ export function PendingMediaPicker({
     return () => {
       previews.forEach((p) => p.url && URL.revokeObjectURL(p.url));
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previews]);
 
   return (

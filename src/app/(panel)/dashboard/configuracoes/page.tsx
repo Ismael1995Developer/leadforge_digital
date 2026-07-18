@@ -4,6 +4,7 @@ import {
   Bell,
   Building2,
   CalendarDays,
+  FileText,
   Plug,
   Settings,
   Workflow,
@@ -17,6 +18,7 @@ import { EmpresaSettings } from "@/components/panel/configuracoes/EmpresaSetting
 import { N8nSettings } from "@/components/panel/configuracoes/N8nSettings";
 import { DatasComemorativasSettings } from "@/components/panel/configuracoes/DatasComemorativasSettings";
 import { LembretesEditorialSettings } from "@/components/panel/configuracoes/LembretesEditorialSettings";
+import { ContractTemplatesSettings } from "@/components/panel/configuracoes/ContractTemplatesSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +51,23 @@ export default async function ConfiguracoesPage() {
           Telefone, e-mail e cidade exibidos na proposta comercial.
         </p>
         <EmpresaSettings />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <FileText className="h-4 w-4 text-orange-300" />
+          <h2 className="text-sm font-semibold text-white">
+            Modelos de contrato
+          </h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Edite o modelo padrão do contrato de prestação de serviços. Use
+          variáveis como{" "}
+          <code className="text-navy-100/70">{"{{CONTRATANTE_NOME}}"}</code> —
+          elas serão substituídas automaticamente pelos dados do cliente e da
+          proposta ao gerar cada contrato.
+        </p>
+        <ContractTemplatesSettings />
       </section>
 
       <section className="mt-8">

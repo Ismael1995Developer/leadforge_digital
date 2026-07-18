@@ -181,9 +181,13 @@ async function snapshot(
   return items;
 }
 
-function computeTotal(items: ProposalItem[], discount: number | null): number {
+function computeTotal(
+  items: ProposalItem[],
+  discountPercent: number | null,
+): number {
   const sum = items.reduce((acc, i) => acc + i.price, 0);
-  return Math.max(0, sum - (discount ?? 0));
+  if (!discountPercent) return sum;
+  return Math.max(0, sum * (1 - discountPercent / 100));
 }
 
 /** Data de hoje (YYYY-MM-DD) a partir dos componentes locais — evita o
@@ -245,7 +249,8 @@ async function syncProposalInvoice(
 
   const item = proposal.items[0];
   const recurring = isRecurringProposalItem(item);
-  const discount = proposal.discount ?? 0;
+  const pct = proposal.discount ?? 0;
+  const factor = 1 - pct / 100;
 
   if (recurring && proposal.total > 0) {
     await createInvoice(
@@ -263,13 +268,9 @@ async function syncProposalInvoice(
     );
   }
 
-  const recurringGross = item?.price ?? 0;
-  const discountRemainder = recurring
-    ? Math.max(0, discount - recurringGross)
-    : 0;
-  const setupGross = recurring ? (item?.setupPrice ?? 0) : recurringGross;
+  const setupGross = recurring ? (item?.setupPrice ?? 0) : (item?.price ?? 0);
   const setupAmount = recurring
-    ? Math.max(0, setupGross - discountRemainder)
+    ? Math.max(0, Math.round(setupGross * factor * 100) / 100)
     : proposal.total;
 
   if (setupAmount > 0) {
@@ -516,7 +517,8 @@ export function buildProposalText(p: ProposalDTO): string {
   }
   lines.push("");
   if (p.discount && p.discount > 0) {
-    lines.push(`Desconto: -${brl.format(p.discount)}`);
+    const gross = p.items.reduce((acc, i) => acc + i.price, 0);
+    lines.push(`Desconto: ${p.discount}% (-${brl.format(gross - p.total)})`);
   }
   lines.push(`*Total: ${brl.format(p.total)}*`);
   if (p.validUntil) {

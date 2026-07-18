@@ -19,13 +19,14 @@ const durationEnum = z.enum(["MONTHLY", "QUARTERLY", "SEMIANNUAL", "YEARLY"]);
 
 const contractObject = z.object({
   proposalId: z.string().min(1, "Selecione uma proposta aceita"),
+  templateId: z.preprocess(emptyToUndef, z.string().optional()),
   duration: durationEnum,
   startDate: reqDate,
   autoRenew: z.preprocess(
     (v) => (v === "" || v == null ? undefined : v),
     z.boolean().optional().default(true),
   ),
-  content: optStr(20000),
+  content: optStr(50000),
   status: z.preprocess(
     emptyToUndef,
     z.enum(["DRAFT", "SENT", "SIGNED", "CANCELLED"]).optional(),
@@ -34,7 +35,7 @@ const contractObject = z.object({
 
 export const createContractSchema = contractObject.omit({ content: true });
 export const updateContractSchema = contractObject
-  .omit({ proposalId: true })
+  .omit({ proposalId: true, templateId: true })
   .partial();
 
 export type ContractCreateInput = z.infer<typeof createContractSchema>;

@@ -64,13 +64,14 @@ function dateLabel(iso: string): string {
   });
 }
 
-/** Mesma regra já usada no Financeiro: o desconto abate o valor recorrente
- *  primeiro; a sobra reduz o setup. */
-function splitValues(item: ProposalItem, discount: number, total: number) {
+function splitValues(item: ProposalItem, discountPct: number, total: number) {
   const recurring = isRecurringProposalItem(item);
   if (!recurring) return { recurringNet: 0, setupNet: total, recurring };
-  const discountRemainder = Math.max(0, discount - item.price);
-  const setupNet = Math.max(0, (item.setupPrice ?? 0) - discountRemainder);
+  const factor = 1 - discountPct / 100;
+  const setupNet = Math.max(
+    0,
+    Math.round((item.setupPrice ?? 0) * factor * 100) / 100,
+  );
   return { recurringNet: total, setupNet, recurring };
 }
 

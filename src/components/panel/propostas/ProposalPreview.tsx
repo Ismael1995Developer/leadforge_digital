@@ -272,9 +272,23 @@ export function ProposalPreview({
                       ? `Investimento ${cadence}`
                       : "Investimento único"}
                   </p>
-                  <p className="mt-1 text-2xl font-bold text-white">
-                    {brl.format(proposal.total)}
-                  </p>
+                  {proposal.discount && proposal.discount > 0 ? (
+                    <>
+                      <p className="mt-1 text-sm text-blue-100/50 line-through">
+                        {brl.format(solution?.price ?? 0)}
+                      </p>
+                      <p className="text-2xl font-bold text-white">
+                        {brl.format(proposal.total)}
+                      </p>
+                      <p className="mt-0.5 text-xs font-semibold text-emerald-300">
+                        -{proposal.discount}% de desconto
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-1 text-2xl font-bold text-white">
+                      {brl.format(proposal.total)}
+                    </p>
+                  )}
                   {solution?.setupPrice ? (
                     <p className="mt-1 text-xs text-blue-100/70">
                       Implantação: {brl.format(solution.setupPrice)}
@@ -434,35 +448,49 @@ export function ProposalPreview({
                       href={c.demo}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="group flex flex-col justify-between rounded-2xl border border-slate-100 p-5 transition-all hover:border-blue-200 hover:shadow-lg"
+                      className="group flex flex-col overflow-hidden rounded-2xl border border-slate-100 transition-all hover:border-blue-200 hover:shadow-lg"
                     >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-base font-bold text-navy-950 group-hover:text-blue-700">
-                            {c.titulo}
-                          </h3>
-                          <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-blue-500" />
-                        </div>
-                        <p className="mt-2 text-xs leading-5 text-slate-500">
-                          {c.resumo}
-                        </p>
+                      <div className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-blue-50 to-slate-50">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={
+                            c.imagem ??
+                            `https://api.microlink.io/?url=${encodeURIComponent(c.demo!)}&screenshot=true&meta=false&embed=screenshot.url`
+                          }
+                          alt={c.titulo}
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          loading="lazy"
+                        />
                       </div>
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                        <div className="flex flex-wrap gap-1.5">
-                          {c.stack.slice(0, 3).map((t) => (
-                            <span
-                              key={t}
-                              className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700"
-                            >
-                              {t}
-                            </span>
-                          ))}
+                      <div className="flex flex-1 flex-col justify-between p-5">
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="text-base font-bold text-navy-950 group-hover:text-blue-700">
+                              {c.titulo}
+                            </h3>
+                            <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-blue-500" />
+                          </div>
+                          <p className="mt-2 text-xs leading-5 text-slate-500">
+                            {c.resumo}
+                          </p>
                         </div>
-                        {c.resultado && (
-                          <span className="text-[10px] font-semibold text-emerald-600">
-                            {c.resultado}
-                          </span>
-                        )}
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            {c.stack.slice(0, 3).map((t) => (
+                              <span
+                                key={t}
+                                className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700"
+                              >
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                          {c.resultado && (
+                            <span className="text-[10px] font-semibold text-emerald-600">
+                              {c.resultado}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </a>
                   ))}

@@ -18,15 +18,6 @@ const optDate = z.preprocess(
     .optional(),
 );
 
-const optNum = z.preprocess((v) => {
-  if (v === "" || v === null || v === undefined) return undefined;
-  const n =
-    typeof v === "number"
-      ? v
-      : Number(String(v).replace(/\./g, "").replace(",", "."));
-  return Number.isFinite(n) ? n : undefined;
-}, z.number().nonnegative("Valor inválido").optional());
-
 // dealId NÃO usa optStr: precisa distinguir "" (limpar o vínculo, ex.: ao
 // trocar de Negócio pra Cliente direto no form) de "campo não enviado"
 // (undefined, ex.: o PATCH de mudança de status só manda { status }).
@@ -41,7 +32,14 @@ const proposalObject = z.object({
   dealId: dealIdField,
   serviceIds: z.array(z.string().min(1)).optional(),
   comboIds: z.array(z.string().min(1)).optional(),
-  discount: optNum,
+  discount: z.preprocess((v) => {
+    if (v === "" || v === null || v === undefined) return undefined;
+    const n =
+      typeof v === "number"
+        ? v
+        : Number(String(v).replace(/\./g, "").replace(",", "."));
+    return Number.isFinite(n) ? n : undefined;
+  }, z.number().min(0).max(100, "O desconto não pode ultrapassar 100%").optional()),
   // Cadência de cobrança do recorrente (sem BIWEEKLY — não é baseada em
   // meses). undefined/null = mensal.
   billingCadence: z.preprocess(

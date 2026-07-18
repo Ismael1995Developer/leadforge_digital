@@ -426,19 +426,25 @@ export function PropostaForm({
           <label className={labelCls} htmlFor="discount">
             Desconto (%)
           </label>
-          <select
-            id="discount"
-            className={inputCls}
-            {...register("discount")}
-          >
+          <select id="discount" className={inputCls} {...register("discount")}>
             <option value="" className="bg-navy-950">
               Sem desconto
             </option>
-            <option value="10" className="bg-navy-950">10%</option>
-            <option value="20" className="bg-navy-950">20%</option>
-            <option value="30" className="bg-navy-950">30%</option>
-            <option value="40" className="bg-navy-950">40%</option>
-            <option value="50" className="bg-navy-950">50%</option>
+            <option value="10" className="bg-navy-950">
+              10%
+            </option>
+            <option value="20" className="bg-navy-950">
+              20%
+            </option>
+            <option value="30" className="bg-navy-950">
+              30%
+            </option>
+            <option value="40" className="bg-navy-950">
+              40%
+            </option>
+            <option value="50" className="bg-navy-950">
+              50%
+            </option>
           </select>
           {errors.discount?.message && (
             <p className="mt-1 text-xs text-red-400">

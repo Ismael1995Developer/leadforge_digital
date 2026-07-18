@@ -10,8 +10,6 @@ import {
 import type { ProposalDTO } from "@/lib/propostas/types";
 import { TERMINAL_STAGES } from "@/lib/crm/types";
 import type { DealDTO, DealBoard } from "@/lib/crm/types";
-import { CurrencyField } from "@/components/panel/shared/CurrencyField";
-import { formatCurrencyValue } from "@/lib/currency";
 import {
   RECURRENCE_LABELS,
   type ServiceType,
@@ -64,7 +62,7 @@ function dtoToForm(p: ProposalDTO): FormValues {
     title: p.title,
     dealId: p.dealId ?? "",
     clientId: p.clientId ?? "",
-    discount: p.discount != null ? formatCurrencyValue(p.discount) : "",
+    discount: p.discount != null ? String(p.discount) : "",
     billingCadence: p.billingCadence ?? "",
     validUntil: p.validUntil ? p.validUntil.slice(0, 10) : "",
     notes: p.notes ?? "",
@@ -115,7 +113,6 @@ export function PropostaForm({
     watch,
     setError,
     setValue,
-    control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
@@ -200,11 +197,14 @@ export function PropostaForm({
   }, [combos, services, solution]);
 
   const discountStr = watch("discount");
+  const discountPct = useMemo(
+    () => Math.min(100, Math.max(0, Number(discountStr) || 0)),
+    [discountStr],
+  );
   const previewTotal = useMemo(() => {
-    const discount =
-      Number(String(discountStr).replace(/\./g, "").replace(",", ".")) || 0;
-    return Math.max(0, (selected?.price ?? 0) - discount);
-  }, [discountStr, selected]);
+    const gross = selected?.price ?? 0;
+    return Math.max(0, gross * (1 - discountPct / 100));
+  }, [discountPct, selected]);
 
   const choose = (kind: "service" | "combo", id: string) => {
     setSolution({ kind, id });
@@ -422,12 +422,26 @@ export function PropostaForm({
       </fieldset>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <CurrencyField
-          control={control}
-          name="discount"
-          label="Desconto (R$)"
-          error={errors.discount?.message}
-        />
+        <div>
+          <label className={labelCls} htmlFor="discount">
+            Desconto (%)
+          </label>
+          <input
+            id="discount"
+            type="number"
+            min={0}
+            max={100}
+            step="any"
+            className={inputCls}
+            placeholder="0"
+            {...register("discount")}
+          />
+          {errors.discount?.message && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.discount.message}
+            </p>
+          )}
+        </div>
         <div>
           <label className={labelCls} htmlFor="validUntil">
             Válida até

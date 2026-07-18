@@ -61,7 +61,7 @@ export default async function ConfiguracoesPage() {
           </h2>
         </div>
         <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
-          Crie e edite modelos reutilizáveis para o gerador de contratos. Use
+          Edite o modelo padrão do contrato de prestação de serviços. Use
           variáveis como{" "}
           <code className="text-navy-100/70">{"{{CONTRATANTE_NOME}}"}</code> —
           elas serão substituídas automaticamente pelos dados do cliente e da

@@ -272,9 +272,23 @@ export function ProposalPreview({
                       ? `Investimento ${cadence}`
                       : "Investimento único"}
                   </p>
-                  <p className="mt-1 text-2xl font-bold text-white">
-                    {brl.format(proposal.total)}
-                  </p>
+                  {proposal.discount && proposal.discount > 0 ? (
+                    <>
+                      <p className="mt-1 text-sm text-blue-100/50 line-through">
+                        {brl.format(solution?.price ?? 0)}
+                      </p>
+                      <p className="text-2xl font-bold text-white">
+                        {brl.format(proposal.total)}
+                      </p>
+                      <p className="mt-0.5 text-xs font-semibold text-emerald-300">
+                        -{proposal.discount}% de desconto
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-1 text-2xl font-bold text-white">
+                      {brl.format(proposal.total)}
+                    </p>
+                  )}
                   {solution?.setupPrice ? (
                     <p className="mt-1 text-xs text-blue-100/70">
                       Implantação: {brl.format(solution.setupPrice)}

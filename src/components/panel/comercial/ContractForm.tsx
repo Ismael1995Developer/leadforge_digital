@@ -12,7 +12,6 @@ import {
   CONTRACT_DURATION_LABELS,
   type ContractDTO,
 } from "@/lib/contratos/types";
-import type { ContractTemplateDTO } from "@/lib/contratos/template-types";
 
 interface ProposalOption {
   id: string;
@@ -44,15 +43,14 @@ export function ContractForm({
   onCancel: () => void;
 }) {
   const [proposals, setProposals] = useState<ProposalOption[]>([]);
-  const [templates, setTemplates] = useState<ContractTemplateDTO[]>([]);
   const [proposalId, setProposalId] = useState("");
-  const [templateId, setTemplateId] = useState("");
   const [duration, setDuration] = useState("MONTHLY");
   const [autoRenew, setAutoRenew] = useState(true);
   const [startDate, setStartDate] = useState(todayStr());
   const [clientId, setClientId] = useState<string | null>(null);
   const [personType, setPersonType] = useState<ClientPersonType | "">("");
   const [cpfCnpj, setCpfCnpj] = useState("");
+  const [clientHasDoc, setClientHasDoc] = useState(false);
   const [loadingClient, setLoadingClient] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -61,15 +59,6 @@ export function ContractForm({
     fetch("/api/painel/propostas?status=ACCEPTED")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => j?.proposals && setProposals(j.proposals))
-      .catch(() => {});
-    fetch("/api/painel/modelos-contrato")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (!j?.templates) return;
-        setTemplates(j.templates);
-        const def = j.templates.find((t: ContractTemplateDTO) => t.isDefault);
-        if (def) setTemplateId(def.id);
-      })
       .catch(() => {});
   }, []);
 
@@ -80,6 +69,7 @@ export function ContractForm({
       setClientId(null);
       setPersonType("");
       setCpfCnpj("");
+      setClientHasDoc(false);
       return;
     }
     setLoadingClient(true);
@@ -88,8 +78,11 @@ export function ContractForm({
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (!j?.client) return;
-        setPersonType(j.client.personType ?? "");
-        setCpfCnpj(j.client.cpfCnpj ? maskCpfCnpj(j.client.cpfCnpj) : "");
+        const pt = j.client.personType ?? "";
+        const doc = j.client.cpfCnpj ? maskCpfCnpj(j.client.cpfCnpj) : "";
+        setPersonType(pt);
+        setCpfCnpj(doc);
+        setClientHasDoc(!!pt && !!doc);
       })
       .finally(() => setLoadingClient(false));
   }, [selected?.clientId]);
@@ -111,17 +104,24 @@ export function ContractForm({
     }
     setSubmitting(true);
     try {
-      await fetch(`/api/painel/clientes/${clientId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ personType, cpfCnpj }),
-      });
+      if (!clientHasDoc) {
+        const patchRes = await fetch(`/api/painel/clientes/${clientId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ personType, cpfCnpj }),
+        });
+        if (!patchRes.ok) {
+          const pj = await patchRes.json().catch(() => ({}));
+          throw new Error(
+            pj.error || pj.issues?.[0]?.message || "Erro ao salvar CPF/CNPJ",
+          );
+        }
+      }
       const res = await fetch("/api/painel/contratos", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           proposalId,
-          templateId: templateId || undefined,
           duration,
           autoRenew,
           startDate,
@@ -183,66 +183,58 @@ export function ContractForm({
         </div>
       )}
 
-      <div>
-        <label className={labelCls} htmlFor="templateId">
-          Modelo de contrato
-        </label>
-        <select
-          id="templateId"
-          className={inputCls}
-          value={templateId}
-          onChange={(e) => setTemplateId(e.target.value)}
-        >
-          <option value="" className="bg-navy-950">
-            Modelo padrão do sistema
-          </option>
-          {templates.map((t) => (
-            <option key={t.id} value={t.id} className="bg-navy-950">
-              {t.name}
-              {t.isDefault ? " (Padrão)" : ""}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label className={labelCls}>Tipo de pessoa (do cliente)</label>
-        <div className="inline-flex rounded-lg border border-white/10 bg-navy-950/40 p-1">
-          {CLIENT_PERSON_TYPES.map((pt) => (
-            <button
-              key={pt}
-              type="button"
-              onClick={() => setPersonType(pt)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                personType === pt
-                  ? "bg-blue-500 text-white"
-                  : "text-navy-100/60 hover:text-white"
-              }`}
-            >
-              {CLIENT_PERSON_TYPE_LABELS[pt]}
-            </button>
-          ))}
+      {clientHasDoc ? (
+        <div className="rounded-lg border border-white/10 bg-navy-950/40 p-3">
+          <p className="text-xs text-navy-100/50">
+            {personType === "PJ" ? "CNPJ" : "CPF"}:{" "}
+            <span className="font-medium text-white">{cpfCnpj}</span>
+            <span className="ml-2 text-navy-100/30">
+              ({CLIENT_PERSON_TYPE_LABELS[personType as ClientPersonType]})
+            </span>
+          </p>
         </div>
-      </div>
+      ) : (
+        <>
+          <div>
+            <label className={labelCls}>Tipo de pessoa (do cliente)</label>
+            <div className="inline-flex rounded-lg border border-white/10 bg-navy-950/40 p-1">
+              {CLIENT_PERSON_TYPES.map((pt) => (
+                <button
+                  key={pt}
+                  type="button"
+                  onClick={() => setPersonType(pt)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    personType === pt
+                      ? "bg-blue-500 text-white"
+                      : "text-navy-100/60 hover:text-white"
+                  }`}
+                >
+                  {CLIENT_PERSON_TYPE_LABELS[pt]}
+                </button>
+              ))}
+            </div>
+          </div>
 
-      <div>
-        <label className={labelCls} htmlFor="cpfCnpj">
-          {personType === "PJ" ? "CNPJ" : "CPF"}
-        </label>
-        <input
-          id="cpfCnpj"
-          className={inputCls}
-          placeholder={
-            personType === "PJ" ? "00.000.000/0000-00" : "000.000.000-00"
-          }
-          inputMode="numeric"
-          value={cpfCnpj}
-          onChange={(e) => setCpfCnpj(maskCpfCnpj(e.target.value))}
-        />
-        <p className="mt-1 text-[11px] text-navy-100/40">
-          Salvo no cadastro do cliente e reaproveitado em contratos futuros.
-        </p>
-      </div>
+          <div>
+            <label className={labelCls} htmlFor="cpfCnpj">
+              {personType === "PJ" ? "CNPJ" : "CPF"}
+            </label>
+            <input
+              id="cpfCnpj"
+              className={inputCls}
+              placeholder={
+                personType === "PJ" ? "00.000.000/0000-00" : "000.000.000-00"
+              }
+              inputMode="numeric"
+              value={cpfCnpj}
+              onChange={(e) => setCpfCnpj(maskCpfCnpj(e.target.value))}
+            />
+            <p className="mt-1 text-[11px] text-navy-100/40">
+              Salvo no cadastro do cliente e reaproveitado em contratos futuros.
+            </p>
+          </div>
+        </>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>

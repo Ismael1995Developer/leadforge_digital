@@ -10,7 +10,6 @@ import {
   Pencil,
   Plus,
   Star,
-  Trash2,
   X,
 } from "lucide-react";
 import type { ContractTemplateDTO } from "@/lib/contratos/template-types";
@@ -103,13 +102,6 @@ export function ContractTemplatesSettings() {
     }
   };
 
-  const remove = async (id: string) => {
-    try {
-      await fetch(`/api/painel/modelos-contrato/${id}`, { method: "DELETE" });
-      fetchTemplates();
-    } catch {}
-  };
-
   const copyPlaceholder = async (key: string) => {
     try {
       await navigator.clipboard.writeText(key);
@@ -182,14 +174,6 @@ export function ContractTemplatesSettings() {
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => remove(t.id)}
-                    title="Excluir"
-                    className="rounded-lg p-2 text-red-400/60 transition-colors hover:bg-red-500/10 hover:text-red-300"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
                 </div>
               </div>
               {expandedId === t.id && (
@@ -199,13 +183,15 @@ export function ContractTemplatesSettings() {
               )}
             </div>
           ))}
-          <button
-            type="button"
-            onClick={startCreate}
-            className="inline-flex items-center gap-2 rounded-lg border border-dashed border-white/15 px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:border-orange-400/40 hover:text-orange-300"
-          >
-            <Plus className="h-4 w-4" /> Novo modelo
-          </button>
+          {templates.length === 0 && (
+            <button
+              type="button"
+              onClick={startCreate}
+              className="inline-flex items-center gap-2 rounded-lg border border-dashed border-white/15 px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:border-orange-400/40 hover:text-orange-300"
+            >
+              <Plus className="h-4 w-4" /> Criar modelo
+            </button>
+          )}
         </>
       )}
 
@@ -276,16 +262,6 @@ export function ContractTemplatesSettings() {
               placeholder="Cole ou escreva o modelo do contrato aqui..."
             />
           </div>
-
-          <label className="flex items-center gap-2 text-sm text-navy-100/70">
-            <input
-              type="checkbox"
-              checked={isDefault}
-              onChange={(e) => setIsDefault(e.target.checked)}
-              className="h-4 w-4 rounded border-white/20 bg-navy-950/60"
-            />
-            Definir como modelo padrão
-          </label>
 
           {error && (
             <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">

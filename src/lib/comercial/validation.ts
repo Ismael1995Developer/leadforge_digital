@@ -55,6 +55,26 @@ const checklistItem = z.object({
   done: z.boolean(),
 });
 
+// ---- Componentes e adicionais do serviço (Precifica Fase 2) ----
+const serviceComponentSchema = z.object({
+  name: z.string().trim().min(1, "Informe o nome").max(180),
+  kind: z.enum(["HOURS", "UNIT", "RECURRING", "YEARLY"]),
+  hours: optDecimal,
+  unitPrice: optNum,
+  defaultQuantity: optInt,
+  technicalAreaId: optStr(50),
+});
+
+const serviceAddonSchema = z.object({
+  name: z.string().trim().min(1, "Informe o nome").max(180),
+  price: optNum,
+  hours: optDecimal,
+  recurring: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    z.boolean().optional(),
+  ),
+});
+
 // ----------------------------- Serviço -----------------------------
 const serviceObject = z.object({
   name: z.string().trim().min(2, "Informe o nome do serviço").max(180),
@@ -93,6 +113,9 @@ const serviceObject = z.object({
   minimumDeliveryDays: optInt,
   includedRevisions: optInt,
   directCosts: optNum,
+  // ---- Componentes e adicionais (Fase 2, §9 / §8 opcionais) ----
+  components: z.array(serviceComponentSchema).optional(),
+  addons: z.array(serviceAddonSchema).optional(),
 });
 
 export const createServiceSchema = serviceObject;
@@ -124,6 +147,17 @@ const comboObject = z.object({
     z.enum(["ACTIVE", "ANALYSIS", "ARCHIVED"]).optional(),
   ),
   serviceIds: z.array(z.string().min(1)).optional(),
+  // Itens com quantidade (Precifica Fase 2, §19). Tem precedência sobre
+  // serviceIds quando presente.
+  items: z
+    .array(
+      z.object({
+        serviceId: z.string().min(1),
+        quantity: optInt,
+        limits: optStr(300),
+      }),
+    )
+    .optional(),
   sourceUrl: optStr(500),
 });
 

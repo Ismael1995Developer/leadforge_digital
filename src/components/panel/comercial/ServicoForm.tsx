@@ -2,8 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { formatCurrencyValue } from "@/lib/currency";
-import { CurrencyField } from "@/components/panel/shared/CurrencyField";
+import { Plus, Trash2 } from "lucide-react";
+import { formatCurrencyValue, currencyToNumber } from "@/lib/currency";
+import {
+  CurrencyField,
+  CurrencyInput,
+} from "@/components/panel/shared/CurrencyField";
 import { createServiceSchema } from "@/lib/comercial/validation";
 import {
   SERVICE_TYPES,
@@ -17,8 +21,40 @@ import {
 import {
   BILLING_TYPES,
   BILLING_TYPE_LABELS,
+  COMPONENT_KINDS,
+  COMPONENT_KIND_LABELS,
   type BillingType,
+  type ComponentKind,
 } from "@/lib/precifica/catalogo-types";
+
+interface ComponentRow {
+  name: string;
+  kind: ComponentKind;
+  hours: string;
+  unitPrice: string;
+  defaultQuantity: string;
+  technicalAreaId: string;
+}
+interface AddonRow {
+  name: string;
+  price: string;
+  hours: string;
+  recurring: boolean;
+}
+const EMPTY_COMPONENT: ComponentRow = {
+  name: "",
+  kind: "UNIT",
+  hours: "",
+  unitPrice: "",
+  defaultQuantity: "1",
+  technicalAreaId: "",
+};
+const EMPTY_ADDON: AddonRow = {
+  name: "",
+  price: "",
+  hours: "",
+  recurring: false,
+};
 
 interface OptionRef {
   id: string;
@@ -129,6 +165,8 @@ export function ServicoForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [options, setOptions] = useState<PrecificaOptions | null>(null);
   const [showEngine, setShowEngine] = useState(false);
+  const [components, setComponents] = useState<ComponentRow[]>([]);
+  const [addons, setAddons] = useState<AddonRow[]>([]);
   const {
     register,
     handleSubmit,
@@ -156,11 +194,68 @@ export function ServicoForm({
     ) {
       setShowEngine(true);
     }
+    // Ao editar, busca o detalhe completo (componentes/adicionais).
+    if (initial) {
+      fetch(`/api/painel/servicos/${initial.id}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          const s = j?.service as ServiceDTO | undefined;
+          if (s?.components?.length) {
+            setComponents(
+              s.components.map((c) => ({
+                name: c.name,
+                kind: c.kind,
+                hours: c.hours != null ? String(c.hours) : "",
+                unitPrice:
+                  c.unitPrice != null ? formatCurrencyValue(c.unitPrice) : "",
+                defaultQuantity: String(c.defaultQuantity),
+                technicalAreaId: c.technicalAreaId ?? "",
+              })),
+            );
+            setShowEngine(true);
+          }
+          if (s?.addons?.length) {
+            setAddons(
+              s.addons.map((a) => ({
+                name: a.name,
+                price: a.price != null ? formatCurrencyValue(a.price) : "",
+                hours: a.hours != null ? String(a.hours) : "",
+                recurring: a.recurring,
+              })),
+            );
+            setShowEngine(true);
+          }
+        })
+        .catch(() => {});
+    }
   }, [initial]);
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
-    const parsed = createServiceSchema.safeParse(values);
+    const payload = {
+      ...values,
+      components: components
+        .filter((c) => c.name.trim())
+        .map((c) => ({
+          name: c.name,
+          kind: c.kind,
+          hours: c.hours ? Number(c.hours.replace(",", ".")) : undefined,
+          unitPrice: c.unitPrice ? currencyToNumber(c.unitPrice) : undefined,
+          defaultQuantity: c.defaultQuantity
+            ? Number(c.defaultQuantity)
+            : undefined,
+          technicalAreaId: c.technicalAreaId || undefined,
+        })),
+      addons: addons
+        .filter((a) => a.name.trim())
+        .map((a) => ({
+          name: a.name,
+          price: a.price ? currencyToNumber(a.price) : undefined,
+          hours: a.hours ? Number(a.hours.replace(",", ".")) : undefined,
+          recurring: a.recurring,
+        })),
+    };
+    const parsed = createServiceSchema.safeParse(payload);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
@@ -500,6 +595,218 @@ export function ServicoForm({
                 placeholder="Anotações internas, escopo técnico..."
                 {...register("internalDescription")}
               />
+            </div>
+
+            {/* ---- Componentes (§9) ---- */}
+            <div className="border-t border-white/10 pt-3">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-semibold text-white">
+                  Componentes{" "}
+                  <span className="font-normal text-navy-100/40">
+                    (o serviço é a soma dos componentes)
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setComponents((c) => [...c, { ...EMPTY_COMPONENT }])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-medium text-navy-100/70 hover:bg-white/5 hover:text-white"
+                >
+                  <Plus className="h-3 w-3" /> Componente
+                </button>
+              </div>
+              {components.length === 0 ? (
+                <p className="text-[11px] text-navy-100/30">
+                  Nenhum componente. Opcional — use para compor o preço por
+                  partes.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {components.map((c, i) => (
+                    <div
+                      key={i}
+                      className="grid grid-cols-12 gap-2 rounded-lg border border-white/10 bg-navy-950/40 p-2"
+                    >
+                      <input
+                        className={`${inputCls} col-span-4`}
+                        placeholder="Nome do componente"
+                        value={c.name}
+                        onChange={(e) =>
+                          setComponents((rows) =>
+                            rows.map((r, j) =>
+                              j === i ? { ...r, name: e.target.value } : r,
+                            ),
+                          )
+                        }
+                      />
+                      <select
+                        className={`${inputCls} col-span-3`}
+                        value={c.kind}
+                        onChange={(e) =>
+                          setComponents((rows) =>
+                            rows.map((r, j) =>
+                              j === i
+                                ? {
+                                    ...r,
+                                    kind: e.target.value as ComponentKind,
+                                  }
+                                : r,
+                            ),
+                          )
+                        }
+                      >
+                        {COMPONENT_KINDS.map((k) => (
+                          <option key={k} value={k} className="bg-navy-950">
+                            {COMPONENT_KIND_LABELS[k]}
+                          </option>
+                        ))}
+                      </select>
+                      {c.kind === "HOURS" ? (
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          className={`${inputCls} col-span-2`}
+                          placeholder="horas"
+                          value={c.hours}
+                          onChange={(e) =>
+                            setComponents((rows) =>
+                              rows.map((r, j) =>
+                                j === i ? { ...r, hours: e.target.value } : r,
+                              ),
+                            )
+                          }
+                        />
+                      ) : (
+                        <div className="col-span-2">
+                          <CurrencyInput
+                            value={c.unitPrice}
+                            onChange={(v) =>
+                              setComponents((rows) =>
+                                rows.map((r, j) =>
+                                  j === i ? { ...r, unitPrice: v } : r,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                      )}
+                      <input
+                        type="number"
+                        min="1"
+                        className={`${inputCls} col-span-2`}
+                        placeholder="qtd"
+                        value={c.defaultQuantity}
+                        onChange={(e) =>
+                          setComponents((rows) =>
+                            rows.map((r, j) =>
+                              j === i
+                                ? { ...r, defaultQuantity: e.target.value }
+                                : r,
+                            ),
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setComponents((rows) =>
+                            rows.filter((_, j) => j !== i),
+                          )
+                        }
+                        className="col-span-1 flex items-center justify-center rounded-lg text-red-300/70 hover:bg-white/5 hover:text-red-300"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* ---- Adicionais opcionais ---- */}
+            <div className="border-t border-white/10 pt-3">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-semibold text-white">
+                  Adicionais{" "}
+                  <span className="font-normal text-navy-100/40">
+                    (itens opcionais que o cliente pode contratar)
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setAddons((a) => [...a, { ...EMPTY_ADDON }])}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-medium text-navy-100/70 hover:bg-white/5 hover:text-white"
+                >
+                  <Plus className="h-3 w-3" /> Adicional
+                </button>
+              </div>
+              {addons.length === 0 ? (
+                <p className="text-[11px] text-navy-100/30">
+                  Nenhum adicional.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {addons.map((a, i) => (
+                    <div
+                      key={i}
+                      className="grid grid-cols-12 items-center gap-2 rounded-lg border border-white/10 bg-navy-950/40 p-2"
+                    >
+                      <input
+                        className={`${inputCls} col-span-5`}
+                        placeholder="Nome do adicional"
+                        value={a.name}
+                        onChange={(e) =>
+                          setAddons((rows) =>
+                            rows.map((r, j) =>
+                              j === i ? { ...r, name: e.target.value } : r,
+                            ),
+                          )
+                        }
+                      />
+                      <div className="col-span-4">
+                        <CurrencyInput
+                          value={a.price}
+                          onChange={(v) =>
+                            setAddons((rows) =>
+                              rows.map((r, j) =>
+                                j === i ? { ...r, price: v } : r,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                      <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-navy-100/60">
+                        <input
+                          type="checkbox"
+                          checked={a.recurring}
+                          onChange={(e) =>
+                            setAddons((rows) =>
+                              rows.map((r, j) =>
+                                j === i
+                                  ? { ...r, recurring: e.target.checked }
+                                  : r,
+                              ),
+                            )
+                          }
+                          className="h-3.5 w-3.5 rounded border-white/20 bg-navy-950"
+                        />
+                        mensal
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAddons((rows) => rows.filter((_, j) => j !== i))
+                        }
+                        className="col-span-1 flex items-center justify-center rounded-lg text-red-300/70 hover:bg-white/5 hover:text-red-300"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

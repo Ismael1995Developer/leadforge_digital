@@ -119,7 +119,11 @@ export function Comercial({ space }: { space: SpaceConfig }) {
     fetchAll();
   }, [fetchAll]);
 
-  const serviceRefs = services.map((s) => ({ id: s.id, name: s.name }));
+  const serviceRefs = services.map((s) => ({
+    id: s.id,
+    name: s.name,
+    minPrice: s.minPrice,
+  }));
 
   const deleteService = async (id: string) => {
     setEditService(null);

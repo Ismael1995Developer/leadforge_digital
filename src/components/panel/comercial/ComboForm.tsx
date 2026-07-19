@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { formatCurrencyValue } from "@/lib/currency";
+import { AlertTriangle } from "lucide-react";
+import { formatCurrencyValue, currencyToNumber } from "@/lib/currency";
 import { CurrencyField } from "@/components/panel/shared/CurrencyField";
 import { createComboSchema } from "@/lib/comercial/validation";
 import {
@@ -77,14 +78,15 @@ export function ComboForm({
   onCancel,
 }: {
   initial?: ComboDTO;
-  services: { id: string; name: string }[];
+  services: { id: string; name: string; minPrice: number | null }[];
   onSuccess: (c: ComboDTO) => void;
   onCancel: () => void;
 }) {
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(
-    new Set(initial?.services.map((s) => s.id) ?? []),
+  // Map serviceId → quantidade (0/ausente = não selecionado).
+  const [quantities, setQuantities] = useState<Map<string, number>>(
+    new Map(initial?.services.map((s) => [s.id, s.quantity]) ?? []),
   );
 
   const {
@@ -100,16 +102,40 @@ export function ComboForm({
   const isRecurring = watch("type") === "RECURRING";
 
   const toggle = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
+    setQuantities((prev) => {
+      const next = new Map(prev);
       if (next.has(id)) next.delete(id);
-      else next.add(id);
+      else next.set(id, 1);
+      return next;
+    });
+  const setQty = (id: string, qty: number) =>
+    setQuantities((prev) => {
+      const next = new Map(prev);
+      next.set(id, Math.max(1, qty));
       return next;
     });
 
+  // Piso protegido (§19): soma dos preços mínimos dos itens × quantidade. O
+  // combo não deveria ser vendido abaixo disso.
+  const minFloor = [...quantities.entries()].reduce((sum, [id, qty]) => {
+    const svc = services.find((s) => s.id === id);
+    return sum + (svc?.minPrice ?? 0) * qty;
+  }, 0);
+  const comboMin = watch("minPrice");
+  const comboMinNum = comboMin ? currencyToNumber(comboMin) : 0;
+  const belowFloor = minFloor > 0 && comboMinNum > 0 && comboMinNum < minFloor;
+
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
-    const payload = { ...values, serviceIds: [...selected] };
+    const items = [...quantities.entries()].map(([serviceId, quantity]) => ({
+      serviceId,
+      quantity,
+    }));
+    const payload = {
+      ...values,
+      items,
+      serviceIds: items.map((i) => i.serviceId),
+    };
     const parsed = createComboSchema.safeParse(payload);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
@@ -285,8 +311,8 @@ export function ComboForm({
       <div>
         <label className={labelCls}>
           Serviços incluídos{" "}
-          {selected.size > 0 && (
-            <span className="text-navy-100/40">({selected.size})</span>
+          {quantities.size > 0 && (
+            <span className="text-navy-100/40">({quantities.size})</span>
           )}
         </label>
         {services.length === 0 ? (
@@ -295,20 +321,58 @@ export function ComboForm({
           </p>
         ) : (
           <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-navy-950/40 p-2">
-            {services.map((s) => (
-              <label
-                key={s.id}
-                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm text-navy-100/80 hover:bg-white/5"
-              >
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-orange-500"
-                  checked={selected.has(s.id)}
-                  onChange={() => toggle(s.id)}
-                />
-                {s.name}
-              </label>
-            ))}
+            {services.map((s) => {
+              const checked = quantities.has(s.id);
+              return (
+                <div
+                  key={s.id}
+                  className="flex items-center justify-between gap-2 rounded px-2 py-1 text-sm text-navy-100/80 hover:bg-white/5"
+                >
+                  <label className="flex flex-1 cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-orange-500"
+                      checked={checked}
+                      onChange={() => toggle(s.id)}
+                    />
+                    {s.name}
+                    {s.minPrice != null && (
+                      <span className="text-[11px] text-navy-100/30">
+                        mín {formatCurrencyValue(s.minPrice)}
+                      </span>
+                    )}
+                  </label>
+                  {checked && (
+                    <input
+                      type="number"
+                      min="1"
+                      value={quantities.get(s.id) ?? 1}
+                      onChange={(e) => setQty(s.id, Number(e.target.value))}
+                      className="w-16 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-center text-xs text-white focus:border-orange-400/60 focus:outline-none"
+                      title="Quantidade"
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {minFloor > 0 && (
+          <div
+            className={`mt-2 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+              belowFloor
+                ? "border-red-500/30 bg-red-500/10 text-red-200"
+                : "border-white/10 bg-navy-950/40 text-navy-100/50"
+            }`}
+          >
+            {belowFloor && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
+            <span>
+              Piso protegido (soma dos preços mínimos ×qtd):{" "}
+              <b>{formatCurrencyValue(minFloor)}</b>.
+              {belowFloor
+                ? " O preço mínimo do combo está abaixo do piso — reveja para não vender abaixo do custo dos itens."
+                : " O combo não deve ser vendido abaixo disso."}
+            </span>
           </div>
         )}
       </div>

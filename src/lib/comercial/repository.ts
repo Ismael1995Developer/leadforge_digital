@@ -4,11 +4,19 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma, Service, Combo } from "@prisma/client";
+import type {
+  Prisma,
+  Service,
+  Combo,
+  ServiceComponent,
+  ServiceAddon,
+} from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type {
   ServiceDTO,
+  ServiceComponentDTO,
+  ServiceAddonDTO,
   ComboDTO,
   ChecklistItem,
   ServiceListFilters,
@@ -28,23 +36,62 @@ function dec(d: Prisma.Decimal | null): number | null {
   return d == null ? null : Number(d);
 }
 
-export function toServiceDTO(s: Service): ServiceDTO {
+function toComponentDTO(c: ServiceComponent): ServiceComponentDTO {
   return {
-    ...s,
+    id: c.id,
+    serviceId: c.serviceId,
+    name: c.name,
+    kind: c.kind,
+    hours: dec(c.hours),
+    unitPrice: dec(c.unitPrice),
+    defaultQuantity: c.defaultQuantity,
+    technicalAreaId: c.technicalAreaId,
+    position: c.position,
+  };
+}
+
+function toAddonDTO(a: ServiceAddon): ServiceAddonDTO {
+  return {
+    id: a.id,
+    serviceId: a.serviceId,
+    name: a.name,
+    price: dec(a.price),
+    hours: dec(a.hours),
+    recurring: a.recurring,
+    position: a.position,
+  };
+}
+
+type ServiceWithChildren = Service & {
+  components?: ServiceComponent[];
+  addons?: ServiceAddon[];
+};
+
+export function toServiceDTO(s: ServiceWithChildren): ServiceDTO {
+  const { components, addons, ...rest } = s;
+  return {
+    ...rest,
     minPrice: dec(s.minPrice),
     idealPrice: dec(s.idealPrice),
     premiumPrice: dec(s.premiumPrice),
+    defaultHours: dec(s.defaultHours),
+    directCosts: dec(s.directCosts),
     checklist: Array.isArray(s.checklist)
       ? (s.checklist as unknown as ChecklistItem[])
       : [],
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
     deletedAt: s.deletedAt ? s.deletedAt.toISOString() : null,
+    ...(components ? { components: components.map(toComponentDTO) } : {}),
+    ...(addons ? { addons: addons.map(toAddonDTO) } : {}),
   };
 }
 
 type ComboWithServices = Combo & {
-  services: { service: { id: string; name: string } }[];
+  services: {
+    quantity: number;
+    service: { id: string; name: string };
+  }[];
 };
 
 export function toComboDTO(c: ComboWithServices): ComboDTO {
@@ -57,6 +104,7 @@ export function toComboDTO(c: ComboWithServices): ComboDTO {
     services: c.services.map((cs) => ({
       id: cs.service.id,
       name: cs.service.name,
+      quantity: cs.quantity,
     })),
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
@@ -68,16 +116,74 @@ const comboInclude = {
   services: { include: { service: { select: { id: true, name: true } } } },
 } satisfies Prisma.ComboInclude;
 
+/**
+ * Resolve as linhas de junção combo↔serviço com quantidade. `items` (com
+ * quantidade) tem precedência sobre `serviceIds` (quantidade 1). Filtra os
+ * serviços que existem no mesmo espaço.
+ */
+async function resolveComboItems(
+  input: ComboCreateInput | ComboUpdateInput,
+  space: string,
+): Promise<{ serviceId: string; quantity: number; limits: string | null }[]> {
+  const raw =
+    input.items && input.items.length > 0
+      ? input.items.map((i) => ({
+          serviceId: i.serviceId,
+          quantity: i.quantity ?? 1,
+          limits: i.limits ?? null,
+        }))
+      : (input.serviceIds ?? []).map((serviceId) => ({
+          serviceId,
+          quantity: 1,
+          limits: null,
+        }));
+  if (raw.length === 0) return [];
+  const valid = await validServiceIds(
+    raw.map((r) => r.serviceId),
+    space,
+  );
+  const validSet = new Set(valid);
+  return raw.filter((r) => validSet.has(r.serviceId));
+}
+
 // ------------------------------ Serviços ------------------------------
 
 function toServiceData(input: ServiceCreateInput | ServiceUpdateInput) {
-  const { checklist, ...rest } = input;
+  // components/addons são relações (tratadas à parte); checklist vira Json.
+  const { checklist, components: _c, addons: _a, ...rest } = input;
+  void _c;
+  void _a;
   return {
     ...rest,
     ...(checklist !== undefined
       ? { checklist: checklist as unknown as Prisma.InputJsonValue }
       : {}),
   };
+}
+
+/** Monta as linhas de componentes/adicionais para create/createMany. */
+function componentRows(
+  components: NonNullable<ServiceCreateInput["components"]>,
+) {
+  return components.map((c, i) => ({
+    name: c.name,
+    kind: c.kind,
+    hours: c.hours ?? null,
+    unitPrice: c.unitPrice ?? null,
+    defaultQuantity: c.defaultQuantity ?? 1,
+    technicalAreaId: c.technicalAreaId ?? null,
+    position: i,
+  }));
+}
+
+function addonRows(addons: NonNullable<ServiceCreateInput["addons"]>) {
+  return addons.map((a, i) => ({
+    name: a.name,
+    price: a.price ?? null,
+    hours: a.hours ?? null,
+    recurring: a.recurring ?? false,
+    position: i,
+  }));
 }
 
 export async function listServices(
@@ -110,6 +216,10 @@ export async function getService(id: string): Promise<ServiceDTO | null> {
   const space = await getActiveSpaceId();
   const s = await prisma.service.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    include: {
+      components: { orderBy: { position: "asc" } },
+      addons: { orderBy: { position: "asc" } },
+    },
   });
   return s ? toServiceDTO(s) : null;
 }
@@ -125,9 +235,15 @@ export async function createService(
       tenantId: TENANT_ID,
       space,
       createdById: userId ?? null,
+      ...(input.components && input.components.length > 0
+        ? { components: { create: componentRows(input.components) } }
+        : {}),
+      ...(input.addons && input.addons.length > 0
+        ? { addons: { create: addonRows(input.addons) } }
+        : {}),
     },
   });
-  return toServiceDTO(s);
+  return (await getService(s.id)) ?? toServiceDTO(s);
 }
 
 export async function updateService(
@@ -136,11 +252,35 @@ export async function updateService(
 ): Promise<ServiceDTO> {
   const existing = await getService(id);
   if (!existing) throw new NotFoundError("Serviço não encontrado");
-  const s = await prisma.service.update({
-    where: { id },
-    data: toServiceData(input) as Prisma.ServiceUncheckedUpdateInput,
+
+  await prisma.$transaction(async (tx) => {
+    await tx.service.update({
+      where: { id },
+      data: toServiceData(input) as Prisma.ServiceUncheckedUpdateInput,
+    });
+    // Quando components/addons vêm definidos, substitui o conjunto inteiro.
+    if (input.components !== undefined) {
+      await tx.serviceComponent.deleteMany({ where: { serviceId: id } });
+      if (input.components.length > 0) {
+        await tx.serviceComponent.createMany({
+          data: componentRows(input.components).map((r) => ({
+            ...r,
+            serviceId: id,
+          })),
+        });
+      }
+    }
+    if (input.addons !== undefined) {
+      await tx.serviceAddon.deleteMany({ where: { serviceId: id } });
+      if (input.addons.length > 0) {
+        await tx.serviceAddon.createMany({
+          data: addonRows(input.addons).map((r) => ({ ...r, serviceId: id })),
+        });
+      }
+    }
   });
-  return toServiceDTO(s);
+
+  return (await getService(id))!;
 }
 
 export async function softDeleteService(id: string): Promise<void> {
@@ -155,9 +295,10 @@ export async function softDeleteService(id: string): Promise<void> {
 // ------------------------------ Combos ------------------------------
 
 function toComboData(input: ComboCreateInput | ComboUpdateInput) {
-  // serviceIds é tratado à parte (tabela de junção).
-  const { serviceIds: _ignore, ...rest } = input;
-  void _ignore;
+  // serviceIds/items são tratados à parte (tabela de junção).
+  const { serviceIds: _ids, items: _items, ...rest } = input;
+  void _ids;
+  void _items;
   return rest;
 }
 
@@ -214,14 +355,20 @@ export async function createCombo(
   userId?: string,
 ): Promise<ComboDTO> {
   const space = await getActiveSpaceId();
-  const serviceIds = await validServiceIds(input.serviceIds, space);
+  const items = await resolveComboItems(input, space);
   const c = await prisma.combo.create({
     data: {
       ...(toComboData(input) as Prisma.ComboUncheckedCreateInput),
       tenantId: TENANT_ID,
       space,
       createdById: userId ?? null,
-      services: { create: serviceIds.map((serviceId) => ({ serviceId })) },
+      services: {
+        create: items.map((i) => ({
+          serviceId: i.serviceId,
+          quantity: i.quantity,
+          limits: i.limits,
+        })),
+      },
     },
     include: comboInclude,
   });
@@ -236,11 +383,10 @@ export async function updateCombo(
   const existing = await getCombo(id);
   if (!existing) throw new NotFoundError("Combo não encontrado");
 
-  // Quando serviceIds vem definido, substitui o conjunto de serviços.
-  const replaceServices = input.serviceIds !== undefined;
-  const serviceIds = replaceServices
-    ? await validServiceIds(input.serviceIds, space)
-    : [];
+  // Quando serviceIds ou items vêm definidos, substitui o conjunto de serviços.
+  const replaceServices =
+    input.serviceIds !== undefined || input.items !== undefined;
+  const items = replaceServices ? await resolveComboItems(input, space) : [];
 
   await prisma.$transaction(async (tx) => {
     await tx.combo.update({
@@ -249,9 +395,14 @@ export async function updateCombo(
     });
     if (replaceServices) {
       await tx.comboService.deleteMany({ where: { comboId: id } });
-      if (serviceIds.length > 0) {
+      if (items.length > 0) {
         await tx.comboService.createMany({
-          data: serviceIds.map((serviceId) => ({ comboId: id, serviceId })),
+          data: items.map((i) => ({
+            comboId: id,
+            serviceId: i.serviceId,
+            quantity: i.quantity,
+            limits: i.limits,
+          })),
         });
       }
     }

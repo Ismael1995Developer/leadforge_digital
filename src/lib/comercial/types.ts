@@ -8,10 +8,35 @@ import type {
   ServiceType,
   Recurrence,
   ComboStatus,
+  ComponentKind,
 } from "@prisma/client";
 import type { ChecklistItem } from "@/lib/tarefas/types";
 
 export type { ServiceType, Recurrence, ComboStatus, ChecklistItem };
+
+/** Componente de um serviço (Precifica Fase 2, §9). */
+export interface ServiceComponentDTO {
+  id: string;
+  serviceId: string;
+  name: string;
+  kind: ComponentKind;
+  hours: number | null;
+  unitPrice: number | null;
+  defaultQuantity: number;
+  technicalAreaId: string | null;
+  position: number;
+}
+
+/** Adicional opcional de um serviço (Precifica Fase 2). */
+export interface ServiceAddonDTO {
+  id: string;
+  serviceId: string;
+  name: string;
+  price: number | null;
+  hours: number | null;
+  recurring: boolean;
+  position: number;
+}
 
 export const SERVICE_TYPES: ServiceType[] = [
   "RECURRING",
@@ -60,6 +85,8 @@ export interface ServiceDTO
     | "minPrice"
     | "idealPrice"
     | "premiumPrice"
+    | "defaultHours"
+    | "directCosts"
     | "checklist"
     | "createdAt"
     | "updatedAt"
@@ -68,16 +95,24 @@ export interface ServiceDTO
   minPrice: number | null;
   idealPrice: number | null;
   premiumPrice: number | null;
+  // Precifica Fase 2: campos do motor (Decimal → number).
+  defaultHours: number | null;
+  directCosts: number | null;
   checklist: ChecklistItem[];
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** Componentes/adicionais (preenchidos só no detalhe, ver getService). */
+  components?: ServiceComponentDTO[];
+  addons?: ServiceAddonDTO[];
 }
 
 /** Serviço resumido vinculado a um combo. */
 export interface ComboServiceRef {
   id: string;
   name: string;
+  /** Quantidade do serviço no combo (Precifica Fase 2, default 1). */
+  quantity: number;
 }
 
 /** Combo serializado para a UI (com a lista de serviços que o compõem). */

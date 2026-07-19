@@ -5,7 +5,12 @@
 
 import { prisma } from "@/lib/prisma";
 import { randomUUID } from "crypto";
-import type { Proposal, Prisma, Recurrence } from "@prisma/client";
+import type {
+  Proposal,
+  ProposalVersion,
+  Prisma,
+  Recurrence,
+} from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -16,11 +21,16 @@ import {
   assertClientNotBlocked,
   isClientBillingReady,
 } from "@/lib/clientes/blocking";
+import { simulate } from "@/lib/precifica/simulacao";
+import type { SimulationInput } from "@/lib/precifica/simulacao";
+import type { SimulationResult } from "@/lib/precifica/simulacao";
 import type {
   ProposalDTO,
   ProposalItem,
   ProposalListFilters,
   ProposalDeliverable,
+  ProposalVersionDTO,
+  QuoteCalculationSnapshot,
 } from "./types";
 import { isRecurringProposalItem } from "./types";
 import type { ProposalCreateInput, ProposalUpdateInput } from "./validation";
@@ -46,12 +56,16 @@ type ProposalWithRelations = Proposal & {
 };
 
 export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
+  const { calculationSnapshot, approvedAt, ...rest } = p;
   return {
-    ...p,
+    ...rest,
     items: Array.isArray(p.items) ? (p.items as unknown as ProposalItem[]) : [],
     discount: dec(p.discount),
     total: Number(p.total),
     validUntil: p.validUntil ? p.validUntil.toISOString() : null,
+    calculationSnapshot:
+      (calculationSnapshot as ProposalDTO["calculationSnapshot"]) ?? null,
+    approvedAt: approvedAt ? approvedAt.toISOString() : null,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
     deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
@@ -355,7 +369,9 @@ export async function createProposal(
     },
     include: includeRelations,
   });
-  return toProposalDTO(p);
+  const dto = toProposalDTO(p);
+  await recordVersion(dto, userId);
+  return dto;
 }
 
 export async function updateProposal(
@@ -380,9 +396,13 @@ export async function updateProposal(
   const total = computeTotal(items, discount ?? null);
   const clientId = await resolveClientId(input);
 
+  // Mudança relevante (itens ou desconto) cria uma nova versão (§24).
+  const materialChange = reselect || input.discount !== undefined;
+
   const data: Prisma.ProposalUncheckedUpdateInput = {
     total,
     items: items as unknown as Prisma.InputJsonValue,
+    ...(materialChange ? { version: existing.version + 1 } : {}),
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(clientId !== undefined ? { clientId } : {}),
     ...(input.dealId !== undefined ? { dealId: input.dealId || null } : {}),
@@ -403,6 +423,7 @@ export async function updateProposal(
     include: includeRelations,
   });
   const dto = toProposalDTO(p);
+  if (materialChange) await recordVersion(dto, userId);
 
   const becameAccepted =
     existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
@@ -504,6 +525,154 @@ export async function registerInCrm(id: string): Promise<{ dealId: string }> {
     data: { dealId: deal.id, status: "SENT" },
   });
   return { dealId: deal.id };
+}
+
+// ======================= LeadForge Precifica (Fase 4) =======================
+
+/** Reduz o resultado da simulação ao retrato congelado da proposta (§23.3). */
+function toCalcSnapshot(r: SimulationResult): QuoteCalculationSnapshot {
+  return {
+    hours: r.hours,
+    hourlyCost: r.hourlyCost,
+    totalCost: r.totalCost,
+    prices: r.prices,
+    margins: r.margins,
+    taxRate: r.taxRate,
+    commission: r.commission,
+    financialFee: r.financialFee,
+    slaPct: r.slaPct,
+    selectedTier: r.selectedTier,
+    selectedPrice: r.selectedPrice,
+    discount: r.discount,
+    finalPrice: r.finalPrice,
+    effectiveMargin: r.effectiveMargin,
+    requiresApproval: r.requiresApproval,
+    context: r.context,
+  };
+}
+
+/** Grava uma versão congelada da proposta (§24). Idempotência por (proposal,
+ *  version) fica a cargo de quem chama — cada bump de versão grava uma vez. */
+async function recordVersion(p: ProposalDTO, userId?: string): Promise<void> {
+  await prisma.proposalVersion.create({
+    data: {
+      tenantId: TENANT_ID,
+      proposalId: p.id,
+      version: p.version,
+      snapshot: {
+        title: p.title,
+        total: p.total,
+        discount: p.discount,
+        status: p.status,
+        items: p.items,
+        calculationSnapshot: p.calculationSnapshot,
+      } as unknown as Prisma.InputJsonValue,
+      createdById: userId ?? null,
+    },
+  });
+}
+
+/**
+ * Gera uma proposta a partir de uma simulação (Fase 4). Re-executa o motor no
+ * servidor (autoritativo — não confia no preço vindo do cliente), congela o
+ * retrato do cálculo e cria a proposta com um único item pelo preço final.
+ * Marca requiresApproval quando a margem final ficou abaixo da mínima.
+ */
+export async function createProposalFromQuote(
+  input: { title: string; dealId?: string; sim: SimulationInput },
+  userId?: string,
+): Promise<ProposalDTO> {
+  const space = await getActiveSpaceId();
+  const result = await simulate(input.sim);
+  const clientId = input.sim.clientId ?? null;
+  await assertClientNotBlocked(clientId);
+
+  const item: ProposalItem = {
+    kind: "service",
+    refId: input.sim.serviceId ?? "",
+    name: result.serviceName ?? input.title,
+    price: result.finalPrice,
+    description: null,
+    billingType: "ONE_TIME",
+  };
+
+  const p = await prisma.proposal.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      clientId,
+      dealId: input.dealId || null,
+      shareToken: randomUUID(),
+      title: input.title,
+      items: [item] as unknown as Prisma.InputJsonValue,
+      discount: null,
+      total: result.finalPrice,
+      status: "DRAFT",
+      calculationSnapshot: toCalcSnapshot(
+        result,
+      ) as unknown as Prisma.InputJsonValue,
+      requiresApproval: result.requiresApproval,
+      validUntil: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      createdById: userId ?? null,
+    },
+    include: includeRelations,
+  });
+  const dto = toProposalDTO(p);
+  await recordVersion(dto, userId);
+  return dto;
+}
+
+/** Aprova uma proposta que exigia liberação (margem < mínima). Admin-only na
+ *  rota. Registra quem e quando (§2.2). */
+export async function approveProposal(
+  id: string,
+  userId?: string,
+): Promise<ProposalDTO> {
+  const existing = await getProposal(id);
+  if (!existing) throw new NotFoundError("Proposta não encontrada");
+  const p = await prisma.proposal.update({
+    where: { id },
+    data: { approvedAt: new Date(), approvedById: userId ?? null },
+    include: includeRelations,
+  });
+  return toProposalDTO(p);
+}
+
+function toVersionDTO(
+  v: ProposalVersion & { proposal?: { title: string } | null },
+): ProposalVersionDTO {
+  return {
+    id: v.id,
+    proposalId: v.proposalId,
+    version: v.version,
+    snapshot: v.snapshot as unknown as ProposalVersionDTO["snapshot"],
+    createdAt: v.createdAt.toISOString(),
+    proposalTitle: v.proposal?.title,
+  };
+}
+
+/** Histórico de versões de UMA proposta (mais recente primeiro). */
+export async function listProposalVersions(
+  proposalId: string,
+): Promise<ProposalVersionDTO[]> {
+  const rows = await prisma.proposalVersion.findMany({
+    where: { proposalId, tenantId: TENANT_ID },
+    orderBy: { version: "desc" },
+  });
+  return rows.map((v) => toVersionDTO(v));
+}
+
+/** Histórico global de versões (para Configurações). */
+export async function listAllProposalVersions(
+  limit = 100,
+): Promise<ProposalVersionDTO[]> {
+  const rows = await prisma.proposalVersion.findMany({
+    where: { tenantId: TENANT_ID },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    include: { proposal: { select: { title: true } } },
+  });
+  return rows.map((v) => toVersionDTO(v));
 }
 
 /** Texto formatado da proposta (para WhatsApp/e-mail). */

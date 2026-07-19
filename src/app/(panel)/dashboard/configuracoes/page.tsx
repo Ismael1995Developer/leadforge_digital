@@ -6,6 +6,7 @@ import {
   CalendarDays,
   Calculator,
   FileText,
+  History,
   Plug,
   Settings,
   Workflow,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { PrecificaSettings } from "@/components/panel/configuracoes/precifica/PrecificaSettings";
+import { HistoricoVersoesSettings } from "@/components/panel/configuracoes/HistoricoVersoesSettings";
 import { WhatsAppSettings } from "@/components/panel/configuracoes/WhatsAppSettings";
 import { QuickRepliesSettings } from "@/components/panel/configuracoes/QuickRepliesSettings";
 import { WaFlowsSettings } from "@/components/panel/configuracoes/WaFlowsSettings";
@@ -56,6 +58,21 @@ export default async function ConfiguracoesPage() {
           automaticamente a partir das despesas compartilhadas.
         </p>
         <PrecificaSettings />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <History className="h-4 w-4 text-orange-300" />
+          <h2 className="text-sm font-semibold text-white">
+            Histórico de versões de propostas
+          </h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Cada mudança relevante numa proposta (itens, desconto, novo cálculo)
+          grava uma versão congelada — propostas antigas preservam os parâmetros
+          usados no momento (§24).
+        </p>
+        <HistoricoVersoesSettings />
       </section>
 
       <section className="mt-8">

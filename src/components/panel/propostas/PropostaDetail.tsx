@@ -14,16 +14,29 @@ import {
   Printer,
   Target,
   Trash2,
+  Calculator,
+  ShieldAlert,
+  ShieldCheck,
+  History,
+  Loader2,
 } from "lucide-react";
 import {
   PROPOSAL_STATUSES,
   PROPOSAL_STATUS_LABELS,
   type ProposalDTO,
+  type ProposalVersionDTO,
 } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import { Modal } from "@/components/panel/Modal";
 import { PropostaForm } from "./PropostaForm";
 import { ProposalPreview, type StrategicClient } from "./ProposalPreview";
+
+const brlFmt = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+const pctFmt = (f: number) =>
+  `${(f * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
 
 export function PropostaDetail({
   proposal,
@@ -41,12 +54,44 @@ export function PropostaDetail({
   const [busy, setBusy] = useState(false);
   const [publicUrl, setPublicUrl] = useState("");
   const [editing, setEditing] = useState(false);
+  const [versions, setVersions] = useState<ProposalVersionDTO[]>([]);
+  const [showVersions, setShowVersions] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (proposal.shareToken) {
       setPublicUrl(`${window.location.origin}/proposta/${proposal.shareToken}`);
     }
   }, [proposal.shareToken]);
+
+  useEffect(() => {
+    fetch(`/api/painel/propostas/${proposal.id}/versoes`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j?.versions && setVersions(j.versions))
+      .catch(() => {});
+  }, [proposal.id]);
+
+  const approve = async () => {
+    setApproving(true);
+    setApproveError(null);
+    try {
+      const res = await fetch(`/api/painel/propostas/${proposal.id}/aprovar`, {
+        method: "POST",
+      });
+      if (res.status === 403) {
+        setApproveError("Apenas administradores podem aprovar.");
+        return;
+      }
+      if (!res.ok)
+        throw new Error((await res.json()).error || "Erro ao aprovar");
+      router.refresh();
+    } catch (e) {
+      setApproveError(e instanceof Error ? e.message : "Erro ao aprovar");
+    } finally {
+      setApproving(false);
+    }
+  };
 
   const whatsappUrl = () => {
     const message = [
@@ -237,6 +282,127 @@ export function PropostaDetail({
           </div>
         </div>
       ) : null}
+      {/* Painel INTERNO (Precifica Fase 4) — não sai na proposta impressa (§21) */}
+      {(proposal.calculationSnapshot || proposal.requiresApproval) && (
+        <div className="print-hide mx-auto mb-5 max-w-[1120px] space-y-4 rounded-xl border border-white/10 bg-white/5 p-4">
+          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/45">
+            <Calculator className="h-3.5 w-3.5" /> Cálculo interno (não aparece
+            para o cliente)
+          </p>
+
+          {/* Aprovação de desconto */}
+          {proposal.requiresApproval &&
+            (proposal.approvedAt ? (
+              <div className="flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-3 text-sm text-emerald-200">
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                Desconto aprovado em{" "}
+                {new Date(proposal.approvedAt).toLocaleString("pt-BR")}.
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-sm text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+                <span className="inline-flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 shrink-0" />
+                  Margem abaixo da mínima — exige aprovação administrativa.
+                </span>
+                <button
+                  type="button"
+                  onClick={approve}
+                  disabled={approving}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-navy-950 hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {approving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                  )}
+                  Aprovar desconto
+                </button>
+              </div>
+            ))}
+          {approveError && (
+            <p className="text-xs text-red-400">{approveError}</p>
+          )}
+
+          {/* Retrato do cálculo */}
+          {proposal.calculationSnapshot && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-white/10 bg-navy-950/40 p-3">
+                <p className="text-[11px] text-navy-100/50">Custo total</p>
+                <p className="text-lg font-bold text-white">
+                  {brlFmt.format(proposal.calculationSnapshot.totalCost)}
+                </p>
+                <p className="text-[11px] text-navy-100/40">
+                  {proposal.calculationSnapshot.hours}h ×{" "}
+                  {brlFmt.format(proposal.calculationSnapshot.hourlyCost)}/h
+                </p>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-navy-950/40 p-3">
+                <p className="text-[11px] text-navy-100/50">
+                  Preço final ({proposal.calculationSnapshot.selectedTier})
+                </p>
+                <p className="text-lg font-bold text-orange-300">
+                  {brlFmt.format(proposal.calculationSnapshot.finalPrice)}
+                </p>
+                {proposal.calculationSnapshot.discount > 0 && (
+                  <p className="text-[11px] text-navy-100/40">
+                    desconto{" "}
+                    {brlFmt.format(proposal.calculationSnapshot.discount)}
+                  </p>
+                )}
+              </div>
+              <div className="rounded-lg border border-white/10 bg-navy-950/40 p-3">
+                <p className="text-[11px] text-navy-100/50">Margem final</p>
+                <p
+                  className={`text-lg font-bold ${
+                    proposal.calculationSnapshot.requiresApproval
+                      ? "text-red-300"
+                      : "text-emerald-300"
+                  }`}
+                >
+                  {pctFmt(proposal.calculationSnapshot.effectiveMargin)}
+                </p>
+                <p className="text-[11px] text-navy-100/40">
+                  mín {pctFmt(proposal.calculationSnapshot.margins.minima)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Histórico de versões */}
+          {versions.length > 0 && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowVersions((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-navy-100/60 hover:text-white"
+              >
+                <History className="h-3.5 w-3.5" />
+                Histórico de versões ({versions.length}){" "}
+                {showVersions ? "−" : "+"}
+              </button>
+              {showVersions && (
+                <ul className="mt-2 divide-y divide-white/5 rounded-lg border border-white/10">
+                  {versions.map((v) => (
+                    <li
+                      key={v.id}
+                      className="flex items-center justify-between px-3 py-2 text-sm"
+                    >
+                      <span className="text-navy-100/70">
+                        v{v.version} · {v.snapshot.title}
+                      </span>
+                      <span className="text-navy-100/50">
+                        {brlFmt.format(v.snapshot.total)} ·{" "}
+                        {new Date(v.createdAt).toLocaleDateString("pt-BR")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <ProposalPreview
         proposal={proposal}
         company={company}

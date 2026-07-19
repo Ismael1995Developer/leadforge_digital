@@ -51,6 +51,8 @@ export interface ProposalDTO
     | "total"
     | "items"
     | "validUntil"
+    | "calculationSnapshot"
+    | "approvedAt"
     | "createdAt"
     | "updatedAt"
     | "deletedAt"
@@ -59,12 +61,61 @@ export interface ProposalDTO
   total: number;
   items: ProposalItem[];
   validUntil: string | null;
+  // Precifica Fase 4: retrato do cálculo (null = proposta manual).
+  calculationSnapshot: QuoteCalculationSnapshot | null;
+  approvedAt: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
   clientName?: string | null;
   clientWhatsapp?: string | null;
   dealTitle?: string | null;
+}
+
+/**
+ * Retrato congelado do cálculo (§23.3). Estrutura reduzida do resultado da
+ * simulação — o que precisa aparecer no detalhamento interno e ser preservado.
+ */
+export interface QuoteCalculationSnapshot {
+  hours: number;
+  hourlyCost: number;
+  totalCost: number;
+  prices: { minimo: number; recomendado: number; premium: number };
+  margins: { minima: number; padrao: number; premium: number };
+  taxRate: number;
+  commission: number;
+  financialFee: number;
+  slaPct: number;
+  selectedTier: "minimo" | "recomendado" | "premium";
+  selectedPrice: number;
+  discount: number;
+  finalPrice: number;
+  effectiveMargin: number;
+  requiresApproval: boolean;
+  context: {
+    areaName: string | null;
+    complexityName: string | null;
+    slaName: string | null;
+    paymentName: string | null;
+    baseCostPerHour: number;
+  };
+}
+
+/** Uma versão congelada da proposta (§24). */
+export interface ProposalVersionDTO {
+  id: string;
+  proposalId: string;
+  version: number;
+  snapshot: {
+    title: string;
+    total: number;
+    discount: number | null;
+    status: ProposalStatus;
+    items: ProposalItem[];
+    calculationSnapshot: QuoteCalculationSnapshot | null;
+  };
+  createdAt: string;
+  proposalTitle?: string;
 }
 
 export interface ProposalListFilters {

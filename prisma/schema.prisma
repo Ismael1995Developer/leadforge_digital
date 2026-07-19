@@ -623,29 +623,59 @@ enum DealStage {
 // Itens são um snapshot (nome+preço no momento) — a proposta não muda se o
 // catálogo mudar depois.
 model Proposal {
-  id             String         @id @default(cuid())
-  tenantId       String         @default("leadforge")
-  space          String         @default("marketing")
-  clientId       String?
-  dealId         String? // negócio do CRM ao qual esta proposta está vinculada
-  shareToken     String?        @unique // link público da proposta digital
-  title          String
-  items          Json? // [{ kind: "service"|"combo", refId, name, price }]
-  discount       Decimal?       @db.Decimal(10, 2)
-  billingCadence Recurrence? // cadência de cobrança do recorrente (null = mensal)
-  total          Decimal        @default(0) @db.Decimal(10, 2)
-  status         ProposalStatus @default(DRAFT)
-  validUntil     DateTime?
-  notes          String?
-  createdById    String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  deletedAt      DateTime?
+  id                  String         @id @default(cuid())
+  tenantId            String         @default("leadforge")
+  space               String         @default("marketing")
+  clientId            String?
+  dealId              String? // negócio do CRM ao qual esta proposta está vinculada
+  shareToken          String?        @unique // link público da proposta digital
+  title               String
+  items               Json? // [{ kind: "service"|"combo", refId, name, price }]
+  discount            Decimal?       @db.Decimal(10, 2)
+  billingCadence      Recurrence? // cadência de cobrança do recorrente (null = mensal)
+  total               Decimal        @default(0) @db.Decimal(10, 2)
+  status              ProposalStatus @default(DRAFT)
+  validUntil          DateTime?
+  notes               String?
+  // LeadForge Precifica (Fase 4): retrato congelado do cálculo que originou a
+  // proposta (custo/hora, horas, margem, impostos, SLA, 3 preços...). Frozen —
+  // propostas antigas NÃO mudam se a config mudar depois (§24). null = proposta
+  // criada manualmente (sem passar pela calculadora).
+  calculationSnapshot Json?
+  // Aprovação de desconto (§2.2/§17.7): true quando a margem final ficou abaixo
+  // da mínima. approvedAt setado = liberada por um admin.
+  requiresApproval    Boolean        @default(false)
+  approvedById        String?
+  approvedAt          DateTime?
+  version             Int            @default(1) // versão atual (§24 versionamento)
+  createdById         String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  deletedAt           DateTime?
 
-  client Client? @relation(fields: [clientId], references: [id])
-  deal   Deal?   @relation(fields: [dealId], references: [id])
+  client   Client?           @relation(fields: [clientId], references: [id])
+  deal     Deal?             @relation(fields: [dealId], references: [id])
+  versions ProposalVersion[]
 
   @@index([tenantId, space, status])
+}
+
+// Versões da proposta (§24 versionamento obrigatório): a cada mudança relevante
+// grava uma cópia congelada dos parâmetros/itens/cálculo. Histórico em
+// Configurações. Ver lib/propostas.
+model ProposalVersion {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("leadforge")
+  proposalId  String
+  version     Int
+  snapshot    Json // { title, items, total, discount, calculationSnapshot, status }
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  proposal Proposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+
+  @@index([proposalId, version])
+  @@index([tenantId])
 }
 
 enum ProposalStatus {

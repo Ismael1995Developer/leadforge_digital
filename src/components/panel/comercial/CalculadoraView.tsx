@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { Calculator, Loader2, ShieldAlert, Info } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Calculator, Loader2, ShieldAlert, Info, FileText } from "lucide-react";
 import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
 import { currencyToNumber } from "@/lib/currency";
 import type { ServiceDTO } from "@/lib/comercial/types";
@@ -131,6 +132,7 @@ function PriceCard({
 }
 
 export function CalculadoraView() {
+  const router = useRouter();
   const [clients, setClients] = useState<ClientRef[]>([]);
   const [services, setServices] = useState<ServiceDTO[]>([]);
   const [options, setOptions] = useState<Options | null>(null);
@@ -138,6 +140,8 @@ export function CalculadoraView() {
   const [result, setResult] = useState<SimResult | null>(null);
   const [calculating, setCalculating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [proposalTitle, setProposalTitle] = useState("");
+  const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
     fetch("/api/painel/clientes?page=1")
@@ -173,6 +177,27 @@ export function CalculadoraView() {
     }));
   };
 
+  const buildSim = useCallback(
+    () => ({
+      clientId: form.clientId || undefined,
+      serviceId: form.serviceId || undefined,
+      hours: form.hours ? Number(form.hours) : undefined,
+      technicalAreaId: form.technicalAreaId || undefined,
+      complexityId: form.complexityId || undefined,
+      slaId: form.slaId || undefined,
+      paymentMethodId: form.paymentMethodId || undefined,
+      directCosts: form.directCosts
+        ? currencyToNumber(form.directCosts)
+        : undefined,
+      thirdPartyCosts: form.thirdPartyCosts
+        ? currencyToNumber(form.thirdPartyCosts)
+        : undefined,
+      discount: form.discount ? currencyToNumber(form.discount) : undefined,
+      selectedTier: form.selectedTier,
+    }),
+    [form],
+  );
+
   const calcular = useCallback(async () => {
     setCalculating(true);
     setError(null);
@@ -180,34 +205,44 @@ export function CalculadoraView() {
       const res = await fetch("/api/painel/precifica/simular", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          clientId: form.clientId || undefined,
-          serviceId: form.serviceId || undefined,
-          hours: form.hours ? Number(form.hours) : undefined,
-          technicalAreaId: form.technicalAreaId || undefined,
-          complexityId: form.complexityId || undefined,
-          slaId: form.slaId || undefined,
-          paymentMethodId: form.paymentMethodId || undefined,
-          directCosts: form.directCosts
-            ? currencyToNumber(form.directCosts)
-            : undefined,
-          thirdPartyCosts: form.thirdPartyCosts
-            ? currencyToNumber(form.thirdPartyCosts)
-            : undefined,
-          discount: form.discount ? currencyToNumber(form.discount) : undefined,
-          selectedTier: form.selectedTier,
-        }),
+        body: JSON.stringify(buildSim()),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Erro ao calcular");
       setResult(json.result);
+      // Prefill do título da proposta.
+      const svc = services.find((s) => s.id === form.serviceId);
+      setProposalTitle(
+        (json.result.serviceName as string) ||
+          svc?.name ||
+          "Proposta comercial",
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao calcular");
       setResult(null);
     } finally {
       setCalculating(false);
     }
-  }, [form]);
+  }, [buildSim, services, form.serviceId]);
+
+  const gerarProposta = useCallback(async () => {
+    if (!proposalTitle.trim()) return;
+    setGenerating(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/painel/propostas/from-quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: proposalTitle.trim(), sim: buildSim() }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Erro ao gerar proposta");
+      router.push(`/dashboard/propostas/${json.proposal.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao gerar proposta");
+      setGenerating(false);
+    }
+  }, [proposalTitle, buildSim, router]);
 
   // Recalcula ao trocar de faixa quando já há resultado.
   const selectTier = (tier: PriceTier) => {
@@ -549,6 +584,40 @@ export function CalculadoraView() {
                   value={brl.format(result.context.baseCostPerHour)}
                 />
               </dl>
+            </div>
+
+            {/* Gerar proposta a partir do cálculo */}
+            <div className="rounded-xl border border-white/10 bg-navy-950/40 p-4">
+              <p className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-navy-100/50">
+                <FileText className="h-3.5 w-3.5" /> Gerar proposta
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  className={`${inputCls} flex-1`}
+                  placeholder="Título da proposta"
+                  value={proposalTitle}
+                  onChange={(e) => setProposalTitle(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={gerarProposta}
+                  disabled={generating || !proposalTitle.trim()}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow disabled:opacity-50"
+                >
+                  {generating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FileText className="h-4 w-4" />
+                  )}
+                  Gerar proposta
+                </button>
+              </div>
+              <p className="mt-1.5 text-[11px] text-navy-100/40">
+                Congela o cálculo ({result.selectedTier},{" "}
+                {brl.format(result.finalPrice)}) na proposta.
+                {result.requiresApproval &&
+                  " Vai marcada como pendente de aprovação (margem abaixo da mínima)."}
+              </p>
             </div>
           </div>
         )}

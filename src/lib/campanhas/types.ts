@@ -4,8 +4,18 @@
  */
 
 import type { AdPlatform } from "./constants";
+import type { CampaignLifecycle } from "@prisma/client";
 
-export type { AdPlatform };
+export type { AdPlatform, CampaignLifecycle };
+
+/** Rótulos PT-BR do ciclo de vida da campanha (automação). */
+export const CAMPAIGN_LIFECYCLE_LABELS: Record<CampaignLifecycle, string> = {
+  DRAFT: "Rascunho",
+  PENDING_APPROVAL: "Aguardando aprovação",
+  ACTIVE: "Ativa",
+  PAUSED: "Pausada",
+  ARCHIVED: "Encerrada",
+};
 
 /** Métricas cruas de um dia (ou somatório). */
 export interface AdMetrics {
@@ -72,6 +82,11 @@ export interface AdCampaignDTO {
   active: boolean;
   notes: string | null;
   position: number;
+  /** Ciclo da automação (null = campanha manual do controle diário). */
+  lifecycle: CampaignLifecycle | null;
+  externalId: string | null;
+  approvedAt: string | null;
+  lifecycleError: string | null;
   createdAt: string;
   updatedAt: string;
   /** Somatório das métricas do mês (preenchido nas listagens). */

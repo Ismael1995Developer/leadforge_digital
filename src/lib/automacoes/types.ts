@@ -21,6 +21,17 @@ export const LEAD_NOVO_AUTOMATION_TYPE = "lead";
  */
 export const POST_PUBLISH_AUTOMATION_TYPE = "post-publish";
 
+/**
+ * Categorias (`Automation.type`) do fluxo de campanhas pagas (Fase 2). O motor
+ * N8N cria a campanha SEMPRE pausada (`campaign-create`), e a ativação/pausa é
+ * disparada manualmente pelo painel (`campaign-activate`/`campaign-pause`). O
+ * N8N devolve o id da campanha na plataforma por /api/webhooks/n8n
+ * (type "campaign.created"). Cadastre a automação com a categoria exata.
+ */
+export const CAMPAIGN_CREATE_AUTOMATION_TYPE = "campaign-create";
+export const CAMPAIGN_ACTIVATE_AUTOMATION_TYPE = "campaign-activate";
+export const CAMPAIGN_PAUSE_AUTOMATION_TYPE = "campaign-pause";
+
 export interface AutomationRunDTO
   extends Omit<AutomationRun, "runAt" | "payload"> {
   runAt: string;

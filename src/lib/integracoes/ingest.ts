@@ -127,11 +127,61 @@ async function handlePostPublished(clientId: string, raw: unknown) {
 }
 
 // ---------------------------------------------------------------------------
+// campaign.created — retorno da criação da campanha paga (SEMPRE pausada).
+// O N8N devolve o id da campanha na plataforma; a campanha fica aguardando
+// aprovação/ativação manual (PENDING_APPROVAL).
+// ---------------------------------------------------------------------------
+const campaignCreatedSchema = z.object({
+  campaignId: z.string().min(1, "campaignId é obrigatório"),
+  externalId: z.string().max(255).optional(),
+  error: z.string().max(1000).optional(),
+});
+
+async function handleCampaignCreated(clientId: string, raw: unknown) {
+  const p = campaignCreatedSchema.parse(raw);
+
+  const campaign = await prisma.adCampaign.findFirst({
+    where: {
+      id: p.campaignId,
+      tenantId: TENANT_ID,
+      clientId,
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+  if (!campaign) {
+    throw new NotFoundError("Campanha não encontrada para este cliente");
+  }
+
+  if (p.error) {
+    await prisma.adCampaign.update({
+      where: { id: campaign.id },
+      data: { lifecycleError: p.error },
+    });
+    return { type: "campaign.created", campaignId: campaign.id, ok: false };
+  }
+
+  await prisma.adCampaign.update({
+    where: { id: campaign.id },
+    data: {
+      externalId: p.externalId ?? null,
+      lifecycle: "PENDING_APPROVAL",
+      lifecycleError: null,
+    },
+  });
+  return { type: "campaign.created", campaignId: campaign.id, ok: true };
+}
+
+// ---------------------------------------------------------------------------
 // Dispatcher
 // ---------------------------------------------------------------------------
 
-/** Tipos de evento aceitos hoje. Fase 2 add `campaign.created`. */
-export const N8N_EVENT_TYPES = ["ad.metrics", "post.published"] as const;
+/** Tipos de evento aceitos hoje. */
+export const N8N_EVENT_TYPES = [
+  "ad.metrics",
+  "post.published",
+  "campaign.created",
+] as const;
 export type N8nEventType = (typeof N8N_EVENT_TYPES)[number];
 
 const envelopeSchema = z.object({
@@ -161,6 +211,8 @@ export async function handleN8nIngest(body: unknown) {
       return handleAdMetrics(env.clientId, env.payload);
     case "post.published":
       return handlePostPublished(env.clientId, env.payload);
+    case "campaign.created":
+      return handleCampaignCreated(env.clientId, env.payload);
     default:
       throw new BadRequestError(
         `Tipo de evento não suportado: "${env.type}". Suportados: ${N8N_EVENT_TYPES.join(", ")}.`,

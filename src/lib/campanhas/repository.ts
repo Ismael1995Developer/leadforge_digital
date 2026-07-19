@@ -114,6 +114,10 @@ function toCampaignDTO(c: CampaignWithClient): AdCampaignDTO {
     active: c.active,
     notes: c.notes,
     position: c.position,
+    lifecycle: c.lifecycle,
+    externalId: c.externalId,
+    approvedAt: c.approvedAt ? c.approvedAt.toISOString() : null,
+    lifecycleError: c.lifecycleError,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
   };

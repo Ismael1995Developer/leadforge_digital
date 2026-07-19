@@ -136,6 +136,12 @@ model Client {
   billingBlockedAt DateTime?
   strategic        Boolean           @default(false) // destaque em propostas comerciais
   caseImagePath    String? // print/foto do case, upload manual (ver lib/uploads/storage)
+  // Automação (ver lib/integracoes): teto de gasto mensal em mídia paga — o
+  // motor N8N valida a criação de campanha contra este limite. null = sem teto.
+  budgetLimitMonthly Decimal?        @db.Decimal(12, 2)
+  // Usuários (User.id) autorizados a gerenciar este cliente — soft-FK, sem
+  // @relation (só rastreabilidade de permissão; ver Fase 4 do plano de automação).
+  authorizedUserIds  String[]        @default([])
   createdById      String?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
@@ -155,8 +161,52 @@ model Client {
   onboardingSubmissions OnboardingSubmission[]
   contentPosts          ContentPost[]
   contracts             Contract[]
+  integrations          ClientIntegration[]
 
   @@index([tenantId, space, status])
+}
+
+// ---------- INTEGRAÇÕES DO CLIENTE (LeadForge OS — Automação Fase 0) ----------
+// Config por cliente/plataforma que o motor N8N lê pra saber ONDE agir (conta
+// de anúncios, página, perfil). Guarda só IDs/config NÃO-secretos — as
+// credenciais (senhas/tokens) ficam criptografadas no cofre ClientAccess.
+// Uma linha por plataforma (@@unique). Ver lib/integracoes.
+model ClientIntegration {
+  id           String              @id @default(cuid())
+  tenantId     String              @default("leadforge")
+  space        String              @default("marketing")
+  clientId     String
+  platform     IntegrationPlatform
+  externalId   String? // id da conta/página/perfil na plataforma (ex.: act_123)
+  externalName String? // nome legível ("Conta Loja X", "Página Fulano")
+  status       IntegrationStatus   @default(PENDING)
+  config       Json? // parâmetros extras (fuso, moeda, pixel id, business id...)
+  lastSyncAt   DateTime? // último push de dados recebido do N8N pra esta integração
+  lastError    String? // última falha reportada (motor N8N ou validação)
+  createdById  String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  deletedAt    DateTime?
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, platform])
+  @@index([tenantId, space, clientId])
+}
+
+enum IntegrationPlatform {
+  META_ADS // conta de anúncios do Meta (Facebook/Instagram Ads)
+  FACEBOOK_PAGE // página do Facebook (postagem orgânica)
+  INSTAGRAM // perfil do Instagram (postagem orgânica)
+  GOOGLE_BUSINESS // perfil do Google Meu Negócio
+  GOOGLE_ADS // conta do Google Ads (customer id)
+}
+
+enum IntegrationStatus {
+  PENDING // cadastrado, ainda não validado/conectado
+  CONNECTED // ativo, o motor pode usar
+  ERROR // última operação falhou (ver lastError)
+  DISABLED // desligado manualmente
 }
 
 enum ClientStatus {
@@ -189,6 +239,13 @@ model ContentPost {
   funnel      String? // TOFU | MOFU | BOFU (mesmo vocabulário de lib/campanhas/constants.ts)
   postType    String? // feed, reels, stories, carrossel... (texto livre)
   status      ContentPostStatus @default(RASCUNHO)
+  // Publicação automática (Automação Fase 1): preenchidos pelo motor N8N via
+  // webhook de entrada (type "post.published"). externalId = id do post na
+  // plataforma; publishError = última falha reportada (status fica APROVADO
+  // pra permitir retry). Ver lib/integracoes/ingest e lib/calendario-editorial.
+  externalId   String?
+  publishedAt  DateTime?
+  publishError String?
   createdById String?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt

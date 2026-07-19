@@ -27,6 +27,10 @@ export interface ContentPostDTO {
   funnel: string | null;
   postType: string | null;
   status: ContentPostStatus;
+  /** Publicação automática (preenchidos pelo N8N via webhook post.published). */
+  externalId: string | null;
+  publishedAt: string | null;
+  publishError: string | null;
   createdAt: string;
   updatedAt: string;
   /** Ordenada por `position` — a primeira é a capa/miniatura. */

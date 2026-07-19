@@ -478,27 +478,46 @@ model DocTemplate {
 // ---------- COMERCIAL: SERVIÇOS, COMBOS, PREÇOS (LeadForge OS — Fase 3) ----------
 // Catálogo de serviços e combos por espaço. Preços em faixas (mín/ideal/premium).
 model Service {
-  id           String      @id @default(cuid())
-  tenantId     String      @default("leadforge")
-  space        String      @default("marketing")
-  name         String
-  category     String? // gestão mensal, tráfego, automação...
-  type         ServiceType @default(RECURRING)
-  recurrence   Recurrence?
-  minPrice     Decimal?    @db.Decimal(10, 2)
-  idealPrice   Decimal?    @db.Decimal(10, 2)
-  premiumPrice Decimal?    @db.Decimal(10, 2)
-  priceNote    String? // faixa em texto livre quando não numérica
-  description  String?
-  checklist    Json? // [{ text, done }] — checklist padrão do serviço
-  active       Boolean     @default(true)
-  sourceUrl    String? // rastreabilidade (ClickUp)
-  createdById  String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
-  deletedAt    DateTime?
+  id                    String       @id @default(cuid())
+  tenantId              String       @default("leadforge")
+  space                 String       @default("marketing")
+  name                  String
+  category              String? // gestão mensal, tráfego, automação... (texto livre legado)
+  type                  ServiceType  @default(RECURRING)
+  recurrence            Recurrence?
+  minPrice              Decimal?     @db.Decimal(10, 2)
+  idealPrice            Decimal?     @db.Decimal(10, 2)
+  premiumPrice          Decimal?     @db.Decimal(10, 2)
+  priceNote             String? // faixa em texto livre quando não numérica
+  description           String?
+  checklist             Json? // [{ text, done }] — checklist padrão do serviço
+  active                Boolean      @default(true)
+  sourceUrl             String? // rastreabilidade (ClickUp)
+  // ---- LeadForge Precifica (Fase 2): campos do motor de precificação ----
+  // TODOS opcionais: serviço sem esses dados usa o preço manual (min/ideal/
+  // premium) acima; ao preencher, passa a ser CALCULADO. Soft-FK (só id, sem
+  // @relation) pra não acoplar aos cadastros de config. Ver memory
+  // leadforge-precifica (decisão "preço manual continua válido").
+  categoryId            String? // -> ServiceCategory
+  technicalAreaId       String? // -> TechnicalArea (área técnica principal)
+  complexityId          String? // -> ComplexityProfile (complexidade padrão)
+  slaId                 String? // -> SlaProfile (SLA padrão)
+  billingType           BillingType?
+  internalDescription   String?
+  commercialDescription String?
+  defaultHours          Decimal?     @db.Decimal(8, 2) // horas estimadas
+  standardDeliveryDays  Int? // prazo padrão (dias)
+  minimumDeliveryDays   Int? // prazo mínimo técnico (abaixo disso = análise)
+  includedRevisions     Int? // alterações incluídas
+  directCosts           Decimal?     @db.Decimal(10, 2) // custos diretos padrão
+  createdById           String?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+  deletedAt             DateTime?
 
   comboServices ComboService[]
+  components    ServiceComponent[]
+  addons        ServiceAddon[]
 
   @@index([tenantId, space, active])
 }
@@ -556,6 +575,8 @@ enum ComboStatus {
 model ComboService {
   comboId   String
   serviceId String
+  quantity  Int     @default(1) // Precifica Fase 2: quantidade do serviço no combo
+  limits    String? // limites/observações do item no combo (§19)
   combo     Combo   @relation(fields: [comboId], references: [id], onDelete: Cascade)
   service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
@@ -1605,4 +1626,122 @@ enum FeePolicy {
   PASS_ON // repassa a taxa ao cliente
   ABSORB // absorve a taxa
   PARTIAL // absorve parcialmente
+}
+
+// FASE 2 — Catálogo de serviços ----------------------------------------------
+
+// Categoria de serviço (§7 telas). Separada das categorias de DESPESA.
+model ServiceCategory {
+  id        String    @id @default(cuid())
+  tenantId  String    @default("leadforge")
+  space     String    @default("marketing")
+  name      String
+  position  Int       @default(0)
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([tenantId, space, active])
+}
+
+// Tipo de cobrança do serviço (§8.2).
+enum BillingType {
+  PROJECT // Projeto único
+  SETUP // Setup/implantação
+  MONTHLY // Mensalidade
+  YEARLY // Anuidade
+  HOURLY // Por hora
+  UNIT // Por unidade
+  PACKAGE // Por pacote
+  HYBRID // Híbrida
+  CUSTOM // Personalizada
+}
+
+// Perfil de complexidade com multiplicador editável (§10.3). O questionário de
+// 5 critérios (§10.1) roda na simulação (Fase 3) e cai numa faixa de score;
+// `scoreMax` é o teto do score médio que classifica neste perfil (null = sem
+// faixa automática, ex.: "Personalizada").
+model ComplexityProfile {
+  id         String    @id @default(cuid())
+  tenantId   String    @default("leadforge")
+  space      String    @default("marketing")
+  name       String
+  multiplier Decimal   @default(1.0) @db.Decimal(5, 3)
+  scoreMax   Decimal?  @db.Decimal(4, 2) // teto do score médio (1-3) desta faixa
+  position   Int       @default(0)
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  @@index([tenantId, space, active])
+}
+
+// SLA: entrega (sites/design/campanhas) vs atendimento (suporte/manutenção) §11.
+enum SlaKind {
+  DELIVERY
+  SUPPORT
+}
+
+// Perfil de SLA com adicional editável (§12). O adicional incide sobre o
+// preço-base do serviço. `critical` marca perfis que exigem aprovação admin.
+model SlaProfile {
+  id               String    @id @default(cuid())
+  tenantId         String    @default("leadforge")
+  space            String    @default("marketing")
+  name             String
+  kind             SlaKind   @default(DELIVERY)
+  additionalPct    Decimal   @default(0) @db.Decimal(5, 4) // fração 0-1 (ex.: 0.15 = +15%)
+  requiresApproval Boolean   @default(false) // SLA crítico exige aprovação admin
+  position         Int       @default(0)
+  active           Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  @@index([tenantId, space, active])
+}
+
+// Componente de um serviço (§9) — o serviço é a soma dos componentes escolhidos.
+enum ComponentKind {
+  HOURS // precificado por horas × custo hora técnica
+  UNIT // preço por unidade
+  RECURRING // custo mensal recorrente
+  YEARLY // custo anual
+}
+
+model ServiceComponent {
+  id              String        @id @default(cuid())
+  serviceId       String
+  name            String
+  kind            ComponentKind @default(UNIT)
+  hours           Decimal?      @db.Decimal(8, 2) // p/ kind HOURS
+  unitPrice       Decimal?      @db.Decimal(10, 2) // p/ kind UNIT/RECURRING/YEARLY
+  defaultQuantity Int           @default(1)
+  technicalAreaId String? // soft-FK; sobrepõe a área do serviço p/ este componente
+  position        Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
+}
+
+// Adicional opcional de um serviço (§8 itens opcionais / §14.2).
+model ServiceAddon {
+  id        String   @id @default(cuid())
+  serviceId String
+  name      String
+  price     Decimal? @db.Decimal(10, 2)
+  hours     Decimal? @db.Decimal(8, 2)
+  recurring Boolean  @default(false)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
 }

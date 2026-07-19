@@ -1,19 +1,40 @@
 "use client";
 
 import { useState } from "react";
-import { SlidersHorizontal, Receipt, Layers3, CreditCard } from "lucide-react";
+import {
+  SlidersHorizontal,
+  Receipt,
+  Layers3,
+  CreditCard,
+  Gauge,
+  Timer,
+  FolderTree,
+} from "lucide-react";
 import { ParametrosTab } from "./ParametrosTab";
 import { DespesasTab } from "./DespesasTab";
 import { AreasTecnicasTab } from "./AreasTecnicasTab";
 import { FormasPagamentoTab } from "./FormasPagamentoTab";
+import { ComplexidadeTab } from "./ComplexidadeTab";
+import { SlaTab } from "./SlaTab";
+import { CategoriasServicoTab } from "./CategoriasServicoTab";
 
-type Tab = "parametros" | "despesas" | "areas" | "pagamento";
+type Tab =
+  | "parametros"
+  | "despesas"
+  | "areas"
+  | "pagamento"
+  | "complexidade"
+  | "sla"
+  | "categorias";
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "parametros", label: "Parâmetros", icon: SlidersHorizontal },
   { id: "despesas", label: "Despesas", icon: Receipt },
   { id: "areas", label: "Áreas técnicas", icon: Layers3 },
   { id: "pagamento", label: "Formas de pagamento", icon: CreditCard },
+  { id: "complexidade", label: "Complexidade", icon: Gauge },
+  { id: "sla", label: "SLA", icon: Timer },
+  { id: "categorias", label: "Categorias de serviço", icon: FolderTree },
 ];
 
 /**
@@ -54,8 +75,14 @@ export function PrecificaSettings() {
         <DespesasTab />
       ) : tab === "areas" ? (
         <AreasTecnicasTab />
-      ) : (
+      ) : tab === "pagamento" ? (
         <FormasPagamentoTab />
+      ) : tab === "complexidade" ? (
+        <ComplexidadeTab />
+      ) : tab === "sla" ? (
+        <SlaTab />
+      ) : (
+        <CategoriasServicoTab />
       )}
     </div>
   );

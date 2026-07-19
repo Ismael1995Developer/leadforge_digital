@@ -34,6 +34,8 @@ export function toServiceDTO(s: Service): ServiceDTO {
     minPrice: dec(s.minPrice),
     idealPrice: dec(s.idealPrice),
     premiumPrice: dec(s.premiumPrice),
+    defaultHours: dec(s.defaultHours),
+    directCosts: dec(s.directCosts),
     checklist: Array.isArray(s.checklist)
       ? (s.checklist as unknown as ChecklistItem[])
       : [],

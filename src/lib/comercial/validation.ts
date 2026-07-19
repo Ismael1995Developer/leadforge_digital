@@ -24,6 +24,32 @@ const optNum = z.preprocess((v) => {
   return Number.isFinite(n) ? n : undefined;
 }, z.number().nonnegative("Valor inválido").optional());
 
+/** Número decimal simples (horas) — aceita "8" ou "8,5". */
+const optDecimal = z.preprocess((v) => {
+  if (v === "" || v === null || v === undefined) return undefined;
+  const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
+  return Number.isFinite(n) ? n : undefined;
+}, z.number().nonnegative("Valor inválido").optional());
+
+/** Inteiro não-negativo opcional (dias, alterações). */
+const optInt = z.preprocess((v) => {
+  if (v === "" || v === null || v === undefined) return undefined;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? Math.trunc(n) : undefined;
+}, z.number().int().nonnegative("Valor inválido").optional());
+
+const BILLING_TYPES = [
+  "PROJECT",
+  "SETUP",
+  "MONTHLY",
+  "YEARLY",
+  "HOURLY",
+  "UNIT",
+  "PACKAGE",
+  "HYBRID",
+  "CUSTOM",
+] as const;
+
 const checklistItem = z.object({
   text: z.string().trim().min(1).max(280),
   done: z.boolean(),
@@ -54,6 +80,19 @@ const serviceObject = z.object({
     z.boolean().optional(),
   ),
   sourceUrl: optStr(500),
+  // ---- LeadForge Precifica (Fase 2): campos do motor (todos opcionais) ----
+  categoryId: optStr(50),
+  technicalAreaId: optStr(50),
+  complexityId: optStr(50),
+  slaId: optStr(50),
+  billingType: z.preprocess(emptyToUndef, z.enum(BILLING_TYPES).optional()),
+  internalDescription: optStr(5000),
+  commercialDescription: optStr(5000),
+  defaultHours: optDecimal,
+  standardDeliveryDays: optInt,
+  minimumDeliveryDays: optInt,
+  includedRevisions: optInt,
+  directCosts: optNum,
 });
 
 export const createServiceSchema = serviceObject;

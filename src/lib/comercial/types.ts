@@ -60,6 +60,8 @@ export interface ServiceDTO
     | "minPrice"
     | "idealPrice"
     | "premiumPrice"
+    | "defaultHours"
+    | "directCosts"
     | "checklist"
     | "createdAt"
     | "updatedAt"
@@ -68,6 +70,9 @@ export interface ServiceDTO
   minPrice: number | null;
   idealPrice: number | null;
   premiumPrice: number | null;
+  // Precifica Fase 2: campos do motor (Decimal → number).
+  defaultHours: number | null;
+  directCosts: number | null;
   checklist: ChecklistItem[];
   createdAt: string;
   updatedAt: string;

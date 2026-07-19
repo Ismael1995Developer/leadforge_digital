@@ -100,52 +100,52 @@ model PasswordResetToken {
 // Entidade-âncora: tarefas, CRM e financeiro se ligam a ela.
 // tenantId fixo por ora (seguro barato p/ multi-tenant futuro — PLANO §2.3).
 model Client {
-  id               String            @id @default(cuid())
-  tenantId         String            @default("leadforge")
-  space            String            @default("marketing") // espaço de trabalho: marketing | solar
-  companyName      String
-  contactName      String?
-  whatsapp         String?
-  email            String?
-  website          String?
-  instagram        String?
-  facebook         String?
-  segment          String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
-  status           ClientStatus      @default(LEAD)
-  startDate        DateTime?
-  notes            String?
-  data             Json? // dados livres por origem (ex.: endereço, plano assinado no site)
+  id                 String            @id @default(cuid())
+  tenantId           String            @default("leadforge")
+  space              String            @default("marketing") // espaço de trabalho: marketing | solar
+  companyName        String
+  contactName        String?
+  whatsapp           String?
+  email              String?
+  website            String?
+  instagram          String?
+  facebook           String?
+  segment            String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
+  status             ClientStatus      @default(LEAD)
+  startDate          DateTime?
+  notes              String?
+  data               Json? // dados livres por origem (ex.: endereço, plano assinado no site)
   // Pessoa Física/Jurídica + CPF/CNPJ — usados no Gerador de Contrato (cabeçalho
   // CONTRATANTE); opcionais porque clientes antigos ainda não têm isso preenchido.
-  personType       ClientPersonType?
-  cpfCnpj          String?
+  personType         ClientPersonType?
+  cpfCnpj            String?
   // Endereço — obrigatório no cadastro novo (junto com whatsapp/documento):
   // o Mercado Pago exige pra boleto e usa como sinal antifraude (shipment)
   // no Pix/cartão (ver lib/pagamentos). Nomes em inglês pra reuso direto em
   // CreatePaymentInput.payerAddress, sem camada de tradução.
-  zipCode          String?
-  streetName       String?
-  streetNumber     String?
-  complement       String? // apto/sala/referência — opcional, não vai pro payerAddress
-  neighborhood     String?
-  city             String?
-  state            String?
+  zipCode            String?
+  streetName         String?
+  streetNumber       String?
+  complement         String? // apto/sala/referência — opcional, não vai pro payerAddress
+  neighborhood       String?
+  city               String?
+  state              String?
   // Inadimplência: bloqueio por fatura vencida há +15 dias (independente de
   // ClientStatus). Trava novas propostas/contratos/faturas e pausa recorrentes.
-  billingBlocked   Boolean           @default(false)
-  billingBlockedAt DateTime?
-  strategic        Boolean           @default(false) // destaque em propostas comerciais
-  caseImagePath    String? // print/foto do case, upload manual (ver lib/uploads/storage)
+  billingBlocked     Boolean           @default(false)
+  billingBlockedAt   DateTime?
+  strategic          Boolean           @default(false) // destaque em propostas comerciais
+  caseImagePath      String? // print/foto do case, upload manual (ver lib/uploads/storage)
   // Automação (ver lib/integracoes): teto de gasto mensal em mídia paga — o
   // motor N8N valida a criação de campanha contra este limite. null = sem teto.
-  budgetLimitMonthly Decimal?        @db.Decimal(12, 2)
+  budgetLimitMonthly Decimal?          @db.Decimal(12, 2)
   // Usuários (User.id) autorizados a gerenciar este cliente — soft-FK, sem
   // @relation (só rastreabilidade de permissão; ver Fase 4 do plano de automação).
-  authorizedUserIds  String[]        @default([])
-  createdById      String?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  deletedAt        DateTime? // soft delete (nunca apagar histórico)
+  authorizedUserIds  String[]          @default([])
+  createdById        String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  deletedAt          DateTime? // soft delete (nunca apagar histórico)
 
   tasks                 Task[]
   deals                 Deal[]
@@ -227,18 +227,18 @@ enum ClientPersonType {
 // Datas comemorativas do ano NÃO são gravadas aqui (computadas em runtime por
 // lib/calendario-editorial/datas-comemorativas.ts), só os itens do usuário.
 model ContentPost {
-  id          String            @id @default(cuid())
-  tenantId    String            @default("leadforge")
-  space       String            @default("marketing")
-  clientId    String
-  client      Client            @relation(fields: [clientId], references: [id])
-  date        DateTime // dia do post/reunião (sem hora — meia-noite UTC)
-  type        ContentItemType   @default(POST)
-  network     String? // instagram | facebook | whatsapp | email | linkedin | tiktok | outro (POST) — null em REUNIAO
-  description String?
-  funnel      String? // TOFU | MOFU | BOFU (mesmo vocabulário de lib/campanhas/constants.ts)
-  postType    String? // feed, reels, stories, carrossel... (texto livre)
-  status      ContentPostStatus @default(RASCUNHO)
+  id           String            @id @default(cuid())
+  tenantId     String            @default("leadforge")
+  space        String            @default("marketing")
+  clientId     String
+  client       Client            @relation(fields: [clientId], references: [id])
+  date         DateTime // dia do post/reunião (sem hora — meia-noite UTC)
+  type         ContentItemType   @default(POST)
+  network      String? // instagram | facebook | whatsapp | email | linkedin | tiktok | outro (POST) — null em REUNIAO
+  description  String?
+  funnel       String? // TOFU | MOFU | BOFU (mesmo vocabulário de lib/campanhas/constants.ts)
+  postType     String? // feed, reels, stories, carrossel... (texto livre)
+  status       ContentPostStatus @default(RASCUNHO)
   // Publicação automática (Automação Fase 1): preenchidos pelo motor N8N via
   // webhook de entrada (type "post.published"). externalId = id do post na
   // plataforma; publishError = última falha reportada (status fica APROVADO
@@ -246,10 +246,10 @@ model ContentPost {
   externalId   String?
   publishedAt  DateTime?
   publishError String?
-  createdById String?
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-  deletedAt   DateTime? // soft delete
+  createdById  String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  deletedAt    DateTime? // soft delete
 
   media ContentPostMedia[]
 
@@ -956,25 +956,25 @@ model AdBudget {
 
 // Campanha/anúncio de uma plataforma, num mês, para um cliente.
 model AdCampaign {
-  id            String     @id @default(cuid())
-  tenantId      String     @default("leadforge")
-  space         String     @default("marketing")
-  clientId      String
-  platform      AdPlatform
-  name          String // Nome do Anúncio
-  campaignType  String? // Tipo de Campanha (Conversões, Tráfego, Lead...)
-  objective     String? // Objetivo (Google) / Distribuição ABO|CBO (Facebook)
-  funnelStage   String? // BOFu | MOFu | TOFu
-  audienceGroup String? // Grupo de público: P1 Quente | P2 Frio | P3 Rmk | P4 Morno | P5 VV365d
-  kpiPrincipal  String? // CPC | CPM | Cliques | Leads | Ligações
-  dailyBudget   Decimal?   @db.Decimal(12, 2) // Verba Diária
-  periodYear    Int
-  periodMonth   Int // 1..12
-  startDate     DateTime?
-  endDate       DateTime?
-  active        Boolean    @default(true)
-  notes         String?
-  position      Int        @default(0)
+  id             String             @id @default(cuid())
+  tenantId       String             @default("leadforge")
+  space          String             @default("marketing")
+  clientId       String
+  platform       AdPlatform
+  name           String // Nome do Anúncio
+  campaignType   String? // Tipo de Campanha (Conversões, Tráfego, Lead...)
+  objective      String? // Objetivo (Google) / Distribuição ABO|CBO (Facebook)
+  funnelStage    String? // BOFu | MOFu | TOFu
+  audienceGroup  String? // Grupo de público: P1 Quente | P2 Frio | P3 Rmk | P4 Morno | P5 VV365d
+  kpiPrincipal   String? // CPC | CPM | Cliques | Leads | Ligações
+  dailyBudget    Decimal?           @db.Decimal(12, 2) // Verba Diária
+  periodYear     Int
+  periodMonth    Int // 1..12
+  startDate      DateTime?
+  endDate        DateTime?
+  active         Boolean            @default(true)
+  notes          String?
+  position       Int                @default(0)
   // Automação de campanhas pagas (Fase 2). lifecycle NULL = campanha manual do
   // controle diário (não mexe no fluxo atual); setado = gerenciada pela
   // automação N8N. externalId = id da campanha na plataforma (Meta/Google),
@@ -985,10 +985,10 @@ model AdCampaign {
   approvedAt     DateTime?
   approvedById   String?
   lifecycleError String? // última falha do fluxo de automação
-  createdById   String?
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
-  deletedAt     DateTime?
+  createdById    String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  deletedAt      DateTime?
 
   client  Client         @relation(fields: [clientId], references: [id])
   entries AdDailyEntry[]
@@ -1475,4 +1475,134 @@ model EditorialReminderSettings {
   sendHour    Int      @default(8) // 0-23, horário local America/Sao_Paulo
   advanceDays Int      @default(1) // 1 = avisa sobre amanhã
   updatedAt   DateTime @updatedAt
+}
+
+// ============================================================================
+// LEADFORGE PRECIFICA — módulo de precificação (ver memory leadforge-precifica)
+// Motor: custos + tempo + especialização + complexidade + custos diretos +
+// reserva + impostos + taxas + margem + SLA + condição comercial. A calculadora
+// NÃO é tabela fixa; a maior parte das regras vem do cadastro (despesas, áreas,
+// serviços, SLA). Só estes parâmetros são globais.
+// ----------------------------------------------------------------------------
+
+// FASE 1 — Fundação financeira -----------------------------------------------
+
+// Parâmetros globais de precificação (singleton por tenant, padrão CompanyInfo).
+// Únicos parâmetros financeiros globais obrigatórios (§4 do spec). NÃO há config
+// global diferente por tipo de cliente.
+model PricingSettings {
+  id                   String   @id @default(cuid())
+  tenantId             String   @unique @default("leadforge")
+  // Horas REAIS vendáveis por mês (desconta admin, reuniões, prospecção, etc.).
+  productiveHoursMonth Decimal  @default(0) @db.Decimal(8, 2)
+  defaultMargin        Decimal  @default(0.35) @db.Decimal(5, 4) // margem do preço recomendado (fração 0-1)
+  minimumMargin        Decimal  @default(0.20) @db.Decimal(5, 4) // abaixo disso exige aprovação admin
+  operationalReserve   Decimal  @default(0.10) @db.Decimal(5, 4) // % p/ imprevistos/retrabalho/risco
+  defaultTaxRate       Decimal  @default(0.06) @db.Decimal(5, 4) // imposto estimado sobre a venda
+  defaultCommission    Decimal  @default(0) @db.Decimal(5, 4) // comissão comercial padrão
+  roundingRule         Int      @default(10) // arredondar preço final p/ múltiplos de N reais (0 = sem)
+  updatedById          String?
+  updatedAt            DateTime @updatedAt
+}
+
+// Categorias de despesa (10 predefinidas via seed; editáveis). §5.1.
+model ExpenseCategory {
+  id        String    @id @default(cuid())
+  tenantId  String    @default("leadforge")
+  name      String
+  slug      String // identificador estável p/ as predefinidas (pro-labore, softwares...)
+  position  Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  expenses Expense[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+}
+
+// Despesa operacional. Recorrentes são convertidas p/ valor mensal equivalente
+// no cálculo do custo/hora (ver lib/precifica). §5.
+model Expense {
+  id          String             @id @default(cuid())
+  tenantId    String             @default("leadforge")
+  categoryId  String
+  name        String
+  amount      Decimal            @db.Decimal(12, 2)
+  periodicity ExpensePeriodicity @default(MONTHLY)
+  kind        ExpenseKind        @default(SHARED)
+  startDate   DateTime?
+  endDate     DateTime? // p/ recorrentes com término / custos anuais (renovação)
+  active      Boolean            @default(true)
+  notes       String?
+  createdById String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  deletedAt   DateTime?
+
+  category ExpenseCategory @relation(fields: [categoryId], references: [id])
+
+  @@index([tenantId, active, kind])
+}
+
+enum ExpensePeriodicity {
+  MONTHLY
+  BIMONTHLY
+  QUARTERLY
+  SEMIANNUAL
+  YEARLY
+  ONCE
+}
+
+// Compartilhada = entra no custo operacional/hora; Direta = adicionada ao
+// projeto; Reembolsável = repassada ao cliente; Revenda = com margem. Uma mesma
+// despesa NÃO pode ser compartilhada e direta ao mesmo tempo (§2.3).
+enum ExpenseKind {
+  SHARED
+  DIRECT
+  REIMBURSABLE
+  RESALE
+}
+
+// Área técnica com fator de especialização editável (§7). custo hora técnica =
+// custo-base/hora × fator.
+model TechnicalArea {
+  id              String    @id @default(cuid())
+  tenantId        String    @default("leadforge")
+  name            String
+  technicalFactor Decimal   @default(1.0) @db.Decimal(5, 3)
+  position        Int       @default(0)
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  @@index([tenantId, active])
+}
+
+// Formas de pagamento com taxas próprias (§18) — NÃO é parâmetro global único.
+// A LeadForge pode repassar/absorver/absorver parcialmente a taxa (feePolicy).
+model PaymentMethod {
+  id              String    @id @default(cuid())
+  tenantId        String    @default("leadforge")
+  name            String
+  feePercentage   Decimal   @default(0) @db.Decimal(5, 4) // taxa % sobre o valor
+  feeFixed        Decimal   @default(0) @db.Decimal(10, 2) // taxa fixa por transação
+  maxInstallments Int       @default(1)
+  settlementDays  Int       @default(0) // prazo de recebimento em dias
+  feePolicy       FeePolicy @default(PASS_ON)
+  active          Boolean   @default(true)
+  position        Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  @@index([tenantId, active])
+}
+
+enum FeePolicy {
+  PASS_ON // repassa a taxa ao cliente
+  ABSORB // absorve a taxa
+  PARTIAL // absorve parcialmente
 }

@@ -9,7 +9,10 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
-import { listTechnicalAreas } from "@/lib/precifica/repository";
+import {
+  listTechnicalAreas,
+  listPaymentMethods,
+} from "@/lib/precifica/repository";
 import {
   listComplexityProfiles,
   listSlaProfiles,
@@ -22,11 +25,12 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await requireAuth();
-    const [areas, complexity, sla, categories] = await Promise.all([
+    const [areas, complexity, sla, categories, payments] = await Promise.all([
       listTechnicalAreas(),
       listComplexityProfiles(),
       listSlaProfiles(),
       listServiceCategories(),
+      listPaymentMethods(),
     ]);
     return NextResponse.json({
       technicalAreas: areas
@@ -46,6 +50,13 @@ export async function GET() {
       serviceCategories: categories
         .filter((c) => c.active)
         .map((c) => ({ id: c.id, name: c.name })),
+      paymentMethods: payments
+        .filter((p) => p.active)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          maxInstallments: p.maxInstallments,
+        })),
     });
   } catch (error) {
     return handleApiError(error);

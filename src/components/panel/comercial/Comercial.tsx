@@ -2,12 +2,21 @@
 
 import { useCallback, useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Package, Plus, Trash2, Layers, Ticket, FileText } from "lucide-react";
+import {
+  Package,
+  Plus,
+  Trash2,
+  Layers,
+  Ticket,
+  FileText,
+  Calculator,
+} from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ServicoForm } from "./ServicoForm";
 import { ComboForm } from "./ComboForm";
 import { CouponForm } from "./CouponForm";
 import { ContractForm } from "./ContractForm";
+import { CalculadoraView } from "./CalculadoraView";
 import {
   SERVICE_TYPE_LABELS,
   COMBO_STATUS_LABELS,
@@ -38,7 +47,7 @@ function priceLabel(item: {
   return v != null ? brl.format(v) : "—";
 }
 
-type Tab = "servicos" | "combos" | "cupons" | "contratos";
+type Tab = "servicos" | "combos" | "cupons" | "contratos" | "calculadora";
 
 /** Status calculado do cupom no client (o backend só guarda os campos crus). */
 function couponStatus(c: CouponDTO): { label: string; cls: string } {
@@ -155,25 +164,27 @@ export function Comercial({ space }: { space: SpaceConfig }) {
           <Package className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">Comercial</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            if (tab === "servicos") setNewService(true);
-            else if (tab === "combos") setNewCombo(true);
-            else if (tab === "cupons") setNewCoupon(true);
-            else setNewContract(true);
-          }}
-          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-        >
-          <Plus className="h-4 w-4" />
-          {tab === "servicos"
-            ? "Novo serviço"
-            : tab === "combos"
-              ? "Novo combo"
-              : tab === "cupons"
-                ? "Novo cupom"
-                : "Novo contrato"}
-        </button>
+        {tab !== "calculadora" && (
+          <button
+            type="button"
+            onClick={() => {
+              if (tab === "servicos") setNewService(true);
+              else if (tab === "combos") setNewCombo(true);
+              else if (tab === "cupons") setNewCoupon(true);
+              else setNewContract(true);
+            }}
+            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+          >
+            <Plus className="h-4 w-4" />
+            {tab === "servicos"
+              ? "Novo serviço"
+              : tab === "combos"
+                ? "Novo combo"
+                : tab === "cupons"
+                  ? "Novo cupom"
+                  : "Novo contrato"}
+          </button>
+        )}
       </div>
 
       {/* Stats */}
@@ -195,9 +206,23 @@ export function Comercial({ space }: { space: SpaceConfig }) {
         {tabBtn("combos", "Combos")}
         {tabBtn("cupons", "Cupons")}
         {tabBtn("contratos", "Contratos")}
+        <button
+          type="button"
+          onClick={() => setTab("calculadora")}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+            tab === "calculadora"
+              ? "bg-white/10 text-white"
+              : "text-navy-100/60 hover:bg-white/5 hover:text-white"
+          }`}
+        >
+          <Calculator className="h-4 w-4" />
+          Calculadora
+        </button>
       </div>
 
-      {loading ? (
+      {tab === "calculadora" ? (
+        <CalculadoraView />
+      ) : loading ? (
         <p className="text-sm text-navy-100/40">Carregando catálogo...</p>
       ) : tab === "servicos" ? (
         <div className="overflow-hidden rounded-xl border border-white/10">

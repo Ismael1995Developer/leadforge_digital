@@ -6,9 +6,11 @@
 
 import { prisma } from "@/lib/prisma";
 import type { ContentPost, ContentPostMedia } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getClient } from "@/lib/clientes/repository";
+import { triggerAutomationsByType } from "@/lib/automacoes/repository";
+import { POST_PUBLISH_AUTOMATION_TYPE } from "@/lib/automacoes/types";
 import type { ContentPostDTO, ContentPostMediaDTO } from "./types";
 import type {
   ContentPostCreateInput,
@@ -45,6 +47,9 @@ function toDTO(p: ContentPostWithMedia): ContentPostDTO {
     funnel: p.funnel,
     postType: p.postType,
     status: p.status,
+    externalId: p.externalId,
+    publishedAt: p.publishedAt ? p.publishedAt.toISOString() : null,
+    publishError: p.publishError,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
     media: p.media.map(toMediaDTO),
@@ -154,4 +159,115 @@ export async function deleteContentPost(id: string): Promise<void> {
 /** Confirma que o post existe (mesmo escopo tenant/space) — usado pelo módulo de mídia. */
 export async function assertContentPostExists(id: string): Promise<void> {
   await getContentPostOrThrow(id);
+}
+
+// ---------------------------------------------------------------------------
+// Publicação orgânica (Automação Fase 1)
+// ---------------------------------------------------------------------------
+
+/** Posts prontos para publicar (APROVADO) e já publicados (PUBLICADO). */
+export async function listPublicacoes(clientId: string): Promise<{
+  prontos: ContentPostDTO[];
+  publicados: ContentPostDTO[];
+}> {
+  const space = await getActiveSpaceId();
+  const rows = await prisma.contentPost.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      clientId,
+      type: "POST",
+      deletedAt: null,
+      status: { in: ["APROVADO", "PUBLICADO"] },
+    },
+    orderBy: { date: "desc" },
+    include: mediaInclude,
+  });
+
+  const prontos: ContentPostDTO[] = [];
+  const publicados: ContentPostDTO[] = [];
+  for (const r of rows) {
+    const dto = toDTO(r);
+    (dto.status === "PUBLICADO" ? publicados : prontos).push(dto);
+  }
+  return { prontos, publicados };
+}
+
+/**
+ * Dispara a publicação orgânica de um post pelo motor N8N. Monta o payload com
+ * o conteúdo, a mídia e as integrações CONECTADAS do cliente e aciona toda
+ * automação ativa da categoria `post-publish`. O N8N publica e devolve o
+ * resultado por /api/webhooks/n8n (type "post.published"). Retorna quantas
+ * automações dispararam — 0 significa "nenhuma automação de publicação
+ * configurada no N8N".
+ */
+export async function requestPublish(
+  clientId: string,
+  postId: string,
+): Promise<{ triggered: number }> {
+  const space = await getActiveSpaceId();
+  const post = await prisma.contentPost.findFirst({
+    where: {
+      id: postId,
+      tenantId: TENANT_ID,
+      space,
+      clientId,
+      deletedAt: null,
+    },
+    include: mediaInclude,
+  });
+  if (!post) throw new NotFoundError("Post não encontrado");
+  if (post.type !== "POST") {
+    throw new BadRequestError("Apenas posts podem ser publicados.");
+  }
+  if (post.status === "RASCUNHO") {
+    throw new BadRequestError("Aprove o post antes de publicar.");
+  }
+
+  const integrations = await prisma.clientIntegration.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      clientId,
+      status: "CONNECTED",
+      deletedAt: null,
+    },
+    select: { platform: true, externalId: true, externalName: true },
+  });
+
+  const dto = toDTO(post);
+  const payload = {
+    clientId,
+    post: {
+      id: dto.id,
+      date: dto.date,
+      network: dto.network,
+      description: dto.description,
+      funnel: dto.funnel,
+      postType: dto.postType,
+      media: dto.media.map((m) => ({
+        id: m.id,
+        fileName: m.fileName,
+        mimeType: m.mimeType,
+        kind: m.kind,
+        // Rota interna (autenticada) — o acesso do N8N à mídia é finalizado na
+        // etapa de configuração do N8N.
+        url: `/api/painel/clientes/${clientId}/calendario/${dto.id}/midia/${m.id}`,
+      })),
+    },
+    integrations,
+  };
+
+  // Limpa erro anterior ao tentar de novo (retry).
+  await prisma.contentPost.update({
+    where: { id: post.id },
+    data: { publishError: null },
+  });
+
+  const triggered = await triggerAutomationsByType(
+    space,
+    POST_PUBLISH_AUTOMATION_TYPE,
+    payload,
+  );
+  return { triggered };
 }

@@ -26,6 +26,8 @@ import { Modal } from "@/components/panel/Modal";
 import { ClienteForm } from "./ClienteForm";
 import { ClientStatusBadge } from "./ClientStatusBadge";
 import { CalendarioEditorialTab } from "./calendario/CalendarioEditorialTab";
+import { IntegracoesTab } from "./integracoes/IntegracoesTab";
+import { PublicacoesTab } from "./publicacoes/PublicacoesTab";
 import { CLIENT_PERSON_TYPE_LABELS } from "@/lib/clientes/types";
 import type { ClientDTO } from "@/lib/clientes/types";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -111,7 +113,9 @@ export function ClienteDetail({
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [tab, setTab] = useState<"dados" | "calendario">("dados");
+  const [tab, setTab] = useState<
+    "dados" | "calendario" | "publicacoes" | "integracoes"
+  >("dados");
   const [togglingBlock, setTogglingBlock] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
@@ -374,11 +378,37 @@ export function ClienteDetail({
           >
             Calendário Editorial
           </button>
+          <button
+            type="button"
+            onClick={() => setTab("publicacoes")}
+            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+              tab === "publicacoes"
+                ? "border-cyan-400 text-white"
+                : "border-transparent text-navy-100/50 hover:text-white"
+            }`}
+          >
+            Publicações
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("integracoes")}
+            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+              tab === "integracoes"
+                ? "border-cyan-400 text-white"
+                : "border-transparent text-navy-100/50 hover:text-white"
+            }`}
+          >
+            Integrações
+          </button>
         </div>
       )}
 
       {tab === "calendario" && showCalendario ? (
         <CalendarioEditorialTab clientId={client.id} />
+      ) : tab === "publicacoes" && showCalendario ? (
+        <PublicacoesTab clientId={client.id} />
+      ) : tab === "integracoes" && showCalendario ? (
+        <IntegracoesTab clientId={client.id} />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Contato */}

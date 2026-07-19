@@ -12,6 +12,15 @@ import type { Automation, AutomationRun } from "@prisma/client";
  */
 export const LEAD_NOVO_AUTOMATION_TYPE = "lead";
 
+/**
+ * Categoria (`Automation.type`) da automação de PUBLICAÇÃO de post orgânico
+ * (Facebook/Instagram/Google Meu Negócio). Disparada por "Publicar" na aba
+ * Publicações do cliente — ver `triggerAutomationsByType`. Cadastre a automação
+ * com essa categoria exata apontando pro webhook do N8N que publica o post; o
+ * N8N devolve o resultado por /api/webhooks/n8n (type "post.published").
+ */
+export const POST_PUBLISH_AUTOMATION_TYPE = "post-publish";
+
 export interface AutomationRunDTO
   extends Omit<AutomationRun, "runAt" | "payload"> {
   runAt: string;

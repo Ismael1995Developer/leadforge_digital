@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, Trash2, Sparkles, PenLine } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { FUNNEL_STAGES } from "@/lib/campanhas/constants";
 import {
@@ -64,6 +64,52 @@ export function PostFormModal({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Geração de texto: manual (padrão) ou por IA. Ver lib/calendario-editorial/ai.
+  const [descMode, setDescMode] = useState<"manual" | "ia">("manual");
+  const [briefing, setBriefing] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const handleGenerate = async () => {
+    setAiError(null);
+    if (!network) {
+      setAiError("Selecione a rede social antes de gerar.");
+      return;
+    }
+    if (briefing.trim().length < 3) {
+      setAiError("Descreva o que o post precisa comunicar.");
+      return;
+    }
+    setGenerating(true);
+    try {
+      const res = await fetch(
+        `/api/painel/clientes/${clientId}/calendario/gerar-texto`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            network,
+            postType: postType || undefined,
+            funnel: funnel || undefined,
+            briefing,
+          }),
+        },
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || "Não foi possível gerar o texto.");
+      }
+      const hashtags: string[] = json.hashtags ?? [];
+      const caption: string = json.caption ?? "";
+      setDescription(
+        hashtags.length ? `${caption}\n\n${hashtags.join(" ")}` : caption,
+      );
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Erro ao gerar o texto.");
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   const dateLabel = new Date(`${date}T00:00:00`).toLocaleDateString("pt-BR", {
     weekday: "long",
@@ -242,14 +288,81 @@ export function PostFormModal({
         )}
 
         <div>
-          <label className={labelCls} htmlFor="cal-description">
-            {type === "POST" ? "Descrição" : "Pauta da reunião"}
-          </label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label className={labelCls + " mb-0"} htmlFor="cal-description">
+              {type === "POST" ? "Descrição" : "Pauta da reunião"}
+            </label>
+            {type === "POST" && (
+              <div className="flex overflow-hidden rounded-lg border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setDescMode("manual")}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-colors ${
+                    descMode === "manual"
+                      ? "bg-white/10 text-white"
+                      : "text-navy-100/50 hover:text-white"
+                  }`}
+                >
+                  <PenLine className="h-3 w-3" />
+                  Manual
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDescMode("ia")}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-colors ${
+                    descMode === "ia"
+                      ? "bg-cyan-400/15 text-cyan-200"
+                      : "text-navy-100/50 hover:text-white"
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Gerar com IA
+                </button>
+              </div>
+            )}
+          </div>
+
+          {type === "POST" && descMode === "ia" && (
+            <div className="mb-2 rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3">
+              <label className={labelCls} htmlFor="cal-briefing">
+                Briefing — o que o post precisa comunicar
+              </label>
+              <textarea
+                id="cal-briefing"
+                value={briefing}
+                onChange={(e) => setBriefing(e.target.value)}
+                rows={2}
+                className={`${inputCls} resize-none`}
+                placeholder="Ex.: promoção de inverno com 20% off em cortes, agendar pelo WhatsApp..."
+              />
+              <button
+                type="button"
+                onClick={handleGenerate}
+                disabled={generating}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/90 px-3 py-1.5 text-sm font-semibold text-navy-950 transition-colors hover:bg-cyan-400 disabled:opacity-50"
+              >
+                {generating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                {generating ? "Gerando..." : "Gerar texto"}
+              </button>
+              {aiError && (
+                <p className="mt-2 text-xs text-red-400">{aiError}</p>
+              )}
+              <p className="mt-2 text-xs text-navy-100/40">
+                O texto gerado aparece abaixo e pode ser editado antes de
+                salvar.
+              </p>
+            </div>
+          )}
+
           <textarea
             id="cal-description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            rows={3}
+            rows={type === "POST" && descMode === "ia" ? 5 : 3}
             className={`${inputCls} resize-none`}
             placeholder={
               type === "POST"

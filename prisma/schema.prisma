@@ -975,6 +975,16 @@ model AdCampaign {
   active        Boolean    @default(true)
   notes         String?
   position      Int        @default(0)
+  // Automação de campanhas pagas (Fase 2). lifecycle NULL = campanha manual do
+  // controle diário (não mexe no fluxo atual); setado = gerenciada pela
+  // automação N8N. externalId = id da campanha na plataforma (Meta/Google),
+  // devolvido pelo N8N via webhook "campaign.created". A criação é SEMPRE
+  // pausada; ativação é manual (aprovação). Ver lib/campanhas/lifecycle.
+  lifecycle      CampaignLifecycle?
+  externalId     String?
+  approvedAt     DateTime?
+  approvedById   String?
+  lifecycleError String? // última falha do fluxo de automação
   createdById   String?
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
@@ -984,6 +994,14 @@ model AdCampaign {
   entries AdDailyEntry[]
 
   @@index([tenantId, space, clientId, periodYear, periodMonth, platform])
+}
+
+enum CampaignLifecycle {
+  DRAFT // montada no OS, ainda não enviada ao N8N
+  PENDING_APPROVAL // criada PAUSADA na plataforma, aguardando aprovação/ativação
+  ACTIVE // aprovada e ativada (rodando na plataforma)
+  PAUSED // pausada manualmente
+  ARCHIVED // encerrada
 }
 
 // Métrica diária de uma campanha (uma linha por dia — a aba "Diário").

@@ -7,19 +7,21 @@ import {
   Table2,
   CalendarDays,
   FileText,
+  HeartPulse,
 } from "lucide-react";
 import { MONTHS } from "@/lib/campanhas/constants";
 import { DashboardTrafego } from "./DashboardTrafego";
 import { CampanhasTabela } from "./CampanhasTabela";
 import { DiarioView } from "./DiarioView";
 import { RelatorioView } from "./RelatorioView";
+import { MonitoramentoView } from "./MonitoramentoView";
 
 interface ClientOption {
   id: string;
   companyName: string;
 }
 
-type View = "resumo" | "campanhas" | "diario" | "relatorio";
+type View = "resumo" | "campanhas" | "diario" | "relatorio" | "monitoramento";
 
 const now = new Date();
 const YEARS = [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
@@ -61,6 +63,7 @@ export function CampanhasView() {
     { id: "campanhas", label: "Campanhas", icon: Table2 },
     { id: "diario", label: "Diário", icon: CalendarDays },
     { id: "relatorio", label: "Relatório", icon: FileText },
+    { id: "monitoramento", label: "Monitoramento", icon: HeartPulse },
   ];
 
   return (
@@ -165,6 +168,8 @@ export function CampanhasView() {
           month={month}
           refreshKey={refreshKey}
         />
+      ) : view === "monitoramento" ? (
+        <MonitoramentoView clientId={clientId} refreshKey={refreshKey} />
       ) : view === "campanhas" ? (
         <CampanhasTabela
           clientId={clientId}

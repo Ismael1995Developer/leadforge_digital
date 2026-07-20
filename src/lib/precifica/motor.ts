@@ -124,9 +124,19 @@ export function computeQuote(
   const reserve = preliminaryCost * ctx.operationalReserve;
   const totalCost = preliminaryCost + reserve;
 
-  // Margem premium = padrão + o mesmo intervalo (padrão − mínima) acima.
-  const premiumMargin =
-    ctx.defaultMargin + (ctx.defaultMargin - ctx.minimumMargin);
+  // Margem premium = padrão + o mesmo intervalo (padrão − mínima) acima, MAS
+  // limitada a uma margem viável (denominador > 0). Sem esse teto, uma config
+  // com margem alta + taxa da forma de pagamento poderia fazer o denominador do
+  // premium fechar 100% e QUEBRAR o cálculo inteiro (mínimo e recomendado
+  // válidos nunca seriam retornados). Aqui o premium só degrada pra maior preço
+  // viável; se o próprio recomendado for inviável, basePriceForMargin lança
+  // normalmente (comportamento correto do §26).
+  const maxViableMargin =
+    1 - ctx.taxRate - ctx.financialFee - ctx.commission - 0.001;
+  const premiumMargin = Math.min(
+    ctx.defaultMargin + (ctx.defaultMargin - ctx.minimumMargin),
+    Math.max(ctx.defaultMargin, maxViableMargin),
+  );
 
   const withSla = (base: number) => base * (1 + ctx.slaPct);
 

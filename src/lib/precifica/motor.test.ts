@@ -104,6 +104,20 @@ describe("computeQuote — fórmula §17", () => {
     ).toThrow(/100%/);
   });
 
+  it("margem premium alta não quebra mínimo/recomendado (clamp de viabilidade)", () => {
+    // default 0.50, mínima 0.05 → premium bruto = 0.95; com imposto 6% o
+    // denominador do premium fecharia 100% e quebraria TUDO sem o clamp.
+    const r = computeQuote(
+      { ...baseCtx, defaultMargin: 0.5, minimumMargin: 0.05 },
+      { hours: 10 },
+    );
+    expect(r.prices.minimo).toBeGreaterThan(0);
+    expect(r.prices.recomendado).toBeGreaterThan(0);
+    // premium é o maior preço viável e nunca menor que o recomendado.
+    expect(r.prices.premium).toBeGreaterThanOrEqual(r.prices.recomendado);
+    expect(Number.isFinite(r.prices.premium)).toBe(true);
+  });
+
   it("bloqueia sem custo por hora e sem horas (§26)", () => {
     expect(() =>
       computeQuote({ ...baseCtx, baseCostPerHour: 0 }, { hours: 10 }),

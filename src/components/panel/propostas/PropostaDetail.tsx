@@ -58,6 +58,14 @@ export function PropostaDetail({
   const [showVersions, setShowVersions] = useState(false);
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  const [realizedHours, setRealizedHours] = useState(
+    proposal.realizedHours != null ? String(proposal.realizedHours) : "",
+  );
+  const [realizedCost, setRealizedCost] = useState(
+    proposal.realizedCost != null ? String(proposal.realizedCost) : "",
+  );
+  const [savingActuals, setSavingActuals] = useState(false);
+  const [actualsSaved, setActualsSaved] = useState(false);
 
   useEffect(() => {
     if (proposal.shareToken) {
@@ -92,6 +100,40 @@ export function PropostaDetail({
       setApproving(false);
     }
   };
+
+  const saveActuals = async () => {
+    setSavingActuals(true);
+    setActualsSaved(false);
+    try {
+      await fetch(`/api/painel/propostas/${proposal.id}/realizado`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          realizedHours: realizedHours === "" ? null : realizedHours,
+          realizedCost: realizedCost === "" ? null : realizedCost,
+        }),
+      });
+      setActualsSaved(true);
+      setTimeout(() => setActualsSaved(false), 2000);
+      router.refresh();
+    } finally {
+      setSavingActuals(false);
+    }
+  };
+
+  // Previsto × realizado a partir do snapshot congelado.
+  const snap = proposal.calculationSnapshot;
+  const rHours = Number(String(realizedHours).replace(",", ".")) || 0;
+  const rCost = Number(String(realizedCost).replace(",", ".")) || 0;
+  const realizedTotalCost = snap ? rHours * snap.hourlyCost + rCost : 0;
+  const realizedMargin =
+    snap && proposal.total > 0
+      ? 1 -
+        snap.taxRate -
+        snap.commission -
+        snap.financialFee -
+        realizedTotalCost / (proposal.total / (1 + snap.slaPct))
+      : null;
 
   const whatsappUrl = () => {
     const message = [
@@ -365,6 +407,95 @@ export function PropostaDetail({
                   mín {pctFmt(proposal.calculationSnapshot.margins.minima)}
                 </p>
               </div>
+            </div>
+          )}
+
+          {/* Rentabilidade real: previsto × realizado (Fase 5) */}
+          {snap && (
+            <div className="rounded-lg border border-white/10 bg-navy-950/40 p-3">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-navy-100/50">
+                Rentabilidade real (previsto × realizado)
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <div className="flex-1">
+                  <label className="mb-1 block text-[11px] text-navy-100/50">
+                    Horas realizadas (previsto {snap.hours}h)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={realizedHours}
+                    onChange={(e) => setRealizedHours(e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+                  />
+                </div>
+                <div className="flex-1">
+                  <label className="mb-1 block text-[11px] text-navy-100/50">
+                    Custos reais (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={realizedCost}
+                    onChange={(e) => setRealizedCost(e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={saveActuals}
+                  disabled={savingActuals}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow disabled:opacity-50"
+                >
+                  {savingActuals ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : actualsSaved ? (
+                    <Check className="h-4 w-4" />
+                  ) : null}
+                  {actualsSaved ? "Salvo!" : "Lançar realizado"}
+                </button>
+              </div>
+              {rHours > 0 && (
+                <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
+                  <div>
+                    <p className="text-[11px] text-navy-100/50">
+                      Custo previsto
+                    </p>
+                    <p className="font-semibold text-white">
+                      {brlFmt.format(snap.totalCost)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-navy-100/50">
+                      Custo realizado
+                    </p>
+                    <p
+                      className={`font-semibold ${
+                        realizedTotalCost > snap.totalCost
+                          ? "text-red-300"
+                          : "text-emerald-300"
+                      }`}
+                    >
+                      {brlFmt.format(realizedTotalCost)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-navy-100/50">Margem real</p>
+                    <p
+                      className={`font-semibold ${
+                        realizedMargin != null &&
+                        realizedMargin < snap.margins.minima
+                          ? "text-red-300"
+                          : "text-emerald-300"
+                      }`}
+                    >
+                      {realizedMargin != null ? pctFmt(realizedMargin) : "—"}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

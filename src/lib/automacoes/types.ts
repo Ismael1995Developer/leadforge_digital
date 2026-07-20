@@ -32,6 +32,16 @@ export const CAMPAIGN_CREATE_AUTOMATION_TYPE = "campaign-create";
 export const CAMPAIGN_ACTIVATE_AUTOMATION_TYPE = "campaign-activate";
 export const CAMPAIGN_PAUSE_AUTOMATION_TYPE = "campaign-pause";
 
+/**
+ * Categorias (`Automation.type`) do LeadForge Precifica (Fase 6). Disparadas ao
+ * gerar/aprovar/aceitar uma proposta com cálculo. Payload inclui id/title/total
+ * /snapshot básico — o N8N pode notificar Slack, gerar tarefa no ClickUp, criar
+ * link de pagamento no MP, etc. Cadastre a automação com a categoria exata.
+ */
+export const PROPOSAL_CREATED_AUTOMATION_TYPE = "proposal-created";
+export const PROPOSAL_APPROVED_AUTOMATION_TYPE = "proposal-approved";
+export const PROPOSAL_ACCEPTED_AUTOMATION_TYPE = "proposal-accepted";
+
 export interface AutomationRunDTO
   extends Omit<AutomationRun, "runAt" | "payload"> {
   runAt: string;

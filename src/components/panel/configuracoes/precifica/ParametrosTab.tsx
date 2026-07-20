@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { Check, Loader2, Clock, Calculator } from "lucide-react";
+import Link from "next/link";
+import { Check, Loader2, Clock, Calculator, ArrowUpRight } from "lucide-react";
 import type { PricingSettingsDTO, CostPerHourDTO } from "@/lib/precifica/types";
 
 const inputCls =
@@ -148,7 +149,7 @@ export function ParametrosTab() {
 
   return (
     <div className="space-y-5">
-      {/* Custo por hora (derivado) */}
+      {/* Custo por hora (derivado das contas a pagar recorrentes do Financeiro) */}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-white/10 bg-navy-950/40 p-4">
           <p className="inline-flex items-center gap-1.5 text-[11px] text-navy-100/50">
@@ -159,7 +160,7 @@ export function ParametrosTab() {
             {cost ? brl.format(cost.monthlyOperationalCost) : "—"}
           </p>
           <p className="mt-0.5 text-[11px] text-navy-100/40">
-            {cost?.sharedExpenseCount ?? 0} despesas compartilhadas
+            {cost?.sharedExpenseCount ?? 0} contas a pagar recorrentes
           </p>
         </div>
         <div className="rounded-xl border border-white/10 bg-navy-950/40 p-4">
@@ -184,10 +185,31 @@ export function ParametrosTab() {
         </div>
       </div>
 
+      <div className="flex items-start justify-between gap-3 rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2.5 text-xs text-navy-100/50">
+        <p>
+          O custo operacional acima é lido automaticamente das contas a pagar{" "}
+          <b className="text-navy-100/70">recorrentes</b> do Financeiro sem
+          cliente vinculado (pró-labore, softwares, hospedagem...). Cadastre ou
+          edite essas despesas por lá — não há cadastro duplicado aqui.
+        </p>
+        <Link
+          href="/dashboard/financeiro"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-orange-300 hover:underline"
+        >
+          Abrir Financeiro <ArrowUpRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+
       {(cost?.productiveHoursMonth ?? 0) === 0 && (
         <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           Defina as horas produtivas mensais para o sistema calcular o custo por
           hora. Sem isso, nenhum serviço pode ser cotado pelo motor.
+        </p>
+      )}
+      {(cost?.sharedExpenseCount ?? 0) === 0 && (
+        <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          Nenhuma conta a pagar recorrente encontrada no Financeiro. Sem
+          despesas, o custo operacional fica zerado.
         </p>
       )}
 

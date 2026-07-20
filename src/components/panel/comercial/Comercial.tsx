@@ -10,6 +10,7 @@ import {
   Ticket,
   FileText,
   Calculator,
+  Sparkles,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ServicoForm } from "./ServicoForm";
@@ -17,6 +18,7 @@ import { ComboForm } from "./ComboForm";
 import { CouponForm } from "./CouponForm";
 import { ContractForm } from "./ContractForm";
 import { CalculadoraView } from "./CalculadoraView";
+import { ComboIAModal } from "./ComboIAModal";
 import {
   SERVICE_TYPE_LABELS,
   COMBO_STATUS_LABELS,
@@ -80,6 +82,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const [newCoupon, setNewCoupon] = useState(false);
   const [editCoupon, setEditCoupon] = useState<CouponDTO | null>(null);
   const [newContract, setNewContract] = useState(false);
+  const [comboIA, setComboIA] = useState(false);
 
   const fetchAll = useCallback(async () => {
     if (firstLoad.current) {
@@ -169,25 +172,37 @@ export function Comercial({ space }: { space: SpaceConfig }) {
           <h1 className="text-2xl font-bold text-white">Comercial</h1>
         </div>
         {tab !== "calculadora" && (
-          <button
-            type="button"
-            onClick={() => {
-              if (tab === "servicos") setNewService(true);
-              else if (tab === "combos") setNewCombo(true);
-              else if (tab === "cupons") setNewCoupon(true);
-              else setNewContract(true);
-            }}
-            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-          >
-            <Plus className="h-4 w-4" />
-            {tab === "servicos"
-              ? "Novo serviço"
-              : tab === "combos"
-                ? "Novo combo"
-                : tab === "cupons"
-                  ? "Novo cupom"
-                  : "Novo contrato"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {tab === "combos" && (
+              <button
+                type="button"
+                onClick={() => setComboIA(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-navy-100/80 hover:bg-white/5 hover:text-white"
+              >
+                <Sparkles className="h-4 w-4" />
+                Sugerir com IA
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (tab === "servicos") setNewService(true);
+                else if (tab === "combos") setNewCombo(true);
+                else if (tab === "cupons") setNewCoupon(true);
+                else setNewContract(true);
+              }}
+              className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+            >
+              <Plus className="h-4 w-4" />
+              {tab === "servicos"
+                ? "Novo serviço"
+                : tab === "combos"
+                  ? "Novo combo"
+                  : tab === "cupons"
+                    ? "Novo cupom"
+                    : "Novo contrato"}
+            </button>
+          </div>
         )}
       </div>
 
@@ -546,6 +561,13 @@ export function Comercial({ space }: { space: SpaceConfig }) {
             }}
           />
         </Modal>
+      )}
+      {comboIA && (
+        <ComboIAModal
+          serviceRefs={serviceRefs}
+          onClose={() => setComboIA(false)}
+          onCreated={fetchAll}
+        />
       )}
     </div>
   );

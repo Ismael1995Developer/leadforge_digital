@@ -24,6 +24,12 @@ import {
 import { simulate } from "@/lib/precifica/simulacao";
 import type { SimulationInput } from "@/lib/precifica/simulacao";
 import type { SimulationResult } from "@/lib/precifica/simulacao";
+import { triggerAutomationsByType } from "@/lib/automacoes/repository";
+import {
+  PROPOSAL_CREATED_AUTOMATION_TYPE,
+  PROPOSAL_APPROVED_AUTOMATION_TYPE,
+  PROPOSAL_ACCEPTED_AUTOMATION_TYPE,
+} from "@/lib/automacoes/types";
 import type {
   ProposalDTO,
   ProposalItem,
@@ -436,6 +442,7 @@ export async function updateProposal(
   const becameAccepted =
     existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
   if (becameAccepted) {
+    await notifyProposalEvent(PROPOSAL_ACCEPTED_AUTOMATION_TYPE, space, dto);
     await syncProposalInvoice(dto, userId);
     // Só promove o cliente a "Ativo" se o cadastro estiver completo pra
     // cobrança (documento válido + WhatsApp + endereço — ver
@@ -537,6 +544,44 @@ export async function registerInCrm(id: string): Promise<{ dealId: string }> {
 
 // ======================= LeadForge Precifica (Fase 4) =======================
 
+/**
+ * Dispara a automação N8N do evento (created/approved/accepted). Nunca lança —
+ * o gatilho de negócio não pode falhar por causa de automação/N8N fora do ar
+ * (mesmo padrão de triggerAutomationsByType em automacoes/repository).
+ * Passa um payload enxuto — o snapshot completo fica no banco pra quem quiser
+ * consumir via API depois.
+ */
+async function notifyProposalEvent(
+  type: string,
+  space: string,
+  p: ProposalDTO,
+): Promise<void> {
+  try {
+    await triggerAutomationsByType(space as SpaceId, type, {
+      id: p.id,
+      title: p.title,
+      total: p.total,
+      status: p.status,
+      clientId: p.clientId,
+      clientName: p.clientName,
+      shareToken: p.shareToken,
+      version: p.version,
+      requiresApproval: p.requiresApproval,
+      approvedAt: p.approvedAt,
+      calculationSummary: p.calculationSnapshot
+        ? {
+            hours: p.calculationSnapshot.hours,
+            selectedTier: p.calculationSnapshot.selectedTier,
+            finalPrice: p.calculationSnapshot.finalPrice,
+            effectiveMargin: p.calculationSnapshot.effectiveMargin,
+          }
+        : null,
+    });
+  } catch {
+    // silencioso — não bloqueia a ação principal.
+  }
+}
+
 /** Reduz o resultado da simulação ao retrato congelado da proposta (§23.3). */
 function toCalcSnapshot(r: SimulationResult): QuoteCalculationSnapshot {
   return {
@@ -604,12 +649,33 @@ export async function createProposalFromQuote(
     billingType: "ONE_TIME",
   };
 
+  // Integração CRM (Fase 6): se veio um cliente mas nenhum dealId, cria um
+  // Deal automaticamente no estágio PROPOSAL_SENT — a proposta nasce ligada ao
+  // funil sem exigir passo manual. Sem clientId, fica sem Deal (não faz sentido
+  // criar oportunidade "solta"). Falha silenciosa: proposta é a fonte da verdade.
+  let dealId = input.dealId || null;
+  if (!dealId && clientId) {
+    try {
+      const deal = await createDeal({
+        title: input.title,
+        clientId,
+        stage: "PROPOSAL_SENT",
+        estimatedValue: result.finalPrice,
+        interest: result.serviceName ?? undefined,
+        source: "Precifica",
+      });
+      dealId = deal.id;
+    } catch {
+      // silencioso
+    }
+  }
+
   const p = await prisma.proposal.create({
     data: {
       tenantId: TENANT_ID,
       space,
       clientId,
-      dealId: input.dealId || null,
+      dealId,
       shareToken: randomUUID(),
       title: input.title,
       items: [item] as unknown as Prisma.InputJsonValue,
@@ -627,6 +693,7 @@ export async function createProposalFromQuote(
   });
   const dto = toProposalDTO(p);
   await recordVersion(dto, userId);
+  await notifyProposalEvent(PROPOSAL_CREATED_AUTOMATION_TYPE, space, dto);
   return dto;
 }
 
@@ -643,7 +710,13 @@ export async function approveProposal(
     data: { approvedAt: new Date(), approvedById: userId ?? null },
     include: includeRelations,
   });
-  return toProposalDTO(p);
+  const dto = toProposalDTO(p);
+  await notifyProposalEvent(
+    PROPOSAL_APPROVED_AUTOMATION_TYPE,
+    existing.space,
+    dto,
+  );
+  return dto;
 }
 
 /** Lança horas/custos realizados de uma proposta (Fase 5 — rentabilidade). */

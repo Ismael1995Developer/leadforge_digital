@@ -11,9 +11,11 @@ import { BadRequestError } from "@/lib/api";
 import { computeCostPerHour, getPricingSettings } from "./repository";
 import {
   computeQuote,
+  computeTraffic,
   type QuoteContext,
   type QuoteResult,
   type PriceTier,
+  type TrafficResult,
 } from "./motor";
 
 const TENANT_ID = "leadforge";
@@ -38,6 +40,19 @@ export const simulationSchema = z.object({
   thirdPartyCosts: num.pipe(z.number().nonnegative()).optional(),
   discount: num.pipe(z.number().nonnegative()).optional(),
   selectedTier: z.enum(["minimo", "recomendado", "premium"]).optional(),
+  // Prazo solicitado em dias (§12.2) — compara com o prazo mínimo técnico do
+  // serviço; abaixo dele → "sujeito à análise de disponibilidade".
+  requestedDays: num.pipe(z.number().int().nonnegative()).optional(),
+  // Gestão de tráfego (§13) — opcional.
+  traffic: z
+    .object({
+      modalidade: z.enum(["fixa", "hibrida"]),
+      mediaInvestment: num.pipe(z.number().nonnegative()).optional(),
+      managementPercent: num.pipe(z.number().min(0).max(1)).optional(),
+      mediaCeiling: num.pipe(z.number().nonnegative()).optional(),
+      performanceBonus: num.pipe(z.number().nonnegative()).optional(),
+    })
+    .optional(),
 });
 
 export type SimulationInput = z.infer<typeof simulationSchema>;
@@ -45,6 +60,17 @@ export type SimulationInput = z.infer<typeof simulationSchema>;
 export interface SimulationResult extends QuoteResult {
   clientName: string | null;
   serviceName: string | null;
+  /** Resultado da gestão de tráfego (§13), quando a modalidade foi informada. */
+  traffic: TrafficResult | null;
+  /** Validação de prazo/SLA (§12.2). */
+  deadline: {
+    requestedDays: number | null;
+    minimumDeliveryDays: number | null;
+    /** Prazo abaixo do mínimo técnico → sujeito à análise. */
+    tooShort: boolean;
+    /** SLA selecionado exige aprovação admin (ex.: crítico). */
+    slaRequiresApproval: boolean;
+  };
   /** Rótulos do contexto resolvido, para exibir no resultado. */
   context: {
     areaName: string | null;
@@ -85,6 +111,7 @@ export async function simulate(
     complexityId: string | null;
     slaId: string | null;
     directCosts: number | null;
+    minimumDeliveryDays: number | null;
   } | null = null;
   if (input.serviceId) {
     const s = await prisma.service.findFirst({
@@ -96,6 +123,7 @@ export async function simulate(
         complexityId: true,
         slaId: true,
         directCosts: true,
+        minimumDeliveryDays: true,
       },
     });
     if (!s) throw new BadRequestError("Serviço não encontrado.");
@@ -106,6 +134,7 @@ export async function simulate(
       complexityId: s.complexityId,
       slaId: s.slaId,
       directCosts: s.directCosts ? Number(s.directCosts) : null,
+      minimumDeliveryDays: s.minimumDeliveryDays,
     };
   }
 
@@ -138,7 +167,7 @@ export async function simulate(
     slaId
       ? prisma.slaProfile.findFirst({
           where: { id: slaId, tenantId: TENANT_ID, deletedAt: null },
-          select: { name: true, additionalPct: true },
+          select: { name: true, additionalPct: true, requiresApproval: true },
         })
       : null,
     input.paymentMethodId
@@ -183,10 +212,33 @@ export async function simulate(
     selectedTier: (input.selectedTier ?? "recomendado") as PriceTier,
   });
 
+  // Gestão de tráfego (§13), quando informada.
+  const traffic = input.traffic ? computeTraffic(result, input.traffic) : null;
+
+  // Validação de prazo/SLA (§12.2).
+  const minimumDeliveryDays = service?.minimumDeliveryDays ?? null;
+  const requestedDays = input.requestedDays ?? null;
+  const tooShort =
+    requestedDays != null &&
+    minimumDeliveryDays != null &&
+    requestedDays < minimumDeliveryDays;
+  const slaRequiresApproval = sla?.requiresApproval ?? false;
+
   return {
     ...result,
+    // Prazo/SLA fora do permitido também exige aprovação (mesmo mecanismo do
+    // desconto que fura a margem) — §12.2 "administrador deverá aprovar".
+    requiresApproval:
+      result.requiresApproval || slaRequiresApproval || tooShort,
     clientName: client?.companyName ?? null,
     serviceName: service?.name ?? null,
+    traffic,
+    deadline: {
+      requestedDays,
+      minimumDeliveryDays,
+      tooShort,
+      slaRequiresApproval,
+    },
     context: {
       areaName: area?.name ?? null,
       complexityName: complexity?.name ?? null,

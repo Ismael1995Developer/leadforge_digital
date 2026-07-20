@@ -38,7 +38,12 @@ export async function GET() {
         .map((a) => ({ id: a.id, name: a.name })),
       complexityProfiles: complexity
         .filter((c) => c.active)
-        .map((c) => ({ id: c.id, name: c.name, multiplier: c.multiplier })),
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          multiplier: c.multiplier,
+          scoreMax: c.scoreMax,
+        })),
       slaProfiles: sla
         .filter((s) => s.active)
         .map((s) => ({
@@ -46,6 +51,7 @@ export async function GET() {
           name: s.name,
           kind: s.kind,
           additionalPct: s.additionalPct,
+          requiresApproval: s.requiresApproval,
         })),
       serviceCategories: categories
         .filter((c) => c.active)

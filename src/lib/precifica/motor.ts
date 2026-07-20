@@ -201,3 +201,76 @@ export function computeQuote(
     requiresApproval,
   };
 }
+
+// ============================ Gestão de tráfego (§13) ============================
+
+export type TrafficModality = "fixa" | "hibrida";
+
+/** Entrada da precificação de tráfego (§13). Percentuais em fração (0-1). */
+export interface TrafficInput {
+  modalidade: TrafficModality;
+  mediaInvestment?: number; // investimento previsto em mídia (§13.3)
+  managementPercent?: number; // % de gestão sobre a mídia (híbrida)
+  mediaCeiling?: number; // faixa máxima de mídia (fixa) — acima disso sugere híbrida
+  performanceBonus?: number; // bônus por performance estimado (§13.4)
+}
+
+export interface TrafficResult {
+  modalidade: TrafficModality;
+  /** Mensalidade-base = preço selecionado do motor (calculado das horas). */
+  baseMonthly: number;
+  /** Parcela vinda da mídia = investimento × % de gestão (só híbrida). */
+  managementFromMedia: number;
+  /** Preço mínimo viável do motor (piso da mensalidade). */
+  minViable: number;
+  /** Mensalidade final: max(mínimo, base + %mídia) + bônus (§13.2). */
+  monthlyFinal: number;
+  mediaInvestment: number;
+  performanceBonus: number;
+  /** Fixa: investimento de mídia ultrapassou a faixa → sugerir híbrida (§13.1). */
+  exceedsCeiling: boolean;
+}
+
+/**
+ * Aplica a modalidade de tráfego (§13) sobre o resultado do motor. A gestão
+ * nunca fica abaixo do preço mínimo viável (§13.2). Função PURA.
+ */
+export function computeTraffic(
+  quote: QuoteResult,
+  input: TrafficInput,
+): TrafficResult {
+  const media = input.mediaInvestment ?? 0;
+  const base = quote.selectedPrice; // mensalidade-base = preço selecionado
+  const minViable = quote.prices.minimo;
+  const bonus = input.performanceBonus ?? 0;
+
+  if (input.modalidade === "hibrida") {
+    const fromMedia = media * (input.managementPercent ?? 0);
+    // Mensalidade final = max(mínimo viável, base + %mídia), depois soma o bônus.
+    const monthlyBeforeBonus = Math.max(minViable, base + fromMedia);
+    return {
+      modalidade: "hibrida",
+      baseMonthly: round2(base),
+      managementFromMedia: round2(fromMedia),
+      minViable: round2(minViable),
+      monthlyFinal: round2(monthlyBeforeBonus + bonus),
+      mediaInvestment: round2(media),
+      performanceBonus: round2(bonus),
+      exceedsCeiling: false,
+    };
+  }
+
+  // Fixa: a mensalidade é o próprio preço do motor; mídia é separada. Se o
+  // investimento passar da faixa máxima, sinaliza pra migrar pra híbrida.
+  const ceiling = input.mediaCeiling ?? 0;
+  return {
+    modalidade: "fixa",
+    baseMonthly: round2(base),
+    managementFromMedia: 0,
+    minViable: round2(minViable),
+    monthlyFinal: round2(base + bonus),
+    mediaInvestment: round2(media),
+    performanceBonus: round2(bonus),
+    exceedsCeiling: ceiling > 0 && media > ceiling,
+  };
+}

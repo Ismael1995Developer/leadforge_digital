@@ -22,10 +22,16 @@ interface Ref {
   id: string;
   name: string;
 }
+interface ComplexityRef extends Ref {
+  scoreMax: number | null;
+}
+interface SlaRef extends Ref {
+  requiresApproval: boolean;
+}
 interface Options {
   technicalAreas: Ref[];
-  complexityProfiles: Ref[];
-  slaProfiles: Ref[];
+  complexityProfiles: ComplexityRef[];
+  slaProfiles: SlaRef[];
   paymentMethods: Ref[];
 }
 interface ClientRef {
@@ -34,6 +40,18 @@ interface ClientRef {
 }
 
 type PriceTier = "minimo" | "recomendado" | "premium";
+type TrafficModality = "" | "fixa" | "hibrida";
+
+interface TrafficResultDTO {
+  modalidade: "fixa" | "hibrida";
+  baseMonthly: number;
+  managementFromMedia: number;
+  minViable: number;
+  monthlyFinal: number;
+  mediaInvestment: number;
+  performanceBonus: number;
+  exceedsCeiling: boolean;
+}
 
 interface SimResult {
   hours: number;
@@ -59,6 +77,13 @@ interface SimResult {
   requiresApproval: boolean;
   clientName: string | null;
   serviceName: string | null;
+  traffic: TrafficResultDTO | null;
+  deadline: {
+    requestedDays: number | null;
+    minimumDeliveryDays: number | null;
+    tooShort: boolean;
+    slaRequiresApproval: boolean;
+  };
   context: {
     areaName: string | null;
     complexityName: string | null;
@@ -80,6 +105,13 @@ interface FormState {
   thirdPartyCosts: string;
   discount: string;
   selectedTier: PriceTier;
+  requestedDays: string;
+  // Gestão de tráfego (§13)
+  trafficMode: TrafficModality;
+  mediaInvestment: string;
+  managementPercent: string; // em %
+  mediaCeiling: string;
+  performanceBonus: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -94,7 +126,22 @@ const EMPTY_FORM: FormState = {
   thirdPartyCosts: "",
   discount: "",
   selectedTier: "recomendado",
+  requestedDays: "",
+  trafficMode: "",
+  mediaInvestment: "",
+  managementPercent: "",
+  mediaCeiling: "",
+  performanceBonus: "",
 };
+
+/** Critérios do questionário de complexidade (§10.1) — nota 1-3 cada. */
+const COMPLEXITY_CRITERIA = [
+  "Nível de personalização",
+  "Quantidade de canais/páginas",
+  "Quantidade de integrações",
+  "Nº de responsáveis pela aprovação",
+  "Risco técnico / sensibilidade dos dados",
+];
 
 /** Card de preço (mínimo/recomendado/premium) selecionável. */
 function PriceCard({
@@ -142,6 +189,9 @@ export function CalculadoraView() {
   const [error, setError] = useState<string | null>(null);
   const [proposalTitle, setProposalTitle] = useState("");
   const [generating, setGenerating] = useState(false);
+  // Questionário de complexidade (§10.1): 5 critérios, nota 1-3.
+  const [showQuiz, setShowQuiz] = useState(false);
+  const [quiz, setQuiz] = useState<number[]>([1, 1, 1, 1, 1]);
 
   useEffect(() => {
     fetch("/api/painel/clientes?page=1")
@@ -177,13 +227,31 @@ export function CalculadoraView() {
     }));
   };
 
+  // Score médio do questionário e perfil de complexidade correspondente (§10.2):
+  // menor perfil cujo scoreMax >= média (ordenados por scoreMax).
+  const quizAvg = quiz.reduce((s, n) => s + n, 0) / quiz.length;
+  const quizProfile = (() => {
+    if (!showQuiz || !options) return null;
+    const withScore = options.complexityProfiles
+      .filter((c) => c.scoreMax != null)
+      .sort((a, b) => (a.scoreMax ?? 0) - (b.scoreMax ?? 0));
+    return (
+      withScore.find((c) => quizAvg <= (c.scoreMax ?? 0)) ??
+      withScore[withScore.length - 1] ??
+      null
+    );
+  })();
+  // Complexidade efetiva: o questionário (quando ligado) sobrepõe o dropdown.
+  const effectiveComplexityId =
+    showQuiz && quizProfile ? quizProfile.id : form.complexityId;
+
   const buildSim = useCallback(
     () => ({
       clientId: form.clientId || undefined,
       serviceId: form.serviceId || undefined,
       hours: form.hours ? Number(form.hours) : undefined,
       technicalAreaId: form.technicalAreaId || undefined,
-      complexityId: form.complexityId || undefined,
+      complexityId: effectiveComplexityId || undefined,
       slaId: form.slaId || undefined,
       paymentMethodId: form.paymentMethodId || undefined,
       directCosts: form.directCosts
@@ -194,8 +262,28 @@ export function CalculadoraView() {
         : undefined,
       discount: form.discount ? currencyToNumber(form.discount) : undefined,
       selectedTier: form.selectedTier,
+      requestedDays: form.requestedDays
+        ? Number(form.requestedDays)
+        : undefined,
+      traffic: form.trafficMode
+        ? {
+            modalidade: form.trafficMode,
+            mediaInvestment: form.mediaInvestment
+              ? currencyToNumber(form.mediaInvestment)
+              : undefined,
+            managementPercent: form.managementPercent
+              ? Number(form.managementPercent) / 100
+              : undefined,
+            mediaCeiling: form.mediaCeiling
+              ? currencyToNumber(form.mediaCeiling)
+              : undefined,
+            performanceBonus: form.performanceBonus
+              ? currencyToNumber(form.performanceBonus)
+              : undefined,
+          }
+        : undefined,
     }),
-    [form],
+    [form, effectiveComplexityId],
   );
 
   const calcular = useCallback(async () => {
@@ -329,21 +417,43 @@ export function CalculadoraView() {
             </select>
           </div>
           <div>
-            <label className={labelCls}>Complexidade</label>
-            <select
-              className={inputCls}
-              value={form.complexityId}
-              onChange={(e) => set("complexityId", e.target.value)}
-            >
-              <option value="" className="bg-navy-950">
-                — 1,0×
-              </option>
-              {options?.complexityProfiles.map((c) => (
-                <option key={c.id} value={c.id} className="bg-navy-950">
-                  {c.name}
+            <div className="mb-1 flex items-center justify-between">
+              <label className={labelCls + " mb-0"}>Complexidade</label>
+              <button
+                type="button"
+                onClick={() => setShowQuiz((v) => !v)}
+                className="text-[10px] font-medium text-orange-300 hover:underline"
+              >
+                {showQuiz ? "Manual" : "Questionário"}
+              </button>
+            </div>
+            {showQuiz ? (
+              <div
+                className={`${inputCls} flex items-center justify-between !py-1.5`}
+              >
+                <span className="text-[11px] text-navy-100/50">
+                  Média {quizAvg.toFixed(2)}
+                </span>
+                <span className="text-sm font-medium text-orange-300">
+                  {quizProfile?.name ?? "—"}
+                </span>
+              </div>
+            ) : (
+              <select
+                className={inputCls}
+                value={form.complexityId}
+                onChange={(e) => set("complexityId", e.target.value)}
+              >
+                <option value="" className="bg-navy-950">
+                  — 1,0×
                 </option>
-              ))}
-            </select>
+                {options?.complexityProfiles.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-navy-950">
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div>
             <label className={labelCls}>SLA</label>
@@ -358,9 +468,62 @@ export function CalculadoraView() {
               {options?.slaProfiles.map((s) => (
                 <option key={s.id} value={s.id} className="bg-navy-950">
                   {s.name}
+                  {s.requiresApproval ? " ⚠" : ""}
                 </option>
               ))}
             </select>
+          </div>
+        </div>
+
+        {/* Questionário de complexidade (§10.1) */}
+        {showQuiz && (
+          <div className="rounded-xl border border-white/10 bg-navy-950/40 p-3">
+            <p className="mb-2 text-[11px] font-medium text-navy-100/60">
+              Complexidade — 5 critérios (1 Baixa · 2 Média · 3 Alta)
+            </p>
+            <div className="space-y-1.5">
+              {COMPLEXITY_CRITERIA.map((label, i) => (
+                <div
+                  key={i}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span className="text-[11px] text-navy-100/60">{label}</span>
+                  <div className="flex gap-1">
+                    {[1, 2, 3].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() =>
+                          setQuiz((q) => q.map((v, j) => (j === i ? n : v)))
+                        }
+                        className={`h-6 w-6 rounded text-xs font-medium ${
+                          quiz[i] === n
+                            ? "bg-orange-500 text-white"
+                            : "bg-white/5 text-navy-100/60 hover:bg-white/10"
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Prazo solicitado (§12.2) */}
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className={labelCls}>Prazo solicitado (dias)</label>
+            <input
+              type="number"
+              min="0"
+              className={inputCls}
+              placeholder="opcional"
+              value={form.requestedDays}
+              onChange={(e) => set("requestedDays", e.target.value)}
+            />
           </div>
         </div>
 
@@ -406,6 +569,73 @@ export function CalculadoraView() {
               onChange={(v) => set("discount", v)}
             />
           </div>
+        </div>
+
+        {/* Gestão de tráfego (§13) */}
+        <div className="rounded-xl border border-white/10 bg-navy-950/40 p-3">
+          <label className={labelCls}>Modalidade de tráfego (opcional)</label>
+          <select
+            className={inputCls}
+            value={form.trafficMode}
+            onChange={(e) =>
+              set("trafficMode", e.target.value as TrafficModality)
+            }
+          >
+            <option value="" className="bg-navy-950">
+              — não é gestão de tráfego
+            </option>
+            <option value="fixa" className="bg-navy-950">
+              Fixa (mensalidade + mídia separada)
+            </option>
+            <option value="hibrida" className="bg-navy-950">
+              Híbrida (mensalidade-base + % da mídia)
+            </option>
+          </select>
+          {form.trafficMode && (
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>Investimento em mídia</label>
+                <CurrencyInput
+                  value={form.mediaInvestment}
+                  onChange={(v) => set("mediaInvestment", v)}
+                />
+              </div>
+              {form.trafficMode === "hibrida" ? (
+                <div>
+                  <label className={labelCls}>% de gestão sobre a mídia</label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      step="1"
+                      min="0"
+                      max="100"
+                      className={`${inputCls} pr-8`}
+                      value={form.managementPercent}
+                      onChange={(e) => set("managementPercent", e.target.value)}
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-navy-100/40">
+                      %
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className={labelCls}>Faixa máx. de mídia</label>
+                  <CurrencyInput
+                    value={form.mediaCeiling}
+                    onChange={(v) => set("mediaCeiling", v)}
+                  />
+                </div>
+              )}
+              <div>
+                <label className={labelCls}>Bônus performance (opcional)</label>
+                <CurrencyInput
+                  value={form.performanceBonus}
+                  onChange={(v) => set("performanceBonus", v)}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {error && (
@@ -518,10 +748,68 @@ export function CalculadoraView() {
               <div className="flex items-start gap-2 rounded-xl border border-red-500/25 bg-red-500/10 p-3 text-sm text-red-200">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  A margem final ({pct(result.effectiveMargin)}) está abaixo da
-                  mínima ({pct(result.margins.minima)}). Esta proposta exige
-                  aprovação administrativa.
+                  {result.effectiveMargin < result.margins.minima
+                    ? `A margem final (${pct(result.effectiveMargin)}) está abaixo da mínima (${pct(result.margins.minima)}). `
+                    : ""}
+                  {result.deadline.slaRequiresApproval
+                    ? "SLA crítico selecionado. "
+                    : ""}
+                  {result.deadline.tooShort
+                    ? "Prazo abaixo do mínimo técnico. "
+                    : ""}
+                  Esta proposta exige aprovação administrativa.
                 </span>
+              </div>
+            )}
+
+            {/* Validação de prazo (§12.2) */}
+            {result.deadline.tooShort && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-sm text-amber-200">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  Prazo solicitado ({result.deadline.requestedDays} dias) abaixo
+                  do mínimo técnico ({result.deadline.minimumDeliveryDays} dias)
+                  — prazo sujeito à análise de disponibilidade.
+                </span>
+              </div>
+            )}
+
+            {/* Gestão de tráfego (§13) */}
+            {result.traffic && (
+              <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-cyan-200/70">
+                  Gestão de tráfego —{" "}
+                  {result.traffic.modalidade === "hibrida" ? "Híbrida" : "Fixa"}
+                </p>
+                <div className="flex items-end justify-between">
+                  <div>
+                    <p className="text-[11px] text-navy-100/50">
+                      Mensalidade final
+                    </p>
+                    <p className="text-2xl font-bold text-cyan-200">
+                      {brl.format(result.traffic.monthlyFinal)}
+                    </p>
+                  </div>
+                  <div className="text-right text-[11px] text-navy-100/50">
+                    <p>
+                      Base {brl.format(result.traffic.baseMonthly)}
+                      {result.traffic.managementFromMedia > 0 &&
+                        ` + mídia ${brl.format(result.traffic.managementFromMedia)}`}
+                      {result.traffic.performanceBonus > 0 &&
+                        ` + bônus ${brl.format(result.traffic.performanceBonus)}`}
+                    </p>
+                    <p>
+                      Investimento em mídia:{" "}
+                      {brl.format(result.traffic.mediaInvestment)} (separado)
+                    </p>
+                  </div>
+                </div>
+                {result.traffic.exceedsCeiling && (
+                  <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-200">
+                    Investimento acima da faixa máxima — considere migrar para a
+                    modalidade híbrida ou aplicar um adicional.
+                  </p>
+                )}
               </div>
             )}
 

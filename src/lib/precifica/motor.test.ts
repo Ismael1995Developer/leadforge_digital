@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeQuote, type QuoteContext } from "./motor";
+import { computeQuote, computeTraffic, type QuoteContext } from "./motor";
 
 /** Contexto base do exemplo do spec: custo-base R$80/h, sem SLA/taxa. */
 const baseCtx: QuoteContext = {
@@ -123,5 +123,48 @@ describe("computeQuote — fórmula §17", () => {
       computeQuote({ ...baseCtx, baseCostPerHour: 0 }, { hours: 10 }),
     ).toThrow(/custo por hora/i);
     expect(() => computeQuote(baseCtx, { hours: 0 })).toThrow(/horas/i);
+  });
+});
+
+describe("computeTraffic — gestão de tráfego §13", () => {
+  const quote = computeQuote(baseCtx, { hours: 10 }); // recomendado ~1491,53; mínimo ~1189,19
+
+  it("híbrida: mensalidade = base + %mídia quando acima do mínimo (§13.2)", () => {
+    const t = computeTraffic(quote, {
+      modalidade: "hibrida",
+      mediaInvestment: 3000,
+      managementPercent: 0.1, // 10% de 3000 = 300
+      performanceBonus: 160,
+    });
+    // base recomendado ~1491,53 + 300 = ~1791,53 (> mínimo) + bônus 160
+    expect(t.managementFromMedia).toBe(300);
+    expect(t.monthlyFinal).toBeCloseTo(quote.selectedPrice + 300 + 160, 1);
+  });
+
+  it("híbrida: nunca abaixo do preço mínimo viável (§13.2)", () => {
+    // Base = tier mínimo e mídia zerada → a mensalidade não pode cair abaixo
+    // do mínimo viável (que aqui é o próprio mínimo).
+    const minQuote = computeQuote(baseCtx, {
+      hours: 10,
+      selectedTier: "minimo",
+    });
+    const t = computeTraffic(minQuote, {
+      modalidade: "hibrida",
+      mediaInvestment: 0,
+      managementPercent: 0.1,
+    });
+    expect(t.monthlyFinal).toBeGreaterThanOrEqual(t.minViable);
+    expect(t.monthlyFinal).toBe(t.minViable);
+  });
+
+  it("fixa: sinaliza quando a mídia passa da faixa máxima (§13.1)", () => {
+    const t = computeTraffic(quote, {
+      modalidade: "fixa",
+      mediaInvestment: 5000,
+      mediaCeiling: 3000,
+    });
+    expect(t.exceedsCeiling).toBe(true);
+    expect(t.managementFromMedia).toBe(0);
+    expect(t.monthlyFinal).toBe(quote.selectedPrice);
   });
 });

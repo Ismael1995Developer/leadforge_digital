@@ -53,6 +53,8 @@ export interface ProposalDTO
     | "validUntil"
     | "calculationSnapshot"
     | "approvedAt"
+    | "realizedHours"
+    | "realizedCost"
     | "createdAt"
     | "updatedAt"
     | "deletedAt"
@@ -64,6 +66,9 @@ export interface ProposalDTO
   // Precifica Fase 4: retrato do cálculo (null = proposta manual).
   calculationSnapshot: QuoteCalculationSnapshot | null;
   approvedAt: string | null;
+  // Precifica Fase 5: horas/custos realizados (null = não apurado).
+  realizedHours: number | null;
+  realizedCost: number | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

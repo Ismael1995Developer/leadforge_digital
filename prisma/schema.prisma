@@ -648,6 +648,11 @@ model Proposal {
   approvedById        String?
   approvedAt          DateTime?
   version             Int            @default(1) // versão atual (§24 versionamento)
+  // Rentabilidade real (Fase 5): horas e custos REALIZADOS lançados após a
+  // execução, comparados ao previsto do calculationSnapshot. null = ainda não
+  // apurado. Custo real de mão de obra = realizedHours × custo hora do snapshot.
+  realizedHours       Decimal?       @db.Decimal(8, 2)
+  realizedCost        Decimal?       @db.Decimal(12, 2)
   createdById         String?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt

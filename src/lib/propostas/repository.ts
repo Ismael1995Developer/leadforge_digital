@@ -56,7 +56,13 @@ type ProposalWithRelations = Proposal & {
 };
 
 export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
-  const { calculationSnapshot, approvedAt, ...rest } = p;
+  const {
+    calculationSnapshot,
+    approvedAt,
+    realizedHours,
+    realizedCost,
+    ...rest
+  } = p;
   return {
     ...rest,
     items: Array.isArray(p.items) ? (p.items as unknown as ProposalItem[]) : [],
@@ -66,6 +72,8 @@ export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
     calculationSnapshot:
       (calculationSnapshot as ProposalDTO["calculationSnapshot"]) ?? null,
     approvedAt: approvedAt ? approvedAt.toISOString() : null,
+    realizedHours: dec(realizedHours),
+    realizedCost: dec(realizedCost),
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
     deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
@@ -633,6 +641,28 @@ export async function approveProposal(
   const p = await prisma.proposal.update({
     where: { id },
     data: { approvedAt: new Date(), approvedById: userId ?? null },
+    include: includeRelations,
+  });
+  return toProposalDTO(p);
+}
+
+/** Lança horas/custos realizados de uma proposta (Fase 5 — rentabilidade). */
+export async function updateProposalActuals(
+  id: string,
+  input: { realizedHours?: number | null; realizedCost?: number | null },
+): Promise<ProposalDTO> {
+  const existing = await getProposal(id);
+  if (!existing) throw new NotFoundError("Proposta não encontrada");
+  const p = await prisma.proposal.update({
+    where: { id },
+    data: {
+      ...(input.realizedHours !== undefined
+        ? { realizedHours: input.realizedHours }
+        : {}),
+      ...(input.realizedCost !== undefined
+        ? { realizedCost: input.realizedCost }
+        : {}),
+    },
     include: includeRelations,
   });
   return toProposalDTO(p);

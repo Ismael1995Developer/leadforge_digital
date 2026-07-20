@@ -1,35 +1,34 @@
 /**
  * Repositório do módulo LeadForge Precifica (Fase 1 — fundação financeira).
- * PostgreSQL via Prisma. Estas configs são GLOBAIS do tenant (padrão CompanyInfo,
- * sem `space`): parâmetros de precificação, despesas, áreas técnicas e formas de
- * pagamento valem para a empresa toda. Motor de custo/hora incluído.
- * Ver memory leadforge-precifica.
+ * PostgreSQL via Prisma. Parâmetros de precificação, áreas técnicas e formas de
+ * pagamento são GLOBAIS do tenant (padrão CompanyInfo, sem `space`) e valem
+ * para a empresa toda.
+ *
+ * Despesas operacionais NÃO têm cadastro próprio aqui — o Financeiro já é o
+ * sistema onde o usuário lança as contas a pagar recorrentes (pró-labore,
+ * softwares, hospedagem...). `computeCostPerHour` LÊ essas faturas
+ * (Invoice PAYABLE recorrentes, sem cliente vinculado) automaticamente, para
+ * não duplicar o lançamento em dois lugares (decisão 2026-07-20, ver memory
+ * leadforge-precifica). Ver memory leadforge-precifica.
  */
 
 import { prisma } from "@/lib/prisma";
 import type {
   PricingSettings,
-  ExpenseCategory,
-  Expense,
   TechnicalArea,
   PaymentMethod,
-  Prisma,
 } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
+import { monthsForCadence } from "@/lib/shared/recurrence";
 import {
-  PERIODICITY_MONTHLY_DIVISOR,
   type PricingSettingsDTO,
-  type ExpenseCategoryDTO,
-  type ExpenseDTO,
   type TechnicalAreaDTO,
   type PaymentMethodDTO,
   type CostPerHourDTO,
 } from "./types";
 import type {
   PricingSettingsInput,
-  ExpenseCategoryInput,
-  ExpenseCreateInput,
-  ExpenseUpdateInput,
   TechnicalAreaCreateInput,
   TechnicalAreaUpdateInput,
   PaymentMethodCreateInput,
@@ -37,6 +36,9 @@ import type {
 } from "./validation";
 
 const TENANT_ID = "leadforge";
+// Espaço de finanças pessoais (ver lib/spaces/config) — nunca conta como custo
+// operacional da empresa no custo por hora.
+const PERSONAL_SPACE = "particular";
 
 function dec(d: Prisma.Decimal | null): number {
   return d == null ? 0 : Number(d);
@@ -121,280 +123,40 @@ export async function updatePricingSettings(
   return toSettingsDTO(saved);
 }
 
-// ============================ Categorias de despesa ============================
-
-/** As 10 categorias predefinidas do spec (§5.1) — criadas sob demanda. */
-const PREDEFINED_CATEGORIES: { slug: string; name: string }[] = [
-  { slug: "pro-labore", name: "Pró-labore e pessoal" },
-  { slug: "softwares", name: "Softwares e licenças" },
-  { slug: "hospedagem", name: "Hospedagem e infraestrutura" },
-  { slug: "contabilidade", name: "Contabilidade e administrativo" },
-  { slug: "comunicacao", name: "Comunicação e internet" },
-  { slug: "marketing", name: "Marketing e vendas" },
-  { slug: "equipamentos", name: "Equipamentos e depreciação" },
-  { slug: "terceirizados", name: "Serviços terceirizados" },
-  { slug: "taxas-bancarias", name: "Taxas bancárias" },
-  { slug: "outras", name: "Outras despesas operacionais" },
-];
-
-/** Garante que as categorias predefinidas existam (idempotente). */
-async function ensurePredefinedCategories(): Promise<void> {
-  const count = await prisma.expenseCategory.count({
-    where: { tenantId: TENANT_ID, deletedAt: null },
-  });
-  if (count > 0) return;
-  await prisma.expenseCategory.createMany({
-    data: PREDEFINED_CATEGORIES.map((c, i) => ({
-      tenantId: TENANT_ID,
-      slug: c.slug,
-      name: c.name,
-      position: i,
-    })),
-    skipDuplicates: true,
-  });
-}
-
-function toCategoryDTO(
-  c: ExpenseCategory & { _count?: { expenses: number } },
-): ExpenseCategoryDTO {
-  return {
-    id: c.id,
-    tenantId: c.tenantId,
-    name: c.name,
-    slug: c.slug,
-    position: c.position,
-    createdAt: c.createdAt.toISOString(),
-    updatedAt: c.updatedAt.toISOString(),
-    deletedAt: iso(c.deletedAt),
-    expenseCount: c._count?.expenses,
-  };
-}
-
-export async function listExpenseCategories(): Promise<ExpenseCategoryDTO[]> {
-  await ensurePredefinedCategories();
-  const rows = await prisma.expenseCategory.findMany({
-    where: { tenantId: TENANT_ID, deletedAt: null },
-    orderBy: [{ position: "asc" }, { name: "asc" }],
-    include: {
-      _count: {
-        select: { expenses: { where: { deletedAt: null } } },
-      },
-    },
-  });
-  return rows.map(toCategoryDTO);
-}
-
-export async function createExpenseCategory(
-  input: ExpenseCategoryInput,
-): Promise<ExpenseCategoryDTO> {
-  const max = await prisma.expenseCategory.aggregate({
-    where: { tenantId: TENANT_ID },
-    _max: { position: true },
-  });
-  const slug = `custom-${Date.now().toString(36)}`;
-  const created = await prisma.expenseCategory.create({
-    data: {
-      tenantId: TENANT_ID,
-      name: input.name,
-      slug,
-      position: (max._max.position ?? 0) + 1,
-    },
-  });
-  return toCategoryDTO(created);
-}
-
-export async function renameExpenseCategory(
-  id: string,
-  input: ExpenseCategoryInput,
-): Promise<ExpenseCategoryDTO> {
-  const cat = await prisma.expenseCategory.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
-  });
-  if (!cat) throw new NotFoundError("Categoria não encontrada");
-  const updated = await prisma.expenseCategory.update({
-    where: { id },
-    data: { name: input.name },
-  });
-  return toCategoryDTO(updated);
-}
-
-export async function deleteExpenseCategory(id: string): Promise<void> {
-  const cat = await prisma.expenseCategory.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
-    include: {
-      _count: { select: { expenses: { where: { deletedAt: null } } } },
-    },
-  });
-  if (!cat) throw new NotFoundError("Categoria não encontrada");
-  if (cat._count.expenses > 0) {
-    throw new BadRequestError(
-      "Categoria com despesas ativas não pode ser excluída. Mova ou exclua as despesas antes.",
-    );
-  }
-  await prisma.expenseCategory.update({
-    where: { id },
-    data: { deletedAt: new Date() },
-  });
-}
-
-// ============================ Despesas ============================
-
-function monthlyEquivalent(amount: number, periodicity: string): number {
-  const divisor =
-    PERIODICITY_MONTHLY_DIVISOR[
-      periodicity as keyof typeof PERIODICITY_MONTHLY_DIVISOR
-    ] ?? 1;
-  return divisor > 0 ? amount / divisor : 0;
-}
-
-function toExpenseDTO(
-  e: Expense & { category?: { name: string } | null },
-): ExpenseDTO {
-  const amount = dec(e.amount);
-  return {
-    id: e.id,
-    tenantId: e.tenantId,
-    categoryId: e.categoryId,
-    name: e.name,
-    amount,
-    monthlyAmount: monthlyEquivalent(amount, e.periodicity),
-    periodicity: e.periodicity,
-    kind: e.kind,
-    startDate: iso(e.startDate),
-    endDate: iso(e.endDate),
-    active: e.active,
-    notes: e.notes,
-    createdById: e.createdById,
-    createdAt: e.createdAt.toISOString(),
-    updatedAt: e.updatedAt.toISOString(),
-    deletedAt: iso(e.deletedAt),
-    categoryName: e.category?.name ?? null,
-  };
-}
-
-export async function listExpenses(filters?: {
-  categoryId?: string;
-  kind?: string;
-}): Promise<ExpenseDTO[]> {
-  const rows = await prisma.expense.findMany({
-    where: {
-      tenantId: TENANT_ID,
-      deletedAt: null,
-      ...(filters?.categoryId ? { categoryId: filters.categoryId } : {}),
-      ...(filters?.kind ? { kind: filters.kind as Expense["kind"] } : {}),
-    },
-    orderBy: [{ active: "desc" }, { name: "asc" }],
-    include: { category: { select: { name: true } } },
-  });
-  return rows.map(toExpenseDTO);
-}
-
-function toDateOrNull(s?: string): Date | null {
-  return s ? new Date(`${s}T00:00:00.000Z`) : null;
-}
-
-export async function createExpense(
-  input: ExpenseCreateInput,
-  userId?: string,
-): Promise<ExpenseDTO> {
-  const category = await prisma.expenseCategory.findFirst({
-    where: { id: input.categoryId, tenantId: TENANT_ID, deletedAt: null },
-    select: { id: true, name: true },
-  });
-  if (!category) throw new BadRequestError("Categoria inválida");
-  const created = await prisma.expense.create({
-    data: {
-      tenantId: TENANT_ID,
-      categoryId: input.categoryId,
-      name: input.name,
-      amount: input.amount,
-      periodicity: input.periodicity,
-      kind: input.kind,
-      startDate: toDateOrNull(input.startDate),
-      endDate: toDateOrNull(input.endDate),
-      active: input.active ?? true,
-      notes: input.notes ?? null,
-      createdById: userId ?? null,
-    },
-    include: { category: { select: { name: true } } },
-  });
-  return toExpenseDTO(created);
-}
-
-export async function updateExpense(
-  id: string,
-  input: ExpenseUpdateInput,
-): Promise<ExpenseDTO> {
-  const expense = await prisma.expense.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
-  });
-  if (!expense) throw new NotFoundError("Despesa não encontrada");
-  if (input.categoryId) {
-    const cat = await prisma.expenseCategory.findFirst({
-      where: { id: input.categoryId, tenantId: TENANT_ID, deletedAt: null },
-      select: { id: true },
-    });
-    if (!cat) throw new BadRequestError("Categoria inválida");
-  }
-  const updated = await prisma.expense.update({
-    where: { id },
-    data: {
-      ...(input.categoryId !== undefined
-        ? { categoryId: input.categoryId }
-        : {}),
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.amount !== undefined ? { amount: input.amount } : {}),
-      ...(input.periodicity !== undefined
-        ? { periodicity: input.periodicity }
-        : {}),
-      ...(input.kind !== undefined ? { kind: input.kind } : {}),
-      ...(input.startDate !== undefined
-        ? { startDate: toDateOrNull(input.startDate) }
-        : {}),
-      ...(input.endDate !== undefined
-        ? { endDate: toDateOrNull(input.endDate) }
-        : {}),
-      ...(input.active !== undefined ? { active: input.active } : {}),
-      ...(input.notes !== undefined ? { notes: input.notes ?? null } : {}),
-    },
-    include: { category: { select: { name: true } } },
-  });
-  return toExpenseDTO(updated);
-}
-
-export async function deleteExpense(id: string): Promise<void> {
-  const expense = await prisma.expense.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
-  });
-  if (!expense) throw new NotFoundError("Despesa não encontrada");
-  await prisma.expense.update({
-    where: { id },
-    data: { deletedAt: new Date() },
-  });
-}
-
-// ============================ Custo por hora ============================
+// ============================ Custo por hora (lê do Financeiro) ============================
 
 /**
- * Custo operacional mensal = Σ despesas COMPARTILHADAS ativas em valor mensal
- * equivalente. Custo-base/hora = custo operacional ÷ horas produtivas (§6).
+ * Custo operacional mensal = Σ das faturas PAYABLE recorrentes do Financeiro
+ * que representam despesa da EMPRESA (sem `clientId` — não é custo de um
+ * projeto/cliente específico) fora do espaço de finanças pessoais, convertidas
+ * a valor mensal equivalente pela cadência. Custo-base/hora = custo
+ * operacional ÷ horas produtivas (§6).
+ *
+ * Cada série recorrente do Financeiro materializa várias ocorrências futuras
+ * (ver `materializeThroughYearEnd` em lib/financeiro/repository.ts); só a
+ * ocorrência ainda não sucedida (`recurringSpawned: false`) representa a
+ * série — usá-la evita somar o mesmo gasto mensal várias vezes.
  */
 export async function computeCostPerHour(): Promise<CostPerHourDTO> {
-  const [settings, shared] = await Promise.all([
+  const [settings, payables] = await Promise.all([
     getPricingSettings(),
-    prisma.expense.findMany({
+    prisma.invoice.findMany({
       where: {
         tenantId: TENANT_ID,
+        type: "PAYABLE",
+        recurring: true,
+        recurringSpawned: false,
+        clientId: null,
+        space: { not: PERSONAL_SPACE },
+        status: { not: "CANCELLED" },
         deletedAt: null,
-        active: true,
-        kind: "SHARED",
       },
-      select: { amount: true, periodicity: true },
+      select: { amount: true, recurrenceCadence: true },
     }),
   ]);
 
-  const monthlyOperationalCost = shared.reduce(
-    (sum, e) => sum + monthlyEquivalent(dec(e.amount), e.periodicity),
+  const monthlyOperationalCost = payables.reduce(
+    (sum, p) => sum + dec(p.amount) / monthsForCadence(p.recurrenceCadence),
     0,
   );
   const hours = settings.productiveHoursMonth;
@@ -404,7 +166,7 @@ export async function computeCostPerHour(): Promise<CostPerHourDTO> {
     monthlyOperationalCost,
     productiveHoursMonth: hours,
     baseCostPerHour,
-    sharedExpenseCount: shared.length,
+    sharedExpenseCount: payables.length,
   };
 }
 

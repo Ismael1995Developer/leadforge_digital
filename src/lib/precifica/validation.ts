@@ -6,12 +6,6 @@
 
 import { z } from "zod";
 
-const emptyToUndef = (v: unknown): unknown =>
-  typeof v === "string" && v.trim() === "" ? undefined : v;
-
-const optStr = (max = 255) =>
-  z.preprocess(emptyToUndef, z.string().trim().max(max).optional());
-
 /** Número monetário/decimal (aceita "1.234,56" pt-BR ou número puro). */
 const num = z.preprocess((v) => {
   if (v === "" || v === null || v === undefined) return undefined;
@@ -32,14 +26,6 @@ const fraction = z.preprocess(
   z.number().min(0, "Não pode ser negativo").max(1, "Use fração entre 0 e 1"),
 );
 
-const optDate = z.preprocess(
-  emptyToUndef,
-  z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida")
-    .optional(),
-);
-
 // --------------------------- Parâmetros globais ---------------------------
 export const pricingSettingsSchema = z.object({
   productiveHoursMonth: num.pipe(
@@ -55,43 +41,6 @@ export const pricingSettingsSchema = z.object({
     z.number().int().min(0).max(1000).optional(),
   ),
 });
-
-// --------------------------- Categoria de despesa ---------------------------
-export const expenseCategorySchema = z.object({
-  name: z.string().trim().min(2, "Informe o nome").max(120),
-});
-
-// --------------------------- Despesa ---------------------------
-const expenseObject = z.object({
-  categoryId: z.string().min(1, "Selecione a categoria"),
-  name: z.string().trim().min(2, "Informe o nome da despesa").max(180),
-  amount: num.pipe(z.number().nonnegative("Valor inválido")),
-  periodicity: z.enum([
-    "MONTHLY",
-    "BIMONTHLY",
-    "QUARTERLY",
-    "SEMIANNUAL",
-    "YEARLY",
-    "ONCE",
-  ]),
-  kind: z.enum(["SHARED", "DIRECT", "REIMBURSABLE", "RESALE"]),
-  startDate: optDate,
-  endDate: optDate,
-  active: z.preprocess(
-    (v) => (v === "" || v == null ? undefined : v),
-    z.boolean().optional(),
-  ),
-  notes: optStr(1000),
-});
-
-export const createExpenseSchema = expenseObject.refine(
-  (d) => d.periodicity !== "YEARLY" || d.endDate != null || d.startDate != null,
-  {
-    message: "Custo anual precisa de data (renovação).",
-    path: ["endDate"],
-  },
-);
-export const updateExpenseSchema = expenseObject.partial();
 
 // --------------------------- Área técnica ---------------------------
 const technicalAreaObject = z.object({
@@ -130,9 +79,6 @@ export const createPaymentMethodSchema = paymentMethodObject;
 export const updatePaymentMethodSchema = paymentMethodObject.partial();
 
 export type PricingSettingsInput = z.infer<typeof pricingSettingsSchema>;
-export type ExpenseCategoryInput = z.infer<typeof expenseCategorySchema>;
-export type ExpenseCreateInput = z.infer<typeof createExpenseSchema>;
-export type ExpenseUpdateInput = z.infer<typeof updateExpenseSchema>;
 export type TechnicalAreaCreateInput = z.infer<
   typeof createTechnicalAreaSchema
 >;

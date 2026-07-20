@@ -1561,66 +1561,6 @@ model PricingSettings {
   updatedAt            DateTime @updatedAt
 }
 
-// Categorias de despesa (10 predefinidas via seed; editáveis). §5.1.
-model ExpenseCategory {
-  id        String    @id @default(cuid())
-  tenantId  String    @default("leadforge")
-  name      String
-  slug      String // identificador estável p/ as predefinidas (pro-labore, softwares...)
-  position  Int       @default(0)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
-
-  expenses Expense[]
-
-  @@unique([tenantId, slug])
-  @@index([tenantId])
-}
-
-// Despesa operacional. Recorrentes são convertidas p/ valor mensal equivalente
-// no cálculo do custo/hora (ver lib/precifica). §5.
-model Expense {
-  id          String             @id @default(cuid())
-  tenantId    String             @default("leadforge")
-  categoryId  String
-  name        String
-  amount      Decimal            @db.Decimal(12, 2)
-  periodicity ExpensePeriodicity @default(MONTHLY)
-  kind        ExpenseKind        @default(SHARED)
-  startDate   DateTime?
-  endDate     DateTime? // p/ recorrentes com término / custos anuais (renovação)
-  active      Boolean            @default(true)
-  notes       String?
-  createdById String?
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-  deletedAt   DateTime?
-
-  category ExpenseCategory @relation(fields: [categoryId], references: [id])
-
-  @@index([tenantId, active, kind])
-}
-
-enum ExpensePeriodicity {
-  MONTHLY
-  BIMONTHLY
-  QUARTERLY
-  SEMIANNUAL
-  YEARLY
-  ONCE
-}
-
-// Compartilhada = entra no custo operacional/hora; Direta = adicionada ao
-// projeto; Reembolsável = repassada ao cliente; Revenda = com margem. Uma mesma
-// despesa NÃO pode ser compartilhada e direta ao mesmo tempo (§2.3).
-enum ExpenseKind {
-  SHARED
-  DIRECT
-  REIMBURSABLE
-  RESALE
-}
-
 // Área técnica com fator de especialização editável (§7). custo hora técnica =
 // custo-base/hora × fator.
 model TechnicalArea {

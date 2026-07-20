@@ -3,7 +3,6 @@
 import { useState } from "react";
 import {
   SlidersHorizontal,
-  Receipt,
   Layers3,
   CreditCard,
   Gauge,
@@ -11,7 +10,6 @@ import {
   FolderTree,
 } from "lucide-react";
 import { ParametrosTab } from "./ParametrosTab";
-import { DespesasTab } from "./DespesasTab";
 import { AreasTecnicasTab } from "./AreasTecnicasTab";
 import { FormasPagamentoTab } from "./FormasPagamentoTab";
 import { ComplexidadeTab } from "./ComplexidadeTab";
@@ -20,7 +18,6 @@ import { CategoriasServicoTab } from "./CategoriasServicoTab";
 
 type Tab =
   | "parametros"
-  | "despesas"
   | "areas"
   | "pagamento"
   | "complexidade"
@@ -29,7 +26,6 @@ type Tab =
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "parametros", label: "Parâmetros", icon: SlidersHorizontal },
-  { id: "despesas", label: "Despesas", icon: Receipt },
   { id: "areas", label: "Áreas técnicas", icon: Layers3 },
   { id: "pagamento", label: "Formas de pagamento", icon: CreditCard },
   { id: "complexidade", label: "Complexidade", icon: Gauge },
@@ -39,8 +35,10 @@ const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
 
 /**
  * Área de Precificação nas Configurações (Fase 1 — fundação financeira).
- * Parâmetros globais + custo/hora, despesas, áreas técnicas e formas de
- * pagamento. Ver memory leadforge-precifica.
+ * Parâmetros globais + custo/hora, áreas técnicas e formas de pagamento. As
+ * despesas operacionais NÃO têm cadastro aqui — são lançadas no Financeiro
+ * (contas a pagar recorrentes) e o custo/hora as lê automaticamente, pra não
+ * duplicar o lançamento em dois lugares. Ver memory leadforge-precifica.
  */
 export function PrecificaSettings() {
   const [tab, setTab] = useState<Tab>("parametros");
@@ -71,8 +69,6 @@ export function PrecificaSettings() {
 
       {tab === "parametros" ? (
         <ParametrosTab />
-      ) : tab === "despesas" ? (
-        <DespesasTab />
       ) : tab === "areas" ? (
         <AreasTecnicasTab />
       ) : tab === "pagamento" ? (

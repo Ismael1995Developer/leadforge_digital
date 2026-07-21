@@ -10,6 +10,7 @@ import type {
   Combo,
   ServiceComponent,
   ServiceAddon,
+  ServiceType,
 } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
@@ -148,13 +149,38 @@ async function resolveComboItems(
 
 // ------------------------------ Serviços ------------------------------
 
+/**
+ * Deriva o `ServiceType` legado a partir da natureza escolhida — nunca é
+ * aceito diretamente do cliente (removido do schema Zod, ver validation.ts).
+ * `undefined` quando `nature` não vem no payload (update parcial que não
+ * toca nisso): não sobrescreve o `type` já salvo.
+ */
+function deriveServiceType(
+  nature: ServiceCreateInput["nature"],
+  recurrence: ServiceCreateInput["recurrence"],
+): ServiceType | undefined {
+  switch (nature) {
+    case "AVULSO":
+      return "ONE_OFF";
+    case "RECORRENTE":
+    case "HIBRIDO":
+      return "RECURRING";
+    case "PERSONALIZADO":
+      return recurrence ? "RECURRING" : "ONE_OFF";
+    default:
+      return undefined;
+  }
+}
+
 function toServiceData(input: ServiceCreateInput | ServiceUpdateInput) {
   // components/addons são relações (tratadas à parte); checklist vira Json.
   const { checklist, components: _c, addons: _a, ...rest } = input;
   void _c;
   void _a;
+  const type = deriveServiceType(input.nature, input.recurrence);
   return {
     ...rest,
+    ...(type ? { type } : {}),
     ...(checklist !== undefined
       ? { checklist: checklist as unknown as Prisma.InputJsonValue }
       : {}),

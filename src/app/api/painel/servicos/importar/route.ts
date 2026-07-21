@@ -25,6 +25,20 @@ const TYPE_BY_LABEL = new Map(
     code,
   ]),
 );
+/**
+ * A coluna "tipo" ainda usa os rótulos legados (Recorrente/Setup/Avulso/
+ * Consultoria/Manutenção) — mapeia pra Natureza (campo que substituiu o
+ * "Tipo" no formulário, ver ServicoForm.tsx). Setup/Avulso/Consultoria não
+ * têm recorrência própria → Avulso; Manutenção é tipicamente contínua →
+ * Recorrente.
+ */
+const TYPE_TO_NATURE: Record<string, string> = {
+  RECURRING: "RECORRENTE",
+  SETUP: "AVULSO",
+  ONE_OFF: "AVULSO",
+  CONSULTING: "AVULSO",
+  MAINTENANCE: "RECORRENTE",
+};
 const RECURRENCE_BY_LABEL = new Map(
   Object.entries(RECURRENCE_LABELS).map(([code, label]) => [
     label.toLowerCase(),
@@ -104,10 +118,15 @@ export async function POST(req: NextRequest) {
       const name = String(pick(row, "nome") ?? "").trim();
       if (!name) return; // linha em branco — ignora
 
+      const legacyType = resolveEnum(
+        pick(row, "tipo"),
+        TYPE_CODES,
+        TYPE_BY_LABEL,
+      );
       const raw = {
         name,
         categoryId: resolveCategory(pick(row, "categoria")),
-        type: resolveEnum(pick(row, "tipo"), TYPE_CODES, TYPE_BY_LABEL),
+        nature: legacyType ? TYPE_TO_NATURE[legacyType] : undefined,
         recurrence: resolveEnum(
           pick(row, "recorrencia"),
           RECURRENCE_CODES,
@@ -116,7 +135,6 @@ export async function POST(req: NextRequest) {
         minPrice: pick(row, "preco_minimo"),
         idealPrice: pick(row, "preco_ideal"),
         premiumPrice: pick(row, "preco_premium"),
-        priceNote: pick(row, "faixa"),
         description: pick(row, "descricao"),
         active: resolveActive(pick(row, "ativo")),
       };

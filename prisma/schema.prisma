@@ -483,12 +483,14 @@ model Service {
   space                 String       @default("marketing")
   name                  String
   category              String? // gestão mensal, tráfego, automação... (texto livre legado)
-  type                  ServiceType  @default(RECURRING)
+  nature                ServiceNature? // Avulso/Recorrente/Híbrido/Personalizado — dirige type/recurrence
+  type                  ServiceType  @default(RECURRING) // DERIVADO de `nature` no repositório (não vem do cliente)
   recurrence            Recurrence?
   minPrice              Decimal?     @db.Decimal(10, 2)
   idealPrice            Decimal?     @db.Decimal(10, 2)
   premiumPrice          Decimal?     @db.Decimal(10, 2)
-  priceNote             String? // faixa em texto livre quando não numérica
+  priceNote             String? // faixa em texto livre quando não numérica (legado, campo removido do form)
+  priceOverrideReason   String? // justificativa quando o preço comercial foi ajustado abaixo do mínimo calculado
   description           String?
   checklist             Json? // [{ text, done }] — checklist padrão do serviço
   active                Boolean      @default(true)
@@ -1567,17 +1569,35 @@ model PricingSettings {
 
 // FASE 2 — Catálogo de serviços ----------------------------------------------
 
-// Tipo de cobrança do serviço (§8.2).
+// Tipo de cobrança do serviço (§8.2). Cada natureza de serviço permite só um
+// subconjunto (ver NATURE_BILLING_TYPES em lib/precifica/catalogo-types.ts).
 enum BillingType {
-  PROJECT // Projeto único
+  PROJECT // Valor fixo
   SETUP // Setup/implantação
   MONTHLY // Mensalidade
   YEARLY // Anuidade
   HOURLY // Por hora
   UNIT // Por unidade
   PACKAGE // Por pacote
-  HYBRID // Híbrida
+  HYBRID // Híbrida (genérica)
   CUSTOM // Personalizada
+  PERCENTAGE // Percentual
+  FIXED_PERCENTAGE // Fixo + percentual
+  SETUP_MONTHLY // Setup + mensalidade
+  SETUP_MONTHLY_PERCENTAGE // Setup + mensalidade + percentual
+  QUOTE // Sob orçamento
+}
+
+// Natureza do serviço — substitui a antiga escolha livre de "Tipo" na tela de
+// cadastro. Controla se a Recorrência é obrigatória, travada em "sem
+// recorrência" ou de configuração livre (ver NATURE_RECURRENCE_MODE).
+// Service.type (legado) passa a ser DERIVADO desta natureza no repositório —
+// nunca aceito diretamente do cliente.
+enum ServiceNature {
+  AVULSO
+  RECORRENTE
+  HIBRIDO
+  PERSONALIZADO
 }
 
 // Complexidade agora é constante fixa (src/lib/precifica/complexidade.ts).

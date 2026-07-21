@@ -1,4 +1,4 @@
-import type { BillingType, Recurrence } from "@prisma/client";
+import type { BillingType, Recurrence, ServiceNature } from "@prisma/client";
 
 /**
  * Disponibilidade de uma periodicidade/etapa para uma área técnica.
@@ -15,6 +15,8 @@ export type BillingAvailability = "sim" | "opcional" | "raro" | "nao";
 export interface AreaBillingProfile {
   /** Rótulo do modelo principal (coluna "Modelo principal" da matriz). */
   modelLabel: string;
+  /** Pré-seleção da "Natureza do serviço" ao escolher a área. */
+  suggestedNature: ServiceNature;
   /** Pré-seleção do "Tipo de cobrança" ao escolher a área. */
   suggestedBillingType: BillingType;
   /** Pré-seleção da periodicidade de faturamento (null = não recorrente). */
@@ -50,6 +52,7 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.0,
     billing: {
       modelLabel: "Avulso ou recorrente",
+      suggestedNature: "AVULSO",
       suggestedBillingType: "PROJECT",
       suggestedRecurrence: null,
       hasSetup: "sim",
@@ -70,6 +73,7 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.05,
     billing: {
       modelLabel: "Recorrente",
+      suggestedNature: "RECORRENTE",
       suggestedBillingType: "MONTHLY",
       suggestedRecurrence: "MONTHLY",
       hasSetup: "opcional",
@@ -90,6 +94,7 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.1,
     billing: {
       modelLabel: "Recorrente",
+      suggestedNature: "RECORRENTE",
       suggestedBillingType: "MONTHLY",
       suggestedRecurrence: "MONTHLY",
       hasSetup: "opcional",
@@ -110,6 +115,7 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.15,
     billing: {
       modelLabel: "Avulso ou recorrente",
+      suggestedNature: "AVULSO",
       suggestedBillingType: "PROJECT",
       suggestedRecurrence: null,
       hasSetup: "sim",
@@ -130,7 +136,8 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.2,
     billing: {
       modelLabel: "Híbrido",
-      suggestedBillingType: "HYBRID",
+      suggestedNature: "HIBRIDO",
+      suggestedBillingType: "SETUP_MONTHLY",
       suggestedRecurrence: "MONTHLY",
       hasSetup: "sim",
       hybrid: true,
@@ -150,7 +157,8 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.25,
     billing: {
       modelLabel: "Híbrido",
-      suggestedBillingType: "HYBRID",
+      suggestedNature: "HIBRIDO",
+      suggestedBillingType: "SETUP_MONTHLY",
       suggestedRecurrence: "MONTHLY",
       hasSetup: "sim",
       hybrid: true,
@@ -170,7 +178,8 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.4,
     billing: {
       modelLabel: "Híbrido",
-      suggestedBillingType: "HYBRID",
+      suggestedNature: "HIBRIDO",
+      suggestedBillingType: "SETUP_MONTHLY",
       suggestedRecurrence: "MONTHLY",
       hasSetup: "sim",
       hybrid: true,
@@ -190,7 +199,8 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.45,
     billing: {
       modelLabel: "Híbrido",
-      suggestedBillingType: "HYBRID",
+      suggestedNature: "HIBRIDO",
+      suggestedBillingType: "SETUP_MONTHLY",
       suggestedRecurrence: "MONTHLY",
       hasSetup: "sim",
       hybrid: true,
@@ -210,6 +220,7 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.5,
     billing: {
       modelLabel: "Projeto ou híbrido",
+      suggestedNature: "AVULSO",
       suggestedBillingType: "PROJECT",
       suggestedRecurrence: null,
       hasSetup: "sim",
@@ -230,6 +241,7 @@ export const TECHNICAL_AREAS: TechnicalAreaDef[] = [
     factor: 1.6,
     billing: {
       modelLabel: "Avulso, recorrente ou híbrido",
+      suggestedNature: "AVULSO",
       suggestedBillingType: "PROJECT",
       suggestedRecurrence: null,
       hasSetup: "sim",

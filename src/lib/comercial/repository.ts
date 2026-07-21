@@ -246,6 +246,38 @@ export async function createService(
   return (await getService(s.id)) ?? toServiceDTO(s);
 }
 
+/**
+ * Importa serviços em massa (planilha). Pula nomes já existentes no espaço
+ * ativo (case-insensitive) em vez de criar duplicado.
+ */
+export async function importServices(
+  items: ServiceCreateInput[],
+  userId?: string,
+): Promise<{ created: number; skipped: number }> {
+  const space = await getActiveSpaceId();
+  let created = 0;
+  let skipped = 0;
+
+  for (const item of items) {
+    const existing = await prisma.service.findFirst({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        name: { equals: item.name, mode: "insensitive" },
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      skipped++;
+      continue;
+    }
+    await createService(item, userId);
+    created++;
+  }
+  return { created, skipped };
+}
+
 export async function updateService(
   id: string,
   input: ServiceUpdateInput,

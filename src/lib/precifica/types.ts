@@ -4,24 +4,7 @@
  * Ver memory leadforge-precifica.
  */
 
-import type {
-  PricingSettings,
-  TechnicalArea,
-  PaymentMethod,
-  FeePolicy,
-} from "@prisma/client";
-
-export type { FeePolicy };
-
-// ----------------------------- Rótulos -----------------------------
-
-export const FEE_POLICIES: FeePolicy[] = ["PASS_ON", "ABSORB", "PARTIAL"];
-
-export const FEE_POLICY_LABELS: Record<FeePolicy, string> = {
-  PASS_ON: "Repassar ao cliente",
-  ABSORB: "Absorver",
-  PARTIAL: "Absorver parcialmente",
-};
+import type { PricingSettings } from "@prisma/client";
 
 // ----------------------------- DTOs -----------------------------
 
@@ -44,31 +27,6 @@ export interface PricingSettingsDTO
   defaultTaxRate: number;
   defaultCommission: number;
   updatedAt: string;
-}
-
-export interface TechnicalAreaDTO
-  extends Omit<
-    TechnicalArea,
-    "technicalFactor" | "createdAt" | "updatedAt" | "deletedAt"
-  > {
-  technicalFactor: number;
-  createdAt: string;
-  updatedAt: string;
-  deletedAt: string | null;
-  /** Custo da hora técnica (custo-base/hora × fator), quando calculável. */
-  hourlyCost?: number | null;
-}
-
-export interface PaymentMethodDTO
-  extends Omit<
-    PaymentMethod,
-    "feePercentage" | "feeFixed" | "createdAt" | "updatedAt" | "deletedAt"
-  > {
-  feePercentage: number;
-  feeFixed: number;
-  createdAt: string;
-  updatedAt: string;
-  deletedAt: string | null;
 }
 
 /**

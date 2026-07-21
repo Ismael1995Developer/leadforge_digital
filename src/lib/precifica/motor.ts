@@ -5,7 +5,7 @@
  *   2. custo técnico ajustado = × multiplicador de complexidade
  *   3. custo total preliminar = + custos diretos + custos de terceiros
  *   4. reserva = preliminar × %reserva; custo total = preliminar + reserva
- *   5. preço-base = custo total ÷ (1 − margem − impostos − taxas − comissão)
+ *   5. preço-base = custo total ÷ (1 − margem − impostos − comissão)
  *   6. preço com SLA = base × (1 + %SLA)
  *   7. preço final = com SLA − desconto; recalcula margem
  * Gera 3 preços: mínimo (margem mínima), recomendado (margem padrão), premium.
@@ -22,7 +22,6 @@ export interface QuoteContext {
   areaFactor: number; // fator técnico da área (default 1)
   complexityMultiplier: number; // multiplicador de complexidade (default 1)
   slaPct: number; // adicional de SLA em fração (default 0)
-  financialFee: number; // taxa financeira em fração (forma de pgto; default 0)
   operationalReserve: number; // fração
   defaultMargin: number; // fração
   minimumMargin: number; // fração
@@ -57,7 +56,6 @@ export interface QuoteResult {
   margins: { minima: number; padrao: number; premium: number };
   taxRate: number;
   commission: number;
-  financialFee: number;
   slaPct: number;
   // Três preços (já arredondados)
   prices: { minimo: number; recomendado: number; premium: number };
@@ -91,10 +89,10 @@ function basePriceForMargin(
   margin: number,
   ctx: QuoteContext,
 ): number {
-  const denom = 1 - margin - ctx.taxRate - ctx.financialFee - ctx.commission;
+  const denom = 1 - margin - ctx.taxRate - ctx.commission;
   if (denom <= 0) {
     throw new BadRequestError(
-      "A soma de margem, impostos, taxas e comissão fecha 100% ou mais — " +
+      "A soma de margem, impostos e comissão fecha 100% ou mais — " +
         "impossível calcular o preço. Reduza a margem ou os percentuais.",
     );
   }
@@ -124,15 +122,7 @@ export function computeQuote(
   const reserve = preliminaryCost * ctx.operationalReserve;
   const totalCost = preliminaryCost + reserve;
 
-  // Margem premium = padrão + o mesmo intervalo (padrão − mínima) acima, MAS
-  // limitada a uma margem viável (denominador > 0). Sem esse teto, uma config
-  // com margem alta + taxa da forma de pagamento poderia fazer o denominador do
-  // premium fechar 100% e QUEBRAR o cálculo inteiro (mínimo e recomendado
-  // válidos nunca seriam retornados). Aqui o premium só degrada pra maior preço
-  // viável; se o próprio recomendado for inviável, basePriceForMargin lança
-  // normalmente (comportamento correto do §26).
-  const maxViableMargin =
-    1 - ctx.taxRate - ctx.financialFee - ctx.commission - 0.001;
+  const maxViableMargin = 1 - ctx.taxRate - ctx.commission - 0.001;
   const premiumMargin = Math.min(
     ctx.defaultMargin + (ctx.defaultMargin - ctx.minimumMargin),
     Math.max(ctx.defaultMargin, maxViableMargin),
@@ -160,16 +150,10 @@ export function computeQuote(
   const discount = params.discount ?? 0;
   const finalPrice = Math.max(0, round2(selectedPrice - discount));
 
-  // Margem efetiva depois do desconto (§17.7): a partir do preço final,
-  // remove o SLA e resolve a margem que sobra sobre o preço de venda.
   const priceBeforeSla = finalPrice / (1 + ctx.slaPct);
   const effectiveMargin =
     priceBeforeSla > 0
-      ? 1 -
-        ctx.taxRate -
-        ctx.financialFee -
-        ctx.commission -
-        totalCost / priceBeforeSla
+      ? 1 - ctx.taxRate - ctx.commission - totalCost / priceBeforeSla
       : 0;
   const requiresApproval = effectiveMargin < ctx.minimumMargin;
 
@@ -190,7 +174,6 @@ export function computeQuote(
     },
     taxRate: ctx.taxRate,
     commission: ctx.commission,
-    financialFee: ctx.financialFee,
     slaPct: ctx.slaPct,
     prices,
     selectedTier,
@@ -209,44 +192,34 @@ export type TrafficModality = "fixa" | "hibrida";
 /** Entrada da precificação de tráfego (§13). Percentuais em fração (0-1). */
 export interface TrafficInput {
   modalidade: TrafficModality;
-  mediaInvestment?: number; // investimento previsto em mídia (§13.3)
-  managementPercent?: number; // % de gestão sobre a mídia (híbrida)
-  mediaCeiling?: number; // faixa máxima de mídia (fixa) — acima disso sugere híbrida
-  performanceBonus?: number; // bônus por performance estimado (§13.4)
+  mediaInvestment?: number;
+  managementPercent?: number;
+  mediaCeiling?: number;
+  performanceBonus?: number;
 }
 
 export interface TrafficResult {
   modalidade: TrafficModality;
-  /** Mensalidade-base = preço selecionado do motor (calculado das horas). */
   baseMonthly: number;
-  /** Parcela vinda da mídia = investimento × % de gestão (só híbrida). */
   managementFromMedia: number;
-  /** Preço mínimo viável do motor (piso da mensalidade). */
   minViable: number;
-  /** Mensalidade final: max(mínimo, base + %mídia) + bônus (§13.2). */
   monthlyFinal: number;
   mediaInvestment: number;
   performanceBonus: number;
-  /** Fixa: investimento de mídia ultrapassou a faixa → sugerir híbrida (§13.1). */
   exceedsCeiling: boolean;
 }
 
-/**
- * Aplica a modalidade de tráfego (§13) sobre o resultado do motor. A gestão
- * nunca fica abaixo do preço mínimo viável (§13.2). Função PURA.
- */
 export function computeTraffic(
   quote: QuoteResult,
   input: TrafficInput,
 ): TrafficResult {
   const media = input.mediaInvestment ?? 0;
-  const base = quote.selectedPrice; // mensalidade-base = preço selecionado
+  const base = quote.selectedPrice;
   const minViable = quote.prices.minimo;
   const bonus = input.performanceBonus ?? 0;
 
   if (input.modalidade === "hibrida") {
     const fromMedia = media * (input.managementPercent ?? 0);
-    // Mensalidade final = max(mínimo viável, base + %mídia), depois soma o bônus.
     const monthlyBeforeBonus = Math.max(minViable, base + fromMedia);
     return {
       modalidade: "hibrida",
@@ -260,8 +233,6 @@ export function computeTraffic(
     };
   }
 
-  // Fixa: a mensalidade é o próprio preço do motor; mídia é separada. Se o
-  // investimento passar da faixa máxima, sinaliza pra migrar pra híbrida.
   const ceiling = input.mediaCeiling ?? 0;
   return {
     modalidade: "fixa",

@@ -63,15 +63,6 @@ export interface ServiceCategoryDTO {
   active: boolean;
 }
 
-export interface ComplexityProfileDTO {
-  id: string;
-  name: string;
-  multiplier: number;
-  scoreMax: number | null;
-  position: number;
-  active: boolean;
-}
-
 export interface SlaProfileDTO {
   id: string;
   name: string;

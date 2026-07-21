@@ -1,25 +1,23 @@
 import { describe, it, expect } from "vitest";
 import { computeQuote, computeTraffic, type QuoteContext } from "./motor";
 
-/** Contexto base do exemplo do spec: custo-base R$80/h, sem SLA/taxa. */
+/** Contexto base do exemplo do spec: custo-base R$80/h, sem SLA. */
 const baseCtx: QuoteContext = {
   baseCostPerHour: 80,
   areaFactor: 1,
   complexityMultiplier: 1,
   slaPct: 0,
-  financialFee: 0,
   operationalReserve: 0.1,
   defaultMargin: 0.35,
   minimumMargin: 0.2,
   taxRate: 0.06,
   commission: 0,
-  roundingRule: 0, // sem arredondamento para conferir a matemática exata
+  roundingRule: 0,
 };
 
 describe("computeQuote — fórmula §17", () => {
   it("calcula custo de mão de obra, ajuste, reserva e total", () => {
     const r = computeQuote(baseCtx, { hours: 10 });
-    // 10h × 80 = 800; ×1 complexidade = 800; +0 diretos; reserva 10% = 80
     expect(r.laborCost).toBe(800);
     expect(r.adjustedCost).toBe(800);
     expect(r.preliminaryCost).toBe(800);
@@ -42,7 +40,6 @@ describe("computeQuote — fórmula §17", () => {
       { ...baseCtx, areaFactor: 1.3, complexityMultiplier: 1.2 },
       { hours: 10 },
     );
-    // hora técnica = 80 × 1.3 = 104; mão de obra = 1040; ajustado = 1248
     expect(r.hourlyCost).toBe(104);
     expect(r.laborCost).toBe(1040);
     expect(r.adjustedCost).toBe(1248);
@@ -50,7 +47,6 @@ describe("computeQuote — fórmula §17", () => {
 
   it("aplica o adicional de SLA sobre o preço-base (§12.1)", () => {
     const r = computeQuote({ ...baseCtx, slaPct: 0.5 }, { hours: 10 });
-    // recomendado base 1491.53 × 1.5 = 2237.29
     expect(r.prices.recomendado).toBeCloseTo(2237.29, 0);
   });
 
@@ -60,7 +56,6 @@ describe("computeQuote — fórmula §17", () => {
       directCosts: 100,
       thirdPartyCosts: 50,
     });
-    // preliminar = 800 + 100 + 50 = 950; reserva = 95; total = 1045
     expect(r.preliminaryCost).toBe(950);
     expect(r.reserve).toBe(95);
     expect(r.totalCost).toBe(1045);
@@ -73,8 +68,6 @@ describe("computeQuote — fórmula §17", () => {
   });
 
   it("desconto reduz o preço e recalcula a margem; abaixo da mínima exige aprovação", () => {
-    // Preço recomendado ~1491.53 (margem 35%). Um desconto grande derruba a
-    // margem efetiva abaixo da mínima (20%) → requiresApproval.
     const r = computeQuote(baseCtx, {
       hours: 10,
       selectedTier: "recomendado",
@@ -105,15 +98,12 @@ describe("computeQuote — fórmula §17", () => {
   });
 
   it("margem premium alta não quebra mínimo/recomendado (clamp de viabilidade)", () => {
-    // default 0.50, mínima 0.05 → premium bruto = 0.95; com imposto 6% o
-    // denominador do premium fecharia 100% e quebraria TUDO sem o clamp.
     const r = computeQuote(
       { ...baseCtx, defaultMargin: 0.5, minimumMargin: 0.05 },
       { hours: 10 },
     );
     expect(r.prices.minimo).toBeGreaterThan(0);
     expect(r.prices.recomendado).toBeGreaterThan(0);
-    // premium é o maior preço viável e nunca menor que o recomendado.
     expect(r.prices.premium).toBeGreaterThanOrEqual(r.prices.recomendado);
     expect(Number.isFinite(r.prices.premium)).toBe(true);
   });
@@ -127,23 +117,20 @@ describe("computeQuote — fórmula §17", () => {
 });
 
 describe("computeTraffic — gestão de tráfego §13", () => {
-  const quote = computeQuote(baseCtx, { hours: 10 }); // recomendado ~1491,53; mínimo ~1189,19
+  const quote = computeQuote(baseCtx, { hours: 10 });
 
   it("híbrida: mensalidade = base + %mídia quando acima do mínimo (§13.2)", () => {
     const t = computeTraffic(quote, {
       modalidade: "hibrida",
       mediaInvestment: 3000,
-      managementPercent: 0.1, // 10% de 3000 = 300
+      managementPercent: 0.1,
       performanceBonus: 160,
     });
-    // base recomendado ~1491,53 + 300 = ~1791,53 (> mínimo) + bônus 160
     expect(t.managementFromMedia).toBe(300);
     expect(t.monthlyFinal).toBeCloseTo(quote.selectedPrice + 300 + 160, 1);
   });
 
   it("híbrida: nunca abaixo do preço mínimo viável (§13.2)", () => {
-    // Base = tier mínimo e mídia zerada → a mensalidade não pode cair abaixo
-    // do mínimo viável (que aqui é o próprio mínimo).
     const minQuote = computeQuote(baseCtx, {
       hours: 10,
       selectedTier: "minimo",

@@ -131,7 +131,7 @@ export function PropostaDetail({
       ? 1 -
         snap.taxRate -
         snap.commission -
-        snap.financialFee -
+        (snap.financialFee ?? 0) -
         realizedTotalCost / (proposal.total / (1 + snap.slaPct))
       : null;
 

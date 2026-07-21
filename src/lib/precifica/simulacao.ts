@@ -1,14 +1,16 @@
 /**
  * LeadForge Precifica — Fase 3: resolução da simulação. Busca no banco o
- * contexto (settings, custo/hora, área técnica, complexidade, SLA, forma de
- * pagamento e, se houver, os defaults do serviço) e chama o motor puro
- * (motor.ts). Server-only (usa prisma). Ver memory leadforge-precifica.
+ * contexto (settings, custo/hora, complexidade, SLA e, se houver, os defaults
+ * do serviço) e chama o motor puro (motor.ts). Área técnica vem da tabela fixa
+ * (areas-tecnicas.ts). Server-only (usa prisma). Ver memory leadforge-precifica.
  */
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { BadRequestError } from "@/lib/api";
 import { computeCostPerHour, getPricingSettings } from "./repository";
+import { getTechnicalArea } from "./areas-tecnicas";
+import { getComplexityProfile } from "./complexidade";
 import {
   computeQuote,
   computeTraffic,
@@ -30,20 +32,15 @@ const num = z.preprocess((v) => {
 export const simulationSchema = z.object({
   serviceId: z.string().optional(),
   clientId: z.string().optional(),
-  // Overrides (se serviceId vier, sobrescrevem os defaults do serviço):
   hours: num.pipe(z.number().nonnegative()).optional(),
   technicalAreaId: z.string().optional(),
   complexityId: z.string().optional(),
   slaId: z.string().optional(),
-  paymentMethodId: z.string().optional(),
   directCosts: num.pipe(z.number().nonnegative()).optional(),
   thirdPartyCosts: num.pipe(z.number().nonnegative()).optional(),
   discount: num.pipe(z.number().nonnegative()).optional(),
   selectedTier: z.enum(["minimo", "recomendado", "premium"]).optional(),
-  // Prazo solicitado em dias (§12.2) — compara com o prazo mínimo técnico do
-  // serviço; abaixo dele → "sujeito à análise de disponibilidade".
   requestedDays: num.pipe(z.number().int().nonnegative()).optional(),
-  // Gestão de tráfego (§13) — opcional.
   traffic: z
     .object({
       modalidade: z.enum(["fixa", "hibrida"]),
@@ -60,32 +57,19 @@ export type SimulationInput = z.infer<typeof simulationSchema>;
 export interface SimulationResult extends QuoteResult {
   clientName: string | null;
   serviceName: string | null;
-  /** Resultado da gestão de tráfego (§13), quando a modalidade foi informada. */
   traffic: TrafficResult | null;
-  /** Validação de prazo/SLA (§12.2). */
   deadline: {
     requestedDays: number | null;
     minimumDeliveryDays: number | null;
-    /** Prazo abaixo do mínimo técnico → sujeito à análise. */
     tooShort: boolean;
-    /** SLA selecionado exige aprovação admin (ex.: crítico). */
     slaRequiresApproval: boolean;
   };
-  /** Rótulos do contexto resolvido, para exibir no resultado. */
   context: {
     areaName: string | null;
     complexityName: string | null;
     slaName: string | null;
-    paymentName: string | null;
     baseCostPerHour: number;
   };
-}
-
-/** Taxa financeira efetiva conforme a política da forma de pagamento (§18). */
-function effectiveFee(feePct: number, policy: string): number {
-  if (policy === "ABSORB") return 0;
-  if (policy === "PARTIAL") return feePct / 2;
-  return feePct; // PASS_ON
 }
 
 export async function simulate(
@@ -103,7 +87,6 @@ export async function simulate(
     );
   }
 
-  // Se veio um serviço, herda os defaults (horas/área/complexidade/SLA/custos).
   let service: {
     name: string;
     defaultHours: number | null;
@@ -151,33 +134,16 @@ export async function simulate(
   const slaId = input.slaId ?? service?.slaId ?? undefined;
   const directCosts = input.directCosts ?? service?.directCosts ?? 0;
 
-  const [area, complexity, sla, payment, client] = await Promise.all([
-    technicalAreaId
-      ? prisma.technicalArea.findFirst({
-          where: { id: technicalAreaId, tenantId: TENANT_ID, deletedAt: null },
-          select: { name: true, technicalFactor: true },
-        })
-      : null,
-    complexityId
-      ? prisma.complexityProfile.findFirst({
-          where: { id: complexityId, tenantId: TENANT_ID, deletedAt: null },
-          select: { name: true, multiplier: true },
-        })
-      : null,
+  const area = technicalAreaId ? getTechnicalArea(technicalAreaId) : undefined;
+  const complexity = complexityId
+    ? getComplexityProfile(complexityId)
+    : undefined;
+
+  const [sla, client] = await Promise.all([
     slaId
       ? prisma.slaProfile.findFirst({
           where: { id: slaId, tenantId: TENANT_ID, deletedAt: null },
           select: { name: true, additionalPct: true, requiresApproval: true },
-        })
-      : null,
-    input.paymentMethodId
-      ? prisma.paymentMethod.findFirst({
-          where: {
-            id: input.paymentMethodId,
-            tenantId: TENANT_ID,
-            deletedAt: null,
-          },
-          select: { name: true, feePercentage: true, feePolicy: true },
         })
       : null,
     input.clientId
@@ -190,12 +156,9 @@ export async function simulate(
 
   const ctx: QuoteContext = {
     baseCostPerHour: cost.baseCostPerHour,
-    areaFactor: area ? Number(area.technicalFactor) : 1,
-    complexityMultiplier: complexity ? Number(complexity.multiplier) : 1,
+    areaFactor: area?.factor ?? 1,
+    complexityMultiplier: complexity?.multiplier ?? 1,
     slaPct: sla ? Number(sla.additionalPct) : 0,
-    financialFee: payment
-      ? effectiveFee(Number(payment.feePercentage), payment.feePolicy)
-      : 0,
     operationalReserve: settings.operationalReserve,
     defaultMargin: settings.defaultMargin,
     minimumMargin: settings.minimumMargin,
@@ -212,10 +175,8 @@ export async function simulate(
     selectedTier: (input.selectedTier ?? "recomendado") as PriceTier,
   });
 
-  // Gestão de tráfego (§13), quando informada.
   const traffic = input.traffic ? computeTraffic(result, input.traffic) : null;
 
-  // Validação de prazo/SLA (§12.2).
   const minimumDeliveryDays = service?.minimumDeliveryDays ?? null;
   const requestedDays = input.requestedDays ?? null;
   const tooShort =
@@ -226,8 +187,6 @@ export async function simulate(
 
   return {
     ...result,
-    // Prazo/SLA fora do permitido também exige aprovação (mesmo mecanismo do
-    // desconto que fura a margem) — §12.2 "administrador deverá aprovar".
     requiresApproval:
       result.requiresApproval || slaRequiresApproval || tooShort,
     clientName: client?.companyName ?? null,
@@ -242,8 +201,8 @@ export async function simulate(
     context: {
       areaName: area?.name ?? null,
       complexityName: complexity?.name ?? null,
+
       slaName: sla?.name ?? null,
-      paymentName: payment?.name ?? null,
       baseCostPerHour: cost.baseCostPerHour,
     },
   };

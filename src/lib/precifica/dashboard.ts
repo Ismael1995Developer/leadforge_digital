@@ -60,7 +60,7 @@ function realizedMargin(
     1 -
     snap.taxRate -
     snap.commission -
-    snap.financialFee -
+    (snap.financialFee ?? 0) -
     actualCost / priceBeforeSla
   );
 }

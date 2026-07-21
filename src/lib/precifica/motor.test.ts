@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { computeQuote, computeTraffic, type QuoteContext } from "./motor";
+import {
+  computeQuote,
+  computeTraffic,
+  marketAlert,
+  type QuoteContext,
+} from "./motor";
 
 /** Contexto base do exemplo do spec: custo-base R$80/h, sem SLA. */
 const baseCtx: QuoteContext = {
@@ -218,5 +223,28 @@ describe("computeTraffic — gestão de tráfego §13", () => {
     expect(t.exceedsCeiling).toBe(true);
     expect(t.managementFromMedia).toBe(0);
     expect(t.monthlyFinal).toBe(quote.selectedPrice);
+  });
+});
+
+describe("marketAlert — faixa de mercado §10", () => {
+  it("sem faixa configurada, não alerta", () => {
+    expect(marketAlert(1000, null, null)).toBeNull();
+  });
+
+  it("abaixo do mínimo de mercado", () => {
+    expect(marketAlert(800, 1000, 2000)).toBe("below");
+  });
+
+  it("acima do máximo de mercado", () => {
+    expect(marketAlert(2500, 1000, 2000)).toBe("above");
+  });
+
+  it("dentro da faixa", () => {
+    expect(marketAlert(1500, 1000, 2000)).toBe("ok");
+  });
+
+  it("só com mínimo informado, ainda compara", () => {
+    expect(marketAlert(500, 1000, null)).toBe("below");
+    expect(marketAlert(1500, 1000, null)).toBe("ok");
   });
 });

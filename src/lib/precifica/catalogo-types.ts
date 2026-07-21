@@ -171,3 +171,17 @@ export interface ComponentTemplateDTO {
   position: number;
   active: boolean;
 }
+
+/** Versão congelada do preço de um serviço (§8-10). */
+export interface ServicePriceVersionDTO {
+  id: string;
+  serviceId: string;
+  serviceName: string | null;
+  version: number;
+  minPrice: number;
+  idealPrice: number;
+  premiumPrice: number;
+  baseCostPerHour: number;
+  reason: string;
+  createdAt: string;
+}

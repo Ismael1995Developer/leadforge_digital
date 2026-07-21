@@ -306,3 +306,21 @@ export function computeTraffic(
     exceedsCeiling: ceiling > 0 && media > ceiling,
   };
 }
+
+export type MarketAlert = "below" | "above" | "ok" | null;
+
+/**
+ * Compara o preço recomendado com a faixa de mercado informada (§10) — só
+ * informativo, nunca bloqueia nem altera o cálculo (o preço-base já nunca
+ * fica abaixo do custo, por construção da fórmula §17).
+ */
+export function marketAlert(
+  idealPrice: number,
+  marketMinPrice: number | null,
+  marketMaxPrice: number | null,
+): MarketAlert {
+  if (marketMinPrice == null && marketMaxPrice == null) return null;
+  if (marketMinPrice != null && idealPrice < marketMinPrice) return "below";
+  if (marketMaxPrice != null && idealPrice > marketMaxPrice) return "above";
+  return "ok";
+}

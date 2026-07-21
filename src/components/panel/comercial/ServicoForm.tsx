@@ -39,6 +39,7 @@ import {
   type BillingAvailability,
   type AreaBillingProfile,
 } from "@/lib/precifica/areas-tecnicas";
+import { marketAlert, type MarketAlert } from "@/lib/precifica/motor";
 
 interface ComponentRow {
   name: string;
@@ -133,6 +134,10 @@ interface FormValues {
   directCosts: string;
   internalDescription: string;
   commercialDescription: string;
+  // ---- Precifica Fase 4: faixa de mercado (opcional, só informativo) ----
+  marketMinPrice: string;
+  marketAvgPrice: string;
+  marketMaxPrice: string;
 }
 
 const EMPTY: FormValues = {
@@ -157,6 +162,9 @@ const EMPTY: FormValues = {
   directCosts: "",
   internalDescription: "",
   commercialDescription: "",
+  marketMinPrice: "",
+  marketAvgPrice: "",
+  marketMaxPrice: "",
 };
 
 function dtoToForm(s: ServiceDTO): FormValues {
@@ -185,6 +193,12 @@ function dtoToForm(s: ServiceDTO): FormValues {
       s.directCosts != null ? formatCurrencyValue(s.directCosts) : "",
     internalDescription: s.internalDescription ?? "",
     commercialDescription: s.commercialDescription ?? "",
+    marketMinPrice:
+      s.marketMinPrice != null ? formatCurrencyValue(s.marketMinPrice) : "",
+    marketAvgPrice:
+      s.marketAvgPrice != null ? formatCurrencyValue(s.marketAvgPrice) : "",
+    marketMaxPrice:
+      s.marketMaxPrice != null ? formatCurrencyValue(s.marketMaxPrice) : "",
   };
 }
 
@@ -303,6 +317,18 @@ export function ServicoForm({
   const marginPreview =
     quote && typedIdealPrice > 0
       ? 1 - quote.taxRate - quote.commission - quote.totalCost / typedIdealPrice
+      : null;
+
+  // Faixa de mercado (§10) — só informativo, nunca bloqueia o cálculo.
+  const watchedMarketMin = watch("marketMinPrice");
+  const watchedMarketMax = watch("marketMaxPrice");
+  const marketPriceAlert: MarketAlert =
+    typedIdealPrice > 0
+      ? marketAlert(
+          typedIdealPrice,
+          watchedMarketMin ? currencyToNumber(watchedMarketMin) : null,
+          watchedMarketMax ? currencyToNumber(watchedMarketMax) : null,
+        )
       : null;
 
   const toggleOverride = () => {
@@ -976,6 +1002,45 @@ export function ServicoForm({
                   {...register("includedRevisions")}
                 />
               </div>
+            </div>
+
+            <div>
+              <p className={labelCls}>
+                Faixa de mercado (R$){" "}
+                <span className="font-normal text-navy-100/40">
+                  — opcional, só para comparar; nunca altera o cálculo
+                </span>
+              </p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <CurrencyField
+                  control={control}
+                  name="marketMinPrice"
+                  label="Mínimo observado"
+                  error={errors.marketMinPrice?.message}
+                />
+                <CurrencyField
+                  control={control}
+                  name="marketAvgPrice"
+                  label="Médio observado"
+                  error={errors.marketAvgPrice?.message}
+                />
+                <CurrencyField
+                  control={control}
+                  name="marketMaxPrice"
+                  label="Máximo observado"
+                  error={errors.marketMaxPrice?.message}
+                />
+              </div>
+              {marketPriceAlert === "below" && (
+                <p className="mt-1 text-[11px] text-amber-400/80">
+                  O preço comercial está abaixo do mínimo observado no mercado.
+                </p>
+              )}
+              {marketPriceAlert === "above" && (
+                <p className="mt-1 text-[11px] text-amber-400/80">
+                  O preço comercial está acima do máximo observado no mercado.
+                </p>
+              )}
             </div>
 
             <div>

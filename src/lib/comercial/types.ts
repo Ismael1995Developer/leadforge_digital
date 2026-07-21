@@ -89,6 +89,9 @@ export interface ServiceDTO
     | "premiumPrice"
     | "defaultHours"
     | "directCosts"
+    | "marketMinPrice"
+    | "marketAvgPrice"
+    | "marketMaxPrice"
     | "checklist"
     | "createdAt"
     | "updatedAt"
@@ -100,6 +103,10 @@ export interface ServiceDTO
   // Precifica Fase 2: campos do motor (Decimal → number).
   defaultHours: number | null;
   directCosts: number | null;
+  // Precifica Fase 4: faixa de mercado (Decimal → number).
+  marketMinPrice: number | null;
+  marketAvgPrice: number | null;
+  marketMaxPrice: number | null;
   checklist: ChecklistItem[];
   createdAt: string;
   updatedAt: string;

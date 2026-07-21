@@ -118,6 +118,10 @@ const serviceObject = z.object({
   minimumDeliveryDays: optInt,
   includedRevisions: optInt,
   directCosts: optNum,
+  // ---- Precifica Fase 4: faixa de mercado (§10, opcional/informativo) ----
+  marketMinPrice: optNum,
+  marketAvgPrice: optNum,
+  marketMaxPrice: optNum,
   // ---- Componentes e adicionais (Fase 2, §9 / §8 opcionais) ----
   components: z.array(serviceComponentSchema).optional(),
   addons: z.array(serviceAddonSchema).optional(),

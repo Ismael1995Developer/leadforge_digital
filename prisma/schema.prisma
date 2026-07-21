@@ -512,6 +512,11 @@ model Service {
   minimumDeliveryDays   Int? // prazo mínimo técnico (abaixo disso = análise)
   includedRevisions     Int? // alterações incluídas
   directCosts           Decimal?     @db.Decimal(10, 2) // custos diretos padrão
+  // ---- Precifica Fase 4: versionamento de preço + faixa de mercado (§8-10) ----
+  priceVersion          Int          @default(1) // bump a cada mudança real de min/ideal/premium
+  marketMinPrice        Decimal?     @db.Decimal(10, 2) // faixa observada no mercado (informativo)
+  marketAvgPrice        Decimal?     @db.Decimal(10, 2)
+  marketMaxPrice        Decimal?     @db.Decimal(10, 2)
   createdById           String?
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
@@ -520,6 +525,7 @@ model Service {
   comboServices ComboService[]
   components    ServiceComponent[]
   addons        ServiceAddon[]
+  priceVersions ServicePriceVersion[]
 
   @@index([tenantId, space, active])
 }
@@ -1677,6 +1683,28 @@ model ComponentTemplate {
   deletedAt       DateTime?
 
   @@index([tenantId, space, active])
+}
+
+// Versão congelada do preço de um serviço (§8-10) — cada recálculo/edição que
+// muda min/ideal/premium grava uma linha aqui. Não afeta propostas/contratos
+// já emitidos (esses já congelam seu próprio snapshot em calculationSnapshot).
+model ServicePriceVersion {
+  id              String   @id @default(cuid())
+  tenantId        String   @default("leadforge")
+  serviceId       String
+  version         Int
+  minPrice        Decimal  @db.Decimal(10, 2)
+  idealPrice      Decimal  @db.Decimal(10, 2)
+  premiumPrice    Decimal  @db.Decimal(10, 2)
+  baseCostPerHour Decimal  @db.Decimal(10, 2)
+  reason          String // "manual" | "recalculo-automatico"
+  createdById     String?
+  createdAt       DateTime @default(now())
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId, version])
+  @@index([tenantId])
 }
 
 // Adicional opcional de um serviço (§8 itens opcionais / §14.2).

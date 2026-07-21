@@ -14,6 +14,8 @@ import type {
 } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { computeCostPerHour } from "@/lib/precifica/repository";
+import { recordPriceVersion } from "@/lib/precifica/versioning";
 import type {
   ServiceDTO,
   ServiceComponentDTO,
@@ -78,6 +80,9 @@ export function toServiceDTO(s: ServiceWithChildren): ServiceDTO {
     premiumPrice: dec(s.premiumPrice),
     defaultHours: dec(s.defaultHours),
     directCosts: dec(s.directCosts),
+    marketMinPrice: dec(s.marketMinPrice),
+    marketAvgPrice: dec(s.marketAvgPrice),
+    marketMaxPrice: dec(s.marketMaxPrice),
     checklist: Array.isArray(s.checklist)
       ? (s.checklist as unknown as ChecklistItem[])
       : [],
@@ -204,6 +209,42 @@ function componentRows(
   }));
 }
 
+/**
+ * Grava uma versão de preço (§8) quando o serviço salvo tem os 3 preços
+ * definidos — funciona tanto pro preço manual quanto pro calculado pelo
+ * motor (ambos chegam já resolvidos em minPrice/idealPrice/premiumPrice).
+ * Nunca bloqueia o save do serviço por falha aqui (histórico é best-effort).
+ */
+async function maybeRecordPriceVersion(
+  dto: ServiceDTO,
+  userId?: string,
+): Promise<void> {
+  if (
+    dto.minPrice == null ||
+    dto.idealPrice == null ||
+    dto.premiumPrice == null
+  ) {
+    return;
+  }
+  try {
+    const cost = await computeCostPerHour();
+    if (cost.baseCostPerHour == null) return;
+    await recordPriceVersion(
+      dto.id,
+      {
+        minPrice: dto.minPrice,
+        idealPrice: dto.idealPrice,
+        premiumPrice: dto.premiumPrice,
+      },
+      cost.baseCostPerHour,
+      "manual",
+      userId,
+    );
+  } catch {
+    // best-effort — histórico de preço não pode bloquear o cadastro do serviço
+  }
+}
+
 function addonRows(addons: NonNullable<ServiceCreateInput["addons"]>) {
   return addons.map((a, i) => ({
     name: a.name,
@@ -271,7 +312,9 @@ export async function createService(
         : {}),
     },
   });
-  return (await getService(s.id)) ?? toServiceDTO(s);
+  const dto = (await getService(s.id)) ?? toServiceDTO(s);
+  await maybeRecordPriceVersion(dto, userId);
+  return dto;
 }
 
 /**
@@ -309,6 +352,7 @@ export async function importServices(
 export async function updateService(
   id: string,
   input: ServiceUpdateInput,
+  userId?: string,
 ): Promise<ServiceDTO> {
   const existing = await getService(id);
   if (!existing) throw new NotFoundError("Serviço não encontrado");
@@ -340,7 +384,9 @@ export async function updateService(
     }
   });
 
-  return (await getService(id))!;
+  const dto = (await getService(id))!;
+  await maybeRecordPriceVersion(dto, userId);
+  return dto;
 }
 
 export async function softDeleteService(id: string): Promise<void> {

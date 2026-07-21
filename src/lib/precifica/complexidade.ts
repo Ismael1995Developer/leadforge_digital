@@ -22,8 +22,6 @@ export const COMPLEXITY_PROFILES: ComplexityDef[] = [
   },
 ];
 
-export function getComplexityProfile(
-  id: string,
-): ComplexityDef | undefined {
+export function getComplexityProfile(id: string): ComplexityDef | undefined {
   return COMPLEXITY_PROFILES.find((c) => c.id === id);
 }

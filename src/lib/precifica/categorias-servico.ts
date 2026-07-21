@@ -64,3 +64,64 @@ export const SERVICE_CATEGORIES: ServiceCategoryDef[] = [
 export function getServiceCategory(id: string): ServiceCategoryDef | undefined {
   return SERVICE_CATEGORIES.find((c) => c.id === id);
 }
+
+/**
+ * Vínculo categoria → áreas técnicas permitidas (§3/§5). Constante no código
+ * (decisão travada) em vez de tabela `category_technical_areas` no banco —
+ * muda raramente e não precisa de tela de configuração. `defaultAreaId` é
+ * pré-selecionado ao escolher a categoria; `allowedAreaIds` filtra o select
+ * de área técnica (sempre inclui o próprio default).
+ */
+export interface CategoryAreaLink {
+  defaultAreaId: string;
+  allowedAreaIds: string[];
+}
+
+export const CATEGORY_TECHNICAL_AREAS: Record<string, CategoryAreaLink> = {
+  // Marketing e Estratégia Digital: planejamento, diagnóstico, campanhas.
+  mkt: {
+    defaultAreaId: "estrategia",
+    allowedAreaIds: ["estrategia", "conteudo", "trafego", "design"],
+  },
+  // Redes Sociais e Conteúdo.
+  soc: {
+    defaultAreaId: "conteudo",
+    allowedAreaIds: ["conteudo", "design", "estrategia"],
+  },
+  // Tráfego Pago e Performance.
+  ads: {
+    defaultAreaId: "trafego",
+    allowedAreaIds: ["trafego", "design", "estrategia", "automacao"],
+  },
+  // Sites e Presença Digital.
+  web: {
+    defaultAreaId: "web",
+    allowedAreaIds: ["web", "design", "dev", "infra"],
+  },
+  // Automação, CRM e Inteligência Artificial.
+  aut: {
+    defaultAreaId: "automacao",
+    allowedAreaIds: ["automacao", "dev", "estrategia"],
+  },
+  // Google e Visibilidade Local (Google Meu Negócio, SEO local, mapas).
+  seo: {
+    defaultAreaId: "trafego",
+    allowedAreaIds: ["trafego", "web", "estrategia", "automacao"],
+  },
+  // Sistemas e Integrações.
+  dev: {
+    defaultAreaId: "dev",
+    allowedAreaIds: ["dev", "automacao", "infra", "seguranca"],
+  },
+  // Suporte, Manutenção e Segurança.
+  sup: {
+    defaultAreaId: "suporte",
+    allowedAreaIds: ["suporte", "infra", "seguranca", "dev", "automacao"],
+  },
+};
+
+export function getCategoryAreaLink(
+  categoryId: string,
+): CategoryAreaLink | undefined {
+  return CATEGORY_TECHNICAL_AREAS[categoryId];
+}

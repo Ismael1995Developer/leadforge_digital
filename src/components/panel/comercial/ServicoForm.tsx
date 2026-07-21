@@ -29,7 +29,10 @@ import {
   type ComponentKind,
   type ServiceNature,
 } from "@/lib/precifica/catalogo-types";
-import { SERVICE_CATEGORIES } from "@/lib/precifica/categorias-servico";
+import {
+  SERVICE_CATEGORIES,
+  getCategoryAreaLink,
+} from "@/lib/precifica/categorias-servico";
 import {
   TECHNICAL_AREAS,
   getTechnicalArea,
@@ -224,6 +227,12 @@ export function ServicoForm({
   const selectedCategory = SERVICE_CATEGORIES.find(
     (c) => c.id === watchedCategoryId,
   );
+  // Categoria filtra as áreas técnicas permitidas (§3/§5). Sem categoria
+  // ainda escolhida, mostra todas — preserva o valor atual mesmo se ele
+  // cair fora da lista permitida (dado legado, editando um serviço antigo).
+  const categoryLink = watchedCategoryId
+    ? getCategoryAreaLink(watchedCategoryId)
+    : undefined;
 
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quote, setQuote] = useState<QuoteState | null>(null);
@@ -243,6 +252,12 @@ export function ServicoForm({
   const areaProfile = watchedArea
     ? getTechnicalArea(watchedArea)?.billing
     : undefined;
+  const areaOptions = categoryLink
+    ? TECHNICAL_AREAS.filter(
+        (a) =>
+          categoryLink.allowedAreaIds.includes(a.id) || a.id === watchedArea,
+      )
+    : TECHNICAL_AREAS;
   const recurrenceWarn =
     areaProfile && watchedRecurrence
       ? recurrenceAvailability(areaProfile, watchedRecurrence)
@@ -298,6 +313,25 @@ export function ServicoForm({
     setValue("nature", billing.suggestedNature);
     setValue("recurrence", billing.suggestedRecurrence ?? "");
     setValue("billingType", billing.suggestedBillingType);
+  };
+
+  /**
+   * Ao trocar a categoria, seleciona automaticamente a área técnica padrão
+   * (§24.2) e cascateia o resto do modelo recomendado por essa área. Roda só
+   * na interação do usuário.
+   */
+  const categoryReg = register("categoryId");
+  const applyCategoryDefaults = (categoryId: string) => {
+    const link = getCategoryAreaLink(categoryId);
+    if (!link) return;
+    // Adia pro próximo tick: `areaOptions` só é recalculada (e a <option>
+    // do default só existe no DOM) depois que o React re-renderiza com a
+    // nova categoria. Setar o valor antes disso é ignorado silenciosamente
+    // pelo <select> nativo (nenhuma <option> correspondente ainda).
+    setTimeout(() => {
+      setValue("technicalAreaId", link.defaultAreaId);
+      applyAreaDefaults(link.defaultAreaId);
+    }, 0);
   };
 
   /**
@@ -524,7 +558,11 @@ export function ServicoForm({
           <select
             id="categoryId"
             className={inputCls}
-            {...register("categoryId")}
+            {...categoryReg}
+            onChange={(e) => {
+              categoryReg.onChange(e);
+              applyCategoryDefaults(e.target.value);
+            }}
           >
             <option value="" className="bg-navy-950">
               Selecione...
@@ -627,12 +665,17 @@ export function ServicoForm({
             <option value="" className="bg-navy-950">
               —
             </option>
-            {TECHNICAL_AREAS.map((a) => (
+            {areaOptions.map((a) => (
               <option key={a.id} value={a.id} className="bg-navy-950">
                 {a.name}
               </option>
             ))}
           </select>
+          {categoryLink && (
+            <p className="mt-1 text-[11px] text-navy-100/40">
+              Lista filtrada pelas áreas permitidas nesta categoria.
+            </p>
+          )}
           {areaProfile && (
             <p className="mt-1 text-[11px] text-navy-100/40">
               Modelo recomendado: {areaProfile.modelLabel}

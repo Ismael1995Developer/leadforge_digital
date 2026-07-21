@@ -1,44 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import {
-  SlidersHorizontal,
-  Layers3,
-  CreditCard,
-  Gauge,
-  Timer,
-  FolderTree,
-} from "lucide-react";
+import { SlidersHorizontal, Timer, FolderTree } from "lucide-react";
 import { ParametrosTab } from "./ParametrosTab";
-import { AreasTecnicasTab } from "./AreasTecnicasTab";
-import { FormasPagamentoTab } from "./FormasPagamentoTab";
-import { ComplexidadeTab } from "./ComplexidadeTab";
 import { SlaTab } from "./SlaTab";
 import { CategoriasServicoTab } from "./CategoriasServicoTab";
 
-type Tab =
-  | "parametros"
-  | "areas"
-  | "pagamento"
-  | "complexidade"
-  | "sla"
-  | "categorias";
+type Tab = "parametros" | "sla" | "categorias";
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "parametros", label: "Parâmetros", icon: SlidersHorizontal },
-  { id: "areas", label: "Áreas técnicas", icon: Layers3 },
-  { id: "pagamento", label: "Formas de pagamento", icon: CreditCard },
-  { id: "complexidade", label: "Complexidade", icon: Gauge },
   { id: "sla", label: "SLA", icon: Timer },
   { id: "categorias", label: "Categorias de serviço", icon: FolderTree },
 ];
 
 /**
- * Área de Precificação nas Configurações (Fase 1 — fundação financeira).
- * Parâmetros globais + custo/hora, áreas técnicas e formas de pagamento. As
- * despesas operacionais NÃO têm cadastro aqui — são lançadas no Financeiro
- * (contas a pagar recorrentes) e o custo/hora as lê automaticamente, pra não
- * duplicar o lançamento em dois lugares. Ver memory leadforge-precifica.
+ * Área de Precificação nas Configurações.
+ * Parâmetros globais + custo/hora, perfis de SLA e categorias de serviço.
+ * Áreas técnicas e complexidade são constantes fixas (selecionadas no serviço).
+ * Formas de pagamento vêm do Mercado Pago no checkout.
  */
 export function PrecificaSettings() {
   const [tab, setTab] = useState<Tab>("parametros");
@@ -69,12 +49,6 @@ export function PrecificaSettings() {
 
       {tab === "parametros" ? (
         <ParametrosTab />
-      ) : tab === "areas" ? (
-        <AreasTecnicasTab />
-      ) : tab === "pagamento" ? (
-        <FormasPagamentoTab />
-      ) : tab === "complexidade" ? (
-        <ComplexidadeTab />
       ) : tab === "sla" ? (
         <SlaTab />
       ) : (

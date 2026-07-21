@@ -1,8 +1,10 @@
 /**
  * Repositório do módulo LeadForge Precifica (Fase 1 — fundação financeira).
- * PostgreSQL via Prisma. Parâmetros de precificação, áreas técnicas e formas de
- * pagamento são GLOBAIS do tenant (padrão CompanyInfo, sem `space`) e valem
- * para a empresa toda.
+ * PostgreSQL via Prisma. Parâmetros de precificação são GLOBAIS do tenant
+ * (padrão CompanyInfo, sem `space`) e valem para a empresa toda.
+ *
+ * Áreas técnicas são constantes fixas (ver areas-tecnicas.ts).
+ * Formas de pagamento vêm do Mercado Pago no checkout.
  *
  * Despesas operacionais NÃO têm cadastro próprio aqui — o Financeiro já é o
  * sistema onde o usuário lança as contas a pagar recorrentes (pró-labore,
@@ -13,39 +15,18 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type {
-  PricingSettings,
-  TechnicalArea,
-  PaymentMethod,
-} from "@prisma/client";
+import type { PricingSettings } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
-import { NotFoundError, BadRequestError } from "@/lib/api";
+import { BadRequestError } from "@/lib/api";
 import { monthsForCadence } from "@/lib/shared/recurrence";
-import {
-  type PricingSettingsDTO,
-  type TechnicalAreaDTO,
-  type PaymentMethodDTO,
-  type CostPerHourDTO,
-} from "./types";
-import type {
-  PricingSettingsInput,
-  TechnicalAreaCreateInput,
-  TechnicalAreaUpdateInput,
-  PaymentMethodCreateInput,
-  PaymentMethodUpdateInput,
-} from "./validation";
+import { type PricingSettingsDTO, type CostPerHourDTO } from "./types";
+import type { PricingSettingsInput } from "./validation";
 
 const TENANT_ID = "leadforge";
-// Espaço de finanças pessoais (ver lib/spaces/config) — nunca conta como custo
-// operacional da empresa no custo por hora.
 const PERSONAL_SPACE = "particular";
 
 function dec(d: Prisma.Decimal | null): number {
   return d == null ? 0 : Number(d);
-}
-
-function iso(d: Date | null): string | null {
-  return d ? d.toISOString() : null;
 }
 
 // ============================ Parâmetros globais ============================
@@ -92,7 +73,6 @@ export async function updatePricingSettings(
   input: PricingSettingsInput,
   userId?: string,
 ): Promise<PricingSettingsDTO> {
-  // §26: a soma dos percentuais de venda não pode fechar/estourar 100%.
   const pctSum =
     input.defaultMargin + input.defaultTaxRate + input.defaultCommission;
   if (pctSum >= 1) {
@@ -131,11 +111,6 @@ export async function updatePricingSettings(
  * projeto/cliente específico) fora do espaço de finanças pessoais, convertidas
  * a valor mensal equivalente pela cadência. Custo-base/hora = custo
  * operacional ÷ horas produtivas (§6).
- *
- * Cada série recorrente do Financeiro materializa várias ocorrências futuras
- * (ver `materializeThroughYearEnd` em lib/financeiro/repository.ts); só a
- * ocorrência ainda não sucedida (`recurringSpawned: false`) representa a
- * série — usá-la evita somar o mesmo gasto mensal várias vezes.
  */
 export async function computeCostPerHour(): Promise<CostPerHourDTO> {
   const [settings, payables] = await Promise.all([
@@ -168,178 +143,4 @@ export async function computeCostPerHour(): Promise<CostPerHourDTO> {
     baseCostPerHour,
     sharedExpenseCount: payables.length,
   };
-}
-
-// ============================ Áreas técnicas ============================
-
-function toAreaDTO(
-  a: TechnicalArea,
-  baseCostPerHour?: number | null,
-): TechnicalAreaDTO {
-  const factor = dec(a.technicalFactor);
-  return {
-    id: a.id,
-    tenantId: a.tenantId,
-    name: a.name,
-    technicalFactor: factor,
-    position: a.position,
-    active: a.active,
-    createdAt: a.createdAt.toISOString(),
-    updatedAt: a.updatedAt.toISOString(),
-    deletedAt: iso(a.deletedAt),
-    hourlyCost: baseCostPerHour != null ? baseCostPerHour * factor : null,
-  };
-}
-
-export async function listTechnicalAreas(): Promise<TechnicalAreaDTO[]> {
-  const [rows, cost] = await Promise.all([
-    prisma.technicalArea.findMany({
-      where: { tenantId: TENANT_ID, deletedAt: null },
-      orderBy: [{ position: "asc" }, { name: "asc" }],
-    }),
-    computeCostPerHour(),
-  ]);
-  return rows.map((a) => toAreaDTO(a, cost.baseCostPerHour));
-}
-
-export async function createTechnicalArea(
-  input: TechnicalAreaCreateInput,
-): Promise<TechnicalAreaDTO> {
-  const max = await prisma.technicalArea.aggregate({
-    where: { tenantId: TENANT_ID },
-    _max: { position: true },
-  });
-  const created = await prisma.technicalArea.create({
-    data: {
-      tenantId: TENANT_ID,
-      name: input.name,
-      technicalFactor: input.technicalFactor,
-      active: input.active ?? true,
-      position: (max._max.position ?? 0) + 1,
-    },
-  });
-  return toAreaDTO(created);
-}
-
-export async function updateTechnicalArea(
-  id: string,
-  input: TechnicalAreaUpdateInput,
-): Promise<TechnicalAreaDTO> {
-  const area = await prisma.technicalArea.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
-  });
-  if (!area) throw new NotFoundError("Área técnica não encontrada");
-  const updated = await prisma.technicalArea.update({
-    where: { id },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.technicalFactor !== undefined
-        ? { technicalFactor: input.technicalFactor }
-        : {}),
-      ...(input.active !== undefined ? { active: input.active } : {}),
-    },
-  });
-  return toAreaDTO(updated);
-}
-
-export async function deleteTechnicalArea(id: string): Promise<void> {
-  const area = await prisma.technicalArea.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
-  });
-  if (!area) throw new NotFoundError("Área técnica não encontrada");
-  await prisma.technicalArea.update({
-    where: { id },
-    data: { deletedAt: new Date() },
-  });
-}
-
-// ============================ Formas de pagamento ============================
-
-function toPaymentMethodDTO(p: PaymentMethod): PaymentMethodDTO {
-  return {
-    id: p.id,
-    tenantId: p.tenantId,
-    name: p.name,
-    feePercentage: dec(p.feePercentage),
-    feeFixed: dec(p.feeFixed),
-    maxInstallments: p.maxInstallments,
-    settlementDays: p.settlementDays,
-    feePolicy: p.feePolicy,
-    active: p.active,
-    position: p.position,
-    createdAt: p.createdAt.toISOString(),
-    updatedAt: p.updatedAt.toISOString(),
-    deletedAt: iso(p.deletedAt),
-  };
-}
-
-export async function listPaymentMethods(): Promise<PaymentMethodDTO[]> {
-  const rows = await prisma.paymentMethod.findMany({
-    where: { tenantId: TENANT_ID, deletedAt: null },
-    orderBy: [{ position: "asc" }, { name: "asc" }],
-  });
-  return rows.map(toPaymentMethodDTO);
-}
-
-export async function createPaymentMethod(
-  input: PaymentMethodCreateInput,
-): Promise<PaymentMethodDTO> {
-  const max = await prisma.paymentMethod.aggregate({
-    where: { tenantId: TENANT_ID },
-    _max: { position: true },
-  });
-  const created = await prisma.paymentMethod.create({
-    data: {
-      tenantId: TENANT_ID,
-      name: input.name,
-      feePercentage: input.feePercentage,
-      feeFixed: input.feeFixed,
-      maxInstallments: input.maxInstallments,
-      settlementDays: input.settlementDays,
-      feePolicy: input.feePolicy,
-      active: input.active ?? true,
-      position: (max._max.position ?? 0) + 1,
-    },
-  });
-  return toPaymentMethodDTO(created);
-}
-
-export async function updatePaymentMethod(
-  id: string,
-  input: PaymentMethodUpdateInput,
-): Promise<PaymentMethodDTO> {
-  const pm = await prisma.paymentMethod.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
-  });
-  if (!pm) throw new NotFoundError("Forma de pagamento não encontrada");
-  const updated = await prisma.paymentMethod.update({
-    where: { id },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.feePercentage !== undefined
-        ? { feePercentage: input.feePercentage }
-        : {}),
-      ...(input.feeFixed !== undefined ? { feeFixed: input.feeFixed } : {}),
-      ...(input.maxInstallments !== undefined
-        ? { maxInstallments: input.maxInstallments }
-        : {}),
-      ...(input.settlementDays !== undefined
-        ? { settlementDays: input.settlementDays }
-        : {}),
-      ...(input.feePolicy !== undefined ? { feePolicy: input.feePolicy } : {}),
-      ...(input.active !== undefined ? { active: input.active } : {}),
-    },
-  });
-  return toPaymentMethodDTO(updated);
-}
-
-export async function deletePaymentMethod(id: string): Promise<void> {
-  const pm = await prisma.paymentMethod.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
-  });
-  if (!pm) throw new NotFoundError("Forma de pagamento não encontrada");
-  await prisma.paymentMethod.update({
-    where: { id },
-    data: { deletedAt: new Date() },
-  });
 }

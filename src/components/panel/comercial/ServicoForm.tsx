@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Plus, Trash2 } from "lucide-react";
 import { formatCurrencyValue, currencyToNumber } from "@/lib/currency";
@@ -148,6 +148,11 @@ function dtoToForm(s: ServiceDTO): FormValues {
   };
 }
 
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
@@ -173,11 +178,83 @@ export function ServicoForm({
     setError,
     control,
     watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
   });
   const isRecurring = watch("type") === "RECURRING";
+
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quotePrices, setQuotePrices] = useState<{
+    minimo: number;
+    recomendado: number;
+    premium: number;
+  } | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const watchedArea = watch("technicalAreaId");
+  const watchedComplexity = watch("complexityId");
+  const watchedSla = watch("slaId");
+  const watchedHours = watch("defaultHours");
+  const watchedDirectCosts = watch("directCosts");
+
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+
+    const hours = watchedHours
+      ? Number(String(watchedHours).replace(",", "."))
+      : 0;
+    if (hours <= 0) {
+      setQuotePrices(null);
+      return;
+    }
+
+    setQuoteLoading(true);
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/painel/precifica/simular", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            hours,
+            technicalAreaId: watchedArea || undefined,
+            complexityId: watchedComplexity || undefined,
+            slaId: watchedSla || undefined,
+            directCosts: watchedDirectCosts
+              ? currencyToNumber(watchedDirectCosts)
+              : undefined,
+          }),
+        });
+        if (!res.ok) throw new Error();
+        const { result } = await res.json();
+        const p = result.prices as {
+          minimo: number;
+          recomendado: number;
+          premium: number;
+        };
+        setQuotePrices(p);
+        setValue("minPrice", formatCurrencyValue(p.minimo));
+        setValue("idealPrice", formatCurrencyValue(p.recomendado));
+        setValue("premiumPrice", formatCurrencyValue(p.premium));
+      } catch {
+        setQuotePrices(null);
+      } finally {
+        setQuoteLoading(false);
+      }
+    }, 600);
+
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [
+    watchedArea,
+    watchedComplexity,
+    watchedSla,
+    watchedHours,
+    watchedDirectCosts,
+    setValue,
+  ]);
 
   useEffect(() => {
     fetch("/api/painel/precifica/opcoes")
@@ -401,9 +478,9 @@ export function ServicoForm({
           className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-white"
         >
           <span>
-            Precificação pelo motor{" "}
+            Calculadora de preços{" "}
             <span className="text-[11px] font-normal text-navy-100/40">
-              (opcional — sem isso, usa o preço manual acima)
+              (preencha horas para calcular automaticamente)
             </span>
           </span>
           <span className="text-navy-100/50">{showEngine ? "−" : "+"}</span>
@@ -571,6 +648,42 @@ export function ServicoForm({
                 error={errors.directCosts?.message}
               />
             </div>
+
+            {(quoteLoading || quotePrices) && (
+              <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-3">
+                {quoteLoading ? (
+                  <p className="text-xs text-navy-100/50">
+                    Calculando preços...
+                  </p>
+                ) : quotePrices ? (
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-medium text-emerald-400">
+                      Preços calculados pelo motor
+                    </p>
+                    <div className="flex flex-wrap gap-4 text-xs">
+                      <span className="text-navy-100/60">
+                        Mínimo:{" "}
+                        <span className="font-semibold text-white">
+                          {brl.format(quotePrices.minimo)}
+                        </span>
+                      </span>
+                      <span className="text-navy-100/60">
+                        Ideal:{" "}
+                        <span className="font-semibold text-emerald-400">
+                          {brl.format(quotePrices.recomendado)}
+                        </span>
+                      </span>
+                      <span className="text-navy-100/60">
+                        Premium:{" "}
+                        <span className="font-semibold text-white">
+                          {brl.format(quotePrices.premium)}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
 
             <div>
               <label className={labelCls} htmlFor="commercialDescription">

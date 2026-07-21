@@ -294,6 +294,9 @@ export function ProposalPreview({
                       Implantação: {brl.format(solution.setupPrice)}
                     </p>
                   ) : null}
+                  <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
+                    Pix: {brl.format(proposal.total * 0.95)} (5% off)
+                  </p>
                 </div>
               </div>
               {solution?.audience ? (

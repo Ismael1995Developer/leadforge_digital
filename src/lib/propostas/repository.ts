@@ -592,7 +592,6 @@ function toCalcSnapshot(r: SimulationResult): QuoteCalculationSnapshot {
     margins: r.margins,
     taxRate: r.taxRate,
     commission: r.commission,
-    financialFee: r.financialFee,
     slaPct: r.slaPct,
     selectedTier: r.selectedTier,
     selectedPrice: r.selectedPrice,

@@ -89,7 +89,7 @@ export interface QuoteCalculationSnapshot {
   margins: { minima: number; padrao: number; premium: number };
   taxRate: number;
   commission: number;
-  financialFee: number;
+  financialFee?: number;
   slaPct: number;
   selectedTier: "minimo" | "recomendado" | "premium";
   selectedPrice: number;
@@ -101,7 +101,7 @@ export interface QuoteCalculationSnapshot {
     areaName: string | null;
     complexityName: string | null;
     slaName: string | null;
-    paymentName: string | null;
+    paymentName?: string | null;
     baseCostPerHour: number;
   };
 }

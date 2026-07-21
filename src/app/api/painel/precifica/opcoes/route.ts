@@ -1,20 +1,16 @@
 /**
- * GET /api/painel/precifica/opcoes — listas leves (id+nome) de áreas técnicas,
- * perfis de complexidade, perfis de SLA e categorias de serviço, para popular
- * selects no formulário de serviço e na calculadora (Fase 3). Somente requireAuth
- * (comercial também usa); NÃO expõe custo por hora nem parâmetros internos —
- * esses continuam em endpoints admin. Ver lib/precifica/catalogo.
+ * GET /api/painel/precifica/opcoes — listas leves (id+nome) de áreas técnicas
+ * (constantes), perfis de complexidade (constantes), perfis de SLA e categorias
+ * de serviço, para popular selects no formulário de serviço.
+ * Somente requireAuth (comercial também usa).
  */
 
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
+import { TECHNICAL_AREAS } from "@/lib/precifica/areas-tecnicas";
+import { COMPLEXITY_PROFILES } from "@/lib/precifica/complexidade";
 import {
-  listTechnicalAreas,
-  listPaymentMethods,
-} from "@/lib/precifica/repository";
-import {
-  listComplexityProfiles,
   listSlaProfiles,
   listServiceCategories,
 } from "@/lib/precifica/catalogo";
@@ -25,25 +21,21 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await requireAuth();
-    const [areas, complexity, sla, categories, payments] = await Promise.all([
-      listTechnicalAreas(),
-      listComplexityProfiles(),
+    const [sla, categories] = await Promise.all([
       listSlaProfiles(),
       listServiceCategories(),
-      listPaymentMethods(),
     ]);
     return NextResponse.json({
-      technicalAreas: areas
-        .filter((a) => a.active)
-        .map((a) => ({ id: a.id, name: a.name })),
-      complexityProfiles: complexity
-        .filter((c) => c.active)
-        .map((c) => ({
-          id: c.id,
-          name: c.name,
-          multiplier: c.multiplier,
-          scoreMax: c.scoreMax,
-        })),
+      technicalAreas: TECHNICAL_AREAS.map((a) => ({
+        id: a.id,
+        name: a.name,
+      })),
+      complexityProfiles: COMPLEXITY_PROFILES.map((c) => ({
+        id: c.id,
+        name: c.name,
+        multiplier: c.multiplier,
+        scoreMax: c.scoreMax,
+      })),
       slaProfiles: sla
         .filter((s) => s.active)
         .map((s) => ({
@@ -56,13 +48,6 @@ export async function GET() {
       serviceCategories: categories
         .filter((c) => c.active)
         .map((c) => ({ id: c.id, name: c.name })),
-      paymentMethods: payments
-        .filter((p) => p.active)
-        .map((p) => ({
-          id: p.id,
-          name: p.name,
-          maxInstallments: p.maxInstallments,
-        })),
     });
   } catch (error) {
     return handleApiError(error);

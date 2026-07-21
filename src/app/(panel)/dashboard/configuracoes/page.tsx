@@ -53,9 +53,10 @@ export default async function ConfiguracoesPage() {
         </div>
         <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
           Fundação financeira da calculadora de preços: parâmetros globais
-          (margem, impostos, reserva, horas produtivas), áreas técnicas e formas
-          de pagamento. O custo por hora é calculado automaticamente a partir
-          das contas a pagar recorrentes lançadas no Financeiro.
+          (margem, impostos, reserva, horas produtivas), SLA e categorias de
+          serviço. Áreas técnicas e complexidade são selecionadas na criação do
+          serviço; o custo por hora é calculado automaticamente a partir das
+          contas a pagar recorrentes lançadas no Financeiro.
         </p>
         <PrecificaSettings />
       </section>

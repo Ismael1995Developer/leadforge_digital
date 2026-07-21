@@ -1,28 +1,19 @@
 /**
- * LeadForge Precifica — Fase 2 (Catálogo): cadastros de config que alimentam o
- * motor: categorias de serviço, perfis de complexidade e perfis de SLA. Ficam
- * em Configurações (admin). São escopados por espaço (padrão dos catálogos do
- * Comercial). Ver memory leadforge-precifica.
- *
- * Types + validação + repositório num arquivo só (entidades pequenas e coesas).
+ * LeadForge Precifica — Catálogo: categorias de serviço e perfis de SLA.
+ * Complexidade agora é constante fixa (complexidade.ts).
  */
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import type {
   ServiceCategory,
-  ComplexityProfile,
   SlaProfile,
   SlaKind,
   Prisma,
 } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import type {
-  ServiceCategoryDTO,
-  ComplexityProfileDTO,
-  SlaProfileDTO,
-} from "./catalogo-types";
+import type { ServiceCategoryDTO, SlaProfileDTO } from "./catalogo-types";
 
 // Reexporta os tipos/labels client-safe para quem já importa daqui (server).
 export * from "./catalogo-types";
@@ -37,25 +28,6 @@ function dec(d: Prisma.Decimal | null): number {
 
 export const serviceCategorySchema = z.object({
   name: z.string().trim().min(2, "Informe o nome").max(120),
-  active: z.boolean().optional(),
-});
-
-const numFrom = z.preprocess((v) => {
-  if (v === "" || v === null || v === undefined) return undefined;
-  const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
-  return Number.isFinite(n) ? n : undefined;
-}, z.number());
-
-export const complexityProfileSchema = z.object({
-  name: z.string().trim().min(2, "Informe o nome").max(120),
-  multiplier: numFrom.pipe(
-    z.number().min(0.1, "Mínimo 0,1").max(10, "Máximo 10"),
-  ),
-  scoreMax: z.preprocess((v) => {
-    if (v === "" || v === null || v === undefined) return undefined;
-    const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
-    return Number.isFinite(n) ? n : undefined;
-  }, z.number().min(1).max(3).nullable().optional()),
   active: z.boolean().optional(),
 });
 
@@ -74,21 +46,9 @@ export const slaProfileSchema = z.object({
 });
 
 export type ServiceCategoryInput = z.infer<typeof serviceCategorySchema>;
-export type ComplexityProfileInput = z.infer<typeof complexityProfileSchema>;
 export type SlaProfileInput = z.infer<typeof slaProfileSchema>;
 
 // ----------------------------- Seeds -----------------------------
-
-const DEFAULT_COMPLEXITY: {
-  name: string;
-  multiplier: number;
-  scoreMax: number | null;
-}[] = [
-  { name: "Simples", multiplier: 1.0, scoreMax: 1.4 },
-  { name: "Intermediária", multiplier: 1.2, scoreMax: 2.2 },
-  { name: "Avançada", multiplier: 1.5, scoreMax: 3.0 },
-  { name: "Personalizada", multiplier: 1.0, scoreMax: null },
-];
 
 const DEFAULT_SLA: {
   name: string;
@@ -188,105 +148,6 @@ export async function deleteServiceCategory(id: string): Promise<void> {
   });
   if (!cat) throw new NotFoundError("Categoria não encontrada");
   await prisma.serviceCategory.update({
-    where: { id },
-    data: { deletedAt: new Date() },
-  });
-}
-
-// ----------------------------- Perfis de complexidade -----------------------------
-
-function toComplexityDTO(c: ComplexityProfile): ComplexityProfileDTO {
-  return {
-    id: c.id,
-    name: c.name,
-    multiplier: dec(c.multiplier),
-    scoreMax: c.scoreMax != null ? dec(c.scoreMax) : null,
-    position: c.position,
-    active: c.active,
-  };
-}
-
-async function ensureComplexitySeed(space: string): Promise<void> {
-  const count = await prisma.complexityProfile.count({
-    where: { tenantId: TENANT_ID, space, deletedAt: null },
-  });
-  if (count > 0) return;
-  await prisma.complexityProfile.createMany({
-    data: DEFAULT_COMPLEXITY.map((c, i) => ({
-      tenantId: TENANT_ID,
-      space,
-      name: c.name,
-      multiplier: c.multiplier,
-      scoreMax: c.scoreMax,
-      position: i,
-    })),
-  });
-}
-
-export async function listComplexityProfiles(): Promise<
-  ComplexityProfileDTO[]
-> {
-  const space = await getActiveSpaceId();
-  await ensureComplexitySeed(space);
-  const rows = await prisma.complexityProfile.findMany({
-    where: { tenantId: TENANT_ID, space, deletedAt: null },
-    orderBy: [{ position: "asc" }, { name: "asc" }],
-  });
-  return rows.map(toComplexityDTO);
-}
-
-export async function createComplexityProfile(
-  input: ComplexityProfileInput,
-): Promise<ComplexityProfileDTO> {
-  const space = await getActiveSpaceId();
-  const max = await prisma.complexityProfile.aggregate({
-    where: { tenantId: TENANT_ID, space },
-    _max: { position: true },
-  });
-  const created = await prisma.complexityProfile.create({
-    data: {
-      tenantId: TENANT_ID,
-      space,
-      name: input.name,
-      multiplier: input.multiplier,
-      scoreMax: input.scoreMax ?? null,
-      active: input.active ?? true,
-      position: (max._max.position ?? 0) + 1,
-    },
-  });
-  return toComplexityDTO(created);
-}
-
-export async function updateComplexityProfile(
-  id: string,
-  input: Partial<ComplexityProfileInput>,
-): Promise<ComplexityProfileDTO> {
-  const space = await getActiveSpaceId();
-  const c = await prisma.complexityProfile.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
-  });
-  if (!c) throw new NotFoundError("Perfil de complexidade não encontrado");
-  const updated = await prisma.complexityProfile.update({
-    where: { id },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.multiplier !== undefined
-        ? { multiplier: input.multiplier }
-        : {}),
-      ...(input.scoreMax !== undefined ? { scoreMax: input.scoreMax } : {}),
-      ...(input.active !== undefined ? { active: input.active } : {}),
-    },
-  });
-  return toComplexityDTO(updated);
-}
-
-export async function deleteComplexityProfile(id: string): Promise<void> {
-  const space = await getActiveSpaceId();
-  const c = await prisma.complexityProfile.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
-  });
-  if (!c) throw new NotFoundError("Perfil de complexidade não encontrado");
-  await prisma.complexityProfile.update({
     where: { id },
     data: { deletedAt: new Date() },
   });

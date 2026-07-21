@@ -5,6 +5,19 @@ import { importCustomHolidays } from "@/lib/calendario-editorial/custom-holidays
 import { customHolidayImportSchema } from "@/lib/calendario-editorial/custom-holidays-validation";
 import * as XLSX from "xlsx";
 
+/**
+ * O parser de CSV do xlsx sniffa valores como "09-13" ou "07/20" como datas e
+ * devolve o serial numérico do Excel em vez do texto original. Convertemos de
+ * volta para MM-DD (arredondando o serial — a conversão de string para data
+ * introduz um resíduo de poucos segundos que pode fazer o dia "vazar" para o
+ * dia anterior).
+ */
+function serialToMonthDay(serial: number): string | null {
+  const parsed = XLSX.SSF.parse_date_code(Math.round(serial));
+  if (!parsed) return null;
+  return `${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     await requireAdmin();
@@ -19,7 +32,9 @@ export async function POST(req: NextRequest) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const wb = XLSX.read(buffer, { type: "buffer" });
+    // codepage 65001 (UTF-8) — sem isso, CSV com acentos vem corrompido
+    // (o parser assume Latin-1 por padrão para texto puro).
+    const wb = XLSX.read(buffer, { type: "buffer", codepage: 65001 });
     const sheet = wb.Sheets[wb.SheetNames[0]];
     if (!sheet) {
       return NextResponse.json({ error: "Planilha vazia." }, { status: 400 });
@@ -36,14 +51,23 @@ export async function POST(req: NextRequest) {
             row["data_comemorativa"] ??
             "",
         ).trim();
-        let monthDay = String(
-          row["monthDay"] ?? row["dia"] ?? row["Dia"] ?? row["DIA"] ?? "",
-        ).trim();
+        const diaRaw =
+          row["monthDay"] ?? row["dia"] ?? row["Dia"] ?? row["DIA"];
+        let monthDay =
+          typeof diaRaw === "number"
+            ? (serialToMonthDay(diaRaw) ?? "")
+            : String(diaRaw ?? "").trim();
 
-        if (!monthDay && (row["data"] ?? row["Data"] ?? row["DATA"])) {
-          const raw = String(row["data"] ?? row["Data"] ?? row["DATA"]).trim();
-          const match = raw.match(/(\d{2})[\/\-](\d{2})/);
-          if (match) monthDay = `${match[1]}-${match[2]}`;
+        if (!monthDay) {
+          const dataRaw = row["data"] ?? row["Data"] ?? row["DATA"];
+          if (typeof dataRaw === "number") {
+            monthDay = serialToMonthDay(dataRaw) ?? "";
+          } else if (dataRaw != null) {
+            const raw = String(dataRaw).trim();
+            const match = raw.match(/(\d{2})[\/\-](\d{2})/);
+            // "data" é DD/MM (match[1]=dia, match[2]=mês) — monthDay interno é MM-DD.
+            if (match) monthDay = `${match[2]}-${match[1]}`;
+          }
         }
 
         if (!nome || !monthDay) return null;

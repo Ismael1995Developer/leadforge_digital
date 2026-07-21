@@ -10,6 +10,8 @@ import {
   Ticket,
   FileText,
   Sparkles,
+  Upload,
+  Download,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ServicoForm } from "./ServicoForm";
@@ -81,6 +83,9 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const [editCoupon, setEditCoupon] = useState<CouponDTO | null>(null);
   const [newContract, setNewContract] = useState(false);
   const [comboIA, setComboIA] = useState(false);
+  const [importingServices, setImportingServices] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<string | null>(null);
+  const serviceFileRef = useRef<HTMLInputElement>(null);
 
   const fetchAll = useCallback(async () => {
     if (firstLoad.current) {
@@ -142,6 +147,52 @@ export function Comercial({ space }: { space: SpaceConfig }) {
     fetchAll();
   };
 
+  const handleImportServices = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportingServices(true);
+    setImportFeedback(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/painel/servicos/importar", {
+        method: "POST",
+        body: fd,
+      });
+      const j = await res.json();
+      if (res.ok) {
+        const parts = [
+          `${j.created} criado(s)`,
+          `${j.skipped} já existente(s)`,
+        ];
+        if (j.errors?.length) parts.push(`${j.errors.length} com erro`);
+        setImportFeedback(`Importação concluída: ${parts.join(", ")}.`);
+        await fetchAll();
+      } else {
+        setImportFeedback(j.error ?? "Erro na importação.");
+      }
+    } finally {
+      setImportingServices(false);
+      if (serviceFileRef.current) serviceFileRef.current.value = "";
+    }
+  };
+
+  const downloadServiceTemplate = () => {
+    const csv =
+      "nome,categoria,tipo,recorrencia,preco_minimo,preco_ideal,preco_premium,faixa,descricao,ativo\n" +
+      "Gestão de Redes Sociais,Marketing,Recorrente,Mensal,700,1200,1800,,Gestão completa de posts e stories,Sim\n" +
+      "Diagnóstico de Presença Digital,Consultoria,Consultoria,,300,450,600,,Análise inicial do negócio,Sim\n";
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "servicos-modelo.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const statCards = [
     { label: "Serviços", value: stats?.services ?? 0 },
     { label: "Combos", value: stats?.combos ?? 0 },
@@ -179,6 +230,30 @@ export function Comercial({ space }: { space: SpaceConfig }) {
               <Sparkles className="h-4 w-4" />
               Sugerir com IA
             </button>
+          )}
+          {tab === "servicos" && (
+            <>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-400/30 px-4 py-2 text-sm font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10">
+                <Upload className="h-4 w-4" />
+                {importingServices ? "Importando..." : "Importar Excel/CSV"}
+                <input
+                  ref={serviceFileRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  className="hidden"
+                  onChange={handleImportServices}
+                  disabled={importingServices}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={downloadServiceTemplate}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+              >
+                <Download className="h-4 w-4" />
+                Modelo CSV
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -222,6 +297,12 @@ export function Comercial({ space }: { space: SpaceConfig }) {
         {tabBtn("cupons", "Cupons")}
         {tabBtn("contratos", "Contratos")}
       </div>
+
+      {tab === "servicos" && importFeedback && (
+        <p className="mb-4 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+          {importFeedback}
+        </p>
+      )}
 
       {loading ? (
         <p className="text-sm text-navy-100/40">Carregando catálogo...</p>

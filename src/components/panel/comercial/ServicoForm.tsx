@@ -26,6 +26,13 @@ import {
   type BillingType,
   type ComponentKind,
 } from "@/lib/precifica/catalogo-types";
+import { SERVICE_CATEGORIES } from "@/lib/precifica/categorias-servico";
+import {
+  TECHNICAL_AREAS,
+  getTechnicalArea,
+  type BillingAvailability,
+  type AreaBillingProfile,
+} from "@/lib/precifica/areas-tecnicas";
 
 interface ComponentRow {
   name: string;
@@ -61,21 +68,43 @@ interface OptionRef {
   name: string;
 }
 interface PrecificaOptions {
-  technicalAreas: OptionRef[];
   complexityProfiles: OptionRef[];
   slaProfiles: OptionRef[];
-  serviceCategories: OptionRef[];
+}
+
+/** Sufixo exibido na opção de periodicidade conforme a matriz da área. */
+const AVAILABILITY_SUFFIX: Record<BillingAvailability, string> = {
+  sim: "",
+  opcional: " · opcional",
+  raro: " · raro",
+  nao: " · não recomendado",
+};
+
+/** Disponibilidade de uma periodicidade (Recurrence) na matriz da área. */
+function recurrenceAvailability(
+  profile: AreaBillingProfile,
+  rec: Recurrence,
+): BillingAvailability | undefined {
+  return profile.periodicity[rec as keyof AreaBillingProfile["periodicity"]];
+}
+
+/** Tipo (ServiceType) sugerido a partir do tipo de cobrança da área. */
+function serviceTypeFor(
+  billingType: BillingType,
+  hasRecurrence: boolean,
+): ServiceType {
+  if (hasRecurrence) return "RECURRING";
+  if (billingType === "SETUP") return "SETUP";
+  return "ONE_OFF";
 }
 
 interface FormValues {
   name: string;
-  category: string;
   type: ServiceType;
   recurrence: Recurrence | "";
   minPrice: string;
   idealPrice: string;
   premiumPrice: string;
-  priceNote: string;
   description: string;
   active: boolean;
   // ---- Precifica Fase 2 (motor, opcional) ----
@@ -95,13 +124,11 @@ interface FormValues {
 
 const EMPTY: FormValues = {
   name: "",
-  category: "",
   type: "RECURRING",
   recurrence: "",
   minPrice: "",
   idealPrice: "",
   premiumPrice: "",
-  priceNote: "",
   description: "",
   active: true,
   categoryId: "",
@@ -109,7 +136,7 @@ const EMPTY: FormValues = {
   complexityId: "",
   slaId: "",
   billingType: "",
-  defaultHours: "",
+  defaultHours: "10",
   standardDeliveryDays: "",
   minimumDeliveryDays: "",
   includedRevisions: "",
@@ -122,14 +149,12 @@ function dtoToForm(s: ServiceDTO): FormValues {
   const numStr = (n: number | null) => (n != null ? String(n) : "");
   return {
     name: s.name,
-    category: s.category ?? "",
     type: s.type,
     recurrence: s.recurrence ?? "",
     minPrice: s.minPrice != null ? formatCurrencyValue(s.minPrice) : "",
     idealPrice: s.idealPrice != null ? formatCurrencyValue(s.idealPrice) : "",
     premiumPrice:
       s.premiumPrice != null ? formatCurrencyValue(s.premiumPrice) : "",
-    priceNote: s.priceNote ?? "",
     description: s.description ?? "",
     active: s.active,
     categoryId: s.categoryId ?? "",
@@ -137,7 +162,7 @@ function dtoToForm(s: ServiceDTO): FormValues {
     complexityId: s.complexityId ?? "",
     slaId: s.slaId ?? "",
     billingType: s.billingType ?? "",
-    defaultHours: numStr(s.defaultHours),
+    defaultHours: s.defaultHours != null ? numStr(s.defaultHours) : "10",
     standardDeliveryDays: numStr(s.standardDeliveryDays),
     minimumDeliveryDays: numStr(s.minimumDeliveryDays),
     includedRevisions: numStr(s.includedRevisions),
@@ -169,7 +194,6 @@ export function ServicoForm({
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
   const [options, setOptions] = useState<PrecificaOptions | null>(null);
-  const [showEngine, setShowEngine] = useState(false);
   const [components, setComponents] = useState<ComponentRow[]>([]);
   const [addons, setAddons] = useState<AddonRow[]>([]);
   const {
@@ -184,6 +208,10 @@ export function ServicoForm({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
   });
   const isRecurring = watch("type") === "RECURRING";
+  const watchedCategoryId = watch("categoryId");
+  const selectedCategory = SERVICE_CATEGORIES.find(
+    (c) => c.id === watchedCategoryId,
+  );
 
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quotePrices, setQuotePrices] = useState<{
@@ -198,6 +226,34 @@ export function ServicoForm({
   const watchedSla = watch("slaId");
   const watchedHours = watch("defaultHours");
   const watchedDirectCosts = watch("directCosts");
+  const watchedRecurrence = watch("recurrence");
+
+  // Perfil de cobrança recomendado para a área técnica selecionada.
+  const areaProfile = watchedArea
+    ? getTechnicalArea(watchedArea)?.billing
+    : undefined;
+  const recurrenceWarn =
+    areaProfile && watchedRecurrence
+      ? recurrenceAvailability(areaProfile, watchedRecurrence)
+      : undefined;
+
+  /**
+   * Ao trocar a área técnica, aplica o modelo recomendado (tipo de cobrança +
+   * periodicidade + tipo do serviço). Roda só na interação do usuário — não no
+   * carregamento de um serviço existente, que preserva o que foi salvo.
+   */
+  const areaReg = register("technicalAreaId");
+  const applyAreaDefaults = (areaId: string) => {
+    const billing = getTechnicalArea(areaId)?.billing;
+    if (!billing) return;
+    const rec = billing.suggestedRecurrence ?? "";
+    setValue("billingType", billing.suggestedBillingType);
+    setValue("recurrence", rec);
+    setValue(
+      "type",
+      serviceTypeFor(billing.suggestedBillingType, Boolean(rec)),
+    );
+  };
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -261,16 +317,6 @@ export function ServicoForm({
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => j && setOptions(j))
       .catch(() => {});
-    // Abre a seção do motor já expandida se o serviço editado usa algum campo.
-    if (
-      initial &&
-      (initial.technicalAreaId ||
-        initial.defaultHours != null ||
-        initial.complexityId ||
-        initial.billingType)
-    ) {
-      setShowEngine(true);
-    }
     // Ao editar, busca o detalhe completo (componentes/adicionais).
     if (initial) {
       fetch(`/api/painel/servicos/${initial.id}`)
@@ -289,7 +335,6 @@ export function ServicoForm({
                 technicalAreaId: c.technicalAreaId ?? "",
               })),
             );
-            setShowEngine(true);
           }
           if (s?.addons?.length) {
             setAddons(
@@ -300,7 +345,6 @@ export function ServicoForm({
                 recurring: a.recurring,
               })),
             );
-            setShowEngine(true);
           }
         })
         .catch(() => {});
@@ -378,15 +422,28 @@ export function ServicoForm({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className={labelCls} htmlFor="category">
-            Categoria
+          <label className={labelCls} htmlFor="categoryId">
+            Categoria *
           </label>
-          <input
-            id="category"
+          <select
+            id="categoryId"
             className={inputCls}
-            placeholder="tráfego, automação..."
-            {...register("category")}
-          />
+            {...register("categoryId")}
+          >
+            <option value="" className="bg-navy-950">
+              Selecione...
+            </option>
+            {SERVICE_CATEGORIES.map((c) => (
+              <option key={c.id} value={c.id} className="bg-navy-950">
+                {c.name}
+              </option>
+            ))}
+          </select>
+          {selectedCategory && (
+            <p className="mt-1 text-[11px] text-navy-100/40">
+              Ex.: {selectedCategory.example}
+            </p>
+          )}
         </div>
         <div>
           <label className={labelCls} htmlFor="type">
@@ -402,38 +459,37 @@ export function ServicoForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="recurrence">
-            Recorrência
-          </label>
-          <select
-            id="recurrence"
-            disabled={!isRecurring}
-            className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-45`}
-            {...register("recurrence")}
-          >
-            <option value="" className="bg-navy-950">
-              Sem recorrência
-            </option>
-            {RECURRENCES.map((r) => (
+      <div>
+        <label className={labelCls} htmlFor="recurrence">
+          Recorrência
+        </label>
+        <select
+          id="recurrence"
+          disabled={!isRecurring}
+          className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-45`}
+          {...register("recurrence")}
+        >
+          <option value="" className="bg-navy-950">
+            Sem recorrência
+          </option>
+          {RECURRENCES.map((r) => {
+            const avail = areaProfile
+              ? recurrenceAvailability(areaProfile, r)
+              : undefined;
+            return (
               <option key={r} value={r} className="bg-navy-950">
                 {RECURRENCE_LABELS[r]}
+                {avail ? AVAILABILITY_SUFFIX[avail] : ""}
               </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="priceNote">
-            Faixa (texto livre)
-          </label>
-          <input
-            id="priceNote"
-            className={inputCls}
-            placeholder="Ex.: R$ 700–1.200/mês"
-            {...register("priceNote")}
-          />
-        </div>
+            );
+          })}
+        </select>
+        {recurrenceWarn === "nao" && (
+          <p className="mt-1 text-[11px] text-amber-400/80">
+            Periodicidade não recomendada para esta área — o serviço costuma ser
+            faturado mensalmente.
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -472,457 +528,437 @@ export function ServicoForm({
 
       {/* ---- Precificação (motor de cálculo) — opcional ---- */}
       <div className="rounded-xl border border-white/10 bg-white/5">
-        <button
-          type="button"
-          onClick={() => setShowEngine((v) => !v)}
-          className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-white"
-        >
-          <span>
-            Calculadora de preços{" "}
-            <span className="text-[11px] font-normal text-navy-100/40">
-              (preencha horas para calcular automaticamente)
-            </span>
+        <div className="px-4 py-3 text-sm font-medium text-white">
+          Calculadora de preços{" "}
+          <span className="text-[11px] font-normal text-navy-100/40">
+            (preencha horas para calcular automaticamente)
           </span>
-          <span className="text-navy-100/50">{showEngine ? "−" : "+"}</span>
-        </button>
-        {showEngine && (
-          <div className="space-y-4 border-t border-white/10 p-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className={labelCls} htmlFor="categoryId">
-                  Categoria de serviço
-                </label>
-                <select
-                  id="categoryId"
-                  className={inputCls}
-                  {...register("categoryId")}
-                >
-                  <option value="" className="bg-navy-950">
-                    —
-                  </option>
-                  {options?.serviceCategories.map((o) => (
-                    <option key={o.id} value={o.id} className="bg-navy-950">
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={labelCls} htmlFor="technicalAreaId">
-                  Área técnica principal
-                </label>
-                <select
-                  id="technicalAreaId"
-                  className={inputCls}
-                  {...register("technicalAreaId")}
-                >
-                  <option value="" className="bg-navy-950">
-                    —
-                  </option>
-                  {options?.technicalAreas.map((o) => (
-                    <option key={o.id} value={o.id} className="bg-navy-950">
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label className={labelCls} htmlFor="billingType">
-                  Tipo de cobrança
-                </label>
-                <select
-                  id="billingType"
-                  className={inputCls}
-                  {...register("billingType")}
-                >
-                  <option value="" className="bg-navy-950">
-                    —
-                  </option>
-                  {BILLING_TYPES.map((b) => (
-                    <option key={b} value={b} className="bg-navy-950">
-                      {BILLING_TYPE_LABELS[b]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={labelCls} htmlFor="complexityId">
-                  Complexidade padrão
-                </label>
-                <select
-                  id="complexityId"
-                  className={inputCls}
-                  {...register("complexityId")}
-                >
-                  <option value="" className="bg-navy-950">
-                    —
-                  </option>
-                  {options?.complexityProfiles.map((o) => (
-                    <option key={o.id} value={o.id} className="bg-navy-950">
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={labelCls} htmlFor="slaId">
-                  SLA padrão
-                </label>
-                <select id="slaId" className={inputCls} {...register("slaId")}>
-                  <option value="" className="bg-navy-950">
-                    —
-                  </option>
-                  {options?.slaProfiles.map((o) => (
-                    <option key={o.id} value={o.id} className="bg-navy-950">
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <div>
-                <label className={labelCls} htmlFor="defaultHours">
-                  Horas estimadas
-                </label>
-                <input
-                  id="defaultHours"
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  className={inputCls}
-                  placeholder="0"
-                  {...register("defaultHours")}
-                />
-              </div>
-              <div>
-                <label className={labelCls} htmlFor="standardDeliveryDays">
-                  Prazo padrão (dias)
-                </label>
-                <input
-                  id="standardDeliveryDays"
-                  type="number"
-                  min="0"
-                  className={inputCls}
-                  placeholder="7"
-                  {...register("standardDeliveryDays")}
-                />
-              </div>
-              <div>
-                <label className={labelCls} htmlFor="minimumDeliveryDays">
-                  Prazo mínimo (dias)
-                </label>
-                <input
-                  id="minimumDeliveryDays"
-                  type="number"
-                  min="0"
-                  className={inputCls}
-                  placeholder="1"
-                  {...register("minimumDeliveryDays")}
-                />
-              </div>
-              <div>
-                <label className={labelCls} htmlFor="includedRevisions">
-                  Alterações incluídas
-                </label>
-                <input
-                  id="includedRevisions"
-                  type="number"
-                  min="0"
-                  className={inputCls}
-                  placeholder="2"
-                  {...register("includedRevisions")}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <CurrencyField
-                control={control}
-                name="directCosts"
-                label="Custos diretos padrão (R$)"
-                error={errors.directCosts?.message}
-              />
-            </div>
-
-            {(quoteLoading || quotePrices) && (
-              <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-3">
-                {quoteLoading ? (
-                  <p className="text-xs text-navy-100/50">
-                    Calculando preços...
-                  </p>
-                ) : quotePrices ? (
-                  <div className="space-y-1">
-                    <p className="text-[11px] font-medium text-emerald-400">
-                      Preços calculados pelo motor
-                    </p>
-                    <div className="flex flex-wrap gap-4 text-xs">
-                      <span className="text-navy-100/60">
-                        Mínimo:{" "}
-                        <span className="font-semibold text-white">
-                          {brl.format(quotePrices.minimo)}
-                        </span>
-                      </span>
-                      <span className="text-navy-100/60">
-                        Ideal:{" "}
-                        <span className="font-semibold text-emerald-400">
-                          {brl.format(quotePrices.recomendado)}
-                        </span>
-                      </span>
-                      <span className="text-navy-100/60">
-                        Premium:{" "}
-                        <span className="font-semibold text-white">
-                          {brl.format(quotePrices.premium)}
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            )}
-
+        </div>
+        <div className="space-y-4 border-t border-white/10 p-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className={labelCls} htmlFor="commercialDescription">
-                Descrição comercial (vai para a proposta)
+              <label className={labelCls} htmlFor="technicalAreaId">
+                Área técnica principal
               </label>
-              <textarea
-                id="commercialDescription"
-                rows={2}
-                className={`${inputCls} resize-none`}
-                placeholder="Texto voltado ao cliente..."
-                {...register("commercialDescription")}
-              />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="internalDescription">
-                Descrição interna (não aparece na proposta)
-              </label>
-              <textarea
-                id="internalDescription"
-                rows={2}
-                className={`${inputCls} resize-none`}
-                placeholder="Anotações internas, escopo técnico..."
-                {...register("internalDescription")}
-              />
-            </div>
-
-            {/* ---- Componentes (§9) ---- */}
-            <div className="border-t border-white/10 pt-3">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-xs font-semibold text-white">
-                  Componentes{" "}
-                  <span className="font-normal text-navy-100/40">
-                    (o serviço é a soma dos componentes)
-                  </span>
+              <select
+                id="technicalAreaId"
+                className={inputCls}
+                {...areaReg}
+                onChange={(e) => {
+                  areaReg.onChange(e);
+                  applyAreaDefaults(e.target.value);
+                }}
+              >
+                <option value="" className="bg-navy-950">
+                  —
+                </option>
+                {TECHNICAL_AREAS.map((a) => (
+                  <option key={a.id} value={a.id} className="bg-navy-950">
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+              {areaProfile && (
+                <p className="mt-1 text-[11px] text-navy-100/40">
+                  Modelo recomendado: {areaProfile.modelLabel}
+                  {areaProfile.hasSetup === "sim"
+                    ? " · com setup"
+                    : areaProfile.hasSetup === "opcional"
+                      ? " · setup opcional"
+                      : ""}
                 </p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setComponents((c) => [...c, { ...EMPTY_COMPONENT }])
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-medium text-navy-100/70 hover:bg-white/5 hover:text-white"
-                >
-                  <Plus className="h-3 w-3" /> Componente
-                </button>
-              </div>
-              {components.length === 0 ? (
-                <p className="text-[11px] text-navy-100/30">
-                  Nenhum componente. Opcional — use para compor o preço por
-                  partes.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {components.map((c, i) => (
-                    <div
-                      key={i}
-                      className="grid grid-cols-12 gap-2 rounded-lg border border-white/10 bg-navy-950/40 p-2"
-                    >
-                      <input
-                        className={`${inputCls} col-span-4`}
-                        placeholder="Nome do componente"
-                        value={c.name}
-                        onChange={(e) =>
-                          setComponents((rows) =>
-                            rows.map((r, j) =>
-                              j === i ? { ...r, name: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                      <select
-                        className={`${inputCls} col-span-3`}
-                        value={c.kind}
-                        onChange={(e) =>
-                          setComponents((rows) =>
-                            rows.map((r, j) =>
-                              j === i
-                                ? {
-                                    ...r,
-                                    kind: e.target.value as ComponentKind,
-                                  }
-                                : r,
-                            ),
-                          )
-                        }
-                      >
-                        {COMPONENT_KINDS.map((k) => (
-                          <option key={k} value={k} className="bg-navy-950">
-                            {COMPONENT_KIND_LABELS[k]}
-                          </option>
-                        ))}
-                      </select>
-                      {c.kind === "HOURS" ? (
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          className={`${inputCls} col-span-2`}
-                          placeholder="horas"
-                          value={c.hours}
-                          onChange={(e) =>
-                            setComponents((rows) =>
-                              rows.map((r, j) =>
-                                j === i ? { ...r, hours: e.target.value } : r,
-                              ),
-                            )
-                          }
-                        />
-                      ) : (
-                        <div className="col-span-2">
-                          <CurrencyInput
-                            value={c.unitPrice}
-                            onChange={(v) =>
-                              setComponents((rows) =>
-                                rows.map((r, j) =>
-                                  j === i ? { ...r, unitPrice: v } : r,
-                                ),
-                              )
-                            }
-                          />
-                        </div>
-                      )}
-                      <input
-                        type="number"
-                        min="1"
-                        className={`${inputCls} col-span-2`}
-                        placeholder="qtd"
-                        value={c.defaultQuantity}
-                        onChange={(e) =>
-                          setComponents((rows) =>
-                            rows.map((r, j) =>
-                              j === i
-                                ? { ...r, defaultQuantity: e.target.value }
-                                : r,
-                            ),
-                          )
-                        }
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setComponents((rows) =>
-                            rows.filter((_, j) => j !== i),
-                          )
-                        }
-                        className="col-span-1 flex items-center justify-center rounded-lg text-red-300/70 hover:bg-white/5 hover:text-red-300"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
               )}
             </div>
+            <div>
+              <label className={labelCls} htmlFor="billingType">
+                Tipo de cobrança
+              </label>
+              <select
+                id="billingType"
+                className={inputCls}
+                {...register("billingType")}
+              >
+                <option value="" className="bg-navy-950">
+                  —
+                </option>
+                {BILLING_TYPES.map((b) => (
+                  <option key={b} value={b} className="bg-navy-950">
+                    {BILLING_TYPE_LABELS[b]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
-            {/* ---- Adicionais opcionais ---- */}
-            <div className="border-t border-white/10 pt-3">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-xs font-semibold text-white">
-                  Adicionais{" "}
-                  <span className="font-normal text-navy-100/40">
-                    (itens opcionais que o cliente pode contratar)
-                  </span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setAddons((a) => [...a, { ...EMPTY_ADDON }])}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-medium text-navy-100/70 hover:bg-white/5 hover:text-white"
-                >
-                  <Plus className="h-3 w-3" /> Adicional
-                </button>
-              </div>
-              {addons.length === 0 ? (
-                <p className="text-[11px] text-navy-100/30">
-                  Nenhum adicional.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {addons.map((a, i) => (
-                    <div
-                      key={i}
-                      className="grid grid-cols-12 items-center gap-2 rounded-lg border border-white/10 bg-navy-950/40 p-2"
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls} htmlFor="complexityId">
+                Complexidade padrão
+              </label>
+              <select
+                id="complexityId"
+                className={inputCls}
+                {...register("complexityId")}
+              >
+                <option value="" className="bg-navy-950">
+                  —
+                </option>
+                {options?.complexityProfiles.map((o) => (
+                  <option key={o.id} value={o.id} className="bg-navy-950">
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="slaId">
+                SLA padrão
+              </label>
+              <select id="slaId" className={inputCls} {...register("slaId")}>
+                <option value="" className="bg-navy-950">
+                  —
+                </option>
+                {options?.slaProfiles.map((o) => (
+                  <option key={o.id} value={o.id} className="bg-navy-950">
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div>
+              <label className={labelCls} htmlFor="defaultHours">
+                Horas estimadas
+              </label>
+              <input
+                id="defaultHours"
+                type="number"
+                step="0.5"
+                min="0"
+                className={inputCls}
+                placeholder="0"
+                {...register("defaultHours")}
+              />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="standardDeliveryDays">
+                Prazo padrão (dias)
+              </label>
+              <input
+                id="standardDeliveryDays"
+                type="number"
+                min="0"
+                className={inputCls}
+                placeholder="7"
+                {...register("standardDeliveryDays")}
+              />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="minimumDeliveryDays">
+                Prazo mínimo (dias)
+              </label>
+              <input
+                id="minimumDeliveryDays"
+                type="number"
+                min="0"
+                className={inputCls}
+                placeholder="1"
+                {...register("minimumDeliveryDays")}
+              />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="includedRevisions">
+                Alterações incluídas
+              </label>
+              <input
+                id="includedRevisions"
+                type="number"
+                min="0"
+                className={inputCls}
+                placeholder="2"
+                {...register("includedRevisions")}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <CurrencyField
+              control={control}
+              name="directCosts"
+              label="Custos diretos padrão (R$)"
+              error={errors.directCosts?.message}
+            />
+          </div>
+
+          {(quoteLoading || quotePrices) && (
+            <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-3">
+              {quoteLoading ? (
+                <p className="text-xs text-navy-100/50">Calculando preços...</p>
+              ) : quotePrices ? (
+                <div className="space-y-1">
+                  <p className="text-[11px] font-medium text-emerald-400">
+                    Preços calculados pelo motor
+                  </p>
+                  <div className="flex flex-wrap gap-4 text-xs">
+                    <span className="text-navy-100/60">
+                      Mínimo:{" "}
+                      <span className="font-semibold text-white">
+                        {brl.format(quotePrices.minimo)}
+                      </span>
+                    </span>
+                    <span className="text-navy-100/60">
+                      Ideal:{" "}
+                      <span className="font-semibold text-emerald-400">
+                        {brl.format(quotePrices.recomendado)}
+                      </span>
+                    </span>
+                    <span className="text-navy-100/60">
+                      Premium:{" "}
+                      <span className="font-semibold text-white">
+                        {brl.format(quotePrices.premium)}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          )}
+
+          <div>
+            <label className={labelCls} htmlFor="commercialDescription">
+              Descrição comercial (vai para a proposta)
+            </label>
+            <textarea
+              id="commercialDescription"
+              rows={2}
+              className={`${inputCls} resize-none`}
+              placeholder="Texto voltado ao cliente..."
+              {...register("commercialDescription")}
+            />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="internalDescription">
+              Descrição interna (não aparece na proposta)
+            </label>
+            <textarea
+              id="internalDescription"
+              rows={2}
+              className={`${inputCls} resize-none`}
+              placeholder="Anotações internas, escopo técnico..."
+              {...register("internalDescription")}
+            />
+          </div>
+
+          {/* ---- Componentes (§9) ---- */}
+          <div className="border-t border-white/10 pt-3">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-xs font-semibold text-white">
+                Componentes{" "}
+                <span className="font-normal text-navy-100/40">
+                  (o serviço é a soma dos componentes)
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setComponents((c) => [...c, { ...EMPTY_COMPONENT }])
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-medium text-navy-100/70 hover:bg-white/5 hover:text-white"
+              >
+                <Plus className="h-3 w-3" /> Componente
+              </button>
+            </div>
+            {components.length === 0 ? (
+              <p className="text-[11px] text-navy-100/30">
+                Nenhum componente. Opcional — use para compor o preço por
+                partes.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {components.map((c, i) => (
+                  <div
+                    key={i}
+                    className="grid grid-cols-12 gap-2 rounded-lg border border-white/10 bg-navy-950/40 p-2"
+                  >
+                    <input
+                      className={`${inputCls} col-span-4`}
+                      placeholder="Nome do componente"
+                      value={c.name}
+                      onChange={(e) =>
+                        setComponents((rows) =>
+                          rows.map((r, j) =>
+                            j === i ? { ...r, name: e.target.value } : r,
+                          ),
+                        )
+                      }
+                    />
+                    <select
+                      className={`${inputCls} col-span-3`}
+                      value={c.kind}
+                      onChange={(e) =>
+                        setComponents((rows) =>
+                          rows.map((r, j) =>
+                            j === i
+                              ? {
+                                  ...r,
+                                  kind: e.target.value as ComponentKind,
+                                }
+                              : r,
+                          ),
+                        )
+                      }
                     >
+                      {COMPONENT_KINDS.map((k) => (
+                        <option key={k} value={k} className="bg-navy-950">
+                          {COMPONENT_KIND_LABELS[k]}
+                        </option>
+                      ))}
+                    </select>
+                    {c.kind === "HOURS" ? (
                       <input
-                        className={`${inputCls} col-span-5`}
-                        placeholder="Nome do adicional"
-                        value={a.name}
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        className={`${inputCls} col-span-2`}
+                        placeholder="horas"
+                        value={c.hours}
                         onChange={(e) =>
-                          setAddons((rows) =>
+                          setComponents((rows) =>
                             rows.map((r, j) =>
-                              j === i ? { ...r, name: e.target.value } : r,
+                              j === i ? { ...r, hours: e.target.value } : r,
                             ),
                           )
                         }
                       />
-                      <div className="col-span-4">
+                    ) : (
+                      <div className="col-span-2">
                         <CurrencyInput
-                          value={a.price}
+                          value={c.unitPrice}
                           onChange={(v) =>
-                            setAddons((rows) =>
+                            setComponents((rows) =>
                               rows.map((r, j) =>
-                                j === i ? { ...r, price: v } : r,
+                                j === i ? { ...r, unitPrice: v } : r,
                               ),
                             )
                           }
                         />
                       </div>
-                      <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-navy-100/60">
-                        <input
-                          type="checkbox"
-                          checked={a.recurring}
-                          onChange={(e) =>
-                            setAddons((rows) =>
-                              rows.map((r, j) =>
-                                j === i
-                                  ? { ...r, recurring: e.target.checked }
-                                  : r,
-                              ),
-                            )
-                          }
-                          className="h-3.5 w-3.5 rounded border-white/20 bg-navy-950"
-                        />
-                        mensal
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAddons((rows) => rows.filter((_, j) => j !== i))
-                        }
-                        className="col-span-1 flex items-center justify-center rounded-lg text-red-300/70 hover:bg-white/5 hover:text-red-300"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                    )}
+                    <input
+                      type="number"
+                      min="1"
+                      className={`${inputCls} col-span-2`}
+                      placeholder="qtd"
+                      value={c.defaultQuantity}
+                      onChange={(e) =>
+                        setComponents((rows) =>
+                          rows.map((r, j) =>
+                            j === i
+                              ? { ...r, defaultQuantity: e.target.value }
+                              : r,
+                          ),
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setComponents((rows) => rows.filter((_, j) => j !== i))
+                      }
+                      className="col-span-1 flex items-center justify-center rounded-lg text-red-300/70 hover:bg-white/5 hover:text-red-300"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        )}
+
+          {/* ---- Adicionais opcionais ---- */}
+          <div className="border-t border-white/10 pt-3">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-xs font-semibold text-white">
+                Adicionais{" "}
+                <span className="font-normal text-navy-100/40">
+                  (itens opcionais que o cliente pode contratar)
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setAddons((a) => [...a, { ...EMPTY_ADDON }])}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-medium text-navy-100/70 hover:bg-white/5 hover:text-white"
+              >
+                <Plus className="h-3 w-3" /> Adicional
+              </button>
+            </div>
+            {addons.length === 0 ? (
+              <p className="text-[11px] text-navy-100/30">Nenhum adicional.</p>
+            ) : (
+              <div className="space-y-2">
+                {addons.map((a, i) => (
+                  <div
+                    key={i}
+                    className="grid grid-cols-12 items-center gap-2 rounded-lg border border-white/10 bg-navy-950/40 p-2"
+                  >
+                    <input
+                      className={`${inputCls} col-span-5`}
+                      placeholder="Nome do adicional"
+                      value={a.name}
+                      onChange={(e) =>
+                        setAddons((rows) =>
+                          rows.map((r, j) =>
+                            j === i ? { ...r, name: e.target.value } : r,
+                          ),
+                        )
+                      }
+                    />
+                    <div className="col-span-4">
+                      <CurrencyInput
+                        value={a.price}
+                        onChange={(v) =>
+                          setAddons((rows) =>
+                            rows.map((r, j) =>
+                              j === i ? { ...r, price: v } : r,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                    <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-navy-100/60">
+                      <input
+                        type="checkbox"
+                        checked={a.recurring}
+                        onChange={(e) =>
+                          setAddons((rows) =>
+                            rows.map((r, j) =>
+                              j === i
+                                ? { ...r, recurring: e.target.checked }
+                                : r,
+                            ),
+                          )
+                        }
+                        className="h-3.5 w-3.5 rounded border-white/20 bg-navy-950"
+                      />
+                      mensal
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAddons((rows) => rows.filter((_, j) => j !== i))
+                      }
+                      className="col-span-1 flex items-center justify-center rounded-lg text-red-300/70 hover:bg-white/5 hover:text-red-300"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       <label className="flex items-center gap-2 text-sm text-navy-100/70">

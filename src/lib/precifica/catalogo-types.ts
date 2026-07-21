@@ -56,13 +56,6 @@ export const COMPONENT_KIND_LABELS: Record<ComponentKind, string> = {
 
 // ----------------------------- DTOs -----------------------------
 
-export interface ServiceCategoryDTO {
-  id: string;
-  name: string;
-  position: number;
-  active: boolean;
-}
-
 export interface SlaProfileDTO {
   id: string;
   name: string;

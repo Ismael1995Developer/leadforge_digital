@@ -1,7 +1,7 @@
 /**
- * GET /api/painel/precifica/opcoes — listas leves (id+nome) de áreas técnicas
- * (constantes), perfis de complexidade (constantes), perfis de SLA e categorias
- * de serviço, para popular selects no formulário de serviço.
+ * GET /api/painel/precifica/opcoes — listas leves (id+nome) de áreas técnicas,
+ * complexidade e categorias de serviço (todas constantes fixas) e perfis de
+ * SLA (DB), para popular selects no formulário de serviço.
  * Somente requireAuth (comercial também usa).
  */
 
@@ -10,10 +10,8 @@ import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { TECHNICAL_AREAS } from "@/lib/precifica/areas-tecnicas";
 import { COMPLEXITY_PROFILES } from "@/lib/precifica/complexidade";
-import {
-  listSlaProfiles,
-  listServiceCategories,
-} from "@/lib/precifica/catalogo";
+import { SERVICE_CATEGORIES } from "@/lib/precifica/categorias-servico";
+import { listSlaProfiles } from "@/lib/precifica/catalogo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,10 +19,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await requireAuth();
-    const [sla, categories] = await Promise.all([
-      listSlaProfiles(),
-      listServiceCategories(),
-    ]);
+    const sla = await listSlaProfiles();
     return NextResponse.json({
       technicalAreas: TECHNICAL_AREAS.map((a) => ({
         id: a.id,
@@ -45,9 +40,11 @@ export async function GET() {
           additionalPct: s.additionalPct,
           requiresApproval: s.requiresApproval,
         })),
-      serviceCategories: categories
-        .filter((c) => c.active)
-        .map((c) => ({ id: c.id, name: c.name })),
+      serviceCategories: SERVICE_CATEGORIES.map((c) => ({
+        id: c.id,
+        name: c.name,
+        example: c.example,
+      })),
     });
   } catch (error) {
     return handleApiError(error);

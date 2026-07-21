@@ -11,6 +11,7 @@ import { handleApiError } from "@/lib/api";
 import { importServices } from "@/lib/comercial/repository";
 import { createServiceSchema } from "@/lib/comercial/validation";
 import { SERVICE_TYPE_LABELS, RECURRENCE_LABELS } from "@/lib/comercial/types";
+import { SERVICE_CATEGORIES } from "@/lib/precifica/categorias-servico";
 import * as XLSX from "xlsx";
 
 export const runtime = "nodejs";
@@ -30,6 +31,17 @@ const RECURRENCE_BY_LABEL = new Map(
     code,
   ]),
 );
+const CATEGORY_BY_LABEL = new Map(
+  SERVICE_CATEGORIES.map((c) => [c.name.toLowerCase(), c.id]),
+);
+
+function resolveCategory(raw: unknown): string | undefined {
+  const v = String(raw ?? "").trim();
+  if (!v) return undefined;
+  if (SERVICE_CATEGORIES.some((c) => c.id === v.toLowerCase()))
+    return v.toLowerCase();
+  return CATEGORY_BY_LABEL.get(v.toLowerCase());
+}
 
 /** Lê uma coluna aceitando variações de caixa (nome/Nome/NOME). */
 function pick(row: Record<string, unknown>, key: string): unknown {
@@ -94,7 +106,7 @@ export async function POST(req: NextRequest) {
 
       const raw = {
         name,
-        category: pick(row, "categoria"),
+        categoryId: resolveCategory(pick(row, "categoria")),
         type: resolveEnum(pick(row, "tipo"), TYPE_CODES, TYPE_BY_LABEL),
         recurrence: resolveEnum(
           pick(row, "recorrencia"),

@@ -126,13 +126,16 @@ export function PropostaDetail({
   const rHours = Number(String(realizedHours).replace(",", ".")) || 0;
   const rCost = Number(String(realizedCost).replace(",", ".")) || 0;
   const realizedTotalCost = snap ? rHours * snap.hourlyCost + rCost : 0;
+  // SLA só está embutido no preço quando o tier vendido foi o premium.
+  const slaFactor =
+    snap && snap.selectedTier === "premium" ? 1 + snap.slaPct : 1;
   const realizedMargin =
     snap && proposal.total > 0
       ? 1 -
         snap.taxRate -
         snap.commission -
         (snap.financialFee ?? 0) -
-        realizedTotalCost / (proposal.total / (1 + snap.slaPct))
+        realizedTotalCost / (proposal.total / slaFactor)
       : null;
 
   const whatsappUrl = () => {

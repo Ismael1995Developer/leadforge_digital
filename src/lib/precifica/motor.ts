@@ -6,9 +6,12 @@
  *   3. custo total preliminar = + custos diretos + custos de terceiros
  *   4. reserva = preliminar × %reserva; custo total = preliminar + reserva
  *   5. preço-base = custo total ÷ (1 − margem − impostos − comissão)
- *   6. preço com SLA = base × (1 + %SLA)
- *   7. preço final = com SLA − desconto; recalcula margem
+ *   6. preço final = base − desconto; recalcula margem
  * Gera 3 preços: mínimo (margem mínima), recomendado (margem padrão), premium.
+ * O adicional de SLA (§12.1) incide SÓ sobre o premium — é o valor de "pague
+ * mais para priorizar": ao selecionar um SLA com urgência (Prioritário/
+ * Urgente/Crítico), o premium sobe proporcionalmente; mínimo/recomendado
+ * ficam no ritmo normal, sem o adicional.
  * NÃO acessa banco — recebe todo o contexto já resolvido (ver simulate() no
  * repository). Ver memory leadforge-precifica.
  */
@@ -128,19 +131,17 @@ export function computeQuote(
     Math.max(ctx.defaultMargin, maxViableMargin),
   );
 
-  const withSla = (base: number) => base * (1 + ctx.slaPct);
-
   const prices = {
     minimo: roundToRule(
-      withSla(basePriceForMargin(totalCost, ctx.minimumMargin, ctx)),
+      basePriceForMargin(totalCost, ctx.minimumMargin, ctx),
       ctx.roundingRule,
     ),
     recomendado: roundToRule(
-      withSla(basePriceForMargin(totalCost, ctx.defaultMargin, ctx)),
+      basePriceForMargin(totalCost, ctx.defaultMargin, ctx),
       ctx.roundingRule,
     ),
     premium: roundToRule(
-      withSla(basePriceForMargin(totalCost, premiumMargin, ctx)),
+      basePriceForMargin(totalCost, premiumMargin, ctx) * (1 + ctx.slaPct),
       ctx.roundingRule,
     ),
   };
@@ -150,7 +151,11 @@ export function computeQuote(
   const discount = params.discount ?? 0;
   const finalPrice = Math.max(0, round2(selectedPrice - discount));
 
-  const priceBeforeSla = finalPrice / (1 + ctx.slaPct);
+  // O adicional de SLA só está embutido no preço quando o tier selecionado é
+  // o premium (única faixa que carrega o adicional) — precisa ser removido
+  // antes de recalcular a margem efetiva.
+  const slaFactor = selectedTier === "premium" ? 1 + ctx.slaPct : 1;
+  const priceBeforeSla = finalPrice / slaFactor;
   const effectiveMargin =
     priceBeforeSla > 0
       ? 1 - ctx.taxRate - ctx.commission - totalCost / priceBeforeSla

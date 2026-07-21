@@ -12,6 +12,16 @@
  * mais para priorizar": ao selecionar um SLA com urgência (Prioritário/
  * Urgente/Crítico), o premium sobe proporcionalmente; mínimo/recomendado
  * ficam no ritmo normal, sem o adicional.
+ *
+ * Precificação por componente (Fase 3 do catálogo dinâmico, §4/§6): quando o
+ * serviço tem componentes, o custo de mão de obra passa a ser a SOMA de cada
+ * componente HOURS usando o fator técnico da SUA PRÓPRIA área (em vez do
+ * fator único do serviço todo) — mais preciso quando um serviço mistura
+ * especialidades (ex.: campanha de tráfego com criativos de Design).
+ * Componentes não-HOURS (UNIT/RECURRING/YEARLY) não são horas de trabalho;
+ * somam como custo direto (unitPrice × quantidade), igual a `directCosts`.
+ * Sem componentes, o cálculo cai no fator único do contexto (compatível).
+ *
  * NÃO acessa banco — recebe todo o contexto já resolvido (ver simulate() no
  * repository). Ver memory leadforge-precifica.
  */
@@ -33,6 +43,18 @@ export interface QuoteContext {
   roundingRule: number; // múltiplos de N reais (0 = sem arredondamento)
 }
 
+/**
+ * Componente já resolvido (fator de área calculado a partir do
+ * technicalAreaId próprio, ou o do serviço quando ausente — ver simulate()).
+ */
+export interface QuoteComponentInput {
+  kind: "HOURS" | "UNIT" | "RECURRING" | "YEARLY";
+  hours?: number;
+  unitPrice?: number;
+  quantity: number;
+  areaFactor: number;
+}
+
 /** Parâmetros da simulação (quantidades e valores informados). */
 export interface QuoteParams {
   hours: number;
@@ -40,6 +62,8 @@ export interface QuoteParams {
   thirdPartyCosts?: number;
   discount?: number; // desconto em reais sobre o preço selecionado
   selectedTier?: PriceTier; // qual preço vira o "final" (default recomendado)
+  /** Presente e não-vazio → precifica por componente (ver cabeçalho). */
+  components?: QuoteComponentInput[];
 }
 
 export type PriceTier = "minimo" | "recomendado" | "premium";
@@ -112,14 +136,46 @@ export function computeQuote(
         "horas produtivas em Configurações → Precificação.",
     );
   }
-  if (params.hours <= 0) {
+  const components = params.components ?? [];
+  const hasComponents = components.length > 0;
+  if (!hasComponents && params.hours <= 0) {
     throw new BadRequestError("Informe as horas estimadas (maior que zero).");
   }
 
-  const hourlyCost = ctx.baseCostPerHour * ctx.areaFactor;
-  const laborCost = params.hours * hourlyCost;
+  // Sem componentes: um fator de área único pro serviço inteiro (compatível
+  // com o cálculo original). Com componentes: soma cada HOURS pelo custo da
+  // SUA área; UNIT/RECURRING/YEARLY somam como custo direto (não são horas).
+  let laborCost: number;
+  let effectiveHours: number;
+  let componentDirectCosts = 0;
+  if (hasComponents) {
+    let hoursCost = 0;
+    let hoursSum = 0;
+    for (const c of components) {
+      const qty = c.quantity > 0 ? c.quantity : 1;
+      if (c.kind === "HOURS") {
+        const h = (c.hours ?? 0) * qty;
+        hoursSum += h;
+        hoursCost += h * ctx.baseCostPerHour * c.areaFactor;
+      } else {
+        componentDirectCosts += (c.unitPrice ?? 0) * qty;
+      }
+    }
+    laborCost = hoursCost;
+    effectiveHours = hoursSum;
+  } else {
+    laborCost = params.hours * ctx.baseCostPerHour * ctx.areaFactor;
+    effectiveHours = params.hours;
+  }
+  // Custo-hora médio efetivo — informativo (não há um fator único quando os
+  // componentes usam áreas diferentes).
+  const hourlyCost =
+    effectiveHours > 0
+      ? laborCost / effectiveHours
+      : ctx.baseCostPerHour * ctx.areaFactor;
+
   const adjustedCost = laborCost * ctx.complexityMultiplier;
-  const directCosts = params.directCosts ?? 0;
+  const directCosts = (params.directCosts ?? 0) + componentDirectCosts;
   const thirdPartyCosts = params.thirdPartyCosts ?? 0;
   const preliminaryCost = adjustedCost + directCosts + thirdPartyCosts;
   const reserve = preliminaryCost * ctx.operationalReserve;
@@ -163,7 +219,7 @@ export function computeQuote(
   const requiresApproval = effectiveMargin < ctx.minimumMargin;
 
   return {
-    hours: params.hours,
+    hours: effectiveHours,
     hourlyCost: round2(hourlyCost),
     laborCost: round2(laborCost),
     adjustedCost: round2(adjustedCost),

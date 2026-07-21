@@ -1645,6 +1645,7 @@ model ServiceComponent {
   unitPrice       Decimal?      @db.Decimal(10, 2) // p/ kind UNIT/RECURRING/YEARLY
   defaultQuantity Int           @default(1)
   technicalAreaId String? // soft-FK; sobrepõe a área do serviço p/ este componente
+  consolidatable  Boolean       @default(false) // §11: pode ser consolidado (1x só) num combo
   position        Int           @default(0)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -1652,6 +1653,30 @@ model ServiceComponent {
   service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
   @@index([serviceId])
+}
+
+// Modelo-base de componente reutilizável (§6) — biblioteca pra montar
+// serviços rápido sem digitar tudo de novo (ex.: "Post estático", "Reunião
+// mensal"). Aplicar um modelo só copia os valores pra um ServiceComponent
+// novo; não há vínculo permanente entre os dois.
+model ComponentTemplate {
+  id              String        @id @default(cuid())
+  tenantId        String        @default("leadforge")
+  space           String        @default("marketing")
+  name            String
+  kind            ComponentKind @default(UNIT)
+  hours           Decimal?      @db.Decimal(8, 2)
+  unitPrice       Decimal?      @db.Decimal(10, 2)
+  defaultQuantity Int           @default(1)
+  technicalAreaId String?
+  consolidatable  Boolean       @default(false)
+  position        Int           @default(0)
+  active          Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  deletedAt       DateTime?
+
+  @@index([tenantId, space, active])
 }
 
 // Adicional opcional de um serviço (§8 itens opcionais / §14.2).

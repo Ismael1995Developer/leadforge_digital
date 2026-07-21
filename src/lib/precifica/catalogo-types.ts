@@ -157,3 +157,17 @@ export interface SlaProfileDTO {
   position: number;
   active: boolean;
 }
+
+/** Modelo-base de componente reutilizável (§6) — biblioteca do serviço. */
+export interface ComponentTemplateDTO {
+  id: string;
+  name: string;
+  kind: ComponentKind;
+  hours: number | null;
+  unitPrice: number | null;
+  defaultQuantity: number;
+  technicalAreaId: string | null;
+  consolidatable: boolean;
+  position: number;
+  active: boolean;
+}

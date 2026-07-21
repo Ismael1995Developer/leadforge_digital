@@ -1,20 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { SlidersHorizontal, Timer } from "lucide-react";
+import { SlidersHorizontal, Timer, Blocks } from "lucide-react";
 import { ParametrosTab } from "./ParametrosTab";
 import { SlaTab } from "./SlaTab";
+import { ModelosComponenteTab } from "./ModelosComponenteTab";
 
-type Tab = "parametros" | "sla";
+type Tab = "parametros" | "sla" | "componentes";
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "parametros", label: "Parâmetros", icon: SlidersHorizontal },
   { id: "sla", label: "SLA", icon: Timer },
+  { id: "componentes", label: "Modelos de componente", icon: Blocks },
 ];
 
 /**
  * Área de Precificação nas Configurações.
- * Parâmetros globais + custo/hora e perfis de SLA.
+ * Parâmetros globais + custo/hora, perfis de SLA e modelos de componente.
  * Áreas técnicas, complexidade e categorias de serviço são constantes fixas
  * (selecionadas no serviço). Formas de pagamento vêm do Mercado Pago no checkout.
  */
@@ -45,7 +47,13 @@ export function PrecificaSettings() {
         })}
       </div>
 
-      {tab === "parametros" ? <ParametrosTab /> : <SlaTab />}
+      {tab === "parametros" ? (
+        <ParametrosTab />
+      ) : tab === "sla" ? (
+        <SlaTab />
+      ) : (
+        <ModelosComponenteTab />
+      )}
     </div>
   );
 }

@@ -24,6 +24,8 @@ export interface ServiceComponentDTO {
   unitPrice: number | null;
   defaultQuantity: number;
   technicalAreaId: string | null;
+  /** Consolidável no combo (§11) — evita duplicar o componente quando o combo repete o serviço. */
+  consolidatable: boolean;
   position: number;
 }
 

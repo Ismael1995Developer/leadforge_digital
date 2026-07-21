@@ -5,10 +5,15 @@
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import type { SlaProfile, SlaKind, Prisma } from "@prisma/client";
+import type {
+  SlaProfile,
+  SlaKind,
+  ComponentTemplate,
+  Prisma,
+} from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import type { SlaProfileDTO } from "./catalogo-types";
+import type { SlaProfileDTO, ComponentTemplateDTO } from "./catalogo-types";
 
 // Reexporta os tipos/labels client-safe para quem já importa daqui (server).
 export * from "./catalogo-types";
@@ -17,6 +22,10 @@ const TENANT_ID = "leadforge";
 
 function dec(d: Prisma.Decimal | null): number {
   return d == null ? 0 : Number(d);
+}
+
+function decOrNull(d: Prisma.Decimal | null): number | null {
+  return d == null ? null : Number(d);
 }
 
 // ----------------------------- Validação -----------------------------
@@ -169,6 +178,135 @@ export async function deleteSlaProfile(id: string): Promise<void> {
   });
   if (!s) throw new NotFoundError("Perfil de SLA não encontrado");
   await prisma.slaProfile.update({
+    where: { id },
+    data: { deletedAt: new Date() },
+  });
+}
+
+// ----------------------------- Modelos de componente (§6) -----------------------------
+
+const optDecimal = z.preprocess((v) => {
+  if (v === "" || v === null || v === undefined) return undefined;
+  const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
+  return Number.isFinite(n) ? n : undefined;
+}, z.number().nonnegative("Valor inválido").optional());
+
+const optInt = z.preprocess((v) => {
+  if (v === "" || v === null || v === undefined) return undefined;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? Math.trunc(n) : undefined;
+}, z.number().int().positive("Valor inválido").optional());
+
+const optId = z.preprocess(
+  (v) => (v === "" || v == null ? undefined : v),
+  z.string().max(50).optional(),
+);
+
+export const componentTemplateSchema = z.object({
+  name: z.string().trim().min(2, "Informe o nome").max(180),
+  kind: z.enum(["HOURS", "UNIT", "RECURRING", "YEARLY"]),
+  hours: optDecimal,
+  unitPrice: optDecimal,
+  defaultQuantity: optInt,
+  technicalAreaId: optId,
+  consolidatable: z.boolean().optional(),
+  active: z.boolean().optional(),
+});
+
+export type ComponentTemplateInput = z.infer<typeof componentTemplateSchema>;
+
+function toComponentTemplateDTO(c: ComponentTemplate): ComponentTemplateDTO {
+  return {
+    id: c.id,
+    name: c.name,
+    kind: c.kind,
+    hours: decOrNull(c.hours),
+    unitPrice: decOrNull(c.unitPrice),
+    defaultQuantity: c.defaultQuantity,
+    technicalAreaId: c.technicalAreaId,
+    consolidatable: c.consolidatable,
+    position: c.position,
+    active: c.active,
+  };
+}
+
+export async function listComponentTemplates(): Promise<
+  ComponentTemplateDTO[]
+> {
+  const space = await getActiveSpaceId();
+  const rows = await prisma.componentTemplate.findMany({
+    where: { tenantId: TENANT_ID, space, deletedAt: null },
+    orderBy: [{ position: "asc" }, { name: "asc" }],
+  });
+  return rows.map(toComponentTemplateDTO);
+}
+
+export async function createComponentTemplate(
+  input: ComponentTemplateInput,
+): Promise<ComponentTemplateDTO> {
+  const space = await getActiveSpaceId();
+  const max = await prisma.componentTemplate.aggregate({
+    where: { tenantId: TENANT_ID, space },
+    _max: { position: true },
+  });
+  const created = await prisma.componentTemplate.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      name: input.name,
+      kind: input.kind,
+      hours: input.hours ?? null,
+      unitPrice: input.unitPrice ?? null,
+      defaultQuantity: input.defaultQuantity ?? 1,
+      technicalAreaId: input.technicalAreaId ?? null,
+      consolidatable: input.consolidatable ?? false,
+      active: input.active ?? true,
+      position: (max._max.position ?? 0) + 1,
+    },
+  });
+  return toComponentTemplateDTO(created);
+}
+
+export async function updateComponentTemplate(
+  id: string,
+  input: Partial<ComponentTemplateInput>,
+): Promise<ComponentTemplateDTO> {
+  const space = await getActiveSpaceId();
+  const c = await prisma.componentTemplate.findFirst({
+    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+  });
+  if (!c) throw new NotFoundError("Modelo de componente não encontrado");
+  const updated = await prisma.componentTemplate.update({
+    where: { id },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.kind !== undefined ? { kind: input.kind } : {}),
+      ...(input.hours !== undefined ? { hours: input.hours ?? null } : {}),
+      ...(input.unitPrice !== undefined
+        ? { unitPrice: input.unitPrice ?? null }
+        : {}),
+      ...(input.defaultQuantity !== undefined
+        ? { defaultQuantity: input.defaultQuantity }
+        : {}),
+      ...(input.technicalAreaId !== undefined
+        ? { technicalAreaId: input.technicalAreaId ?? null }
+        : {}),
+      ...(input.consolidatable !== undefined
+        ? { consolidatable: input.consolidatable }
+        : {}),
+      ...(input.active !== undefined ? { active: input.active } : {}),
+    },
+  });
+  return toComponentTemplateDTO(updated);
+}
+
+export async function deleteComponentTemplate(id: string): Promise<void> {
+  const space = await getActiveSpaceId();
+  const c = await prisma.componentTemplate.findFirst({
+    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+  });
+  if (!c) throw new NotFoundError("Modelo de componente não encontrado");
+  await prisma.componentTemplate.update({
     where: { id },
     data: { deletedAt: new Date() },
   });

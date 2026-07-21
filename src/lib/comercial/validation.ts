@@ -58,6 +58,10 @@ const serviceComponentSchema = z.object({
   unitPrice: optNum,
   defaultQuantity: optInt,
   technicalAreaId: optStr(50),
+  consolidatable: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    z.boolean().optional(),
+  ),
 });
 
 const serviceAddonSchema = z.object({

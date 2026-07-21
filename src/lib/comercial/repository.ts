@@ -47,6 +47,7 @@ function toComponentDTO(c: ServiceComponent): ServiceComponentDTO {
     unitPrice: dec(c.unitPrice),
     defaultQuantity: c.defaultQuantity,
     technicalAreaId: c.technicalAreaId,
+    consolidatable: c.consolidatable,
     position: c.position,
   };
 }
@@ -198,6 +199,7 @@ function componentRows(
     unitPrice: c.unitPrice ?? null,
     defaultQuantity: c.defaultQuantity ?? 1,
     technicalAreaId: c.technicalAreaId ?? null,
+    consolidatable: c.consolidatable ?? false,
     position: i,
   }));
 }

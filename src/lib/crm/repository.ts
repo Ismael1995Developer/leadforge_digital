@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import type { Deal, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import type { SpaceId } from "@/lib/spaces/config";
 import { extractNeedsFromOnboarding, type NeedSignal } from "./necessidades";
 import {
   recommend,
@@ -93,8 +94,11 @@ export async function getBoard(
   return board;
 }
 
-export async function getDeal(id: string): Promise<DealDTO | null> {
-  const space = await getActiveSpaceId();
+export async function getDeal(
+  id: string,
+  spaceOverride?: SpaceId,
+): Promise<DealDTO | null> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const d = await prisma.deal.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
     include: includeClient,
@@ -105,8 +109,9 @@ export async function getDeal(id: string): Promise<DealDTO | null> {
 export async function createDeal(
   input: DealCreateInput,
   userId?: string,
+  spaceOverride?: SpaceId,
 ): Promise<DealDTO> {
-  const space = await getActiveSpaceId();
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const stage = input.stage ?? "NEW_LEAD";
   const count = await prisma.deal.count({
     where: { tenantId: TENANT_ID, space, stage, deletedAt: null },
@@ -261,9 +266,10 @@ export interface DealRecommendation extends RecommendationResult {
 /** Lê o needsProfile já salvo no Deal e recomenda serviços/combos do catálogo por regras. */
 export async function getDealRecommendation(
   dealId: string,
+  spaceOverride?: SpaceId,
 ): Promise<DealRecommendation> {
-  const space = await getActiveSpaceId();
-  const deal = await getDeal(dealId);
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const deal = await getDeal(dealId, spaceOverride);
   if (!deal) throw new NotFoundError("Negócio não encontrado");
 
   const technicalAreaIds = (deal.needsProfile ?? []).map((s) => s.areaId);

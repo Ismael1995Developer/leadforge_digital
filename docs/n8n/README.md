@@ -1,11 +1,11 @@
 # Automações agendadas (N8N)
 
-O painel LeadForge OS expõe 6 rotinas internas que precisam ser **disparadas de fora** por um
+O painel LeadForge OS expõe 8 rotinas internas que precisam ser **disparadas de fora** por um
 agendador — hoje isso é feito pelo N8N. Todas são protegidas pelo mesmo segredo compartilhado
 (`CRON_SECRET`): sem ele configurado no servidor, a rota responde `503` (desligada); com o segredo
 errado, responde `401`. Nenhuma delas aceita chamada sem esse header.
 
-## As 6 rotinas
+## As 8 rotinas
 
 | Rotina | Endpoint | O que faz | Cadência | Cron (America/Sao_Paulo) | Workflow pronta |
 |---|---|---|---|---|---|
@@ -15,10 +15,16 @@ errado, responde `401`. Nenhuma delas aceita chamada sem esse header.
 | Retenção | `POST /api/cron/retencao` | Arquiva cards concluídos há mais de 30 dias (relatório + e-mail + apaga do banco) | Diária, madrugada | `0 2 * * *` | [`workflows/retencao.json`](workflows/retencao.json) |
 | Fluxos de WhatsApp | `POST /api/cron/wa-flows` | Avança as instâncias de fluxo automático cujo próximo passo já venceu | A cada 5 minutos | `*/5 * * * *` | [`workflows/wa-flows.json`](workflows/wa-flows.json) |
 | Lembretes do Calendário Editorial | `POST /api/cron/lembretes-editorial` | Avisa por e-mail sobre posts/reuniões próximos + datas comemorativas do dia | A cada hora (só envia na hora configurada em Configurações) | `0 * * * *` | [`workflows/lembretes-editorial.json`](workflows/lembretes-editorial.json) |
+| Recálculo de Preços | `POST /api/cron/precos-recalculo` | Recalcula os 3 preços de todos os serviços ativos e grava nova versão quando mudar — nunca afeta proposta/contrato já emitido (snapshot próprio) | Mensal (ou quando o custo/hora variar) | *a definir* | *ainda não criada* |
+| Renovação de Contratos | `POST /api/cron/contratos-renovacao` | Renova contratos com `autoRenew` ligado cujo vencimento entrou na janela de aviso, em todos os espaços | Diária | *a definir* | *ainda não criada* |
 
-Todas usam o domínio de produção `https://leadforgedigital.com.br` já embutido nas workflows.
+Todas usam o mesmo header `x-cron-secret`/`CRON_SECRET`. As 6 primeiras já têm workflow `.json`
+pronta pra importar (domínio de produção `https://leadforgedigital.com.br` embutido); as 2 últimas
+(Fases 4 e 9) foram adicionadas depois da leva original e ainda não foram empacotadas — a rota já
+funciona hoje (chame com `curl`/Postman ou monte o node HTTP Request manualmente no N8N seguindo o
+padrão dos outros 6, enquanto o arquivo não existe).
 
-**A rotina de Lembretes é diferente das outras 5:** o cron dispara **de hora em hora**, mas a rota
+**A rotina de Lembretes é diferente das outras 7:** o cron dispara **de hora em hora**, mas a rota
 só efetivamente envia e-mail quando a hora atual (America/Sao_Paulo) bate com o horário escolhido em
 `/dashboard/configuracoes` → seção "Lembretes do calendário editorial" (liga/desliga, horário e
 antecedência em dias ficam lá, não no N8N). Isso deixa o horário ajustável pelo painel sem precisar
@@ -40,9 +46,9 @@ openssl rand -hex 32
    `DATABASE_URL`/`AUTH_SECRET`).
 2. Reinicie o container do painel pra carregar a variável nova (`docker compose restart` ou
    equivalente do seu deploy — ver `docker/entrypoint.sh`).
-3. Guarde esse mesmo valor: você vai colar em cada uma das 5 workflows no passo 3.
+3. Guarde esse mesmo valor: você vai colar em cada workflow no passo 3.
 
-Sem essa variável setada, as 6 rotas continuam respondendo `503` mesmo depois de importar e
+Sem essa variável setada, as 8 rotas continuam respondendo `503` mesmo depois de importar e
 ativar as workflows — o teste do passo 4 vai confirmar isso.
 
 ## Passo 2 — Importar as workflows
@@ -92,11 +98,61 @@ Cada workflow já vem com `settings.timezone = "America/Sao_Paulo"` embutido no 
 cron roda nesse fuso independente do timezone padrão da instância N8N. Não precisa ajustar nada
 manualmente, mas se quiser conferir: ícone de engrenagem da workflow → **Settings** → **Timezone**.
 
+## Rotas de máquina — o N8N aciona o núcleo comercial (Fase 11)
+
+Diferente das 8 rotinas acima (o N8N só *dispara* uma rotina interna em horário fixo), estas 4
+rotas deixam o N8N **acionar o núcleo comercial** — simular preço, obter recomendação, gerar e
+enviar proposta — os mesmos fluxos que existem no painel (`/dashboard/...`), só que sem sessão de
+usuário. Pensadas pra montar um workflow de prospecção/qualificação automática no N8N (captura de
+lead → qualificação por WhatsApp → simulação → proposta) sem o operador abrir o painel.
+
+**Autenticação:** header `x-n8n-machine-secret` == `N8N_MACHINE_SECRET`. Segredo **próprio**,
+diferente do `CRON_SECRET` e do `N8N_INGEST_SECRET` — fronteiras de confiança diferentes (aquele
+dispara rotina, este empurra resultado, este aqui aciona ação de negócio). Sem a variável
+configurada, `503`; com o segredo errado ou ausente, `401`. Mesmo padrão dos demais.
+
+Como nenhuma delas roda com cookie de sessão, **não existe "espaço ativo" implícito** — três das
+quatro exigem que o chamador informe explicitamente qual espaço (`marketing`, `solar`, `myfamily`
+ou `particular`) a ação pertence.
+
+| Rota | O que faz | Espaço |
+|---|---|---|
+| `POST /api/machine/precifica/simular` | Roda o motor de precificação e devolve o retrato completo do cálculo (preço final, margem, `requiresApproval`). Corpo: mesmo schema do painel (ver `lib/precifica/simulacao.ts` → `simulationSchema`) | Não precisa — o serviço é resolvido só pelo catálogo, independente de espaço |
+| `GET /api/machine/crm/{dealId}/recomendacao?space=...` | Recomenda serviços/combos por regras a partir do `needsProfile` já salvo no negócio | Query string `?space=` |
+| `POST /api/machine/propostas` | Gera uma proposta a partir de uma simulação (equivalente ao "gerar proposta" do painel). Corpo: `{ title, dealId?, sim: {...}, space }` | Corpo (`space`) |
+| `POST /api/machine/propostas/{id}/enviar` | Transiciona a proposta de `DRAFT` para `SENT`. Corpo: `{ space }` | Corpo (`space`) |
+
+Todas devolvem `400` se o `space` informado não for um dos quatro válidos, e usam o mesmo formato de
+erro das rotas do painel (`{ "error": "..." }`, ou `{ "error": "...", "issues": [...] }` quando é
+validação de schema).
+
+### `requiresApproval` — o gate de aprovação humana (§21)
+
+A simulação e a criação de proposta devolvem `requiresApproval: true` quando o preço fica abaixo da
+margem mínima. **Isso não bloqueia a chamada** — a rota responde `200`/`201` normalmente, com a
+proposta/simulação já criada. O que muda é o significado do campo: um workflow de N8N que lê
+`requiresApproval: true` na resposta **não deve chamar `/enviar` (ou qualquer ação seguinte)
+sozinho** — o fluxo correto é parar ali e deixar um humano revisar e aprovar pelo painel
+(`/dashboard/comercial/propostas`, botão "Aprovar").
+
+Por isso **não existe, e não é para existir, uma rota de máquina que aprove proposta.** Aprovação
+de margem abaixo do mínimo é uma decisão humana por desenho — expor isso ao N8N anularia o próprio
+propósito do gate. Se um workflow precisa saber se algo está pendente de aprovação, ele consulta o
+campo na resposta; ele nunca resolve a pendência.
+
+### Prospecção automática — desenho de negócio, não deste repositório
+
+O roadmap (§20) fala em "workflows de prospecção automática" (captura de lead, qualificação por
+WhatsApp, follow-up, onboarding). Essas 4 rotas são os **blocos de construção** pra isso — mas o
+fluxo em si (quando qualificar, o que perguntar, quando desistir de um lead frio) é uma decisão de
+negócio que se desenha **dentro do N8N**, workflow por workflow, e não algo que este código possa
+gerar por conta própria. Nenhuma workflow de prospecção vem pronta neste diretório.
+
 ## Módulo Automações do painel — assunto separado
 
 O painel tem uma aba **Automações** que lista as workflows do N8N e mostra o status da última
-execução de cada uma (usa a API REST do N8N, não os webhooks). Isso é **independente** dos 5 crons
-acima — não precisa disso pra eles funcionarem.
+execução de cada uma (usa a API REST do N8N, não os webhooks). Isso é **independente** das rotinas
+e rotas acima — não precisa disso pra elas funcionarem.
 
 **Forma recomendada — tela de Configurações:** `/dashboard/configuracoes` → seção **n8n** (só
 administradores). Cole a URL da instância e a API key (gerada em **N8N → Settings → API**), use o
@@ -120,3 +176,6 @@ e o resto do painel funciona normalmente (degrada com elegância, não quebra na
 | Cobranças não envia e-mail | Cliente sem e-mail cadastrado, ou SMTP (`SMTP_*`/`EMAIL_*`) não configurado no servidor |
 | WhatsApp flows não avança | Conta desconectada no gateway (`wpp-gateway`) — a rotina pula contas com erro sem travar as demais |
 | Lembretes editorial retorna 200 mas nunca envia e-mail | Normal na maioria das execuções — só envia na hora configurada em Configurações (`skipped: "outside_window"` no corpo da resposta). Se `skipped: "disabled"`, o toggle está desligado |
+| Rota `/api/machine/*` retorna 503 | `N8N_MACHINE_SECRET` não está setado — não confundir com `CRON_SECRET`/`N8N_INGEST_SECRET`, são 3 segredos independentes |
+| Rota `/api/machine/*` retorna 401 | Header errado (`x-n8n-machine-secret`, não `x-cron-secret` nem `x-n8n-secret`) ou valor não bate |
+| Rota `/api/machine/*` retorna 400 "Espaço inválido" | Faltou `space` no corpo/query, ou o valor não é um dos quatro espaços válidos (`marketing`, `solar`, `myfamily`, `particular`) |

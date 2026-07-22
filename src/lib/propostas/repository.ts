@@ -592,8 +592,11 @@ export async function markSentByShareToken(
 /** Transiciona DRAFT → SENT explicitamente (ação intencional do admin,
  *  distinta dos efeitos colaterais de abrir/copiar o link). No-op se a
  *  proposta já não estiver em DRAFT. */
-export async function sendProposal(id: string): Promise<ProposalDTO> {
-  const existing = await getProposal(id);
+export async function sendProposal(
+  id: string,
+  spaceOverride?: SpaceId,
+): Promise<ProposalDTO> {
+  const existing = await getProposal(id, spaceOverride);
   if (!existing) throw new NotFoundError("Proposta não encontrada");
   if (!canTransition(existing.status, "SENT")) return existing;
 
@@ -808,8 +811,9 @@ async function recordVersion(p: ProposalDTO, userId?: string): Promise<void> {
 export async function createProposalFromQuote(
   input: { title: string; dealId?: string; sim: SimulationInput },
   userId?: string,
+  spaceOverride?: SpaceId,
 ): Promise<ProposalDTO> {
-  const space = await getActiveSpaceId();
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const result = await simulate(input.sim);
   const clientId = input.sim.clientId ?? null;
   await assertClientNotBlocked(clientId);
@@ -830,14 +834,18 @@ export async function createProposalFromQuote(
   let dealId = input.dealId || null;
   if (!dealId && clientId) {
     try {
-      const deal = await createDeal({
-        title: input.title,
-        clientId,
-        stage: "PROPOSAL_SENT",
-        estimatedValue: result.finalPrice,
-        interest: result.serviceName ?? undefined,
-        source: "Precifica",
-      });
+      const deal = await createDeal(
+        {
+          title: input.title,
+          clientId,
+          stage: "PROPOSAL_SENT",
+          estimatedValue: result.finalPrice,
+          interest: result.serviceName ?? undefined,
+          source: "Precifica",
+        },
+        undefined,
+        spaceOverride,
+      );
       dealId = deal.id;
     } catch {
       // silencioso

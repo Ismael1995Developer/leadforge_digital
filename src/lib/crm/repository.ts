@@ -7,6 +7,12 @@ import { prisma } from "@/lib/prisma";
 import type { Deal, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { extractNeedsFromOnboarding, type NeedSignal } from "./necessidades";
+import {
+  recommend,
+  type RecommendableItem,
+  type RecommendationResult,
+} from "@/lib/precifica/recomendacao";
 import {
   DEAL_STAGES,
   type DealBoard,
@@ -23,10 +29,16 @@ function dec(d: Prisma.Decimal | null): number | null {
   return d == null ? null : Number(d);
 }
 
+function toNeedsProfile(json: Prisma.JsonValue | null): NeedSignal[] | null {
+  return Array.isArray(json) ? (json as unknown as NeedSignal[]) : null;
+}
+
 export function toDealDTO(d: DealWithClient): DealDTO {
   return {
     ...d,
     estimatedValue: dec(d.estimatedValue),
+    budgetMonthly: dec(d.budgetMonthly),
+    needsProfile: toNeedsProfile(d.needsProfile),
     nextActionAt: d.nextActionAt ? d.nextActionAt.toISOString() : null,
     createdAt: d.createdAt.toISOString(),
     updatedAt: d.updatedAt.toISOString(),
@@ -198,4 +210,131 @@ export async function softDeleteDeal(id: string): Promise<void> {
     where: { id },
     data: { deletedAt: new Date() },
   });
+}
+
+// ------------------------------ Fase 6: necessidades + recomendação (§12) ------------------------------
+
+/**
+ * Extrai as necessidades (áreas técnicas + orçamento) da submissão de
+ * onboarding vinculada ao negócio e persiste no Deal. `budgetMonthly` só é
+ * preenchido automaticamente se ainda não houver valor manual — não
+ * sobrescreve uma edição já feita pelo comercial. Regenerável a qualquer
+ * momento (chamado de novo apaga o needsProfile anterior).
+ */
+export async function extractAndSaveNeeds(dealId: string): Promise<DealDTO> {
+  const existing = await getDeal(dealId);
+  if (!existing) throw new NotFoundError("Negócio não encontrado");
+
+  const submission = await prisma.onboardingSubmission.findFirst({
+    where: { dealId },
+    select: { answers: true },
+  });
+  if (!submission) {
+    throw new NotFoundError(
+      "Nenhum diagnóstico de onboarding vinculado a este negócio",
+    );
+  }
+
+  const result = extractNeedsFromOnboarding(
+    submission.answers as Record<string, string | string[]>,
+  );
+  const d = await prisma.deal.update({
+    where: { id: dealId },
+    data: {
+      needsProfile: result.signals as unknown as Prisma.InputJsonValue,
+      ...(existing.budgetMonthly == null && result.budgetMonthly != null
+        ? { budgetMonthly: result.budgetMonthly }
+        : {}),
+    },
+    include: includeClient,
+  });
+  return toDealDTO(d);
+}
+
+/** Serviço/combo do catálogo resolvido para a recomendação, com o nome exibível. */
+export interface DealRecommendation extends RecommendationResult {
+  technicalAreaIds: string[];
+  signals: NeedSignal[];
+  budgetMonthly: number | null;
+}
+
+/** Lê o needsProfile já salvo no Deal e recomenda serviços/combos do catálogo por regras. */
+export async function getDealRecommendation(
+  dealId: string,
+): Promise<DealRecommendation> {
+  const space = await getActiveSpaceId();
+  const deal = await getDeal(dealId);
+  if (!deal) throw new NotFoundError("Negócio não encontrado");
+
+  const technicalAreaIds = (deal.needsProfile ?? []).map((s) => s.areaId);
+  const uniqueAreaIds = [...new Set(technicalAreaIds)];
+
+  const [services, combos] = await Promise.all([
+    prisma.service.findMany({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        active: true,
+        deletedAt: null,
+        technicalAreaId: { not: null },
+      },
+      select: {
+        id: true,
+        name: true,
+        technicalAreaId: true,
+        minPrice: true,
+        idealPrice: true,
+      },
+    }),
+    prisma.combo.findMany({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        status: "ACTIVE",
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        name: true,
+        minPrice: true,
+        idealPrice: true,
+        services: {
+          select: { service: { select: { technicalAreaId: true } } },
+        },
+      },
+    }),
+  ]);
+
+  const items: RecommendableItem[] = [
+    ...services.map((s) => ({
+      id: s.id,
+      name: s.name,
+      kind: "service" as const,
+      technicalAreaIds: s.technicalAreaId ? [s.technicalAreaId] : [],
+      idealPrice: dec(s.idealPrice),
+      minPrice: dec(s.minPrice),
+    })),
+    ...combos.map((c) => ({
+      id: c.id,
+      name: c.name,
+      kind: "combo" as const,
+      technicalAreaIds: [
+        ...new Set(
+          c.services
+            .map((cs) => cs.service.technicalAreaId)
+            .filter((a): a is string => a != null),
+        ),
+      ],
+      idealPrice: dec(c.idealPrice),
+      minPrice: dec(c.minPrice),
+    })),
+  ];
+
+  const result = recommend(items, uniqueAreaIds, deal.budgetMonthly);
+  return {
+    ...result,
+    technicalAreaIds: uniqueAreaIds,
+    signals: deal.needsProfile ?? [],
+    budgetMonthly: deal.budgetMonthly,
+  };
 }

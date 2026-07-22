@@ -20,12 +20,20 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Target, Plus, Trash2, ClipboardList, FileSearch } from "lucide-react";
+import {
+  Target,
+  Plus,
+  Trash2,
+  ClipboardList,
+  FileSearch,
+  Sparkles,
+} from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { DealForm } from "./DealForm";
 import { DealCard } from "./DealCard";
 import { OnboardingForm } from "./OnboardingForm";
 import { OnboardingViewer } from "./OnboardingViewer";
+import { DealRecommendationViewer } from "./DealRecommendationViewer";
 import {
   DEAL_STAGES,
   DEAL_STAGE_LABELS,
@@ -122,6 +130,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
   const [editing, setEditing] = useState<DealDTO | null>(null);
   const [onboardingId, setOnboardingId] = useState<string | null>(null);
   const [viewingOnboarding, setViewingOnboarding] = useState(false);
+  const [viewingRecommendation, setViewingRecommendation] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -319,14 +328,24 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
         <Modal title="Editar negócio" onClose={() => setEditing(null)}>
           <div className="mb-3 flex items-center justify-between gap-2">
             {onboardingId ? (
-              <button
-                type="button"
-                onClick={() => setViewingOnboarding(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
-              >
-                <FileSearch className="h-3.5 w-3.5" />
-                Ver diagnóstico
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setViewingOnboarding(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+                >
+                  <FileSearch className="h-3.5 w-3.5" />
+                  Ver diagnóstico
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingRecommendation(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Ver recomendação
+                </button>
+              </div>
             ) : (
               <span />
             )}
@@ -356,6 +375,15 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
           onClose={() => setViewingOnboarding(false)}
         >
           <OnboardingViewer submissionId={onboardingId} />
+        </Modal>
+      )}
+
+      {viewingRecommendation && editing && (
+        <Modal
+          title="Necessidades e recomendação"
+          onClose={() => setViewingRecommendation(false)}
+        >
+          <DealRecommendationViewer dealId={editing.id} />
         </Modal>
       )}
 

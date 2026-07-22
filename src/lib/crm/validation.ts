@@ -42,6 +42,7 @@ const dealObject = z.object({
   clientId: optStr(40),
   stage: z.preprocess(emptyToUndef, z.enum(DEAL_STAGE_VALUES).optional()),
   estimatedValue: optNum,
+  budgetMonthly: optNum,
   source: optStr(120),
   interest: optStr(200),
   nextAction: optStr(280),

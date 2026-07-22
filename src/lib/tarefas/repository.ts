@@ -7,6 +7,8 @@ import { prisma } from "@/lib/prisma";
 import type { Task, Prisma, TimeExecutor } from "@prisma/client";
 import { NotFoundError, ForbiddenError } from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
+import { getSpace } from "@/lib/spaces/config";
+import type { SpaceId, SpaceConfig } from "@/lib/spaces/config";
 import {
   type ChecklistItem,
   type TaskBoard,
@@ -36,6 +38,66 @@ export function toTaskDTO(t: TaskWithClient): TaskDTO {
     clientName: t.client?.companyName ?? null,
     assigneeName: t.assignee?.name ?? null,
   };
+}
+
+/**
+ * Resolve, em lote, os dados de exibição que dependem de soft-FK sem
+ * relação Prisma direta (Fase 10 — §17-19): nome da função + quem a
+ * exerce agora (`teamRoleId`), e título/estado da task da qual esta
+ * depende (`dependsOnId`). Sempre em batch (nunca N+1 por task).
+ */
+async function attachRoleAndDependencyInfo(
+  tasks: TaskDTO[],
+  space: SpaceConfig,
+): Promise<TaskDTO[]> {
+  const roleIds = [
+    ...new Set(tasks.map((t) => t.teamRoleId).filter(Boolean)),
+  ] as string[];
+  const dependsOnIds = [
+    ...new Set(tasks.map((t) => t.dependsOnId).filter(Boolean)),
+  ] as string[];
+  if (roleIds.length === 0 && dependsOnIds.length === 0) return tasks;
+
+  const [roles, dependencies] = await Promise.all([
+    roleIds.length
+      ? prisma.teamRole.findMany({ where: { id: { in: roleIds } } })
+      : Promise.resolve([]),
+    dependsOnIds.length
+      ? prisma.task.findMany({
+          where: { id: { in: dependsOnIds } },
+          select: { id: true, title: true, status: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const userIds = [
+    ...new Set(roles.map((r) => r.currentUserId).filter(Boolean)),
+  ] as string[];
+  const users = userIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const userNameById = new Map(users.map((u) => [u.id, u.name]));
+  const roleById = new Map(roles.map((r) => [r.id, r]));
+  const depById = new Map(dependencies.map((d) => [d.id, d]));
+
+  return tasks.map((t) => {
+    const role = t.teamRoleId ? roleById.get(t.teamRoleId) : undefined;
+    const dep = t.dependsOnId ? depById.get(t.dependsOnId) : undefined;
+    return {
+      ...t,
+      teamRoleName: role?.name ?? null,
+      teamRoleCurrentUserName: role?.currentUserId
+        ? (userNameById.get(role.currentUserId) ?? null)
+        : null,
+      dependsOnTitle: dep?.title ?? null,
+      blockedByDependency: dep
+        ? !space.board.doneStatuses.includes(dep.status)
+        : false,
+    };
+  });
 }
 
 /** Converte a entrada validada no shape do Prisma (datas + checklist JSON). */
@@ -91,24 +153,39 @@ export async function getBoard(
     space.board.columns.map((c) => [c.status, [] as TaskDTO[]]),
   ) as TaskBoard;
   // Só agrupa em colunas conhecidas do espaço (status fora do board é ignorado).
-  for (const row of rows) board[row.status]?.push(toTaskDTO(row));
+  const enriched = await attachRoleAndDependencyInfo(
+    rows.map(toTaskDTO),
+    space,
+  );
+  for (const row of enriched) board[row.status]?.push(row);
   return board;
 }
 
-export async function getTask(id: string): Promise<TaskDTO | null> {
-  const space = await getActiveSpaceId();
+export async function getTask(
+  id: string,
+  spaceOverride?: SpaceId,
+): Promise<TaskDTO | null> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const t = await prisma.task.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
     include: includeClient,
   });
-  return t ? toTaskDTO(t) : null;
+  if (!t) return null;
+  const [enriched] = await attachRoleAndDependencyInfo(
+    [toTaskDTO(t)],
+    getSpace(space),
+  );
+  return enriched;
 }
 
 export async function createTask(
-  input: TaskCreateInput,
+  input: TaskCreateInput & Partial<Pick<Task, "contractId">>,
   userId?: string,
+  spaceOverride?: SpaceId,
 ): Promise<TaskDTO> {
-  const space = await getActiveSpace();
+  const space = spaceOverride
+    ? getSpace(spaceOverride)
+    : await getActiveSpace();
   const status = input.status ?? space.board.defaultStatus;
   // Nova tarefa entra no fim da coluna (dentro do espaço).
   const count = await prisma.task.count({
@@ -132,8 +209,9 @@ export async function createTask(
 export async function updateTask(
   id: string,
   input: TaskUpdateInput,
+  spaceOverride?: SpaceId,
 ): Promise<TaskDTO> {
-  const existing = await getTask(id);
+  const existing = await getTask(id, spaceOverride);
   if (!existing) throw new NotFoundError("Tarefa não encontrada");
 
   const t = await prisma.task.update({

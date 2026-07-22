@@ -7,8 +7,10 @@ import {
   Calculator,
   FileText,
   History,
+  ListChecks,
   Plug,
   Settings,
+  Users,
   Workflow,
   Zap,
 } from "lucide-react";
@@ -25,6 +27,8 @@ import { DatasComemorativasSettings } from "@/components/panel/configuracoes/Dat
 import { LembretesEditorialSettings } from "@/components/panel/configuracoes/LembretesEditorialSettings";
 import { ContractTemplatesSettings } from "@/components/panel/configuracoes/ContractTemplatesSettings";
 import { ContractClausesSettings } from "@/components/panel/configuracoes/ContractClausesSettings";
+import { TeamRolesSettings } from "@/components/panel/configuracoes/TeamRolesSettings";
+import { ActivityTemplatesSettings } from "@/components/panel/configuracoes/ActivityTemplatesSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -136,6 +140,38 @@ export default async function ConfiguracoesPage() {
           cláusula.
         </p>
         <ContractClausesSettings />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <Users className="h-4 w-4 text-orange-300" />
+          <h2 className="text-sm font-semibold text-white">
+            Funções da equipe
+          </h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Catálogo de funções (Designer, Gestor de Tráfego...) que resolvem pra
+          uma pessoa por vez. Atividades geradas automaticamente podem apontar
+          pra uma função em vez de uma pessoa — trocar quem exerce a função não
+          exige tocar em nenhuma tarefa já gerada.
+        </p>
+        <TeamRolesSettings />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <ListChecks className="h-4 w-4 text-orange-300" />
+          <h2 className="text-sm font-semibold text-white">
+            Modelo de execução por serviço
+          </h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Atividades que são geradas automaticamente como tarefas quando o
+          cliente assina o contrato deste serviço — com prazo relativo ao início
+          do contrato (D+N), função responsável, dependência entre atividades,
+          SLA e tipo de aprovação.
+        </p>
+        <ActivityTemplatesSettings />
       </section>
 
       <section className="mt-8">

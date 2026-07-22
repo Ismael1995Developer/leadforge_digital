@@ -2,7 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
-import { Clock, Pause, Play, Plus, X, GripVertical } from "lucide-react";
+import {
+  Clock,
+  Lock,
+  Pause,
+  Play,
+  Plus,
+  ShieldCheck,
+  UserRound,
+  X,
+  GripVertical,
+} from "lucide-react";
+import { APPROVAL_TYPE_LABELS } from "@/lib/tarefas/types";
 import { createTaskSchema } from "@/lib/tarefas/validation";
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
 import { fmtClock } from "@/lib/tarefas/time";
@@ -337,6 +348,47 @@ export function TarefaForm({
           </select>
         </div>
       </div>
+
+      {/* Gerada pela ativação automática (§17-19) — função/dependência/SLA/
+          aprovação vêm do modelo de execução do serviço; só leitura aqui,
+          gerenciados em Configurações → Modelo de execução por serviço. */}
+      {isEdit &&
+        (initial?.teamRoleName ||
+          initial?.dependsOnTitle ||
+          initial?.slaHours != null ||
+          (initial?.approvalType && initial.approvalType !== "NONE")) && (
+          <div className="space-y-1.5 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-cyan-200">
+            {initial?.teamRoleName && (
+              <p className="flex items-center gap-1.5">
+                <UserRound className="h-3.5 w-3.5" />
+                Função responsável: <strong>{initial.teamRoleName}</strong>
+                {initial.teamRoleCurrentUserName &&
+                  ` (${initial.teamRoleCurrentUserName})`}
+              </p>
+            )}
+            {initial?.dependsOnTitle && (
+              <p className="flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5" />
+                Depende de: <strong>{initial.dependsOnTitle}</strong>
+                {initial.blockedByDependency
+                  ? " — ainda não concluída"
+                  : " — concluída"}
+              </p>
+            )}
+            {initial?.slaHours != null && (
+              <p className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5" />
+                SLA: {initial.slaHours}h
+              </p>
+            )}
+            {initial?.approvalType && initial.approvalType !== "NONE" && (
+              <p className="flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {APPROVAL_TYPE_LABELS[initial.approvalType]}
+              </p>
+            )}
+          </div>
+        )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>

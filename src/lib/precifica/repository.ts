@@ -19,6 +19,7 @@ import type { PricingSettings } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { BadRequestError } from "@/lib/api";
 import { monthsForCadence } from "@/lib/shared/recurrence";
+import { currentOccurrencePerSeries } from "@/lib/financeiro/recorrentes";
 import { type PricingSettingsDTO, type CostPerHourDTO } from "./types";
 import type { PricingSettingsInput } from "./validation";
 
@@ -111,6 +112,11 @@ export async function updatePricingSettings(
  * projeto/cliente específico) fora do espaço de finanças pessoais, convertidas
  * a valor mensal equivalente pela cadência. Custo-base/hora = custo
  * operacional ÷ horas produtivas (§6).
+ *
+ * Cada série recorrente tem várias ocorrências já materializadas (uma por
+ * mês até dezembro — ver lib/financeiro/repository); soma-se só a ocorrência
+ * ATUAL de cada série (currentOccurrencePerSeries), não todas, senão o custo
+ * ficaria multiplicado pelo número de meses já gerados.
  */
 export async function computeCostPerHour(): Promise<CostPerHourDTO> {
   const [settings, payables] = await Promise.all([
@@ -120,17 +126,23 @@ export async function computeCostPerHour(): Promise<CostPerHourDTO> {
         tenantId: TENANT_ID,
         type: "PAYABLE",
         recurring: true,
-        recurringSpawned: false,
         clientId: null,
         space: { not: PERSONAL_SPACE },
         status: { not: "CANCELLED" },
         deletedAt: null,
       },
-      select: { amount: true, recurrenceCadence: true },
+      select: {
+        id: true,
+        amount: true,
+        recurrenceCadence: true,
+        recurringGroupId: true,
+        dueDate: true,
+      },
     }),
   ]);
 
-  const monthlyOperationalCost = payables.reduce(
+  const current = currentOccurrencePerSeries(payables);
+  const monthlyOperationalCost = current.reduce(
     (sum, p) => sum + dec(p.amount) / monthsForCadence(p.recurrenceCadence),
     0,
   );
@@ -141,6 +153,6 @@ export async function computeCostPerHour(): Promise<CostPerHourDTO> {
     monthlyOperationalCost,
     productiveHoursMonth: hours,
     baseCostPerHour,
-    sharedExpenseCount: payables.length,
+    sharedExpenseCount: current.length,
   };
 }

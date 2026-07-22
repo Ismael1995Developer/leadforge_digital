@@ -4,6 +4,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
+import { randomUUID } from "crypto";
 import type { Invoice, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
@@ -113,12 +114,18 @@ export async function createInvoice(
   spaceOverride?: SpaceId,
 ): Promise<InvoiceDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  const data = toPrismaData(input) as Prisma.InvoiceUncheckedCreateInput;
   const i = await prisma.invoice.create({
     data: {
-      ...(toPrismaData(input) as Prisma.InvoiceUncheckedCreateInput),
+      ...data,
       tenantId: TENANT_ID,
       space,
       createdById: userId ?? null,
+      // Semente de uma série recorrente: atribui o id da série agora, uma
+      // única vez — cada ocorrência futura (spawnNextOccurrence) herda esse
+      // mesmo valor. Sem isso não há como saber, depois, quais linhas são a
+      // mesma despesa/receita recorrente (ver computeCostPerHour).
+      ...(data.recurring ? { recurringGroupId: randomUUID() } : {}),
     },
     include: includeClient,
   });
@@ -230,6 +237,7 @@ async function spawnNextOccurrence(
         recurring: true,
         recurringSpawned: false,
         recurrenceCadence: inv.recurrenceCadence,
+        recurringGroupId: inv.recurringGroupId,
         category: inv.category,
         notes: inv.notes,
         contractId: inv.contractId,

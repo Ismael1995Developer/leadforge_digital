@@ -199,11 +199,12 @@ export function ParametrosTab() {
         <p>
           O custo operacional acima é a média mensal do gasto{" "}
           <b className="text-navy-100/70">recorrente</b> do ano (soma das contas
-          a pagar recorrentes de jan–dez ÷ 12), lida automaticamente do
-          Financeiro — despesas sem cliente vinculado (pró-labore, softwares,
-          hospedagem...). Renovações anuais entram diluídas em 12 meses.
-          Cadastre ou edite essas despesas por lá — não há cadastro duplicado
-          aqui.
+          a pagar recorrentes de jan–dez ÷ 12){" "}
+          <b className="text-navy-100/70">do espaço atual</b>, lida
+          automaticamente do Financeiro — despesas sem cliente vinculado
+          (pró-labore, softwares, hospedagem...). Renovações anuais entram
+          diluídas em 12 meses. Cadastre ou edite essas despesas por lá — não há
+          cadastro duplicado aqui.
         </p>
         <Link
           href="/dashboard/financeiro"

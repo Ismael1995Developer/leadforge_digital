@@ -6,12 +6,21 @@
 #
 # Sem --accept-data-loss de propósito: mudanças aditivas aplicam; mudanças
 # destrutivas FALHAM (trava de segurança) em vez de apagar dados.
+# Exceção OPT-IN: exporte PRISMA_ACCEPT_DATA_LOSS=1 no compose para UM deploy
+# que precisa passar por um aviso do prisma (ex.: trocar índice único — caso
+# do PricingSettings por espaço em 2026-07-22) e remova depois.
 set -u
+
+PUSH_FLAGS="--skip-generate"
+if [ "${PRISMA_ACCEPT_DATA_LOSS:-0}" = "1" ]; then
+  echo "[entrypoint] PRISMA_ACCEPT_DATA_LOSS=1 — aplicando com --accept-data-loss."
+  PUSH_FLAGS="$PUSH_FLAGS --accept-data-loss"
+fi
 
 echo "[entrypoint] Sincronizando schema (prisma db push)..."
 i=1
 while [ "$i" -le 5 ]; do
-  if npx prisma db push --skip-generate; then
+  if npx prisma db push $PUSH_FLAGS; then
     echo "[entrypoint] Schema em sync."
     break
   fi

@@ -1,7 +1,8 @@
 /**
  * Repositório do módulo LeadForge Precifica (Fase 1 — fundação financeira).
- * PostgreSQL via Prisma. Parâmetros de precificação são GLOBAIS do tenant
- * (padrão CompanyInfo, sem `space`) e valem para a empresa toda.
+ * PostgreSQL via Prisma. Parâmetros de precificação são POR ESPAÇO (ajuste
+ * 2026-07-22): cada aba é um sistema independente — parâmetros, custo por
+ * hora e preços de um espaço não interferem nos dos outros.
  *
  * Áreas técnicas são constantes fixas (ver areas-tecnicas.ts).
  * Formas de pagamento vêm do Mercado Pago no checkout.
@@ -18,6 +19,8 @@ import { prisma } from "@/lib/prisma";
 import type { PricingSettings } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { BadRequestError } from "@/lib/api";
+import { getActiveSpaceId } from "@/lib/spaces/server";
+import { DEFAULT_SPACE } from "@/lib/spaces/config";
 import { type PricingSettingsDTO, type CostPerHourDTO } from "./types";
 import type { PricingSettingsInput } from "./validation";
 
@@ -45,6 +48,7 @@ function toSettingsDTO(s: PricingSettings): PricingSettingsDTO {
   return {
     id: s.id,
     tenantId: s.tenantId,
+    space: s.space,
     productiveHoursMonth: dec(s.productiveHoursMonth),
     defaultMargin: dec(s.defaultMargin),
     minimumMargin: dec(s.minimumMargin),
@@ -58,14 +62,25 @@ function toSettingsDTO(s: PricingSettings): PricingSettingsDTO {
   };
 }
 
-/** Lê os parâmetros globais, criando o singleton com defaults se não existir. */
+/**
+ * Espaço dono dos parâmetros/custo: o espaço ativo do painel. Cada aba é um
+ * sistema independente (ajuste 2026-07-22) — uma não interfere na outra. A
+ * aba de finanças pessoais não precifica; cai no espaço padrão por segurança.
+ */
+async function activePricingSpace(): Promise<string> {
+  const active = await getActiveSpaceId();
+  return active === PERSONAL_SPACE ? DEFAULT_SPACE : active;
+}
+
+/** Lê os parâmetros do espaço ativo, criando com defaults se não existir. */
 export async function getPricingSettings(): Promise<PricingSettingsDTO> {
+  const space = await activePricingSpace();
   const existing = await prisma.pricingSettings.findUnique({
-    where: { tenantId: TENANT_ID },
+    where: { tenantId_space: { tenantId: TENANT_ID, space } },
   });
   if (existing) return toSettingsDTO(existing);
   const created = await prisma.pricingSettings.create({
-    data: { tenantId: TENANT_ID, ...DEFAULT_SETTINGS },
+    data: { tenantId: TENANT_ID, space, ...DEFAULT_SETTINGS },
   });
   return toSettingsDTO(created);
 }
@@ -99,9 +114,10 @@ export async function updatePricingSettings(
     roundingRule: input.roundingRule ?? DEFAULT_SETTINGS.roundingRule,
     updatedById: userId ?? null,
   };
+  const space = await activePricingSpace();
   const saved = await prisma.pricingSettings.upsert({
-    where: { tenantId: TENANT_ID },
-    create: { tenantId: TENANT_ID, ...data },
+    where: { tenantId_space: { tenantId: TENANT_ID, space } },
+    create: { tenantId: TENANT_ID, space, ...data },
     update: data,
   });
   return toSettingsDTO(saved);
@@ -113,10 +129,14 @@ export async function updatePricingSettings(
  * Custo operacional mensal = gasto recorrente ANUAL ÷ 12 (ajuste 2026-07-22):
  * soma as OCORRÊNCIAS das faturas PAYABLE recorrentes do Financeiro que
  * representam despesa da EMPRESA (sem `clientId` — não é custo de um
- * projeto/cliente específico) fora do espaço de finanças pessoais, com
- * vencimento no ano corrente (jan–dez, incluindo as futuras já
- * materializadas), e divide por 12. Custo-base/hora = custo operacional ÷
- * horas produtivas (§6).
+ * projeto/cliente específico), com vencimento no ano corrente (jan–dez,
+ * incluindo as futuras já materializadas), e divide por 12. Custo-base/hora =
+ * custo operacional ÷ horas produtivas (§6).
+ *
+ * Só o ESPAÇO ATIVO conta (ajuste 2026-07-22, pedido do usuário): a
+ * precificação da LeadForge Digital não deve absorver despesas do solar/
+ * myfamily. Se a aba ativa for a de finanças pessoais (que não precifica),
+ * cai no espaço padrão para não somar despesa pessoal como custo da empresa.
  *
  * Usar as ocorrências reais lançadas (em vez de mensalizar a ocorrência atual
  * de cada série pela cadência declarada) torna o número imune a dado
@@ -130,6 +150,8 @@ export async function computeCostPerHour(): Promise<CostPerHourDTO> {
   const yearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
   const nextYearStart = new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 1));
 
+  const space = await activePricingSpace();
+
   const [settings, payables] = await Promise.all([
     getPricingSettings(),
     prisma.invoice.findMany({
@@ -138,7 +160,7 @@ export async function computeCostPerHour(): Promise<CostPerHourDTO> {
         type: "PAYABLE",
         recurring: true,
         clientId: null,
-        space: { not: PERSONAL_SPACE },
+        space,
         status: { not: "CANCELLED" },
         deletedAt: null,
         dueDate: { gte: yearStart, lt: nextYearStart },

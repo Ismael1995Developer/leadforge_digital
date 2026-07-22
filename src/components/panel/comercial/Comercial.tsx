@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Package,
@@ -12,6 +12,10 @@ import {
   Sparkles,
   Upload,
   Download,
+  Search,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ServicoForm } from "./ServicoForm";
@@ -52,6 +56,25 @@ function priceLabel(item: {
 
 type Tab = "servicos" | "combos" | "cupons" | "contratos";
 
+// ---------------- Filtros e ordenação da tabela de Serviços ----------------
+type ServiceSortKey = "name" | "category" | "type" | "price";
+interface ServiceSort {
+  key: ServiceSortKey;
+  dir: "asc" | "desc";
+}
+
+/** Nome exibido da categoria (catálogo novo por id, ou legado por texto). */
+function serviceCategoryName(s: ServiceDTO): string {
+  return (
+    (s.categoryId && getServiceCategory(s.categoryId)?.name) || s.category || ""
+  );
+}
+
+/** Valor numérico usado na coluna Preço (ideal, senão mínimo). */
+function servicePriceValue(s: ServiceDTO): number | null {
+  return s.idealPrice ?? s.minPrice ?? null;
+}
+
 /** Status calculado do cupom no client (o backend só guarda os campos crus). */
 function couponStatus(c: CouponDTO): { label: string; cls: string } {
   if (!c.active) return { label: "Inativo", cls: "text-navy-100/40" };
@@ -87,6 +110,88 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const [importingServices, setImportingServices] = useState(false);
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const serviceFileRef = useRef<HTMLInputElement>(null);
+
+  // Filtros e ordenação da aba Serviços (client-side — a lista já vem inteira)
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [serviceCategory, setServiceCategory] = useState("");
+  const [serviceType, setServiceType] = useState("");
+  const [serviceStatus, setServiceStatus] = useState("");
+  const [serviceSort, setServiceSort] = useState<ServiceSort>({
+    key: "name",
+    dir: "asc",
+  });
+
+  /** Clique no cabeçalho: 1º clique ordena asc, 2º inverte (toggle). */
+  const toggleServiceSort = (key: ServiceSortKey) =>
+    setServiceSort((s) =>
+      s.key === key
+        ? { key, dir: s.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: "asc" },
+    );
+
+  /** Categorias existentes na lista (inclui as legadas por texto). */
+  const serviceCategoryOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const s of services) {
+      const n = serviceCategoryName(s);
+      if (n) names.add(n);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [services]);
+
+  const visibleServices = useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase();
+    const filtered = services.filter((s) => {
+      if (
+        q &&
+        !s.name.toLowerCase().includes(q) &&
+        !serviceCategoryName(s).toLowerCase().includes(q)
+      )
+        return false;
+      if (serviceCategory && serviceCategoryName(s) !== serviceCategory)
+        return false;
+      if (serviceType && s.type !== serviceType) return false;
+      if (serviceStatus === "ativo" && !s.active) return false;
+      if (serviceStatus === "inativo" && s.active) return false;
+      return true;
+    });
+    const dir = serviceSort.dir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (serviceSort.key) {
+        case "price": {
+          const pa = servicePriceValue(a);
+          const pb = servicePriceValue(b);
+          if (pa == null && pb == null) return 0;
+          if (pa == null) return 1; // sem preço sempre no fim
+          if (pb == null) return -1;
+          return (pa - pb) * dir;
+        }
+        case "category":
+          return (
+            serviceCategoryName(a).localeCompare(
+              serviceCategoryName(b),
+              "pt-BR",
+            ) * dir
+          );
+        case "type":
+          return (
+            SERVICE_TYPE_LABELS[a.type].localeCompare(
+              SERVICE_TYPE_LABELS[b.type],
+              "pt-BR",
+            ) * dir
+          );
+        default:
+          return a.name.localeCompare(b.name, "pt-BR") * dir;
+      }
+    });
+  }, [
+    services,
+    serviceSearch,
+    serviceCategory,
+    serviceType,
+    serviceStatus,
+    serviceSort,
+  ]);
 
   const fetchAll = useCallback(async () => {
     if (firstLoad.current) {
@@ -314,55 +419,137 @@ export function Comercial({ space }: { space: SpaceConfig }) {
       {loading ? (
         <p className="text-sm text-navy-100/40">Carregando catálogo...</p>
       ) : tab === "servicos" ? (
-        <div className="overflow-hidden rounded-xl border border-white/10">
-          {services.length === 0 ? (
-            <div className="p-12 text-center">
-              <Package className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
-              <p className="text-sm text-navy-100/50">
-                Nenhum serviço ainda. Crie o primeiro!
-              </p>
+        <div className="space-y-3">
+          {/* Filtros */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-100/40" />
+              <input
+                type="text"
+                value={serviceSearch}
+                onChange={(e) => setServiceSearch(e.target.value)}
+                placeholder="Buscar por nome ou categoria…"
+                className="w-full rounded-lg border border-white/10 bg-navy-950/60 py-2 pl-9 pr-3 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40"
+              />
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
-                  <tr>
-                    <th className="px-4 py-3 font-medium">Serviço</th>
-                    <th className="px-4 py-3 font-medium">Categoria</th>
-                    <th className="px-4 py-3 font-medium">Tipo</th>
-                    <th className="px-4 py-3 font-medium">Preço</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {services.map((s) => (
-                    <tr
-                      key={s.id}
-                      onClick={() => setEditService(s)}
-                      className={`cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5 ${
-                        s.active ? "" : "opacity-50"
-                      }`}
-                    >
-                      <td className="px-4 py-3 font-medium text-white">
-                        {s.name}
-                      </td>
-                      <td className="px-4 py-3 text-navy-100/60">
-                        {(s.categoryId &&
-                          getServiceCategory(s.categoryId)?.name) ||
-                          s.category ||
-                          "—"}
-                      </td>
-                      <td className="px-4 py-3 text-navy-100/60">
-                        {SERVICE_TYPE_LABELS[s.type]}
-                      </td>
-                      <td className="px-4 py-3 text-navy-100/60">
-                        {priceLabel(s)}
-                      </td>
+            <select
+              value={serviceCategory}
+              onChange={(e) => setServiceCategory(e.target.value)}
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            >
+              <option value="">Todas as categorias</option>
+              {serviceCategoryOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              value={serviceType}
+              onChange={(e) => setServiceType(e.target.value)}
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            >
+              <option value="">Todos os tipos</option>
+              {Object.entries(SERVICE_TYPE_LABELS).map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={serviceStatus}
+              onChange={(e) => setServiceStatus(e.target.value)}
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            >
+              <option value="">Ativos e inativos</option>
+              <option value="ativo">Só ativos</option>
+              <option value="inativo">Só inativos</option>
+            </select>
+            <span className="text-xs text-navy-100/40">
+              {visibleServices.length} de {services.length}
+            </span>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-white/10">
+            {services.length === 0 ? (
+              <div className="p-12 text-center">
+                <Package className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+                <p className="text-sm text-navy-100/50">
+                  Nenhum serviço ainda. Crie o primeiro!
+                </p>
+              </div>
+            ) : visibleServices.length === 0 ? (
+              <div className="p-12 text-center">
+                <Search className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+                <p className="text-sm text-navy-100/50">
+                  Nenhum serviço encontrado com esses filtros.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-sm">
+                  <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                    <tr>
+                      {(
+                        [
+                          ["name", "Serviço"],
+                          ["category", "Categoria"],
+                          ["type", "Tipo"],
+                          ["price", "Preço"],
+                        ] as [ServiceSortKey, string][]
+                      ).map(([key, label]) => (
+                        <th key={key} className="px-4 py-3 font-medium">
+                          {/* Clique ordena; clique de novo inverte (asc/desc) */}
+                          <button
+                            type="button"
+                            onClick={() => toggleServiceSort(key)}
+                            className={`inline-flex items-center gap-1 uppercase tracking-wider transition-colors hover:text-white ${
+                              serviceSort.key === key ? "text-white" : ""
+                            }`}
+                          >
+                            {label}
+                            {serviceSort.key === key ? (
+                              serviceSort.dir === "asc" ? (
+                                <ArrowUp className="h-3 w-3" />
+                              ) : (
+                                <ArrowDown className="h-3 w-3" />
+                              )
+                            ) : (
+                              <ArrowUpDown className="h-3 w-3 opacity-40" />
+                            )}
+                          </button>
+                        </th>
+                      ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody>
+                    {visibleServices.map((s) => (
+                      <tr
+                        key={s.id}
+                        onClick={() => setEditService(s)}
+                        className={`cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5 ${
+                          s.active ? "" : "opacity-50"
+                        }`}
+                      >
+                        <td className="px-4 py-3 font-medium text-white">
+                          {s.name}
+                        </td>
+                        <td className="px-4 py-3 text-navy-100/60">
+                          {serviceCategoryName(s) || "—"}
+                        </td>
+                        <td className="px-4 py-3 text-navy-100/60">
+                          {SERVICE_TYPE_LABELS[s.type]}
+                        </td>
+                        <td className="px-4 py-3 text-navy-100/60">
+                          {priceLabel(s)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       ) : tab === "combos" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

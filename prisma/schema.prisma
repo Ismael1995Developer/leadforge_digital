@@ -617,6 +617,9 @@ model Deal {
   nextAction     String?
   nextActionAt   DateTime?
   lossReason     String? // preenchido quando LOST
+  // ---- Precifica Fase 6: qualificação + recomendação por regras (§12) ----
+  budgetMonthly  Decimal?  @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
+  needsProfile   Json? // [{ areaId, reason }] — sinais de necessidade detectados, regenerável
   position       Int       @default(0)
   createdById    String?
   createdAt      DateTime  @default(now())

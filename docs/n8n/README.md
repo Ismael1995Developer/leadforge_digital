@@ -1,9 +1,21 @@
 # Automações agendadas (N8N)
 
-O painel LeadForge OS expõe 8 rotinas internas que precisam ser **disparadas de fora** por um
-agendador — hoje isso é feito pelo N8N. Todas são protegidas pelo mesmo segredo compartilhado
-(`CRON_SECRET`): sem ele configurado no servidor, a rota responde `503` (desligada); com o segredo
-errado, responde `401`. Nenhuma delas aceita chamada sem esse header.
+## Papel do N8N neste projeto — o que entra e o que não entra
+
+**N8N cuida de (a) toda chamada de API externa — com a exceção deliberada do Mercado Pago, que
+fica nativo/direto no código (checkout transparente, sem intermediário) — e (b) do motor de
+automação no formato do sistema quando o destino é OUTRO sistema (WhatsApp e afins).** As rotinas
+de cron abaixo e as rotas de máquina (`/api/machine/*`, ver seção própria) existem justamente
+porque o Next.js não tem agendador próprio nem uma forma nativa de ser acionado por um fluxo que
+vive fora do sistema (conversa de WhatsApp, workflow externo).
+
+**N8N nunca decide nem executa uma automação puramente interna** — ex.: mudar o estágio de um
+negócio no CRM depois que uma proposta é aprovada. Essa cascata é código direto, síncrono, dentro
+do mesmo request (ver `becameAccepted` em `lib/propostas/repository.ts`: aprovar → marcar negócio
+ganho → gerar contrato → gerar fatura, tudo isso já acontece antes de qualquer notificação sair
+pro N8N). Os eventos que o sistema dispara pra automações (`triggerAutomationsByType`) são sempre
+uma notificação DEPOIS que o estado interno já mudou — nunca a causa da mudança, nunca bloqueante,
+nunca lança erro se o N8N estiver fora do ar.
 
 ## As 8 rotinas
 

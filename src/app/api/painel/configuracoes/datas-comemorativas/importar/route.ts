@@ -31,7 +31,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
+    let buffer = Buffer.from(await file.arrayBuffer());
+    // Excel "CSV UTF-8" grava BOM (EF BB BF) no início do arquivo; com
+    // codepage 65001 o parser corta 3 caracteres (e não 3 bytes) do texto
+    // decodificado e corrompe o primeiro cabeçalho ("nome" vira "me"),
+    // fazendo todas as linhas serem puladas — remove o BOM antes do parse.
+    if (buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf) {
+      buffer = buffer.subarray(3);
+    }
     // codepage 65001 (UTF-8) — sem isso, CSV com acentos vem corrompido
     // (o parser assume Latin-1 por padrão para texto puro).
     const wb = XLSX.read(buffer, { type: "buffer", codepage: 65001 });

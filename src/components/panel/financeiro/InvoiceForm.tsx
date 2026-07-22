@@ -8,6 +8,8 @@ import {
   INVOICE_TYPE_LABELS,
   INVOICE_STATUSES,
   INVOICE_STATUS_LABELS,
+  INVOICE_LINE_TYPES,
+  INVOICE_LINE_TYPE_LABELS,
   type InvoiceType,
   type InvoiceStatus,
   type InvoiceDTO,
@@ -30,6 +32,7 @@ interface FormValues {
   skipThisMonth: boolean;
   missedThisMonth: boolean;
   category: string;
+  lineType: string;
   notes: string;
 }
 
@@ -44,6 +47,7 @@ const EMPTY: FormValues = {
   skipThisMonth: false,
   missedThisMonth: false,
   category: "",
+  lineType: "",
   notes: "",
 };
 
@@ -59,6 +63,7 @@ function dtoToForm(i: InvoiceDTO): FormValues {
     skipThisMonth: false,
     missedThisMonth: false,
     category: i.category ?? "",
+    lineType: i.lineType ?? "",
     notes: i.notes ?? "",
   };
 }
@@ -274,6 +279,22 @@ export function InvoiceForm({
           </select>
         </div>
       )}
+
+      <div>
+        <label className={labelCls} htmlFor="lineType">
+          Tipo de linha
+        </label>
+        <select id="lineType" className={inputCls} {...register("lineType")}>
+          <option value="" className="bg-navy-950">
+            Genérico (sem classificação)
+          </option>
+          {INVOICE_LINE_TYPES.map((lt) => (
+            <option key={lt} value={lt} className="bg-navy-950">
+              {INVOICE_LINE_TYPE_LABELS[lt]}
+            </option>
+          ))}
+        </select>
+      </div>
 
       <label className="flex items-center gap-2 text-sm text-navy-100/70">
         <input

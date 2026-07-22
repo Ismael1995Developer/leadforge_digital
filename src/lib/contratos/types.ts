@@ -47,6 +47,7 @@ export interface ContractDTO
     | "updatedAt"
     | "deletedAt"
     | "signedAt"
+    | "renewalAdjustmentPct"
   > {
   startDate: string;
   endDate: string;
@@ -55,6 +56,7 @@ export interface ContractDTO
   updatedAt: string;
   deletedAt: string | null;
   signedAt: string | null;
+  renewalAdjustmentPct: number | null;
   clientName?: string | null;
   clientWhatsapp?: string | null;
 }

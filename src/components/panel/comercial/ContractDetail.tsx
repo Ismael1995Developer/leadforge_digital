@@ -39,6 +39,12 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
   const [contentDraft, setContentDraft] = useState(contract.content);
   const [versions, setVersions] = useState<ContractVersionDTO[]>([]);
   const [showVersions, setShowVersions] = useState(false);
+  const [editingRenewal, setEditingRenewal] = useState(false);
+  const [renewalPctDraft, setRenewalPctDraft] = useState(
+    contract.renewalAdjustmentPct != null
+      ? String(contract.renewalAdjustmentPct)
+      : "",
+  );
 
   useEffect(() => {
     if (contract.shareToken) {
@@ -114,6 +120,21 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
         body: JSON.stringify({ content: contentDraft }),
       });
       setEditing(false);
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveRenewalPct = async () => {
+    setBusy(true);
+    try {
+      await fetch(`/api/painel/contratos/${contract.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ renewalAdjustmentPct: renewalPctDraft || "0" }),
+      });
+      setEditingRenewal(false);
       router.refresh();
     } finally {
       setBusy(false);
@@ -236,6 +257,59 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
           </div>
         </div>
       ) : null}
+
+      {/* Reajuste de renovação (§16) — não sai no contrato impresso */}
+      {contract.autoRenew && (
+        <div className="print-hide mx-auto mb-5 max-w-[860px] rounded-xl border border-white/10 bg-white/5 p-3">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-navy-100/45">
+            Renovação automática
+          </p>
+          {editingRenewal ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                className="w-full flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none sm:max-w-[220px]"
+                placeholder="Reajuste % (0 = sem reajuste)"
+                inputMode="decimal"
+                value={renewalPctDraft}
+                onChange={(e) => setRenewalPctDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={saveRenewalPct}
+                disabled={busy}
+                className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-orange-400 disabled:opacity-50"
+              >
+                Salvar
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingRenewal(false)}
+                className="rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/60 hover:text-white"
+              >
+                Cancelar
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-navy-100/70">
+                Reajuste a cada renovação:{" "}
+                <span className="font-medium text-white">
+                  {contract.renewalAdjustmentPct
+                    ? `${contract.renewalAdjustmentPct}%`
+                    : "sem reajuste"}
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setEditingRenewal(true)}
+                className="text-xs font-medium text-navy-100/60 hover:text-white"
+              >
+                Editar
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Auditoria da assinatura interna (§15) — não sai no contrato impresso */}
       {contract.signedAt && (

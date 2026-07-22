@@ -21,6 +21,7 @@ import { DistribuicaoModal } from "./DistribuicaoModal";
 import { CobrancasView } from "./CobrancasView";
 import {
   INVOICE_STATUS_LABELS,
+  INVOICE_LINE_TYPE_LABELS,
   type InvoiceDTO,
   type InvoiceType,
   type InvoiceStatus,
@@ -312,6 +313,11 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         {i.category && (
           <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-normal text-navy-100/50">
             {i.category}
+          </span>
+        )}
+        {i.lineType && (
+          <span className="ml-2 rounded-full bg-cyan-500/15 px-2 py-0.5 text-[10px] font-normal text-cyan-300">
+            {INVOICE_LINE_TYPE_LABELS[i.lineType]}
           </span>
         )}
         {i.recurring && (

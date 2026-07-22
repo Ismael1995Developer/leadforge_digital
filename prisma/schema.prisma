@@ -766,6 +766,8 @@ model Contract {
   signedVersion    Int? // `version` vigente no momento da assinatura
   signedByName     String? // autodeclarado pelo signatário no link público
   signedByDocument String? // CPF/CNPJ autodeclarado
+  // ---- Fase 9: renovação automática (§16) ----
+  renewalAdjustmentPct Decimal? @db.Decimal(10, 2) // reajuste opcional aplicado no totalValue a cada renovação
   createdById      String?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
@@ -895,6 +897,8 @@ model Invoice {
   toolId            String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
   proposalId        String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
   userSpaceRoleId   String? // origem: vínculo (salário CLT/Terceiro ou distribuição de lucro Sócio) — soft FK, sem @relation
+  contractId        String? // origem: Contrato (setup/mensalidade na criação, renovação depois) — soft FK, sem @relation
+  lineType          InvoiceLineType? // classificação comercial da linha (Fase 9 — §16); null = genérica (ferramenta, folha, distribuição de lucro)
   shareToken        String?       @unique // link público de cobrança (/cobranca/[token]) — gerado sob demanda
   chargeSentAt      DateTime? // quando o e-mail/link de cobrança foi enviado (dedupe do cron + UI)
   paymentId         String? // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
@@ -918,6 +922,19 @@ enum InvoiceStatus {
   PENDING
   PAID
   CANCELLED
+}
+
+// Tipo de linha comercial (Fase 9 — §16): distingue setup, mensalidade,
+// verba de mídia paga em nome do cliente, custo de terceiro repassado e
+// renovação anual de contrato. Opcional — origens não-comerciais (assinatura
+// de ferramenta, folha de pagamento, distribuição de lucro) continuam sem
+// classificação, usando só `category` como hoje.
+enum InvoiceLineType {
+  SETUP
+  RECURRING_FEE
+  MEDIA_BUDGET
+  THIRD_PARTY_COST
+  RENEWAL
 }
 
 // ---------- AUTOMAÇÕES / N8N (LeadForge OS — Fase 5) ----------

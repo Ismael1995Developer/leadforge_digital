@@ -274,6 +274,7 @@ function nextMonthStr(): string {
 async function syncProposalInvoice(
   proposal: ProposalDTO,
   userId?: string,
+  contractId?: string,
 ): Promise<void> {
   const existing = await prisma.invoice.findFirst({
     where: { proposalId: proposal.id, deletedAt: null },
@@ -304,6 +305,8 @@ async function syncProposalInvoice(
         recurring: true,
         recurrenceCadence: toInvoiceCadence(proposal.billingCadence),
         proposalId: proposal.id,
+        contractId,
+        lineType: "RECURRING_FEE",
       },
       userId,
     );
@@ -329,6 +332,8 @@ async function syncProposalInvoice(
         clientId: proposal.clientId ?? undefined,
         recurring: false,
         proposalId: proposal.id,
+        contractId,
+        lineType: "SETUP",
       },
       userId,
     );
@@ -479,7 +484,34 @@ export async function updateProposal(
     existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
   if (becameAccepted) {
     await notifyProposalEvent(PROPOSAL_ACCEPTED_AUTOMATION_TYPE, space, dto);
-    await syncProposalInvoice(dto, userId);
+
+    // Gera automaticamente um rascunho de contrato (Precifica Fase 8 —
+    // §15), reaproveitando as cláusulas atribuídas aos serviços da proposta.
+    // Nunca bloqueia o aceite: dados internos incompletos (ex.: CPF/CNPJ do
+    // cliente ainda sem cadastro) são comuns nesse momento — a equipe
+    // completa o cadastro e gera manualmente depois, como já era possível
+    // antes desta fase (ContractForm no painel). `space` já é o espaço
+    // correto da proposta (não o cookie de sessão, ausente no aceite público).
+    // Roda ANTES de syncProposalInvoice (Fase 9 — §16) pra poder vincular as
+    // faturas de setup/mensalidade ao contrato recém-criado (`contractId`).
+    let contractId: string | undefined;
+    try {
+      const contract = await createContract(
+        {
+          proposalId: dto.id,
+          duration: toInvoiceCadence(dto.billingCadence) ?? "YEARLY",
+          startDate: todayStr(),
+          autoRenew: true,
+        },
+        userId,
+        space,
+      );
+      contractId = contract.id;
+    } catch {
+      // silencioso — ver comentário acima.
+    }
+
+    await syncProposalInvoice(dto, userId, contractId);
     // Só promove o cliente a "Ativo" se o cadastro estiver completo pra
     // cobrança (documento válido + WhatsApp + endereço — ver
     // isClientBillingReady). Sem isso, a fatura/link de pagamento gerado
@@ -495,27 +527,6 @@ export async function updateProposal(
     // considerado fechado assim que o cliente aceita. `markDealWon` renumera a
     // coluna "Fechado" (não deixa a posição antiga colidir com os de lá).
     if (dto.dealId) await markDealWon(dto.dealId);
-    // Gera automaticamente um rascunho de contrato (Precifica Fase 8 —
-    // §15), reaproveitando as cláusulas atribuídas aos serviços da proposta.
-    // Nunca bloqueia o aceite: dados internos incompletos (ex.: CPF/CNPJ do
-    // cliente ainda sem cadastro) são comuns nesse momento — a equipe
-    // completa o cadastro e gera manualmente depois, como já era possível
-    // antes desta fase (ContractForm no painel). `space` já é o espaço
-    // correto da proposta (não o cookie de sessão, ausente no aceite público).
-    try {
-      await createContract(
-        {
-          proposalId: dto.id,
-          duration: toInvoiceCadence(dto.billingCadence) ?? "YEARLY",
-          startDate: todayStr(),
-          autoRenew: true,
-        },
-        userId,
-        space,
-      );
-    } catch {
-      // silencioso — ver comentário acima.
-    }
   }
 
   return dto;

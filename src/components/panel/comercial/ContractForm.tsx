@@ -46,6 +46,7 @@ export function ContractForm({
   const [proposalId, setProposalId] = useState("");
   const [duration, setDuration] = useState("MONTHLY");
   const [autoRenew, setAutoRenew] = useState(true);
+  const [renewalAdjustmentPct, setRenewalAdjustmentPct] = useState("");
   const [startDate, setStartDate] = useState(todayStr());
   const [clientId, setClientId] = useState<string | null>(null);
   const [personType, setPersonType] = useState<ClientPersonType | "">("");
@@ -125,6 +126,7 @@ export function ContractForm({
           duration,
           autoRenew,
           startDate,
+          renewalAdjustmentPct: renewalAdjustmentPct || undefined,
         }),
       });
       const json = await res.json();
@@ -277,6 +279,22 @@ export function ContractForm({
         />
         Renovar automaticamente ao final da vigência
       </label>
+
+      {autoRenew && (
+        <div>
+          <label className={labelCls} htmlFor="renewalAdjustmentPct">
+            Reajuste na renovação (%)
+          </label>
+          <input
+            id="renewalAdjustmentPct"
+            className={inputCls}
+            placeholder="Ex.: 10 (opcional, sem reajuste se vazio)"
+            inputMode="decimal"
+            value={renewalAdjustmentPct}
+            onChange={(e) => setRenewalAdjustmentPct(e.target.value)}
+          />
+        </div>
+      )}
 
       {error && (
         <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">

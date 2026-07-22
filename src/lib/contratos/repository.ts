@@ -23,6 +23,8 @@ import { getTemplate, ensureDefaultTemplate } from "./template-repository";
 import { listClausesForServices } from "./clause-repository";
 import { dedupeAndOrderClauses } from "./composicao";
 import { recordContractVersion } from "./versioning";
+import { isDueForRenewal, computeRenewalAmount } from "./renovacao";
+import { createInvoice } from "@/lib/financeiro/repository";
 import type { ContractDTO, ContractListFilters } from "./types";
 import type { ContractCreateInput, ContractUpdateInput } from "./validation";
 
@@ -42,6 +44,8 @@ function toContractDTO(c: ContractWithClient): ContractDTO {
     updatedAt: c.updatedAt.toISOString(),
     deletedAt: c.deletedAt ? c.deletedAt.toISOString() : null,
     signedAt: c.signedAt ? c.signedAt.toISOString() : null,
+    renewalAdjustmentPct:
+      c.renewalAdjustmentPct == null ? null : Number(c.renewalAdjustmentPct),
     clientName: c.client?.companyName ?? null,
     clientWhatsapp: c.client?.whatsapp ?? null,
   };
@@ -208,6 +212,7 @@ export async function createContract(
       autoRenew: input.autoRenew ?? true,
       totalValue: proposal.total,
       content,
+      renewalAdjustmentPct: input.renewalAdjustmentPct ?? null,
       createdById: userId ?? null,
     },
     include: includeClient,
@@ -263,6 +268,9 @@ export async function updateContract(
     ...(input.autoRenew !== undefined ? { autoRenew: input.autoRenew } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
     ...(input.content !== undefined ? { content: input.content } : {}),
+    ...(input.renewalAdjustmentPct !== undefined
+      ? { renewalAdjustmentPct: input.renewalAdjustmentPct }
+      : {}),
     ...(auditData
       ? {
           signedAt: auditData.signedAt,
@@ -406,4 +414,75 @@ export async function signContractByShareToken(
     signedByName: audit.signedByName,
     signedByDocument: audit.signedByDocument,
   });
+}
+
+/**
+ * Contratos assinados com renovação automática ligada, de UM espaço —
+ * pra o cron iterar SPACE_IDS explicitamente (sem cookie/sessão pra
+ * resolver o espaço ativo). Filtra os que já estão na janela de
+ * antecedência da renovação (`isDueForRenewal`).
+ */
+export async function listContractsDueForRenewal(
+  spaceOverride: SpaceId,
+): Promise<ContractDTO[]> {
+  const rows = await prisma.contract.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space: spaceOverride,
+      status: "SIGNED",
+      autoRenew: true,
+      deletedAt: null,
+    },
+    include: includeClient,
+  });
+  return rows.map(toContractDTO).filter((c) => isDueForRenewal(c));
+}
+
+/**
+ * Renovação automática (§16): avança `endDate` um ciclo inteiro (mesma
+ * cadência do contrato), aplica o reajuste opcional no `totalValue` e gera
+ * uma Invoice de renovação vinculada ao contrato. Não regenera o texto do
+ * contrato nem grava nova ContractVersion — a renovação é administrativa
+ * (data/valor), não uma mudança do clausulado. No-op se o contrato não
+ * estiver mais na janela de renovação (defesa contra corrida entre a
+ * listagem e a chamada).
+ */
+export async function renewContract(
+  id: string,
+  spaceOverride?: SpaceId,
+  userId?: string,
+): Promise<ContractDTO | null> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const existing = await getContract(id, space);
+  if (!existing || !isDueForRenewal(existing)) return null;
+
+  const newTotal = computeRenewalAmount(
+    existing.totalValue,
+    existing.renewalAdjustmentPct,
+  );
+  const oldEndDate = new Date(existing.endDate);
+  const newEndDate = addMonths(oldEndDate, monthsForCadence(existing.duration));
+
+  const c = await prisma.contract.update({
+    where: { id },
+    data: { endDate: newEndDate, totalValue: newTotal },
+    include: includeClient,
+  });
+
+  await createInvoice(
+    {
+      type: "RECEIVABLE",
+      description: `${existing.title} — Renovação`,
+      amount: newTotal,
+      dueDate: oldEndDate.toISOString().slice(0, 10),
+      clientId: existing.clientId,
+      recurring: false,
+      contractId: id,
+      lineType: "RENEWAL",
+    },
+    userId,
+    space,
+  );
+
+  return toContractDTO(c);
 }

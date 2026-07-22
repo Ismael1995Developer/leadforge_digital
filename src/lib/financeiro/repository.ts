@@ -106,7 +106,9 @@ export async function getInvoice(id: string): Promise<InvoiceDTO | null> {
 
 export async function createInvoice(
   input: InvoiceCreateInput &
-    Partial<Pick<Invoice, "toolId" | "proposalId" | "userSpaceRoleId">>,
+    Partial<
+      Pick<Invoice, "toolId" | "proposalId" | "userSpaceRoleId" | "contractId">
+    >,
   userId?: string,
   spaceOverride?: SpaceId,
 ): Promise<InvoiceDTO> {
@@ -230,6 +232,8 @@ async function spawnNextOccurrence(
         recurrenceCadence: inv.recurrenceCadence,
         category: inv.category,
         notes: inv.notes,
+        contractId: inv.contractId,
+        lineType: inv.lineType,
         createdById: userId ?? inv.createdById,
       },
     }),

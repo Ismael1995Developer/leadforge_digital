@@ -1764,7 +1764,11 @@ model PricingSettings {
   operationalReserve   Decimal  @default(0.10) @db.Decimal(5, 4) // % p/ imprevistos/retrabalho/risco
   defaultTaxRate       Decimal  @default(0.06) @db.Decimal(5, 4) // imposto estimado sobre a venda
   defaultCommission    Decimal  @default(0) @db.Decimal(5, 4) // comissão comercial padrão
-  roundingRule         Int      @default(10) // arredondar preço final p/ múltiplos de N reais (0 = sem)
+  // Modo de arredondamento do preço final — seletor fixo (NONE | MULT_5 |
+  // MULT_10 | EVEN | ODD), sem valor livre para não quebrar a estrutura do
+  // cálculo. Substitui `roundingRule`.
+  roundingMode         String   @default("MULT_10")
+  roundingRule         Int      @default(10) // LEGADO: múltiplos de N reais — substituído por roundingMode (mantido p/ dados antigos)
   updatedById          String?
   updatedAt            DateTime @updatedAt
 }

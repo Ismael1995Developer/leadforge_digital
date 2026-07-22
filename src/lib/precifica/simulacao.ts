@@ -18,6 +18,7 @@ import {
   type QuoteResult,
   type QuoteComponentInput,
   type PriceTier,
+  type RoundingMode,
   type TrafficResult,
 } from "./motor";
 
@@ -234,7 +235,7 @@ export async function simulate(
     minimumMargin: settings.minimumMargin,
     taxRate: settings.defaultTaxRate,
     commission: settings.defaultCommission,
-    roundingRule: settings.roundingRule,
+    roundingMode: settings.roundingMode as RoundingMode,
   };
 
   const result = computeQuote(ctx, {

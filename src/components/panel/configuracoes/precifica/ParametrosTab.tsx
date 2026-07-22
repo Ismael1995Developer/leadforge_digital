@@ -22,8 +22,17 @@ interface FormState {
   operationalReserve: string;
   defaultTaxRate: string;
   defaultCommission: string;
-  roundingRule: string;
+  roundingMode: string;
 }
+
+/** Opções fixas de arredondamento (sem valor livre — ver motor.ts). */
+const ROUNDING_OPTIONS: { value: string; label: string }[] = [
+  { value: "NONE", label: "Sem arredondamento (centavos)" },
+  { value: "MULT_5", label: "Múltiplos de R$ 5 (final 0 ou 5)" },
+  { value: "MULT_10", label: "Múltiplos de R$ 10 (final 0)" },
+  { value: "EVEN", label: "Valor inteiro par" },
+  { value: "ODD", label: "Valor inteiro ímpar" },
+];
 
 function toForm(s: PricingSettingsDTO): FormState {
   const pct = (n: number) => String(Math.round(n * 10000) / 100);
@@ -34,7 +43,7 @@ function toForm(s: PricingSettingsDTO): FormState {
     operationalReserve: pct(s.operationalReserve),
     defaultTaxRate: pct(s.defaultTaxRate),
     defaultCommission: pct(s.defaultCommission),
-    roundingRule: String(s.roundingRule),
+    roundingMode: s.roundingMode || "MULT_10",
   };
 }
 
@@ -127,7 +136,7 @@ export function ParametrosTab() {
           operationalReserve: pct(form.operationalReserve),
           defaultTaxRate: pct(form.defaultTaxRate),
           defaultCommission: pct(form.defaultCommission),
-          roundingRule: Number(form.roundingRule) || 0,
+          roundingMode: form.roundingMode,
         }),
       });
       const json = await res.json();
@@ -160,7 +169,8 @@ export function ParametrosTab() {
             {cost ? brl.format(cost.monthlyOperationalCost) : "—"}
           </p>
           <p className="mt-0.5 text-[11px] text-navy-100/40">
-            {cost?.sharedExpenseCount ?? 0} contas a pagar recorrentes
+            gasto anual ÷ 12 · {cost?.sharedExpenseCount ?? 0} despesa(s)
+            recorrente(s)
           </p>
         </div>
         <div className="rounded-xl border border-white/10 bg-navy-950/40 p-4">
@@ -187,10 +197,13 @@ export function ParametrosTab() {
 
       <div className="flex items-start justify-between gap-3 rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2.5 text-xs text-navy-100/50">
         <p>
-          O custo operacional acima é lido automaticamente das contas a pagar{" "}
-          <b className="text-navy-100/70">recorrentes</b> do Financeiro sem
-          cliente vinculado (pró-labore, softwares, hospedagem...). Cadastre ou
-          edite essas despesas por lá — não há cadastro duplicado aqui.
+          O custo operacional acima é a média mensal do gasto{" "}
+          <b className="text-navy-100/70">recorrente</b> do ano (soma das contas
+          a pagar recorrentes de jan–dez ÷ 12), lida automaticamente do
+          Financeiro — despesas sem cliente vinculado (pró-labore, softwares,
+          hospedagem...). Renovações anuais entram diluídas em 12 meses.
+          Cadastre ou edite essas despesas por lá — não há cadastro duplicado
+          aqui.
         </p>
         <Link
           href="/dashboard/financeiro"
@@ -269,19 +282,22 @@ export function ParametrosTab() {
         />
         <div>
           <label className={labelCls} htmlFor="rr">
-            Arredondamento (múltiplos de R$)
+            Arredondamento do preço final
           </label>
-          <input
+          <select
             id="rr"
-            type="number"
-            step="1"
-            min="0"
             className={inputCls}
-            value={form.roundingRule}
-            onChange={(e) => set("roundingRule", e.target.value)}
-          />
+            value={form.roundingMode}
+            onChange={(e) => set("roundingMode", e.target.value)}
+          >
+            {ROUNDING_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
           <p className="mt-1 text-[11px] text-navy-100/40">
-            Ex.: 10 arredonda o preço final para múltiplos de R$ 10. 0 = sem.
+            Como fechar o valor calculado — sem números quebrados na proposta.
           </p>
         </div>
       </div>

@@ -17,7 +17,7 @@ const baseCtx: QuoteContext = {
   minimumMargin: 0.2,
   taxRate: 0.06,
   commission: 0,
-  roundingRule: 0,
+  roundingMode: "NONE",
 };
 
 describe("computeQuote — fórmula §17", () => {
@@ -30,14 +30,16 @@ describe("computeQuote — fórmula §17", () => {
     expect(r.totalCost).toBe(880);
   });
 
-  it("gera os 3 preços com as margens (mínima/padrão/premium)", () => {
+  it("gera os 3 preços com as margens (mínima/padrão/padrão+SLA)", () => {
     const r = computeQuote(baseCtx, { hours: 10 });
     // recomendado: 880 / (1 - .35 - .06) = 880/0.59 = 1491.53
     expect(r.prices.recomendado).toBeCloseTo(1491.53, 1);
     // mínimo: 880 / (1 - .20 - .06) = 880/0.74 = 1189.19
     expect(r.prices.minimo).toBeCloseTo(1189.19, 1);
-    // premium margin = 0.35 + (0.35-0.20) = 0.50 → 880/(1-.50-.06)=880/0.44=2000
-    expect(r.prices.premium).toBeCloseTo(2000, 1);
+    // premium = MESMA margem padrão; sem SLA de urgência coincide com o
+    // recomendado (o diferencial do premium é só o adicional de SLA).
+    expect(r.prices.premium).toBeCloseTo(r.prices.recomendado, 2);
+    expect(r.margins.premium).toBe(baseCtx.defaultMargin);
   });
 
   it("aplica o fator técnico da área e a complexidade", () => {
@@ -55,8 +57,12 @@ describe("computeQuote — fórmula §17", () => {
     const comSla = computeQuote({ ...baseCtx, slaPct: 0.5 }, { hours: 10 });
     expect(comSla.prices.minimo).toBeCloseTo(semSla.prices.minimo, 2);
     expect(comSla.prices.recomendado).toBeCloseTo(semSla.prices.recomendado, 2);
-    // premium com margem 0.50: 880/(1-.50-.06)=2000; com SLA 50% = 3000
-    expect(comSla.prices.premium).toBeCloseTo(3000, 0);
+    // premium = recomendado × (1 + SLA): 1491.53 × 1.5 = 2237.29
+    expect(comSla.prices.premium).toBeCloseTo(2237.29, 1);
+    expect(comSla.prices.premium).toBeCloseTo(
+      semSla.prices.recomendado * 1.5,
+      1,
+    );
   });
 
   it("soma custos diretos e de terceiros antes da reserva", () => {
@@ -70,10 +76,38 @@ describe("computeQuote — fórmula §17", () => {
     expect(r.totalCost).toBe(1045);
   });
 
-  it("aplica o arredondamento em múltiplos de R$10", () => {
-    const r = computeQuote({ ...baseCtx, roundingRule: 10 }, { hours: 10 });
+  it("arredondamento MULT_10: preços fecham em múltiplos de R$ 10", () => {
+    const r = computeQuote(
+      { ...baseCtx, roundingMode: "MULT_10" },
+      { hours: 10 },
+    );
     expect(r.prices.recomendado % 10).toBe(0);
     expect(r.prices.minimo % 10).toBe(0);
+    expect(r.prices.premium % 10).toBe(0);
+  });
+
+  it("arredondamento MULT_5: preços fecham em final 0 ou 5", () => {
+    const r = computeQuote(
+      { ...baseCtx, roundingMode: "MULT_5" },
+      { hours: 10 },
+    );
+    expect(r.prices.recomendado % 5).toBe(0);
+    expect(r.prices.minimo % 5).toBe(0);
+  });
+
+  it("arredondamento EVEN/ODD: inteiro par ou ímpar mais próximo", () => {
+    const par = computeQuote(
+      { ...baseCtx, roundingMode: "EVEN" },
+      { hours: 10 },
+    );
+    expect(par.prices.recomendado % 2).toBe(0);
+    expect(Number.isInteger(par.prices.recomendado)).toBe(true);
+    const impar = computeQuote(
+      { ...baseCtx, roundingMode: "ODD" },
+      { hours: 10 },
+    );
+    expect(Math.abs(impar.prices.recomendado % 2)).toBe(1);
+    expect(Number.isInteger(impar.prices.recomendado)).toBe(true);
   });
 
   it("desconto reduz o preço e recalcula a margem; abaixo da mínima exige aprovação", () => {
@@ -106,9 +140,9 @@ describe("computeQuote — fórmula §17", () => {
     ).toThrow(/100%/);
   });
 
-  it("margem premium alta não quebra mínimo/recomendado (clamp de viabilidade)", () => {
+  it("premium nunca fica abaixo do recomendado (SLA só soma)", () => {
     const r = computeQuote(
-      { ...baseCtx, defaultMargin: 0.5, minimumMargin: 0.05 },
+      { ...baseCtx, defaultMargin: 0.5, minimumMargin: 0.05, slaPct: 0.15 },
       { hours: 10 },
     );
     expect(r.prices.minimo).toBeGreaterThan(0);

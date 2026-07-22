@@ -18,8 +18,6 @@ import { prisma } from "@/lib/prisma";
 import type { PricingSettings } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { BadRequestError } from "@/lib/api";
-import { monthsForCadence } from "@/lib/shared/recurrence";
-import { currentOccurrencePerSeries } from "@/lib/financeiro/recorrentes";
 import { type PricingSettingsDTO, type CostPerHourDTO } from "./types";
 import type { PricingSettingsInput } from "./validation";
 
@@ -39,7 +37,8 @@ const DEFAULT_SETTINGS = {
   operationalReserve: 0.1,
   defaultTaxRate: 0.06,
   defaultCommission: 0,
-  roundingRule: 10,
+  roundingMode: "MULT_10",
+  roundingRule: 10, // legado — substituído por roundingMode
 };
 
 function toSettingsDTO(s: PricingSettings): PricingSettingsDTO {
@@ -52,6 +51,7 @@ function toSettingsDTO(s: PricingSettings): PricingSettingsDTO {
     operationalReserve: dec(s.operationalReserve),
     defaultTaxRate: dec(s.defaultTaxRate),
     defaultCommission: dec(s.defaultCommission),
+    roundingMode: s.roundingMode,
     roundingRule: s.roundingRule,
     updatedById: s.updatedById,
     updatedAt: s.updatedAt.toISOString(),
@@ -93,6 +93,9 @@ export async function updatePricingSettings(
     operationalReserve: input.operationalReserve,
     defaultTaxRate: input.defaultTaxRate,
     defaultCommission: input.defaultCommission,
+    // roundingMode só é gravado quando vem no payload — não sobrescreve a
+    // escolha salva quando um cliente antigo envia apenas roundingRule.
+    ...(input.roundingMode ? { roundingMode: input.roundingMode } : {}),
     roundingRule: input.roundingRule ?? DEFAULT_SETTINGS.roundingRule,
     updatedById: userId ?? null,
   };
@@ -107,18 +110,26 @@ export async function updatePricingSettings(
 // ============================ Custo por hora (lê do Financeiro) ============================
 
 /**
- * Custo operacional mensal = Σ das faturas PAYABLE recorrentes do Financeiro
- * que representam despesa da EMPRESA (sem `clientId` — não é custo de um
- * projeto/cliente específico) fora do espaço de finanças pessoais, convertidas
- * a valor mensal equivalente pela cadência. Custo-base/hora = custo
- * operacional ÷ horas produtivas (§6).
+ * Custo operacional mensal = gasto recorrente ANUAL ÷ 12 (ajuste 2026-07-22):
+ * soma as OCORRÊNCIAS das faturas PAYABLE recorrentes do Financeiro que
+ * representam despesa da EMPRESA (sem `clientId` — não é custo de um
+ * projeto/cliente específico) fora do espaço de finanças pessoais, com
+ * vencimento no ano corrente (jan–dez, incluindo as futuras já
+ * materializadas), e divide por 12. Custo-base/hora = custo operacional ÷
+ * horas produtivas (§6).
  *
- * Cada série recorrente tem várias ocorrências já materializadas (uma por
- * mês até dezembro — ver lib/financeiro/repository); soma-se só a ocorrência
- * ATUAL de cada série (currentOccurrencePerSeries), não todas, senão o custo
- * ficaria multiplicado pelo número de meses já gerados.
+ * Usar as ocorrências reais lançadas (em vez de mensalizar a ocorrência atual
+ * de cada série pela cadência declarada) torna o número imune a dado
+ * incompleto: uma renovação anual entra 1x no ano (≡ valor ÷ 12) mesmo se a
+ * cadência não foi marcada como anual, e séries antigas sem
+ * `recurringGroupId` não contam em duplicata. Recalculado a cada leitura —
+ * qualquer alteração no Financeiro reflete aqui na hora.
  */
 export async function computeCostPerHour(): Promise<CostPerHourDTO> {
+  const now = new Date();
+  const yearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+  const nextYearStart = new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 1));
+
   const [settings, payables] = await Promise.all([
     getPricingSettings(),
     prisma.invoice.findMany({
@@ -130,22 +141,18 @@ export async function computeCostPerHour(): Promise<CostPerHourDTO> {
         space: { not: PERSONAL_SPACE },
         status: { not: "CANCELLED" },
         deletedAt: null,
+        dueDate: { gte: yearStart, lt: nextYearStart },
       },
-      select: {
-        id: true,
-        amount: true,
-        recurrenceCadence: true,
-        recurringGroupId: true,
-        dueDate: true,
-      },
+      select: { id: true, amount: true, recurringGroupId: true },
     }),
   ]);
 
-  const current = currentOccurrencePerSeries(payables);
-  const monthlyOperationalCost = current.reduce(
-    (sum, p) => sum + dec(p.amount) / monthsForCadence(p.recurrenceCadence),
-    0,
-  );
+  const yearTotal = payables.reduce((sum, p) => sum + dec(p.amount), 0);
+  const monthlyOperationalCost = yearTotal / 12;
+  // Séries únicas (não ocorrências) — ocorrências da mesma despesa recorrente
+  // compartilham o recurringGroupId; sem grupo (legado), cada linha conta 1.
+  const seriesCount = new Set(payables.map((p) => p.recurringGroupId ?? p.id))
+    .size;
   const hours = settings.productiveHoursMonth;
   const baseCostPerHour = hours > 0 ? monthlyOperationalCost / hours : null;
 
@@ -153,6 +160,6 @@ export async function computeCostPerHour(): Promise<CostPerHourDTO> {
     monthlyOperationalCost,
     productiveHoursMonth: hours,
     baseCostPerHour,
-    sharedExpenseCount: current.length,
+    sharedExpenseCount: seriesCount,
   };
 }

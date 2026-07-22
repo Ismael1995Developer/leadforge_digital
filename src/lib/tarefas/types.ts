@@ -2,9 +2,17 @@
  * Tipos compartilhados do módulo de Tarefas/Kanban (LeadForge OS — Fase 1).
  */
 
-import type { Task, TaskStatus, Priority } from "@prisma/client";
+import type { Task, TaskStatus, Priority, ApprovalType } from "@prisma/client";
 
-export type { TaskStatus, Priority };
+export type { TaskStatus, Priority, ApprovalType };
+
+export const APPROVAL_TYPES: ApprovalType[] = ["NONE", "INTERNAL", "CLIENT"];
+
+export const APPROVAL_TYPE_LABELS: Record<ApprovalType, string> = {
+  NONE: "Sem aprovação",
+  INTERNAL: "Aprovação interna",
+  CLIENT: "Aprovação do cliente",
+};
 
 /** Universo de status (as colunas exibidas por espaço vêm de lib/spaces/config). */
 export const TASK_STATUSES: TaskStatus[] = [
@@ -101,6 +109,15 @@ export interface TaskDTO
   estimatedMinutes: number | null;
   /** Tempo executado acumulado (segundos). */
   trackedSeconds: number;
+  // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
+  /** Nome da função (quando `teamRoleId` setado e sem `assigneeId` direto). */
+  teamRoleName?: string | null;
+  /** Quem exerce a função agora (TeamRole.currentUserId resolvido). */
+  teamRoleCurrentUserName?: string | null;
+  /** Título da task da qual esta depende (quando `dependsOnId` setado). */
+  dependsOnTitle?: string | null;
+  /** True quando há dependência e ela ainda não está num status "concluído" do espaço. */
+  blockedByDependency?: boolean;
 }
 
 export interface TaskListFilters {

@@ -24,7 +24,11 @@ import { listClausesForServices } from "./clause-repository";
 import { dedupeAndOrderClauses } from "./composicao";
 import { recordContractVersion } from "./versioning";
 import { isDueForRenewal, computeRenewalAmount } from "./renovacao";
+import { computeDueDate, mapTemplateDependenciesToTasks } from "./ativacao";
 import { createInvoice } from "@/lib/financeiro/repository";
+import { createTask, updateTask } from "@/lib/tarefas/repository";
+import { listActivityTemplates } from "@/lib/comercial/atividades";
+import { createContractedService } from "@/lib/clientes/servicos-contratados";
 import type { ContractDTO, ContractListFilters } from "./types";
 import type { ContractCreateInput, ContractUpdateInput } from "./validation";
 
@@ -406,14 +410,131 @@ export async function signContractByShareToken(
   }
 
   const space = isSpaceId(contract.space) ? contract.space : "marketing";
-  return updateContract(contract.id, { status: "SIGNED" }, undefined, space, {
-    signedAt: new Date(),
-    signedIp: audit.ip,
-    signedUserAgent: audit.userAgent,
-    signedVersion: contract.version,
-    signedByName: audit.signedByName,
-    signedByDocument: audit.signedByDocument,
+  const signed = await updateContract(
+    contract.id,
+    { status: "SIGNED" },
+    undefined,
+    space,
+    {
+      signedAt: new Date(),
+      signedIp: audit.ip,
+      signedUserAgent: audit.userAgent,
+      signedVersion: contract.version,
+      signedByName: audit.signedByName,
+      signedByDocument: audit.signedByDocument,
+    },
+  );
+
+  // Ativação automática (§17-19): gera serviços contratados + tarefas a
+  // partir dos templates de execução. Nunca bloqueia a assinatura — o
+  // cliente já assinou, um template ausente/erro num serviço específico
+  // não pode desfazer isso (mesmo princípio do hook de auto-geração de
+  // contrato na Fase 8: a ação do cliente sempre se completa).
+  try {
+    await activateClientFromContract(signed, space);
+  } catch (err) {
+    console.error(
+      `[contratos] Falha na ativação automática do contrato ${signed.id}:`,
+      err,
+    );
+  }
+
+  return signed;
+}
+
+/**
+ * Ativação automática (§17-19): resolve os serviços da proposta de origem
+ * (serviço direto + serviços dos combos, mesmo padrão de resolveServiceIds
+ * usado na composição de cláusulas), cria um ContractedService por serviço
+ * (idempotente) e gera as Tasks a partir dos ActivityTemplate de cada
+ * serviço. Idempotente no nível do contrato inteiro: se já existe QUALQUER
+ * Task com este `contractId`, não reprocessa (mesmo princípio de
+ * syncProposalInvoice em propostas/repository.ts).
+ */
+export async function activateClientFromContract(
+  contract: ContractDTO,
+  spaceOverride?: SpaceId,
+): Promise<void> {
+  const alreadyActivated = await prisma.task.findFirst({
+    where: { contractId: contract.id, deletedAt: null },
+    select: { id: true },
   });
+  if (alreadyActivated) return;
+
+  if (!contract.proposalId) return;
+  const proposal = await getProposal(contract.proposalId, spaceOverride);
+  if (!proposal) return;
+
+  const space: SpaceId =
+    spaceOverride ?? (isSpaceId(contract.space) ? contract.space : "marketing");
+  const serviceIds = await resolveServiceIds(proposal.items);
+
+  for (const serviceId of serviceIds) {
+    try {
+      await activateOneService(contract, serviceId, space);
+    } catch (err) {
+      console.error(
+        `[contratos] Falha ao ativar o serviço ${serviceId} do contrato ${contract.id}:`,
+        err,
+      );
+    }
+  }
+}
+
+async function activateOneService(
+  contract: ContractDTO,
+  serviceId: string,
+  space: SpaceId,
+): Promise<void> {
+  const service = await prisma.service.findFirst({
+    where: { id: serviceId },
+    select: { id: true, name: true },
+  });
+  if (!service) return;
+
+  await createContractedService(
+    {
+      clientId: contract.clientId,
+      contractId: contract.id,
+      serviceId: service.id,
+      serviceName: service.name,
+    },
+    space,
+  );
+
+  const templates = await listActivityTemplates(service.id);
+  if (templates.length === 0) return;
+
+  const contractStartDate = new Date(contract.startDate);
+  const templateIdToTaskId = new Map<string, string>();
+
+  for (const template of templates) {
+    const task = await createTask(
+      {
+        title: template.title,
+        description: template.description ?? undefined,
+        clientId: contract.clientId,
+        dueDate: computeDueDate(contractStartDate, template.dayOffset)
+          .toISOString()
+          .slice(0, 10),
+        teamRoleId: template.teamRoleId ?? undefined,
+        slaHours: template.slaHours ?? undefined,
+        approvalType: template.approvalType,
+        contractId: contract.id,
+      },
+      undefined,
+      space,
+    );
+    templateIdToTaskId.set(template.id, task.id);
+  }
+
+  const dependencies = mapTemplateDependenciesToTasks(
+    templates,
+    templateIdToTaskId,
+  );
+  for (const { taskId, dependsOnTaskId } of dependencies) {
+    await updateTask(taskId, { dependsOnId: dependsOnTaskId }, space);
+  }
 }
 
 /**

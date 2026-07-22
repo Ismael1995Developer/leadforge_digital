@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Briefcase,
   Check,
   Copy,
   ExternalLink,
@@ -25,6 +26,21 @@ import {
 } from "@/lib/contratos/types";
 import { ContractPreview } from "./ContractPreview";
 
+interface ContractedServiceRow {
+  id: string;
+  serviceName: string;
+  status: "ACTIVE" | "PAUSED" | "CANCELLED";
+}
+
+const CONTRACTED_SERVICE_STATUS_LABELS: Record<
+  ContractedServiceRow["status"],
+  string
+> = {
+  ACTIVE: "Ativo",
+  PAUSED: "Pausado",
+  CANCELLED: "Cancelado",
+};
+
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -39,6 +55,9 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
   const [contentDraft, setContentDraft] = useState(contract.content);
   const [versions, setVersions] = useState<ContractVersionDTO[]>([]);
   const [showVersions, setShowVersions] = useState(false);
+  const [contractedServices, setContractedServices] = useState<
+    ContractedServiceRow[]
+  >([]);
   const [editingRenewal, setEditingRenewal] = useState(false);
   const [renewalPctDraft, setRenewalPctDraft] = useState(
     contract.renewalAdjustmentPct != null
@@ -56,6 +75,13 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
     fetch(`/api/painel/contratos/${contract.id}/versoes`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => j?.versions && setVersions(j.versions))
+      .catch(() => {});
+  }, [contract.id]);
+
+  useEffect(() => {
+    fetch(`/api/painel/contratos/${contract.id}/servicos-contratados`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j?.services && setContractedServices(j.services))
       .catch(() => {});
   }, [contract.id]);
 
@@ -331,6 +357,29 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
               {contract.signedUserAgent}
             </p>
           )}
+        </div>
+      )}
+
+      {/* Serviços contratados gerados pela ativação automática (§17-19) */}
+      {contractedServices.length > 0 && (
+        <div className="print-hide mx-auto mb-5 max-w-[860px] rounded-xl border border-white/10 bg-white/5 p-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/45">
+            <Briefcase className="h-3.5 w-3.5" /> Serviços contratados (ativação
+            automática)
+          </p>
+          <ul className="space-y-1">
+            {contractedServices.map((s) => (
+              <li
+                key={s.id}
+                className="flex items-center justify-between text-sm text-navy-100/70"
+              >
+                <span>{s.serviceName}</span>
+                <span className="text-xs text-navy-100/40">
+                  {CONTRACTED_SERVICE_STATUS_LABELS[s.status]}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

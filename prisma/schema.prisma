@@ -162,6 +162,7 @@ model Client {
   contentPosts          ContentPost[]
   contracts             Contract[]
   integrations          ClientIntegration[]
+  contractedServices    ContractedService[]
 
   @@index([tenantId, space, status])
 }
@@ -302,6 +303,12 @@ model Task {
   trackedSeconds   Int        @default(0) // tempo executado acumulado em segundos
   position         Int        @default(0) // ordem dentro da coluna (drag-and-drop)
   assigneeId       String? // colaborador responsável pela tarefa (vínculo de usuário)
+  // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
+  teamRoleId   String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
+  dependsOnId  String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
+  slaHours     Int? // prazo informativo de atendimento
+  approvalType ApprovalType @default(NONE)
+  contractId   String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
   createdById      String?
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
@@ -522,11 +529,12 @@ model Service {
   updatedAt             DateTime     @updatedAt
   deletedAt             DateTime?
 
-  comboServices   ComboService[]
-  components      ServiceComponent[]
-  addons          ServiceAddon[]
-  priceVersions   ServicePriceVersion[]
-  contractClauses ServiceContractClause[]
+  comboServices     ComboService[]
+  components        ServiceComponent[]
+  addons            ServiceAddon[]
+  priceVersions     ServicePriceVersion[]
+  contractClauses   ServiceContractClause[]
+  activityTemplates ActivityTemplate[]
 
   @@index([tenantId, space, active])
 }
@@ -835,6 +843,86 @@ model ServiceContractClause {
   @@unique([serviceId, clauseId])
   @@index([serviceId])
   @@index([clauseId])
+}
+
+// ---------- ATIVAÇÃO + ATIVIDADES (Fase 10 — §17-19) ----------
+// Catálogo de funções por espaço (Designer, Gestor de Tráfego...). Uma função
+// "resolve" pra UMA pessoa por vez (currentUserId) — trocar quem exerce a
+// função não exige tocar nas tarefas já atribuídas a ela. Diferente de
+// UserSpaceRole (vínculo financeiro/RH — sócio/CLT/terceiro, 1 por pessoa).
+model TeamRole {
+  id            String    @id @default(cuid())
+  tenantId      String    @default("leadforge")
+  space         String    @default("marketing")
+  name          String
+  currentUserId String? // soft-FK -> User (quem exerce a função agora; null = vaga)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  @@unique([tenantId, space, name])
+  @@index([tenantId, space])
+}
+
+enum ApprovalType {
+  NONE
+  INTERNAL
+  CLIENT
+}
+
+// Modelo de execução por serviço: ao ativar um cliente (contrato assinado),
+// cada ActivityTemplate do serviço vendido gera uma Task real. `dayOffset`
+// é relativo ao início do contrato (D+N); `dependsOnId` referencia outro
+// template do MESMO serviço (dependência de ordem de execução).
+model ActivityTemplate {
+  id           String       @id @default(cuid())
+  tenantId     String       @default("leadforge")
+  serviceId    String
+  title        String
+  description  String?
+  dayOffset    Int          @default(0)
+  teamRoleId   String? // soft-FK -> TeamRole (função responsável)
+  dependsOnId  String? // soft-FK -> outra ActivityTemplate do mesmo serviço
+  slaHours     Int?
+  approvalType ApprovalType @default(NONE)
+  order        Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  deletedAt    DateTime?
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
+}
+
+// Serviço efetivamente ativo pra um cliente (gerado pela ativação automática
+// ao assinar o contrato) — distinto do catálogo (Service, preço/config) e da
+// venda congelada (Proposal/Contract, snapshot). `serviceName` congela o nome
+// do catálogo no momento da ativação (histórico, mesmo padrão de outros
+// snapshots do projeto).
+model ContractedService {
+  id          String                  @id @default(cuid())
+  tenantId    String                  @default("leadforge")
+  space       String                  @default("marketing")
+  clientId    String
+  contractId  String? // soft-FK -> Contract de origem (também usado pra idempotência da ativação)
+  serviceId   String // soft-FK -> Service (catálogo)
+  serviceName String
+  status      ContractedServiceStatus @default(ACTIVE)
+  startDate   DateTime                @default(now())
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+  deletedAt   DateTime?
+
+  client Client @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId, space, clientId])
+}
+
+enum ContractedServiceStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
 }
 
 // ---------- ONBOARDING (CRM) ----------

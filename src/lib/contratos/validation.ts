@@ -31,6 +31,13 @@ const contractObject = z.object({
     emptyToUndef,
     z.enum(["DRAFT", "SENT", "SIGNED", "CANCELLED"]).optional(),
   ),
+  // Reajuste opcional aplicado a cada renovação automática (Fase 9 — §16).
+  renewalAdjustmentPct: z.preprocess((v) => {
+    if (v === "" || v == null) return undefined;
+    if (typeof v === "string")
+      return Number(v.replace(/\./g, "").replace(",", "."));
+    return v;
+  }, z.number().optional()),
 });
 
 export const createContractSchema = contractObject.omit({ content: true });

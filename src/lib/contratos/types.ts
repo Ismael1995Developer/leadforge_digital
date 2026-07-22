@@ -46,6 +46,8 @@ export interface ContractDTO
     | "createdAt"
     | "updatedAt"
     | "deletedAt"
+    | "signedAt"
+    | "renewalAdjustmentPct"
   > {
   startDate: string;
   endDate: string;
@@ -53,6 +55,8 @@ export interface ContractDTO
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  signedAt: string | null;
+  renewalAdjustmentPct: number | null;
   clientName?: string | null;
   clientWhatsapp?: string | null;
 }
@@ -60,4 +64,19 @@ export interface ContractDTO
 export interface ContractListFilters {
   status?: ContractStatus;
   q?: string;
+}
+
+export interface ContractVersionSnapshot {
+  content: string;
+  totalValue: number;
+  status: ContractStatus;
+}
+
+export interface ContractVersionDTO {
+  id: string;
+  contractId: string;
+  version: number;
+  snapshot: ContractVersionSnapshot;
+  createdAt: string;
+  contractTitle?: string;
 }

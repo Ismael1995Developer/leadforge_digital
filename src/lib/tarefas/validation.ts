@@ -64,6 +64,14 @@ const taskObject = z.object({
     .max(100000)
     .optional()
     .nullable(),
+  // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
+  teamRoleId: optStr(40),
+  dependsOnId: optStr(40),
+  slaHours: z.number().int().nonnegative().max(8760).optional().nullable(),
+  approvalType: z.preprocess(
+    emptyToUndef,
+    z.enum(["NONE", "INTERNAL", "CLIENT"]).optional(),
+  ),
 });
 
 export const createTaskSchema = taskObject;

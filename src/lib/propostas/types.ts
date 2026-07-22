@@ -9,15 +9,19 @@ export type { ProposalStatus };
 export const PROPOSAL_STATUSES: ProposalStatus[] = [
   "DRAFT",
   "SENT",
+  "VIEWED",
   "ACCEPTED",
   "REJECTED",
+  "EXPIRED",
 ];
 
 export const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
   DRAFT: "Rascunho",
   SENT: "Enviada",
+  VIEWED: "Visualizada",
   ACCEPTED: "Aceita",
   REJECTED: "Recusada",
+  EXPIRED: "Expirada",
 };
 
 /** Item congelado na proposta (snapshot de nome + preço). */
@@ -55,6 +59,7 @@ export interface ProposalDTO
     | "approvedAt"
     | "realizedHours"
     | "realizedCost"
+    | "acceptedAt"
     | "createdAt"
     | "updatedAt"
     | "deletedAt"
@@ -69,6 +74,8 @@ export interface ProposalDTO
   // Precifica Fase 5: horas/custos realizados (null = não apurado).
   realizedHours: number | null;
   realizedCost: number | null;
+  // Precifica Fase 7: auditoria do aceite público (§13).
+  acceptedAt: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

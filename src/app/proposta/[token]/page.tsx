@@ -4,6 +4,8 @@ import { ProposalResponse } from "@/components/public/propostas/ProposalResponse
 import {
   getProposalByShareToken,
   markSentByShareToken,
+  markViewedByShareToken,
+  markExpiredIfPastDue,
 } from "@/lib/propostas/repository";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { getStrategicClients } from "@/lib/clientes/repository";
@@ -29,9 +31,18 @@ export default async function PublicProposalPage({ params }: Params) {
   let proposal = await getProposalByShareToken(token);
   if (!proposal) notFound();
 
+  // Ordem importa: uma proposta vencida vai direto pra EXPIRED, mesmo que
+  // esta seja a primeira vez que o link é aberto — nunca progride pra
+  // SENT/VIEWED depois de vencer (§13).
+  proposal = await markExpiredIfPastDue(proposal);
+
   if (proposal.status === "DRAFT") {
     const sent = await markSentByShareToken(token);
     if (sent) proposal = sent;
+  }
+  if (proposal.status === "SENT") {
+    const viewed = await markViewedByShareToken(token);
+    if (viewed) proposal = viewed;
   }
 
   const [company, strategicClients] = await Promise.all([

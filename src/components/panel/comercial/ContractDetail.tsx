@@ -5,21 +5,46 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Briefcase,
   Check,
   Copy,
   ExternalLink,
+  Fingerprint,
+  History,
   Link2,
   MessageCircle,
   Pencil,
   Printer,
+  Send,
   Trash2,
 } from "lucide-react";
 import {
   CONTRACT_STATUSES,
   CONTRACT_STATUS_LABELS,
   type ContractDTO,
+  type ContractVersionDTO,
 } from "@/lib/contratos/types";
 import { ContractPreview } from "./ContractPreview";
+
+interface ContractedServiceRow {
+  id: string;
+  serviceName: string;
+  status: "ACTIVE" | "PAUSED" | "CANCELLED";
+}
+
+const CONTRACTED_SERVICE_STATUS_LABELS: Record<
+  ContractedServiceRow["status"],
+  string
+> = {
+  ACTIVE: "Ativo",
+  PAUSED: "Pausado",
+  CANCELLED: "Cancelado",
+};
+
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
 
 export function ContractDetail({ contract }: { contract: ContractDTO }) {
   const router = useRouter();
@@ -28,12 +53,37 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
   const [publicUrl, setPublicUrl] = useState("");
   const [editing, setEditing] = useState(false);
   const [contentDraft, setContentDraft] = useState(contract.content);
+  const [versions, setVersions] = useState<ContractVersionDTO[]>([]);
+  const [showVersions, setShowVersions] = useState(false);
+  const [contractedServices, setContractedServices] = useState<
+    ContractedServiceRow[]
+  >([]);
+  const [editingRenewal, setEditingRenewal] = useState(false);
+  const [renewalPctDraft, setRenewalPctDraft] = useState(
+    contract.renewalAdjustmentPct != null
+      ? String(contract.renewalAdjustmentPct)
+      : "",
+  );
 
   useEffect(() => {
     if (contract.shareToken) {
       setPublicUrl(`${window.location.origin}/contrato/${contract.shareToken}`);
     }
   }, [contract.shareToken]);
+
+  useEffect(() => {
+    fetch(`/api/painel/contratos/${contract.id}/versoes`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j?.versions && setVersions(j.versions))
+      .catch(() => {});
+  }, [contract.id]);
+
+  useEffect(() => {
+    fetch(`/api/painel/contratos/${contract.id}/servicos-contratados`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j?.services && setContractedServices(j.services))
+      .catch(() => {});
+  }, [contract.id]);
 
   const whatsappUrl = () => {
     const message = [
@@ -67,6 +117,12 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
     window.open(whatsappUrl(), "_blank", "noopener,noreferrer");
   };
 
+  const sendContract = () => {
+    fetch(`/api/painel/contratos/${contract.id}/enviar`, { method: "POST" })
+      .then(() => router.refresh())
+      .catch(() => {});
+  };
+
   const changeStatus = async (status: string) => {
     setBusy(true);
     try {
@@ -90,6 +146,21 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
         body: JSON.stringify({ content: contentDraft }),
       });
       setEditing(false);
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveRenewalPct = async () => {
+    setBusy(true);
+    try {
+      await fetch(`/api/painel/contratos/${contract.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ renewalAdjustmentPct: renewalPctDraft || "0" }),
+      });
+      setEditingRenewal(false);
       router.refresh();
     } finally {
       setBusy(false);
@@ -130,6 +201,16 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
               </option>
             ))}
           </select>
+          {contract.status === "DRAFT" && (
+            <button
+              type="button"
+              onClick={sendContract}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-400 disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" /> Enviar contrato
+            </button>
+          )}
           <button
             type="button"
             onClick={copy}
@@ -202,6 +283,137 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
           </div>
         </div>
       ) : null}
+
+      {/* Reajuste de renovação (§16) — não sai no contrato impresso */}
+      {contract.autoRenew && (
+        <div className="print-hide mx-auto mb-5 max-w-[860px] rounded-xl border border-white/10 bg-white/5 p-3">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-navy-100/45">
+            Renovação automática
+          </p>
+          {editingRenewal ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                className="w-full flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none sm:max-w-[220px]"
+                placeholder="Reajuste % (0 = sem reajuste)"
+                inputMode="decimal"
+                value={renewalPctDraft}
+                onChange={(e) => setRenewalPctDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={saveRenewalPct}
+                disabled={busy}
+                className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-orange-400 disabled:opacity-50"
+              >
+                Salvar
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingRenewal(false)}
+                className="rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/60 hover:text-white"
+              >
+                Cancelar
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-navy-100/70">
+                Reajuste a cada renovação:{" "}
+                <span className="font-medium text-white">
+                  {contract.renewalAdjustmentPct
+                    ? `${contract.renewalAdjustmentPct}%`
+                    : "sem reajuste"}
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setEditingRenewal(true)}
+                className="text-xs font-medium text-navy-100/60 hover:text-white"
+              >
+                Editar
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Auditoria da assinatura interna (§15) — não sai no contrato impresso */}
+      {contract.signedAt && (
+        <div className="print-hide mx-auto mb-5 max-w-[860px] rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-sm text-emerald-200">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300/80">
+            <Fingerprint className="h-3.5 w-3.5" /> Auditoria da assinatura
+          </p>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            <p>
+              Assinado em {new Date(contract.signedAt).toLocaleString("pt-BR")}
+            </p>
+            <p>Versão assinada: v{contract.signedVersion ?? "—"}</p>
+            <p>Signatário: {contract.signedByName ?? "—"}</p>
+            <p>CPF/CNPJ informado: {contract.signedByDocument ?? "—"}</p>
+            <p>IP: {contract.signedIp ?? "—"}</p>
+          </div>
+          {contract.signedUserAgent && (
+            <p className="mt-1.5 truncate text-[11px] text-emerald-200/60">
+              {contract.signedUserAgent}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Serviços contratados gerados pela ativação automática (§17-19) */}
+      {contractedServices.length > 0 && (
+        <div className="print-hide mx-auto mb-5 max-w-[860px] rounded-xl border border-white/10 bg-white/5 p-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/45">
+            <Briefcase className="h-3.5 w-3.5" /> Serviços contratados (ativação
+            automática)
+          </p>
+          <ul className="space-y-1">
+            {contractedServices.map((s) => (
+              <li
+                key={s.id}
+                className="flex items-center justify-between text-sm text-navy-100/70"
+              >
+                <span>{s.serviceName}</span>
+                <span className="text-xs text-navy-100/40">
+                  {CONTRACTED_SERVICE_STATUS_LABELS[s.status]}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Histórico de versões (§15) */}
+      {versions.length > 0 && (
+        <div className="print-hide mx-auto mb-5 max-w-[860px]">
+          <button
+            type="button"
+            onClick={() => setShowVersions((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-navy-100/60 hover:text-white"
+          >
+            <History className="h-3.5 w-3.5" />
+            Histórico de versões ({versions.length}) {showVersions ? "−" : "+"}
+          </button>
+          {showVersions && (
+            <ul className="mt-2 divide-y divide-white/5 rounded-lg border border-white/10">
+              {versions.map((v) => (
+                <li
+                  key={v.id}
+                  className="flex items-center justify-between px-3 py-2 text-sm"
+                >
+                  <span className="text-navy-100/70">
+                    v{v.version} · {CONTRACT_STATUS_LABELS[v.snapshot.status]}
+                  </span>
+                  <span className="text-navy-100/50">
+                    {brl.format(v.snapshot.totalValue)} ·{" "}
+                    {new Date(v.createdAt).toLocaleDateString("pt-BR")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {editing ? (
         <div className="print-hide mx-auto max-w-[860px] space-y-3">

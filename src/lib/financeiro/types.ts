@@ -2,9 +2,30 @@
  * Tipos do módulo Financeiro — LeadForge OS Fase 4.
  */
 
-import type { Invoice, InvoiceType, InvoiceStatus } from "@prisma/client";
+import type {
+  Invoice,
+  InvoiceType,
+  InvoiceStatus,
+  InvoiceLineType,
+} from "@prisma/client";
 
-export type { InvoiceType, InvoiceStatus };
+export type { InvoiceType, InvoiceStatus, InvoiceLineType };
+
+export const INVOICE_LINE_TYPES: InvoiceLineType[] = [
+  "SETUP",
+  "RECURRING_FEE",
+  "MEDIA_BUDGET",
+  "THIRD_PARTY_COST",
+  "RENEWAL",
+];
+
+export const INVOICE_LINE_TYPE_LABELS: Record<InvoiceLineType, string> = {
+  SETUP: "Setup/Implantação",
+  RECURRING_FEE: "Mensalidade",
+  MEDIA_BUDGET: "Verba de mídia",
+  THIRD_PARTY_COST: "Custo de terceiro",
+  RENEWAL: "Renovação",
+};
 
 export const INVOICE_TYPES: InvoiceType[] = ["RECEIVABLE", "PAYABLE"];
 

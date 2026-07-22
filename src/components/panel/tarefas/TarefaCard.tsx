@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CheckSquare,
   Building2,
+  Lock,
   UserRound,
   Play,
   Pause,
@@ -100,6 +101,25 @@ export function TarefaCard({
         <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-navy-100/60">
           <UserRound className="h-3 w-3" />
           {task.assigneeName}
+        </div>
+      )}
+
+      {!task.assigneeName && task.teamRoleName && (
+        <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-cyan-500/10 px-2 py-0.5 text-[11px] text-cyan-300">
+          <UserRound className="h-3 w-3" />
+          {task.teamRoleName}
+          {task.teamRoleCurrentUserName && (
+            <span className="text-cyan-300/60">
+              ({task.teamRoleCurrentUserName})
+            </span>
+          )}
+        </div>
+      )}
+
+      {task.blockedByDependency && (
+        <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300">
+          <Lock className="h-3 w-3" />
+          Bloqueada: {task.dependsOnTitle}
         </div>
       )}
 

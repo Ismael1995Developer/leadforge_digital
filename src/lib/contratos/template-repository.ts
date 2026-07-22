@@ -113,6 +113,8 @@ CLÁUSULA 1ª – DO OBJETO
 
 1.3. A contratação possui natureza estritamente civil e empresarial, não implicando vínculo empregatício, associação, sociedade, representação comercial, exclusividade ou subordinação entre as partes.
 
+{{CLAUSULAS_SERVICOS}}
+
 CLÁUSULA 2ª – DOS SERVIÇOS NÃO INCLUÍDOS
 
 2.1. Não estão incluídos no valor contratado os serviços de tráfego pago, criação e gerenciamento de campanhas de anúncios, investimento em publicidade, impulsionamento de publicações, atendimento de mensagens, gerenciamento de comentários, serviço de atendimento ao consumidor, produção presencial, deslocamento, captação profissional de imagens, realização de ensaios fotográficos, filmagens presenciais ou criação de páginas e sites.

@@ -56,6 +56,21 @@ const invoiceObject = z.object({
   paidAt: optDate,
   category: optStr(120),
   notes: optStr(2000),
+  // Classificação comercial da linha (Fase 9 — §16). Opcional — origens
+  // automáticas (proposta, renovação) já preenchem; lançamentos manuais de
+  // verba de mídia/custo de terceiro usam este seletor no formulário.
+  lineType: z.preprocess(
+    emptyToUndef,
+    z
+      .enum([
+        "SETUP",
+        "RECURRING_FEE",
+        "MEDIA_BUDGET",
+        "THIRD_PARTY_COST",
+        "RENEWAL",
+      ])
+      .optional(),
+  ),
 });
 
 export const createInvoiceSchema = invoiceObject;

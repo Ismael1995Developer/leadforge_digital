@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Pencil,
   Printer,
+  Send,
   Target,
   Trash2,
   Calculator,
@@ -19,6 +20,7 @@ import {
   ShieldCheck,
   History,
   Loader2,
+  Fingerprint,
 } from "lucide-react";
 import {
   PROPOSAL_STATUSES,
@@ -37,6 +39,13 @@ const brlFmt = new Intl.NumberFormat("pt-BR", {
 });
 const pctFmt = (f: number) =>
   `${(f * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  pix: "Pix",
+  credit_card: "Cartão de crédito",
+  debit_card: "Cartão de débito",
+  boleto: "Boleto",
+};
 
 export function PropostaDetail({
   proposal,
@@ -187,18 +196,19 @@ export function PropostaDetail({
   };
 
   // Toda proposta nasce "Rascunho" — o botão de aceitar/recusar na página
-  // pública só aparece com status "Enviada" (ver ProposalResponse.tsx). Sem
-  // isto, compartilhar o link de uma proposta ainda em rascunho mostra tudo
-  // pro cliente, mas sem nenhum jeito de responder. Marca como enviada no
-  // primeiro compartilhamento de verdade (copiar ou WhatsApp) — silencioso,
-  // não bloqueia a ação principal se falhar.
+  // pública só aparece com status "Enviada"/"Visualizada" (ver
+  // ProposalResponse.tsx). Sem isto, compartilhar o link de uma proposta
+  // ainda em rascunho mostra tudo pro cliente, mas sem nenhum jeito de
+  // responder. Marca como enviada no primeiro compartilhamento de verdade
+  // (copiar ou WhatsApp) — silencioso, não bloqueia a ação principal se
+  // falhar. Usa a mesma rota do botão explícito "Enviar proposta" (§13).
   const markSentIfDraft = () => {
     if (proposal.status !== "DRAFT") return;
-    fetch(`/api/painel/propostas/${proposal.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "SENT" }),
-    })
+    sendProposal();
+  };
+
+  const sendProposal = () => {
+    fetch(`/api/painel/propostas/${proposal.id}/enviar`, { method: "POST" })
       .then(() => router.refresh())
       .catch(() => {});
   };
@@ -249,6 +259,16 @@ export function PropostaDetail({
               </option>
             ))}
           </select>
+          {proposal.status === "DRAFT" && (
+            <button
+              type="button"
+              onClick={sendProposal}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-400 disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" /> Enviar proposta
+            </button>
+          )}
           <button
             type="button"
             onClick={copy}
@@ -327,6 +347,32 @@ export function PropostaDetail({
           </div>
         </div>
       ) : null}
+      {/* Auditoria do aceite público (§13) — não sai na proposta impressa */}
+      {proposal.acceptedAt && (
+        <div className="print-hide mx-auto mb-5 max-w-[1120px] rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-sm text-emerald-200">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300/80">
+            <Fingerprint className="h-3.5 w-3.5" /> Auditoria do aceite
+          </p>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            <p>
+              Aceita em {new Date(proposal.acceptedAt).toLocaleString("pt-BR")}
+            </p>
+            <p>Versão aceita: v{proposal.acceptedVersion ?? "—"}</p>
+            <p>IP: {proposal.acceptedIp ?? "—"}</p>
+            <p>
+              Forma de pagamento:{" "}
+              {PAYMENT_METHOD_LABELS[proposal.paymentMethod ?? ""] ??
+                proposal.paymentMethod ??
+                "—"}
+            </p>
+          </div>
+          {proposal.acceptedUserAgent && (
+            <p className="mt-1.5 truncate text-[11px] text-emerald-200/60">
+              {proposal.acceptedUserAgent}
+            </p>
+          )}
+        </div>
+      )}
       {/* Painel INTERNO (Precifica Fase 4) — não sai na proposta impressa (§21) */}
       {(proposal.calculationSnapshot || proposal.requiresApproval) && (
         <div className="print-hide mx-auto mb-5 max-w-[1120px] space-y-4 rounded-xl border border-white/10 bg-white/5 p-4">

@@ -8,13 +8,17 @@ import { randomUUID } from "crypto";
 import type {
   Proposal,
   ProposalVersion,
+  ProposalStatus,
   Prisma,
   Recurrence,
 } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import { NotFoundError, BadRequestError } from "@/lib/api";
+import { canTransition, isExpired, computeFinalTotal } from "./status";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
 import { createDeal, markDealWon } from "@/lib/crm/repository";
+import { createContract } from "@/lib/contratos/repository";
 import { createInvoice } from "@/lib/financeiro/repository";
 import { updateClient } from "@/lib/clientes/repository";
 import {
@@ -67,6 +71,7 @@ export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
     approvedAt,
     realizedHours,
     realizedCost,
+    acceptedAt,
     ...rest
   } = p;
   return {
@@ -80,6 +85,7 @@ export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
     approvedAt: approvedAt ? approvedAt.toISOString() : null,
     realizedHours: dec(realizedHours),
     realizedCost: dec(realizedCost),
+    acceptedAt: acceptedAt ? acceptedAt.toISOString() : null,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
     deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
@@ -268,6 +274,7 @@ function nextMonthStr(): string {
 async function syncProposalInvoice(
   proposal: ProposalDTO,
   userId?: string,
+  contractId?: string,
 ): Promise<void> {
   const existing = await prisma.invoice.findFirst({
     where: { proposalId: proposal.id, deletedAt: null },
@@ -279,27 +286,39 @@ async function syncProposalInvoice(
   const recurring = isRecurringProposalItem(item);
   const pct = proposal.discount ?? 0;
   const factor = 1 - pct / 100;
+  // Pix (§14) aplica 5% adicional sobre o valor já calculado — desconto real
+  // (antes desta fase, o "Pix: total×0.95" era só texto decorativo, sem
+  // afetar a fatura gerada).
+  const recurringAmount = computeFinalTotal(
+    proposal.total,
+    proposal.paymentMethod,
+  );
 
-  if (recurring && proposal.total > 0) {
+  if (recurring && recurringAmount > 0) {
     await createInvoice(
       {
         type: "RECEIVABLE",
         description: proposal.title,
-        amount: proposal.total,
+        amount: recurringAmount,
         dueDate: todayStr(),
         clientId: proposal.clientId ?? undefined,
         recurring: true,
         recurrenceCadence: toInvoiceCadence(proposal.billingCadence),
         proposalId: proposal.id,
+        contractId,
+        lineType: "RECURRING_FEE",
       },
       userId,
     );
   }
 
   const setupGross = recurring ? (item?.setupPrice ?? 0) : (item?.price ?? 0);
-  const setupAmount = recurring
-    ? Math.max(0, Math.round(setupGross * factor * 100) / 100)
-    : proposal.total;
+  const setupAmount = computeFinalTotal(
+    recurring
+      ? Math.max(0, Math.round(setupGross * factor * 100) / 100)
+      : proposal.total,
+    proposal.paymentMethod,
+  );
 
   if (setupAmount > 0) {
     await createInvoice(
@@ -313,6 +332,8 @@ async function syncProposalInvoice(
         clientId: proposal.clientId ?? undefined,
         recurring: false,
         proposalId: proposal.id,
+        contractId,
+        lineType: "SETUP",
       },
       userId,
     );
@@ -388,11 +409,22 @@ export async function createProposal(
   return dto;
 }
 
+/** Auditoria do aceite público (§13) — nunca vem de payload JSON externo,
+ *  só é preenchida internamente por acceptOrDeclineProposal. */
+export interface ProposalAcceptAudit {
+  acceptedAt: Date;
+  acceptedIp: string | null;
+  acceptedUserAgent: string | null;
+  acceptedVersion: number;
+  paymentMethod: string | null;
+}
+
 export async function updateProposal(
   id: string,
   input: ProposalUpdateInput,
   userId?: string,
   spaceOverride?: SpaceId,
+  auditData?: ProposalAcceptAudit,
 ): Promise<ProposalDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
   const existing = await getProposal(id, space);
@@ -429,6 +461,15 @@ export async function updateProposal(
     ...(input.validUntil !== undefined
       ? { validUntil: input.validUntil ? new Date(input.validUntil) : null }
       : {}),
+    ...(auditData
+      ? {
+          acceptedAt: auditData.acceptedAt,
+          acceptedIp: auditData.acceptedIp,
+          acceptedUserAgent: auditData.acceptedUserAgent,
+          acceptedVersion: auditData.acceptedVersion,
+          paymentMethod: auditData.paymentMethod,
+        }
+      : {}),
   };
 
   const p = await prisma.proposal.update({
@@ -443,7 +484,34 @@ export async function updateProposal(
     existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
   if (becameAccepted) {
     await notifyProposalEvent(PROPOSAL_ACCEPTED_AUTOMATION_TYPE, space, dto);
-    await syncProposalInvoice(dto, userId);
+
+    // Gera automaticamente um rascunho de contrato (Precifica Fase 8 —
+    // §15), reaproveitando as cláusulas atribuídas aos serviços da proposta.
+    // Nunca bloqueia o aceite: dados internos incompletos (ex.: CPF/CNPJ do
+    // cliente ainda sem cadastro) são comuns nesse momento — a equipe
+    // completa o cadastro e gera manualmente depois, como já era possível
+    // antes desta fase (ContractForm no painel). `space` já é o espaço
+    // correto da proposta (não o cookie de sessão, ausente no aceite público).
+    // Roda ANTES de syncProposalInvoice (Fase 9 — §16) pra poder vincular as
+    // faturas de setup/mensalidade ao contrato recém-criado (`contractId`).
+    let contractId: string | undefined;
+    try {
+      const contract = await createContract(
+        {
+          proposalId: dto.id,
+          duration: toInvoiceCadence(dto.billingCadence) ?? "YEARLY",
+          startDate: todayStr(),
+          autoRenew: true,
+        },
+        userId,
+        space,
+      );
+      contractId = contract.id;
+    } catch {
+      // silencioso — ver comentário acima.
+    }
+
+    await syncProposalInvoice(dto, userId, contractId);
     // Só promove o cliente a "Ativo" se o cadastro estiver completo pra
     // cobrança (documento válido + WhatsApp + endereço — ver
     // isClientBillingReady). Sem isso, a fatura/link de pagamento gerado
@@ -521,6 +589,107 @@ export async function markSentByShareToken(
   return toProposalDTO(updated);
 }
 
+/** Transiciona DRAFT → SENT explicitamente (ação intencional do admin,
+ *  distinta dos efeitos colaterais de abrir/copiar o link). No-op se a
+ *  proposta já não estiver em DRAFT. */
+export async function sendProposal(id: string): Promise<ProposalDTO> {
+  const existing = await getProposal(id);
+  if (!existing) throw new NotFoundError("Proposta não encontrada");
+  if (!canTransition(existing.status, "SENT")) return existing;
+
+  const p = await prisma.proposal.update({
+    where: { id },
+    data: { status: "SENT" },
+    include: includeRelations,
+  });
+  return toProposalDTO(p);
+}
+
+/** Transiciona SENT → VIEWED na primeira abertura do link público (idempotente). */
+export async function markViewedByShareToken(
+  shareToken: string,
+): Promise<ProposalDTO | null> {
+  const p = await prisma.proposal.findFirst({
+    where: { shareToken, tenantId: TENANT_ID, deletedAt: null },
+  });
+  if (!p || !canTransition(p.status, "VIEWED")) return null;
+  const updated = await prisma.proposal.update({
+    where: { id: p.id },
+    data: { status: "VIEWED" },
+    include: includeRelations,
+  });
+  return toProposalDTO(updated);
+}
+
+/**
+ * Transiciona para EXPIRED quando `validUntil` já passou (checado ao servir
+ * o link público, mesmo padrão de validade do módulo de Cupons). Retorna a
+ * proposta possivelmente atualizada — nunca lança.
+ */
+export async function markExpiredIfPastDue(
+  proposal: ProposalDTO,
+): Promise<ProposalDTO> {
+  if (
+    !isExpired(proposal.validUntil) ||
+    !canTransition(proposal.status, "EXPIRED")
+  ) {
+    return proposal;
+  }
+  const p = await prisma.proposal.update({
+    where: { id: proposal.id },
+    data: { status: "EXPIRED" },
+    include: includeRelations,
+  });
+  return toProposalDTO(p);
+}
+
+/**
+ * Aceite/recusa público auditado (§13) — valida a transição de estado antes
+ * de aplicar, captura IP/user-agent/versão vigente no momento e, no aceite,
+ * a forma de pagamento escolhida (afeta o valor efetivamente cobrado via
+ * computeFinalTotal em syncProposalInvoice). Lança BadRequestError quando a
+ * proposta não pode mais ser respondida (expirada ou já decidida).
+ */
+export async function acceptOrDeclineProposal(
+  shareToken: string,
+  action: "ACCEPT" | "DECLINE",
+  audit: {
+    ip: string | null;
+    userAgent: string | null;
+    paymentMethod: string | null;
+  },
+): Promise<ProposalDTO> {
+  const proposal = await getProposalByShareToken(shareToken);
+  if (!proposal) throw new NotFoundError("Proposta não encontrada");
+
+  const targetStatus: ProposalStatus =
+    action === "ACCEPT" ? "ACCEPTED" : "REJECTED";
+  if (!canTransition(proposal.status, targetStatus)) {
+    throw new BadRequestError(
+      proposal.status === "EXPIRED"
+        ? "Esta proposta expirou e não pode mais ser respondida."
+        : "Esta proposta já foi respondida e não pode ser alterada.",
+    );
+  }
+
+  const space = isSpaceId(proposal.space) ? proposal.space : "marketing";
+  return updateProposal(
+    proposal.id,
+    { status: targetStatus },
+    undefined,
+    space,
+    action === "ACCEPT"
+      ? {
+          acceptedAt: new Date(),
+          acceptedIp: audit.ip,
+          acceptedUserAgent: audit.userAgent,
+          acceptedVersion: proposal.version,
+          paymentMethod: audit.paymentMethod,
+        }
+      : undefined,
+  );
+}
+
 /** Cria um negócio no CRM (estágio Proposta Enviada) a partir da proposta. */
 export async function registerInCrm(id: string): Promise<{ dealId: string }> {
   const proposal = await getProposal(id);
@@ -537,7 +706,13 @@ export async function registerInCrm(id: string): Promise<{ dealId: string }> {
 
   await prisma.proposal.update({
     where: { id },
-    data: { dealId: deal.id, status: "SENT" },
+    // Só transiciona para SENT se ainda estivesse em DRAFT — vincular ao CRM
+    // não deveria reverter uma proposta já VIEWED/ACCEPTED/REJECTED/EXPIRED
+    // de volta para SENT (bug corrigido na Fase 7).
+    data: {
+      dealId: deal.id,
+      ...(proposal.status === "DRAFT" ? { status: "SENT" } : {}),
+    },
   });
   return { dealId: deal.id };
 }

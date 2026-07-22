@@ -8,18 +8,27 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Fingerprint,
+  History,
   Link2,
   MessageCircle,
   Pencil,
   Printer,
+  Send,
   Trash2,
 } from "lucide-react";
 import {
   CONTRACT_STATUSES,
   CONTRACT_STATUS_LABELS,
   type ContractDTO,
+  type ContractVersionDTO,
 } from "@/lib/contratos/types";
 import { ContractPreview } from "./ContractPreview";
+
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
 
 export function ContractDetail({ contract }: { contract: ContractDTO }) {
   const router = useRouter();
@@ -28,12 +37,21 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
   const [publicUrl, setPublicUrl] = useState("");
   const [editing, setEditing] = useState(false);
   const [contentDraft, setContentDraft] = useState(contract.content);
+  const [versions, setVersions] = useState<ContractVersionDTO[]>([]);
+  const [showVersions, setShowVersions] = useState(false);
 
   useEffect(() => {
     if (contract.shareToken) {
       setPublicUrl(`${window.location.origin}/contrato/${contract.shareToken}`);
     }
   }, [contract.shareToken]);
+
+  useEffect(() => {
+    fetch(`/api/painel/contratos/${contract.id}/versoes`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j?.versions && setVersions(j.versions))
+      .catch(() => {});
+  }, [contract.id]);
 
   const whatsappUrl = () => {
     const message = [
@@ -65,6 +83,12 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
   const openWhatsApp = () => {
     if (!publicUrl) return;
     window.open(whatsappUrl(), "_blank", "noopener,noreferrer");
+  };
+
+  const sendContract = () => {
+    fetch(`/api/painel/contratos/${contract.id}/enviar`, { method: "POST" })
+      .then(() => router.refresh())
+      .catch(() => {});
   };
 
   const changeStatus = async (status: string) => {
@@ -130,6 +154,16 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
               </option>
             ))}
           </select>
+          {contract.status === "DRAFT" && (
+            <button
+              type="button"
+              onClick={sendContract}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-400 disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" /> Enviar contrato
+            </button>
+          )}
           <button
             type="button"
             onClick={copy}
@@ -202,6 +236,61 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
           </div>
         </div>
       ) : null}
+
+      {/* Auditoria da assinatura interna (§15) — não sai no contrato impresso */}
+      {contract.signedAt && (
+        <div className="print-hide mx-auto mb-5 max-w-[860px] rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-sm text-emerald-200">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300/80">
+            <Fingerprint className="h-3.5 w-3.5" /> Auditoria da assinatura
+          </p>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            <p>
+              Assinado em {new Date(contract.signedAt).toLocaleString("pt-BR")}
+            </p>
+            <p>Versão assinada: v{contract.signedVersion ?? "—"}</p>
+            <p>Signatário: {contract.signedByName ?? "—"}</p>
+            <p>CPF/CNPJ informado: {contract.signedByDocument ?? "—"}</p>
+            <p>IP: {contract.signedIp ?? "—"}</p>
+          </div>
+          {contract.signedUserAgent && (
+            <p className="mt-1.5 truncate text-[11px] text-emerald-200/60">
+              {contract.signedUserAgent}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Histórico de versões (§15) */}
+      {versions.length > 0 && (
+        <div className="print-hide mx-auto mb-5 max-w-[860px]">
+          <button
+            type="button"
+            onClick={() => setShowVersions((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-navy-100/60 hover:text-white"
+          >
+            <History className="h-3.5 w-3.5" />
+            Histórico de versões ({versions.length}) {showVersions ? "−" : "+"}
+          </button>
+          {showVersions && (
+            <ul className="mt-2 divide-y divide-white/5 rounded-lg border border-white/10">
+              {versions.map((v) => (
+                <li
+                  key={v.id}
+                  className="flex items-center justify-between px-3 py-2 text-sm"
+                >
+                  <span className="text-navy-100/70">
+                    v{v.version} · {CONTRACT_STATUS_LABELS[v.snapshot.status]}
+                  </span>
+                  <span className="text-navy-100/50">
+                    {brl.format(v.snapshot.totalValue)} ·{" "}
+                    {new Date(v.createdAt).toLocaleDateString("pt-BR")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {editing ? (
         <div className="print-hide mx-auto max-w-[860px] space-y-3">

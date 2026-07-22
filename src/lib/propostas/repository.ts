@@ -18,6 +18,7 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
 import { createDeal, markDealWon } from "@/lib/crm/repository";
+import { createContract } from "@/lib/contratos/repository";
 import { createInvoice } from "@/lib/financeiro/repository";
 import { updateClient } from "@/lib/clientes/repository";
 import {
@@ -494,6 +495,27 @@ export async function updateProposal(
     // considerado fechado assim que o cliente aceita. `markDealWon` renumera a
     // coluna "Fechado" (não deixa a posição antiga colidir com os de lá).
     if (dto.dealId) await markDealWon(dto.dealId);
+    // Gera automaticamente um rascunho de contrato (Precifica Fase 8 —
+    // §15), reaproveitando as cláusulas atribuídas aos serviços da proposta.
+    // Nunca bloqueia o aceite: dados internos incompletos (ex.: CPF/CNPJ do
+    // cliente ainda sem cadastro) são comuns nesse momento — a equipe
+    // completa o cadastro e gera manualmente depois, como já era possível
+    // antes desta fase (ContractForm no painel). `space` já é o espaço
+    // correto da proposta (não o cookie de sessão, ausente no aceite público).
+    try {
+      await createContract(
+        {
+          proposalId: dto.id,
+          duration: toInvoiceCadence(dto.billingCadence) ?? "YEARLY",
+          startDate: todayStr(),
+          autoRenew: true,
+        },
+        userId,
+        space,
+      );
+    } catch {
+      // silencioso — ver comentário acima.
+    }
   }
 
   return dto;

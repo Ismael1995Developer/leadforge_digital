@@ -3,6 +3,13 @@ import { isRecurringProposalItem } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import type { ClientPersonType, Recurrence } from "@prisma/client";
 import { CONTRACT_DURATION_LABELS } from "./types";
+import {
+  buildObjectServiceNames,
+  buildObjectDescription,
+  buildDeliverablesList,
+  renderServiceClausesBlock,
+  normalizeBlankLines,
+} from "./composicao";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -16,24 +23,6 @@ function dateLabel(iso: string): string {
     year: "numeric",
   });
 }
-
-const ROMAN = [
-  "I",
-  "II",
-  "III",
-  "IV",
-  "V",
-  "VI",
-  "VII",
-  "VIII",
-  "IX",
-  "X",
-  "XI",
-  "XII",
-  "XIII",
-  "XIV",
-  "XV",
-];
 
 interface RenderInput {
   templateContent: string;
@@ -55,6 +44,7 @@ interface RenderInput {
   duration: Recurrence;
   startDate: string;
   endDate: string;
+  serviceClauses: { title: string; content: string }[];
 }
 
 function clientAddress(client: RenderInput["client"]): string {
@@ -69,20 +59,6 @@ function clientAddress(client: RenderInput["client"]): string {
     client.zipCode ? `CEP ${client.zipCode}` : null,
   ].filter(Boolean);
   return parts.join(", ") || "[ENDEREÇO NÃO INFORMADO]";
-}
-
-function buildEntregaveis(item: ProposalItem | undefined): string {
-  const deliverables = item?.deliverables ?? [];
-  if (!deliverables.length) return "";
-  return (
-    "Os serviços abrangem:\n\n" +
-    deliverables
-      .map(
-        (d, i) =>
-          `${ROMAN[i] ?? String(i + 1)}. ${d.title}${d.description ? ` — ${d.description}` : ""};`,
-      )
-      .join("\n")
-  );
 }
 
 function splitValues(item: ProposalItem, discountPct: number, total: number) {
@@ -105,7 +81,11 @@ export function renderTemplate(input: RenderInput): string {
     duration,
     startDate,
     endDate,
+    serviceClauses,
   } = input;
+  // Valores/pagamento continuam ancorados no primeiro item — mesma base que
+  // syncProposalInvoice (propostas/repository.ts) usa pra gerar a fatura de
+  // fato; OBJETO_*/ENTREGAVEIS abaixo já descrevem TODOS os itens.
   const item = proposal.items[0];
   const discount = proposal.discount ?? 0;
   const { recurringNet, setupNet } = splitValues(
@@ -124,9 +104,10 @@ export function renderTemplate(input: RenderInput): string {
     "{{CONTRATADA_ENDERECO}}": company.fullAddress || "[ENDEREÇO]",
     "{{CONTRATADA_EMAIL}}": company.email || "[E-MAIL]",
     "{{CONTRATADA_TELEFONE}}": company.phone || "[TELEFONE]",
-    "{{OBJETO_SERVICO}}": item?.name ?? "serviço contratado",
-    "{{OBJETO_DESCRICAO}}": item?.description ?? "",
-    "{{ENTREGAVEIS}}": buildEntregaveis(item),
+    "{{OBJETO_SERVICO}}": buildObjectServiceNames(proposal.items),
+    "{{OBJETO_DESCRICAO}}": buildObjectDescription(proposal.items),
+    "{{ENTREGAVEIS}}": buildDeliverablesList(proposal.items),
+    "{{CLAUSULAS_SERVICOS}}": renderServiceClausesBlock(serviceClauses),
     "{{VALOR_RECORRENTE}}": brl.format(recurringNet),
     "{{VALOR_IMPLANTACAO}}": brl.format(setupNet),
     "{{VALOR_TOTAL}}": brl.format(proposal.total),
@@ -141,5 +122,5 @@ export function renderTemplate(input: RenderInput): string {
   for (const [placeholder, value] of Object.entries(replacements)) {
     result = result.replaceAll(placeholder, value);
   }
-  return result;
+  return normalizeBlankLines(result);
 }

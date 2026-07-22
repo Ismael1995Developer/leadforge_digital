@@ -24,6 +24,7 @@ import { N8nSettings } from "@/components/panel/configuracoes/N8nSettings";
 import { DatasComemorativasSettings } from "@/components/panel/configuracoes/DatasComemorativasSettings";
 import { LembretesEditorialSettings } from "@/components/panel/configuracoes/LembretesEditorialSettings";
 import { ContractTemplatesSettings } from "@/components/panel/configuracoes/ContractTemplatesSettings";
+import { ContractClausesSettings } from "@/components/panel/configuracoes/ContractClausesSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -118,6 +119,23 @@ export default async function ConfiguracoesPage() {
           proposta ao gerar cada contrato.
         </p>
         <ContractTemplatesSettings />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <FileText className="h-4 w-4 text-orange-300" />
+          <h2 className="text-sm font-semibold text-white">
+            Cláusulas contratuais por serviço
+          </h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Cláusulas específicas atribuídas a serviços do catálogo. Quando a
+          proposta aceita inclui um desses serviços (direto ou dentro de um
+          combo), a cláusula entra automaticamente no texto do contrato gerado —
+          sem duplicar se dois serviços da mesma proposta compartilharem a mesma
+          cláusula.
+        </p>
+        <ContractClausesSettings />
       </section>
 
       <section className="mt-8">

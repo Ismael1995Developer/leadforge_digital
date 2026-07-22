@@ -7,15 +7,22 @@ import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
 import type { Contract, Prisma } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
+import { canTransition } from "./status";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { isSpaceId } from "@/lib/spaces/config";
+import type { SpaceId } from "@/lib/spaces/config";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
 import { getProposal } from "@/lib/propostas/repository";
+import type { ProposalItem } from "@/lib/propostas/types";
 import { getClient } from "@/lib/clientes/repository";
 import { assertClientNotBlocked } from "@/lib/clientes/blocking";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { buildContractContent } from "./template";
 import { renderTemplate } from "./template-render";
 import { getTemplate, ensureDefaultTemplate } from "./template-repository";
+import { listClausesForServices } from "./clause-repository";
+import { dedupeAndOrderClauses } from "./composicao";
+import { recordContractVersion } from "./versioning";
 import type { ContractDTO, ContractListFilters } from "./types";
 import type { ContractCreateInput, ContractUpdateInput } from "./validation";
 
@@ -34,6 +41,7 @@ function toContractDTO(c: ContractWithClient): ContractDTO {
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
     deletedAt: c.deletedAt ? c.deletedAt.toISOString() : null,
+    signedAt: c.signedAt ? c.signedAt.toISOString() : null,
     clientName: c.client?.companyName ?? null,
     clientWhatsapp: c.client?.whatsapp ?? null,
   };
@@ -42,6 +50,42 @@ function toContractDTO(c: ContractWithClient): ContractDTO {
 const includeClient = {
   client: { select: { companyName: true, whatsapp: true } },
 } satisfies Prisma.ContractInclude;
+
+/**
+ * Resolve os serviços "de fato" cobertos pela proposta: itens `kind:
+ * "service"` contribuem direto; itens `kind: "combo"` contribuem com TODOS
+ * os serviços que compõem o combo (join ComboService). Usado pra buscar as
+ * cláusulas atribuídas a cada serviço (§15) — sem isso, um combo vendido
+ * não traria nenhuma cláusula específica pro contrato.
+ */
+async function resolveServiceIds(items: ProposalItem[]): Promise<string[]> {
+  const serviceIds = new Set<string>();
+  const comboIds: string[] = [];
+  for (const item of items) {
+    if (item.kind === "service") serviceIds.add(item.refId);
+    else comboIds.push(item.refId);
+  }
+  if (comboIds.length) {
+    const comboServices = await prisma.comboService.findMany({
+      where: { comboId: { in: comboIds } },
+      select: { serviceId: true },
+    });
+    for (const cs of comboServices) serviceIds.add(cs.serviceId);
+  }
+  return [...serviceIds];
+}
+
+/** Cláusulas compostas (dedupe + ordenadas) dos serviços de uma proposta. */
+async function serviceClausesForProposal(
+  items: ProposalItem[],
+): Promise<{ title: string; content: string }[]> {
+  const serviceIds = await resolveServiceIds(items);
+  const attachments = await listClausesForServices(serviceIds);
+  return dedupeAndOrderClauses(attachments).map((c) => ({
+    title: c.title,
+    content: c.content,
+  }));
+}
 
 export async function listContracts(
   filters: ContractListFilters = {},
@@ -64,8 +108,11 @@ export async function listContracts(
   return rows.map(toContractDTO);
 }
 
-export async function getContract(id: string): Promise<ContractDTO | null> {
-  const space = await getActiveSpaceId();
+export async function getContract(
+  id: string,
+  spaceOverride?: SpaceId,
+): Promise<ContractDTO | null> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const c = await prisma.contract.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
     include: includeClient,
@@ -76,16 +123,18 @@ export async function getContract(id: string): Promise<ContractDTO | null> {
 /**
  * Gera o contrato a partir de uma Proposta ACEITA: busca a proposta + o
  * cliente vinculado, exige CPF/CNPJ já preenchido no cliente (a UI deve
- * garantir isso antes de chamar), monta o texto via `buildContractContent`
- * e grava `title`/`totalValue` como snapshot da proposta.
+ * garantir isso antes de chamar), monta o texto via template + cláusulas
+ * atribuídas aos serviços da proposta (§15) e grava `title`/`totalValue`
+ * como snapshot da proposta. Registra a v1 no histórico (ContractVersion).
  */
 export async function createContract(
   input: ContractCreateInput,
   userId?: string,
+  spaceOverride?: SpaceId,
 ): Promise<ContractDTO> {
-  const space = await getActiveSpaceId();
+  const space = spaceOverride ?? (await getActiveSpaceId());
 
-  const proposal = await getProposal(input.proposalId);
+  const proposal = await getProposal(input.proposalId, spaceOverride);
   if (!proposal) throw new NotFoundError("Proposta não encontrada");
   if (proposal.status !== "ACCEPTED") {
     throw new BadRequestError(
@@ -110,6 +159,7 @@ export async function createContract(
   const startDate = new Date(`${input.startDate}T00:00:00`);
   const endDate = addMonths(startDate, monthsForCadence(input.duration));
   const endDateStr = endDate.toISOString().slice(0, 10);
+  const serviceClauses = await serviceClausesForProposal(proposal.items);
 
   let content: string;
   let templateId: string | null = null;
@@ -128,6 +178,7 @@ export async function createContract(
       duration: input.duration,
       startDate: input.startDate,
       endDate: endDateStr,
+      serviceClauses,
     });
   } else {
     content = buildContractContent({
@@ -138,6 +189,7 @@ export async function createContract(
       startDate: input.startDate,
       endDate: endDateStr,
       autoRenew: input.autoRenew ?? true,
+      serviceClauses,
     });
   }
 
@@ -160,14 +212,38 @@ export async function createContract(
     },
     include: includeClient,
   });
-  return toContractDTO(c);
+  let dto = toContractDTO(c);
+  const version = await recordContractVersion(
+    c.id,
+    dto.content,
+    dto.totalValue,
+    dto.status,
+    userId,
+  );
+  if (version !== null) dto = { ...dto, version };
+  return dto;
+}
+
+/** Auditoria da assinatura interna (§15) — nunca vem de payload JSON
+ *  externo, só é preenchida internamente por signContractByShareToken. */
+export interface ContractSignAudit {
+  signedAt: Date;
+  signedIp: string | null;
+  signedUserAgent: string | null;
+  signedVersion: number;
+  signedByName: string | null;
+  signedByDocument: string | null;
 }
 
 export async function updateContract(
   id: string,
   input: ContractUpdateInput,
+  userId?: string,
+  spaceOverride?: SpaceId,
+  auditData?: ContractSignAudit,
 ): Promise<ContractDTO> {
-  const existing = await getContract(id);
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const existing = await getContract(id, space);
   if (!existing) throw new NotFoundError("Contrato não encontrado");
 
   const duration = input.duration ?? existing.duration;
@@ -187,6 +263,16 @@ export async function updateContract(
     ...(input.autoRenew !== undefined ? { autoRenew: input.autoRenew } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
     ...(input.content !== undefined ? { content: input.content } : {}),
+    ...(auditData
+      ? {
+          signedAt: auditData.signedAt,
+          signedIp: auditData.signedIp,
+          signedUserAgent: auditData.signedUserAgent,
+          signedVersion: auditData.signedVersion,
+          signedByName: auditData.signedByName,
+          signedByDocument: auditData.signedByDocument,
+        }
+      : {}),
   };
 
   const c = await prisma.contract.update({
@@ -194,7 +280,22 @@ export async function updateContract(
     data,
     include: includeClient,
   });
-  return toContractDTO(c);
+  let dto = toContractDTO(c);
+
+  // Só o texto do contrato dispara uma nova versão (§15) — mudar status pelo
+  // dropdown do painel ou renovar datas não é uma mudança de "conteúdo".
+  if (input.content !== undefined) {
+    const version = await recordContractVersion(
+      id,
+      dto.content,
+      dto.totalValue,
+      dto.status,
+      userId,
+    );
+    if (version !== null) dto = { ...dto, version };
+  }
+
+  return dto;
 }
 
 export async function softDeleteContract(id: string): Promise<void> {
@@ -231,4 +332,78 @@ export async function getContractByShareToken(
     include: includeClient,
   });
   return c ? toContractDTO(c) : null;
+}
+
+/** Transiciona DRAFT → SENT ao abrir o link público (idempotente). */
+export async function markSentByShareToken(
+  shareToken: string,
+): Promise<ContractDTO | null> {
+  const c = await prisma.contract.findFirst({
+    where: {
+      shareToken,
+      tenantId: TENANT_ID,
+      deletedAt: null,
+      status: "DRAFT",
+    },
+  });
+  if (!c) return null;
+  const updated = await prisma.contract.update({
+    where: { id: c.id },
+    data: { status: "SENT" },
+    include: includeClient,
+  });
+  return toContractDTO(updated);
+}
+
+/** Transiciona DRAFT → SENT explicitamente (ação intencional do admin,
+ *  mesmo padrão de sendProposal). No-op se o contrato já não estiver em DRAFT. */
+export async function sendContract(id: string): Promise<ContractDTO> {
+  const existing = await getContract(id);
+  if (!existing) throw new NotFoundError("Contrato não encontrado");
+  if (!canTransition(existing.status, "SENT")) return existing;
+
+  const c = await prisma.contract.update({
+    where: { id },
+    data: { status: "SENT" },
+    include: includeClient,
+  });
+  return toContractDTO(c);
+}
+
+/**
+ * Assinatura/aceite público auditado (§15) — valida a transição de estado
+ * antes de aplicar e captura IP/user-agent/versão vigente/identificação
+ * autodeclarada do signatário. Sem provedor de assinatura eletrônica real
+ * (decisão travada — fica pra sub-fase 8b). Lança BadRequestError quando o
+ * contrato não pode mais ser assinado (já assinado ou cancelado).
+ */
+export async function signContractByShareToken(
+  shareToken: string,
+  audit: {
+    ip: string | null;
+    userAgent: string | null;
+    signedByName: string | null;
+    signedByDocument: string | null;
+  },
+): Promise<ContractDTO> {
+  const contract = await getContractByShareToken(shareToken);
+  if (!contract) throw new NotFoundError("Contrato não encontrado");
+
+  if (!canTransition(contract.status, "SIGNED")) {
+    throw new BadRequestError(
+      contract.status === "SIGNED"
+        ? "Este contrato já foi assinado."
+        : "Este contrato não está mais disponível para assinatura.",
+    );
+  }
+
+  const space = isSpaceId(contract.space) ? contract.space : "marketing";
+  return updateContract(contract.id, { status: "SIGNED" }, undefined, space, {
+    signedAt: new Date(),
+    signedIp: audit.ip,
+    signedUserAgent: audit.userAgent,
+    signedVersion: contract.version,
+    signedByName: audit.signedByName,
+    signedByDocument: audit.signedByDocument,
+  });
 }

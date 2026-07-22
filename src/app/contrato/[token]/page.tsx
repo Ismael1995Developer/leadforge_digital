@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ContractPreview } from "@/components/panel/comercial/ContractPreview";
-import { getContractByShareToken } from "@/lib/contratos/repository";
+import { ContractSignature } from "@/components/public/contratos/ContractSignature";
+import {
+  getContractByShareToken,
+  markSentByShareToken,
+} from "@/lib/contratos/repository";
+import { getCompanyInfo } from "@/lib/empresa/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +25,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function PublicContractPage({ params }: Params) {
   const { token } = await params;
-  const contract = await getContractByShareToken(token);
+  let contract = await getContractByShareToken(token);
   if (!contract) notFound();
+
+  if (contract.status === "DRAFT") {
+    const sent = await markSentByShareToken(token);
+    if (sent) contract = sent;
+  }
+
+  const company = await getCompanyInfo();
 
   return (
     <main className="min-h-screen bg-slate-100 px-3 py-5 sm:px-6 sm:py-8 print:bg-white print:p-0">
@@ -34,7 +45,7 @@ export default async function PublicContractPage({ params }: Params) {
           Contrato de prestação de serviços
         </p>
       </div>
-      <ContractPreview contract={contract} />
+      <ContractSignature contract={contract} company={company} token={token} />
     </main>
   );
 }

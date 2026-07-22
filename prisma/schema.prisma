@@ -522,10 +522,11 @@ model Service {
   updatedAt             DateTime     @updatedAt
   deletedAt             DateTime?
 
-  comboServices ComboService[]
-  components    ServiceComponent[]
-  addons        ServiceAddon[]
-  priceVersions ServicePriceVersion[]
+  comboServices   ComboService[]
+  components      ServiceComponent[]
+  addons          ServiceAddon[]
+  priceVersions   ServicePriceVersion[]
+  contractClauses ServiceContractClause[]
 
   @@index([tenantId, space, active])
 }
@@ -736,8 +737,9 @@ model ContractTemplate {
 
 // ---------- CONTRATOS (LeadForge OS — Gerador de Contrato) ----------
 // Gerado a partir de uma Proposta aceita (itens/valores já congelados lá);
-// `content` é o texto completo e editável do contrato — modelo genérico +
-// escopo dinâmico, sem cláusula por serviço.
+// `content` é o texto completo e editável do contrato, composto a partir do
+// template + das cláusulas atribuídas a cada serviço da proposta (Fase 8,
+// ver ContractClause/ServiceContractClause).
 model Contract {
   id          String         @id @default(cuid())
   tenantId    String         @default("leadforge")
@@ -754,12 +756,23 @@ model Contract {
   status      ContractStatus @default(DRAFT)
   totalValue  Decimal        @default(0) @db.Decimal(10, 2)
   content     String // texto completo do contrato, editável
-  createdById String?
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
-  deletedAt   DateTime?
+  version     Int            @default(1) // versão atual (histórico em ContractVersion)
+  // ---- Fase 8: aceite/assinatura interna auditada (§15) ----
+  // Sem provedor de assinatura eletrônica real (decisão travada — fica pra
+  // sub-fase 8b, só quando pedido); aqui é aceite interno com auditoria.
+  signedAt         DateTime?
+  signedIp         String?
+  signedUserAgent  String?
+  signedVersion    Int? // `version` vigente no momento da assinatura
+  signedByName     String? // autodeclarado pelo signatário no link público
+  signedByDocument String? // CPF/CNPJ autodeclarado
+  createdById      String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  deletedAt        DateTime?
 
-  client Client @relation(fields: [clientId], references: [id])
+  client   Client            @relation(fields: [clientId], references: [id])
+  versions ContractVersion[]
 
   @@index([tenantId, space, status])
 }
@@ -769,6 +782,57 @@ enum ContractStatus {
   SENT
   SIGNED
   CANCELLED
+}
+
+// Versões do contrato (mesmo princípio de ProposalVersion): a cada mudança
+// real do texto grava uma cópia congelada. Ver lib/contratos/versioning.ts.
+model ContractVersion {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("leadforge")
+  contractId  String
+  version     Int
+  snapshot    Json // { content, totalValue, status }
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId, version])
+  @@index([tenantId])
+}
+
+// Biblioteca de cláusulas reutilizáveis, atribuíveis a serviços do catálogo
+// (Fase 8 — §15). Interpolada no template via {{CLAUSULAS_SERVICOS}}; cada
+// cláusula é um bloco com título próprio (sem numeração sequencial fixa).
+model ContractClause {
+  id        String    @id @default(cuid())
+  tenantId  String    @default("leadforge")
+  title     String
+  content   String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  services ServiceContractClause[]
+
+  @@index([tenantId])
+}
+
+// Vínculo N:N entre Service e ContractClause — quais cláusulas compõem o
+// contrato quando este serviço está na proposta aceita.
+model ServiceContractClause {
+  id        String   @id @default(cuid())
+  serviceId String
+  clauseId  String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  service Service        @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  clause  ContractClause @relation(fields: [clauseId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, clauseId])
+  @@index([serviceId])
+  @@index([clauseId])
 }
 
 // ---------- ONBOARDING (CRM) ----------

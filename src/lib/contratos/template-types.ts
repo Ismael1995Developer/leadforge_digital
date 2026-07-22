@@ -28,6 +28,10 @@ export const TEMPLATE_PLACEHOLDERS = [
     label: "Descrição do serviço (da proposta)",
   },
   { key: "{{ENTREGAVEIS}}", label: "Lista de entregáveis (da proposta)" },
+  {
+    key: "{{CLAUSULAS_SERVICOS}}",
+    label: "Cláusulas específicas dos serviços contratados",
+  },
   { key: "{{VALOR_RECORRENTE}}", label: "Valor recorrente (R$)" },
   { key: "{{VALOR_IMPLANTACAO}}", label: "Valor de implantação (R$)" },
   { key: "{{VALOR_TOTAL}}", label: "Valor total da proposta (R$)" },

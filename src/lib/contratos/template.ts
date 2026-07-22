@@ -11,6 +11,13 @@ import type { ProposalDTO, ProposalItem } from "@/lib/propostas/types";
 import { isRecurringProposalItem } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import { CONTRACT_DURATION_LABELS } from "./types";
+import {
+  buildObjectServiceNames,
+  buildObjectDescription,
+  buildDeliverablesList,
+  renderServiceClausesBlock,
+  normalizeBlankLines,
+} from "./composicao";
 
 interface ContractParty {
   companyName: string;
@@ -27,28 +34,7 @@ export interface BuildContractContentInput {
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   autoRenew: boolean;
-}
-
-const ROMAN: string[] = [
-  "I",
-  "II",
-  "III",
-  "IV",
-  "V",
-  "VI",
-  "VII",
-  "VIII",
-  "IX",
-  "X",
-  "XI",
-  "XII",
-  "XIII",
-  "XIV",
-  "XV",
-];
-
-function roman(n: number): string {
-  return ROMAN[n] ?? String(n + 1);
+  serviceClauses: { title: string; content: string }[];
 }
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -75,19 +61,12 @@ function splitValues(item: ProposalItem, discountPct: number, total: number) {
   return { recurringNet: total, setupNet, recurring };
 }
 
-function buildObjectClause(item: ProposalItem | undefined): string {
-  const name = item?.name ?? "Serviço contratado";
-  const description = item?.description ? `\n\n${item.description}` : "";
-  const deliverables = item?.deliverables ?? [];
-  const lista = deliverables.length
-    ? "\n\nOs serviços abrangem:\n\n" +
-      deliverables
-        .map(
-          (d, i) =>
-            `${roman(i)}. ${d.title}${d.description ? ` — ${d.description}` : ""};`,
-        )
-        .join("\n")
-    : "";
+function buildObjectClause(items: ProposalItem[]): string {
+  const name = buildObjectServiceNames(items);
+  const descriptionText = buildObjectDescription(items);
+  const description = descriptionText ? `\n\n${descriptionText}` : "";
+  const deliverablesText = buildDeliverablesList(items);
+  const lista = deliverablesText ? `\n\n${deliverablesText}` : "";
   return (
     `CLÁUSULA 1ª — OBJETO DO CONTRATO\n\n` +
     `O presente contrato tem como objeto a prestação, pela CONTRATADA, dos ` +
@@ -240,8 +219,19 @@ function buildSignatureBlock(
 }
 
 export function buildContractContent(input: BuildContractContentInput): string {
-  const { client, proposal, company, duration, startDate, endDate, autoRenew } =
-    input;
+  const {
+    client,
+    proposal,
+    company,
+    duration,
+    startDate,
+    endDate,
+    autoRenew,
+    serviceClauses,
+  } = input;
+  // Valores/pagamento continuam ancorados no primeiro item — mesma base que
+  // syncProposalInvoice (propostas/repository.ts) usa pra gerar a fatura de
+  // fato; o objeto/escopo abaixo já descreve TODOS os itens da proposta.
   const item = proposal.items[0];
   const discount = proposal.discount ?? 0;
   const { recurringNet, setupNet, recurring } = splitValues(
@@ -250,14 +240,17 @@ export function buildContractContent(input: BuildContractContentInput): string {
     proposal.total,
   );
 
+  const clausesBlock = renderServiceClausesBlock(serviceClauses);
+
   const sections = [
     buildHeader(client, company),
-    buildObjectClause(item),
+    buildObjectClause(proposal.items),
+    ...(clausesBlock ? [clausesBlock] : []),
     buildPaymentClause(item, duration, recurringNet, setupNet, recurring),
     buildTermClause(duration, startDate, endDate, autoRenew),
     BOILERPLATE_CLAUSES,
     buildFinalClause(company),
     buildSignatureBlock(client, company),
   ];
-  return sections.join("\n\n");
+  return normalizeBlankLines(sections.join("\n\n"));
 }

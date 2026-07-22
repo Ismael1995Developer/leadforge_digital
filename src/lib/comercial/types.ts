@@ -8,11 +8,30 @@ import type {
   ServiceType,
   Recurrence,
   ComboStatus,
+  ComboDiscountType,
   ComponentKind,
 } from "@prisma/client";
 import type { ChecklistItem } from "@/lib/tarefas/types";
 
-export type { ServiceType, Recurrence, ComboStatus, ChecklistItem };
+export type {
+  ServiceType,
+  Recurrence,
+  ComboStatus,
+  ComboDiscountType,
+  ChecklistItem,
+};
+
+export const COMBO_DISCOUNT_TYPES: ComboDiscountType[] = [
+  "NONE",
+  "PERCENT",
+  "FIXED",
+];
+
+export const COMBO_DISCOUNT_TYPE_LABELS: Record<ComboDiscountType, string> = {
+  NONE: "Nenhum",
+  PERCENT: "Percentual",
+  FIXED: "Valor fixo",
+};
 
 /** Componente de um serviço (Precifica Fase 2, §9). */
 export interface ServiceComponentDTO {
@@ -132,6 +151,7 @@ export interface ComboDTO
     | "idealPrice"
     | "premiumPrice"
     | "setupPrice"
+    | "discountValue"
     | "createdAt"
     | "updatedAt"
     | "deletedAt"
@@ -140,6 +160,8 @@ export interface ComboDTO
   idealPrice: number | null;
   premiumPrice: number | null;
   setupPrice: number | null;
+  // Precifica Fase 5: desconto do combo (Decimal → number).
+  discountValue: number | null;
   services: ComboServiceRef[];
   createdAt: string;
   updatedAt: string;

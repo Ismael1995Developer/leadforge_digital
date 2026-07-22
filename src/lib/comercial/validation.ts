@@ -193,6 +193,16 @@ const comboObject = z.object({
   premiumPrice: optNum,
   setupPrice: optNum,
   priceNote: optStr(180),
+  // ---- Precifica Fase 5: combo automático (§11) ----
+  autoPricing: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    z.boolean().optional(),
+  ),
+  discountType: z.preprocess(
+    emptyToUndef,
+    z.enum(["NONE", "PERCENT", "FIXED"]).optional(),
+  ),
+  discountValue: optNum,
   description: optStr(5000),
   status: z.preprocess(
     emptyToUndef,
@@ -220,3 +230,19 @@ export type ServiceCreateInput = z.infer<typeof createServiceSchema>;
 export type ServiceUpdateInput = z.infer<typeof updateServiceSchema>;
 export type ComboCreateInput = z.infer<typeof createComboSchema>;
 export type ComboUpdateInput = z.infer<typeof updateComboSchema>;
+
+// ----------------------------- Simulação de combo (Fase 5) -----------------------------
+export const comboSimulationSchema = z.object({
+  items: z.array(
+    z.object({
+      serviceId: z.string().min(1),
+      quantity: optInt,
+    }),
+  ),
+  discountType: z.preprocess(
+    emptyToUndef,
+    z.enum(["NONE", "PERCENT", "FIXED"]).optional(),
+  ),
+  discountValue: optNum,
+});
+export type ComboSimulationApiInput = z.infer<typeof comboSimulationSchema>;

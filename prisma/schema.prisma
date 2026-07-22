@@ -547,26 +547,32 @@ enum Recurrence {
 }
 
 model Combo {
-  id           String      @id @default(cuid())
-  tenantId     String      @default("leadforge")
-  space        String      @default("marketing")
-  name         String
-  audience     String? // advocacia, beleza, salões...
-  level        String? // entrada, intermediário, completo
-  type         ServiceType @default(RECURRING)
-  recurrence   Recurrence?
-  minPrice     Decimal?    @db.Decimal(10, 2)
-  idealPrice   Decimal?    @db.Decimal(10, 2)
-  premiumPrice Decimal?    @db.Decimal(10, 2)
-  setupPrice   Decimal?    @db.Decimal(10, 2)
-  priceNote    String? // faixa em texto livre (ex.: "R$ 700–1.200/mês")
-  description  String?
-  status       ComboStatus @default(ACTIVE)
-  sourceUrl    String?
-  createdById  String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
-  deletedAt    DateTime?
+  id            String      @id @default(cuid())
+  tenantId      String      @default("leadforge")
+  space         String      @default("marketing")
+  name          String
+  audience      String? // advocacia, beleza, salões...
+  level         String? // entrada, intermediário, completo
+  type          ServiceType @default(RECURRING)
+  recurrence    Recurrence?
+  minPrice      Decimal?    @db.Decimal(10, 2)
+  idealPrice    Decimal?    @db.Decimal(10, 2)
+  premiumPrice  Decimal?    @db.Decimal(10, 2)
+  setupPrice    Decimal?    @db.Decimal(10, 2)
+  priceNote     String? // faixa em texto livre (ex.: "R$ 700–1.200/mês")
+  // ---- Precifica Fase 5: combo automático (§11) ----
+  // true (default): min/ideal/premium/setup são somados automaticamente a
+  // partir dos itens; false: valores manuais (retrocompat, combos antigos).
+  autoPricing   Boolean           @default(true)
+  discountType  ComboDiscountType @default(NONE)
+  discountValue Decimal?          @db.Decimal(10, 2) // fração (PERCENT) ou R$ (FIXED)
+  description   String?
+  status        ComboStatus @default(ACTIVE)
+  sourceUrl     String?
+  createdById   String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  deletedAt     DateTime?
 
   services ComboService[]
 
@@ -577,6 +583,12 @@ enum ComboStatus {
   ACTIVE
   ANALYSIS
   ARCHIVED
+}
+
+enum ComboDiscountType {
+  NONE
+  PERCENT
+  FIXED
 }
 
 // Junção combo ↔ serviço (quais serviços compõem cada combo).

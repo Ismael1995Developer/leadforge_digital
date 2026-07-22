@@ -50,7 +50,9 @@ const proposalObject = z.object({
   notes: optStr(5000),
   status: z.preprocess(
     emptyToUndef,
-    z.enum(["DRAFT", "SENT", "ACCEPTED", "REJECTED"]).optional(),
+    z
+      .enum(["DRAFT", "SENT", "VIEWED", "ACCEPTED", "REJECTED", "EXPIRED"])
+      .optional(),
   ),
 });
 

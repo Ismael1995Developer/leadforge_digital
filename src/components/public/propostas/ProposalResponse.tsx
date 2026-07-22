@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import {
   CheckCircle2,
+  Clock,
   Mail,
   MessageCircle,
   Sparkles,
@@ -13,10 +14,22 @@ import {
   ProposalPreview,
   type StrategicClient,
 } from "@/components/panel/propostas/ProposalPreview";
+import { computeFinalTotal } from "@/lib/propostas/status";
 import type { ProposalDTO } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 
 type Action = "ACCEPT" | "DECLINE";
+
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
+const PAYMENT_METHODS: { id: string; label: string; hint?: string }[] = [
+  { id: "pix", label: "Pix", hint: "5% de desconto" },
+  { id: "credit_card", label: "Cartão de crédito" },
+  { id: "boleto", label: "Boleto" },
+];
 
 export function ProposalResponse({
   proposal,
@@ -32,6 +45,7 @@ export function ProposalResponse({
   const [status, setStatus] = useState(proposal.status);
   const [pending, setPending] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState("pix");
 
   async function respond(action: Action) {
     if (
@@ -46,14 +60,22 @@ export function ProposalResponse({
       const res = await fetch(`/api/public/propostas/${token}/responder`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({
+          action,
+          ...(action === "ACCEPT" ? { paymentMethod } : {}),
+        }),
       });
-      if (!res.ok) throw new Error("request failed");
-      const data = (await res.json()) as { status: ProposalDTO["status"] };
-      setStatus(data.status);
-    } catch {
+      const data = (await res.json()) as {
+        status?: ProposalDTO["status"];
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || "request failed");
+      if (data.status) setStatus(data.status);
+    } catch (e) {
       setError(
-        "Não foi possível registrar sua resposta agora. Tente novamente em instantes.",
+        e instanceof Error && e.message !== "request failed"
+          ? e.message
+          : "Não foi possível registrar sua resposta agora. Tente novamente em instantes.",
       );
     } finally {
       setPending(null);
@@ -89,7 +111,21 @@ export function ProposalResponse({
     );
   }
 
-  const showButtons = status === "SENT";
+  if (status === "EXPIRED") {
+    return (
+      <ResponseScreen
+        icon={<Clock className="h-20 w-20 text-amber-500" />}
+        title="Proposta expirada"
+        message="O prazo de validade desta proposta já passou. Fale com a nossa equipe para receber uma nova."
+        accent="slate"
+        company={company}
+      />
+    );
+  }
+
+  const showButtons = status === "SENT" || status === "VIEWED";
+  const finalTotal = computeFinalTotal(proposal.total, paymentMethod);
+  const hasDiscount = finalTotal !== proposal.total;
 
   return (
     <>
@@ -101,40 +137,76 @@ export function ProposalResponse({
 
       {showButtons && (
         <>
-          <div className="print-hide h-28 sm:h-24" />
+          <div className="print-hide h-52 sm:h-32" />
 
           <div className="print-hide fixed inset-x-0 bottom-0 z-50 border-t border-slate-200/60 bg-white/80 shadow-[0_-8px_30px_-12px_rgba(0,0,0,.12)] backdrop-blur-2xl">
-            <div className="mx-auto flex max-w-[1120px] flex-col items-center justify-between gap-3 px-5 py-4 sm:flex-row sm:gap-4">
-              <div className="text-center sm:text-left">
-                <p className="text-sm font-bold text-navy-950">
-                  O que você achou desta proposta?
+            <div className="mx-auto max-w-[1120px] px-5 py-4">
+              <div className="mb-3 flex flex-col items-center gap-2 border-b border-slate-200/60 pb-3 sm:flex-row sm:justify-between">
+                <p className="text-xs font-semibold text-slate-500">
+                  Forma de pagamento
                 </p>
-                {error ? (
-                  <p className="mt-0.5 text-xs text-red-600">{error}</p>
-                ) : (
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Sua resposta será enviada diretamente à nossa equipe.
-                  </p>
-                )}
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {PAYMENT_METHODS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(m.id)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
+                        paymentMethod === m.id
+                          ? "border-blue-600 bg-blue-50 text-blue-700"
+                          : "border-slate-300 text-slate-600 hover:border-slate-400"
+                      }`}
+                    >
+                      {m.label}
+                      {m.hint && (
+                        <span className="ml-1 text-emerald-600">
+                          ({m.hint})
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                  <span className="ml-1 text-sm font-bold text-navy-950">
+                    {brl.format(finalTotal)}
+                    {hasDiscount && (
+                      <span className="ml-1.5 text-xs font-normal text-slate-400 line-through">
+                        {brl.format(proposal.total)}
+                      </span>
+                    )}
+                  </span>
+                </div>
               </div>
-              <div className="flex shrink-0 gap-3">
-                <button
-                  type="button"
-                  onClick={() => respond("DECLINE")}
-                  disabled={pending !== null}
-                  className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-600 transition-all hover:border-slate-400 hover:bg-slate-50 active:scale-[.97] disabled:opacity-50"
-                >
-                  {pending === "DECLINE" ? "Enviando..." : "Recusar"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => respond("ACCEPT")}
-                  disabled={pending !== null}
-                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-7 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all hover:shadow-xl hover:shadow-blue-600/30 hover:brightness-110 active:scale-[.97] disabled:opacity-50"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {pending === "ACCEPT" ? "Enviando..." : "Aceitar proposta"}
-                </button>
+              <div className="flex flex-col items-center justify-between gap-3 sm:flex-row sm:gap-4">
+                <div className="text-center sm:text-left">
+                  <p className="text-sm font-bold text-navy-950">
+                    O que você achou desta proposta?
+                  </p>
+                  {error ? (
+                    <p className="mt-0.5 text-xs text-red-600">{error}</p>
+                  ) : (
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Sua resposta será enviada diretamente à nossa equipe.
+                    </p>
+                  )}
+                </div>
+                <div className="flex shrink-0 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => respond("DECLINE")}
+                    disabled={pending !== null}
+                    className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-600 transition-all hover:border-slate-400 hover:bg-slate-50 active:scale-[.97] disabled:opacity-50"
+                  >
+                    {pending === "DECLINE" ? "Enviando..." : "Recusar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => respond("ACCEPT")}
+                    disabled={pending !== null}
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-7 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all hover:shadow-xl hover:shadow-blue-600/30 hover:brightness-110 active:scale-[.97] disabled:opacity-50"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    {pending === "ACCEPT" ? "Enviando..." : "Aceitar proposta"}
+                  </button>
+                </div>
               </div>
             </div>
           </div>

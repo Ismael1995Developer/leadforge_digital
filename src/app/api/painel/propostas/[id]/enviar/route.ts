@@ -1,0 +1,27 @@
+/**
+ * POST /api/painel/propostas/[id]/enviar — transiciona DRAFT → SENT
+ * explicitamente (§13). Ação intencional do comercial, distinta dos efeitos
+ * colaterais atuais (abrir o link público, copiar/compartilhar no painel).
+ * Ver lib/propostas.sendProposal.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import { sendProposal } from "@/lib/propostas/repository";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ id: string }> };
+
+export async function POST(_req: NextRequest, { params }: Params) {
+  try {
+    await requireAuth();
+    const { id } = await params;
+    const proposal = await sendProposal(id);
+    return NextResponse.json({ proposal });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

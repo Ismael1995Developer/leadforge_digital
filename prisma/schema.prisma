@@ -671,6 +671,12 @@ model Proposal {
   approvedById        String?
   approvedAt          DateTime?
   version             Int            @default(1) // versão atual (§24 versionamento)
+  // ---- Precifica Fase 7: aceite público auditado (§13) ----
+  acceptedAt          DateTime? // quando o cliente aceitou (distinto de approvedAt, que é a aprovação interna de margem)
+  acceptedIp          String?
+  acceptedUserAgent   String?
+  acceptedVersion     Int? // `version` vigente no momento do aceite
+  paymentMethod       String? // forma escolhida pelo cliente no aceite — mesma convenção de Payment.method (pix|credit_card|debit_card|boleto)
   // Rentabilidade real (Fase 5): horas e custos REALIZADOS lançados após a
   // execução, comparados ao previsto do calculationSnapshot. null = ainda não
   // apurado. Custo real de mão de obra = realizedHours × custo hora do snapshot.
@@ -709,8 +715,10 @@ model ProposalVersion {
 enum ProposalStatus {
   DRAFT
   SENT
+  VIEWED
   ACCEPTED
   REJECTED
+  EXPIRED
 }
 
 // ---------- MODELOS DE CONTRATO (templates reutilizáveis) ----------

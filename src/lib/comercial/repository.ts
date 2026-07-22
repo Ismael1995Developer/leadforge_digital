@@ -14,6 +14,14 @@ import type {
 } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { computeCostPerHour } from "@/lib/precifica/repository";
+import { recordPriceVersion } from "@/lib/precifica/versioning";
+import {
+  computeComboPricing,
+  detectConsolidatableComponents,
+  type ComboPricingItem,
+  type ComboDiscountType as PricingDiscountType,
+} from "@/lib/precifica/combo-pricing";
 import type {
   ServiceDTO,
   ServiceComponentDTO,
@@ -47,6 +55,7 @@ function toComponentDTO(c: ServiceComponent): ServiceComponentDTO {
     unitPrice: dec(c.unitPrice),
     defaultQuantity: c.defaultQuantity,
     technicalAreaId: c.technicalAreaId,
+    consolidatable: c.consolidatable,
     position: c.position,
   };
 }
@@ -77,6 +86,9 @@ export function toServiceDTO(s: ServiceWithChildren): ServiceDTO {
     premiumPrice: dec(s.premiumPrice),
     defaultHours: dec(s.defaultHours),
     directCosts: dec(s.directCosts),
+    marketMinPrice: dec(s.marketMinPrice),
+    marketAvgPrice: dec(s.marketAvgPrice),
+    marketMaxPrice: dec(s.marketMaxPrice),
     checklist: Array.isArray(s.checklist)
       ? (s.checklist as unknown as ChecklistItem[])
       : [],
@@ -102,6 +114,7 @@ export function toComboDTO(c: ComboWithServices): ComboDTO {
     idealPrice: dec(c.idealPrice),
     premiumPrice: dec(c.premiumPrice),
     setupPrice: dec(c.setupPrice),
+    discountValue: dec(c.discountValue),
     services: c.services.map((cs) => ({
       id: cs.service.id,
       name: cs.service.name,
@@ -198,8 +211,45 @@ function componentRows(
     unitPrice: c.unitPrice ?? null,
     defaultQuantity: c.defaultQuantity ?? 1,
     technicalAreaId: c.technicalAreaId ?? null,
+    consolidatable: c.consolidatable ?? false,
     position: i,
   }));
+}
+
+/**
+ * Grava uma versão de preço (§8) quando o serviço salvo tem os 3 preços
+ * definidos — funciona tanto pro preço manual quanto pro calculado pelo
+ * motor (ambos chegam já resolvidos em minPrice/idealPrice/premiumPrice).
+ * Nunca bloqueia o save do serviço por falha aqui (histórico é best-effort).
+ */
+async function maybeRecordPriceVersion(
+  dto: ServiceDTO,
+  userId?: string,
+): Promise<void> {
+  if (
+    dto.minPrice == null ||
+    dto.idealPrice == null ||
+    dto.premiumPrice == null
+  ) {
+    return;
+  }
+  try {
+    const cost = await computeCostPerHour();
+    if (cost.baseCostPerHour == null) return;
+    await recordPriceVersion(
+      dto.id,
+      {
+        minPrice: dto.minPrice,
+        idealPrice: dto.idealPrice,
+        premiumPrice: dto.premiumPrice,
+      },
+      cost.baseCostPerHour,
+      "manual",
+      userId,
+    );
+  } catch {
+    // best-effort — histórico de preço não pode bloquear o cadastro do serviço
+  }
 }
 
 function addonRows(addons: NonNullable<ServiceCreateInput["addons"]>) {
@@ -269,7 +319,9 @@ export async function createService(
         : {}),
     },
   });
-  return (await getService(s.id)) ?? toServiceDTO(s);
+  const dto = (await getService(s.id)) ?? toServiceDTO(s);
+  await maybeRecordPriceVersion(dto, userId);
+  return dto;
 }
 
 /**
@@ -307,6 +359,7 @@ export async function importServices(
 export async function updateService(
   id: string,
   input: ServiceUpdateInput,
+  userId?: string,
 ): Promise<ServiceDTO> {
   const existing = await getService(id);
   if (!existing) throw new NotFoundError("Serviço não encontrado");
@@ -338,7 +391,9 @@ export async function updateService(
     }
   });
 
-  return (await getService(id))!;
+  const dto = (await getService(id))!;
+  await maybeRecordPriceVersion(dto, userId);
+  return dto;
 }
 
 export async function softDeleteService(id: string): Promise<void> {
@@ -351,6 +406,119 @@ export async function softDeleteService(id: string): Promise<void> {
 }
 
 // ------------------------------ Combos ------------------------------
+
+export interface ComboSimulationInput {
+  items: { serviceId: string; quantity: number }[];
+  discountType?: PricingDiscountType;
+  discountValue?: number;
+}
+
+export interface ComboSimulationResult {
+  pricing: ReturnType<typeof computeComboPricing>;
+  consolidatable: ReturnType<typeof detectConsolidatableComponents>;
+  missingServiceIds: string[];
+}
+
+/**
+ * Resolve os serviços selecionados (preço + natureza) e os componentes deles
+ * (para detectar consolidação), e roda o motor de precificação de combo
+ * (§11). Usado tanto pelo preview no ComboForm quanto pela persistência
+ * (createCombo/updateCombo com autoPricing). Não persiste nada.
+ */
+export async function simulateCombo(
+  input: ComboSimulationInput,
+): Promise<ComboSimulationResult> {
+  const space = await getActiveSpaceId();
+  const serviceIds = input.items.map((i) => i.serviceId);
+  const services =
+    serviceIds.length > 0
+      ? await prisma.service.findMany({
+          where: {
+            id: { in: serviceIds },
+            tenantId: TENANT_ID,
+            space,
+            deletedAt: null,
+          },
+          select: {
+            id: true,
+            minPrice: true,
+            idealPrice: true,
+            premiumPrice: true,
+            nature: true,
+          },
+        })
+      : [];
+  const serviceMap = new Map(services.map((s) => [s.id, s]));
+
+  const pricingItems: ComboPricingItem[] = input.items.flatMap((i) => {
+    const s = serviceMap.get(i.serviceId);
+    if (!s) return [];
+    return [
+      {
+        serviceId: s.id,
+        minPrice: dec(s.minPrice) ?? 0,
+        idealPrice: dec(s.idealPrice) ?? 0,
+        premiumPrice: dec(s.premiumPrice) ?? 0,
+        nature: s.nature,
+        quantity: i.quantity,
+      },
+    ];
+  });
+
+  const discount =
+    input.discountType && input.discountType !== "NONE" && input.discountValue
+      ? { type: input.discountType, value: input.discountValue }
+      : undefined;
+  const pricing = computeComboPricing(pricingItems, discount);
+
+  const components =
+    serviceIds.length > 0
+      ? await prisma.serviceComponent.findMany({
+          where: { serviceId: { in: serviceIds } },
+          select: { serviceId: true, name: true, consolidatable: true },
+        })
+      : [];
+  const consolidatable = detectConsolidatableComponents(components);
+
+  return {
+    pricing,
+    consolidatable,
+    missingServiceIds: serviceIds.filter((id) => !serviceMap.has(id)),
+  };
+}
+
+/**
+ * Quando autoPricing está ativo (default), recalcula min/ideal/premium/setup
+ * a partir dos itens do combo (server-side, autoritativo — não confia no
+ * valor calculado no cliente). `idealPrice` é o preço FINAL já com desconto
+ * aplicado (o que o cliente paga); min/premium continuam sem desconto (faixa
+ * de referência). `null` quando autoPricing=false ou sem itens — mantém os
+ * valores manuais do payload (retrocompat, combos antigos).
+ */
+async function computeAutoPrice(
+  items: { serviceId: string; quantity: number }[],
+  autoPricing: boolean,
+  discountType?: PricingDiscountType,
+  discountValue?: number,
+): Promise<{
+  minPrice: number;
+  idealPrice: number;
+  premiumPrice: number;
+  setupPrice: number;
+} | null> {
+  if (!autoPricing || items.length === 0) return null;
+  const { pricing } = await simulateCombo({
+    items,
+    discountType,
+    discountValue,
+  });
+  return {
+    minPrice: pricing.minPrice,
+    idealPrice: pricing.finalPrice,
+    premiumPrice: pricing.premiumPrice,
+    setupPrice: pricing.setupPrice,
+  };
+}
 
 function toComboData(input: ComboCreateInput | ComboUpdateInput) {
   // serviceIds/items são tratados à parte (tabela de junção).
@@ -414,9 +582,16 @@ export async function createCombo(
 ): Promise<ComboDTO> {
   const space = await getActiveSpaceId();
   const items = await resolveComboItems(input, space);
+  const autoPrice = await computeAutoPrice(
+    items.map((i) => ({ serviceId: i.serviceId, quantity: i.quantity })),
+    input.autoPricing ?? true,
+    input.discountType,
+    input.discountValue,
+  );
   const c = await prisma.combo.create({
     data: {
       ...(toComboData(input) as Prisma.ComboUncheckedCreateInput),
+      ...(autoPrice ?? {}),
       tenantId: TENANT_ID,
       space,
       createdById: userId ?? null,
@@ -445,11 +620,26 @@ export async function updateCombo(
   const replaceServices =
     input.serviceIds !== undefined || input.items !== undefined;
   const items = replaceServices ? await resolveComboItems(input, space) : [];
+  const effectiveItems = replaceServices
+    ? items.map((i) => ({ serviceId: i.serviceId, quantity: i.quantity }))
+    : existing.services.map((s) => ({
+        serviceId: s.id,
+        quantity: s.quantity,
+      }));
+  const autoPrice = await computeAutoPrice(
+    effectiveItems,
+    input.autoPricing ?? existing.autoPricing,
+    input.discountType ?? existing.discountType,
+    input.discountValue ?? existing.discountValue ?? undefined,
+  );
 
   await prisma.$transaction(async (tx) => {
     await tx.combo.update({
       where: { id },
-      data: toComboData(input) as Prisma.ComboUncheckedUpdateInput,
+      data: {
+        ...(toComboData(input) as Prisma.ComboUncheckedUpdateInput),
+        ...(autoPrice ?? {}),
+      },
     });
     if (replaceServices) {
       await tx.comboService.deleteMany({ where: { comboId: id } });

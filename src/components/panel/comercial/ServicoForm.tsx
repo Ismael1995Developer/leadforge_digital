@@ -39,6 +39,7 @@ import {
   type BillingAvailability,
   type AreaBillingProfile,
 } from "@/lib/precifica/areas-tecnicas";
+import { marketAlert, type MarketAlert } from "@/lib/precifica/motor";
 
 interface ComponentRow {
   name: string;
@@ -47,6 +48,7 @@ interface ComponentRow {
   unitPrice: string;
   defaultQuantity: string;
   technicalAreaId: string;
+  consolidatable: boolean;
 }
 interface AddonRow {
   name: string;
@@ -61,6 +63,7 @@ const EMPTY_COMPONENT: ComponentRow = {
   unitPrice: "",
   defaultQuantity: "1",
   technicalAreaId: "",
+  consolidatable: false,
 };
 const EMPTY_ADDON: AddonRow = {
   name: "",
@@ -76,9 +79,20 @@ interface OptionRef {
 interface SlaOptionRef extends OptionRef {
   additionalPct: number;
 }
+interface ComponentTemplateOptionRef {
+  id: string;
+  name: string;
+  kind: ComponentKind;
+  hours: number | null;
+  unitPrice: number | null;
+  defaultQuantity: number;
+  technicalAreaId: string | null;
+  consolidatable: boolean;
+}
 interface PrecificaOptions {
   complexityProfiles: OptionRef[];
   slaProfiles: SlaOptionRef[];
+  componentTemplates: ComponentTemplateOptionRef[];
 }
 
 /** Sufixo exibido na opção de periodicidade conforme a matriz da área. */
@@ -120,6 +134,10 @@ interface FormValues {
   directCosts: string;
   internalDescription: string;
   commercialDescription: string;
+  // ---- Precifica Fase 4: faixa de mercado (opcional, só informativo) ----
+  marketMinPrice: string;
+  marketAvgPrice: string;
+  marketMaxPrice: string;
 }
 
 const EMPTY: FormValues = {
@@ -144,6 +162,9 @@ const EMPTY: FormValues = {
   directCosts: "",
   internalDescription: "",
   commercialDescription: "",
+  marketMinPrice: "",
+  marketAvgPrice: "",
+  marketMaxPrice: "",
 };
 
 function dtoToForm(s: ServiceDTO): FormValues {
@@ -172,6 +193,12 @@ function dtoToForm(s: ServiceDTO): FormValues {
       s.directCosts != null ? formatCurrencyValue(s.directCosts) : "",
     internalDescription: s.internalDescription ?? "",
     commercialDescription: s.commercialDescription ?? "",
+    marketMinPrice:
+      s.marketMinPrice != null ? formatCurrencyValue(s.marketMinPrice) : "",
+    marketAvgPrice:
+      s.marketAvgPrice != null ? formatCurrencyValue(s.marketAvgPrice) : "",
+    marketMaxPrice:
+      s.marketMaxPrice != null ? formatCurrencyValue(s.marketMaxPrice) : "",
   };
 }
 
@@ -292,6 +319,18 @@ export function ServicoForm({
       ? 1 - quote.taxRate - quote.commission - quote.totalCost / typedIdealPrice
       : null;
 
+  // Faixa de mercado (§10) — só informativo, nunca bloqueia o cálculo.
+  const watchedMarketMin = watch("marketMinPrice");
+  const watchedMarketMax = watch("marketMaxPrice");
+  const marketPriceAlert: MarketAlert =
+    typedIdealPrice > 0
+      ? marketAlert(
+          typedIdealPrice,
+          watchedMarketMin ? currencyToNumber(watchedMarketMin) : null,
+          watchedMarketMax ? currencyToNumber(watchedMarketMax) : null,
+        )
+      : null;
+
   const toggleOverride = () => {
     if (overridingPrice && quote) {
       // Voltando pro automático: restaura o valor calculado pelo motor.
@@ -361,13 +400,38 @@ export function ServicoForm({
     }
   };
 
+  /** Insere um novo componente pré-preenchido a partir de um modelo (§6). */
+  const applyTemplate = (templateId: string) => {
+    const t = options?.componentTemplates.find((x) => x.id === templateId);
+    if (!t) return;
+    setComponents((rows) => [
+      ...rows,
+      {
+        name: t.name,
+        kind: t.kind,
+        hours: t.hours != null ? String(t.hours) : "",
+        unitPrice: t.unitPrice != null ? formatCurrencyValue(t.unitPrice) : "",
+        defaultQuantity: String(t.defaultQuantity),
+        technicalAreaId: t.technicalAreaId ?? "",
+        consolidatable: t.consolidatable,
+      },
+    ]);
+  };
+
+  // Chave estável (não recriada a cada render) dos componentes válidos, para
+  // disparar a simulação só quando o CONTEÚDO deles muda — evitar-la como
+  // dependência direta do efeito faria a busca reexecutar a cada tecla
+  // digitada em qualquer outro campo do formulário.
+  const componentsKey = JSON.stringify(components.filter((c) => c.name.trim()));
+
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
+    const validComponents = JSON.parse(componentsKey) as ComponentRow[];
     const hours = watchedHours
       ? Number(String(watchedHours).replace(",", "."))
       : 0;
-    if (hours <= 0) {
+    if (hours <= 0 && validComponents.length === 0) {
       setQuote(null);
       return;
     }
@@ -386,6 +450,22 @@ export function ServicoForm({
             directCosts: watchedDirectCosts
               ? currencyToNumber(watchedDirectCosts)
               : undefined,
+            components:
+              validComponents.length > 0
+                ? validComponents.map((c) => ({
+                    kind: c.kind,
+                    hours: c.hours
+                      ? Number(c.hours.replace(",", "."))
+                      : undefined,
+                    unitPrice: c.unitPrice
+                      ? currencyToNumber(c.unitPrice)
+                      : undefined,
+                    quantity: c.defaultQuantity
+                      ? Number(c.defaultQuantity)
+                      : undefined,
+                    technicalAreaId: c.technicalAreaId || undefined,
+                  }))
+                : undefined,
           }),
         });
         if (!res.ok) throw new Error();
@@ -420,6 +500,7 @@ export function ServicoForm({
     watchedSla,
     watchedHours,
     watchedDirectCosts,
+    componentsKey,
     overridingPrice,
     setValue,
   ]);
@@ -456,6 +537,7 @@ export function ServicoForm({
                   c.unitPrice != null ? formatCurrencyValue(c.unitPrice) : "",
                 defaultQuantity: String(c.defaultQuantity),
                 technicalAreaId: c.technicalAreaId ?? "",
+                consolidatable: c.consolidatable,
               })),
             );
           }
@@ -496,6 +578,7 @@ export function ServicoForm({
             ? Number(c.defaultQuantity)
             : undefined,
           technicalAreaId: c.technicalAreaId || undefined,
+          consolidatable: c.consolidatable,
         })),
       addons: addons
         .filter((a) => a.name.trim())
@@ -922,6 +1005,45 @@ export function ServicoForm({
             </div>
 
             <div>
+              <p className={labelCls}>
+                Faixa de mercado (R$){" "}
+                <span className="font-normal text-navy-100/40">
+                  — opcional, só para comparar; nunca altera o cálculo
+                </span>
+              </p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <CurrencyField
+                  control={control}
+                  name="marketMinPrice"
+                  label="Mínimo observado"
+                  error={errors.marketMinPrice?.message}
+                />
+                <CurrencyField
+                  control={control}
+                  name="marketAvgPrice"
+                  label="Médio observado"
+                  error={errors.marketAvgPrice?.message}
+                />
+                <CurrencyField
+                  control={control}
+                  name="marketMaxPrice"
+                  label="Máximo observado"
+                  error={errors.marketMaxPrice?.message}
+                />
+              </div>
+              {marketPriceAlert === "below" && (
+                <p className="mt-1 text-[11px] text-amber-400/80">
+                  O preço comercial está abaixo do mínimo observado no mercado.
+                </p>
+              )}
+              {marketPriceAlert === "above" && (
+                <p className="mt-1 text-[11px] text-amber-400/80">
+                  O preço comercial está acima do máximo observado no mercado.
+                </p>
+              )}
+            </div>
+
+            <div>
               <label className={labelCls} htmlFor="commercialDescription">
                 Descrição comercial (vai para a proposta)
               </label>
@@ -946,24 +1068,44 @@ export function ServicoForm({
               />
             </div>
 
-            {/* ---- Componentes (§9) ---- */}
+            {/* ---- Componentes (§4/§6/§9) ---- */}
             <div className="border-t border-white/10 pt-3">
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-white">
                   Componentes{" "}
                   <span className="font-normal text-navy-100/40">
                     (o serviço é a soma dos componentes)
                   </span>
                 </p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setComponents((c) => [...c, { ...EMPTY_COMPONENT }])
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-medium text-navy-100/70 hover:bg-white/5 hover:text-white"
-                >
-                  <Plus className="h-3 w-3" /> Componente
-                </button>
+                <div className="flex items-center gap-2">
+                  {Boolean(options?.componentTemplates.length) && (
+                    <select
+                      className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1.5 text-[11px] text-navy-100/70 focus:border-orange-400/60 focus:outline-none"
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) applyTemplate(e.target.value);
+                      }}
+                    >
+                      <option value="" className="bg-navy-950">
+                        Usar modelo...
+                      </option>
+                      {options?.componentTemplates.map((t) => (
+                        <option key={t.id} value={t.id} className="bg-navy-950">
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setComponents((c) => [...c, { ...EMPTY_COMPONENT }])
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-medium text-navy-100/70 hover:bg-white/5 hover:text-white"
+                  >
+                    <Plus className="h-3 w-3" /> Componente
+                  </button>
+                </div>
               </div>
               {components.length === 0 ? (
                 <p className="text-[11px] text-navy-100/30">
@@ -975,99 +1117,149 @@ export function ServicoForm({
                   {components.map((c, i) => (
                     <div
                       key={i}
-                      className="grid grid-cols-12 gap-2 rounded-lg border border-white/10 bg-navy-950/40 p-2"
+                      className="space-y-2 rounded-lg border border-white/10 bg-navy-950/40 p-2"
                     >
-                      <input
-                        className={`${inputCls} col-span-4`}
-                        placeholder="Nome do componente"
-                        value={c.name}
-                        onChange={(e) =>
-                          setComponents((rows) =>
-                            rows.map((r, j) =>
-                              j === i ? { ...r, name: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                      <select
-                        className={`${inputCls} col-span-3`}
-                        value={c.kind}
-                        onChange={(e) =>
-                          setComponents((rows) =>
-                            rows.map((r, j) =>
-                              j === i
-                                ? {
-                                    ...r,
-                                    kind: e.target.value as ComponentKind,
-                                  }
-                                : r,
-                            ),
-                          )
-                        }
-                      >
-                        {COMPONENT_KINDS.map((k) => (
-                          <option key={k} value={k} className="bg-navy-950">
-                            {COMPONENT_KIND_LABELS[k]}
-                          </option>
-                        ))}
-                      </select>
-                      {c.kind === "HOURS" ? (
+                      <div className="grid grid-cols-12 gap-2">
                         <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          className={`${inputCls} col-span-2`}
-                          placeholder="horas"
-                          value={c.hours}
+                          className={`${inputCls} col-span-4`}
+                          placeholder="Nome do componente"
+                          value={c.name}
                           onChange={(e) =>
                             setComponents((rows) =>
                               rows.map((r, j) =>
-                                j === i ? { ...r, hours: e.target.value } : r,
+                                j === i ? { ...r, name: e.target.value } : r,
                               ),
                             )
                           }
                         />
-                      ) : (
-                        <div className="col-span-2">
-                          <CurrencyInput
-                            value={c.unitPrice}
-                            onChange={(v) =>
+                        <select
+                          className={`${inputCls} col-span-3`}
+                          value={c.kind}
+                          onChange={(e) =>
+                            setComponents((rows) =>
+                              rows.map((r, j) =>
+                                j === i
+                                  ? {
+                                      ...r,
+                                      kind: e.target.value as ComponentKind,
+                                    }
+                                  : r,
+                              ),
+                            )
+                          }
+                        >
+                          {COMPONENT_KINDS.map((k) => (
+                            <option key={k} value={k} className="bg-navy-950">
+                              {COMPONENT_KIND_LABELS[k]}
+                            </option>
+                          ))}
+                        </select>
+                        {c.kind === "HOURS" ? (
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            className={`${inputCls} col-span-2`}
+                            placeholder="horas"
+                            value={c.hours}
+                            onChange={(e) =>
                               setComponents((rows) =>
                                 rows.map((r, j) =>
-                                  j === i ? { ...r, unitPrice: v } : r,
+                                  j === i ? { ...r, hours: e.target.value } : r,
                                 ),
                               )
                             }
                           />
-                        </div>
-                      )}
-                      <input
-                        type="number"
-                        min="1"
-                        className={`${inputCls} col-span-2`}
-                        placeholder="qtd"
-                        value={c.defaultQuantity}
-                        onChange={(e) =>
-                          setComponents((rows) =>
-                            rows.map((r, j) =>
-                              j === i
-                                ? { ...r, defaultQuantity: e.target.value }
-                                : r,
-                            ),
-                          )
-                        }
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setComponents((rows) =>
-                            rows.filter((_, j) => j !== i),
-                          )
-                        }
-                        className="col-span-1 flex items-center justify-center rounded-lg text-red-300/70 hover:bg-white/5 hover:text-red-300"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                        ) : (
+                          <div className="col-span-2">
+                            <CurrencyInput
+                              value={c.unitPrice}
+                              onChange={(v) =>
+                                setComponents((rows) =>
+                                  rows.map((r, j) =>
+                                    j === i ? { ...r, unitPrice: v } : r,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
+                        )}
+                        <input
+                          type="number"
+                          min="1"
+                          className={`${inputCls} col-span-2`}
+                          placeholder="qtd"
+                          value={c.defaultQuantity}
+                          onChange={(e) =>
+                            setComponents((rows) =>
+                              rows.map((r, j) =>
+                                j === i
+                                  ? { ...r, defaultQuantity: e.target.value }
+                                  : r,
+                              ),
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setComponents((rows) =>
+                              rows.filter((_, j) => j !== i),
+                            )
+                          }
+                          className="col-span-1 flex items-center justify-center rounded-lg text-red-300/70 hover:bg-white/5 hover:text-red-300"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-12 items-center gap-2">
+                        <select
+                          className={`${inputCls} col-span-7`}
+                          value={c.technicalAreaId}
+                          onChange={(e) =>
+                            setComponents((rows) =>
+                              rows.map((r, j) =>
+                                j === i
+                                  ? { ...r, technicalAreaId: e.target.value }
+                                  : r,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="" className="bg-navy-950">
+                            Área do serviço (padrão)
+                          </option>
+                          {TECHNICAL_AREAS.map((a) => (
+                            <option
+                              key={a.id}
+                              value={a.id}
+                              className="bg-navy-950"
+                            >
+                              {a.name}
+                            </option>
+                          ))}
+                        </select>
+                        <label className="col-span-5 inline-flex items-center gap-1.5 text-[11px] text-navy-100/60">
+                          <input
+                            type="checkbox"
+                            checked={c.consolidatable}
+                            onChange={(e) =>
+                              setComponents((rows) =>
+                                rows.map((r, j) =>
+                                  j === i
+                                    ? {
+                                        ...r,
+                                        consolidatable: e.target.checked,
+                                      }
+                                    : r,
+                                ),
+                              )
+                            }
+                            className="h-3.5 w-3.5 rounded border-white/20 bg-navy-950"
+                          />
+                          Consolidável no combo
+                        </label>
+                      </div>
                     </div>
                   ))}
                 </div>

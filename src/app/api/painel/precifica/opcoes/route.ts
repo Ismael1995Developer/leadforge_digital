@@ -11,7 +11,10 @@ import { handleApiError } from "@/lib/api";
 import { TECHNICAL_AREAS } from "@/lib/precifica/areas-tecnicas";
 import { COMPLEXITY_PROFILES } from "@/lib/precifica/complexidade";
 import { SERVICE_CATEGORIES } from "@/lib/precifica/categorias-servico";
-import { listSlaProfiles } from "@/lib/precifica/catalogo";
+import {
+  listSlaProfiles,
+  listComponentTemplates,
+} from "@/lib/precifica/catalogo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +22,10 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await requireAuth();
-    const sla = await listSlaProfiles();
+    const [sla, componentTemplates] = await Promise.all([
+      listSlaProfiles(),
+      listComponentTemplates(),
+    ]);
     return NextResponse.json({
       technicalAreas: TECHNICAL_AREAS.map((a) => ({
         id: a.id,
@@ -45,6 +51,18 @@ export async function GET() {
         name: c.name,
         example: c.example,
       })),
+      componentTemplates: componentTemplates
+        .filter((c) => c.active)
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          kind: c.kind,
+          hours: c.hours,
+          unitPrice: c.unitPrice,
+          defaultQuantity: c.defaultQuantity,
+          technicalAreaId: c.technicalAreaId,
+          consolidatable: c.consolidatable,
+        })),
     });
   } catch (error) {
     return handleApiError(error);

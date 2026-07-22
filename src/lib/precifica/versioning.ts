@@ -1,0 +1,168 @@
+/**
+ * LeadForge Precifica — Fase 4: versionamento de preço + recálculo automático
+ * (§8-10). Cada mudança real de min/ideal/premium grava uma ServicePriceVersion
+ * e avança Service.priceVersion; propostas/contratos já emitidos NÃO são
+ * afetados — eles já congelam seu próprio snapshot em calculationSnapshot
+ * (ver lib/propostas/repository.ts). Server-only (usa prisma).
+ */
+
+import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import { simulate } from "./simulacao";
+import type { ServicePriceVersionDTO } from "./catalogo-types";
+
+const TENANT_ID = "leadforge";
+
+function dec(d: Prisma.Decimal): number {
+  return Number(d);
+}
+
+export interface PriceTriple {
+  minPrice: number;
+  idealPrice: number;
+  premiumPrice: number;
+}
+
+export type PriceVersionReason = "manual" | "recalculo-automatico";
+
+/**
+ * Grava uma nova versão de preço SE ela difere da última já registrada.
+ * Assume que `Service.minPrice/idealPrice/premiumPrice` JÁ foram persistidos
+ * por quem chama (ex.: createService/updateService) — esta função só cuida
+ * do histórico + do contador `priceVersion`. Retorna se de fato gravou.
+ */
+export async function recordPriceVersion(
+  serviceId: string,
+  next: PriceTriple,
+  baseCostPerHour: number,
+  reason: PriceVersionReason,
+  userId?: string,
+): Promise<boolean> {
+  const last = await prisma.servicePriceVersion.findFirst({
+    where: { serviceId },
+    orderBy: { version: "desc" },
+  });
+  const changed =
+    !last ||
+    dec(last.minPrice) !== next.minPrice ||
+    dec(last.idealPrice) !== next.idealPrice ||
+    dec(last.premiumPrice) !== next.premiumPrice;
+  if (!changed) return false;
+
+  const nextVersion = (last?.version ?? 0) + 1;
+  await prisma.$transaction([
+    prisma.service.update({
+      where: { id: serviceId },
+      data: { priceVersion: nextVersion },
+    }),
+    prisma.servicePriceVersion.create({
+      data: {
+        tenantId: TENANT_ID,
+        serviceId,
+        version: nextVersion,
+        minPrice: next.minPrice,
+        idealPrice: next.idealPrice,
+        premiumPrice: next.premiumPrice,
+        baseCostPerHour,
+        reason,
+        createdById: userId ?? null,
+      },
+    }),
+  ]);
+  return true;
+}
+
+/**
+ * Recalcula e persiste o preço de UM serviço a partir do motor oficial,
+ * re-executando `simulate()` com os dados salvos do serviço (mesma lógica da
+ * simulação manual). Não roda para serviço sem dados do motor (sem horas
+ * padrão nem componentes) nem inativo/excluído. Retorna se o preço mudou.
+ */
+export async function recalculateServicePrice(
+  serviceId: string,
+): Promise<boolean> {
+  const service = await prisma.service.findFirst({
+    where: { id: serviceId, active: true, deletedAt: null },
+    select: { id: true, defaultHours: true },
+  });
+  if (!service) return false;
+
+  const componentCount = await prisma.serviceComponent.count({
+    where: { serviceId },
+  });
+  const hours = service.defaultHours ? Number(service.defaultHours) : 0;
+  if (hours <= 0 && componentCount === 0) return false;
+
+  const result = await simulate({ serviceId });
+  const next: PriceTriple = {
+    minPrice: result.prices.minimo,
+    idealPrice: result.prices.recomendado,
+    premiumPrice: result.prices.premium,
+  };
+  await prisma.service.update({
+    where: { id: serviceId },
+    data: {
+      minPrice: next.minPrice,
+      idealPrice: next.idealPrice,
+      premiumPrice: next.premiumPrice,
+    },
+  });
+  return recordPriceVersion(
+    serviceId,
+    next,
+    result.context.baseCostPerHour,
+    "recalculo-automatico",
+  );
+}
+
+/**
+ * Recalcula todos os serviços ativos (todos os espaços — parâmetros de
+ * precificação são globais do tenant). Usado pelo cron mensal e disponível
+ * para acionamento manual. Erros por serviço (ex.: sem custo/hora calculado)
+ * não interrompem os demais.
+ */
+export async function recalculateAllPrices(): Promise<{
+  checked: number;
+  changed: number;
+  errors: number;
+}> {
+  const services = await prisma.service.findMany({
+    where: { tenantId: TENANT_ID, active: true, deletedAt: null },
+    select: { id: true },
+  });
+
+  let changed = 0;
+  let errors = 0;
+  for (const s of services) {
+    try {
+      if (await recalculateServicePrice(s.id)) changed++;
+    } catch {
+      errors++;
+    }
+  }
+  return { checked: services.length, changed, errors };
+}
+
+/** Histórico global de versões de preço (Configurações → Precificação). */
+export async function listAllPriceVersions(
+  limit = 100,
+): Promise<ServicePriceVersionDTO[]> {
+  const rows = await prisma.servicePriceVersion.findMany({
+    where: { tenantId: TENANT_ID },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    include: { service: { select: { name: true } } },
+  });
+  return rows.map((v) => ({
+    id: v.id,
+    serviceId: v.serviceId,
+    serviceName: v.service.name,
+    version: v.version,
+    minPrice: dec(v.minPrice),
+    idealPrice: dec(v.idealPrice),
+    premiumPrice: dec(v.premiumPrice),
+    baseCostPerHour: dec(v.baseCostPerHour),
+    reason: v.reason,
+    createdAt: v.createdAt.toISOString(),
+  }));
+}

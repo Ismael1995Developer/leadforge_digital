@@ -1,20 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Layers } from "lucide-react";
 import { formatCurrencyValue, currencyToNumber } from "@/lib/currency";
-import { CurrencyField } from "@/components/panel/shared/CurrencyField";
+import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
 import { createComboSchema } from "@/lib/comercial/validation";
 import {
   COMBO_STATUSES,
   COMBO_STATUS_LABELS,
+  COMBO_DISCOUNT_TYPES,
+  COMBO_DISCOUNT_TYPE_LABELS,
   RECURRENCES,
   RECURRENCE_LABELS,
   SERVICE_TYPES,
   SERVICE_TYPE_LABELS,
   type ComboStatus,
   type ComboDTO,
+  type ComboDiscountType,
   type Recurrence,
   type ServiceType,
 } from "@/lib/comercial/types";
@@ -26,12 +29,12 @@ interface FormValues {
   status: ComboStatus;
   type: ServiceType;
   recurrence: Recurrence | "";
-  minPrice: string;
-  idealPrice: string;
-  premiumPrice: string;
-  setupPrice: string;
+  idealPrice: string; // override manual (padrão: calculado)
   priceNote: string;
   description: string;
+  discountType: ComboDiscountType;
+  discountPercent: string; // "10" = 10%
+  discountFixed: string; // moeda mascarada
 }
 
 const EMPTY: FormValues = {
@@ -41,12 +44,12 @@ const EMPTY: FormValues = {
   status: "ACTIVE",
   type: "RECURRING",
   recurrence: "MONTHLY",
-  minPrice: "",
   idealPrice: "",
-  premiumPrice: "",
-  setupPrice: "",
   priceNote: "",
   description: "",
+  discountType: "NONE",
+  discountPercent: "",
+  discountFixed: "",
 };
 
 function dtoToForm(c: ComboDTO): FormValues {
@@ -57,18 +60,46 @@ function dtoToForm(c: ComboDTO): FormValues {
     status: c.status,
     type: c.type,
     recurrence: c.recurrence ?? "",
-    minPrice: c.minPrice != null ? formatCurrencyValue(c.minPrice) : "",
     idealPrice: c.idealPrice != null ? formatCurrencyValue(c.idealPrice) : "",
-    premiumPrice:
-      c.premiumPrice != null ? formatCurrencyValue(c.premiumPrice) : "",
-    setupPrice: c.setupPrice != null ? formatCurrencyValue(c.setupPrice) : "",
     priceNote: c.priceNote ?? "",
     description: c.description ?? "",
+    discountType: c.discountType,
+    discountPercent:
+      c.discountType === "PERCENT" && c.discountValue != null
+        ? String(Math.round(c.discountValue * 10000) / 100)
+        : "",
+    discountFixed:
+      c.discountType === "FIXED" && c.discountValue != null
+        ? formatCurrencyValue(c.discountValue)
+        : "",
   };
 }
 
+interface ComboPricing {
+  minPrice: number;
+  idealPrice: number;
+  premiumPrice: number;
+  setupPrice: number;
+  floorPrice: number;
+  discountAmount: number;
+  finalPrice: number;
+  requiresApproval: boolean;
+}
+interface ConsolidatableGroup {
+  name: string;
+  occurrences: number;
+  serviceIds: string[];
+}
+
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
+const readOnlyCls =
+  "flex h-[38px] w-full items-center rounded-lg border border-white/5 bg-navy-950/30 px-3 text-sm text-navy-100/70";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
 export function ComboForm({
@@ -88,18 +119,29 @@ export function ComboForm({
   const [quantities, setQuantities] = useState<Map<string, number>>(
     new Map(initial?.services.map((s) => [s.id, s.quantity]) ?? []),
   );
+  const [overridingPrice, setOverridingPrice] = useState(false);
+  const [pricing, setPricing] = useState<ComboPricing | null>(null);
+  const [pricingLoading, setPricingLoading] = useState(false);
+  const [consolidatable, setConsolidatable] = useState<ConsolidatableGroup[]>(
+    [],
+  );
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const {
     register,
     handleSubmit,
     setError,
-    control,
     watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
   });
   const isRecurring = watch("type") === "RECURRING";
+  const watchedDiscountType = watch("discountType");
+  const watchedDiscountPercent = watch("discountPercent");
+  const watchedDiscountFixed = watch("discountFixed");
+  const watchedIdealPrice = watch("idealPrice");
 
   const toggle = (id: string) =>
     setQuantities((prev) => {
@@ -115,15 +157,82 @@ export function ComboForm({
       return next;
     });
 
-  // Piso protegido (§19): soma dos preços mínimos dos itens × quantidade. O
-  // combo não deveria ser vendido abaixo disso.
-  const minFloor = [...quantities.entries()].reduce((sum, [id, qty]) => {
-    const svc = services.find((s) => s.id === id);
-    return sum + (svc?.minPrice ?? 0) * qty;
-  }, 0);
-  const comboMin = watch("minPrice");
-  const comboMinNum = comboMin ? currencyToNumber(comboMin) : 0;
-  const belowFloor = minFloor > 0 && comboMinNum > 0 && comboMinNum < minFloor;
+  const quantitiesKey = JSON.stringify([...quantities.entries()].sort());
+
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    const items = [...quantities.entries()].map(([serviceId, quantity]) => ({
+      serviceId,
+      quantity,
+    }));
+    if (items.length === 0) {
+      setPricing(null);
+      setConsolidatable([]);
+      return;
+    }
+
+    setPricingLoading(true);
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const discountValue =
+          watchedDiscountType === "PERCENT"
+            ? watchedDiscountPercent
+              ? Number(watchedDiscountPercent.replace(",", ".")) / 100
+              : undefined
+            : watchedDiscountType === "FIXED"
+              ? watchedDiscountFixed
+                ? currencyToNumber(watchedDiscountFixed)
+                : undefined
+              : undefined;
+        const res = await fetch("/api/painel/precifica/combos/simular", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items,
+            discountType: watchedDiscountType,
+            discountValue,
+          }),
+        });
+        if (!res.ok) throw new Error();
+        const json = await res.json();
+        setPricing(json.pricing);
+        setConsolidatable(json.consolidatable ?? []);
+        if (!overridingPrice) {
+          setValue("idealPrice", formatCurrencyValue(json.pricing.finalPrice));
+        }
+      } catch {
+        setPricing(null);
+      } finally {
+        setPricingLoading(false);
+      }
+    }, 500);
+
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    quantitiesKey,
+    watchedDiscountType,
+    watchedDiscountPercent,
+    watchedDiscountFixed,
+    overridingPrice,
+    setValue,
+  ]);
+
+  const toggleOverride = () => {
+    if (overridingPrice && pricing) {
+      setValue("idealPrice", formatCurrencyValue(pricing.finalPrice));
+    }
+    setOverridingPrice((v) => !v);
+  };
+
+  const typedIdealPrice = watchedIdealPrice
+    ? currencyToNumber(watchedIdealPrice)
+    : 0;
+  const belowFloor = Boolean(
+    pricing && typedIdealPrice > 0 && typedIdealPrice < pricing.floorPrice,
+  );
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
@@ -131,8 +240,29 @@ export function ComboForm({
       serviceId,
       quantity,
     }));
+    const discountValue =
+      values.discountType === "PERCENT"
+        ? values.discountPercent
+          ? Number(values.discountPercent.replace(",", ".")) / 100
+          : undefined
+        : values.discountType === "FIXED"
+          ? values.discountFixed
+            ? currencyToNumber(values.discountFixed)
+            : undefined
+          : undefined;
     const payload = {
-      ...values,
+      name: values.name,
+      audience: values.audience,
+      level: values.level,
+      status: values.status,
+      type: values.type,
+      recurrence: values.recurrence,
+      priceNote: values.priceNote,
+      description: values.description,
+      discountType: values.discountType,
+      discountValue,
+      autoPricing: !overridingPrice,
+      ...(overridingPrice ? { idealPrice: values.idealPrice } : {}),
       items,
       serviceIds: items.map((i) => i.serviceId),
     };
@@ -256,32 +386,151 @@ export function ComboForm({
         </div>
       </div>
 
+      {/* ---- Preços — somados automaticamente a partir dos itens (§11) ---- */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-        <CurrencyField
-          control={control}
-          name="minPrice"
-          label="Mín. (R$)"
-          error={errors.minPrice?.message}
-        />
-        <CurrencyField
-          control={control}
-          name="idealPrice"
-          label="Ideal (R$)"
-          error={errors.idealPrice?.message}
-        />
-        <CurrencyField
-          control={control}
-          name="premiumPrice"
-          label="Premium (R$)"
-          error={errors.premiumPrice?.message}
-        />
-        <CurrencyField
-          control={control}
-          name="setupPrice"
-          label="Setup (R$)"
-          error={errors.setupPrice?.message}
-        />
+        <div>
+          <label className={labelCls}>Mín. (R$)</label>
+          <div className={readOnlyCls}>
+            {pricing
+              ? brl.format(pricing.minPrice)
+              : pricingLoading
+                ? "Calculando..."
+                : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <label className={labelCls}>Preço comercial (R$)</label>
+            <button
+              type="button"
+              onClick={toggleOverride}
+              className="text-[11px] font-medium text-orange-300 hover:text-orange-200"
+            >
+              {overridingPrice ? "Usar calculado" : "Ajustar"}
+            </button>
+          </div>
+          {overridingPrice ? (
+            <CurrencyInput
+              value={watchedIdealPrice}
+              onChange={(v) => setValue("idealPrice", v)}
+            />
+          ) : (
+            <div className={readOnlyCls}>
+              {pricing
+                ? brl.format(pricing.finalPrice)
+                : pricingLoading
+                  ? "Calculando..."
+                  : "—"}
+            </div>
+          )}
+        </div>
+        <div>
+          <label className={labelCls}>Premium (R$)</label>
+          <div className={readOnlyCls}>
+            {pricing
+              ? brl.format(pricing.premiumPrice)
+              : pricingLoading
+                ? "Calculando..."
+                : "—"}
+          </div>
+        </div>
+        <div>
+          <label className={labelCls}>Setup (R$)</label>
+          <div className={readOnlyCls}>
+            {pricing
+              ? brl.format(pricing.setupPrice)
+              : pricingLoading
+                ? "Calculando..."
+                : "—"}
+          </div>
+          <p className="mt-1 text-[11px] text-navy-100/30">
+            Soma dos itens avulsos (implantação única)
+          </p>
+        </div>
       </div>
+
+      {/* ---- Desconto do combo (§11), com piso protegido ---- */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="discountType">
+            Desconto
+          </label>
+          <select
+            id="discountType"
+            className={inputCls}
+            {...register("discountType")}
+          >
+            {COMBO_DISCOUNT_TYPES.map((d) => (
+              <option key={d} value={d} className="bg-navy-950">
+                {COMBO_DISCOUNT_TYPE_LABELS[d]}
+              </option>
+            ))}
+          </select>
+        </div>
+        {watchedDiscountType === "PERCENT" && (
+          <div>
+            <label className={labelCls} htmlFor="discountPercent">
+              Percentual (%)
+            </label>
+            <input
+              id="discountPercent"
+              type="number"
+              step="1"
+              min="0"
+              max="100"
+              className={inputCls}
+              placeholder="10"
+              {...register("discountPercent")}
+            />
+          </div>
+        )}
+        {watchedDiscountType === "FIXED" && (
+          <div>
+            <label className={labelCls}>Valor do desconto (R$)</label>
+            <CurrencyInput
+              value={watchedDiscountFixed}
+              onChange={(v) => setValue("discountFixed", v)}
+            />
+          </div>
+        )}
+      </div>
+      {pricing && pricing.discountAmount > 0 && (
+        <p
+          className={`text-[11px] ${
+            pricing.requiresApproval ? "text-red-400" : "text-navy-100/40"
+          }`}
+        >
+          Desconto de {brl.format(pricing.discountAmount)} sobre{" "}
+          {brl.format(pricing.idealPrice)} — piso protegido:{" "}
+          {brl.format(pricing.floorPrice)}.
+          {pricing.requiresApproval &&
+            " O preço final fica abaixo do piso — exige aprovação."}
+        </p>
+      )}
+      {belowFloor && !pricing?.discountAmount && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            O preço comercial ajustado está abaixo do piso protegido (
+            {brl.format(pricing?.floorPrice ?? 0)}).
+          </span>
+        </div>
+      )}
+
+      {consolidatable.length > 0 && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <Layers className="h-3.5 w-3.5 shrink-0 translate-y-0.5" />
+          <span>
+            Componente(s) consolidável(is) repetidos entre os serviços
+            selecionados —{" "}
+            {consolidatable
+              .map((g) => `"${g.name}" (${g.occurrences}×)`)
+              .join(", ")}
+            . Considere um desconto de consolidação para não cobrar em
+            duplicidade.
+          </span>
+        </div>
+      )}
 
       <div>
         <label className={labelCls} htmlFor="priceNote">
@@ -355,24 +604,6 @@ export function ComboForm({
                 </div>
               );
             })}
-          </div>
-        )}
-        {minFloor > 0 && (
-          <div
-            className={`mt-2 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
-              belowFloor
-                ? "border-red-500/30 bg-red-500/10 text-red-200"
-                : "border-white/10 bg-navy-950/40 text-navy-100/50"
-            }`}
-          >
-            {belowFloor && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
-            <span>
-              Piso protegido (soma dos preços mínimos ×qtd):{" "}
-              <b>{formatCurrencyValue(minFloor)}</b>.
-              {belowFloor
-                ? " O preço mínimo do combo está abaixo do piso — reveja para não vender abaixo do custo dos itens."
-                : " O combo não deve ser vendido abaixo disso."}
-            </span>
           </div>
         )}
       </div>

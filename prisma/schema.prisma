@@ -512,6 +512,11 @@ model Service {
   minimumDeliveryDays   Int? // prazo mínimo técnico (abaixo disso = análise)
   includedRevisions     Int? // alterações incluídas
   directCosts           Decimal?     @db.Decimal(10, 2) // custos diretos padrão
+  // ---- Precifica Fase 4: versionamento de preço + faixa de mercado (§8-10) ----
+  priceVersion          Int          @default(1) // bump a cada mudança real de min/ideal/premium
+  marketMinPrice        Decimal?     @db.Decimal(10, 2) // faixa observada no mercado (informativo)
+  marketAvgPrice        Decimal?     @db.Decimal(10, 2)
+  marketMaxPrice        Decimal?     @db.Decimal(10, 2)
   createdById           String?
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
@@ -520,6 +525,7 @@ model Service {
   comboServices ComboService[]
   components    ServiceComponent[]
   addons        ServiceAddon[]
+  priceVersions ServicePriceVersion[]
 
   @@index([tenantId, space, active])
 }
@@ -541,26 +547,32 @@ enum Recurrence {
 }
 
 model Combo {
-  id           String      @id @default(cuid())
-  tenantId     String      @default("leadforge")
-  space        String      @default("marketing")
-  name         String
-  audience     String? // advocacia, beleza, salões...
-  level        String? // entrada, intermediário, completo
-  type         ServiceType @default(RECURRING)
-  recurrence   Recurrence?
-  minPrice     Decimal?    @db.Decimal(10, 2)
-  idealPrice   Decimal?    @db.Decimal(10, 2)
-  premiumPrice Decimal?    @db.Decimal(10, 2)
-  setupPrice   Decimal?    @db.Decimal(10, 2)
-  priceNote    String? // faixa em texto livre (ex.: "R$ 700–1.200/mês")
-  description  String?
-  status       ComboStatus @default(ACTIVE)
-  sourceUrl    String?
-  createdById  String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
-  deletedAt    DateTime?
+  id            String      @id @default(cuid())
+  tenantId      String      @default("leadforge")
+  space         String      @default("marketing")
+  name          String
+  audience      String? // advocacia, beleza, salões...
+  level         String? // entrada, intermediário, completo
+  type          ServiceType @default(RECURRING)
+  recurrence    Recurrence?
+  minPrice      Decimal?    @db.Decimal(10, 2)
+  idealPrice    Decimal?    @db.Decimal(10, 2)
+  premiumPrice  Decimal?    @db.Decimal(10, 2)
+  setupPrice    Decimal?    @db.Decimal(10, 2)
+  priceNote     String? // faixa em texto livre (ex.: "R$ 700–1.200/mês")
+  // ---- Precifica Fase 5: combo automático (§11) ----
+  // true (default): min/ideal/premium/setup são somados automaticamente a
+  // partir dos itens; false: valores manuais (retrocompat, combos antigos).
+  autoPricing   Boolean           @default(true)
+  discountType  ComboDiscountType @default(NONE)
+  discountValue Decimal?          @db.Decimal(10, 2) // fração (PERCENT) ou R$ (FIXED)
+  description   String?
+  status        ComboStatus @default(ACTIVE)
+  sourceUrl     String?
+  createdById   String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  deletedAt     DateTime?
 
   services ComboService[]
 
@@ -571,6 +583,12 @@ enum ComboStatus {
   ACTIVE
   ANALYSIS
   ARCHIVED
+}
+
+enum ComboDiscountType {
+  NONE
+  PERCENT
+  FIXED
 }
 
 // Junção combo ↔ serviço (quais serviços compõem cada combo).
@@ -599,6 +617,9 @@ model Deal {
   nextAction     String?
   nextActionAt   DateTime?
   lossReason     String? // preenchido quando LOST
+  // ---- Precifica Fase 6: qualificação + recomendação por regras (§12) ----
+  budgetMonthly  Decimal?  @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
+  needsProfile   Json? // [{ areaId, reason }] — sinais de necessidade detectados, regenerável
   position       Int       @default(0)
   createdById    String?
   createdAt      DateTime  @default(now())
@@ -1645,6 +1666,7 @@ model ServiceComponent {
   unitPrice       Decimal?      @db.Decimal(10, 2) // p/ kind UNIT/RECURRING/YEARLY
   defaultQuantity Int           @default(1)
   technicalAreaId String? // soft-FK; sobrepõe a área do serviço p/ este componente
+  consolidatable  Boolean       @default(false) // §11: pode ser consolidado (1x só) num combo
   position        Int           @default(0)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -1652,6 +1674,52 @@ model ServiceComponent {
   service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
   @@index([serviceId])
+}
+
+// Modelo-base de componente reutilizável (§6) — biblioteca pra montar
+// serviços rápido sem digitar tudo de novo (ex.: "Post estático", "Reunião
+// mensal"). Aplicar um modelo só copia os valores pra um ServiceComponent
+// novo; não há vínculo permanente entre os dois.
+model ComponentTemplate {
+  id              String        @id @default(cuid())
+  tenantId        String        @default("leadforge")
+  space           String        @default("marketing")
+  name            String
+  kind            ComponentKind @default(UNIT)
+  hours           Decimal?      @db.Decimal(8, 2)
+  unitPrice       Decimal?      @db.Decimal(10, 2)
+  defaultQuantity Int           @default(1)
+  technicalAreaId String?
+  consolidatable  Boolean       @default(false)
+  position        Int           @default(0)
+  active          Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  deletedAt       DateTime?
+
+  @@index([tenantId, space, active])
+}
+
+// Versão congelada do preço de um serviço (§8-10) — cada recálculo/edição que
+// muda min/ideal/premium grava uma linha aqui. Não afeta propostas/contratos
+// já emitidos (esses já congelam seu próprio snapshot em calculationSnapshot).
+model ServicePriceVersion {
+  id              String   @id @default(cuid())
+  tenantId        String   @default("leadforge")
+  serviceId       String
+  version         Int
+  minPrice        Decimal  @db.Decimal(10, 2)
+  idealPrice      Decimal  @db.Decimal(10, 2)
+  premiumPrice    Decimal  @db.Decimal(10, 2)
+  baseCostPerHour Decimal  @db.Decimal(10, 2)
+  reason          String // "manual" | "recalculo-automatico"
+  createdById     String?
+  createdAt       DateTime @default(now())
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId, version])
+  @@index([tenantId])
 }
 
 // Adicional opcional de um serviço (§8 itens opcionais / §14.2).

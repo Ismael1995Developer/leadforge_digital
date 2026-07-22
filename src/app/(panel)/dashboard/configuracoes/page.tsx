@@ -15,6 +15,7 @@ import {
 import { getActiveSpace } from "@/lib/spaces/server";
 import { PrecificaSettings } from "@/components/panel/configuracoes/precifica/PrecificaSettings";
 import { HistoricoVersoesSettings } from "@/components/panel/configuracoes/HistoricoVersoesSettings";
+import { HistoricoPrecosSettings } from "@/components/panel/configuracoes/HistoricoPrecosSettings";
 import { WhatsAppSettings } from "@/components/panel/configuracoes/WhatsAppSettings";
 import { QuickRepliesSettings } from "@/components/panel/configuracoes/QuickRepliesSettings";
 import { WaFlowsSettings } from "@/components/panel/configuracoes/WaFlowsSettings";
@@ -59,6 +60,21 @@ export default async function ConfiguracoesPage() {
           recorrentes lançadas no Financeiro.
         </p>
         <PrecificaSettings />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <History className="h-4 w-4 text-orange-300" />
+          <h2 className="text-sm font-semibold text-white">
+            Histórico de preços de serviços
+          </h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          Cada mudança real de preço (manual ou pelo recálculo automático) grava
+          uma versão congelada — propostas e contratos já emitidos preservam o
+          preço que valia no momento (§8-10).
+        </p>
+        <HistoricoPrecosSettings />
       </section>
 
       <section className="mt-8">

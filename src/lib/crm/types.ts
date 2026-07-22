@@ -3,6 +3,7 @@
  */
 
 import type { Deal, DealStage } from "@prisma/client";
+import type { NeedSignal } from "./necessidades";
 
 export type { DealStage };
 
@@ -34,9 +35,18 @@ export const TERMINAL_STAGES: DealStage[] = ["WON", "LOST"];
 export interface DealDTO
   extends Omit<
     Deal,
-    "estimatedValue" | "nextActionAt" | "createdAt" | "updatedAt" | "deletedAt"
+    | "estimatedValue"
+    | "budgetMonthly"
+    | "needsProfile"
+    | "nextActionAt"
+    | "createdAt"
+    | "updatedAt"
+    | "deletedAt"
   > {
   estimatedValue: number | null;
+  // Precifica Fase 6: orçamento + necessidades detectadas (§12).
+  budgetMonthly: number | null;
+  needsProfile: NeedSignal[] | null;
   nextActionAt: string | null;
   createdAt: string;
   updatedAt: string;

@@ -22,6 +22,7 @@ interface FormValues {
   clientId: string;
   stage: DealStage;
   estimatedValue: string;
+  budgetMonthly: string;
   source: string;
   interest: string;
   nextAction: string;
@@ -34,6 +35,7 @@ const EMPTY: FormValues = {
   clientId: "",
   stage: "NEW_LEAD",
   estimatedValue: "",
+  budgetMonthly: "",
   source: "",
   interest: "",
   nextAction: "",
@@ -48,6 +50,8 @@ function dtoToForm(d: DealDTO): FormValues {
     stage: d.stage,
     estimatedValue:
       d.estimatedValue != null ? formatCurrencyValue(d.estimatedValue) : "",
+    budgetMonthly:
+      d.budgetMonthly != null ? formatCurrencyValue(d.budgetMonthly) : "",
     source: d.source ?? "",
     interest: d.interest ?? "",
     nextAction: d.nextAction ?? "",
@@ -210,16 +214,29 @@ export function DealForm({
         </div>
       </div>
 
-      <div>
-        <label className={labelCls} htmlFor="interest">
-          Interesse (combo/serviço)
-        </label>
-        <input
-          id="interest"
-          className={inputCls}
-          placeholder="Ex.: Combo Presença Digital"
-          {...register("interest")}
-        />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <CurrencyField
+            control={control}
+            name="budgetMonthly"
+            label="Orçamento mensal do lead (R$)"
+            error={errors.budgetMonthly?.message}
+          />
+          <p className="mt-1 text-[11px] text-navy-100/40">
+            Auto-preenchido do onboarding quando disponível; editável.
+          </p>
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="interest">
+            Interesse (combo/serviço)
+          </label>
+          <input
+            id="interest"
+            className={inputCls}
+            placeholder="Ex.: Combo Presença Digital"
+            {...register("interest")}
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

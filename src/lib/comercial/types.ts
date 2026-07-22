@@ -8,11 +8,30 @@ import type {
   ServiceType,
   Recurrence,
   ComboStatus,
+  ComboDiscountType,
   ComponentKind,
 } from "@prisma/client";
 import type { ChecklistItem } from "@/lib/tarefas/types";
 
-export type { ServiceType, Recurrence, ComboStatus, ChecklistItem };
+export type {
+  ServiceType,
+  Recurrence,
+  ComboStatus,
+  ComboDiscountType,
+  ChecklistItem,
+};
+
+export const COMBO_DISCOUNT_TYPES: ComboDiscountType[] = [
+  "NONE",
+  "PERCENT",
+  "FIXED",
+];
+
+export const COMBO_DISCOUNT_TYPE_LABELS: Record<ComboDiscountType, string> = {
+  NONE: "Nenhum",
+  PERCENT: "Percentual",
+  FIXED: "Valor fixo",
+};
 
 /** Componente de um serviço (Precifica Fase 2, §9). */
 export interface ServiceComponentDTO {
@@ -24,6 +43,8 @@ export interface ServiceComponentDTO {
   unitPrice: number | null;
   defaultQuantity: number;
   technicalAreaId: string | null;
+  /** Consolidável no combo (§11) — evita duplicar o componente quando o combo repete o serviço. */
+  consolidatable: boolean;
   position: number;
 }
 
@@ -87,6 +108,9 @@ export interface ServiceDTO
     | "premiumPrice"
     | "defaultHours"
     | "directCosts"
+    | "marketMinPrice"
+    | "marketAvgPrice"
+    | "marketMaxPrice"
     | "checklist"
     | "createdAt"
     | "updatedAt"
@@ -98,6 +122,10 @@ export interface ServiceDTO
   // Precifica Fase 2: campos do motor (Decimal → number).
   defaultHours: number | null;
   directCosts: number | null;
+  // Precifica Fase 4: faixa de mercado (Decimal → number).
+  marketMinPrice: number | null;
+  marketAvgPrice: number | null;
+  marketMaxPrice: number | null;
   checklist: ChecklistItem[];
   createdAt: string;
   updatedAt: string;
@@ -123,6 +151,7 @@ export interface ComboDTO
     | "idealPrice"
     | "premiumPrice"
     | "setupPrice"
+    | "discountValue"
     | "createdAt"
     | "updatedAt"
     | "deletedAt"
@@ -131,6 +160,8 @@ export interface ComboDTO
   idealPrice: number | null;
   premiumPrice: number | null;
   setupPrice: number | null;
+  // Precifica Fase 5: desconto do combo (Decimal → number).
+  discountValue: number | null;
   services: ComboServiceRef[];
   createdAt: string;
   updatedAt: string;

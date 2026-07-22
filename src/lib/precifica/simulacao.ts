@@ -16,6 +16,7 @@ import {
   computeTraffic,
   type QuoteContext,
   type QuoteResult,
+  type QuoteComponentInput,
   type PriceTier,
   type TrafficResult,
 } from "./motor";
@@ -27,6 +28,18 @@ const num = z.preprocess((v) => {
   const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
   return Number.isFinite(n) ? n : undefined;
 }, z.number());
+
+/**
+ * Componente informado direto no payload (form ainda sem serviceId salvo).
+ * Quando ausente e há serviceId, carrega os componentes já salvos do banco.
+ */
+const componentInputSchema = z.object({
+  kind: z.enum(["HOURS", "UNIT", "RECURRING", "YEARLY"]),
+  hours: num.pipe(z.number().nonnegative()).optional(),
+  unitPrice: num.pipe(z.number().nonnegative()).optional(),
+  quantity: num.pipe(z.number().positive()).optional(),
+  technicalAreaId: z.string().optional(),
+});
 
 /** Body da simulação. Pode partir de um serviço (herda defaults) ou manual. */
 export const simulationSchema = z.object({
@@ -41,6 +54,7 @@ export const simulationSchema = z.object({
   discount: num.pipe(z.number().nonnegative()).optional(),
   selectedTier: z.enum(["minimo", "recomendado", "premium"]).optional(),
   requestedDays: num.pipe(z.number().int().nonnegative()).optional(),
+  components: z.array(componentInputSchema).optional(),
   traffic: z
     .object({
       modalidade: z.enum(["fixa", "hibrida"]),
@@ -121,13 +135,6 @@ export async function simulate(
     };
   }
 
-  const hours = input.hours ?? service?.defaultHours ?? 0;
-  if (hours <= 0) {
-    throw new BadRequestError(
-      "Informe as horas estimadas (o serviço não tem horas padrão).",
-    );
-  }
-
   const technicalAreaId =
     input.technicalAreaId ?? service?.technicalAreaId ?? undefined;
   const complexityId = input.complexityId ?? service?.complexityId ?? undefined;
@@ -135,6 +142,69 @@ export async function simulate(
   const directCosts = input.directCosts ?? service?.directCosts ?? 0;
 
   const area = technicalAreaId ? getTechnicalArea(technicalAreaId) : undefined;
+
+  // Componentes (§4/§6): do payload (form ainda sem serviço salvo) ou, na
+  // falta deles, os já salvos no serviço. Cada um usa a PRÓPRIA área técnica
+  // quando definida; sem área própria, cai na área principal do serviço.
+  type RawComponent = {
+    kind: string;
+    hours: number | null;
+    unitPrice: number | null;
+    quantity: number;
+    technicalAreaId: string | null;
+  };
+  let rawComponents: RawComponent[] = [];
+  if (input.components && input.components.length > 0) {
+    rawComponents = input.components.map((c) => ({
+      kind: c.kind,
+      hours: c.hours ?? null,
+      unitPrice: c.unitPrice ?? null,
+      quantity: c.quantity ?? 1,
+      technicalAreaId: c.technicalAreaId ?? null,
+    }));
+  } else if (input.serviceId) {
+    const rows = await prisma.serviceComponent.findMany({
+      where: { serviceId: input.serviceId },
+      select: {
+        kind: true,
+        hours: true,
+        unitPrice: true,
+        defaultQuantity: true,
+        technicalAreaId: true,
+      },
+    });
+    rawComponents = rows.map((c) => ({
+      kind: c.kind,
+      hours: c.hours != null ? Number(c.hours) : null,
+      unitPrice: c.unitPrice != null ? Number(c.unitPrice) : null,
+      quantity: c.defaultQuantity,
+      technicalAreaId: c.technicalAreaId,
+    }));
+  }
+  const resolvedComponents: QuoteComponentInput[] | undefined =
+    rawComponents.length > 0
+      ? rawComponents.map((c) => {
+          const compArea = c.technicalAreaId
+            ? getTechnicalArea(c.technicalAreaId)
+            : undefined;
+          return {
+            kind: c.kind as QuoteComponentInput["kind"],
+            hours: c.hours ?? undefined,
+            unitPrice: c.unitPrice ?? undefined,
+            quantity: c.quantity,
+            areaFactor: compArea?.factor ?? area?.factor ?? 1,
+          };
+        })
+      : undefined;
+  const hasComponents = Boolean(resolvedComponents?.length);
+
+  const hours = input.hours ?? service?.defaultHours ?? 0;
+  if (!hasComponents && hours <= 0) {
+    throw new BadRequestError(
+      "Informe as horas estimadas (o serviço não tem horas padrão).",
+    );
+  }
+
   const complexity = complexityId
     ? getComplexityProfile(complexityId)
     : undefined;
@@ -173,6 +243,7 @@ export async function simulate(
     thirdPartyCosts: input.thirdPartyCosts,
     discount: input.discount,
     selectedTier: (input.selectedTier ?? "recomendado") as PriceTier,
+    components: resolvedComponents,
   });
 
   const traffic = input.traffic ? computeTraffic(result, input.traffic) : null;

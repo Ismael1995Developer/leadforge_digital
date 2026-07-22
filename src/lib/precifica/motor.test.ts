@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { computeQuote, computeTraffic, type QuoteContext } from "./motor";
+import {
+  computeQuote,
+  computeTraffic,
+  marketAlert,
+  type QuoteContext,
+} from "./motor";
 
 /** Contexto base do exemplo do spec: custo-base R$80/h, sem SLA. */
 const baseCtx: QuoteContext = {
@@ -120,6 +125,67 @@ describe("computeQuote — fórmula §17", () => {
   });
 });
 
+describe("computeQuote — precificação por componente (§4/§6)", () => {
+  it("sem componentes, usa o fator único do contexto (compatível)", () => {
+    const r = computeQuote(baseCtx, { hours: 10 });
+    expect(r.hours).toBe(10);
+    expect(r.laborCost).toBe(800);
+  });
+
+  it("com componentes HOURS, soma o custo pela área de cada um (não a do contexto)", () => {
+    // 2 componentes de 5h cada, áreas com fatores diferentes; contexto tem
+    // areaFactor=1 mas isso é ignorado quando há componentes.
+    const r = computeQuote(
+      { ...baseCtx, areaFactor: 1 },
+      {
+        hours: 0, // irrelevante — componentes mandam
+        components: [
+          { kind: "HOURS", hours: 5, quantity: 1, areaFactor: 1.2 }, // Estratégia
+          { kind: "HOURS", hours: 5, quantity: 1, areaFactor: 1.5 }, // Dev
+        ],
+      },
+    );
+    // laborCost = 5*80*1.2 + 5*80*1.5 = 480 + 600 = 1080
+    expect(r.laborCost).toBe(1080);
+    expect(r.hours).toBe(10); // soma das horas dos componentes
+  });
+
+  it("componente HOURS respeita a quantidade (qty × horas)", () => {
+    const r = computeQuote(baseCtx, {
+      hours: 0,
+      components: [{ kind: "HOURS", hours: 2, quantity: 4, areaFactor: 1 }],
+    });
+    // 2h × 4 × 80 × 1 = 640
+    expect(r.laborCost).toBe(640);
+    expect(r.hours).toBe(8);
+  });
+
+  it("componente UNIT/RECURRING/YEARLY soma como custo direto, não como hora", () => {
+    const r = computeQuote(baseCtx, {
+      hours: 0,
+      components: [
+        { kind: "HOURS", hours: 5, quantity: 1, areaFactor: 1 },
+        { kind: "UNIT", unitPrice: 50, quantity: 3, areaFactor: 1 }, // 150
+      ],
+    });
+    expect(r.laborCost).toBe(400); // só a parte HOURS (5×80)
+    expect(r.hours).toBe(5); // horas não contam o componente UNIT
+    // preliminaryCost = adjustedCost(400) + directCosts(150) = 550
+    expect(r.preliminaryCost).toBe(550);
+  });
+
+  it("serviço só com componentes UNIT (sem hora nenhuma) não bloqueia por 'sem horas'", () => {
+    expect(() =>
+      computeQuote(baseCtx, {
+        hours: 0,
+        components: [
+          { kind: "UNIT", unitPrice: 100, quantity: 1, areaFactor: 1 },
+        ],
+      }),
+    ).not.toThrow();
+  });
+});
+
 describe("computeTraffic — gestão de tráfego §13", () => {
   const quote = computeQuote(baseCtx, { hours: 10 });
 
@@ -157,5 +223,28 @@ describe("computeTraffic — gestão de tráfego §13", () => {
     expect(t.exceedsCeiling).toBe(true);
     expect(t.managementFromMedia).toBe(0);
     expect(t.monthlyFinal).toBe(quote.selectedPrice);
+  });
+});
+
+describe("marketAlert — faixa de mercado §10", () => {
+  it("sem faixa configurada, não alerta", () => {
+    expect(marketAlert(1000, null, null)).toBeNull();
+  });
+
+  it("abaixo do mínimo de mercado", () => {
+    expect(marketAlert(800, 1000, 2000)).toBe("below");
+  });
+
+  it("acima do máximo de mercado", () => {
+    expect(marketAlert(2500, 1000, 2000)).toBe("above");
+  });
+
+  it("dentro da faixa", () => {
+    expect(marketAlert(1500, 1000, 2000)).toBe("ok");
+  });
+
+  it("só com mínimo informado, ainda compara", () => {
+    expect(marketAlert(500, 1000, null)).toBe("below");
+    expect(marketAlert(1500, 1000, null)).toBe("ok");
   });
 });

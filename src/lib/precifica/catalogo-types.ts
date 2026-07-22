@@ -157,3 +157,31 @@ export interface SlaProfileDTO {
   position: number;
   active: boolean;
 }
+
+/** Modelo-base de componente reutilizável (§6) — biblioteca do serviço. */
+export interface ComponentTemplateDTO {
+  id: string;
+  name: string;
+  kind: ComponentKind;
+  hours: number | null;
+  unitPrice: number | null;
+  defaultQuantity: number;
+  technicalAreaId: string | null;
+  consolidatable: boolean;
+  position: number;
+  active: boolean;
+}
+
+/** Versão congelada do preço de um serviço (§8-10). */
+export interface ServicePriceVersionDTO {
+  id: string;
+  serviceId: string;
+  serviceName: string | null;
+  version: number;
+  minPrice: number;
+  idealPrice: number;
+  premiumPrice: number;
+  baseCostPerHour: number;
+  reason: string;
+  createdAt: string;
+}

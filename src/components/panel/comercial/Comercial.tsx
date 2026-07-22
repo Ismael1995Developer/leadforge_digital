@@ -181,10 +181,16 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   };
 
   const downloadServiceTemplate = () => {
+    // "tipo" continua aceita (compatibilidade com planilhas antigas), mas
+    // "natureza" é a coluna atual — usar as duas ao mesmo tempo numa linha
+    // não é necessário, "natureza" tem prioridade quando ambas vêm preenchidas.
+    // Preencher área técnica + horas estimadas SEM preencher os 3 preços faz
+    // o sistema calcular o preço automaticamente pelo motor (linha 3).
     const csv =
-      "nome,categoria,tipo,recorrencia,preco_minimo,preco_ideal,preco_premium,descricao,ativo\n" +
-      "Gestão de Redes Sociais,Redes Sociais e Conteúdo,Recorrente,Mensal,700,1200,1800,Gestão completa de posts e stories,Sim\n" +
-      "Diagnóstico de Presença Digital,Marketing e Estratégia Digital,Consultoria,,300,450,600,Análise inicial do negócio,Sim\n";
+      "nome,categoria,natureza,tipo,recorrencia,area_tecnica,horas_estimadas,complexidade,sla,tipo_cobranca,custos_diretos,prazo_padrao_dias,prazo_minimo_dias,alteracoes_incluidas,preco_minimo,preco_ideal,preco_premium,preco_mercado_minimo,preco_mercado_medio,preco_mercado_maximo,descricao,descricao_comercial,descricao_interna,ativo\n" +
+      "Gestão de Redes Sociais,Redes Sociais e Conteúdo,Recorrente,,Mensal,,,,,,,,,700,1200,1800,,,,Gestão completa de posts e stories,,,Sim\n" +
+      "Diagnóstico de Presença Digital,Marketing e Estratégia Digital,Avulso,,,,,,,,,,,300,450,600,,,,Análise inicial do negócio,,,Sim\n" +
+      "Landing Page para Captação,Sites e Presença Digital,Avulso,,,web,8,Simples,Normal,,,5,2,2,,,,,,,Página única otimizada para conversão,,,Sim\n";
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

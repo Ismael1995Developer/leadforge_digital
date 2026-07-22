@@ -981,6 +981,13 @@ model Invoice {
   recurring         Boolean       @default(false) // cobrança recorrente
   recurringSpawned  Boolean       @default(false) // já gerou a próxima ocorrência
   recurrenceCadence Recurrence? // intervalo entre ocorrências (null/ausente = mensal)
+  // Liga todas as ocorrências da MESMA série recorrente (a semente e cada
+  // clone gerado por spawnNextOccurrence carregam o mesmo valor, atribuído
+  // uma vez na criação da semente). Sem isso, não há como saber quais linhas
+  // pertencem ao mesmo gasto/receita recorrente — cada ocorrência é uma linha
+  // independente. Usado por computeCostPerHour pra achar a ocorrência atual
+  // (mais próxima de hoje) em vez da mais distante no futuro.
+  recurringGroupId  String?
   category          String? // moradia, alimentação, transporte... (livre por espaço)
   toolId            String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
   proposalId        String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
@@ -999,6 +1006,7 @@ model Invoice {
   client Client? @relation(fields: [clientId], references: [id])
 
   @@index([tenantId, space, type, status])
+  @@index([recurringGroupId])
 }
 
 enum InvoiceType {

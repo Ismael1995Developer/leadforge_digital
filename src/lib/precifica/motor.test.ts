@@ -45,9 +45,13 @@ describe("computeQuote — fórmula §17", () => {
     expect(r.adjustedCost).toBe(1248);
   });
 
-  it("aplica o adicional de SLA sobre o preço-base (§12.1)", () => {
-    const r = computeQuote({ ...baseCtx, slaPct: 0.5 }, { hours: 10 });
-    expect(r.prices.recomendado).toBeCloseTo(2237.29, 0);
+  it("aplica o adicional de SLA só sobre o premium (§12.1) — mínimo/recomendado ficam intactos", () => {
+    const semSla = computeQuote(baseCtx, { hours: 10 });
+    const comSla = computeQuote({ ...baseCtx, slaPct: 0.5 }, { hours: 10 });
+    expect(comSla.prices.minimo).toBeCloseTo(semSla.prices.minimo, 2);
+    expect(comSla.prices.recomendado).toBeCloseTo(semSla.prices.recomendado, 2);
+    // premium com margem 0.50: 880/(1-.50-.06)=2000; com SLA 50% = 3000
+    expect(comSla.prices.premium).toBeCloseTo(3000, 0);
   });
 
   it("soma custos diretos e de terceiros antes da reserva", () => {

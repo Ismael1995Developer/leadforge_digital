@@ -1,24 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { SlidersHorizontal, Timer, FolderTree } from "lucide-react";
+import { SlidersHorizontal, Timer } from "lucide-react";
 import { ParametrosTab } from "./ParametrosTab";
 import { SlaTab } from "./SlaTab";
-import { CategoriasServicoTab } from "./CategoriasServicoTab";
 
-type Tab = "parametros" | "sla" | "categorias";
+type Tab = "parametros" | "sla";
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "parametros", label: "Parâmetros", icon: SlidersHorizontal },
   { id: "sla", label: "SLA", icon: Timer },
-  { id: "categorias", label: "Categorias de serviço", icon: FolderTree },
 ];
 
 /**
  * Área de Precificação nas Configurações.
- * Parâmetros globais + custo/hora, perfis de SLA e categorias de serviço.
- * Áreas técnicas e complexidade são constantes fixas (selecionadas no serviço).
- * Formas de pagamento vêm do Mercado Pago no checkout.
+ * Parâmetros globais + custo/hora e perfis de SLA.
+ * Áreas técnicas, complexidade e categorias de serviço são constantes fixas
+ * (selecionadas no serviço). Formas de pagamento vêm do Mercado Pago no checkout.
  */
 export function PrecificaSettings() {
   const [tab, setTab] = useState<Tab>("parametros");
@@ -47,13 +45,7 @@ export function PrecificaSettings() {
         })}
       </div>
 
-      {tab === "parametros" ? (
-        <ParametrosTab />
-      ) : tab === "sla" ? (
-        <SlaTab />
-      ) : (
-        <CategoriasServicoTab />
-      )}
+      {tab === "parametros" ? <ParametrosTab /> : <SlaTab />}
     </div>
   );
 }

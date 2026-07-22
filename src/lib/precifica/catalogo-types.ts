@@ -5,9 +5,15 @@
  * leadforge-precifica.
  */
 
-import type { SlaKind, BillingType, ComponentKind } from "@prisma/client";
+import type {
+  SlaKind,
+  BillingType,
+  ComponentKind,
+  ServiceNature,
+  Recurrence,
+} from "@prisma/client";
 
-export type { SlaKind, BillingType, ComponentKind };
+export type { SlaKind, BillingType, ComponentKind, ServiceNature };
 
 export const BILLING_TYPES: BillingType[] = [
   "PROJECT",
@@ -19,10 +25,15 @@ export const BILLING_TYPES: BillingType[] = [
   "PACKAGE",
   "HYBRID",
   "CUSTOM",
+  "PERCENTAGE",
+  "FIXED_PERCENTAGE",
+  "SETUP_MONTHLY",
+  "SETUP_MONTHLY_PERCENTAGE",
+  "QUOTE",
 ];
 
 export const BILLING_TYPE_LABELS: Record<BillingType, string> = {
-  PROJECT: "Projeto único",
+  PROJECT: "Valor fixo",
   SETUP: "Setup",
   MONTHLY: "Mensalidade",
   YEARLY: "Anuidade",
@@ -31,6 +42,87 @@ export const BILLING_TYPE_LABELS: Record<BillingType, string> = {
   PACKAGE: "Por pacote",
   HYBRID: "Híbrida",
   CUSTOM: "Personalizada",
+  PERCENTAGE: "Percentual",
+  FIXED_PERCENTAGE: "Fixo + percentual",
+  SETUP_MONTHLY: "Setup + mensalidade",
+  SETUP_MONTHLY_PERCENTAGE: "Setup + mensalidade + percentual",
+  QUOTE: "Sob orçamento",
+};
+
+/**
+ * Natureza do serviço — substitui a antiga escolha livre de "Tipo". Cada
+ * natureza define o comportamento da Recorrência e filtra os modelos de
+ * cobrança compatíveis (evita combinações contraditórias como "Recorrente +
+ * Sem recorrência + Mensalidade").
+ */
+export const SERVICE_NATURES: ServiceNature[] = [
+  "AVULSO",
+  "RECORRENTE",
+  "HIBRIDO",
+  "PERSONALIZADO",
+];
+
+export const SERVICE_NATURE_LABELS: Record<ServiceNature, string> = {
+  AVULSO: "Avulso",
+  RECORRENTE: "Recorrente",
+  HIBRIDO: "Híbrido",
+  PERSONALIZADO: "Personalizado",
+};
+
+/** Comportamento da Recorrência conforme a natureza. */
+export type RecurrenceMode = "locked-empty" | "required" | "optional";
+
+export const NATURE_RECURRENCE_MODE: Record<ServiceNature, RecurrenceMode> = {
+  AVULSO: "locked-empty", // recorrência automática: sem recorrência
+  RECORRENTE: "required", // periodicidade obrigatória
+  HIBRIDO: "required", // setup + periodicidade obrigatória
+  PERSONALIZADO: "optional", // configuração manual
+};
+
+/** Modelos de cobrança compatíveis com cada natureza (filtra o select). */
+export const NATURE_BILLING_TYPES: Record<ServiceNature, BillingType[]> = {
+  AVULSO: ["PROJECT", "HOURLY", "UNIT", "QUOTE", "CUSTOM"],
+  RECORRENTE: [
+    "MONTHLY",
+    "YEARLY",
+    "PACKAGE",
+    "PERCENTAGE",
+    "FIXED_PERCENTAGE",
+    "QUOTE",
+    "CUSTOM",
+  ],
+  HIBRIDO: [
+    "SETUP_MONTHLY",
+    "SETUP_MONTHLY_PERCENTAGE",
+    "HYBRID",
+    "SETUP",
+    "QUOTE",
+    "CUSTOM",
+  ],
+  PERSONALIZADO: [
+    "PROJECT",
+    "SETUP",
+    "MONTHLY",
+    "YEARLY",
+    "HOURLY",
+    "UNIT",
+    "PACKAGE",
+    "HYBRID",
+    "CUSTOM",
+    "PERCENTAGE",
+    "FIXED_PERCENTAGE",
+    "SETUP_MONTHLY",
+    "SETUP_MONTHLY_PERCENTAGE",
+    "QUOTE",
+  ],
+};
+
+/** Periodicidades sugeridas por natureza quando a recorrência é obrigatória. */
+export const NATURE_DEFAULT_RECURRENCE: Partial<
+  Record<ServiceNature, Recurrence>
+> = {
+  RECORRENTE: "MONTHLY",
+  HIBRIDO: "MONTHLY",
 };
 
 export const SLA_KINDS: SlaKind[] = ["DELIVERY", "SUPPORT"];
@@ -55,13 +147,6 @@ export const COMPONENT_KIND_LABELS: Record<ComponentKind, string> = {
 };
 
 // ----------------------------- DTOs -----------------------------
-
-export interface ServiceCategoryDTO {
-  id: string;
-  name: string;
-  position: number;
-  active: boolean;
-}
 
 export interface SlaProfileDTO {
   id: string;

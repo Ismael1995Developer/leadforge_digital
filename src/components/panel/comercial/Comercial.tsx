@@ -27,6 +27,7 @@ import {
   type ComercialStats,
 } from "@/lib/comercial/types";
 import type { CouponDTO } from "@/lib/cupons/types";
+import { getServiceCategory } from "@/lib/precifica/categorias-servico";
 import {
   CONTRACT_STATUS_LABELS,
   CONTRACT_DURATION_LABELS,
@@ -181,9 +182,9 @@ export function Comercial({ space }: { space: SpaceConfig }) {
 
   const downloadServiceTemplate = () => {
     const csv =
-      "nome,categoria,tipo,recorrencia,preco_minimo,preco_ideal,preco_premium,faixa,descricao,ativo\n" +
-      "Gestão de Redes Sociais,Marketing,Recorrente,Mensal,700,1200,1800,,Gestão completa de posts e stories,Sim\n" +
-      "Diagnóstico de Presença Digital,Consultoria,Consultoria,,300,450,600,,Análise inicial do negócio,Sim\n";
+      "nome,categoria,tipo,recorrencia,preco_minimo,preco_ideal,preco_premium,descricao,ativo\n" +
+      "Gestão de Redes Sociais,Redes Sociais e Conteúdo,Recorrente,Mensal,700,1200,1800,Gestão completa de posts e stories,Sim\n" +
+      "Diagnóstico de Presença Digital,Marketing e Estratégia Digital,Consultoria,,300,450,600,Análise inicial do negócio,Sim\n";
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -339,7 +340,10 @@ export function Comercial({ space }: { space: SpaceConfig }) {
                         {s.name}
                       </td>
                       <td className="px-4 py-3 text-navy-100/60">
-                        {s.category || "—"}
+                        {(s.categoryId &&
+                          getServiceCategory(s.categoryId)?.name) ||
+                          s.category ||
+                          "—"}
                       </td>
                       <td className="px-4 py-3 text-navy-100/60">
                         {SERVICE_TYPE_LABELS[s.type]}

@@ -3,6 +3,13 @@
  */
 
 import { z } from "zod";
+import {
+  BILLING_TYPES,
+  NATURE_BILLING_TYPES,
+  NATURE_RECURRENCE_MODE,
+  type BillingType as BillingTypeValue,
+  type ServiceNature as NatureValue,
+} from "@/lib/precifica/catalogo-types";
 
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
@@ -38,18 +45,6 @@ const optInt = z.preprocess((v) => {
   return Number.isFinite(n) ? Math.trunc(n) : undefined;
 }, z.number().int().nonnegative("Valor inválido").optional());
 
-const BILLING_TYPES = [
-  "PROJECT",
-  "SETUP",
-  "MONTHLY",
-  "YEARLY",
-  "HOURLY",
-  "UNIT",
-  "PACKAGE",
-  "HYBRID",
-  "CUSTOM",
-] as const;
-
 const checklistItem = z.object({
   text: z.string().trim().min(1).max(280),
   done: z.boolean(),
@@ -76,23 +71,24 @@ const serviceAddonSchema = z.object({
 });
 
 // ----------------------------- Serviço -----------------------------
+const NATURES = ["AVULSO", "RECORRENTE", "HIBRIDO", "PERSONALIZADO"] as const;
+
 const serviceObject = z.object({
   name: z.string().trim().min(2, "Informe o nome do serviço").max(180),
   category: optStr(120),
-  type: z.preprocess(
-    emptyToUndef,
-    z
-      .enum(["RECURRING", "SETUP", "ONE_OFF", "CONSULTING", "MAINTENANCE"])
-      .optional(),
-  ),
+  // `type` (ServiceType legado) NÃO é aceito do cliente — é DERIVADO de
+  // `nature`+`recurrence` no repositório (ver toServiceData em repository.ts).
+  nature: z.preprocess(emptyToUndef, z.enum(NATURES).optional()),
   recurrence: z.preprocess(
     emptyToUndef,
-    z.enum(["MONTHLY", "BIWEEKLY", "QUARTERLY", "YEARLY"]).optional(),
+    z
+      .enum(["MONTHLY", "BIWEEKLY", "QUARTERLY", "SEMIANNUAL", "YEARLY"])
+      .optional(),
   ),
   minPrice: optNum,
   idealPrice: optNum,
   premiumPrice: optNum,
-  priceNote: optStr(180),
+  priceOverrideReason: optStr(500),
   description: optStr(5000),
   checklist: z.array(checklistItem).optional(),
   active: z.preprocess(
@@ -105,7 +101,12 @@ const serviceObject = z.object({
   technicalAreaId: optStr(50),
   complexityId: optStr(50),
   slaId: optStr(50),
-  billingType: z.preprocess(emptyToUndef, z.enum(BILLING_TYPES).optional()),
+  billingType: z.preprocess(
+    emptyToUndef,
+    z
+      .enum(BILLING_TYPES as [BillingTypeValue, ...BillingTypeValue[]])
+      .optional(),
+  ),
   internalDescription: optStr(5000),
   commercialDescription: optStr(5000),
   defaultHours: optDecimal,
@@ -118,8 +119,49 @@ const serviceObject = z.object({
   addons: z.array(serviceAddonSchema).optional(),
 });
 
-export const createServiceSchema = serviceObject;
-export const updateServiceSchema = serviceObject.partial();
+/**
+ * Coerência natureza × recorrência × modelo de cobrança (§1 do spec) — impede
+ * as combinações contraditórias que motivaram a mudança (ex.: "Recorrente" +
+ * "Sem recorrência" + "Mensalidade" coexistindo). Roda em create e em update
+ * (parcial) — se `nature` não vier no payload, nenhuma checagem dispara.
+ */
+function checkNatureCoherence(
+  data: { nature?: NatureValue; recurrence?: unknown; billingType?: unknown },
+  ctx: z.RefinementCtx,
+) {
+  if (!data.nature) return;
+  const mode = NATURE_RECURRENCE_MODE[data.nature];
+  if (mode === "locked-empty" && data.recurrence) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["recurrence"],
+      message: "Serviço avulso não deve ter periodicidade.",
+    });
+  }
+  if (mode === "required" && !data.recurrence) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["recurrence"],
+      message: "Informe a periodicidade para um serviço recorrente/híbrido.",
+    });
+  }
+  if (data.billingType) {
+    const allowed = NATURE_BILLING_TYPES[data.nature];
+    if (!allowed.includes(data.billingType as BillingTypeValue)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["billingType"],
+        message: "Modelo de cobrança incompatível com a natureza do serviço.",
+      });
+    }
+  }
+}
+
+export const createServiceSchema =
+  serviceObject.superRefine(checkNatureCoherence);
+export const updateServiceSchema = serviceObject
+  .partial()
+  .superRefine(checkNatureCoherence);
 
 // ----------------------------- Combo -----------------------------
 const comboObject = z.object({
@@ -134,7 +176,9 @@ const comboObject = z.object({
   ),
   recurrence: z.preprocess(
     emptyToUndef,
-    z.enum(["MONTHLY", "BIWEEKLY", "QUARTERLY", "YEARLY"]).optional(),
+    z
+      .enum(["MONTHLY", "BIWEEKLY", "QUARTERLY", "SEMIANNUAL", "YEARLY"])
+      .optional(),
   ),
   minPrice: optNum,
   idealPrice: optNum,

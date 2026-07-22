@@ -10,11 +10,8 @@ import {
 } from "@/components/panel/shared/CurrencyField";
 import { createServiceSchema } from "@/lib/comercial/validation";
 import {
-  SERVICE_TYPES,
-  SERVICE_TYPE_LABELS,
   RECURRENCES,
   RECURRENCE_LABELS,
-  type ServiceType,
   type Recurrence,
   type ServiceDTO,
 } from "@/lib/comercial/types";
@@ -23,9 +20,25 @@ import {
   BILLING_TYPE_LABELS,
   COMPONENT_KINDS,
   COMPONENT_KIND_LABELS,
+  SERVICE_NATURES,
+  SERVICE_NATURE_LABELS,
+  NATURE_RECURRENCE_MODE,
+  NATURE_BILLING_TYPES,
+  NATURE_DEFAULT_RECURRENCE,
   type BillingType,
   type ComponentKind,
+  type ServiceNature,
 } from "@/lib/precifica/catalogo-types";
+import {
+  SERVICE_CATEGORIES,
+  getCategoryAreaLink,
+} from "@/lib/precifica/categorias-servico";
+import {
+  TECHNICAL_AREAS,
+  getTechnicalArea,
+  type BillingAvailability,
+  type AreaBillingProfile,
+} from "@/lib/precifica/areas-tecnicas";
 
 interface ComponentRow {
   name: string;
@@ -60,22 +73,38 @@ interface OptionRef {
   id: string;
   name: string;
 }
+interface SlaOptionRef extends OptionRef {
+  additionalPct: number;
+}
 interface PrecificaOptions {
-  technicalAreas: OptionRef[];
   complexityProfiles: OptionRef[];
-  slaProfiles: OptionRef[];
-  serviceCategories: OptionRef[];
+  slaProfiles: SlaOptionRef[];
+}
+
+/** Sufixo exibido na opção de periodicidade conforme a matriz da área. */
+const AVAILABILITY_SUFFIX: Record<BillingAvailability, string> = {
+  sim: "",
+  opcional: " · opcional",
+  raro: " · raro",
+  nao: " · não recomendado",
+};
+
+/** Disponibilidade de uma periodicidade (Recurrence) na matriz da área. */
+function recurrenceAvailability(
+  profile: AreaBillingProfile,
+  rec: Recurrence,
+): BillingAvailability | undefined {
+  return profile.periodicity[rec as keyof AreaBillingProfile["periodicity"]];
 }
 
 interface FormValues {
   name: string;
-  category: string;
-  type: ServiceType;
+  nature: ServiceNature | "";
   recurrence: Recurrence | "";
   minPrice: string;
   idealPrice: string;
   premiumPrice: string;
-  priceNote: string;
+  priceOverrideReason: string;
   description: string;
   active: boolean;
   // ---- Precifica Fase 2 (motor, opcional) ----
@@ -95,13 +124,12 @@ interface FormValues {
 
 const EMPTY: FormValues = {
   name: "",
-  category: "",
-  type: "RECURRING",
+  nature: "",
   recurrence: "",
   minPrice: "",
   idealPrice: "",
   premiumPrice: "",
-  priceNote: "",
+  priceOverrideReason: "",
   description: "",
   active: true,
   categoryId: "",
@@ -109,7 +137,7 @@ const EMPTY: FormValues = {
   complexityId: "",
   slaId: "",
   billingType: "",
-  defaultHours: "",
+  defaultHours: "10",
   standardDeliveryDays: "",
   minimumDeliveryDays: "",
   includedRevisions: "",
@@ -122,14 +150,13 @@ function dtoToForm(s: ServiceDTO): FormValues {
   const numStr = (n: number | null) => (n != null ? String(n) : "");
   return {
     name: s.name,
-    category: s.category ?? "",
-    type: s.type,
+    nature: s.nature ?? "",
     recurrence: s.recurrence ?? "",
     minPrice: s.minPrice != null ? formatCurrencyValue(s.minPrice) : "",
     idealPrice: s.idealPrice != null ? formatCurrencyValue(s.idealPrice) : "",
     premiumPrice:
       s.premiumPrice != null ? formatCurrencyValue(s.premiumPrice) : "",
-    priceNote: s.priceNote ?? "",
+    priceOverrideReason: s.priceOverrideReason ?? "",
     description: s.description ?? "",
     active: s.active,
     categoryId: s.categoryId ?? "",
@@ -137,7 +164,7 @@ function dtoToForm(s: ServiceDTO): FormValues {
     complexityId: s.complexityId ?? "",
     slaId: s.slaId ?? "",
     billingType: s.billingType ?? "",
-    defaultHours: numStr(s.defaultHours),
+    defaultHours: s.defaultHours != null ? numStr(s.defaultHours) : "10",
     standardDeliveryDays: numStr(s.standardDeliveryDays),
     minimumDeliveryDays: numStr(s.minimumDeliveryDays),
     includedRevisions: numStr(s.includedRevisions),
@@ -153,8 +180,17 @@ const brl = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
+interface QuoteState {
+  prices: { minimo: number; recomendado: number; premium: number };
+  totalCost: number;
+  taxRate: number;
+  commission: number;
+}
+
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
+const readOnlyCls =
+  "flex h-[38px] w-full items-center rounded-lg border border-white/5 bg-navy-950/30 px-3 text-sm text-navy-100/70";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
 export function ServicoForm({
@@ -169,9 +205,12 @@ export function ServicoForm({
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
   const [options, setOptions] = useState<PrecificaOptions | null>(null);
-  const [showEngine, setShowEngine] = useState(false);
   const [components, setComponents] = useState<ComponentRow[]>([]);
   const [addons, setAddons] = useState<AddonRow[]>([]);
+  const [showAdvanced, setShowAdvanced] = useState(isEdit);
+  const [overridingPrice, setOverridingPrice] = useState(() =>
+    Boolean(initial?.priceOverrideReason),
+  );
   const {
     register,
     handleSubmit,
@@ -183,14 +222,20 @@ export function ServicoForm({
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
   });
-  const isRecurring = watch("type") === "RECURRING";
+
+  const watchedCategoryId = watch("categoryId");
+  const selectedCategory = SERVICE_CATEGORIES.find(
+    (c) => c.id === watchedCategoryId,
+  );
+  // Categoria filtra as áreas técnicas permitidas (§3/§5). Sem categoria
+  // ainda escolhida, mostra todas — preserva o valor atual mesmo se ele
+  // cair fora da lista permitida (dado legado, editando um serviço antigo).
+  const categoryLink = watchedCategoryId
+    ? getCategoryAreaLink(watchedCategoryId)
+    : undefined;
 
   const [quoteLoading, setQuoteLoading] = useState(false);
-  const [quotePrices, setQuotePrices] = useState<{
-    minimo: number;
-    recomendado: number;
-    premium: number;
-  } | null>(null);
+  const [quote, setQuote] = useState<QuoteState | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const watchedArea = watch("technicalAreaId");
@@ -198,6 +243,123 @@ export function ServicoForm({
   const watchedSla = watch("slaId");
   const watchedHours = watch("defaultHours");
   const watchedDirectCosts = watch("directCosts");
+  const watchedRecurrence = watch("recurrence");
+  const watchedNature = watch("nature");
+  const watchedBillingType = watch("billingType");
+  const watchedIdealPrice = watch("idealPrice");
+
+  // Perfil de cobrança recomendado para a área técnica selecionada.
+  const areaProfile = watchedArea
+    ? getTechnicalArea(watchedArea)?.billing
+    : undefined;
+  const areaOptions = categoryLink
+    ? TECHNICAL_AREAS.filter(
+        (a) =>
+          categoryLink.allowedAreaIds.includes(a.id) || a.id === watchedArea,
+      )
+    : TECHNICAL_AREAS;
+  const recurrenceWarn =
+    areaProfile && watchedRecurrence
+      ? recurrenceAvailability(areaProfile, watchedRecurrence)
+      : undefined;
+
+  // Natureza do serviço governa a Recorrência (§1): avulso trava "sem
+  // recorrência"; recorrente/híbrido exigem periodicidade; personalizado é
+  // livre. Governa também quais modelos de cobrança aparecem no select.
+  const recurrenceMode = watchedNature
+    ? NATURE_RECURRENCE_MODE[watchedNature]
+    : "optional";
+  const recurrenceRequired = recurrenceMode === "required";
+  const natureAllowedBilling = watchedNature
+    ? NATURE_BILLING_TYPES[watchedNature]
+    : BILLING_TYPES;
+  const billingTypeOptions: BillingType[] =
+    watchedBillingType && !natureAllowedBilling.includes(watchedBillingType)
+      ? [...natureAllowedBilling, watchedBillingType]
+      : natureAllowedBilling;
+
+  const typedIdealPrice = watchedIdealPrice
+    ? currencyToNumber(watchedIdealPrice)
+    : 0;
+  const belowMinimum = Boolean(
+    quote &&
+      overridingPrice &&
+      typedIdealPrice > 0 &&
+      typedIdealPrice < quote.prices.minimo,
+  );
+  const marginPreview =
+    quote && typedIdealPrice > 0
+      ? 1 - quote.taxRate - quote.commission - quote.totalCost / typedIdealPrice
+      : null;
+
+  const toggleOverride = () => {
+    if (overridingPrice && quote) {
+      // Voltando pro automático: restaura o valor calculado pelo motor.
+      setValue("idealPrice", formatCurrencyValue(quote.prices.recomendado));
+      setValue("priceOverrideReason", "");
+    }
+    setOverridingPrice((v) => !v);
+  };
+
+  /**
+   * Ao trocar a área técnica, aplica o modelo recomendado (natureza + tipo de
+   * cobrança + periodicidade). Roda só na interação do usuário — não no
+   * carregamento de um serviço existente, que preserva o que foi salvo.
+   */
+  const areaReg = register("technicalAreaId");
+  const applyAreaDefaults = (areaId: string) => {
+    const billing = getTechnicalArea(areaId)?.billing;
+    if (!billing) return;
+    setValue("nature", billing.suggestedNature);
+    setValue("recurrence", billing.suggestedRecurrence ?? "");
+    setValue("billingType", billing.suggestedBillingType);
+  };
+
+  /**
+   * Ao trocar a categoria, seleciona automaticamente a área técnica padrão
+   * (§24.2) e cascateia o resto do modelo recomendado por essa área. Roda só
+   * na interação do usuário.
+   */
+  const categoryReg = register("categoryId");
+  const applyCategoryDefaults = (categoryId: string) => {
+    const link = getCategoryAreaLink(categoryId);
+    if (!link) return;
+    // Adia pro próximo tick: `areaOptions` só é recalculada (e a <option>
+    // do default só existe no DOM) depois que o React re-renderiza com a
+    // nova categoria. Setar o valor antes disso é ignorado silenciosamente
+    // pelo <select> nativo (nenhuma <option> correspondente ainda).
+    setTimeout(() => {
+      setValue("technicalAreaId", link.defaultAreaId);
+      applyAreaDefaults(link.defaultAreaId);
+    }, 0);
+  };
+
+  /**
+   * Ao trocar a natureza manualmente: trava/exige a recorrência conforme o
+   * modo, e descarta um tipo de cobrança que não seja mais compatível.
+   */
+  const natureReg = register("nature");
+  const applyNatureDefaults = (nature: ServiceNature | "") => {
+    if (!nature) return;
+    const mode = NATURE_RECURRENCE_MODE[nature];
+    if (mode === "locked-empty") {
+      setValue("recurrence", "");
+    } else if (mode === "required" && !watch("recurrence")) {
+      setValue(
+        "recurrence",
+        areaProfile?.suggestedRecurrence ??
+          NATURE_DEFAULT_RECURRENCE[nature] ??
+          "MONTHLY",
+      );
+    }
+    const currentBilling = watch("billingType");
+    if (
+      currentBilling &&
+      !NATURE_BILLING_TYPES[nature].includes(currentBilling)
+    ) {
+      setValue("billingType", "");
+    }
+  };
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -206,7 +368,7 @@ export function ServicoForm({
       ? Number(String(watchedHours).replace(",", "."))
       : 0;
     if (hours <= 0) {
-      setQuotePrices(null);
+      setQuote(null);
       return;
     }
 
@@ -228,17 +390,22 @@ export function ServicoForm({
         });
         if (!res.ok) throw new Error();
         const { result } = await res.json();
-        const p = result.prices as {
-          minimo: number;
-          recomendado: number;
-          premium: number;
-        };
-        setQuotePrices(p);
-        setValue("minPrice", formatCurrencyValue(p.minimo));
-        setValue("idealPrice", formatCurrencyValue(p.recomendado));
-        setValue("premiumPrice", formatCurrencyValue(p.premium));
+        setQuote({
+          prices: result.prices,
+          totalCost: result.totalCost,
+          taxRate: result.taxRate,
+          commission: result.commission,
+        });
+        setValue("minPrice", formatCurrencyValue(result.prices.minimo));
+        setValue("premiumPrice", formatCurrencyValue(result.prices.premium));
+        if (!overridingPrice) {
+          setValue(
+            "idealPrice",
+            formatCurrencyValue(result.prices.recomendado),
+          );
+        }
       } catch {
-        setQuotePrices(null);
+        setQuote(null);
       } finally {
         setQuoteLoading(false);
       }
@@ -253,24 +420,26 @@ export function ServicoForm({
     watchedSla,
     watchedHours,
     watchedDirectCosts,
+    overridingPrice,
     setValue,
   ]);
 
   useEffect(() => {
     fetch("/api/painel/precifica/opcoes")
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => j && setOptions(j))
+      .then((j) => {
+        if (!j) return;
+        setOptions(j);
+        // SLA padrão inicia "Normal" (§24.5) — só em criação, sem SLA ainda
+        // escolhido. "Normal" é o perfil sem adicional (additionalPct 0).
+        if (!isEdit && !watch("slaId")) {
+          const normal = (j.slaProfiles as SlaOptionRef[]).find(
+            (s) => s.additionalPct === 0,
+          );
+          if (normal) setValue("slaId", normal.id);
+        }
+      })
       .catch(() => {});
-    // Abre a seção do motor já expandida se o serviço editado usa algum campo.
-    if (
-      initial &&
-      (initial.technicalAreaId ||
-        initial.defaultHours != null ||
-        initial.complexityId ||
-        initial.billingType)
-    ) {
-      setShowEngine(true);
-    }
     // Ao editar, busca o detalhe completo (componentes/adicionais).
     if (initial) {
       fetch(`/api/painel/servicos/${initial.id}`)
@@ -289,7 +458,6 @@ export function ServicoForm({
                 technicalAreaId: c.technicalAreaId ?? "",
               })),
             );
-            setShowEngine(true);
           }
           if (s?.addons?.length) {
             setAddons(
@@ -300,15 +468,21 @@ export function ServicoForm({
                 recurring: a.recurring,
               })),
             );
-            setShowEngine(true);
           }
         })
         .catch(() => {});
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial]);
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
+    if (belowMinimum && !values.priceOverrideReason.trim()) {
+      setError("priceOverrideReason", {
+        message: "Justifique o preço abaixo do mínimo calculado.",
+      });
+      return;
+    }
     const payload = {
       ...values,
       components: components
@@ -378,83 +552,236 @@ export function ServicoForm({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className={labelCls} htmlFor="category">
-            Categoria
+          <label className={labelCls} htmlFor="categoryId">
+            Categoria *
           </label>
-          <input
-            id="category"
+          <select
+            id="categoryId"
             className={inputCls}
-            placeholder="tráfego, automação..."
-            {...register("category")}
-          />
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="type">
-            Tipo
-          </label>
-          <select id="type" className={inputCls} {...register("type")}>
-            {SERVICE_TYPES.map((t) => (
-              <option key={t} value={t} className="bg-navy-950">
-                {SERVICE_TYPE_LABELS[t]}
+            {...categoryReg}
+            onChange={(e) => {
+              categoryReg.onChange(e);
+              applyCategoryDefaults(e.target.value);
+            }}
+          >
+            <option value="" className="bg-navy-950">
+              Selecione...
+            </option>
+            {SERVICE_CATEGORIES.map((c) => (
+              <option key={c.id} value={c.id} className="bg-navy-950">
+                {c.name}
               </option>
             ))}
           </select>
+          {selectedCategory && (
+            <p className="mt-1 text-[11px] text-navy-100/40">
+              Ex.: {selectedCategory.example}
+            </p>
+          )}
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="nature">
+            Natureza do serviço *
+          </label>
+          <select
+            id="nature"
+            className={inputCls}
+            {...natureReg}
+            onChange={(e) => {
+              natureReg.onChange(e);
+              applyNatureDefaults(e.target.value as ServiceNature | "");
+            }}
+          >
+            <option value="" className="bg-navy-950">
+              Selecione...
+            </option>
+            {SERVICE_NATURES.map((n) => (
+              <option key={n} value={n} className="bg-navy-950">
+                {SERVICE_NATURE_LABELS[n]}
+              </option>
+            ))}
+          </select>
+          {errors.nature && (
+            <p className="mt-1 text-xs text-red-400">{errors.nature.message}</p>
+          )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {recurrenceMode !== "locked-empty" && (
         <div>
           <label className={labelCls} htmlFor="recurrence">
-            Recorrência
+            Recorrência{recurrenceRequired ? " *" : ""}
           </label>
           <select
             id="recurrence"
-            disabled={!isRecurring}
-            className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-45`}
+            className={inputCls}
             {...register("recurrence")}
           >
+            {!recurrenceRequired && (
+              <option value="" className="bg-navy-950">
+                Sem recorrência
+              </option>
+            )}
+            {RECURRENCES.map((r) => {
+              const avail = areaProfile
+                ? recurrenceAvailability(areaProfile, r)
+                : undefined;
+              return (
+                <option key={r} value={r} className="bg-navy-950">
+                  {RECURRENCE_LABELS[r]}
+                  {avail ? AVAILABILITY_SUFFIX[avail] : ""}
+                </option>
+              );
+            })}
+          </select>
+          {errors.recurrence && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.recurrence.message}
+            </p>
+          )}
+          {recurrenceWarn === "nao" && (
+            <p className="mt-1 text-[11px] text-amber-400/80">
+              Periodicidade não recomendada para esta área — o serviço costuma
+              ser faturado mensalmente.
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="technicalAreaId">
+            Área técnica principal
+          </label>
+          <select
+            id="technicalAreaId"
+            className={inputCls}
+            {...areaReg}
+            onChange={(e) => {
+              areaReg.onChange(e);
+              applyAreaDefaults(e.target.value);
+            }}
+          >
             <option value="" className="bg-navy-950">
-              Sem recorrência
+              —
             </option>
-            {RECURRENCES.map((r) => (
-              <option key={r} value={r} className="bg-navy-950">
-                {RECURRENCE_LABELS[r]}
+            {areaOptions.map((a) => (
+              <option key={a.id} value={a.id} className="bg-navy-950">
+                {a.name}
               </option>
             ))}
           </select>
+          {categoryLink && (
+            <p className="mt-1 text-[11px] text-navy-100/40">
+              Lista filtrada pelas áreas permitidas nesta categoria.
+            </p>
+          )}
+          {areaProfile && (
+            <p className="mt-1 text-[11px] text-navy-100/40">
+              Modelo recomendado: {areaProfile.modelLabel}
+              {areaProfile.hasSetup === "sim"
+                ? " · com setup"
+                : areaProfile.hasSetup === "opcional"
+                  ? " · setup opcional"
+                  : ""}
+            </p>
+          )}
         </div>
         <div>
-          <label className={labelCls} htmlFor="priceNote">
-            Faixa (texto livre)
+          <label className={labelCls} htmlFor="defaultHours">
+            Horas estimadas
           </label>
           <input
-            id="priceNote"
+            id="defaultHours"
+            type="number"
+            step="0.5"
+            min="0"
             className={inputCls}
-            placeholder="Ex.: R$ 700–1.200/mês"
-            {...register("priceNote")}
+            placeholder="0"
+            {...register("defaultHours")}
           />
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <CurrencyField
-          control={control}
-          name="minPrice"
-          label="Preço mín. (R$)"
-          error={errors.minPrice?.message}
-        />
-        <CurrencyField
-          control={control}
-          name="idealPrice"
-          label="Preço ideal (R$)"
-          error={errors.idealPrice?.message}
-        />
-        <CurrencyField
-          control={control}
-          name="premiumPrice"
-          label="Preço premium (R$)"
-          error={errors.premiumPrice?.message}
-        />
+        <div>
+          <label className={labelCls}>Preço mín. (R$)</label>
+          <div className={readOnlyCls}>
+            {quote
+              ? brl.format(quote.prices.minimo)
+              : quoteLoading
+                ? "Calculando..."
+                : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <label className={labelCls}>Preço comercial (R$)</label>
+            <button
+              type="button"
+              onClick={toggleOverride}
+              className="text-[11px] font-medium text-orange-300 hover:text-orange-200"
+            >
+              {overridingPrice ? "Usar calculado" : "Ajustar"}
+            </button>
+          </div>
+          {overridingPrice ? (
+            <>
+              <CurrencyField
+                control={control}
+                name="idealPrice"
+                error={errors.idealPrice?.message}
+              />
+              {marginPreview != null && (
+                <p
+                  className={`mt-1 text-[11px] ${
+                    belowMinimum ? "text-red-400" : "text-navy-100/40"
+                  }`}
+                >
+                  Margem: {(marginPreview * 100).toFixed(1)}%
+                  {belowMinimum ? " — abaixo do mínimo calculado" : ""}
+                </p>
+              )}
+              {belowMinimum && (
+                <div className="mt-2">
+                  <label className={labelCls} htmlFor="priceOverrideReason">
+                    Justificativa (obrigatória abaixo do mínimo) *
+                  </label>
+                  <textarea
+                    id="priceOverrideReason"
+                    rows={2}
+                    className={`${inputCls} resize-none`}
+                    placeholder="Por que este preço fica abaixo do mínimo calculado..."
+                    {...register("priceOverrideReason")}
+                  />
+                  {errors.priceOverrideReason && (
+                    <p className="mt-1 text-xs text-red-400">
+                      {errors.priceOverrideReason.message}
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className={readOnlyCls}>
+              {quote
+                ? brl.format(quote.prices.recomendado)
+                : quoteLoading
+                  ? "Calculando..."
+                  : "—"}
+            </div>
+          )}
+        </div>
+        <div>
+          <label className={labelCls}>Preço premium (R$)</label>
+          <div className={readOnlyCls}>
+            {quote
+              ? brl.format(quote.prices.premium)
+              : quoteLoading
+                ? "Calculando..."
+                : "—"}
+          </div>
+        </div>
       </div>
 
       <div>
@@ -470,65 +797,24 @@ export function ServicoForm({
         />
       </div>
 
-      {/* ---- Precificação (motor de cálculo) — opcional ---- */}
+      {/* ---- Configuração avançada (recolhida por padrão na criação) ---- */}
       <div className="rounded-xl border border-white/10 bg-white/5">
         <button
           type="button"
-          onClick={() => setShowEngine((v) => !v)}
+          onClick={() => setShowAdvanced((v) => !v)}
           className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-white"
         >
           <span>
-            Calculadora de preços{" "}
+            Personalizar cálculo{" "}
             <span className="text-[11px] font-normal text-navy-100/40">
-              (preencha horas para calcular automaticamente)
+              (complexidade, SLA, prazos, custos, componentes...)
             </span>
           </span>
-          <span className="text-navy-100/50">{showEngine ? "−" : "+"}</span>
+          <span className="text-navy-100/50">{showAdvanced ? "−" : "+"}</span>
         </button>
-        {showEngine && (
+        {showAdvanced && (
           <div className="space-y-4 border-t border-white/10 p-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className={labelCls} htmlFor="categoryId">
-                  Categoria de serviço
-                </label>
-                <select
-                  id="categoryId"
-                  className={inputCls}
-                  {...register("categoryId")}
-                >
-                  <option value="" className="bg-navy-950">
-                    —
-                  </option>
-                  {options?.serviceCategories.map((o) => (
-                    <option key={o.id} value={o.id} className="bg-navy-950">
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={labelCls} htmlFor="technicalAreaId">
-                  Área técnica principal
-                </label>
-                <select
-                  id="technicalAreaId"
-                  className={inputCls}
-                  {...register("technicalAreaId")}
-                >
-                  <option value="" className="bg-navy-950">
-                    —
-                  </option>
-                  {options?.technicalAreas.map((o) => (
-                    <option key={o.id} value={o.id} className="bg-navy-950">
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <label className={labelCls} htmlFor="billingType">
                   Tipo de cobrança
@@ -541,7 +827,7 @@ export function ServicoForm({
                   <option value="" className="bg-navy-950">
                     —
                   </option>
-                  {BILLING_TYPES.map((b) => (
+                  {billingTypeOptions.map((b) => (
                     <option key={b} value={b} className="bg-navy-950">
                       {BILLING_TYPE_LABELS[b]}
                     </option>
@@ -567,6 +853,9 @@ export function ServicoForm({
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className={labelCls} htmlFor="slaId">
                   SLA padrão
@@ -582,23 +871,15 @@ export function ServicoForm({
                   ))}
                 </select>
               </div>
+              <CurrencyField
+                control={control}
+                name="directCosts"
+                label="Custos diretos padrão (R$)"
+                error={errors.directCosts?.message}
+              />
             </div>
 
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <div>
-                <label className={labelCls} htmlFor="defaultHours">
-                  Horas estimadas
-                </label>
-                <input
-                  id="defaultHours"
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  className={inputCls}
-                  placeholder="0"
-                  {...register("defaultHours")}
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <div>
                 <label className={labelCls} htmlFor="standardDeliveryDays">
                   Prazo padrão (dias)
@@ -639,51 +920,6 @@ export function ServicoForm({
                 />
               </div>
             </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <CurrencyField
-                control={control}
-                name="directCosts"
-                label="Custos diretos padrão (R$)"
-                error={errors.directCosts?.message}
-              />
-            </div>
-
-            {(quoteLoading || quotePrices) && (
-              <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-3">
-                {quoteLoading ? (
-                  <p className="text-xs text-navy-100/50">
-                    Calculando preços...
-                  </p>
-                ) : quotePrices ? (
-                  <div className="space-y-1">
-                    <p className="text-[11px] font-medium text-emerald-400">
-                      Preços calculados pelo motor
-                    </p>
-                    <div className="flex flex-wrap gap-4 text-xs">
-                      <span className="text-navy-100/60">
-                        Mínimo:{" "}
-                        <span className="font-semibold text-white">
-                          {brl.format(quotePrices.minimo)}
-                        </span>
-                      </span>
-                      <span className="text-navy-100/60">
-                        Ideal:{" "}
-                        <span className="font-semibold text-emerald-400">
-                          {brl.format(quotePrices.recomendado)}
-                        </span>
-                      </span>
-                      <span className="text-navy-100/60">
-                        Premium:{" "}
-                        <span className="font-semibold text-white">
-                          {brl.format(quotePrices.premium)}
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            )}
 
             <div>
               <label className={labelCls} htmlFor="commercialDescription">

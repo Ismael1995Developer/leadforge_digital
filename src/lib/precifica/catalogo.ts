@@ -1,19 +1,14 @@
 /**
- * LeadForge Precifica — Catálogo: categorias de serviço e perfis de SLA.
- * Complexidade agora é constante fixa (complexidade.ts).
+ * LeadForge Precifica — Catálogo: perfis de SLA. Categorias de serviço e
+ * complexidade são constantes fixas (categorias-servico.ts, complexidade.ts).
  */
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import type {
-  ServiceCategory,
-  SlaProfile,
-  SlaKind,
-  Prisma,
-} from "@prisma/client";
+import type { SlaProfile, SlaKind, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import type { ServiceCategoryDTO, SlaProfileDTO } from "./catalogo-types";
+import type { SlaProfileDTO } from "./catalogo-types";
 
 // Reexporta os tipos/labels client-safe para quem já importa daqui (server).
 export * from "./catalogo-types";
@@ -25,11 +20,6 @@ function dec(d: Prisma.Decimal | null): number {
 }
 
 // ----------------------------- Validação -----------------------------
-
-export const serviceCategorySchema = z.object({
-  name: z.string().trim().min(2, "Informe o nome").max(120),
-  active: z.boolean().optional(),
-});
 
 const fraction = z.preprocess((v) => {
   if (v === "" || v === null || v === undefined) return undefined;
@@ -45,7 +35,6 @@ export const slaProfileSchema = z.object({
   active: z.boolean().optional(),
 });
 
-export type ServiceCategoryInput = z.infer<typeof serviceCategorySchema>;
 export type SlaProfileInput = z.infer<typeof slaProfileSchema>;
 
 // ----------------------------- Seeds -----------------------------
@@ -81,77 +70,6 @@ const DEFAULT_SLA: {
     requiresApproval: true,
   },
 ];
-
-// ----------------------------- Categorias de serviço -----------------------------
-
-function toCategoryDTO(c: ServiceCategory): ServiceCategoryDTO {
-  return {
-    id: c.id,
-    name: c.name,
-    position: c.position,
-    active: c.active,
-  };
-}
-
-export async function listServiceCategories(): Promise<ServiceCategoryDTO[]> {
-  const space = await getActiveSpaceId();
-  const rows = await prisma.serviceCategory.findMany({
-    where: { tenantId: TENANT_ID, space, deletedAt: null },
-    orderBy: [{ position: "asc" }, { name: "asc" }],
-  });
-  return rows.map(toCategoryDTO);
-}
-
-export async function createServiceCategory(
-  input: ServiceCategoryInput,
-): Promise<ServiceCategoryDTO> {
-  const space = await getActiveSpaceId();
-  const max = await prisma.serviceCategory.aggregate({
-    where: { tenantId: TENANT_ID, space },
-    _max: { position: true },
-  });
-  const created = await prisma.serviceCategory.create({
-    data: {
-      tenantId: TENANT_ID,
-      space,
-      name: input.name,
-      active: input.active ?? true,
-      position: (max._max.position ?? 0) + 1,
-    },
-  });
-  return toCategoryDTO(created);
-}
-
-export async function updateServiceCategory(
-  id: string,
-  input: Partial<ServiceCategoryInput>,
-): Promise<ServiceCategoryDTO> {
-  const space = await getActiveSpaceId();
-  const cat = await prisma.serviceCategory.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
-  });
-  if (!cat) throw new NotFoundError("Categoria não encontrada");
-  const updated = await prisma.serviceCategory.update({
-    where: { id },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.active !== undefined ? { active: input.active } : {}),
-    },
-  });
-  return toCategoryDTO(updated);
-}
-
-export async function deleteServiceCategory(id: string): Promise<void> {
-  const space = await getActiveSpaceId();
-  const cat = await prisma.serviceCategory.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
-  });
-  if (!cat) throw new NotFoundError("Categoria não encontrada");
-  await prisma.serviceCategory.update({
-    where: { id },
-    data: { deletedAt: new Date() },
-  });
-}
 
 // ----------------------------- Perfis de SLA -----------------------------
 

@@ -54,7 +54,9 @@ function realizedMargin(
 ): number | null {
   if (revenue <= 0) return null;
   const actualCost = realizedHours * snap.hourlyCost + realizedCost;
-  const priceBeforeSla = revenue / (1 + snap.slaPct);
+  // SLA só está embutido no preço quando o tier vendido foi o premium.
+  const slaFactor = snap.selectedTier === "premium" ? 1 + snap.slaPct : 1;
+  const priceBeforeSla = revenue / slaFactor;
   if (priceBeforeSla <= 0) return null;
   return (
     1 -

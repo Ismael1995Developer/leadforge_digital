@@ -11,6 +11,7 @@ import { handleApiError } from "@/lib/api";
 import { importServices } from "@/lib/comercial/repository";
 import { createServiceSchema } from "@/lib/comercial/validation";
 import { SERVICE_TYPE_LABELS, RECURRENCE_LABELS } from "@/lib/comercial/types";
+import { SERVICE_CATEGORIES } from "@/lib/precifica/categorias-servico";
 import * as XLSX from "xlsx";
 
 export const runtime = "nodejs";
@@ -24,12 +25,37 @@ const TYPE_BY_LABEL = new Map(
     code,
   ]),
 );
+/**
+ * A coluna "tipo" ainda usa os rótulos legados (Recorrente/Setup/Avulso/
+ * Consultoria/Manutenção) — mapeia pra Natureza (campo que substituiu o
+ * "Tipo" no formulário, ver ServicoForm.tsx). Setup/Avulso/Consultoria não
+ * têm recorrência própria → Avulso; Manutenção é tipicamente contínua →
+ * Recorrente.
+ */
+const TYPE_TO_NATURE: Record<string, string> = {
+  RECURRING: "RECORRENTE",
+  SETUP: "AVULSO",
+  ONE_OFF: "AVULSO",
+  CONSULTING: "AVULSO",
+  MAINTENANCE: "RECORRENTE",
+};
 const RECURRENCE_BY_LABEL = new Map(
   Object.entries(RECURRENCE_LABELS).map(([code, label]) => [
     label.toLowerCase(),
     code,
   ]),
 );
+const CATEGORY_BY_LABEL = new Map(
+  SERVICE_CATEGORIES.map((c) => [c.name.toLowerCase(), c.id]),
+);
+
+function resolveCategory(raw: unknown): string | undefined {
+  const v = String(raw ?? "").trim();
+  if (!v) return undefined;
+  if (SERVICE_CATEGORIES.some((c) => c.id === v.toLowerCase()))
+    return v.toLowerCase();
+  return CATEGORY_BY_LABEL.get(v.toLowerCase());
+}
 
 /** Lê uma coluna aceitando variações de caixa (nome/Nome/NOME). */
 function pick(row: Record<string, unknown>, key: string): unknown {
@@ -92,10 +118,15 @@ export async function POST(req: NextRequest) {
       const name = String(pick(row, "nome") ?? "").trim();
       if (!name) return; // linha em branco — ignora
 
+      const legacyType = resolveEnum(
+        pick(row, "tipo"),
+        TYPE_CODES,
+        TYPE_BY_LABEL,
+      );
       const raw = {
         name,
-        category: pick(row, "categoria"),
-        type: resolveEnum(pick(row, "tipo"), TYPE_CODES, TYPE_BY_LABEL),
+        categoryId: resolveCategory(pick(row, "categoria")),
+        nature: legacyType ? TYPE_TO_NATURE[legacyType] : undefined,
         recurrence: resolveEnum(
           pick(row, "recorrencia"),
           RECURRENCE_CODES,
@@ -104,7 +135,6 @@ export async function POST(req: NextRequest) {
         minPrice: pick(row, "preco_minimo"),
         idealPrice: pick(row, "preco_ideal"),
         premiumPrice: pick(row, "preco_premium"),
-        priceNote: pick(row, "faixa"),
         description: pick(row, "descricao"),
         active: resolveActive(pick(row, "ativo")),
       };

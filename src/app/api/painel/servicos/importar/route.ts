@@ -12,6 +12,14 @@ import { importServices } from "@/lib/comercial/repository";
 import { createServiceSchema } from "@/lib/comercial/validation";
 import { SERVICE_TYPE_LABELS, RECURRENCE_LABELS } from "@/lib/comercial/types";
 import { SERVICE_CATEGORIES } from "@/lib/precifica/categorias-servico";
+import { TECHNICAL_AREAS } from "@/lib/precifica/areas-tecnicas";
+import { COMPLEXITY_PROFILES } from "@/lib/precifica/complexidade";
+import { listSlaProfiles } from "@/lib/precifica/catalogo";
+import {
+  BILLING_TYPES,
+  BILLING_TYPE_LABELS,
+  SERVICE_NATURE_LABELS,
+} from "@/lib/precifica/catalogo-types";
 import * as XLSX from "xlsx";
 
 export const runtime = "nodejs";
@@ -48,13 +56,72 @@ const RECURRENCE_BY_LABEL = new Map(
 const CATEGORY_BY_LABEL = new Map(
   SERVICE_CATEGORIES.map((c) => [c.name.toLowerCase(), c.id]),
 );
+const AREA_BY_LABEL = new Map(
+  TECHNICAL_AREAS.map((a) => [a.name.toLowerCase(), a.id]),
+);
+const COMPLEXITY_BY_LABEL = new Map(
+  COMPLEXITY_PROFILES.map((c) => [c.name.toLowerCase(), c.id]),
+);
+const NATURE_CODES = Object.keys(SERVICE_NATURE_LABELS);
+const NATURE_BY_LABEL = new Map(
+  Object.entries(SERVICE_NATURE_LABELS).map(([code, label]) => [
+    label.toLowerCase(),
+    code,
+  ]),
+);
+const BILLING_BY_LABEL = new Map(
+  Object.entries(BILLING_TYPE_LABELS).map(([code, label]) => [
+    label.toLowerCase(),
+    code,
+  ]),
+);
 
-function resolveCategory(raw: unknown): string | undefined {
+/** Resolve por slug/id (ex.: "design") ou pelo nome exibido (ex.: "Design e criação visual"). */
+function resolveBySlugOrLabel(
+  raw: unknown,
+  validIds: string[],
+  byLabel: Map<string, string>,
+): string | undefined {
   const v = String(raw ?? "").trim();
   if (!v) return undefined;
-  if (SERVICE_CATEGORIES.some((c) => c.id === v.toLowerCase()))
-    return v.toLowerCase();
-  return CATEGORY_BY_LABEL.get(v.toLowerCase());
+  if (validIds.includes(v.toLowerCase())) return v.toLowerCase();
+  return byLabel.get(v.toLowerCase());
+}
+
+function resolveCategory(raw: unknown): string | undefined {
+  return resolveBySlugOrLabel(
+    raw,
+    SERVICE_CATEGORIES.map((c) => c.id),
+    CATEGORY_BY_LABEL,
+  );
+}
+
+function resolveArea(raw: unknown): string | undefined {
+  return resolveBySlugOrLabel(
+    raw,
+    TECHNICAL_AREAS.map((a) => a.id),
+    AREA_BY_LABEL,
+  );
+}
+
+function resolveComplexity(raw: unknown): string | undefined {
+  return resolveBySlugOrLabel(
+    raw,
+    COMPLEXITY_PROFILES.map((c) => c.id),
+    COMPLEXITY_BY_LABEL,
+  );
+}
+
+/** SLA é cadastro do usuário (por espaço) — resolvido só por nome, sem id fixo. */
+function resolveSla(
+  raw: unknown,
+  slaByName: Map<string, string>,
+): string | undefined {
+  const v = String(raw ?? "")
+    .trim()
+    .toLowerCase();
+  if (!v) return undefined;
+  return slaByName.get(v);
 }
 
 /** Lê uma coluna aceitando variações de caixa (nome/Nome/NOME). */
@@ -110,6 +177,13 @@ export async function POST(req: NextRequest) {
 
     const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
 
+    // Perfis de SLA são cadastro do usuário (por espaço) — busca uma vez só,
+    // fora do loop de linhas, em vez de uma query por linha.
+    const slaProfiles = await listSlaProfiles();
+    const slaByName = new Map(
+      slaProfiles.map((s) => [s.name.toLowerCase(), s.id]),
+    );
+
     const valid: ReturnType<typeof createServiceSchema.parse>[] = [];
     const rowErrors: string[] = [];
 
@@ -118,24 +192,48 @@ export async function POST(req: NextRequest) {
       const name = String(pick(row, "nome") ?? "").trim();
       if (!name) return; // linha em branco — ignora
 
+      // "natureza" é a coluna atual; "tipo" continua aceita por
+      // compatibilidade com planilhas antigas — natureza tem prioridade
+      // quando as duas vêm preenchidas.
       const legacyType = resolveEnum(
         pick(row, "tipo"),
         TYPE_CODES,
         TYPE_BY_LABEL,
       );
+      const nature =
+        resolveEnum(pick(row, "natureza"), NATURE_CODES, NATURE_BY_LABEL) ??
+        (legacyType ? TYPE_TO_NATURE[legacyType] : undefined);
       const raw = {
         name,
         categoryId: resolveCategory(pick(row, "categoria")),
-        nature: legacyType ? TYPE_TO_NATURE[legacyType] : undefined,
+        nature,
         recurrence: resolveEnum(
           pick(row, "recorrencia"),
           RECURRENCE_CODES,
           RECURRENCE_BY_LABEL,
         ),
+        technicalAreaId: resolveArea(pick(row, "area_tecnica")),
+        complexityId: resolveComplexity(pick(row, "complexidade")),
+        slaId: resolveSla(pick(row, "sla"), slaByName),
+        billingType: resolveEnum(
+          pick(row, "tipo_cobranca"),
+          BILLING_TYPES,
+          BILLING_BY_LABEL,
+        ),
+        defaultHours: pick(row, "horas_estimadas"),
+        directCosts: pick(row, "custos_diretos"),
+        standardDeliveryDays: pick(row, "prazo_padrao_dias"),
+        minimumDeliveryDays: pick(row, "prazo_minimo_dias"),
+        includedRevisions: pick(row, "alteracoes_incluidas"),
+        marketMinPrice: pick(row, "preco_mercado_minimo"),
+        marketAvgPrice: pick(row, "preco_mercado_medio"),
+        marketMaxPrice: pick(row, "preco_mercado_maximo"),
         minPrice: pick(row, "preco_minimo"),
         idealPrice: pick(row, "preco_ideal"),
         premiumPrice: pick(row, "preco_premium"),
         description: pick(row, "descricao"),
+        commercialDescription: pick(row, "descricao_comercial"),
+        internalDescription: pick(row, "descricao_interna"),
         active: resolveActive(pick(row, "ativo")),
       };
 

@@ -16,6 +16,7 @@ import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { computeCostPerHour } from "@/lib/precifica/repository";
 import { recordPriceVersion } from "@/lib/precifica/versioning";
+import { simulate } from "@/lib/precifica/simulacao";
 import {
   computeComboPricing,
   detectConsolidatableComponents,
@@ -300,22 +301,70 @@ export async function getService(id: string): Promise<ServiceDTO | null> {
   return s ? toServiceDTO(s) : null;
 }
 
+/**
+ * Quando o serviço nasce com horas/componentes mas sem nenhum preço
+ * explícito (ex.: importação em massa, que não passa pelo efeito de
+ * simulação em tempo real do form), calcula min/ideal/premium pelo motor
+ * antes de gravar — mesmo cálculo que `/api/painel/precifica/simular` faz.
+ * Um preço manual (mesmo parcial) sempre tem prioridade e não é sobrescrito.
+ * Nunca bloqueia a criação: sem custo/hora configurado ainda em
+ * Configurações → Precificação, `simulate` lança e aqui só mantém sem preço,
+ * como já era o comportamento.
+ */
+async function resolvePricesIfMissing(
+  input: ServiceCreateInput,
+): Promise<ServiceCreateInput> {
+  const hasExplicitPrice =
+    input.minPrice != null ||
+    input.idealPrice != null ||
+    input.premiumPrice != null;
+  const hasCalcInput =
+    (input.defaultHours ?? 0) > 0 || (input.components?.length ?? 0) > 0;
+  if (hasExplicitPrice || !hasCalcInput) return input;
+
+  try {
+    const result = await simulate({
+      hours: input.defaultHours,
+      technicalAreaId: input.technicalAreaId,
+      complexityId: input.complexityId,
+      slaId: input.slaId,
+      directCosts: input.directCosts,
+      components: input.components?.map((c) => ({
+        kind: c.kind,
+        hours: c.hours,
+        unitPrice: c.unitPrice,
+        quantity: c.defaultQuantity,
+        technicalAreaId: c.technicalAreaId,
+      })),
+    });
+    return {
+      ...input,
+      minPrice: result.prices.minimo,
+      idealPrice: result.prices.recomendado,
+      premiumPrice: result.prices.premium,
+    };
+  } catch {
+    return input;
+  }
+}
+
 export async function createService(
   input: ServiceCreateInput,
   userId?: string,
 ): Promise<ServiceDTO> {
   const space = await getActiveSpaceId();
+  const resolvedInput = await resolvePricesIfMissing(input);
   const s = await prisma.service.create({
     data: {
-      ...(toServiceData(input) as Prisma.ServiceUncheckedCreateInput),
+      ...(toServiceData(resolvedInput) as Prisma.ServiceUncheckedCreateInput),
       tenantId: TENANT_ID,
       space,
       createdById: userId ?? null,
-      ...(input.components && input.components.length > 0
-        ? { components: { create: componentRows(input.components) } }
+      ...(resolvedInput.components && resolvedInput.components.length > 0
+        ? { components: { create: componentRows(resolvedInput.components) } }
         : {}),
-      ...(input.addons && input.addons.length > 0
-        ? { addons: { create: addonRows(input.addons) } }
+      ...(resolvedInput.addons && resolvedInput.addons.length > 0
+        ? { addons: { create: addonRows(resolvedInput.addons) } }
         : {}),
     },
   });

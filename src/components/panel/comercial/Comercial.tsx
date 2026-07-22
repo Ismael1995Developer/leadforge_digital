@@ -45,9 +45,9 @@ function priceLabel(item: {
   minPrice: number | null;
   priceNote: string | null;
 }): string {
-  if (item.priceNote) return item.priceNote;
   const v = item.idealPrice ?? item.minPrice;
-  return v != null ? brl.format(v) : "—";
+  if (v != null) return brl.format(v);
+  return item.priceNote ?? "—";
 }
 
 type Tab = "servicos" | "combos" | "cupons" | "contratos";

@@ -469,9 +469,15 @@ export async function activateClientFromContract(
     spaceOverride ?? (isSpaceId(contract.space) ? contract.space : "marketing");
   const serviceIds = await resolveServiceIds(proposal.items);
 
+  const ref: ServiceActivationRef = {
+    clientId: contract.clientId,
+    space,
+    startDate: new Date(contract.startDate),
+    contractId: contract.id,
+  };
   for (const serviceId of serviceIds) {
     try {
-      await activateOneService(contract, serviceId, space);
+      await activateOneService(ref, serviceId);
     } catch (err) {
       console.error(
         `[contratos] Falha ao ativar o serviço ${serviceId} do contrato ${contract.id}:`,
@@ -481,10 +487,23 @@ export async function activateClientFromContract(
   }
 }
 
+/**
+ * Origem de uma ativação — o mesmo motor de tarefas serve para os dois
+ * caminhos: contrato assinado (recorrente/híbrido) e cobrança avulsa de 24h
+ * paga (proposta sem recorrência). Só um dos ids de origem vem preenchido; é
+ * ele que carrega a idempotência (ContractedService + Task nascem com ele).
+ */
+interface ServiceActivationRef {
+  clientId: string;
+  space: SpaceId;
+  startDate: Date;
+  contractId?: string | null;
+  proposalId?: string | null;
+}
+
 async function activateOneService(
-  contract: ContractDTO,
+  ref: ServiceActivationRef,
   serviceId: string,
-  space: SpaceId,
 ): Promise<void> {
   const service = await prisma.service.findFirst({
     where: { id: serviceId },
@@ -494,18 +513,18 @@ async function activateOneService(
 
   await createContractedService(
     {
-      clientId: contract.clientId,
-      contractId: contract.id,
+      clientId: ref.clientId,
+      contractId: ref.contractId ?? null,
+      proposalId: ref.proposalId ?? null,
       serviceId: service.id,
       serviceName: service.name,
     },
-    space,
+    ref.space,
   );
 
   const templates = await listActivityTemplates(service.id);
   if (templates.length === 0) return;
 
-  const contractStartDate = new Date(contract.startDate);
   const templateIdToTaskId = new Map<string, string>();
 
   for (const template of templates) {
@@ -513,17 +532,18 @@ async function activateOneService(
       {
         title: template.title,
         description: template.description ?? undefined,
-        clientId: contract.clientId,
-        dueDate: computeDueDate(contractStartDate, template.dayOffset)
+        clientId: ref.clientId,
+        dueDate: computeDueDate(ref.startDate, template.dayOffset)
           .toISOString()
           .slice(0, 10),
         teamRoleId: template.teamRoleId ?? undefined,
         slaHours: template.slaHours ?? undefined,
         approvalType: template.approvalType,
-        contractId: contract.id,
+        contractId: ref.contractId ?? undefined,
+        proposalId: ref.proposalId ?? undefined,
       },
       undefined,
-      space,
+      ref.space,
     );
     templateIdToTaskId.set(template.id, task.id);
   }
@@ -533,7 +553,49 @@ async function activateOneService(
     templateIdToTaskId,
   );
   for (const { taskId, dependsOnTaskId } of dependencies) {
-    await updateTask(taskId, { dependsOnId: dependsOnTaskId }, space);
+    await updateTask(taskId, { dependsOnId: dependsOnTaskId }, ref.space);
+  }
+}
+
+/**
+ * Libera os serviços de uma proposta AVULSA (sem recorrência) quando a
+ * cobrança de 24h é paga online no prazo — mesmo motor de tarefas do
+ * contrato, mas chaveado por proposta (não há contrato neste caminho).
+ * Idempotente: se já existe QUALQUER Task desta proposta, não reprocessa.
+ * `startDate` = data do pagamento (o relógio das atividades começa quando o
+ * serviço é efetivamente liberado). Silencioso: chamado do webhook de
+ * pagamento, nunca pode derrubar a baixa da fatura.
+ */
+export async function activateServicesForPaidProposal(
+  proposalId: string,
+  space: SpaceId,
+  paidAt: Date,
+): Promise<void> {
+  const alreadyActivated = await prisma.task.findFirst({
+    where: { proposalId, deletedAt: null },
+    select: { id: true },
+  });
+  if (alreadyActivated) return;
+
+  const proposal = await getProposal(proposalId, space);
+  if (!proposal || !proposal.clientId) return;
+
+  const serviceIds = await resolveServiceIds(proposal.items);
+  const ref: ServiceActivationRef = {
+    clientId: proposal.clientId,
+    space,
+    startDate: paidAt,
+    proposalId,
+  };
+  for (const serviceId of serviceIds) {
+    try {
+      await activateOneService(ref, serviceId);
+    } catch (err) {
+      console.error(
+        `[contratos] Falha ao liberar o serviço ${serviceId} da proposta avulsa ${proposalId}:`,
+        err,
+      );
+    }
   }
 }
 

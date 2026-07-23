@@ -17,6 +17,9 @@ import {
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { sendEmail } from "@/lib/email/sender";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
+import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
+import { getProposal } from "@/lib/propostas/repository";
+import { isRecurringProposalItem } from "@/lib/propostas/types";
 import { chargeEmail } from "./emails";
 import type { CobrancaView, BillingCycleResult } from "./types";
 
@@ -232,16 +235,49 @@ export async function settleInvoiceFromApprovedPayment(
   const invoiceId = reference.slice("invoice:".length);
   const inv = await prisma.invoice.findUnique({
     where: { id: invoiceId },
-    select: { id: true, status: true, clientId: true },
+    select: {
+      id: true,
+      status: true,
+      clientId: true,
+      proposalId: true,
+      dueDate: true,
+      space: true,
+    },
   });
   if (!inv) return false;
+  const paidAt = new Date();
   if (inv.status !== "PAID") {
     await prisma.invoice.update({
       where: { id: inv.id },
-      data: { status: "PAID", paidAt: new Date(), paymentId },
+      data: { status: "PAID", paidAt, paymentId },
     });
   }
   await reevaluateClientBillingBlock(inv.clientId);
+
+  // Liberação do serviço avulso: a fatura veio de uma proposta SEM
+  // recorrência (não tem contrato) e foi paga ONLINE dentro da validade de
+  // 24h → libera o serviço e cria as tarefas de atividade dos responsáveis.
+  // Fora do prazo (paidAt > dueDate) NÃO libera — a cobrança expirou (a
+  // equipe reenvia uma nova). Recorrente/híbrido não passam por aqui: são
+  // liberados na assinatura do contrato. Silencioso: erro na liberação não
+  // pode reverter a baixa da fatura (nunca devolvemos 5xx pro MP).
+  if (inv.proposalId && isSpaceId(inv.space) && paidAt <= inv.dueDate) {
+    try {
+      const proposal = await getProposal(inv.proposalId, inv.space);
+      if (proposal && !isRecurringProposalItem(proposal.items[0])) {
+        await activateServicesForPaidProposal(
+          inv.proposalId,
+          inv.space,
+          paidAt,
+        );
+      }
+    } catch (err) {
+      console.error(
+        `[cobranca] Falha ao liberar serviço avulso da proposta ${inv.proposalId}:`,
+        err,
+      );
+    }
+  }
   return true;
 }
 
@@ -318,5 +354,55 @@ export async function runBillingCycle(
     blocked++;
   }
 
-  return { space, charged, blocked };
+  // (c) Expirar cobranças avulsas de 24h não pagas: fatura a receber de uma
+  // proposta SEM recorrência, ainda pendente, com o prazo (dueDate = aceite +
+  // 24h) já vencido → cancela a fatura e marca a proposta como Expirada; o
+  // serviço NÃO é liberado (decisão 2026-07-23). O gate de paidAt<=dueDate no
+  // settle já impede a liberação por pagamento tardio; este passo só fecha o
+  // ciclo (status). Faturas de setup de contratos recorrentes têm proposalId
+  // mas a proposta é recorrente → não entram aqui.
+  const now = new Date();
+  const staleCharges = await prisma.invoice.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      type: "RECEIVABLE",
+      status: "PENDING",
+      deletedAt: null,
+      proposalId: { not: null },
+      dueDate: { lt: now },
+    },
+    select: { id: true, proposalId: true },
+  });
+  let expired = 0;
+  for (const charge of staleCharges) {
+    if (!charge.proposalId) continue;
+    try {
+      const proposal = await getProposal(
+        charge.proposalId,
+        isSpaceId(space) ? space : undefined,
+      );
+      if (!proposal || isRecurringProposalItem(proposal.items[0])) continue;
+      if (proposal.status !== "ACCEPTED") continue;
+      await prisma.$transaction([
+        prisma.invoice.update({
+          where: { id: charge.id },
+          data: { status: "CANCELLED" },
+        }),
+        prisma.proposal.update({
+          where: { id: charge.proposalId },
+          data: { status: "EXPIRED" },
+        }),
+      ]);
+      expired++;
+    } catch (err) {
+      console.error(
+        "[cobranca] falha ao expirar cobrança avulsa",
+        charge.id,
+        err,
+      );
+    }
+  }
+
+  return { space, charged, blocked, expired };
 }

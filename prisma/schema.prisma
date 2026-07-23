@@ -309,6 +309,10 @@ model Task {
   slaHours     Int? // prazo informativo de atendimento
   approvalType ApprovalType @default(NONE)
   contractId   String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
+  // Origem alternativa (2026-07-23): serviço avulso (proposta SEM recorrência)
+  // liberado ao pagar a cobrança de 24h — não gera contrato, então a ativação
+  // é chaveada por esta proposta (soft-FK + idempotência), igual ao contractId.
+  proposalId   String?
   createdById      String?
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
@@ -320,6 +324,7 @@ model Task {
 
   @@index([tenantId, space, status, position])
   @@index([assigneeId])
+  @@index([proposalId])
 }
 
 // Quem executou um trecho de tempo cronometrado. Permite distinguir a jornada
@@ -906,6 +911,7 @@ model ContractedService {
   space       String                  @default("marketing")
   clientId    String
   contractId  String? // soft-FK -> Contract de origem (também usado pra idempotência da ativação)
+  proposalId  String? // soft-FK -> Proposal de origem quando avulso (sem contrato); idempotência da ativação por pagamento
   serviceId   String // soft-FK -> Service (catálogo)
   serviceName String
   status      ContractedServiceStatus @default(ACTIVE)

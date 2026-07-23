@@ -42,4 +42,6 @@ export interface BillingCycleResult {
   space: string;
   charged: number;
   blocked: number;
+  /** Cobranças avulsas de 24h que venceram sem pagamento (proposta → Expirada). */
+  expired: number;
 }

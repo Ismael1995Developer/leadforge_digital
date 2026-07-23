@@ -59,14 +59,16 @@ export async function listContractedServicesByContract(
 }
 
 /**
- * Idempotente por (contractId, serviceId): se a ativação já gerou este
- * serviço contratado pra este contrato, retorna o existente em vez de
- * duplicar (protege contra reprocessamento do orquestrador de ativação).
+ * Idempotente por (contractId, serviceId) ou (proposalId, serviceId): se a
+ * ativação já gerou este serviço contratado pra este contrato/proposta,
+ * retorna o existente em vez de duplicar (protege contra reprocessamento do
+ * orquestrador de ativação — contrato assinado OU cobrança avulsa paga).
  */
 export async function createContractedService(
   input: {
     clientId: string;
     contractId?: string | null;
+    proposalId?: string | null;
     serviceId: string;
     serviceName: string;
   },
@@ -74,10 +76,12 @@ export async function createContractedService(
 ): Promise<ContractedServiceDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
 
-  if (input.contractId) {
+  if (input.contractId || input.proposalId) {
     const existing = await prisma.contractedService.findFirst({
       where: {
-        contractId: input.contractId,
+        ...(input.contractId
+          ? { contractId: input.contractId }
+          : { proposalId: input.proposalId }),
         serviceId: input.serviceId,
         deletedAt: null,
       },
@@ -91,6 +95,7 @@ export async function createContractedService(
       space,
       clientId: input.clientId,
       contractId: input.contractId ?? null,
+      proposalId: input.proposalId ?? null,
       serviceId: input.serviceId,
       serviceName: input.serviceName,
     },

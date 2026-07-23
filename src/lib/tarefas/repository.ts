@@ -179,7 +179,7 @@ export async function getTask(
 }
 
 export async function createTask(
-  input: TaskCreateInput & Partial<Pick<Task, "contractId">>,
+  input: TaskCreateInput & Partial<Pick<Task, "contractId" | "proposalId">>,
   userId?: string,
   spaceOverride?: SpaceId,
 ): Promise<TaskDTO> {

@@ -35,11 +35,11 @@ export interface PricingSettingsDTO
  * — ver computeCostPerHour em repository.ts.
  */
 export interface CostPerHourDTO {
-  /** Soma das faturas PAYABLE recorrentes (Financeiro) em valor mensal equivalente. */
+  /** Gasto recorrente do ano corrente (faturas PAYABLE recorrentes) ÷ 12. */
   monthlyOperationalCost: number;
   productiveHoursMonth: number;
   /** custo operacional mensal ÷ horas produtivas (null se horas = 0). */
   baseCostPerHour: number | null;
-  /** Quantidade de faturas recorrentes consideradas. */
+  /** Quantidade de despesas recorrentes (séries únicas) consideradas no ano. */
   sharedExpenseCount: number;
 }

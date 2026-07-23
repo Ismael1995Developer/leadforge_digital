@@ -8,6 +8,7 @@
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
+import { getActiveSpaceId } from "@/lib/spaces/server";
 import { simulate } from "./simulacao";
 import type { ServicePriceVersionDTO } from "./catalogo-types";
 
@@ -116,18 +117,21 @@ export async function recalculateServicePrice(
 }
 
 /**
- * Recalcula todos os serviços ativos (todos os espaços — parâmetros de
- * precificação são globais do tenant). Usado pelo cron mensal e disponível
- * para acionamento manual. Erros por serviço (ex.: sem custo/hora calculado)
- * não interrompem os demais.
+ * Recalcula todos os serviços ativos DO ESPAÇO ATIVO (ajuste 2026-07-22:
+ * cada aba é um sistema independente — parâmetros e custo por hora são por
+ * espaço, então recalcular um serviço de outro espaço usaria contexto
+ * errado). Usado pelo cron mensal e disponível para acionamento manual.
+ * Erros por serviço (ex.: sem custo/hora calculado) não interrompem os
+ * demais.
  */
 export async function recalculateAllPrices(): Promise<{
   checked: number;
   changed: number;
   errors: number;
 }> {
+  const space = await getActiveSpaceId();
   const services = await prisma.service.findMany({
-    where: { tenantId: TENANT_ID, active: true, deletedAt: null },
+    where: { tenantId: TENANT_ID, space, active: true, deletedAt: null },
     select: { id: true },
   });
 
@@ -143,17 +147,35 @@ export async function recalculateAllPrices(): Promise<{
   return { checked: services.length, changed, errors };
 }
 
-/** Histórico global de versões de preço (Configurações → Precificação). */
+/** Página do histórico de versões de preço (Configurações → Precificação). */
+export interface PriceVersionPageDTO {
+  versions: ServicePriceVersionDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * Histórico de versões de preço DO ESPAÇO ATIVO, paginado (mais recentes
+ * primeiro). `page` é 1-based; `total` permite a UI montar o paginador.
+ */
 export async function listAllPriceVersions(
-  limit = 100,
-): Promise<ServicePriceVersionDTO[]> {
-  const rows = await prisma.servicePriceVersion.findMany({
-    where: { tenantId: TENANT_ID },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-    include: { service: { select: { name: true } } },
-  });
-  return rows.map((v) => ({
+  page = 1,
+  pageSize = 20,
+): Promise<PriceVersionPageDTO> {
+  const space = await getActiveSpaceId();
+  const where = { tenantId: TENANT_ID, service: { space } };
+  const [total, rows] = await Promise.all([
+    prisma.servicePriceVersion.count({ where }),
+    prisma.servicePriceVersion.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      include: { service: { select: { name: true } } },
+    }),
+  ]);
+  const versions = rows.map((v) => ({
     id: v.id,
     serviceId: v.serviceId,
     serviceName: v.service.name,
@@ -165,4 +187,5 @@ export async function listAllPriceVersions(
     reason: v.reason,
     createdAt: v.createdAt.toISOString(),
   }));
+  return { versions, total, page, pageSize };
 }

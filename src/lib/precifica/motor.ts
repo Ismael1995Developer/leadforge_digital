@@ -7,10 +7,11 @@
  *   4. reserva = preliminar × %reserva; custo total = preliminar + reserva
  *   5. preço-base = custo total ÷ (1 − margem − impostos − comissão)
  *   6. preço final = base − desconto; recalcula margem
- * Gera 3 preços: mínimo (margem mínima), recomendado (margem padrão), premium.
- * O adicional de SLA (§12.1) incide SÓ sobre o premium — é o valor de "pague
- * mais para priorizar": ao selecionar um SLA com urgência (Prioritário/
- * Urgente/Crítico), o premium sobe proporcionalmente; mínimo/recomendado
+ * Gera 3 preços: mínimo (margem mínima), recomendado (margem padrão) e
+ * premium = MESMA margem padrão com o adicional de SLA por cima (§12.1,
+ * ajuste 2026-07-22): é o preço de prioridade — "pague mais para priorizar".
+ * Com SLA Normal (0%) premium e recomendado coincidem; com Prioritário/
+ * Urgente/Crítico o premium sobe proporcionalmente, e mínimo/recomendado
  * ficam no ritmo normal, sem o adicional.
  *
  * Precificação por componente (Fase 3 do catálogo dinâmico, §4/§6): quando o
@@ -28,6 +29,12 @@
 
 import { BadRequestError } from "@/lib/api";
 
+/**
+ * Modo de arredondamento do preço final — opções fixas (sem valor livre, que
+ * permitia múltiplos quebrados e desestruturava o cálculo).
+ */
+export type RoundingMode = "NONE" | "MULT_5" | "MULT_10" | "EVEN" | "ODD";
+
 /** Contexto já resolvido do banco (custos e percentuais). */
 export interface QuoteContext {
   /** custo-base por hora (custo operacional ÷ horas produtivas). */
@@ -40,7 +47,7 @@ export interface QuoteContext {
   minimumMargin: number; // fração
   taxRate: number; // fração
   commission: number; // fração
-  roundingRule: number; // múltiplos de N reais (0 = sem arredondamento)
+  roundingMode: RoundingMode; // como fechar o preço final
 }
 
 /**
@@ -101,10 +108,21 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-/** Arredonda para o múltiplo de `rule` mais próximo (0 = sem arredondamento). */
-function roundToRule(n: number, rule: number): number {
-  if (!rule || rule <= 0) return round2(n);
-  return Math.round(n / rule) * rule;
+/** Fecha o preço conforme o modo escolhido nos parâmetros. */
+function roundPrice(n: number, mode: RoundingMode): number {
+  switch (mode) {
+    case "MULT_5":
+      return Math.round(n / 5) * 5;
+    case "MULT_10":
+      return Math.round(n / 10) * 10;
+    case "EVEN":
+      return Math.round(n / 2) * 2;
+    case "ODD":
+      // inteiro ímpar mais próximo (nunca abaixo de R$ 1)
+      return Math.max(1, Math.round((n - 1) / 2) * 2 + 1);
+    default:
+      return round2(n);
+  }
 }
 
 /**
@@ -181,24 +199,22 @@ export function computeQuote(
   const reserve = preliminaryCost * ctx.operationalReserve;
   const totalCost = preliminaryCost + reserve;
 
-  const maxViableMargin = 1 - ctx.taxRate - ctx.commission - 0.001;
-  const premiumMargin = Math.min(
-    ctx.defaultMargin + (ctx.defaultMargin - ctx.minimumMargin),
-    Math.max(ctx.defaultMargin, maxViableMargin),
-  );
-
+  // Premium usa a MESMA margem padrão do recomendado; o que o diferencia é o
+  // adicional de SLA aplicado por cima (ajuste 2026-07-22 — antes usava uma
+  // margem extrapolada padrão+(padrão−mínima), que inflava o premium mesmo
+  // sem urgência nenhuma).
   const prices = {
-    minimo: roundToRule(
+    minimo: roundPrice(
       basePriceForMargin(totalCost, ctx.minimumMargin, ctx),
-      ctx.roundingRule,
+      ctx.roundingMode,
     ),
-    recomendado: roundToRule(
+    recomendado: roundPrice(
       basePriceForMargin(totalCost, ctx.defaultMargin, ctx),
-      ctx.roundingRule,
+      ctx.roundingMode,
     ),
-    premium: roundToRule(
-      basePriceForMargin(totalCost, premiumMargin, ctx) * (1 + ctx.slaPct),
-      ctx.roundingRule,
+    premium: roundPrice(
+      basePriceForMargin(totalCost, ctx.defaultMargin, ctx) * (1 + ctx.slaPct),
+      ctx.roundingMode,
     ),
   };
 
@@ -231,7 +247,8 @@ export function computeQuote(
     margins: {
       minima: ctx.minimumMargin,
       padrao: ctx.defaultMargin,
-      premium: premiumMargin,
+      // premium usa a mesma margem padrão — o diferencial é o adicional de SLA
+      premium: ctx.defaultMargin,
     },
     taxRate: ctx.taxRate,
     commission: ctx.commission,

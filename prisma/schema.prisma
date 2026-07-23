@@ -1756,7 +1756,11 @@ model EditorialReminderSettings {
 // global diferente por tipo de cliente.
 model PricingSettings {
   id                   String   @id @default(cuid())
-  tenantId             String   @unique @default("leadforge")
+  tenantId             String   @default("leadforge")
+  // Cada espaço é um sistema independente (ajuste 2026-07-22): parâmetros,
+  // custo por hora e preços de um espaço não interferem nos dos outros. A
+  // linha global antiga vira a do espaço padrão (marketing) via default.
+  space                String   @default("marketing")
   // Horas REAIS vendáveis por mês (desconta admin, reuniões, prospecção, etc.).
   productiveHoursMonth Decimal  @default(0) @db.Decimal(8, 2)
   defaultMargin        Decimal  @default(0.35) @db.Decimal(5, 4) // margem do preço recomendado (fração 0-1)
@@ -1764,9 +1768,15 @@ model PricingSettings {
   operationalReserve   Decimal  @default(0.10) @db.Decimal(5, 4) // % p/ imprevistos/retrabalho/risco
   defaultTaxRate       Decimal  @default(0.06) @db.Decimal(5, 4) // imposto estimado sobre a venda
   defaultCommission    Decimal  @default(0) @db.Decimal(5, 4) // comissão comercial padrão
-  roundingRule         Int      @default(10) // arredondar preço final p/ múltiplos de N reais (0 = sem)
+  // Modo de arredondamento do preço final — seletor fixo (NONE | MULT_5 |
+  // MULT_10 | EVEN | ODD), sem valor livre para não quebrar a estrutura do
+  // cálculo. Substitui `roundingRule`.
+  roundingMode         String   @default("MULT_10")
+  roundingRule         Int      @default(10) // LEGADO: múltiplos de N reais — substituído por roundingMode (mantido p/ dados antigos)
   updatedById          String?
   updatedAt            DateTime @updatedAt
+
+  @@unique([tenantId, space])
 }
 
 // Áreas técnicas, categorias de serviço e complexidade são constantes fixas em

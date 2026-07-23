@@ -36,6 +36,10 @@ export const pricingSettingsSchema = z.object({
   operationalReserve: fraction,
   defaultTaxRate: fraction,
   defaultCommission: fraction,
+  // Seletor fixo de arredondamento do preço final (sem valor livre).
+  roundingMode: z.enum(["NONE", "MULT_5", "MULT_10", "EVEN", "ODD"]).optional(),
+  // LEGADO: múltiplos de N reais — aceito por compatibilidade, não usado
+  // pelo motor (substituído por roundingMode).
   roundingRule: z.preprocess(
     (v) => (v === "" || v == null ? undefined : Number(v)),
     z.number().int().min(0).max(1000).optional(),

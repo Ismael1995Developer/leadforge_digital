@@ -1,6 +1,9 @@
 /**
- * GET/PUT /api/painel/precifica/settings — parâmetros globais de precificação
- * (singleton por tenant). Admin-only (config financeira). Ver lib/precifica.
+ * GET/PUT /api/painel/precifica/settings — parâmetros de precificação do
+ * espaço ativo (um registro por espaço). Admin-only (config financeira).
+ * O PUT também recalcula os preços dos serviços do espaço na sequência —
+ * mudou margem/horas/arredondamento, o catálogo sincroniza na hora (as
+ * versões ficam no histórico; propostas/contratos emitidos não mudam).
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -10,6 +13,7 @@ import {
   getPricingSettings,
   updatePricingSettings,
 } from "@/lib/precifica/repository";
+import { recalculateAllPrices } from "@/lib/precifica/versioning";
 import { pricingSettingsSchema } from "@/lib/precifica/validation";
 
 export const runtime = "nodejs";
@@ -37,7 +41,15 @@ export async function PUT(req: NextRequest) {
       );
     }
     const settings = await updatePricingSettings(parsed.data, user.id);
-    return NextResponse.json({ settings });
+    // Sincroniza o catálogo com os novos parâmetros. Falha aqui não desfaz o
+    // save (os parâmetros já valem); reporta zerado e o cron/próximo save
+    // cobre.
+    const recalc = await recalculateAllPrices().catch(() => ({
+      checked: 0,
+      changed: 0,
+      errors: 0,
+    }));
+    return NextResponse.json({ settings, recalc });
   } catch (error) {
     return handleApiError(error);
   }

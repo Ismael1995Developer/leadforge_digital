@@ -91,7 +91,9 @@ export function ParametrosTab() {
   const [cost, setCost] = useState<CostPerHourDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  // Mensagem de sucesso — inclui quantos preços do catálogo o recálculo
+  // automático atualizou junto com o save.
+  const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadCost = useCallback(() => {
@@ -123,7 +125,7 @@ export function ParametrosTab() {
     if (!form) return;
     setSaving(true);
     setError(null);
-    setSaved(false);
+    setSaved(null);
     try {
       const pct = (v: string) => (Number(v) || 0) / 100;
       const res = await fetch("/api/painel/precifica/settings", {
@@ -142,8 +144,13 @@ export function ParametrosTab() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Erro ao salvar");
       setForm(toForm(json.settings));
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      const changed = json.recalc?.changed ?? 0;
+      setSaved(
+        changed > 0
+          ? `Salvo! ${changed} preço(s) de serviço recalculados.`
+          : "Salvo! Nenhum preço de serviço precisou mudar.",
+      );
+      setTimeout(() => setSaved(null), 5000);
       loadCost();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao salvar");
@@ -313,11 +320,11 @@ export function ParametrosTab() {
           className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
         >
           {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-          {saving ? "Salvando…" : "Salvar parâmetros"}
+          {saving ? "Salvando e recalculando preços…" : "Salvar parâmetros"}
         </button>
         {saved && (
           <span className="inline-flex items-center gap-1.5 text-xs text-emerald-300">
-            <Check className="h-3.5 w-3.5" /> Salvo!
+            <Check className="h-3.5 w-3.5" /> {saved}
           </span>
         )}
       </div>

@@ -63,18 +63,22 @@ function toSettingsDTO(s: PricingSettings): PricingSettingsDTO {
 }
 
 /**
- * Espaço dono dos parâmetros/custo: o espaço ativo do painel. Cada aba é um
- * sistema independente (ajuste 2026-07-22) — uma não interfere na outra. A
- * aba de finanças pessoais não precifica; cai no espaço padrão por segurança.
+ * Espaço dono dos parâmetros/custo: o espaço ativo do painel (ou o
+ * `spaceOverride` explícito — usado por cron/execuções fora do request do
+ * painel). Cada aba é um sistema independente (ajuste 2026-07-22) — uma não
+ * interfere na outra. A aba de finanças pessoais não precifica; cai no
+ * espaço padrão por segurança.
  */
-async function activePricingSpace(): Promise<string> {
-  const active = await getActiveSpaceId();
+async function activePricingSpace(spaceOverride?: string): Promise<string> {
+  const active = spaceOverride ?? (await getActiveSpaceId());
   return active === PERSONAL_SPACE ? DEFAULT_SPACE : active;
 }
 
 /** Lê os parâmetros do espaço ativo, criando com defaults se não existir. */
-export async function getPricingSettings(): Promise<PricingSettingsDTO> {
-  const space = await activePricingSpace();
+export async function getPricingSettings(
+  spaceOverride?: string,
+): Promise<PricingSettingsDTO> {
+  const space = await activePricingSpace(spaceOverride);
   const existing = await prisma.pricingSettings.findUnique({
     where: { tenantId_space: { tenantId: TENANT_ID, space } },
   });
@@ -145,15 +149,17 @@ export async function updatePricingSettings(
  * `recurringGroupId` não contam em duplicata. Recalculado a cada leitura —
  * qualquer alteração no Financeiro reflete aqui na hora.
  */
-export async function computeCostPerHour(): Promise<CostPerHourDTO> {
+export async function computeCostPerHour(
+  spaceOverride?: string,
+): Promise<CostPerHourDTO> {
   const now = new Date();
   const yearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
   const nextYearStart = new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 1));
 
-  const space = await activePricingSpace();
+  const space = await activePricingSpace(spaceOverride);
 
   const [settings, payables] = await Promise.all([
-    getPricingSettings(),
+    getPricingSettings(spaceOverride),
     prisma.invoice.findMany({
       where: {
         tenantId: TENANT_ID,

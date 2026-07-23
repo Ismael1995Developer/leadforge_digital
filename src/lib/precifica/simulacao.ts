@@ -89,10 +89,13 @@ export interface SimulationResult extends QuoteResult {
 
 export async function simulate(
   input: SimulationInput,
+  // Espaço explícito para execuções fora do request do painel (cron/rotinas
+  // em lote) — no painel fica ausente e o espaço ativo do cookie manda.
+  spaceOverride?: string,
 ): Promise<SimulationResult> {
   const [settings, cost] = await Promise.all([
-    getPricingSettings(),
-    computeCostPerHour(),
+    getPricingSettings(spaceOverride),
+    computeCostPerHour(spaceOverride),
   ]);
 
   if (cost.baseCostPerHour == null || cost.baseCostPerHour <= 0) {

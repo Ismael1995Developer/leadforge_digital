@@ -235,6 +235,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
     id: s.id,
     name: s.name,
     minPrice: s.minPrice,
+    category: serviceCategoryName(s),
   }));
 
   const deleteService = async (id: string) => {

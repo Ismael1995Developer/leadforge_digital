@@ -231,6 +231,17 @@ function todayStr(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/**
+ * Validade da cobrança avulsa: exatamente 24h a partir de agora (do aceite).
+ * ISO com hora — o Financeiro grava `new Date(dueDate)` sem revalidar o
+ * formato date-only da API (chamada interna), então a precisão do prazo é
+ * mantida. Ver syncProposalInvoice / settle de cobrança.
+ */
+const AVULSO_CHARGE_HOURS = 24;
+function chargeExpiryIso(): string {
+  return new Date(Date.now() + AVULSO_CHARGE_HOURS * 3600 * 1000).toISOString();
+}
+
 /** Cadências válidas de cobrança recorrente do Financeiro (sem BIWEEKLY, que
  *  o Zod de `billingCadence` já nunca permite gravar aqui — só estreita o
  *  tipo pro TS, já que `ProposalDTO.billingCadence` herda o enum completo do
@@ -275,6 +286,11 @@ async function syncProposalInvoice(
   proposal: ProposalDTO,
   userId?: string,
   contractId?: string,
+  // Espaço da proposta — sem isso o createInvoice cai no getActiveSpaceId
+  // (cookie), que no aceite PÚBLICO não existe → a fatura ia parar no espaço
+  // padrão (marketing) mesmo para propostas de outro espaço. Passar explícito
+  // garante que a fatura (e a liberação avulsa por ela) fica no espaço certo.
+  space?: SpaceId,
 ): Promise<void> {
   const existing = await prisma.invoice.findFirst({
     where: { proposalId: proposal.id, deletedAt: null },
@@ -309,6 +325,7 @@ async function syncProposalInvoice(
         lineType: "RECURRING_FEE",
       },
       userId,
+      space,
     );
   }
 
@@ -328,7 +345,10 @@ async function syncProposalInvoice(
           ? `${proposal.title} — Implantação`
           : proposal.title,
         amount: setupAmount,
-        dueDate: nextMonthStr(),
+        // Avulso (sem recorrência): cobrança com validade de 24h — pago no
+        // prazo libera o serviço (ver settle de cobrança). Recorrente: a
+        // implantação vence no mês seguinte, como já era.
+        dueDate: recurring ? nextMonthStr() : chargeExpiryIso(),
         clientId: proposal.clientId ?? undefined,
         recurring: false,
         proposalId: proposal.id,
@@ -336,6 +356,7 @@ async function syncProposalInvoice(
         lineType: "SETUP",
       },
       userId,
+      space,
     );
   }
 }
@@ -485,33 +506,40 @@ export async function updateProposal(
   if (becameAccepted) {
     await notifyProposalEvent(PROPOSAL_ACCEPTED_AUTOMATION_TYPE, space, dto);
 
-    // Gera automaticamente um rascunho de contrato (Precifica Fase 8 —
-    // §15), reaproveitando as cláusulas atribuídas aos serviços da proposta.
-    // Nunca bloqueia o aceite: dados internos incompletos (ex.: CPF/CNPJ do
-    // cliente ainda sem cadastro) são comuns nesse momento — a equipe
-    // completa o cadastro e gera manualmente depois, como já era possível
-    // antes desta fase (ContractForm no painel). `space` já é o espaço
-    // correto da proposta (não o cookie de sessão, ausente no aceite público).
-    // Roda ANTES de syncProposalInvoice (Fase 9 — §16) pra poder vincular as
-    // faturas de setup/mensalidade ao contrato recém-criado (`contractId`).
+    // Serviço/combo SEM recorrência é AVULSO (decisão 2026-07-23): não gera
+    // contrato — só a cobrança de 24h. O serviço é liberado (e as tarefas de
+    // atividade criadas) quando essa cobrança é paga online no prazo, no
+    // settle do webhook de pagamento. Recorrente/híbrido seguem com contrato.
+    const recurring = isRecurringProposalItem(dto.items[0]);
+
+    // Recorrente/híbrido: gera automaticamente um rascunho de contrato
+    // (Precifica Fase 8 — §15), reaproveitando as cláusulas atribuídas aos
+    // serviços da proposta. Nunca bloqueia o aceite: dados internos
+    // incompletos (ex.: CPF/CNPJ do cliente ainda sem cadastro) são comuns
+    // nesse momento — a equipe completa e gera manualmente depois. `space` já
+    // é o espaço correto da proposta (não o cookie, ausente no aceite
+    // público). Roda ANTES de syncProposalInvoice (Fase 9 — §16) pra poder
+    // vincular as faturas de setup/mensalidade ao contrato (`contractId`).
     let contractId: string | undefined;
-    try {
-      const contract = await createContract(
-        {
-          proposalId: dto.id,
-          duration: toInvoiceCadence(dto.billingCadence) ?? "YEARLY",
-          startDate: todayStr(),
-          autoRenew: true,
-        },
-        userId,
-        space,
-      );
-      contractId = contract.id;
-    } catch {
-      // silencioso — ver comentário acima.
+    if (recurring) {
+      try {
+        const contract = await createContract(
+          {
+            proposalId: dto.id,
+            duration: toInvoiceCadence(dto.billingCadence) ?? "YEARLY",
+            startDate: todayStr(),
+            autoRenew: true,
+          },
+          userId,
+          space,
+        );
+        contractId = contract.id;
+      } catch {
+        // silencioso — ver comentário acima.
+      }
     }
 
-    await syncProposalInvoice(dto, userId, contractId);
+    await syncProposalInvoice(dto, userId, contractId, space);
     // Só promove o cliente a "Ativo" se o cadastro estiver completo pra
     // cobrança (documento válido + WhatsApp + endereço — ver
     // isClientBillingReady). Sem isso, a fatura/link de pagamento gerado

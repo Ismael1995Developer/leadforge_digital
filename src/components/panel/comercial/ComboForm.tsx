@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { AlertTriangle, Layers } from "lucide-react";
+import { AlertTriangle, Layers, Search } from "lucide-react";
 import { formatCurrencyValue, currencyToNumber } from "@/lib/currency";
 import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
 import { createComboSchema } from "@/lib/comercial/validation";
@@ -102,6 +102,14 @@ const readOnlyCls =
   "flex h-[38px] w-full items-center rounded-lg border border-white/5 bg-navy-950/30 px-3 text-sm text-navy-100/70";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
+/** Opções de ordenação da lista de serviços incluíveis no combo. */
+const COMBO_SVC_SORTS: { value: string; label: string }[] = [
+  { value: "name-asc", label: "Nome (A-Z)" },
+  { value: "name-desc", label: "Nome (Z-A)" },
+  { value: "price-asc", label: "Menor preço" },
+  { value: "price-desc", label: "Maior preço" },
+];
+
 export function ComboForm({
   initial,
   services,
@@ -109,7 +117,12 @@ export function ComboForm({
   onCancel,
 }: {
   initial?: ComboDTO;
-  services: { id: string; name: string; minPrice: number | null }[];
+  services: {
+    id: string;
+    name: string;
+    minPrice: number | null;
+    category?: string;
+  }[];
   onSuccess: (c: ComboDTO) => void;
   onCancel: () => void;
 }) {
@@ -119,6 +132,34 @@ export function ComboForm({
   const [quantities, setQuantities] = useState<Map<string, number>>(
     new Map(initial?.services.map((s) => [s.id, s.quantity]) ?? []),
   );
+  // Filtro/ordem da lista de serviços incluíveis (catálogo grande — 200+).
+  const [svcSearch, setSvcSearch] = useState("");
+  const [svcCategory, setSvcCategory] = useState("");
+  const [svcSort, setSvcSort] = useState("name-asc");
+
+  const svcCategoryOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of services) if (s.category) set.add(s.category);
+    return [...set].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [services]);
+
+  const visibleServices = useMemo(() => {
+    const q = svcSearch.trim().toLowerCase();
+    const filtered = services.filter((s) => {
+      if (q && !s.name.toLowerCase().includes(q)) return false;
+      if (svcCategory && s.category !== svcCategory) return false;
+      return true;
+    });
+    const [key, dir] = svcSort.split("-");
+    const mult = dir === "desc" ? -1 : 1;
+    return [...filtered].sort((a, b) => {
+      if (key === "price") {
+        return ((a.minPrice ?? 0) - (b.minPrice ?? 0)) * mult;
+      }
+      return a.name.localeCompare(b.name, "pt-BR") * mult;
+    });
+  }, [services, svcSearch, svcCategory, svcSort]);
+
   const [overridingPrice, setOverridingPrice] = useState(false);
   const [pricing, setPricing] = useState<ComboPricing | null>(null);
   const [pricingLoading, setPricingLoading] = useState(false);
@@ -569,42 +610,87 @@ export function ComboForm({
             Nenhum serviço cadastrado ainda. Crie serviços para compor combos.
           </p>
         ) : (
-          <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-navy-950/40 p-2">
-            {services.map((s) => {
-              const checked = quantities.has(s.id);
-              return (
-                <div
-                  key={s.id}
-                  className="flex items-center justify-between gap-2 rounded px-2 py-1 text-sm text-navy-100/80 hover:bg-white/5"
+          <>
+            {/* Filtros da lista (busca / categoria / ordem) */}
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[160px] flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-navy-100/40" />
+                <input
+                  type="text"
+                  value={svcSearch}
+                  onChange={(e) => setSvcSearch(e.target.value)}
+                  placeholder="Buscar serviço…"
+                  className="w-full rounded-lg border border-white/10 bg-navy-950/60 py-1.5 pl-8 pr-2 text-xs text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
+                />
+              </div>
+              {svcCategoryOptions.length > 0 && (
+                <select
+                  value={svcCategory}
+                  onChange={(e) => setSvcCategory(e.target.value)}
+                  className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1.5 text-xs text-white focus:border-orange-400/60 focus:outline-none"
                 >
-                  <label className="flex flex-1 cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 accent-orange-500"
-                      checked={checked}
-                      onChange={() => toggle(s.id)}
-                    />
-                    {s.name}
-                    {s.minPrice != null && (
-                      <span className="text-[11px] text-navy-100/30">
-                        mín {formatCurrencyValue(s.minPrice)}
-                      </span>
+                  <option value="">Todas as categorias</option>
+                  {svcCategoryOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                value={svcSort}
+                onChange={(e) => setSvcSort(e.target.value)}
+                className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1.5 text-xs text-white focus:border-orange-400/60 focus:outline-none"
+              >
+                {COMBO_SVC_SORTS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-navy-950/40 p-2">
+              {visibleServices.length === 0 && (
+                <p className="px-2 py-3 text-center text-xs text-navy-100/40">
+                  Nenhum serviço encontrado com esses filtros.
+                </p>
+              )}
+              {visibleServices.map((s) => {
+                const checked = quantities.has(s.id);
+                return (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between gap-2 rounded px-2 py-1 text-sm text-navy-100/80 hover:bg-white/5"
+                  >
+                    <label className="flex flex-1 cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-orange-500"
+                        checked={checked}
+                        onChange={() => toggle(s.id)}
+                      />
+                      {s.name}
+                      {s.minPrice != null && (
+                        <span className="text-[11px] text-navy-100/30">
+                          mín {formatCurrencyValue(s.minPrice)}
+                        </span>
+                      )}
+                    </label>
+                    {checked && (
+                      <input
+                        type="number"
+                        min="1"
+                        value={quantities.get(s.id) ?? 1}
+                        onChange={(e) => setQty(s.id, Number(e.target.value))}
+                        className="w-16 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-center text-xs text-white focus:border-orange-400/60 focus:outline-none"
+                        title="Quantidade"
+                      />
                     )}
-                  </label>
-                  {checked && (
-                    <input
-                      type="number"
-                      min="1"
-                      value={quantities.get(s.id) ?? 1}
-                      onChange={(e) => setQty(s.id, Number(e.target.value))}
-                      className="w-16 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-center text-xs text-white focus:border-orange-400/60 focus:outline-none"
-                      title="Quantidade"
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
 

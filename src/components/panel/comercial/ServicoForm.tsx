@@ -263,6 +263,10 @@ export function ServicoForm({
 
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quote, setQuote] = useState<QuoteState | null>(null);
+  // Motivo da simulação não ter retornado preço (ex.: sem custo/hora no
+  // espaço, erro do servidor) — mostrado abaixo dos campos em vez de deixar
+  // os preços em "—" sem explicação.
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const watchedArea = watch("technicalAreaId");
@@ -433,6 +437,7 @@ export function ServicoForm({
       : 0;
     if (hours <= 0 && validComponents.length === 0) {
       setQuote(null);
+      setQuoteError(null);
       return;
     }
 
@@ -468,7 +473,15 @@ export function ServicoForm({
                 : undefined,
           }),
         });
-        if (!res.ok) throw new Error();
+        if (!res.ok) {
+          // Erros esperados vêm como { error } (ex.: "Sem custo por hora
+          // calculado..."); sem corpo legível, cai na mensagem genérica.
+          const j = await res.json().catch(() => null);
+          throw new Error(
+            j?.error ??
+              `Erro ${res.status} ao simular o preço — tente novamente.`,
+          );
+        }
         const { result } = await res.json();
         setQuote({
           prices: result.prices,
@@ -476,6 +489,7 @@ export function ServicoForm({
           taxRate: result.taxRate,
           commission: result.commission,
         });
+        setQuoteError(null);
         setValue("minPrice", formatCurrencyValue(result.prices.minimo));
         setValue("premiumPrice", formatCurrencyValue(result.prices.premium));
         if (!overridingPrice) {
@@ -484,8 +498,13 @@ export function ServicoForm({
             formatCurrencyValue(result.prices.recomendado),
           );
         }
-      } catch {
+      } catch (e) {
         setQuote(null);
+        setQuoteError(
+          e instanceof Error && e.message
+            ? e.message
+            : "Não foi possível calcular o preço agora.",
+        );
       } finally {
         setQuoteLoading(false);
       }
@@ -866,6 +885,12 @@ export function ServicoForm({
           </div>
         </div>
       </div>
+
+      {!quote && !quoteLoading && quoteError && (
+        <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          {quoteError}
+        </p>
+      )}
 
       <div>
         <label className={labelCls} htmlFor="description">

@@ -11,10 +11,45 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
+import { recalculateAllPrices } from "@/lib/precifica/versioning";
 import type { InvoiceDTO, InvoiceListFilters, FinanceStats } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
+
+// ---------------------------------------------------------------------------
+// Sincronização com o Precifica: as despesas recorrentes da EMPRESA (PAYABLE,
+// sem cliente) formam o custo operacional/hora do espaço. Sempre que uma
+// delas muda de verdade (criada, valor/vencimento editado, cancelada,
+// excluída), os preços do catálogo do espaço são recalculados na hora —
+// mesmo mecanismo do cron mensal, com versão no histórico só quando o preço
+// realmente muda. Marcar como pago NÃO dispara (não altera a soma anual).
+// ---------------------------------------------------------------------------
+
+/** A fatura entra no custo operacional do Precifica? */
+function affectsOperationalCost(inv: {
+  type: string;
+  recurring: boolean;
+  clientId: string | null;
+}): boolean {
+  return inv.type === "PAYABLE" && inv.recurring && !inv.clientId;
+}
+
+/**
+ * Recalcula o catálogo do espaço da fatura. Silencioso de propósito: falha
+ * no recálculo não pode quebrar o lançamento financeiro (o cron mensal e o
+ * próximo save de parâmetros cobrem).
+ */
+async function recalcPricesForSpace(space: string): Promise<void> {
+  try {
+    await recalculateAllPrices(space);
+  } catch (err) {
+    console.error(
+      "[financeiro] Falha ao recalcular preços após mudança de despesa:",
+      err,
+    );
+  }
+}
 
 type InvoiceWithClient = Invoice & {
   client?: { companyName: string; billingBlocked?: boolean } | null;
@@ -150,6 +185,9 @@ export async function createInvoice(
     }
   }
 
+  // Despesa nova da empresa muda o custo/hora → sincroniza o catálogo.
+  if (affectsOperationalCost(i)) await recalcPricesForSpace(i.space);
+
   return toInvoiceDTO({
     ...i,
     recurringSpawned: i.recurringSpawned || spawnedCount > 0,
@@ -167,6 +205,27 @@ export async function updateInvoice(
     data: toPrismaData(input) as Prisma.InvoiceUncheckedUpdateInput,
     include: includeClient,
   });
+
+  // Edição que muda o que compõe o custo (valor, vencimento, cancelamento,
+  // virar/deixar de ser despesa da empresa) → sincroniza o catálogo. Compara
+  // antes × depois para não recalcular em edição irrelevante — ex.: notas ou
+  // marcar pago (PENDING↔PAID não altera a soma anual; só CANCELLED sai dela).
+  const cancelledChanged =
+    (i.status === "CANCELLED") !== (existing.status === "CANCELLED");
+  const costRelevantChanged =
+    Number(i.amount) !== existing.amount ||
+    i.dueDate.toISOString() !== existing.dueDate ||
+    cancelledChanged ||
+    i.recurring !== existing.recurring ||
+    i.clientId !== existing.clientId ||
+    i.type !== existing.type;
+  if (
+    costRelevantChanged &&
+    (affectsOperationalCost(existing) || affectsOperationalCost(i))
+  ) {
+    await recalcPricesForSpace(i.space);
+  }
+
   return toInvoiceDTO(i);
 }
 
@@ -199,6 +258,8 @@ export async function postponeInvoice(id: string): Promise<InvoiceDTO> {
   });
   // Adiar tira a fatura do vencido → reavalia (pode desbloquear o cliente).
   await reevaluateClientBillingBlock(i.clientId);
+  // Adiar pode empurrar o vencimento para outro ano (muda a soma anual).
+  if (affectsOperationalCost(i)) await recalcPricesForSpace(i.space);
   return toInvoiceDTO(i);
 }
 
@@ -209,6 +270,10 @@ export async function softDeleteInvoice(id: string): Promise<void> {
     where: { id },
     data: { deletedAt: new Date() },
   });
+  // Excluir despesa da empresa muda o custo/hora → sincroniza o catálogo.
+  if (affectsOperationalCost(existing)) {
+    await recalcPricesForSpace(existing.space);
+  }
 }
 
 /**
@@ -340,6 +405,7 @@ export async function generateRecurringInvoices(
   });
 
   let created = 0;
+  let companyExpenseTouched = false;
   for (const inv of due) {
     // Materializa até o fim do ANO DO VENCIMENTO de `inv`, não só a próxima
     // ocorrência — mesma lógica usada ao criar um lançamento recorrente novo.
@@ -347,7 +413,11 @@ export async function generateRecurringInvoices(
     // existir) que só tinham a próxima ocorrência gerada mês a mês: no
     // próximo clique/cron elas pulam direto pro fim do ano.
     created += await materializeThroughYearEnd(inv, userId);
+    if (affectsOperationalCost(inv)) companyExpenseTouched = true;
   }
+  // Virada de ano: as ocorrências novas entram na soma anual do custo — um
+  // recálculo só para o lote inteiro.
+  if (created > 0 && companyExpenseTouched) await recalcPricesForSpace(space);
   return created;
 }
 

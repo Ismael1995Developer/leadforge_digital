@@ -81,6 +81,7 @@ export async function recordPriceVersion(
  */
 export async function recalculateServicePrice(
   serviceId: string,
+  spaceOverride?: string,
 ): Promise<boolean> {
   const service = await prisma.service.findFirst({
     where: { id: serviceId, active: true, deletedAt: null },
@@ -94,7 +95,7 @@ export async function recalculateServicePrice(
   const hours = service.defaultHours ? Number(service.defaultHours) : 0;
   if (hours <= 0 && componentCount === 0) return false;
 
-  const result = await simulate({ serviceId });
+  const result = await simulate({ serviceId }, spaceOverride);
   const next: PriceTriple = {
     minPrice: result.prices.minimo,
     idealPrice: result.prices.recomendado,
@@ -124,12 +125,12 @@ export async function recalculateServicePrice(
  * Erros por serviço (ex.: sem custo/hora calculado) não interrompem os
  * demais.
  */
-export async function recalculateAllPrices(): Promise<{
+export async function recalculateAllPrices(spaceOverride?: string): Promise<{
   checked: number;
   changed: number;
   errors: number;
 }> {
-  const space = await getActiveSpaceId();
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const services = await prisma.service.findMany({
     where: { tenantId: TENANT_ID, space, active: true, deletedAt: null },
     select: { id: true },
@@ -139,7 +140,7 @@ export async function recalculateAllPrices(): Promise<{
   let errors = 0;
   for (const s of services) {
     try {
-      if (await recalculateServicePrice(s.id)) changed++;
+      if (await recalculateServicePrice(s.id, space)) changed++;
     } catch {
       errors++;
     }

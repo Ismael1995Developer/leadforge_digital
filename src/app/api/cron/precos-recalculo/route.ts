@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { recalculateAllPrices } from "@/lib/precifica/versioning";
+import { SPACE_IDS } from "@/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,8 +35,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
     }
 
-    const result = await recalculateAllPrices();
-    return NextResponse.json({ ok: true, ...result });
+    // Cada espaço é um sistema independente (parâmetros/custo próprios) —
+    // recalcula um a um com o contexto certo. "particular" é finanças
+    // pessoais, não tem catálogo de serviços.
+    const total = { checked: 0, changed: 0, errors: 0 };
+    const bySpace: Record<
+      string,
+      { checked: number; changed: number; errors: number }
+    > = {};
+    for (const space of SPACE_IDS.filter((s) => s !== "particular")) {
+      const r = await recalculateAllPrices(space);
+      bySpace[space] = r;
+      total.checked += r.checked;
+      total.changed += r.changed;
+      total.errors += r.errors;
+    }
+    return NextResponse.json({ ok: true, ...total, bySpace });
   } catch (error) {
     return handleApiError(error);
   }

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Check, Layers3, Package } from "lucide-react";
+import { Check, Layers3, Package, Search } from "lucide-react";
 import {
   createProposalSchema,
   updateProposalSchema,
@@ -12,9 +12,11 @@ import { TERMINAL_STAGES } from "@/lib/crm/types";
 import type { DealDTO, DealBoard } from "@/lib/crm/types";
 import {
   RECURRENCE_LABELS,
+  SERVICE_TYPE_LABELS,
   type ServiceType,
   type Recurrence,
 } from "@/lib/comercial/types";
+import { getServiceCategory } from "@/lib/precifica/categorias-servico";
 
 const BILLING_CADENCES: Recurrence[] = [
   "MONTHLY",
@@ -32,6 +34,7 @@ interface Pickable {
   services?: { id: string; name: string }[];
   type?: ServiceType;
   recurrence?: Recurrence | null;
+  category?: string;
 }
 interface ClientOption {
   id: string;
@@ -161,8 +164,17 @@ export function PropostaForm({
                 s: Pickable & {
                   idealPrice: number | null;
                   minPrice: number | null;
+                  categoryId?: string | null;
+                  category?: string | null;
                 },
-              ) => ({ ...s, price: priceOf(s) }),
+              ) => ({
+                ...s,
+                price: priceOf(s),
+                category:
+                  (s.categoryId && getServiceCategory(s.categoryId)?.name) ||
+                  s.category ||
+                  undefined,
+              }),
             ),
           ),
       )
@@ -195,6 +207,49 @@ export function PropostaForm({
       (item) => item.id === solution.id,
     );
   }, [combos, services, solution]);
+
+  // Busca (filtra combos E serviços), + categoria/tipo e ordem só p/ serviços.
+  const [pickSearch, setPickSearch] = useState("");
+  const [pickCategory, setPickCategory] = useState("");
+  const [pickType, setPickType] = useState("");
+  const [pickSort, setPickSort] = useState("name-asc");
+
+  const categoryOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of services) if (s.category) set.add(s.category);
+    return [...set].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [services]);
+
+  const sortPickables = (list: Pickable[]) => {
+    const [key, dir] = pickSort.split("-");
+    const mult = dir === "desc" ? -1 : 1;
+    return [...list].sort((a, b) =>
+      key === "price"
+        ? (a.price - b.price) * mult
+        : a.name.localeCompare(b.name, "pt-BR") * mult,
+    );
+  };
+
+  const visibleCombos = useMemo(() => {
+    const q = pickSearch.trim().toLowerCase();
+    return sortPickables(
+      combos.filter((c) => !q || c.name.toLowerCase().includes(q)),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [combos, pickSearch, pickSort]);
+
+  const visibleServices = useMemo(() => {
+    const q = pickSearch.trim().toLowerCase();
+    return sortPickables(
+      services.filter((s) => {
+        if (q && !s.name.toLowerCase().includes(q)) return false;
+        if (pickCategory && s.category !== pickCategory) return false;
+        if (pickType && s.type !== pickType) return false;
+        return true;
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [services, pickSearch, pickCategory, pickType, pickSort]);
 
   const discountStr = watch("discount");
   const discountPct = useMemo(
@@ -386,31 +441,97 @@ export function PropostaForm({
           Selecione apenas um serviço ou combo. A proposta será gerada como uma
           solução única e personalizada.
         </p>
+
+        {/* Filtros: busca (combos+serviços) + ordem; categoria/tipo p/ serviços */}
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[180px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-navy-100/40" />
+            <input
+              type="text"
+              value={pickSearch}
+              onChange={(e) => setPickSearch(e.target.value)}
+              placeholder="Buscar combo ou serviço…"
+              className={`${inputCls} py-1.5 pl-8 text-xs`}
+            />
+          </div>
+          {categoryOptions.length > 0 && (
+            <select
+              value={pickCategory}
+              onChange={(e) => setPickCategory(e.target.value)}
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1.5 text-xs text-white focus:border-blue-400/60 focus:outline-none"
+              title="Categoria (serviços)"
+            >
+              <option value="">Todas as categorias</option>
+              {categoryOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            value={pickType}
+            onChange={(e) => setPickType(e.target.value)}
+            className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1.5 text-xs text-white focus:border-blue-400/60 focus:outline-none"
+            title="Tipo (serviços)"
+          >
+            <option value="">Todos os tipos</option>
+            {Object.entries(SERVICE_TYPE_LABELS).map(([code, label]) => (
+              <option key={code} value={code}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={pickSort}
+            onChange={(e) => setPickSort(e.target.value)}
+            className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1.5 text-xs text-white focus:border-blue-400/60 focus:outline-none"
+            title="Ordenar"
+          >
+            <option value="name-asc">Nome (A-Z)</option>
+            <option value="name-desc">Nome (Z-A)</option>
+            <option value="price-asc">Menor preço</option>
+            <option value="price-desc">Maior preço</option>
+          </select>
+        </div>
+
         <div className="grid gap-3 lg:grid-cols-2">
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
-              Combos
+              Combos{" "}
+              <span className="text-navy-100/30">({visibleCombos.length})</span>
             </p>
             <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-              {combos.length ? (
-                combos.map((item) => solutionCard(item, "combo"))
-              ) : (
+              {combos.length === 0 ? (
                 <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
                   Nenhum combo cadastrado.
+                </p>
+              ) : visibleCombos.length ? (
+                visibleCombos.map((item) => solutionCard(item, "combo"))
+              ) : (
+                <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
+                  Nenhum combo com esses filtros.
                 </p>
               )}
             </div>
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
-              Serviços
+              Serviços{" "}
+              <span className="text-navy-100/30">
+                ({visibleServices.length})
+              </span>
             </p>
             <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-              {services.length ? (
-                services.map((item) => solutionCard(item, "service"))
-              ) : (
+              {services.length === 0 ? (
                 <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
                   Nenhum serviço cadastrado.
+                </p>
+              ) : visibleServices.length ? (
+                visibleServices.map((item) => solutionCard(item, "service"))
+              ) : (
+                <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
+                  Nenhum serviço com esses filtros.
                 </p>
               )}
             </div>

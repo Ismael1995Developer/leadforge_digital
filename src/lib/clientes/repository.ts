@@ -41,6 +41,24 @@ function toPrismaData(
   };
 }
 
+/**
+ * Lista LEVE de todos os clientes do espaço (id + nome), sem paginação —
+ * para os selects de vínculo dos formulários (proposta, negócio, fatura,
+ * tarefa, ferramenta, acesso, campanha, projeto). Sem isto os forms só
+ * enxergavam a 1ª página (20) e clientes além dela não podiam ser
+ * vinculados nem eram restaurados na edição (o <option> nem existia).
+ */
+export async function listClientOptions(): Promise<
+  { id: string; companyName: string }[]
+> {
+  const space = await getActiveSpaceId();
+  return prisma.client.findMany({
+    where: { tenantId: TENANT_ID, space, deletedAt: null },
+    select: { id: true, companyName: true },
+    orderBy: { companyName: "asc" },
+  });
+}
+
 /** Lista paginada de clientes (não deletados) + estatísticas por status. */
 export async function listClients(
   filters: ClientListFilters,

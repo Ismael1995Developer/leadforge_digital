@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
-import { listClients, createClient } from "@/lib/clientes/repository";
+import {
+  listClients,
+  listClientOptions,
+  createClient,
+} from "@/lib/clientes/repository";
 import { createClientSchema } from "@/lib/clientes/validation";
 import type { ClientStatus } from "@/lib/clientes/types";
 
@@ -22,6 +26,12 @@ export async function GET(req: NextRequest) {
     await requireAuth();
 
     const { searchParams } = new URL(req.url);
+    // Modo leve para os selects de vínculo: todos os clientes (id+nome), sem
+    // paginação — evita o bug de só a 1ª página aparecer no dropdown.
+    if (searchParams.get("all") === "1") {
+      const clients = await listClientOptions();
+      return NextResponse.json({ clients });
+    }
     const q = searchParams.get("q")?.trim() || undefined;
     const statusParam = searchParams.get("status");
     const status = VALID_STATUS.includes(statusParam as ClientStatus)

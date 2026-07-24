@@ -116,7 +116,7 @@ export function InvoiceForm({
 
   useEffect(() => {
     if (!showClientField) return;
-    fetch("/api/painel/clientes?page=1")
+    fetch("/api/painel/clientes?all=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => j?.clients && setClients(j.clients))
       .catch(() => {});

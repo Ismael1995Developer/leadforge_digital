@@ -799,7 +799,7 @@ export function ProjetoForm({
 
   // Carrega clientes para o vínculo.
   useEffect(() => {
-    fetch("/api/painel/clientes?page=1")
+    fetch("/api/painel/clientes?all=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (j?.clients) {

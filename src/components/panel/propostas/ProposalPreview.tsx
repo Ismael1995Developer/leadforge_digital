@@ -202,18 +202,14 @@ export function ProposalPreview({
                 {number}
               </p>
               <div className="mt-4 space-y-3 text-xs">
+                {/* Só o vínculo que vale para o documento: o CLIENTE. O
+                    Negócio (CRM) é dado interno — não aparece aqui (o
+                    documento é client-facing e não deve mostrar os dois). */}
                 <InfoLine
                   icon={Building2}
                   label={clientName ? "Cliente vinculado" : "Cliente"}
                   value={clientName ?? "Nenhum cliente vinculado"}
                 />
-                {proposal.dealTitle && (
-                  <InfoLine
-                    icon={Target}
-                    label="Negócio (CRM)"
-                    value={proposal.dealTitle}
-                  />
-                )}
                 <InfoLine icon={CalendarDays} label="Data" value={issueDate} />
                 <InfoLine icon={Clock3} label="Validade" value={validUntil} />
               </div>

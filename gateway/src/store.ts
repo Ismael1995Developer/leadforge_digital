@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { WaChat, WaContact, WaMessage, WaReaction } from "./types";
 
-const MAX_MESSAGES_PER_CHAT = 100;
+export const MAX_MESSAGES_PER_CHAT = 100;
 const SAVE_DEBOUNCE_MS = 1000;
 
 interface Persisted {

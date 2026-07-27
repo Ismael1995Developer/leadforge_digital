@@ -120,6 +120,11 @@ export async function logoutAccount(account: string): Promise<void> {
   await toJson(await fetch(`${base(account)}/logout`, { method: "POST" }));
 }
 
+/** Redispara o envio do snapshot local (conversas/contatos/mensagens) pro Postgres. */
+export async function resyncAccount(account: string): Promise<void> {
+  await toJson(await fetch(`${base(account)}/sync/resync`, { method: "POST" }));
+}
+
 export async function sendMessage(
   account: string,
   jid: string,

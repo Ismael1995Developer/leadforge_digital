@@ -1514,6 +1514,92 @@ model WaFlowInstance {
   @@index([space, status, nextSendAt])
 }
 
+// ---------- WHATSAPP: SINCRONIZAÇÃO DURÁVEL (conversas/mensagens/contatos) ----------
+// Espelho durável do cache do gateway (gateway/src/store.ts, limitado a 100
+// msgs/conversa e perdido se o volume do container falhar). Alimentado via
+// webhook fire-and-forget do gateway (POST /api/whatsapp-webhooks/wa-sync) —
+// upsert idempotente, nunca reimplementa regra de negócio (nomes, contagem de
+// não-lidas etc. já vêm calculados do gateway). Ver src/lib/whatsapp/sync/repository.ts.
+model WaContact {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String // marketing | solar | myfamily | particular
+  jid      String // ex.: 5511999999999@s.whatsapp.net
+  name     String?
+  notify   String?
+  // Cliente (Client.id) associado a este contato — soft-FK, sem @relation
+  // (só rastreabilidade; mantém o módulo de WhatsApp desacoplado do CRM).
+  clientId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, space, jid])
+  @@index([tenantId, space, clientId])
+}
+
+model WaChat {
+  id            String    @id @default(cuid())
+  tenantId      String    @default("leadforge")
+  space         String
+  jid           String
+  name          String
+  isGroup       Boolean   @default(false)
+  unread        Int       @default(0)
+  lastText      String    @default("")
+  lastFromMe    Boolean   @default(false)
+  lastMessageAt DateTime?
+  muted         Boolean   @default(false)
+  pinned        Boolean   @default(false)
+  archived      Boolean   @default(false)
+  customName    String?
+  // soft-FK -> Client.id (ver WaContact.clientId acima)
+  clientId      String?
+  deletedAt     DateTime? // soft delete — "apagar conversa" no painel (nunca perde histórico)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages WaMessage[]
+
+  @@unique([tenantId, space, jid])
+  @@index([tenantId, space, archived, lastMessageAt])
+  @@index([tenantId, space, clientId])
+}
+
+model WaMessage {
+  id          String  @id @default(cuid())
+  tenantId    String  @default("leadforge")
+  space       String // denormalizado (mesmo padrão de WaFlowInstance.space)
+  chatRowId   String // FK real -> WaChat.id (relação interna ao módulo, não soft-FK)
+  chatJid     String // denormalizado — bate com WaMessage.chatId do contrato do gateway
+  waMessageId String // Baileys key.id
+  fromMe      Boolean
+  timestamp   DateTime
+  text        String  @db.Text
+  type        String // WaMessageType (src/lib/whatsapp/types.ts) como string — evolui sem migration
+  pushName    String?
+  mimetype    String?
+  fileName    String?
+  // 1=pendente 2=enviada 3=entregue 4=lida 5=voz ouvida — só avança, nunca regride
+  ackStatus    Int?
+  quotedId     String?
+  quotedText   String?  @db.Text
+  quotedFromMe Boolean?
+  quotedType   String?
+  deleted      Boolean  @default(false) // apagada/revogada para todos — nunca desmarca
+  reactions    Json? // WaReaction[]
+  linkPreview  Json? // WaLinkPreview
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  chat WaChat @relation(fields: [chatRowId], references: [id], onDelete: Cascade)
+
+  @@unique([chatRowId, waMessageId])
+  @@index([tenantId, space, chatJid, timestamp])
+}
+
 // ---------- REUNIÕES (fluxo de reunião cronometrada) ----------
 // Ao iniciar uma reunião, o painel pausa os demais cronômetros e inicia o da
 // reunião, ancorado numa Task real (taskId) — assim o tempo entra na Jornada de

@@ -16,13 +16,15 @@ import type { Boom } from "@hapi/boom";
 import { transcodeToOggOpus } from "./audio";
 import { env } from "./env";
 import { baileysLogger, logger } from "./logger";
-import { SessionStore } from "./store";
+import { MAX_MESSAGES_PER_CHAT, SessionStore } from "./store";
+import { SyncClient } from "./sync-client";
 import type {
   SessionConfig,
   SessionEvent,
   SessionState,
   SessionStatus,
   WaChat,
+  WaContact,
   WaLinkPreview,
   WaMessage,
   WaMessageType,
@@ -66,6 +68,7 @@ export class WaSession {
   readonly emitter = new EventEmitter();
   private readonly dir: string;
   private readonly store: SessionStore;
+  private readonly syncClient: SyncClient;
   private sock: WASocket | null = null;
   private status: SessionStatus = "disconnected";
   private qr: string | undefined;
@@ -90,6 +93,7 @@ export class WaSession {
     this.dir = path.join(sessionsDir, id);
     fs.mkdirSync(this.dir, { recursive: true });
     this.store = new SessionStore(this.dir);
+    this.syncClient = new SyncClient(this.id);
     this.configFile = path.join(this.dir, "config.json");
     this.config = this.loadConfig();
     this.emitter.setMaxListeners(50);
@@ -148,6 +152,34 @@ export class WaSession {
 
   private emit(event: SessionEvent): void {
     this.emitter.emit("event", event);
+    this.syncClient.ingest(event);
+  }
+
+  /** Salva o contato no cache local e replica pro Postgres (fire-and-forget). */
+  private syncContact(contact: WaContact): void {
+    this.store.upsertContact(contact);
+    this.syncClient.enqueueContact(contact);
+  }
+
+  /**
+   * Reenfileira o snapshot local completo (conversas, contatos, últimas
+   * mensagens de cada uma) pro webhook de sync. Chamado a cada reconexão —
+   * como o lado Postgres faz upsert idempotente, reenviar dados já
+   * sincronizados é inofensivo, e isso cobre sozinho o backfill do que já
+   * está em store.json sem precisar de script de migração separado.
+   */
+  private reconcileToSync(): void {
+    const chats = this.store.getChats();
+    const contacts = this.store.getContacts();
+    const messagesByChat = chats.map((c) =>
+      this.store.getMessages(c.id, MAX_MESSAGES_PER_CHAT),
+    );
+    this.syncClient.enqueueSnapshot(chats, contacts, messagesByChat);
+  }
+
+  /** Redispara a reconciliação sem exigir uma reconexão completa (ver POST /sessions/:id/sync/resync). */
+  resync(): void {
+    this.reconcileToSync();
   }
 
   private setStatus(status: SessionStatus, extra?: { qr?: string; phone?: string }): void {
@@ -254,7 +286,7 @@ export class WaSession {
       sock.ev.on("messaging-history.set", (h) => {
         for (const c of h.contacts ?? []) {
           if (c.id) {
-            this.store.upsertContact({
+            this.syncContact({
               id: c.id,
               name: c.name ?? undefined,
               notify: c.notify ?? undefined,
@@ -270,7 +302,7 @@ export class WaSession {
       });
       sock.ev.on("contacts.upsert", (contacts) => {
         for (const c of contacts) {
-          this.store.upsertContact({
+          this.syncContact({
             id: c.id,
             name: c.name ?? undefined,
             notify: c.notify ?? undefined,
@@ -280,7 +312,7 @@ export class WaSession {
       sock.ev.on("contacts.update", (contacts) => {
         for (const c of contacts) {
           if (c.id) {
-            this.store.upsertContact({
+            this.syncContact({
               id: c.id,
               name: c.name ?? undefined,
               notify: c.notify ?? undefined,
@@ -324,6 +356,7 @@ export class WaSession {
       this.reconnectAttempts = 0;
       this.setStatus("connected", { phone: jid ? jidToNumber(jid) : undefined });
       logger.info({ session: this.id, phone: this.phone }, "sessão conectada");
+      this.reconcileToSync();
     } else if (connection === "close") {
       const statusCode = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
       const loggedOut = statusCode === DisconnectReason.loggedOut;

@@ -49,4 +49,8 @@ export const env = {
   // ninguém quando uma mensagem chega, e segue funcionando normalmente).
   flowWebhookUrl: process.env.WPP_FLOW_WEBHOOK_URL,
   flowWebhookSecret: process.env.WPP_FLOW_WEBHOOK_SECRET,
+  // Sincronização durável no Postgres (opcional — sem isto, o gateway segue
+  // funcionando só com o cache local em store.json, como sempre funcionou).
+  syncWebhookUrl: process.env.WPP_SYNC_WEBHOOK_URL,
+  syncWebhookSecret: process.env.WPP_SYNC_WEBHOOK_SECRET,
 } as const;

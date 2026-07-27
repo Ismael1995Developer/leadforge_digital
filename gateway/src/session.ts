@@ -10,6 +10,7 @@ import makeWASocket, {
   type AnyMessageContent,
   type ConnectionState,
   type WAMessage,
+  type WAMessageKey,
   type WASocket,
 } from "@whiskeysockets/baileys";
 import type { Boom } from "@hapi/boom";
@@ -942,10 +943,31 @@ export class WaSession {
     return { exists: false };
   }
 
-  /** Zera o contador de não-lidas localmente (sem enviar recibo de leitura). */
+  /** Zera o contador de não-lidas e avisa o WhatsApp (recibo de leitura real). */
   markRead(jid: string): void {
+    const unreadCount = this.store.getChat(jid)?.unread ?? 0;
+    if (unreadCount > 0) void this.sendReadReceipt(jid, unreadCount);
+
     const chat = this.store.markRead(jid);
     if (chat) this.emit({ type: "chat", chat });
+  }
+
+  /**
+   * Envia o recibo de leitura de verdade pro WhatsApp — sem isso, o
+   * atendente lia a mensagem no painel mas o ✓✓ no celular de quem mandou
+   * nunca ficava azul. Best-effort: nunca afeta o markRead local, que já
+   * zera o contador de qualquer forma.
+   */
+  private async sendReadReceipt(jid: string, unreadCount: number): Promise<void> {
+    if (!this.sock || this.status !== "connected") return;
+    const incoming = this.store.getMessages(jid, unreadCount);
+    const keys = resolveReadReceiptKeys(jid, incoming, this.rawMessages);
+    if (keys.length === 0) return;
+    try {
+      await this.sock.readMessages(keys);
+    } catch {
+      /* best-effort */
+    }
   }
 
   /** Marca uma conversa como não lida (sem esperar mensagem nova de verdade). */
@@ -1069,6 +1091,26 @@ export class WaSession {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Resolve as WAMessageKey das mensagens recebidas (não-nossas) de uma lista,
+ * para enviar como recibo de leitura de verdade ao WhatsApp
+ * (`sock.readMessages`). Prioriza o cache de mensagens brutas (`rawMessages`,
+ * tem o `participant` correto em grupos); sem cache (ex.: gateway
+ * reiniciou), reconstrói uma chave mínima — correta em conversas
+ * individuais, sub-especificada em grupos.
+ */
+export function resolveReadReceiptKeys(
+  jid: string,
+  messages: WaMessage[],
+  rawMessages: Map<string, WAMessage>,
+): WAMessageKey[] {
+  return messages
+    .filter((m) => !m.fromMe)
+    .map(
+      (m) => rawMessages.get(m.id)?.key ?? { remoteJid: jid, id: m.id, fromMe: false },
+    );
+}
 
 /** Roda `fn`; em falha, relança com uma mensagem que identifica a etapa. */
 async function step<T>(fn: () => Promise<T>, label: string): Promise<T> {

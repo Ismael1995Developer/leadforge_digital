@@ -72,6 +72,15 @@ module.exports = {
           cyan: "#00B8D9",
           teal: "#14B8A6",
         },
+        // Paleta escura real do WhatsApp — só pro widget de atendimento
+        // (src/components/panel/whatsapp), não usada no resto do painel.
+        whatsapp: {
+          header: "#202C33",
+          bg: "#0B141A",
+          sent: "#005C4B",
+          received: "#202C33",
+          tick: "#53BDEB",
+        },
       },
       fontFamily: {
         sans: ["var(--font-montserrat)", "system-ui", "sans-serif"],
@@ -85,6 +94,10 @@ module.exports = {
           "linear-gradient(135deg, #0F172A 0%, #123A63 60%, #1E3A8A 100%)",
         "gradient-light":
           "linear-gradient(135deg, #FFFFFF 0%, #EEF6FF 50%, #F4F7FB 100%)",
+        // Papel de parede do chat — padrão abstrato original (não é a arte
+        // proprietária da Meta), formas discretas em baixa opacidade.
+        "wa-wallpaper":
+          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cg fill='none' stroke='white' stroke-opacity='0.035' stroke-width='1.5'%3E%3Ccircle cx='20' cy='22' r='3'/%3E%3Ccircle cx='78' cy='48' r='2'/%3E%3Cpath d='M48 82 l10 10 M96 18 l8 8'/%3E%3Ccircle cx='102' cy='96' r='3'/%3E%3Cpath d='M14 70 q8 -10 16 0'/%3E%3Ccircle cx='60' cy='8' r='1.5'/%3E%3Cpath d='M85 100 q8 -8 16 -2'/%3E%3C/g%3E%3C/svg%3E\")",
       },
     },
   },

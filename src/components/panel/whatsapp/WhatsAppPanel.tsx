@@ -39,7 +39,7 @@ export function WhatsAppPanel() {
           : "bottom-4 right-4 h-[620px] max-h-[calc(100vh-2rem)] w-[400px] max-w-[calc(100vw-2rem)]",
       )}
     >
-      <header className="flex items-center gap-2 border-b border-white/10 bg-navy-950/40 px-3 py-2">
+      <header className="flex items-center gap-2 border-b border-white/10 bg-whatsapp-header px-3 py-2">
         <FaWhatsapp className="h-5 w-5 text-emerald-400" />
         <span className="text-sm font-semibold text-white">WhatsApp</span>
         <div className="ml-auto flex items-center gap-0.5">

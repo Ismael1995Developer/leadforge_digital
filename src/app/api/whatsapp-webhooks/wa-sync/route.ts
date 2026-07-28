@@ -7,7 +7,9 @@
  *
  * Grava no Postgres (ver src/lib/whatsapp/sync/repository.ts) — o espelho
  * durável que substitui o limite de 100 msgs/conversa do cache local do
- * gateway (gateway/src/store.ts).
+ * gateway (gateway/src/store.ts). Também alimenta a camada de atendimento
+ * (fila/status/ausência — ver src/lib/whatsapp/inbox/repository.ts), já que
+ * este webhook é o único ponto por onde toda mensagem/chat passa.
  *
  * Sem WPP_SYNC_WEBHOOK_SECRET configurado o endpoint fica desligado (503) —
  * mesma cautela do /api/whatsapp-webhooks/flow-message.
@@ -15,8 +17,14 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
+import { gwJson } from "@/lib/whatsapp/gateway";
+import {
+  touchInboxOnChat,
+  touchInboxOnMessage,
+} from "@/lib/whatsapp/inbox/repository";
 import { ingestSyncBatch } from "@/lib/whatsapp/sync/repository";
 import type { WaSyncBatch } from "@/lib/whatsapp/sync/types";
+import { isSpaceId } from "@/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,6 +58,27 @@ export async function POST(req: NextRequest) {
       messages: body.messages ?? [],
       deletedChatJids: body.deletedChatJids ?? [],
     });
+
+    // Fila de atendimento: garante a conversa (auto-assign) e avança status /
+    // dispara ausência fora do horário comercial. Não depende do resultado do
+    // sync acima — segue mesmo se o espaço não tiver fila configurada.
+    if (isSpaceId(body.account)) {
+      const space = body.account;
+      for (const chat of body.chats ?? []) {
+        await touchInboxOnChat(space, chat).catch(() => undefined);
+      }
+      for (const message of body.messages ?? []) {
+        const away = await touchInboxOnMessage(space, message).catch(
+          () => null,
+        );
+        if (away) {
+          await gwJson(`/sessions/${away.account}/send`, {
+            method: "POST",
+            body: JSON.stringify({ jid: away.jid, text: away.text }),
+          }).catch(() => undefined);
+        }
+      }
+    }
 
     return NextResponse.json({ ok: true });
   } catch (error) {

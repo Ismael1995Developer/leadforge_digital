@@ -9,6 +9,8 @@ import {
   PenSquare,
   Pin,
   Search,
+  Tag,
+  UserRound,
 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
@@ -34,6 +36,8 @@ export function ChatList({ account }: { account: SpaceId }) {
     startNewChat,
   } = useWhatsApp();
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("todos");
+  const [departmentFilter, setDepartmentFilter] = useState("todos");
   const [showArchived, setShowArchived] = useState(false);
   const [renamingChat, setRenamingChat] = useState<WaChat | null>(null);
   const [creatingClientChat, setCreatingClientChat] = useState<WaChat | null>(
@@ -45,12 +49,26 @@ export function ChatList({ account }: { account: SpaceId }) {
   const chats = showArchived ? archived : chatsOf(account);
 
   const q = search.trim().toLowerCase();
+  const departments = Array.from(
+    new Set(chats.map((c) => c.inbox?.department).filter(Boolean) as string[]),
+  ).sort();
   const filtered = chats.filter((c) => {
+    if (statusFilter !== "todos" && c.inbox?.status !== statusFilter) {
+      return false;
+    }
+    if (
+      departmentFilter !== "todos" &&
+      c.inbox?.department !== departmentFilter
+    ) {
+      return false;
+    }
     if (!q) return true;
     return (
       c.name.toLowerCase().includes(q) ||
       jidToNumber(c.id).includes(q) ||
-      c.lastText.toLowerCase().includes(q)
+      c.lastText.toLowerCase().includes(q) ||
+      (c.inbox?.assigneeName ?? "").toLowerCase().includes(q) ||
+      (c.inbox?.tagNames ?? []).some((tag) => tag.toLowerCase().includes(q))
     );
   });
 
@@ -114,13 +132,13 @@ export function ChatList({ account }: { account: SpaceId }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2 border-b border-white/10 p-2">
-        <div className="flex flex-1 items-center gap-2 rounded-lg bg-navy-900 px-2.5 py-1.5">
+      <div className="flex items-center gap-2 border-b border-white/10 p-3">
+        <div className="flex flex-1 items-center gap-2 rounded-full border border-white/5 bg-navy-900 px-3.5 py-2">
           <Search className="h-4 w-4 shrink-0 text-navy-100/30" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar conversa"
+            placeholder="Buscar conversa, contato ou tag"
             className="w-full bg-transparent text-sm text-white placeholder:text-navy-100/30 focus:outline-none"
           />
         </div>
@@ -129,10 +147,37 @@ export function ChatList({ account }: { account: SpaceId }) {
           onClick={startNewChat}
           title="Nova conversa"
           aria-label="Nova conversa"
-          className="shrink-0 rounded-lg bg-emerald-600 p-2 text-white transition-colors hover:bg-emerald-500"
+          className="shrink-0 rounded-full bg-gradient-to-br from-emerald-500 to-emerald-600 p-2.5 text-white shadow-lg shadow-emerald-950/30 transition-transform hover:scale-105 active:scale-95"
         >
           <PenSquare className="h-4 w-4" />
         </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 border-b border-white/10 px-3 pb-3">
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
+        >
+          <option value="todos">Todos os status</option>
+          <option value="novo">Novo</option>
+          <option value="aguardando">Aguardando</option>
+          <option value="em_atendimento">Em atendimento</option>
+          <option value="pendente">Pendente</option>
+          <option value="encerrado">Encerrado</option>
+        </select>
+        <select
+          value={departmentFilter}
+          onChange={(e) => setDepartmentFilter(e.target.value)}
+          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
+        >
+          <option value="todos">Todas as filas</option>
+          {departments.map((department) => (
+            <option key={department} value={department}>
+              {departmentLabel(department)}
+            </option>
+          ))}
+        </select>
       </div>
 
       {showArchived ? (
@@ -307,8 +352,10 @@ function ChatRow({
           if (e.key === "Enter") onOpen(chat.id);
         }}
         className={cn(
-          "group flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition-colors",
-          active ? "bg-white/10" : "hover:bg-white/5",
+          "group flex w-full cursor-pointer items-center gap-3 border-l-2 px-3 py-3 text-left transition-colors",
+          active
+            ? "border-emerald-400 bg-white/10"
+            : "border-transparent hover:bg-white/5",
         )}
       >
         <ContactAvatar
@@ -316,7 +363,7 @@ function ChatRow({
           jid={chat.id}
           name={chat.name}
           isGroup={isGroup}
-          size={40}
+          size={44}
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -349,6 +396,36 @@ function ChatRow({
               </span>
             )}
           </div>
+          {chat.inbox && (
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                  statusClass(chat.inbox.status),
+                )}
+              >
+                {statusLabel(chat.inbox.status)}
+              </span>
+              <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] text-navy-100/55">
+                {departmentLabel(chat.inbox.department)}
+              </span>
+              {chat.inbox.assigneeName && (
+                <span className="inline-flex max-w-[8rem] items-center gap-1 rounded-full bg-sky-400/10 px-1.5 py-0.5 text-[10px] text-sky-100/80">
+                  <UserRound className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{chat.inbox.assigneeName}</span>
+                </span>
+              )}
+              {chat.inbox.tagNames.slice(0, 2).map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex max-w-[7rem] items-center gap-1 rounded-full bg-amber-400/10 px-1.5 py-0.5 text-[10px] text-amber-100/80"
+                >
+                  <Tag className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{tag}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <ChatMenu
           chat={chat}
@@ -364,4 +441,35 @@ function ChatRow({
       </div>
     </li>
   );
+}
+
+function statusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    novo: "Novo",
+    aguardando: "Aguardando",
+    em_atendimento: "Em atendimento",
+    pendente: "Pendente",
+    encerrado: "Encerrado",
+  };
+  return labels[status] ?? status;
+}
+
+function statusClass(status: string): string {
+  const classes: Record<string, string> = {
+    novo: "bg-emerald-400/15 text-emerald-100",
+    aguardando: "bg-sky-400/15 text-sky-100",
+    em_atendimento: "bg-violet-400/15 text-violet-100",
+    pendente: "bg-amber-400/15 text-amber-100",
+    encerrado: "bg-zinc-400/15 text-zinc-100",
+  };
+  return classes[status] ?? "bg-white/10 text-navy-100/60";
+}
+
+function departmentLabel(value: string): string {
+  const labels: Record<string, string> = {
+    comercial: "Comercial",
+    suporte: "Suporte",
+    financeiro: "Financeiro",
+  };
+  return labels[value] ?? value.replace(/_/g, " ");
 }

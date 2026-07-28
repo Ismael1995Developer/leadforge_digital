@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SessionStore } from "./store";
+import { MAX_MESSAGES_PER_CHAT, SessionStore } from "./store";
 import type { WaChat, WaMessage } from "./types";
 
 // O debounce de persistência real é de 1s (SAVE_DEBOUNCE_MS em store.ts) —
@@ -196,11 +196,14 @@ describe("addMessage", () => {
 
   it("respeita o limite por conversa, descartando as mais antigas", () => {
     const store = new SessionStore(dir);
-    for (let i = 0; i < 105; i++) {
+    for (let i = 0; i < MAX_MESSAGES_PER_CHAT + 5; i++) {
       store.addMessage(makeMessage({ id: `m${i}`, timestamp: i }));
     }
-    const all = store.getMessages("5554999999999@s.whatsapp.net", 200);
-    expect(all).toHaveLength(100);
+    const all = store.getMessages(
+      "5554999999999@s.whatsapp.net",
+      MAX_MESSAGES_PER_CHAT + 100,
+    );
+    expect(all).toHaveLength(MAX_MESSAGES_PER_CHAT);
     expect(all[0]?.id).toBe("m5"); // as 5 mais antigas (m0..m4) foram descartadas
   });
 });

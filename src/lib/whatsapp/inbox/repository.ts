@@ -1,0 +1,620 @@
+import { Prisma } from "@prisma/client";
+import { BadRequestError } from "@/lib/api";
+import { prisma } from "@/lib/prisma";
+import type { AuthUser } from "@/lib/auth-guard";
+import type { SpaceId } from "@/lib/spaces/config";
+import type {
+  WaBusinessDay,
+  WaChat,
+  WaInboxAgent,
+  WaInboxConversation,
+  WaInboxDetails,
+  WaInboxNote,
+  WaInboxSettings,
+  WaInboxStatus,
+  WaInboxTag,
+  WaMessage,
+} from "../types";
+
+const TENANT_ID = "leadforge";
+const RECENT_INBOUND_WINDOW_MS = 5 * 60 * 1000;
+const AWAY_COOLDOWN_MS = 12 * 60 * 60 * 1000;
+
+export const WA_INBOX_STATUSES: WaInboxStatus[] = [
+  "novo",
+  "aguardando",
+  "em_atendimento",
+  "pendente",
+  "encerrado",
+];
+
+export const DEFAULT_DEPARTMENTS = ["comercial", "suporte", "financeiro"];
+
+const DEFAULT_BUSINESS_HOURS: WaBusinessDay[] = [
+  { weekday: 0, enabled: false, start: "09:00", end: "18:00" },
+  { weekday: 1, enabled: true, start: "09:00", end: "18:00" },
+  { weekday: 2, enabled: true, start: "09:00", end: "18:00" },
+  { weekday: 3, enabled: true, start: "09:00", end: "18:00" },
+  { weekday: 4, enabled: true, start: "09:00", end: "18:00" },
+  { weekday: 5, enabled: true, start: "09:00", end: "18:00" },
+  { weekday: 6, enabled: false, start: "09:00", end: "12:00" },
+];
+
+const DEFAULT_AWAY_MESSAGE =
+  "Ola! Recebemos sua mensagem fora do nosso horario de atendimento. Assim que o time voltar, seguimos por aqui.";
+
+type InboxConversationRow = {
+  id: string;
+  space: string;
+  chatJid: string;
+  status: string;
+  department: string;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  assignedAt: Date | null;
+  assignedById: string | null;
+  tagNames: string[];
+  lastInboundAt: Date | null;
+  lastOutboundAt: Date | null;
+  lastAwayAt: Date | null;
+  closedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type InboxNoteRow = {
+  id: string;
+  chatJid: string;
+  authorId: string | null;
+  authorName: string | null;
+  text: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type InboxTagRow = {
+  id: string;
+  name: string;
+  color: string | null;
+};
+
+type InboxSettingsRow = {
+  space: string;
+  departments: string[];
+  autoAssign: boolean;
+  awayEnabled: boolean;
+  awayMessage: string;
+  timezone: string;
+  businessHours: Prisma.JsonValue | null;
+};
+
+export interface WaAwayReplyJob {
+  account: SpaceId;
+  jid: string;
+  text: string;
+}
+
+function iso(date: Date | null | undefined): string | undefined {
+  return date ? date.toISOString() : undefined;
+}
+
+function normalizeStatus(status: unknown): WaInboxStatus {
+  if (
+    typeof status !== "string" ||
+    !WA_INBOX_STATUSES.includes(status as WaInboxStatus)
+  ) {
+    throw new BadRequestError("Status de atendimento invalido.");
+  }
+  return status as WaInboxStatus;
+}
+
+function normalizeDepartment(value: unknown): string {
+  const raw = typeof value === "string" ? value : "";
+  const normalized = raw.trim().toLowerCase().replace(/\s+/g, "_").slice(0, 40);
+  if (!normalized) throw new BadRequestError("Departamento obrigatorio.");
+  return normalized;
+}
+
+function normalizeTagName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value
+    .replace(/^#/, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .slice(0, 36);
+  return normalized || null;
+}
+
+function normalizeTagNames(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    const tag = normalizeTagName(value);
+    if (tag) seen.add(tag);
+  }
+  return [...seen].slice(0, 12);
+}
+
+function toConversation(row: InboxConversationRow): WaInboxConversation {
+  return {
+    id: row.id,
+    space: row.space,
+    chatJid: row.chatJid,
+    status: normalizeStatus(row.status),
+    department: row.department,
+    assigneeId: row.assigneeId ?? undefined,
+    assigneeName: row.assigneeName ?? undefined,
+    assignedAt: iso(row.assignedAt),
+    assignedById: row.assignedById ?? undefined,
+    tagNames: row.tagNames ?? [],
+    lastInboundAt: iso(row.lastInboundAt),
+    lastOutboundAt: iso(row.lastOutboundAt),
+    lastAwayAt: iso(row.lastAwayAt),
+    closedAt: iso(row.closedAt),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toNote(row: InboxNoteRow): WaInboxNote {
+  return {
+    id: row.id,
+    chatJid: row.chatJid,
+    authorId: row.authorId ?? undefined,
+    authorName: row.authorName ?? undefined,
+    text: row.text,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toTag(row: InboxTagRow): WaInboxTag {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color ?? undefined,
+  };
+}
+
+function normalizeBusinessHours(value: unknown): WaBusinessDay[] {
+  if (!Array.isArray(value)) return DEFAULT_BUSINESS_HOURS;
+  const days = value
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const data = item as Partial<WaBusinessDay>;
+      const weekday = Number(data.weekday);
+      const start = typeof data.start === "string" ? data.start : "09:00";
+      const end = typeof data.end === "string" ? data.end : "18:00";
+      if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) return null;
+      return {
+        weekday,
+        enabled: Boolean(data.enabled),
+        start: /^\d{2}:\d{2}$/.test(start) ? start : "09:00",
+        end: /^\d{2}:\d{2}$/.test(end) ? end : "18:00",
+      };
+    })
+    .filter((day): day is WaBusinessDay => Boolean(day));
+  return days.length === 7 ? days : DEFAULT_BUSINESS_HOURS;
+}
+
+function toSettings(
+  row: InboxSettingsRow | null | undefined,
+  space: string,
+): WaInboxSettings {
+  return {
+    space,
+    departments:
+      row?.departments && row.departments.length > 0
+        ? row.departments
+        : DEFAULT_DEPARTMENTS,
+    autoAssign: row?.autoAssign ?? true,
+    awayEnabled: row?.awayEnabled ?? false,
+    awayMessage: row?.awayMessage || DEFAULT_AWAY_MESSAGE,
+    timezone: row?.timezone || "America/Sao_Paulo",
+    businessHours: normalizeBusinessHours(row?.businessHours),
+  };
+}
+
+export async function getInboxSettings(
+  space: SpaceId,
+): Promise<WaInboxSettings> {
+  const row = await prisma.waInboxSettings.findUnique({
+    where: { tenantId_space: { tenantId: TENANT_ID, space } },
+  });
+  return toSettings(row, space);
+}
+
+export async function updateInboxSettings(
+  space: SpaceId,
+  input: Partial<WaInboxSettings>,
+): Promise<WaInboxSettings> {
+  const departments =
+    input.departments === undefined
+      ? undefined
+      : input.departments.map(normalizeDepartment).slice(0, 12);
+  const updated = await prisma.waInboxSettings.upsert({
+    where: { tenantId_space: { tenantId: TENANT_ID, space } },
+    create: {
+      tenantId: TENANT_ID,
+      space,
+      departments: departments?.length ? departments : DEFAULT_DEPARTMENTS,
+      autoAssign: input.autoAssign ?? true,
+      awayEnabled: input.awayEnabled ?? false,
+      awayMessage: input.awayMessage?.trim() || DEFAULT_AWAY_MESSAGE,
+      timezone: input.timezone?.trim() || "America/Sao_Paulo",
+      businessHours: (input.businessHours ??
+        DEFAULT_BUSINESS_HOURS) as unknown as Prisma.InputJsonValue,
+    },
+    update: {
+      departments,
+      autoAssign: input.autoAssign,
+      awayEnabled: input.awayEnabled,
+      awayMessage:
+        input.awayMessage === undefined
+          ? undefined
+          : input.awayMessage.trim() || DEFAULT_AWAY_MESSAGE,
+      timezone: input.timezone?.trim(),
+      businessHours:
+        input.businessHours === undefined
+          ? undefined
+          : (normalizeBusinessHours(
+              input.businessHours,
+            ) as unknown as Prisma.InputJsonValue),
+    },
+  });
+  return toSettings(updated, space);
+}
+
+export async function listInboxAgents(space: SpaceId): Promise<WaInboxAgent[]> {
+  const users = await prisma.user.findMany({
+    where: {
+      active: true,
+      OR: [{ role: "admin" }, { whatsappSpaces: { has: space } }],
+    },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, email: true },
+  });
+  return users.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+  }));
+}
+
+async function leastLoadedAgent(space: SpaceId): Promise<WaInboxAgent | null> {
+  const agents = await listInboxAgents(space);
+  if (agents.length === 0) return null;
+  const loads = await prisma.waInboxConversation.groupBy({
+    by: ["assigneeId"],
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      assigneeId: { in: agents.map((a) => a.id) },
+      status: { not: "encerrado" },
+    },
+    _count: { _all: true },
+  });
+  const loadById = new Map(
+    loads.map((row) => [row.assigneeId, row._count._all]),
+  );
+  return [...agents].sort(
+    (a, b) => (loadById.get(a.id) ?? 0) - (loadById.get(b.id) ?? 0),
+  )[0];
+}
+
+async function resolveAgent(
+  space: SpaceId,
+  assigneeId: string | null | undefined,
+): Promise<WaInboxAgent | null> {
+  if (!assigneeId) return null;
+  const agents = await listInboxAgents(space);
+  const agent = agents.find((a) => a.id === assigneeId);
+  if (!agent) throw new BadRequestError("Atendente invalido para esta conta.");
+  return agent;
+}
+
+async function createEvent(input: {
+  space: SpaceId;
+  chatJid: string;
+  type: string;
+  actor?: AuthUser | null;
+  payload?: Prisma.InputJsonValue;
+}): Promise<void> {
+  await prisma.waInboxEvent.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: input.space,
+      chatJid: input.chatJid,
+      type: input.type,
+      actorId: input.actor?.id,
+      actorName: input.actor?.name ?? input.actor?.email ?? null,
+      payload: input.payload ?? Prisma.JsonNull,
+    },
+  });
+}
+
+export async function ensureInboxConversation(
+  space: SpaceId,
+  chatJid: string,
+): Promise<WaInboxConversation> {
+  const existing = await prisma.waInboxConversation.findUnique({
+    where: { tenantId_space_chatJid: { tenantId: TENANT_ID, space, chatJid } },
+  });
+  if (existing) return toConversation(existing);
+
+  const settings = await getInboxSettings(space);
+  const agent = settings.autoAssign ? await leastLoadedAgent(space) : null;
+  const created = await prisma.waInboxConversation.upsert({
+    where: { tenantId_space_chatJid: { tenantId: TENANT_ID, space, chatJid } },
+    create: {
+      tenantId: TENANT_ID,
+      space,
+      chatJid,
+      status: "novo",
+      department: settings.departments[0] ?? "comercial",
+      assigneeId: agent?.id,
+      assigneeName: agent?.name,
+      assignedAt: agent ? new Date() : null,
+    },
+    update: {},
+  });
+  if (agent) {
+    await createEvent({
+      space,
+      chatJid,
+      type: "auto_assign",
+      payload: { assigneeId: agent.id, assigneeName: agent.name },
+    });
+  }
+  return toConversation(created);
+}
+
+export async function touchInboxOnChat(
+  space: SpaceId,
+  chat: WaChat,
+): Promise<void> {
+  if (!chat.id) return;
+  await ensureInboxConversation(space, chat.id);
+}
+
+export async function touchInboxOnMessage(
+  space: SpaceId,
+  message: WaMessage,
+): Promise<WaAwayReplyJob | null> {
+  if (!message.chatId) return null;
+  const conversation = await ensureInboxConversation(space, message.chatId);
+  const now = new Date();
+  const messageAt = new Date(message.timestamp * 1000);
+  const incoming = !message.fromMe;
+  const data: Prisma.WaInboxConversationUpdateInput = incoming
+    ? {
+        lastInboundAt: messageAt,
+        status: conversation.status === "encerrado" ? "novo" : undefined,
+        closedAt: conversation.status === "encerrado" ? null : undefined,
+      }
+    : {
+        lastOutboundAt: messageAt,
+        status: conversation.status === "novo" ? "em_atendimento" : undefined,
+      };
+
+  await prisma.waInboxConversation.update({
+    where: { id: conversation.id },
+    data,
+  });
+
+  if (
+    !incoming ||
+    Date.now() - messageAt.getTime() > RECENT_INBOUND_WINDOW_MS
+  ) {
+    return null;
+  }
+
+  const settings = await getInboxSettings(space);
+  if (!settings.awayEnabled || isWithinBusinessHours(settings, now))
+    return null;
+  const lastAwayAt = conversation.lastAwayAt
+    ? new Date(conversation.lastAwayAt).getTime()
+    : 0;
+  if (Date.now() - lastAwayAt < AWAY_COOLDOWN_MS) return null;
+
+  await prisma.waInboxConversation.update({
+    where: { id: conversation.id },
+    data: { lastAwayAt: now },
+  });
+  return { account: space, jid: message.chatId, text: settings.awayMessage };
+}
+
+export async function enrichChatsWithInbox(
+  space: SpaceId,
+  chats: WaChat[],
+): Promise<WaChat[]> {
+  await Promise.all(
+    chats.map((chat) => ensureInboxConversation(space, chat.id)),
+  );
+  const rows = await prisma.waInboxConversation.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      chatJid: { in: chats.map((chat) => chat.id) },
+    },
+  });
+  const byJid = new Map(rows.map((row) => [row.chatJid, toConversation(row)]));
+  return chats.map((chat) => ({ ...chat, inbox: byJid.get(chat.id) }));
+}
+
+export async function listInboxTags(space: SpaceId): Promise<WaInboxTag[]> {
+  const rows = await prisma.waInboxTag.findMany({
+    where: { tenantId: TENANT_ID, space },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, color: true },
+  });
+  return rows.map(toTag);
+}
+
+async function ensureTags(space: SpaceId, tagNames: string[]): Promise<void> {
+  await Promise.all(
+    tagNames.map((name) =>
+      prisma.waInboxTag.upsert({
+        where: { tenantId_space_name: { tenantId: TENANT_ID, space, name } },
+        create: { tenantId: TENANT_ID, space, name },
+        update: {},
+      }),
+    ),
+  );
+}
+
+export async function getInboxDetails(
+  space: SpaceId,
+  chatJid: string,
+): Promise<WaInboxDetails> {
+  const [conversation, notes, tags, agents, settings] = await Promise.all([
+    ensureInboxConversation(space, chatJid),
+    prisma.waInboxNote.findMany({
+      where: { tenantId: TENANT_ID, space, chatJid, deletedAt: null },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+    listInboxTags(space),
+    listInboxAgents(space),
+    getInboxSettings(space),
+  ]);
+  return {
+    conversation,
+    notes: notes.map(toNote),
+    tags,
+    agents,
+    settings,
+  };
+}
+
+export async function updateInboxConversation(
+  space: SpaceId,
+  chatJid: string,
+  input: {
+    status?: unknown;
+    department?: unknown;
+    assigneeId?: string | null;
+    tagNames?: unknown;
+  },
+  actor: AuthUser,
+): Promise<WaInboxConversation> {
+  const existing = await ensureInboxConversation(space, chatJid);
+  const data: Prisma.WaInboxConversationUpdateInput = {};
+  const payload: Record<string, unknown> = {};
+
+  if (input.status !== undefined) {
+    const status = normalizeStatus(input.status);
+    data.status = status;
+    data.closedAt = status === "encerrado" ? new Date() : null;
+    payload.status = { from: existing.status, to: status };
+  }
+
+  if (input.department !== undefined) {
+    const department = normalizeDepartment(input.department);
+    data.department = department;
+    payload.department = { from: existing.department, to: department };
+  }
+
+  if (input.assigneeId !== undefined) {
+    const agent = await resolveAgent(space, input.assigneeId);
+    data.assigneeId = agent?.id ?? null;
+    data.assigneeName = agent?.name ?? null;
+    data.assignedAt = agent ? new Date() : null;
+    data.assignedById = actor.id;
+    payload.assignee = {
+      from: existing.assigneeId,
+      to: agent?.id ?? null,
+      name: agent?.name ?? null,
+    };
+  }
+
+  if (input.tagNames !== undefined) {
+    const tagNames = normalizeTagNames(input.tagNames);
+    await ensureTags(space, tagNames);
+    data.tagNames = tagNames;
+    payload.tags = tagNames;
+  }
+
+  const updated = await prisma.waInboxConversation.update({
+    where: { id: existing.id },
+    data,
+  });
+
+  if (Object.keys(payload).length > 0) {
+    await createEvent({
+      space,
+      chatJid,
+      type: "conversation_update",
+      actor,
+      payload: payload as Prisma.InputJsonValue,
+    });
+  }
+
+  return toConversation(updated);
+}
+
+export async function addInboxNote(
+  space: SpaceId,
+  chatJid: string,
+  text: string,
+  actor: AuthUser,
+): Promise<WaInboxNote> {
+  const clean = text.trim();
+  if (!clean) throw new BadRequestError("Nota obrigatoria.");
+  if (clean.length > 2000) throw new BadRequestError("Nota muito longa.");
+  await ensureInboxConversation(space, chatJid);
+  const note = await prisma.waInboxNote.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      chatJid,
+      authorId: actor.id,
+      authorName: actor.name ?? actor.email ?? "Atendente",
+      text: clean,
+    },
+  });
+  await createEvent({
+    space,
+    chatJid,
+    type: "note",
+    actor,
+    payload: { noteId: note.id },
+  });
+  return toNote(note);
+}
+
+function parseMinutes(value: string): number {
+  const [hours, minutes] = value.split(":").map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return 0;
+  return hours * 60 + minutes;
+}
+
+function zonedParts(
+  date: Date,
+  timezone: string,
+): { weekday: number; minutes: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const weekdayText = parts.find((p) => p.type === "weekday")?.value ?? "Sun";
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(
+    weekdayText,
+  );
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  return { weekday: Math.max(0, weekday), minutes: hour * 60 + minute };
+}
+
+export function isWithinBusinessHours(
+  settings: WaInboxSettings,
+  date = new Date(),
+): boolean {
+  const { weekday, minutes } = zonedParts(date, settings.timezone);
+  const day = settings.businessHours.find((item) => item.weekday === weekday);
+  if (!day?.enabled) return false;
+  return minutes >= parseMinutes(day.start) && minutes <= parseMinutes(day.end);
+}

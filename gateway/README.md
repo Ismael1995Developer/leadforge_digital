@@ -26,6 +26,10 @@ npm run dev               # sobe em http://localhost:8080
 | `PORT` | Porta HTTP interna (default 8080). |
 | `WPP_GATEWAY_TOKEN` | Segredo exigido no header `x-gateway-token` de toda rota (exceto `/health`). |
 | `WPP_SESSIONS_DIR` | Pasta de credenciais Baileys + cache de conversas (volume no Docker). |
+| `WPP_MAX_MESSAGES_PER_CHAT` | Quantas mensagens recentes manter por conversa no cache local (default `500`). |
+| `WPP_SYNC_FULL_HISTORY` | `1` tenta puxar mais histórico ao parear/retomar; use com cautela porque aumenta carga/instabilidade. |
+| `WPP_SYNC_WEBHOOK_URL` | URL server-to-server do painel para espelhar contatos, conversas e mensagens no Postgres. |
+| `WPP_SYNC_WEBHOOK_SECRET` | Segredo do webhook de sincronização; se ausente, usa `WPP_GATEWAY_TOKEN`. |
 | `WPP_ALLOWED_SESSIONS` | CSV de IDs de sessão permitidos (= espaços: `marketing,solar,myfamily,particular`). |
 | `LOG_LEVEL` | Nível do log pino. |
 

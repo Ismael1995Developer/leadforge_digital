@@ -9,19 +9,12 @@ import { useWhatsApp } from "./WhatsAppProvider";
 
 /**
  * Card de acesso ao WhatsApp na página "Meu Dia" (presente nos 3 espaços).
- * Substitui o antigo botão flutuante: mostra o status por conta + não-lidas e
- * abre o painel de atendimento. Admin tem atalho para as Configurações.
+ * Resumo do status por conta + não-lidas, com atalho para a aba Atendimento
+ * (/dashboard/atendimento). Admin tem atalho para as Configurações.
  */
 export function WhatsAppLauncherCard() {
-  const {
-    accountIds,
-    statusOf,
-    labelOf,
-    unreadOf,
-    totalUnread,
-    setOpen,
-    isAdmin,
-  } = useWhatsApp();
+  const { accountIds, statusOf, labelOf, unreadOf, totalUnread, isAdmin } =
+    useWhatsApp();
 
   const connectedCount = accountIds.filter(
     (id) => statusOf(id) === "connected",
@@ -72,14 +65,13 @@ export function WhatsAppLauncherCard() {
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
+      <Link
+        href="/dashboard/atendimento"
         className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.01] active:scale-95"
       >
         <MessageCircle className="h-4 w-4" />
         Abrir atendimento
-      </button>
+      </Link>
 
       {noneConnected && (
         <p className="mt-2 text-center text-[11px] text-navy-100/30">

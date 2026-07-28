@@ -1,7 +1,14 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, FileText, Loader2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  CheckCheck,
+  FileText,
+  Info,
+  Loader2,
+} from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { fetchMessages, mediaUrl } from "@/lib/whatsapp/client";
@@ -18,19 +25,17 @@ export function Conversation({
   account,
   jid,
   showBack,
+  onToggleDetails,
 }: {
   account: SpaceId;
   jid: string;
   showBack?: boolean;
+  /** Quando presente, mostra um botão no cabeçalho para abrir o painel de
+   *  detalhes do contato/atendimento (usado em telas menores que xl). */
+  onToggleDetails?: () => void;
 }) {
-  const {
-    chatsOf,
-    openChat,
-    subscribeMessages,
-    presenceOf,
-    react,
-    deleteMessage,
-  } = useWhatsApp();
+  const { chatsOf, openChat, subscribeMessages, presenceOf, react, deleteMessage } =
+    useWhatsApp();
   const chat = chatsOf(account).find((c) => c.id === jid);
   const name = chat?.name || jidToNumber(jid);
   const group = chat?.isGroup || isGroupJid(jid);
@@ -155,6 +160,17 @@ export function Conversation({
             {presenceLabel ?? jidToNumber(jid)}
           </p>
         </div>
+        {onToggleDetails && (
+          <button
+            type="button"
+            onClick={onToggleDetails}
+            aria-label="Detalhes do atendimento"
+            title="Detalhes do atendimento"
+            className="ml-auto rounded-lg p-1.5 text-navy-100/50 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <Info className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       <div className="flex-1 space-y-1.5 overflow-y-auto bg-whatsapp-bg bg-wa-wallpaper px-3 py-3">
@@ -534,3 +550,4 @@ function mediaLabel(type: WaMessageType): string {
   };
   return map[type];
 }
+

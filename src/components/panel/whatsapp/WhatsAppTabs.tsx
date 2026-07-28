@@ -18,7 +18,7 @@ export function WhatsAppTabs() {
   if (accountIds.length === 0) return null;
 
   return (
-    <div className="flex gap-1 overflow-x-auto border-b border-white/10 bg-navy-950/20 p-1.5">
+    <div className="flex gap-1 overflow-x-auto border-b border-white/10 bg-whatsapp-header p-1.5">
       {accountIds.map((id) => {
         const active = id === activeAccountId;
         const st = statusInfo(statusOf(id));

@@ -10,6 +10,10 @@ import type {
   WaAccountConfig,
   WaChat,
   WaContact,
+  WaInboxConversation,
+  WaInboxDetails,
+  WaInboxNote,
+  WaInboxSettings,
   WaMessage,
 } from "./types";
 
@@ -51,6 +55,73 @@ export async function fetchMessages(
     await fetch(`${base(account)}/messages?jid=${encodeURIComponent(jid)}`),
   );
   return data.messages;
+}
+
+export async function fetchInboxDetails(
+  account: string,
+  jid: string,
+): Promise<WaInboxDetails> {
+  return toJson<WaInboxDetails>(
+    await fetch(`${base(account)}/inbox?jid=${encodeURIComponent(jid)}`),
+  );
+}
+
+export async function updateInboxConversation(
+  account: string,
+  jid: string,
+  patch: {
+    status?: WaInboxConversation["status"];
+    department?: string;
+    assigneeId?: string | null;
+    tagNames?: string[];
+  },
+): Promise<WaInboxConversation> {
+  const data = await toJson<{ conversation: WaInboxConversation }>(
+    await fetch(`${base(account)}/inbox?jid=${encodeURIComponent(jid)}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    }),
+  );
+  return data.conversation;
+}
+
+export async function addInboxNote(
+  account: string,
+  jid: string,
+  text: string,
+): Promise<WaInboxNote> {
+  const data = await toJson<{ note: WaInboxNote }>(
+    await fetch(`${base(account)}/inbox/notes?jid=${encodeURIComponent(jid)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text }),
+    }),
+  );
+  return data.note;
+}
+
+export async function fetchInboxSettings(
+  account: string,
+): Promise<WaInboxSettings> {
+  const data = await toJson<{ settings: WaInboxSettings }>(
+    await fetch(`${base(account)}/inbox/settings`),
+  );
+  return data.settings;
+}
+
+export async function saveInboxSettings(
+  account: string,
+  settings: Partial<WaInboxSettings>,
+): Promise<WaInboxSettings> {
+  const data = await toJson<{ settings: WaInboxSettings }>(
+    await fetch(`${base(account)}/inbox/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(settings),
+    }),
+  );
+  return data.settings;
 }
 
 export async function fetchContacts(account: string): Promise<WaContact[]> {

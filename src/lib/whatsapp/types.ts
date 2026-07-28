@@ -45,6 +45,80 @@ export interface WaChat {
   archived?: boolean;
   /** Nome customizado definido pelo atendente — sobrepõe o nome do WhatsApp. */
   customName?: string;
+  inbox?: WaInboxConversation;
+}
+
+export type WaInboxStatus =
+  | "novo"
+  | "aguardando"
+  | "em_atendimento"
+  | "pendente"
+  | "encerrado";
+
+export interface WaInboxConversation {
+  id: string;
+  space: string;
+  chatJid: string;
+  status: WaInboxStatus;
+  department: string;
+  assigneeId?: string;
+  assigneeName?: string;
+  assignedAt?: string;
+  assignedById?: string;
+  tagNames: string[];
+  lastInboundAt?: string;
+  lastOutboundAt?: string;
+  lastAwayAt?: string;
+  closedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WaInboxNote {
+  id: string;
+  chatJid: string;
+  authorId?: string;
+  authorName?: string;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WaInboxTag {
+  id: string;
+  name: string;
+  color?: string;
+}
+
+export interface WaInboxAgent {
+  id: string;
+  name: string;
+  email?: string;
+}
+
+export interface WaBusinessDay {
+  weekday: number;
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
+export interface WaInboxSettings {
+  space: string;
+  departments: string[];
+  autoAssign: boolean;
+  awayEnabled: boolean;
+  awayMessage: string;
+  timezone: string;
+  businessHours: WaBusinessDay[];
+}
+
+export interface WaInboxDetails {
+  conversation: WaInboxConversation;
+  notes: WaInboxNote[];
+  tags: WaInboxTag[];
+  agents: WaInboxAgent[];
+  settings: WaInboxSettings;
 }
 
 /** Uma reação (emoji) de um participante a uma mensagem. */

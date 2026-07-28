@@ -13,7 +13,9 @@ import type { SpaceId } from "@/lib/spaces/config";
 import * as api from "@/lib/whatsapp/client";
 import type {
   SessionStatus,
+  WaAccount,
   WaChat,
+  WaInboxConversation,
   WaMessage,
   WaPresenceValue,
 } from "@/lib/whatsapp/types";
@@ -33,11 +35,10 @@ interface SessionInfo {
 type MessageSub = (message: WaMessage) => void;
 
 interface WhatsAppContextValue {
-  /** Estado de abertura/maximização do widget. */
-  open: boolean;
-  setOpen: (value: boolean) => void;
-  maximized: boolean;
-  setMaximized: (value: boolean) => void;
+  /** Usuário está com a aba /dashboard/atendimento montada — usado para
+   *  suprimir notificações do sistema quando a conversa já está visível. */
+  viewing: boolean;
+  setViewing: (value: boolean) => void;
   /** Se o usuário logado é admin (pode conectar/desconectar números). */
   isAdmin: boolean;
   /** Contas (espaços) que o usuário pode ver. */
@@ -101,6 +102,16 @@ interface WhatsAppContextValue {
   /** Define (nome não-vazio) ou remove (`""`) o nome customizado do contato. */
   setChatName: (id: SpaceId, jid: string, name: string) => Promise<WaChat>;
   /** Assina mensagens ao vivo de uma conversa; retorna a função de cancelamento. */
+  updateInbox: (
+    id: SpaceId,
+    jid: string,
+    patch: {
+      status?: WaInboxConversation["status"];
+      department?: string;
+      assigneeId?: string | null;
+      tagNames?: string[];
+    },
+  ) => Promise<WaInboxConversation>;
   subscribeMessages: (id: SpaceId, jid: string, cb: MessageSub) => () => void;
 }
 
@@ -127,8 +138,7 @@ export function WhatsAppProvider({
   const [presences, setPresences] = useState<Record<string, WaPresenceValue>>(
     {},
   );
-  const [open, setOpen] = useState(false);
-  const [maximized, setMaximized] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [activeAccountId, setActiveAccountId] = useState<SpaceId | null>(null);
   const [activeJid, setActiveJid] = useState<string | null>(null);
   const [newChat, setNewChat] = useState(false);
@@ -138,8 +148,8 @@ export function WhatsAppProvider({
   sessionsRef.current = sessions;
   const labelsRef = useRef(labels);
   labelsRef.current = labels;
-  const openRef = useRef(open);
-  openRef.current = open;
+  const viewingRef = useRef(viewing);
+  viewingRef.current = viewing;
   const activeAccRef = useRef(activeAccountId);
   activeAccRef.current = activeAccountId;
   const activeJidRef = useRef(activeJid);
@@ -157,9 +167,36 @@ export function WhatsAppProvider({
       const list = await api.fetchChats(id);
       setChats((prev) => ({ ...prev, [id]: list }));
     } catch {
-      /* silencioso — a UI mostra vazio */
+      setSessions((prev) => {
+        const current = prev[id];
+        if (!current || current.status !== "connected") return prev;
+        return { ...prev, [id]: { ...current, status: "unknown" } };
+      });
     }
   }, []);
+
+  const applyAccounts = useCallback(
+    (accs: WaAccount[]) => {
+      setAccountIds(accs.map((a) => a.id));
+      setLabels(Object.fromEntries(accs.map((a) => [a.id, a.label])));
+      setSessions(
+        Object.fromEntries(
+          accs.map((a) => [
+            a.id,
+            {
+              status: a.status,
+              phone: a.phone,
+              displayName: a.displayName,
+              notify: a.notify,
+            },
+          ]),
+        ),
+      );
+      setActiveAccountId((prev) => prev ?? accs[0]?.id ?? null);
+      for (const a of accs) if (a.status === "connected") void loadChats(a.id);
+    },
+    [loadChats],
+  );
 
   const upsertChat = useCallback((id: SpaceId, chat: WaChat) => {
     setChats((prev) => {
@@ -201,7 +238,7 @@ export function WhatsAppProvider({
     const chat = chatsRef.current[id]?.find((c) => c.id === message.chatId);
     if (chat?.muted) return; // conversa silenciada
     const focused =
-      openRef.current &&
+      viewingRef.current &&
       activeAccRef.current === id &&
       activeJidRef.current === message.chatId;
     if (focused) return;
@@ -227,30 +264,26 @@ export function WhatsAppProvider({
       .fetchAccounts()
       .then((accs) => {
         if (cancelled) return;
-        setAccountIds(accs.map((a) => a.id));
-        setLabels(Object.fromEntries(accs.map((a) => [a.id, a.label])));
-        setSessions(
-          Object.fromEntries(
-            accs.map((a) => [
-              a.id,
-              {
-                status: a.status,
-                phone: a.phone,
-                displayName: a.displayName,
-                notify: a.notify,
-              },
-            ]),
-          ),
-        );
-        setActiveAccountId((prev) => prev ?? accs[0]?.id ?? null);
-        for (const a of accs)
-          if (a.status === "connected") void loadChats(a.id);
+        applyAccounts(accs);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [loadChats]);
+  }, [applyAccounts]);
+
+  // Fallback permanente: se o SSE cair, for bufferizado pelo proxy ou o gateway
+  // reiniciar, o painel ainda reconcilia status e badges em poucos segundos.
+  useEffect(() => {
+    if (accountIds.length === 0) return;
+    const interval = setInterval(() => {
+      api
+        .fetchAccounts()
+        .then(applyAccounts)
+        .catch(() => undefined);
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [accountIds.length, applyAccounts]);
 
   // 2) Assina o SSE de cada conta (QR, status, chats, mensagens) — vale mesmo com
   //    o painel fechado, para manter o badge de não-lidas e as notificações vivos.
@@ -359,10 +392,11 @@ export function WhatsAppProvider({
     return () => clearInterval(interval);
   }, [hasTransitional, accountIds, loadChats]);
 
-  // 4) Polling leve dos chats da conta ativa enquanto o painel está aberto —
-  //    mantém lista/não-lidas atualizadas mesmo se o SSE não passar pelo proxy.
+  // 4) Polling leve dos chats da conta ativa enquanto a aba de atendimento
+  //    está montada — mantém lista/não-lidas atualizadas mesmo se o SSE não
+  //    passar pelo proxy.
   useEffect(() => {
-    if (!open || !activeAccountId) return;
+    if (!viewing || !activeAccountId) return;
     const interval = setInterval(() => {
       const id = activeAccRef.current;
       if (id && sessionsRef.current[id]?.status === "connected") {
@@ -370,7 +404,7 @@ export function WhatsAppProvider({
       }
     }, 5000);
     return () => clearInterval(interval);
-  }, [open, activeAccountId, loadChats]);
+  }, [viewing, activeAccountId, loadChats]);
 
   const selectAccount = useCallback(
     (id: SpaceId) => {
@@ -465,6 +499,29 @@ export function WhatsAppProvider({
     [],
   );
 
+  const updateInbox = useCallback(
+    async (
+      id: SpaceId,
+      jid: string,
+      patch: {
+        status?: WaInboxConversation["status"];
+        department?: string;
+        assigneeId?: string | null;
+        tagNames?: string[];
+      },
+    ) => {
+      const conversation = await api.updateInboxConversation(id, jid, patch);
+      setChats((prev) => ({
+        ...prev,
+        [id]: (prev[id] ?? []).map((chat) =>
+          chat.id === jid ? { ...chat, inbox: conversation } : chat,
+        ),
+      }));
+      return conversation;
+    },
+    [],
+  );
+
   const subscribeMessages = useCallback(
     (id: SpaceId, jid: string, cb: MessageSub) => {
       const key = `${id}:${jid}`;
@@ -493,10 +550,8 @@ export function WhatsAppProvider({
 
   const value = useMemo<WhatsAppContextValue>(
     () => ({
-      open,
-      setOpen,
-      maximized,
-      setMaximized,
+      viewing,
+      setViewing,
       isAdmin,
       accountIds,
       labelOf: (id) => sessions[id]?.displayName || labels[id] || id,
@@ -536,11 +591,11 @@ export function WhatsAppProvider({
       setChatFlags,
       deleteChat,
       setChatName,
+      updateInbox,
       subscribeMessages,
     }),
     [
-      open,
-      maximized,
+      viewing,
       isAdmin,
       accountIds,
       labels,
@@ -565,6 +620,7 @@ export function WhatsAppProvider({
       setChatFlags,
       deleteChat,
       setChatName,
+      updateInbox,
       subscribeMessages,
     ],
   );

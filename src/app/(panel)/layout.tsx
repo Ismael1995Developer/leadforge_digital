@@ -6,7 +6,6 @@ import { SPACE_OPTIONS } from "@/lib/spaces/config";
 import { TaskTimerProvider } from "@/lib/tarefas/timer-context";
 import { ActiveTimersDock } from "@/components/panel/tarefas/ActiveTimersDock";
 import { WhatsAppProvider } from "@/components/panel/whatsapp/WhatsAppProvider";
-import { WhatsAppOverlay } from "@/components/panel/whatsapp/WhatsAppOverlay";
 import { getSchedule } from "@/lib/usuarios/repository";
 
 export default async function PanelLayout({
@@ -46,7 +45,6 @@ export default async function PanelLayout({
           {children}
         </PanelShell>
         <ActiveTimersDock />
-        <WhatsAppOverlay />
       </WhatsAppProvider>
     </TaskTimerProvider>
   );

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Loader2,
   LogOut,
@@ -17,7 +18,7 @@ import {
   resyncAccount,
   saveAccountConfig,
 } from "@/lib/whatsapp/client";
-import { statusInfo } from "@/lib/whatsapp/ui";
+import { sessionErrorMessage, statusInfo } from "@/lib/whatsapp/ui";
 import { QrImage } from "@/components/panel/whatsapp/QrImage";
 import { useWhatsApp } from "@/components/panel/whatsapp/WhatsAppProvider";
 
@@ -46,16 +47,30 @@ export function WhatsAppSettings() {
 }
 
 function AccountCard({ account }: { account: SpaceId }) {
-  const { labelOf, statusOf, phoneOf, qrOf, connect, logout } = useWhatsApp();
+  const { labelOf, statusOf, phoneOf, qrOf, errorOf, connect, reset, logout } =
+    useWhatsApp();
   const status = statusOf(account);
   const qr = qrOf(account);
   const phone = phoneOf(account);
+  const sessionError = errorOf(account);
   const st = statusInfo(status);
   const [busy, setBusy] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const [resyncing, setResyncing] = useState(false);
   const [resyncDone, setResyncDone] = useState(false);
+
+  // Um reset em andamento (no gateway ou disparado daqui) bloqueia os botões,
+  // para dois cliques não virarem dois fluxos.
+  const isResetting = resetting || status === "resetting";
+  // Só gira o spinner enquanto existe tentativa viva. Em `error` a conexão
+  // parou de verdade — mostrar "Conectando…" ali era a tela travada.
+  const isPending = status === "connecting" || (status === "qr_ready" && !qr);
+  const errorText = sessionError
+    ? sessionErrorMessage(sessionError)
+    : (error ?? null);
 
   const doConnect = async () => {
     setBusy(true);
@@ -66,6 +81,20 @@ function AccountCard({ account }: { account: SpaceId }) {
       setError(e instanceof Error ? e.message : "Falha ao conectar.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const doReset = async () => {
+    if (isResetting) return; // clique repetido durante o reset
+    setResetting(true);
+    setError(null);
+    try {
+      await reset(account);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao resetar a sessão.");
+    } finally {
+      setResetting(false);
+      setConfirmingReset(false);
     }
   };
 
@@ -165,7 +194,7 @@ function AccountCard({ account }: { account: SpaceId }) {
             </button>
           </div>
         )
-      ) : status === "qr" && qr ? (
+      ) : status === "qr_ready" && qr ? (
         <div className="flex flex-col items-center gap-3">
           <QrImage value={qr} size={200} />
           <p className="max-w-[17rem] text-center text-xs leading-relaxed text-navy-100/50">
@@ -176,7 +205,12 @@ function AccountCard({ account }: { account: SpaceId }) {
             e aponte para o código. Ele renova sozinho.
           </p>
         </div>
-      ) : status === "connecting" || status === "qr" ? (
+      ) : isResetting ? (
+        <div className="flex items-center justify-center gap-2 py-6 text-sm text-navy-100/50">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Resetando a sessão e gerando um novo QR…
+        </div>
+      ) : isPending ? (
         <div className="flex items-center justify-center gap-2 py-6 text-sm text-navy-100/50">
           <Loader2 className="h-4 w-4 animate-spin" />
           Iniciando conexão…
@@ -185,7 +219,7 @@ function AccountCard({ account }: { account: SpaceId }) {
         <button
           type="button"
           onClick={doConnect}
-          disabled={busy}
+          disabled={busy || isResetting}
           className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.01] active:scale-95 disabled:opacity-60"
         >
           {busy ? (
@@ -193,20 +227,24 @@ function AccountCard({ account }: { account: SpaceId }) {
           ) : (
             <Smartphone className="h-4 w-4" />
           )}
-          Conectar por QR code
+          {status === "error"
+            ? "Tentar conectar de novo"
+            : "Conectar por QR code"}
         </button>
       )}
 
+      {/* O reset continua disponível depois de um erro — é justamente a saída
+          de um 405 (credenciais apagadas + QR novo). */}
       {status !== "connected" &&
-        (confirmingLogout ? (
+        (confirmingReset ? (
           <div className="mt-3 flex gap-2">
             <button
               type="button"
-              onClick={doLogout}
-              disabled={busy}
+              onClick={doReset}
+              disabled={isResetting}
               className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-500/90 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-red-500 disabled:opacity-60"
             >
-              {busy ? (
+              {isResetting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <RefreshCw className="h-4 w-4" />
@@ -215,9 +253,9 @@ function AccountCard({ account }: { account: SpaceId }) {
             </button>
             <button
               type="button"
-              onClick={() => setConfirmingLogout(false)}
-              disabled={busy}
-              className="rounded-lg border border-white/10 px-3 py-2 text-sm text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+              onClick={() => setConfirmingReset(false)}
+              disabled={isResetting}
+              className="rounded-lg border border-white/10 px-3 py-2 text-sm text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-60"
             >
               Cancelar
             </button>
@@ -225,17 +263,19 @@ function AccountCard({ account }: { account: SpaceId }) {
         ) : (
           <button
             type="button"
-            onClick={() => setConfirmingLogout(true)}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/50 transition-colors hover:bg-white/5 hover:text-navy-100/80"
+            onClick={() => setConfirmingReset(true)}
+            disabled={isResetting}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/50 transition-colors hover:bg-white/5 hover:text-navy-100/80 disabled:opacity-60"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Travado ou não conecta? Resetar sessão e gerar novo QR
           </button>
         ))}
 
-      {error && (
-        <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">
-          {error}
+      {errorText && (
+        <p className="mt-3 flex items-start gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-300">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{errorText}</span>
         </p>
       )}
 

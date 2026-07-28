@@ -6,6 +6,7 @@ import { MessageSquare } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
+import { isTransitionalStatus, sessionErrorMessage } from "@/lib/whatsapp/ui";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { WhatsAppTabs } from "./WhatsAppTabs";
 import { ChatList } from "./ChatList";
@@ -141,9 +142,10 @@ function Empty({ text, icon }: { text: string; icon?: boolean }) {
 
 /** Conta não conectada: a conexão/QR mora nas Configurações (admin). */
 function NotConnected({ account }: { account: SpaceId }) {
-  const { isAdmin, labelOf, statusOf } = useWhatsApp();
+  const { isAdmin, labelOf, statusOf, errorOf } = useWhatsApp();
   const status = statusOf(account);
-  const pending = status === "connecting" || status === "qr";
+  const pending = isTransitionalStatus(status);
+  const sessionError = status === "error" ? errorOf(account) : undefined;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
       <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-400">
@@ -153,11 +155,13 @@ function NotConnected({ account }: { account: SpaceId }) {
         {labelOf(account)} não está conectado
       </p>
       <p className="max-w-[16rem] text-xs leading-relaxed text-navy-100/50">
-        {pending
-          ? "Conexão em andamento — finalize a leitura do QR em Configurações."
-          : isAdmin
-            ? "Conecte este número em Configurações → Integrações."
-            : "Peça a um administrador para conectar este número."}
+        {sessionError
+          ? sessionErrorMessage(sessionError)
+          : pending
+            ? "Conexão em andamento — finalize a leitura do QR em Configurações."
+            : isAdmin
+              ? "Conecte este número em Configurações → Integrações."
+              : "Peça a um administrador para conectar este número."}
       </p>
       {isAdmin && (
         <Link

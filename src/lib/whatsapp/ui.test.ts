@@ -1,0 +1,145 @@
+/**
+ * Apresentação do estado da sessão no painel. O que estes testes protegem é o
+ * bug que prendia a tela: status desconhecido virava "Conectando…" e o erro
+ * real do gateway (ex.: 405 antes do QR) nunca chegava ao atendente.
+ */
+
+import { describe, expect, it } from "vitest";
+import { WhatsAppApiError } from "./client";
+import {
+  isTransitionalStatus,
+  normalizeStatus,
+  sessionErrorMessage,
+  statusInfo,
+} from "./ui";
+import type { SessionStatus } from "./types";
+
+describe("normalizeStatus", () => {
+  it("aceita o nome antigo `qr` e o novo `qr_ready`", () => {
+    expect(normalizeStatus("qr")).toBe("qr_ready");
+    expect(normalizeStatus("qr_ready")).toBe("qr_ready");
+  });
+
+  it("preserva os demais estados conhecidos", () => {
+    const known: SessionStatus[] = [
+      "connected",
+      "connecting",
+      "disconnected",
+      "error",
+      "resetting",
+    ];
+    for (const status of known) expect(normalizeStatus(status)).toBe(status);
+  });
+
+  it("status desconhecido vira `unknown`, nunca `connecting`", () => {
+    expect(normalizeStatus(undefined)).toBe("unknown");
+    expect(normalizeStatus("")).toBe("unknown");
+    expect(normalizeStatus("status_que_nao_existe")).toBe("unknown");
+  });
+});
+
+describe("isTransitionalStatus", () => {
+  it("só é transitório enquanto há tentativa viva", () => {
+    expect(isTransitionalStatus("connecting")).toBe(true);
+    expect(isTransitionalStatus("qr")).toBe(true);
+    expect(isTransitionalStatus("qr_ready")).toBe(true);
+    expect(isTransitionalStatus("resetting")).toBe(true);
+  });
+
+  it("erro encerra o spinner (e o polling) em vez de girar para sempre", () => {
+    expect(isTransitionalStatus("error")).toBe(false);
+    expect(isTransitionalStatus("connected")).toBe(false);
+    expect(isTransitionalStatus("disconnected")).toBe(false);
+    expect(isTransitionalStatus("unknown")).toBe(false);
+  });
+});
+
+describe("statusInfo", () => {
+  it("mostra erro como erro — não como 'Conectando…'", () => {
+    expect(statusInfo("error").label).toBe("Erro na conexão");
+    expect(statusInfo("error").dot).toContain("red");
+  });
+
+  it("rotula os demais estados", () => {
+    expect(statusInfo("connected").label).toBe("Conectado");
+    expect(statusInfo("qr").label).toBe("Aguardando QR");
+    expect(statusInfo("qr_ready").label).toBe("Aguardando QR");
+    expect(statusInfo("resetting").label).toBe("Resetando…");
+    expect(statusInfo("disconnected").label).toBe("Desconectado");
+    expect(statusInfo("unknown").label).toBe("Indisponível");
+  });
+});
+
+describe("sessionErrorMessage", () => {
+  it("explica o 405 em vez de mostrar um código cru", () => {
+    const message = sessionErrorMessage({
+      code: "WA_CONNECTION_405",
+      message: "recusado",
+      retryable: false,
+    });
+
+    expect(message).toContain("Não foi possível registrar o dispositivo");
+    expect(message).toContain("antes da geração do QR");
+    expect(message).not.toContain("405");
+  });
+
+  it("tem texto próprio para cada código conhecido", () => {
+    const codes = [
+      "WA_LOGGED_OUT",
+      "WA_FORBIDDEN",
+      "WA_MULTIDEVICE_MISMATCH",
+      "QR_GENERATION_TIMEOUT",
+      "WA_RECONNECT_EXHAUSTED",
+      "WA_START_FAILED",
+    ] as const;
+    const messages = codes.map((code) =>
+      sessionErrorMessage({ code, message: "", retryable: true }),
+    );
+
+    expect(new Set(messages).size).toBe(codes.length);
+    for (const message of messages) expect(message.length).toBeGreaterThan(20);
+  });
+
+  it("cai num texto genérico útil quando o código é desconhecido ou ausente", () => {
+    expect(sessionErrorMessage(undefined)).toContain("Tente resetar a sessão");
+    expect(
+      sessionErrorMessage({ code: "ALGO_NOVO", message: "", retryable: true }),
+    ).toContain("Tente resetar a sessão");
+  });
+
+  it("nunca vaza detalhe interno do gateway na mensagem exibida", () => {
+    const message = sessionErrorMessage({
+      code: "WA_START_FAILED",
+      message: "connect ECONNREFUSED 172.18.0.4:8080 token=abc123",
+      retryable: true,
+    });
+
+    expect(message).not.toContain("172.18.0.4");
+    expect(message).not.toContain("token");
+  });
+});
+
+describe("erro do gateway chegando ao painel", () => {
+  it("converte o erro da API no formato que o card renderiza", () => {
+    const err = new WhatsAppApiError(
+      "O WhatsApp recusou o registro do dispositivo antes da geração do QR.",
+      "WA_CONNECTION_405",
+      false,
+    );
+
+    const sessionError = err.toSessionError();
+
+    expect(sessionError.code).toBe("WA_CONNECTION_405");
+    expect(sessionError.retryable).toBe(false);
+    expect(sessionErrorMessage(sessionError)).toContain(
+      "Não foi possível registrar o dispositivo",
+    );
+  });
+
+  it("assume retentável quando o gateway não manda código", () => {
+    const sessionError = new WhatsAppApiError("Erro 409").toSessionError();
+
+    expect(sessionError.code).toBe("WA_START_FAILED");
+    expect(sessionError.retryable).toBe(true);
+  });
+});

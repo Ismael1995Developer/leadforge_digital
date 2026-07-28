@@ -5,6 +5,7 @@
  */
 
 import type {
+  SessionError,
   SessionState,
   WaAccount,
   WaAccountConfig,
@@ -17,16 +18,51 @@ import type {
   WaMessage,
 } from "./types";
 
+/**
+ * Erro de uma rota do painel. Carrega o `code` do gateway (ex.:
+ * `WA_CONNECTION_405`) para a UI escolher a mensagem certa em vez de mostrar
+ * um "Erro 409" que não diz nada a quem está tentando conectar o número.
+ */
+export class WhatsAppApiError extends Error {
+  constructor(
+    message: string,
+    public code?: string,
+    public retryable?: boolean,
+    public state?: SessionState,
+  ) {
+    super(message);
+    this.name = "WhatsAppApiError";
+  }
+
+  /** Formato que o painel já usa para renderizar um erro de sessão. */
+  toSessionError(): SessionError {
+    return {
+      code: this.code ?? "WA_START_FAILED",
+      message: this.message,
+      retryable: this.retryable ?? true,
+    };
+  }
+}
+
 async function toJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    let message = `Erro ${res.status}`;
+    let body: {
+      error?: string;
+      errorCode?: string;
+      retryable?: boolean;
+      state?: SessionState;
+    } = {};
     try {
-      const body = (await res.json()) as { error?: string };
-      if (body?.error) message = body.error;
+      body = (await res.json()) as typeof body;
     } catch {
       /* corpo não-JSON */
     }
-    throw new Error(message);
+    throw new WhatsAppApiError(
+      body.error || `Erro ${res.status}`,
+      body.errorCode,
+      body.retryable,
+      body.state,
+    );
   }
   return (await res.json()) as T;
 }
@@ -189,6 +225,18 @@ export async function connectAccount(account: string): Promise<SessionState> {
 
 export async function logoutAccount(account: string): Promise<void> {
   await toJson(await fetch(`${base(account)}/logout`, { method: "POST" }));
+}
+
+/**
+ * Apaga as credenciais desta conta (e só dela) e pede um QR novo. Resolve
+ * quando o gateway tem QR/conexão; rejeita com `WhatsAppApiError` (contendo o
+ * `errorCode`) se o WhatsApp recusar de novo.
+ */
+export async function resetAccount(account: string): Promise<SessionState> {
+  const data = await toJson<{ state: SessionState }>(
+    await fetch(`${base(account)}/reset`, { method: "POST" }),
+  );
+  return data.state;
 }
 
 /** Redispara o envio do snapshot local (conversas/contatos/mensagens) pro Postgres. */

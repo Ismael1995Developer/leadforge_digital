@@ -4,20 +4,53 @@
  * O browser nunca fala direto com o gateway (ver rotas em /api/painel/whatsapp).
  */
 
-import type { WaMessage } from "./types";
+import type { SessionState, WaMessage } from "./types";
 
 const BASE = process.env.WPP_GATEWAY_URL ?? "http://127.0.0.1:8080";
 const TOKEN = process.env.WPP_GATEWAY_TOKEN ?? "";
 
-/** Erro carregando o status HTTP do gateway, para repassar ao cliente. */
+/**
+ * Erro carregando o status HTTP do gateway, para repassar ao cliente. Guarda
+ * também `code`/`retryable`/`state` quando o gateway os envia — é assim que o
+ * motivo real (ex.: `WA_CONNECTION_405`) chega até o painel em vez de virar um
+ * "Erro 409" genérico.
+ */
 export class GatewayError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
+    public retryable?: boolean,
+    public state?: SessionState,
   ) {
     super(message);
     this.name = "GatewayError";
   }
+}
+
+/** Corpo de erro padrão do gateway. */
+interface GatewayErrorBody {
+  error?: string;
+  errorCode?: string;
+  retryable?: boolean;
+  state?: SessionState;
+}
+
+/** Constrói o `GatewayError` a partir da resposta não-2xx do gateway. */
+async function errorFromResponse(res: Response): Promise<GatewayError> {
+  let body: GatewayErrorBody = {};
+  try {
+    body = (await res.json()) as GatewayErrorBody;
+  } catch {
+    /* corpo não-JSON */
+  }
+  return new GatewayError(
+    res.status,
+    body.error || `Erro ${res.status} do gateway.`,
+    body.errorCode,
+    body.retryable,
+    body.state,
+  );
 }
 
 function withAuth(extra?: HeadersInit, hasBody = false): HeadersInit {
@@ -39,16 +72,7 @@ export async function gwJson<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new GatewayError(502, "Gateway de WhatsApp indisponível.");
   }
-  if (!res.ok) {
-    let message = `Erro ${res.status} do gateway.`;
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body?.error) message = body.error;
-    } catch {
-      /* corpo não-JSON */
-    }
-    throw new GatewayError(res.status, message);
-  }
+  if (!res.ok) throw await errorFromResponse(res);
   return (await res.json()) as T;
 }
 
@@ -108,16 +132,7 @@ export async function gwSendMedia(
   } catch {
     throw new GatewayError(502, "Gateway de WhatsApp indisponível.");
   }
-  if (!res.ok) {
-    let message = `Erro ${res.status} do gateway.`;
-    try {
-      const b = (await res.json()) as { error?: string };
-      if (b?.error) message = b.error;
-    } catch {
-      /* corpo não-JSON */
-    }
-    throw new GatewayError(res.status, message);
-  }
+  if (!res.ok) throw await errorFromResponse(res);
   return (await res.json()) as { message: WaMessage };
 }
 
@@ -146,15 +161,6 @@ export async function gwSendVoice(
   } catch {
     throw new GatewayError(502, "Gateway de WhatsApp indisponível.");
   }
-  if (!res.ok) {
-    let message = `Erro ${res.status} do gateway.`;
-    try {
-      const b = (await res.json()) as { error?: string };
-      if (b?.error) message = b.error;
-    } catch {
-      /* corpo não-JSON */
-    }
-    throw new GatewayError(res.status, message);
-  }
+  if (!res.ok) throw await errorFromResponse(res);
   return (await res.json()) as { message: WaMessage };
 }

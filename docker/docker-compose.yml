@@ -86,6 +86,7 @@ services:
       # chega mensagem nova, pros fluxos automáticos. Sem WPP_FLOW_WEBHOOK_SECRET
       # no .env, o aviso é feito mas o site recusa (fluxos ficam desligados).
       - WPP_FLOW_WEBHOOK_URL=http://website:3000/api/whatsapp-webhooks/flow-message
+      - WPP_SYNC_WEBHOOK_URL=http://website:3000/api/whatsapp-webhooks/wa-sync
     # Credenciais Baileys + cache; persistem entre deploys (sem isto = reler QR).
     volumes:
       - wpp_sessions:/app/sessions

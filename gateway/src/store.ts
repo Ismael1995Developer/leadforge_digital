@@ -2,7 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import type { WaChat, WaContact, WaMessage, WaReaction } from "./types";
 
-const MAX_MESSAGES_PER_CHAT = 100;
+function readMaxMessagesPerChat(): number {
+  const value = Number(process.env.WPP_MAX_MESSAGES_PER_CHAT ?? 500);
+  if (!Number.isFinite(value)) return 500;
+  return Math.max(50, value);
+}
+
+export const MAX_MESSAGES_PER_CHAT = readMaxMessagesPerChat();
 const SAVE_DEBOUNCE_MS = 1000;
 
 interface Persisted {
@@ -141,6 +147,10 @@ export class SessionStore {
   getMessages(jid: string, limit = 50): WaMessage[] {
     const all = this.messages.get(jid) ?? [];
     return all.slice(-limit);
+  }
+
+  getAllMessages(): WaMessage[] {
+    return [...this.messages.values()].flat();
   }
 
   getMessageById(jid: string, id: string): WaMessage | undefined {

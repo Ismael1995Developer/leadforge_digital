@@ -12,5 +12,21 @@ services:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
 
+  wpp-gateway:
+    build:
+      context: ./gateway
+    container_name: leadforge_wpp_gateway_dev
+    env_file:
+      - ./gateway/.env
+    environment:
+      WPP_SESSIONS_DIR: /app/sessions
+      WPP_SYNC_WEBHOOK_URL: http://host.docker.internal:3000/api/whatsapp-webhooks/wa-sync
+    ports:
+      - "8080:8080"
+    volumes:
+      - wpp_sessions:/app/sessions
+    restart: unless-stopped
+
 volumes:
   postgres_data:
+  wpp_sessions:

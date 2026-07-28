@@ -1514,6 +1514,164 @@ model WaFlowInstance {
   @@index([space, status, nextSendAt])
 }
 
+// ---------- WHATSAPP: SINCRONIZAÇÃO DURÁVEL ----------
+// Espelho durável do cache do wpp-gateway. O gateway continua sendo a fonte
+// operacional em tempo real (Baileys + SSE), mas conversa/mensagem/contato
+// ficam salvos no Postgres para sobreviver a restart, perda de volume ou queda
+// de stream no browser.
+model WaSyncedChat {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("leadforge")
+  space       String
+  jid         String
+  name        String
+  unread      Int      @default(0)
+  timestamp   Int      @default(0) // segundos epoch da última atividade
+  lastText    String   @default("") @db.Text
+  lastFromMe  Boolean  @default(false)
+  isGroup     Boolean  @default(false)
+  muted       Boolean  @default(false)
+  pinned      Boolean  @default(false)
+  archived    Boolean  @default(false)
+  customName  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, space, jid])
+  @@index([tenantId, space, timestamp])
+}
+
+model WaSyncedContact {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  space     String
+  jid       String
+  name      String?
+  notify    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, space, jid])
+  @@index([tenantId, space])
+}
+
+model WaSyncedMessage {
+  id             String   @id @default(cuid())
+  tenantId       String   @default("leadforge")
+  space          String
+  chatJid        String
+  messageId      String
+  fromMe         Boolean  @default(false)
+  timestamp      Int      @default(0) // segundos epoch da mensagem
+  text           String   @default("") @db.Text
+  type           String
+  pushName       String?
+  mimetype       String?
+  fileName       String?
+  ackStatus      Int?
+  quotedId       String?
+  quotedText     String?  @db.Text
+  quotedFromMe   Boolean?
+  quotedType     String?
+  deleted        Boolean  @default(false)
+  reactions      Json?
+  linkPreview    Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([tenantId, space, chatJid, messageId])
+  @@index([tenantId, space, chatJid, timestamp])
+  @@index([tenantId, space, timestamp])
+}
+
+// ---------- WHATSAPP: INBOX / ATENDIMENTO PROFISSIONAL ----------
+// Camada operacional da caixa de entrada compartilhada. O gateway guarda o
+// trafego do WhatsApp; estes modelos guardam fila, responsavel, tags, notas e
+// configuracoes de atendimento.
+model WaInboxConversation {
+  id            String    @id @default(cuid())
+  tenantId      String    @default("leadforge")
+  space         String
+  chatJid       String
+  status        String    @default("novo") // novo | aguardando | em_atendimento | pendente | encerrado
+  department    String    @default("comercial")
+  assigneeId    String?
+  assigneeName  String?
+  assignedAt    DateTime?
+  assignedById  String?
+  tagNames      String[]  @default([])
+  lastInboundAt DateTime?
+  lastOutboundAt DateTime?
+  lastAwayAt    DateTime?
+  closedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([tenantId, space, chatJid])
+  @@index([tenantId, space, status, department])
+  @@index([tenantId, space, assigneeId])
+  @@index([tenantId, space])
+  @@index([tagNames], type: Gin)
+}
+
+model WaInboxNote {
+  id         String    @id @default(cuid())
+  tenantId   String    @default("leadforge")
+  space      String
+  chatJid    String
+  authorId   String?
+  authorName String?
+  text       String    @db.Text
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  @@index([tenantId, space, chatJid, createdAt])
+}
+
+model WaInboxTag {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  space     String
+  name      String
+  color     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, space, name])
+  @@index([tenantId, space])
+}
+
+model WaInboxEvent {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  space     String
+  chatJid   String
+  type      String // assigned | transferred | status | tags | note | auto_assign
+  actorId   String?
+  actorName String?
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, space, chatJid, createdAt])
+}
+
+model WaInboxSettings {
+  id            String   @id @default(cuid())
+  tenantId      String   @default("leadforge")
+  space         String
+  departments   String[] @default([])
+  autoAssign    Boolean  @default(true)
+  awayEnabled   Boolean  @default(false)
+  awayMessage   String   @default("Ola! Recebemos sua mensagem fora do nosso horario de atendimento. Assim que o time voltar, seguimos por aqui.") @db.Text
+  timezone      String   @default("America/Sao_Paulo")
+  businessHours Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([tenantId, space])
+}
+
 // ---------- REUNIÕES (fluxo de reunião cronometrada) ----------
 // Ao iniciar uma reunião, o painel pausa os demais cronômetros e inicia o da
 // reunião, ancorado numa Task real (taskId) — assim o tempo entra na Jornada de

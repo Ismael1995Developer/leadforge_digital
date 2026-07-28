@@ -30,10 +30,12 @@ import {
   Menu,
   X,
 } from "lucide-react";
+import { FaWhatsapp } from "react-icons/fa";
 import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
 import { PaletteHint } from "@/components/panel/PaletteHint";
 import { SpaceSwitcher } from "@/components/panel/SpaceSwitcher";
+import { useWhatsApp } from "@/components/panel/whatsapp/WhatsAppProvider";
 import {
   SPACE_OPTIONS,
   type SpaceConfig,
@@ -45,6 +47,7 @@ interface NavItem {
   label: string;
   icon: React.ElementType;
   show: boolean;
+  badge?: number;
 }
 
 /**
@@ -69,6 +72,7 @@ export function PanelShell({
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { accountIds, totalUnread } = useWhatsApp();
 
   // Fecha o drawer ao trocar de rota.
   useEffect(() => {
@@ -96,6 +100,13 @@ export function PanelShell({
       label: "Dashboard",
       icon: LayoutDashboard,
       show: true,
+    },
+    {
+      href: "/dashboard/atendimento",
+      label: "Atendimento",
+      icon: FaWhatsapp,
+      show: accountIds.length > 0,
+      badge: totalUnread,
     },
     {
       href: "/dashboard/clientes",
@@ -258,7 +269,12 @@ export function PanelShell({
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
-                  {item.label}
+                  <span className="flex-1">{item.label}</span>
+                  {Boolean(item.badge) && (
+                    <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-emerald-500 px-1 text-[11px] font-bold text-white">
+                      {item.badge! > 99 ? "99+" : item.badge}
+                    </span>
+                  )}
                 </Link>
               </li>
             );

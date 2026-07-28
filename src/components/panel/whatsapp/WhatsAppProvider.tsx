@@ -11,7 +11,9 @@ import {
 } from "react";
 import type { SpaceId } from "@/lib/spaces/config";
 import * as api from "@/lib/whatsapp/client";
+import { isTransitionalStatus, normalizeStatus } from "@/lib/whatsapp/ui";
 import type {
+  SessionError,
   SessionStatus,
   WaAccount,
   WaChat,
@@ -28,8 +30,26 @@ interface SessionInfo {
   status: SessionStatus;
   phone?: string;
   qr?: string;
+  /** Motivo real da parada, quando `status === "error"`. */
+  error?: SessionError;
   displayName?: string;
   notify?: boolean;
+}
+
+/**
+ * Normaliza o que chega do gateway (SSE, polling ou /accounts). Existe por dois
+ * motivos: aceitar `"qr"` e `"qr_ready"` durante a janela em que site e gateway
+ * estão em versões diferentes, e garantir que `error` só sobrevive enquanto o
+ * status for `error` — senão a mensagem de erro ficava colada no card depois de
+ * a conta já ter reconectado.
+ */
+function normalizeSession(state: Partial<SessionInfo>): SessionInfo {
+  const status = normalizeStatus(state.status);
+  return {
+    ...state,
+    status,
+    error: status === "error" ? state.error : undefined,
+  };
 }
 
 type MessageSub = (message: WaMessage) => void;
@@ -47,6 +67,8 @@ interface WhatsAppContextValue {
   statusOf: (id: SpaceId) => SessionStatus;
   phoneOf: (id: SpaceId) => string | undefined;
   qrOf: (id: SpaceId) => string | undefined;
+  /** Motivo real da parada quando `statusOf(id) === "error"`. */
+  errorOf: (id: SpaceId) => SessionError | undefined;
   /** Conversas visíveis (sem as arquivadas), fixadas primeiro. */
   chatsOf: (id: SpaceId) => WaChat[];
   /** Só as conversas arquivadas. */
@@ -65,6 +87,8 @@ interface WhatsAppContextValue {
   startNewChat: () => void;
   /** Ações. */
   connect: (id: SpaceId) => Promise<void>;
+  /** Apaga as credenciais desta conta (e só dela) e pede um QR novo. */
+  reset: (id: SpaceId) => Promise<void>;
   logout: (id: SpaceId) => Promise<void>;
   markRead: (id: SpaceId, jid: string) => Promise<void>;
   send: (
@@ -179,16 +203,21 @@ export function WhatsAppProvider({
     (accs: WaAccount[]) => {
       setAccountIds(accs.map((a) => a.id));
       setLabels(Object.fromEntries(accs.map((a) => [a.id, a.label])));
-      setSessions(
+      setSessions((prev) =>
         Object.fromEntries(
           accs.map((a) => [
             a.id,
-            {
+            normalizeSession({
+              // O /accounts não devolve QR (só o SSE e o /status devolvem):
+              // preserva o que já está em memória para o código não sumir da
+              // tela a cada reconciliação de 15s.
+              qr: prev[a.id]?.qr,
               status: a.status,
               phone: a.phone,
+              error: a.error,
               displayName: a.displayName,
               notify: a.notify,
-            },
+            }),
           ]),
         ),
       );
@@ -297,14 +326,15 @@ export function WhatsAppProvider({
         const ev = JSON.parse((event as MessageEvent).data) as {
           state: SessionInfo;
         };
+        const state = normalizeSession(ev.state);
         setSessions((prev) => {
           if (
-            ev.state.status === "connected" &&
+            state.status === "connected" &&
             prev[id]?.status !== "connected"
           ) {
             void loadChats(id);
           }
-          return { ...prev, [id]: { ...ev.state } };
+          return { ...prev, [id]: state };
         });
       });
 
@@ -312,7 +342,11 @@ export function WhatsAppProvider({
         const ev = JSON.parse((event as MessageEvent).data) as { qr: string };
         setSessions((prev) => ({
           ...prev,
-          [id]: { ...(prev[id] ?? { status: "qr" }), status: "qr", qr: ev.qr },
+          [id]: normalizeSession({
+            ...(prev[id] ?? { status: "qr_ready" }),
+            status: "qr_ready",
+            qr: ev.qr,
+          }),
         }));
       });
 
@@ -362,28 +396,30 @@ export function WhatsAppProvider({
   // 3) Fallback por polling: se o SSE não chegar ao browser (ex.: proxy
   //    bufferizando o stream), enquanto uma conta está conectando/lendo QR o
   //    painel consulta o status a cada 2,5s — assim o QR e as transições
-  //    aparecem mesmo sem o SSE.
-  const hasTransitional = accountIds.some((id) => {
-    const s = sessions[id]?.status;
-    return s === "connecting" || s === "qr";
-  });
+  //    aparecem mesmo sem o SSE. É só LEITURA (`GET /status`): nunca chama
+  //    connect, então o polling não abre socket nem reinicia tentativa alguma.
+  //    Para em `error`/`connected`/`disconnected` — antes girava para sempre.
+  const hasTransitional = accountIds.some((id) =>
+    isTransitionalStatus(sessions[id]?.status ?? "unknown"),
+  );
   useEffect(() => {
     if (!hasTransitional) return;
     const interval = setInterval(() => {
       for (const id of accountIds) {
         const s = sessionsRef.current[id]?.status;
-        if (s !== "connecting" && s !== "qr") continue;
+        if (!s || !isTransitionalStatus(s)) continue;
         api
           .fetchStatus(id)
           .then((state) => {
+            const next = normalizeSession(state);
             setSessions((prev) => {
               if (
-                state.status === "connected" &&
+                next.status === "connected" &&
                 prev[id]?.status !== "connected"
               ) {
                 void loadChats(id);
               }
-              return { ...prev, [id]: { ...prev[id], ...state } };
+              return { ...prev, [id]: { ...prev[id], ...next } };
             });
           })
           .catch(() => undefined);
@@ -426,11 +462,67 @@ export function WhatsAppProvider({
     setActiveJid(null);
   }, []);
 
-  const connect = useCallback(async (id: SpaceId) => {
-    // Deixa o erro propagar — a UI (Configurações) o exibe em vez de falhar mudo.
-    const state = await api.connectAccount(id);
-    setSessions((prev) => ({ ...prev, [id]: { ...prev[id], ...state } }));
+  /**
+   * Registra o erro do gateway no estado da conta e o repropaga. Sem isto o
+   * card ficava mostrando "Conectando…" enquanto o gateway já tinha parado —
+   * o motivo real (ex.: 405) só existia nos logs do container.
+   */
+  const applyActionError = useCallback((id: SpaceId, err: unknown): never => {
+    if (err instanceof api.WhatsAppApiError) {
+      const state = err.state;
+      setSessions((prev) => ({
+        ...prev,
+        [id]: normalizeSession({
+          ...prev[id],
+          ...(state ?? {}),
+          status: "error",
+          error: state?.error ?? err.toSessionError(),
+        }),
+      }));
+    }
+    throw err;
   }, []);
+
+  const connect = useCallback(
+    async (id: SpaceId) => {
+      // Deixa o erro propagar — a UI (Configurações) o exibe em vez de falhar mudo.
+      try {
+        const state = await api.connectAccount(id);
+        setSessions((prev) => ({
+          ...prev,
+          [id]: normalizeSession({ ...prev[id], ...state }),
+        }));
+      } catch (err) {
+        applyActionError(id, err);
+      }
+    },
+    [applyActionError],
+  );
+
+  /** Reset: apaga as credenciais desta conta e espera o QR novo. */
+  const reset = useCallback(
+    async (id: SpaceId) => {
+      setSessions((prev) => ({
+        ...prev,
+        [id]: normalizeSession({
+          ...prev[id],
+          status: "resetting",
+          qr: undefined,
+        }),
+      }));
+      setChats((prev) => ({ ...prev, [id]: [] }));
+      try {
+        const state = await api.resetAccount(id);
+        setSessions((prev) => ({
+          ...prev,
+          [id]: normalizeSession({ ...prev[id], ...state }),
+        }));
+      } catch (err) {
+        applyActionError(id, err);
+      }
+    },
+    [applyActionError],
+  );
 
   const logout = useCallback(async (id: SpaceId) => {
     try {
@@ -558,6 +650,7 @@ export function WhatsAppProvider({
       statusOf: (id) => sessions[id]?.status ?? "unknown",
       phoneOf: (id) => sessions[id]?.phone,
       qrOf: (id) => sessions[id]?.qr,
+      errorOf: (id) => sessions[id]?.error,
       chatsOf: (id) =>
         (chats[id] ?? [])
           .filter((c) => !c.archived)
@@ -581,6 +674,7 @@ export function WhatsAppProvider({
       newChat,
       startNewChat,
       connect,
+      reset,
       logout,
       markRead,
       send,
@@ -610,6 +704,7 @@ export function WhatsAppProvider({
       openChat,
       startNewChat,
       connect,
+      reset,
       logout,
       markRead,
       send,

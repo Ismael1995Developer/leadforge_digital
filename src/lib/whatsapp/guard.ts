@@ -63,8 +63,18 @@ export async function guardAndRun<T>(
     return NextResponse.json(await run(ctx));
   } catch (error) {
     if (error instanceof GatewayError) {
+      // Repassa código/estado quando o gateway os envia — o painel precisa
+      // distinguir "405 antes do QR" de uma falha genérica para orientar o
+      // atendente (e para não ficar girando o spinner de "Conectando…").
       return NextResponse.json(
-        { error: error.message },
+        {
+          error: error.message,
+          ...(error.code ? { errorCode: error.code } : {}),
+          ...(error.retryable === undefined
+            ? {}
+            : { retryable: error.retryable }),
+          ...(error.state ? { state: error.state } : {}),
+        },
         { status: error.status },
       );
     }

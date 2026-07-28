@@ -53,10 +53,47 @@ app.get("/sessions", async () => ({ sessions: manager.states() }));
 
 app.post<{ Params: { id: string } }>("/sessions/:id/start", async (req, reply) => {
   if (!ensureAllowed(req.params.id, reply)) return;
+  const session = manager.get(req.params.id);
   try {
-    return { state: await manager.get(req.params.id).start() };
+    return { state: await session.start() };
   } catch (err) {
-    return reply.code(409).send({ error: (err as Error).message });
+    const state = session.state();
+    return reply.code(409).send({
+      error: state.error?.message ?? (err as Error).message,
+      errorCode: state.error?.code,
+      retryable: state.error?.retryable ?? true,
+      state,
+    });
+  }
+});
+
+/**
+ * Reset explícito: apaga as credenciais SÓ desta sessão e sobe um socket novo,
+ * respondendo quando houver QR, conexão ou erro (nunca fica pendurado). É o
+ * caminho de saída de um erro definitivo, como o 405 antes do QR.
+ */
+app.post<{ Params: { id: string } }>("/sessions/:id/reset", async (req, reply) => {
+  if (!ensureAllowed(req.params.id, reply)) return;
+  const session = manager.get(req.params.id);
+  try {
+    const state = await session.reset();
+    if (state.status === "error") {
+      return reply.code(409).send({
+        error: state.error?.message ?? "Falha ao resetar a sessão.",
+        errorCode: state.error?.code,
+        retryable: state.error?.retryable ?? true,
+        state,
+      });
+    }
+    return { state };
+  } catch (err) {
+    const state = session.state();
+    return reply.code(409).send({
+      error: state.error?.message ?? (err as Error).message,
+      errorCode: state.error?.code,
+      retryable: state.error?.retryable ?? true,
+      state,
+    });
   }
 });
 
@@ -432,6 +469,9 @@ async function main(): Promise<void> {
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
     logger.info({ signal }, "encerrando wpp-gateway");
+    // Cancela timers de reconexão e solta os sockets antes de sair — senão um
+    // retry agendado disparava no meio do desligamento.
+    manager.shutdown();
     void app.close().finally(() => process.exit(0));
   });
 }

@@ -5,12 +5,42 @@
 
 import type { SpaceId } from "@/lib/spaces/config";
 
+/**
+ * Estados de uma conta. `"qr"` é o nome antigo de `"qr_ready"`: o gateway novo
+ * só emite `qr_ready`, mas o site e o gateway sobem em deploys separados (o CD
+ * do gateway é manual), então o painel precisa entender os dois durante a
+ * transição — ver `normalizeStatus`. `"unknown"` é só do lado do site: gateway
+ * fora do ar / resposta não reconhecida.
+ */
 export type SessionStatus =
   | "disconnected"
   | "connecting"
-  | "qr"
+  | "qr_ready"
   | "connected"
+  | "error"
+  | "resetting"
+  | "qr"
   | "unknown";
+
+/** Códigos de erro estáveis vindos do gateway (contrato com o painel). */
+export type SessionErrorCode =
+  | "WA_CONNECTION_405"
+  | "WA_LOGGED_OUT"
+  | "WA_FORBIDDEN"
+  | "WA_MULTIDEVICE_MISMATCH"
+  | "QR_GENERATION_TIMEOUT"
+  | "WA_RECONNECT_EXHAUSTED"
+  | "WA_START_FAILED";
+
+/**
+ * Motivo real da parada, quando `status === "error"`. `retryable: false`
+ * significa que o gateway não vai tentar sozinho — só reset explícito.
+ */
+export interface SessionError {
+  code: SessionErrorCode | (string & {});
+  message: string;
+  retryable: boolean;
+}
 
 export type WaMessageType =
   | "text"
@@ -173,6 +203,8 @@ export interface SessionState {
   status: SessionStatus;
   phone?: string;
   qr?: string;
+  /** Preenchido quando `status === "error"`. */
+  error?: SessionError;
   displayName?: string;
   notify?: boolean;
   updatedAt: number;
@@ -192,6 +224,7 @@ export interface WaAccount {
   label: string;
   status: SessionStatus;
   phone?: string;
+  error?: SessionError;
   displayName?: string;
   notify?: boolean;
 }

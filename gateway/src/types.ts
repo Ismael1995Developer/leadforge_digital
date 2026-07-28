@@ -1,4 +1,49 @@
-export type SessionStatus = "disconnected" | "connecting" | "qr" | "connected";
+/**
+ * Estados possíveis de uma sessão. `qr_ready` (antes só `qr`) e `error`/
+ * `resetting` são explícitos de propósito: o painel precisa distinguir "ainda
+ * tentando" de "parou por um erro definitivo" — senão o spinner de
+ * "Conectando…" gira para sempre quando o WhatsApp recusa o registro.
+ */
+export type SessionStatus =
+  | "disconnected"
+  | "connecting"
+  | "qr_ready"
+  | "connected"
+  | "error"
+  | "resetting";
+
+/** Códigos de erro estáveis expostos pela API (o painel usa para a mensagem). */
+export const SESSION_ERROR_CODES = {
+  /** WhatsApp recusou o registro do dispositivo antes de emitir o QR. */
+  connection405: "WA_CONNECTION_405",
+  /** Número deslogado no celular (Aparelhos conectados → sair). */
+  loggedOut: "WA_LOGGED_OUT",
+  /** WhatsApp bloqueou/baniu a conta. */
+  forbidden: "WA_FORBIDDEN",
+  /** Versão do WhatsApp Web incompatível com o pareamento multi-dispositivo. */
+  multideviceMismatch: "WA_MULTIDEVICE_MISMATCH",
+  /** Nenhum QR (nem conexão, nem erro) dentro da janela esperada. */
+  qrTimeout: "QR_GENERATION_TIMEOUT",
+  /** Tentativas automáticas esgotadas sem estabilizar. */
+  reconnectExhausted: "WA_RECONNECT_EXHAUSTED",
+  /** Falha ao preparar a conexão (credenciais em disco, versão, socket). */
+  startFailed: "WA_START_FAILED",
+} as const;
+
+export type SessionErrorCode =
+  (typeof SESSION_ERROR_CODES)[keyof typeof SESSION_ERROR_CODES];
+
+/**
+ * Erro visível da sessão. `retryable: false` significa que o gateway NÃO vai
+ * tentar de novo sozinho — só um reset explícito (ou nova ação do usuário)
+ * reinicia o ciclo.
+ */
+export interface SessionError {
+  code: SessionErrorCode;
+  /** Mensagem pronta para exibição (pt-BR). Nunca contém token/QR/credencial. */
+  message: string;
+  retryable: boolean;
+}
 
 export type WaMessageType =
   | "text"
@@ -97,8 +142,10 @@ export interface SessionState {
   status: SessionStatus;
   /** Número conectado (somente dígitos), quando `status === "connected"`. */
   phone?: string;
-  /** String bruta do QR, quando `status === "qr"`. */
+  /** String bruta do QR, quando `status === "qr_ready"`. */
   qr?: string;
+  /** Motivo real da parada, quando `status === "error"`. */
+  error?: SessionError;
   /** Nome exibido no atendimento (override do nome do espaço). */
   displayName?: string;
   /** Notificações do navegador ligadas para esta conta. */

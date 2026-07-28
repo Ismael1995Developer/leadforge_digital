@@ -8,10 +8,12 @@ import makeWASocket, {
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
   type AnyMessageContent,
+  type BaileysEventMap,
   type ConnectionState,
   type WAMessage,
   type WAMessageKey,
   type WASocket,
+  type WAVersion,
 } from "@whiskeysockets/baileys";
 import type { Boom } from "@hapi/boom";
 import { transcodeToOggOpus } from "./audio";
@@ -19,17 +21,19 @@ import { env } from "./env";
 import { baileysLogger, logger } from "./logger";
 import { SessionStore } from "./store";
 import { SyncClient } from "./sync-client";
-import type {
-  SessionConfig,
-  SessionEvent,
-  SessionState,
-  SessionStatus,
-  WaChat,
-  WaContact,
-  WaLinkPreview,
-  WaMessage,
-  WaMessageType,
-  WaPresenceValue,
+import {
+  SESSION_ERROR_CODES,
+  type SessionConfig,
+  type SessionError,
+  type SessionEvent,
+  type SessionState,
+  type SessionStatus,
+  type WaChat,
+  type WaContact,
+  type WaLinkPreview,
+  type WaMessage,
+  type WaMessageType,
+  type WaPresenceValue,
 } from "./types";
 
 // Anti-ban: espaça os envios com um atraso base + jitter aleatório.
@@ -48,16 +52,75 @@ const AUTO_REPLY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 // mídia sob demanda e para citar/encaminhar/reagir (o Baileys exige o objeto
 // bruto da mensagem original, não só os dados que guardamos no store).
 const RAW_MESSAGE_CAP = 500;
-// Retry da checagem de versão do WhatsApp Web (ponto comum de flakiness de rede).
-const VERSION_FETCH_ATTEMPTS = 3;
-const VERSION_FETCH_RETRY_MS = 1500;
-const VERSION_FETCH_TIMEOUT_MS = 8000;
-// Se uma tentativa de conexão ficar "conectando"/"qr" travada por mais que
-// isso (sem nunca chegar a conectado/erro), a próxima chamada a start() força
-// uma tentativa nova em vez de devolver o mesmo estado preso pra sempre.
-const STALE_CONNECTING_MS = 25000;
+// Checagem da versão do WhatsApp Web. `fetchLatestBaileysVersion()` NUNCA
+// rejeita: em falha de rede devolve `{ isLatest: false }` com a versão embutida
+// no pacote. Por isso o retry é guiado por `isLatest`, não por exceção — e o
+// timeout existe só para o caso de a chamada ficar pendurada.
+const VERSION_FETCH_ATTEMPTS = 2;
+const VERSION_FETCH_RETRY_MS = 800;
+const VERSION_FETCH_TIMEOUT_MS = 6000;
+// Uma tentativa de conexão que não vira QR, "conectado" nem erro dentro desta
+// janela é declarada travada: vira `error` (QR_GENERATION_TIMEOUT) em vez de
+// deixar o painel girando "Conectando…" para sempre.
+const CONNECT_WATCHDOG_MS = 45_000;
+// Quanto o POST /reset espera por um desfecho (QR, conectado ou erro) antes de
+// responder com erro controlado. Menor que o watchdog para a rota HTTP nunca
+// ficar pendurada esperando o watchdog agir.
+const RESET_WAIT_MS = 40_000;
+// Após parear pelo QR o WhatsApp encerra o socket pedindo restart (515). Isso é
+// esperado: reconecta na hora e não conta como tentativa falha.
+const RESTART_REQUIRED_DELAY_MS = 250;
 // Cache de foto de perfil — evita bater no WhatsApp a cada render da lista.
 const AVATAR_TTL_MS = 30 * 60 * 1000;
+
+/**
+ * Códigos de desconexão que NÃO devem entrar em reconexão automática: repetir
+ * não muda o resultado e só gera loop (e parece abuso pro WhatsApp). Cada um
+ * vira `status: "error"` com `retryable: false` — sai disso só com reset
+ * explícito ou nova ação do usuário.
+ *
+ * O 405 não está no enum `DisconnectReason` do Baileys: é o "Connection
+ * Failure" que o WhatsApp devolve quando recusa o registro do dispositivo
+ * ANTES de emitir o QR (ver issues 2370/2376 do Baileys).
+ */
+const WA_STATUS_405 = 405;
+const FATAL_DISCONNECT_CODES: ReadonlyMap<number, SessionError> = new Map([
+  [
+    WA_STATUS_405,
+    {
+      code: SESSION_ERROR_CODES.connection405,
+      message:
+        "O WhatsApp recusou o registro do dispositivo antes da geração do QR.",
+      retryable: false,
+    },
+  ],
+  [
+    DisconnectReason.loggedOut,
+    {
+      code: SESSION_ERROR_CODES.loggedOut,
+      message:
+        "Este número foi desconectado no celular. Resete a sessão para parear de novo.",
+      retryable: false,
+    },
+  ],
+  [
+    DisconnectReason.forbidden,
+    {
+      code: SESSION_ERROR_CODES.forbidden,
+      message: "O WhatsApp bloqueou o acesso deste número.",
+      retryable: false,
+    },
+  ],
+  [
+    DisconnectReason.multideviceMismatch,
+    {
+      code: SESSION_ERROR_CODES.multideviceMismatch,
+      message:
+        "Incompatibilidade de multi-dispositivo. Resete a sessão para parear de novo.",
+      retryable: false,
+    },
+  ],
+]);
 
 /**
  * Uma conexão de WhatsApp (uma conta). Encapsula o socket Baileys, o ciclo de
@@ -74,12 +137,27 @@ export class WaSession {
   private status: SessionStatus = "disconnected";
   private qr: string | undefined;
   private phone: string | undefined;
-  private starting = false;
+  private error: SessionError | undefined;
   private closedByUser = false;
+  /**
+   * Geração da sessão: incrementa a cada limpeza/nova tentativa. Todo callback
+   * (evento do socket, timer) carrega a geração em que nasceu e é descartado se
+   * ela não for mais a atual — é isso que impede um socket/timer velho de
+   * mexer no estado de uma conexão nova.
+   */
+  private generation = 0;
+  /** Start em andamento — chamadas concorrentes reaproveitam esta Promise. */
+  private startPromise: Promise<SessionState> | null = null;
+  /** Reset em andamento — garante um único fluxo de reset por sessão. */
+  private resetPromise: Promise<SessionState> | null = null;
+  /** Único timer de reconexão por sessão (nunca dois em paralelo). */
+  private reconnectTimer: NodeJS.Timeout | null = null;
+  /** Timer que declara travada uma tentativa que não vira QR/conectado/erro. */
+  private watchdogTimer: NodeJS.Timeout | null = null;
+  /** Desinscrição dos listeners do socket atual (evita callback órfão). */
+  private socketDetachers: Array<() => void> = [];
   /** Tentativas automáticas seguidas sem sucesso (zera em conexão manual/bem-sucedida). */
   private reconnectAttempts = 0;
-  /** Timestamp de quando a tentativa de conexão atual começou (detecta travas). */
-  private connectingSince: number | undefined;
   private lastSendAt = 0;
   private config: SessionConfig;
   private readonly configFile: string;
@@ -145,6 +223,7 @@ export class WaSession {
       status: this.status,
       phone: this.phone,
       qr: this.qr,
+      error: this.error,
       displayName: this.config.displayName,
       notify: this.config.notify,
       updatedAt: Date.now(),
@@ -183,217 +262,511 @@ export class WaSession {
     this.reconcileToSync();
   }
 
-  private setStatus(status: SessionStatus, extra?: { qr?: string; phone?: string }): void {
+  private setStatus(
+    status: SessionStatus,
+    extra?: { qr?: string; phone?: string; error?: SessionError },
+  ): void {
     this.status = status;
     if (extra && "qr" in extra) this.qr = extra.qr;
     if (extra?.phone) this.phone = extra.phone;
+    this.error = status === "error" ? extra?.error : undefined;
     if (status === "connected") this.qr = undefined;
-    if (status === "disconnected") {
+    if (status === "disconnected" || status === "error") {
       this.qr = undefined;
       this.phone = undefined;
-    }
-    if (status === "connected" || status === "disconnected") {
-      this.connectingSince = undefined;
     }
     this.emit({ type: "status", state: this.state() });
   }
 
   /**
-   * Busca a versão do WhatsApp Web com retry curto — é uma chamada de rede
-   * (à CDN do Baileys) e o ponto mais comum de flakiness ao reconectar.
+   * Para a sessão num erro definitivo: cancela timers, solta o socket e deixa o
+   * motivo real visível na API. NÃO agenda nova tentativa — sair daqui exige
+   * reset explícito (ou nova ação do usuário).
    */
-  private async fetchVersionWithRetry(): ReturnType<typeof fetchLatestBaileysVersion> {
-    let lastErr: unknown;
+  private fail(error: SessionError, context?: Record<string, unknown>): void {
+    this.cleanupSessionRuntime({ reason: error.code });
+    logger.error(
+      { session: this.id, errorCode: error.code, ...context },
+      "sessão parada por erro definitivo",
+    );
+    this.setStatus("error", { error });
+  }
+
+  /**
+   * Resolve a versão do WhatsApp Web a anunciar no handshake.
+   *
+   * `fetchLatestBaileysVersion()` nunca rejeita: quando a rede falha ela devolve
+   * `isLatest: false` com a versão embutida no pacote — que pode estar velha o
+   * bastante para o WhatsApp recusar o registro. Por isso o retry olha
+   * `isLatest`, e o resultado é logado (só a versão; nada de credencial).
+   *
+   * Fallback seguro: se nem isso responder, devolve `undefined` e o socket sobe
+   * com o default do Baileys instalado — em vez de fixar uma versão antiga no
+   * código, que envelheceria em silêncio.
+   */
+  private async resolveWaVersion(): Promise<{
+    version: WAVersion | undefined;
+    isLatest: boolean;
+  }> {
     for (let attempt = 1; attempt <= VERSION_FETCH_ATTEMPTS; attempt++) {
       try {
-        return await withTimeout(
+        const resolved = await withTimeout(
           fetchLatestBaileysVersion(),
           VERSION_FETCH_TIMEOUT_MS,
           "checagem de versão sem resposta",
         );
+        const isLatest = resolved.isLatest !== false;
+        if (isLatest || attempt === VERSION_FETCH_ATTEMPTS) {
+          return { version: resolved.version, isLatest };
+        }
       } catch (err) {
-        lastErr = err;
-        if (attempt < VERSION_FETCH_ATTEMPTS) {
-          await new Promise((resolve) => setTimeout(resolve, VERSION_FETCH_RETRY_MS));
+        logger.warn(
+          { session: this.id, attempt, err: (err as Error).message },
+          "falha ao checar a versão do WhatsApp Web",
+        );
+        if (attempt === VERSION_FETCH_ATTEMPTS) {
+          return { version: undefined, isLatest: false };
         }
       }
+      await sleep(VERSION_FETCH_RETRY_MS);
     }
-    throw lastErr;
+    return { version: undefined, isLatest: false };
   }
 
   /**
-   * Inicia (ou retoma) a conexão. Idempotente enquanto já ativa.
-   * Lança em caso de falha não-recuperável (rede, disco, etc.) — quem chama
-   * (rota HTTP) deve propagar isso como erro real; nunca engolir aqui, senão
-   * a UI acha que "clicar em conectar" não fez nada.
+   * Inicia (ou retoma) a conexão. Idempotente: chamadas concorrentes (clique
+   * duplo, retry automático, retomada no boot) reaproveitam a MESMA Promise —
+   * nunca abrem um segundo socket para a mesma sessão. Consultar status/QR
+   * (`state()`) nunca passa por aqui, então polling do painel não conecta nada.
    *
-   * `isRetry`: true quando chamado pelo próprio reconector automático (não
-   * zera o contador de tentativas); false/omitido para chamadas manuais
-   * (clique do usuário, retomada no boot) — sempre dá um conjunto novo de
-   * tentativas.
+   * Lança em caso de falha ao preparar a conexão (disco, socket) — quem chama
+   * (rota HTTP) propaga como erro real; nunca engolir aqui, senão a UI acha
+   * que "clicar em conectar" não fez nada.
+   *
+   * `isRetry`: true quando chamado pelo próprio reconector automático (não zera
+   * o contador de tentativas); false/omitido para chamadas manuais — sempre dá
+   * um conjunto novo de tentativas.
    */
   async start(opts?: { isRetry?: boolean }): Promise<SessionState> {
+    if (this.sock && this.status === "connected") return this.state();
+    // Start em andamento: devolve a mesma Promise em vez de abrir outro socket.
+    if (this.startPromise) return this.startPromise;
     if (!opts?.isRetry) this.reconnectAttempts = 0;
-    if (this.sock && this.status === "connected") {
-      return this.state();
+
+    const promise = this.openSocket();
+    this.startPromise = promise;
+    try {
+      return await promise;
+    } finally {
+      if (this.startPromise === promise) this.startPromise = null;
     }
-    if (this.sock && (this.status === "connecting" || this.status === "qr")) {
-      const age = Date.now() - (this.connectingSince ?? 0);
-      if (age < STALE_CONNECTING_MS) {
-        return this.state(); // tentativa recente em andamento — não interromper
-      }
-      // Presa há tempo demais sem conectar nem falhar (ex.: promise pendurada
-      // antes do timeout entrar em vigor) — descarta e tenta uma vez do zero.
-      logger.warn(
-        { session: this.id, ageMs: age },
-        "sessão presa tentando conectar — forçando nova tentativa",
-      );
-      try {
-        this.sock.end(undefined);
-      } catch {
-        /* ignora */
-      }
-      this.sock = null;
-    }
-    if (this.starting) return this.state();
-    this.starting = true;
+  }
+
+  /** Abre exatamente um socket novo. Só chamado através de `start()`. */
+  private async openSocket(): Promise<SessionState> {
+    // Descarta socket/timers/listeners da tentativa anterior antes de subir a
+    // nova — e invalida os callbacks dela (geração).
+    this.cleanupSessionRuntime({ reason: "nova tentativa de conexão" });
+    const generation = this.generation;
     this.closedByUser = false;
+    this.setStatus("connecting");
+
     try {
       const { state, saveCreds } = await step(
         () => useMultiFileAuthState(this.dir),
         "falha ao ler credenciais salvas",
       );
-      const { version } = await step(
-        () => this.fetchVersionWithRetry(),
-        "falha ao checar versão do WhatsApp",
+      const { version, isLatest } = await this.resolveWaVersion();
+      // Outro start pode ter assumido a sessão durante os awaits acima.
+      if (generation !== this.generation) return this.state();
+
+      logger.info(
+        {
+          session: this.id,
+          waVersion: version ? version.join(".") : "default-baileys",
+          isLatest,
+          browser: "macOS/Desktop",
+        },
+        "abrindo socket do WhatsApp",
       );
 
       const sock = makeWASocket({
-        version,
+        // Sem versão resolvida, deixa o Baileys usar a dele (fallback seguro).
+        ...(version ? { version } : {}),
         auth: state,
         // pino satisfaz a interface do Baileys; cast evita atrito de tipos.
         logger: baileysLogger as never,
-        browser: Browsers.appropriate("Desktop"),
+        // `Browsers.appropriate("Desktop")` virava ["Ubuntu","Desktop",<release
+        // do kernel>] no container — combinação que o WhatsApp recusa com 405
+        // antes de emitir o QR. macOS/Desktop é o par estável.
+        browser: Browsers.macOS("Desktop"),
         markOnlineOnConnect: false, // anti-ban + mantém notificações no celular
         syncFullHistory: env.syncFullHistory,
         generateHighQualityLinkPreview: false,
       });
       this.sock = sock;
-      this.connectingSince = Date.now();
-      this.setStatus("connecting");
+      this.attachSocketListeners(sock, generation, saveCreds);
+      this.armWatchdog(generation);
+    } catch (err) {
+      const message = (err as Error).message;
+      logger.error({ session: this.id, err: message }, "falha ao iniciar sessão");
+      this.cleanupSessionRuntime({ reason: "falha ao iniciar" });
+      this.setStatus("error", {
+        error: {
+          code: SESSION_ERROR_CODES.startFailed,
+          message: `Não foi possível iniciar a conexão: ${message}`,
+          retryable: true,
+        },
+      });
+      // Propaga: a rota HTTP precisa devolver um erro real, senão a UI acha
+      // que "conectar" não fez nada (o botão parecia travado após um logout).
+      throw err;
+    }
+    return this.state();
+  }
 
-      sock.ev.on("creds.update", saveCreds);
-      sock.ev.on("connection.update", (u) => this.onConnectionUpdate(u));
-      sock.ev.on("messaging-history.set", (h) => {
-        for (const c of h.contacts ?? []) {
-          if (c.id) {
-            this.syncContact({
-              id: c.id,
-              name: c.name ?? undefined,
-              notify: c.notify ?? undefined,
-            });
-          }
-        }
-        for (const chat of h.chats ?? []) this.ingestChatMeta(chat);
-        for (const msg of h.messages ?? []) this.ingestMessage(msg, false);
-      });
-      sock.ev.on("messages.upsert", ({ messages, type }) => {
-        if (type !== "notify" && type !== "append") return;
-        for (const msg of messages) this.ingestMessage(msg, type === "notify");
-      });
-      sock.ev.on("contacts.upsert", (contacts) => {
-        for (const c of contacts) {
+  /**
+   * Registra os listeners do socket guardando como desfazer cada um. Todos
+   * checam a geração: um socket antigo que ainda emita eventos não altera o
+   * estado da sessão nova.
+   */
+  private attachSocketListeners(
+    sock: WASocket,
+    generation: number,
+    saveCreds: () => Promise<void>,
+  ): void {
+    const bind = <T extends keyof BaileysEventMap>(
+      event: T,
+      handler: (arg: BaileysEventMap[T]) => void,
+    ): void => {
+      const guarded = (arg: BaileysEventMap[T]): void => {
+        if (generation !== this.generation) return; // geração antiga — descarta
+        handler(arg);
+      };
+      sock.ev.on(event, guarded);
+      this.socketDetachers.push(() => sock.ev.off(event, guarded));
+    };
+
+    bind("creds.update", () => void saveCreds());
+    bind("connection.update", (u) => this.onConnectionUpdate(generation, u));
+    bind("messaging-history.set", (h) => {
+      for (const c of h.contacts ?? []) {
+        if (c.id) {
           this.syncContact({
             id: c.id,
             name: c.name ?? undefined,
             notify: c.notify ?? undefined,
           });
         }
-      });
-      sock.ev.on("contacts.update", (contacts) => {
-        for (const c of contacts) {
-          if (c.id) {
-            this.syncContact({
-              id: c.id,
-              name: c.name ?? undefined,
-              notify: c.notify ?? undefined,
-            });
-          }
+      }
+      for (const chat of h.chats ?? []) this.ingestChatMeta(chat);
+      for (const msg of h.messages ?? []) this.ingestMessage(msg, false);
+    });
+    bind("messages.upsert", ({ messages, type }) => {
+      if (type !== "notify" && type !== "append") return;
+      for (const msg of messages) this.ingestMessage(msg, type === "notify");
+    });
+    bind("contacts.upsert", (contacts) => {
+      for (const c of contacts) {
+        this.syncContact({
+          id: c.id,
+          name: c.name ?? undefined,
+          notify: c.notify ?? undefined,
+        });
+      }
+    });
+    bind("contacts.update", (contacts) => {
+      for (const c of contacts) {
+        if (c.id) {
+          this.syncContact({
+            id: c.id,
+            name: c.name ?? undefined,
+            notify: c.notify ?? undefined,
+          });
         }
-      });
-      sock.ev.on("messages.update", (updates) => {
-        for (const u of updates) this.handleMessageUpdate(u);
-      });
-      sock.ev.on("messages.reaction", (reactions) => {
-        for (const r of reactions) this.handleReactionEvent(r);
-      });
-      sock.ev.on("presence.update", (u) => this.handlePresenceUpdate(u));
-    } catch (err) {
-      logger.error(
-        { session: this.id, err: (err as Error).message },
-        "falha ao iniciar sessão",
-      );
-      this.sock = null;
-      this.setStatus("disconnected");
-      // Propaga: a rota HTTP precisa devolver um erro real, senão a UI acha
-      // que "conectar" não fez nada (o botão parecia travado após um logout).
-      throw err;
-    } finally {
-      this.starting = false;
-    }
-    return this.state();
+      }
+    });
+    bind("messages.update", (updates) => {
+      for (const u of updates) this.handleMessageUpdate(u);
+    });
+    bind("messages.reaction", (reactions) => {
+      for (const r of reactions) this.handleReactionEvent(r);
+    });
+    bind("presence.update", (u) => this.handlePresenceUpdate(u));
   }
 
-  private onConnectionUpdate(update: Partial<ConnectionState>): void {
+  /**
+   * Cancela e remove tudo que a tentativa atual deixou vivo: timers, listeners
+   * e o socket. Incrementa a geração — o que estava agendado/pendurado deixa de
+   * valer. NÃO apaga credenciais: isso só em reset explícito (`wipeCredentials`).
+   */
+  private cleanupSessionRuntime(options: {
+    reason: string;
+    wipeCredentials?: boolean;
+  }): void {
+    this.generation += 1;
+
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.watchdogTimer) {
+      clearTimeout(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+
+    for (const detach of this.socketDetachers) {
+      try {
+        detach();
+      } catch {
+        /* listener já removido */
+      }
+    }
+    this.socketDetachers = [];
+
+    const sock = this.sock;
+    this.sock = null;
+    if (sock) {
+      try {
+        sock.end(undefined);
+      } catch {
+        /* socket já encerrado */
+      }
+    }
+
+    if (options.wipeCredentials) {
+      // Apaga SÓ o diretório desta sessão — nunca toca no de outra conta.
+      this.store.clear();
+      try {
+        fs.rmSync(this.dir, { recursive: true, force: true });
+      } catch {
+        /* ignora falha de disco */
+      }
+      fs.mkdirSync(this.dir, { recursive: true });
+      // Config (nome exibido, resposta automática) sobrevive ao reset: ela não
+      // é credencial, e perdê-la seria uma surpresa desagradável pro usuário.
+      this.saveConfig();
+    }
+
+    logger.debug(
+      { session: this.id, reason: options.reason, generation: this.generation },
+      "runtime da sessão limpo",
+    );
+  }
+
+  /**
+   * Declara travada uma tentativa que não virou QR, conexão nem erro dentro da
+   * janela — sem isso o painel fica em "Conectando…" para sempre.
+   */
+  private armWatchdog(generation: number): void {
+    if (this.watchdogTimer) clearTimeout(this.watchdogTimer);
+    this.watchdogTimer = setTimeout(() => {
+      this.watchdogTimer = null;
+      if (generation !== this.generation) return;
+      if (this.status !== "connecting") return;
+      this.fail(
+        {
+          code: SESSION_ERROR_CODES.qrTimeout,
+          message: "O gateway não recebeu o QR dentro do tempo esperado.",
+          retryable: true,
+        },
+        { timeoutMs: CONNECT_WATCHDOG_MS },
+      );
+    }, CONNECT_WATCHDOG_MS);
+  }
+
+  private onConnectionUpdate(
+    generation: number,
+    update: Partial<ConnectionState>,
+  ): void {
     const { connection, lastDisconnect, qr } = update;
 
     if (qr) {
-      this.setStatus("qr", { qr });
+      // QR na mão: a tentativa não está travada (o watchdog não se aplica mais).
+      if (this.watchdogTimer) {
+        clearTimeout(this.watchdogTimer);
+        this.watchdogTimer = null;
+      }
+      this.setStatus("qr_ready", { qr });
       this.emit({ type: "qr", qr });
     }
 
     if (connection === "open") {
       const jid = this.sock?.user?.id ?? "";
       this.reconnectAttempts = 0;
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      if (this.watchdogTimer) {
+        clearTimeout(this.watchdogTimer);
+        this.watchdogTimer = null;
+      }
       this.setStatus("connected", { phone: jid ? jidToNumber(jid) : undefined });
       logger.info({ session: this.id, phone: this.phone }, "sessão conectada");
       this.reconcileToSync();
-    } else if (connection === "close") {
-      const statusCode = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
-      const loggedOut = statusCode === DisconnectReason.loggedOut;
-      this.sock = null;
-      if (loggedOut || this.closedByUser) {
-        this.setStatus("disconnected");
-        logger.warn({ session: this.id }, "sessão encerrada");
-        return;
-      }
-
-      this.reconnectAttempts += 1;
-      if (this.reconnectAttempts > MAX_AUTO_RECONNECT_ATTEMPTS) {
-        // Rede/servidor não estabiliza (ex.: timeout repetido) — parar de
-        // martelar sozinho. O usuário vê "desconectado" e pode tentar nas
-        // Configurações quando quiser (isso zera o contador de novo).
-        logger.error(
-          { session: this.id, attempts: this.reconnectAttempts, statusCode },
-          "muitas falhas de reconexão seguidas — parando tentativas automáticas",
-        );
-        this.setStatus("disconnected");
-        return;
-      }
-
-      const delay = Math.min(
-        RECONNECT_DELAY_MS * 2 ** (this.reconnectAttempts - 1),
-        RECONNECT_BACKOFF_MAX_MS,
-      );
-      this.setStatus("connecting");
-      logger.warn(
-        { session: this.id, statusCode, attempt: this.reconnectAttempts, delayMs: delay },
-        "conexão caiu — reconectando",
-      );
-      setTimeout(() => {
-        void this.start({ isRetry: true });
-      }, delay);
+      return;
     }
+
+    if (connection !== "close") return;
+
+    const statusCode = (lastDisconnect?.error as Boom | undefined)?.output
+      ?.statusCode;
+
+    if (this.closedByUser) {
+      this.cleanupSessionRuntime({ reason: "encerrada pelo usuário" });
+      this.setStatus("disconnected");
+      logger.warn({ session: this.id }, "sessão encerrada");
+      return;
+    }
+
+    // Erros definitivos (405 à frente): parar aqui, com o motivo visível.
+    const fatal = statusCode === undefined ? undefined : FATAL_DISCONNECT_CODES.get(statusCode);
+    if (fatal) {
+      this.fail(fatal, { statusCode });
+      return;
+    }
+
+    // 515 é o restart que o WhatsApp pede logo após o pareamento: reconecta na
+    // hora e não gasta tentativa.
+    if (statusCode === DisconnectReason.restartRequired) {
+      logger.info({ session: this.id }, "restart pedido pelo WhatsApp — reconectando");
+      this.scheduleReconnect(generation, RESTART_REQUIRED_DELAY_MS);
+      return;
+    }
+
+    this.reconnectAttempts += 1;
+    if (this.reconnectAttempts > MAX_AUTO_RECONNECT_ATTEMPTS) {
+      // Rede/servidor não estabiliza — parar de martelar sozinho. O painel
+      // mostra o erro e o usuário decide quando tentar de novo.
+      this.fail(
+        {
+          code: SESSION_ERROR_CODES.reconnectExhausted,
+          message:
+            "A conexão caiu várias vezes seguidas e o gateway parou de tentar sozinho.",
+          retryable: true,
+        },
+        { attempts: this.reconnectAttempts, statusCode },
+      );
+      return;
+    }
+
+    const delay = Math.min(
+      RECONNECT_DELAY_MS * 2 ** (this.reconnectAttempts - 1),
+      RECONNECT_BACKOFF_MAX_MS,
+    );
+    logger.warn(
+      { session: this.id, statusCode, attempt: this.reconnectAttempts, delayMs: delay },
+      "conexão caiu — reconectando",
+    );
+    this.setStatus("connecting");
+    this.scheduleReconnect(generation, delay);
+  }
+
+  /**
+   * Agenda a próxima tentativa. Um único timer por sessão: o anterior é sempre
+   * cancelado, então nunca há dois ciclos de reconexão em paralelo.
+   */
+  private scheduleReconnect(generation: number, delayMs: number): void {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    // O watchdog vale por tentativa: a próxima arma o dela ao abrir o socket.
+    // Sem isto, um backoff longo virava QR_GENERATION_TIMEOUT antes da hora.
+    if (this.watchdogTimer) {
+      clearTimeout(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (generation !== this.generation) return; // reset/limpeza aconteceu
+      void this.start({ isRetry: true }).catch(() => {
+        /* já virou status de erro em openSocket */
+      });
+    }, delayMs);
+  }
+
+  /**
+   * Reset explícito: apaga as credenciais SÓ desta sessão e sobe exatamente um
+   * socket novo, esperando um desfecho (QR, conectado ou erro) — a rota HTTP
+   * nunca fica pendurada. Idempotente: chamadas concorrentes compartilham o
+   * mesmo fluxo.
+   */
+  async reset(): Promise<SessionState> {
+    if (this.resetPromise) return this.resetPromise;
+    const promise = this.runReset();
+    this.resetPromise = promise;
+    try {
+      return await promise;
+    } finally {
+      if (this.resetPromise === promise) this.resetPromise = null;
+    }
+  }
+
+  private async runReset(): Promise<SessionState> {
+    logger.warn({ session: this.id }, "reset da sessão solicitado");
+    this.closedByUser = true;
+    this.reconnectAttempts = 0;
+    // Cancela timers, solta listeners, encerra o socket e apaga as credenciais
+    // desta conta (e só dela) — nesta ordem.
+    this.cleanupSessionRuntime({ reason: "reset", wipeCredentials: true });
+    this.setStatus("resetting");
+
+    const outcome = this.waitForOutcome(RESET_WAIT_MS);
+    try {
+      await this.start();
+    } catch {
+      outcome.cancel();
+      return this.state(); // openSocket já registrou o erro no estado
+    }
+    return outcome.promise;
+  }
+
+  /**
+   * Espera a sessão chegar a um desfecho: QR disponível, conectada ou erro. No
+   * timeout, marca `QR_GENERATION_TIMEOUT` — nunca deixa quem chamou esperando
+   * para sempre.
+   */
+  private waitForOutcome(timeoutMs: number): {
+    promise: Promise<SessionState>;
+    cancel: () => void;
+  } {
+    let settle: (() => void) | undefined;
+    const promise = new Promise<SessionState>((resolve) => {
+      const finish = (): void => {
+        settle?.();
+        resolve(this.state());
+      };
+      const onEvent = (event: SessionEvent): void => {
+        if (event.type !== "status") return;
+        const { status } = event.state;
+        if (status === "qr_ready" || status === "connected" || status === "error") {
+          finish();
+        }
+      };
+      const timer = setTimeout(() => {
+        this.fail(
+          {
+            code: SESSION_ERROR_CODES.qrTimeout,
+            message: "O gateway não recebeu o QR dentro do tempo esperado.",
+            retryable: true,
+          },
+          { timeoutMs },
+        );
+        finish();
+      }, timeoutMs);
+      settle = () => {
+        clearTimeout(timer);
+        this.emitter.off("event", onEvent);
+        settle = undefined;
+      };
+      this.emitter.on("event", onEvent);
+    });
+    return { promise, cancel: () => settle?.() };
+  }
+
+  /** Solta socket, timers e listeners no desligamento do processo. */
+  shutdown(): void {
+    this.closedByUser = true;
+    this.cleanupSessionRuntime({ reason: "shutdown" });
   }
 
   private ingestChatMeta(chat: { id?: string | null; name?: string | null; unreadCount?: number | null; conversationTimestamp?: unknown }): void {
@@ -1027,27 +1400,21 @@ export class WaSession {
     }
   }
 
-  /** Encerra a sessão e apaga credenciais + cache (força novo QR). */
+  /**
+   * Encerra a sessão e apaga credenciais + cache (força novo QR). Diferente do
+   * reset, não sobe socket novo: fica desconectada até alguém mandar conectar.
+   */
   async logout(): Promise<void> {
     this.closedByUser = true;
+    this.reconnectAttempts = 0;
     try {
       await this.sock?.logout();
     } catch {
       /* pode falhar se já offline */
     }
-    try {
-      this.sock?.end(undefined);
-    } catch {
-      /* ignora */
-    }
-    this.sock = null;
-    this.store.clear();
-    try {
-      fs.rmSync(this.dir, { recursive: true, force: true });
-      fs.mkdirSync(this.dir, { recursive: true });
-    } catch {
-      /* ignora */
-    }
+    // Cancela timers/listeners ANTES de apagar as credenciais — sem isso um
+    // timer de reconexão pendente subia um socket logo depois do logout.
+    this.cleanupSessionRuntime({ reason: "logout", wipeCredentials: true });
     this.setStatus("disconnected");
   }
 
@@ -1119,6 +1486,10 @@ export function resolveReadReceiptKeys(
     .map(
       (m) => rawMessages.get(m.id)?.key ?? { remoteJid: jid, id: m.id, fromMe: false },
     );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Roda `fn`; em falha, relança com uma mensagem que identifica a etapa. */

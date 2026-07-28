@@ -35,6 +35,9 @@ export async function GET() {
         label: SPACES[id].name,
         status: state?.status ?? "unknown",
         phone: state?.phone,
+        // Motivo real da parada (ex.: 405 antes do QR) — o painel mostra isso
+        // em vez de deixar a conta "conectando" para sempre.
+        error: state?.error,
         displayName: state?.displayName,
         notify: state?.notify,
       };

@@ -1,7 +1,7 @@
 /** Helpers puros de apresentação do módulo de WhatsApp (client-safe). */
 
 import { SPACE_OPTIONS, type SpaceId } from "@/lib/spaces/config";
-import type { SessionStatus } from "./types";
+import type { SessionError, SessionStatus } from "./types";
 
 export function accountLabel(id: SpaceId): string {
   return SPACE_OPTIONS.find((o) => o.id === id)?.name ?? id;
@@ -17,15 +17,48 @@ export interface StatusInfo {
   text: string;
 }
 
-export function statusInfo(status: SessionStatus): StatusInfo {
+/**
+ * Normaliza o status vindo do gateway. Só existe por causa da janela de
+ * transição: o gateway antigo mandava `"qr"`, o novo manda `"qr_ready"`, e os
+ * dois containers são atualizados em momentos diferentes (o CD do gateway é
+ * manual). Status desconhecido vira `"unknown"` — nunca `"connecting"`, que era
+ * justamente o que prendia o painel em "Conectando…" para sempre.
+ */
+export function normalizeStatus(status: string | undefined): SessionStatus {
   switch (status) {
+    case "qr":
+    case "qr_ready":
+      return "qr_ready";
+    case "connected":
+    case "connecting":
+    case "disconnected":
+    case "error":
+    case "resetting":
+      return status;
+    default:
+      return "unknown";
+  }
+}
+
+/** Estados em que ainda há uma tentativa de conexão viva (spinner faz sentido). */
+export function isTransitionalStatus(status: SessionStatus): boolean {
+  const normalized = normalizeStatus(status);
+  return (
+    normalized === "connecting" ||
+    normalized === "qr_ready" ||
+    normalized === "resetting"
+  );
+}
+
+export function statusInfo(status: SessionStatus): StatusInfo {
+  switch (normalizeStatus(status)) {
     case "connected":
       return {
         label: "Conectado",
         dot: "bg-emerald-400",
         text: "text-emerald-300",
       };
-    case "qr":
+    case "qr_ready":
       return {
         label: "Aguardando QR",
         dot: "bg-amber-400",
@@ -36,6 +69,18 @@ export function statusInfo(status: SessionStatus): StatusInfo {
         label: "Conectando…",
         dot: "bg-amber-400",
         text: "text-amber-300",
+      };
+    case "resetting":
+      return {
+        label: "Resetando…",
+        dot: "bg-amber-400",
+        text: "text-amber-300",
+      };
+    case "error":
+      return {
+        label: "Erro na conexão",
+        dot: "bg-red-400",
+        text: "text-red-300",
       };
     case "disconnected":
       return {
@@ -49,6 +94,31 @@ export function statusInfo(status: SessionStatus): StatusInfo {
         dot: "bg-navy-100/20",
         text: "text-navy-100/40",
       };
+  }
+}
+
+/**
+ * Texto que o atendente lê quando a conexão para com erro. Explica o que fazer;
+ * nunca expõe detalhe interno do gateway (host, porta, stack, token).
+ */
+export function sessionErrorMessage(error: SessionError | undefined): string {
+  switch (error?.code) {
+    case "WA_CONNECTION_405":
+      return "Não foi possível registrar o dispositivo no WhatsApp. A conexão foi recusada antes da geração do QR. Tente novamente ou verifique a compatibilidade do gateway.";
+    case "WA_LOGGED_OUT":
+      return "Este número foi desconectado pelo celular. Resete a sessão para parear de novo.";
+    case "WA_FORBIDDEN":
+      return "O WhatsApp bloqueou o acesso deste número. Use outro número dedicado ao atendimento.";
+    case "WA_MULTIDEVICE_MISMATCH":
+      return "Incompatibilidade de multi-dispositivo. Resete a sessão para parear de novo.";
+    case "QR_GENERATION_TIMEOUT":
+      return "O QR não foi gerado no tempo esperado. Tente resetar a sessão.";
+    case "WA_RECONNECT_EXHAUSTED":
+      return "A conexão caiu várias vezes seguidas e as tentativas automáticas pararam. Tente conectar de novo.";
+    case "WA_START_FAILED":
+      return "O gateway não conseguiu iniciar a conexão. Tente resetar a sessão.";
+    default:
+      return "A conexão com o WhatsApp falhou. Tente resetar a sessão.";
   }
 }
 

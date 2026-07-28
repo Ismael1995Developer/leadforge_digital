@@ -42,4 +42,13 @@ export class SessionManager {
       }
     }
   }
+
+  /**
+   * Solta sockets, timers e listeners de todas as sessões vivas. Chamado no
+   * SIGTERM/SIGINT (o Watchtower recria o container a cada deploy) — sem isso um
+   * timer de reconexão podia disparar durante o desligamento.
+   */
+  shutdown(): void {
+    for (const session of this.sessions.values()) session.shutdown();
+  }
 }

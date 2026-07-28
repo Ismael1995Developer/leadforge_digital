@@ -57,9 +57,14 @@ export function Conversation({
 
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  /** `false` quando o topo do histórico já foi alcançado. */
+  const [hasOlder, setHasOlder] = useState(true);
   const [replyTo, setReplyTo] = useState<WaMessage | null>(null);
   const [forwardMsg, setForwardMsg] = useState<WaMessage | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  /** Última mensagem já exibida — evita rolar pro fim ao carregar as antigas. */
+  const lastShownId = useRef<string | null>(null);
 
   // Ao trocar de conversa, descarta a resposta pendente da anterior.
   useEffect(() => {
@@ -81,9 +86,31 @@ export function Conversation({
     );
   };
 
+  /** Carrega a página anterior à mensagem mais antiga já na tela. */
+  const loadOlder = () => {
+    const oldest = messages[0];
+    if (!oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    fetchMessages(account, jid, { before: oldest.timestamp })
+      .then((older) => {
+        setMessages((prev) => {
+          const byId = new Map(older.map((m) => [m.id, m]));
+          for (const m of prev) byId.set(m.id, m);
+          // Página só com mensagens já conhecidas = chegamos ao início da
+          // conversa (o corte por timestamp é inclusivo, então repetir a
+          // borda é esperado).
+          if (byId.size === prev.length) setHasOlder(false);
+          return [...byId.values()].sort((a, b) => a.timestamp - b.timestamp);
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => setLoadingOlder(false));
+  };
+
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setHasOlder(true);
     fetchMessages(account, jid)
       .then((msgs) => {
         if (active) {
@@ -113,7 +140,12 @@ export function Conversation({
     };
   }, [account, jid, subscribeMessages]);
 
+  // Rola pro fim só quando a última mensagem muda — carregar histórico antigo
+  // (ou receber um update de status) não deve arrancar o usuário da leitura.
   useEffect(() => {
+    const lastId = messages[messages.length - 1]?.id ?? null;
+    if (lastId === lastShownId.current) return;
+    lastShownId.current = lastId;
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
@@ -125,8 +157,16 @@ export function Conversation({
         .then((msgs) => {
           setMessages((prev) => {
             const byId = new Map(prev.map((m) => [m.id, m]));
-            for (const m of msgs) byId.set(m.id, m);
-            if (byId.size === prev.length) return prev;
+            let changed = false;
+            for (const m of msgs) {
+              // Compara o conteúdo, não só a quantidade: recibo de leitura,
+              // reação e "apagada" chegam como update da mesma mensagem, e
+              // olhar só o tamanho da lista descartava todos eles.
+              const known = byId.get(m.id);
+              if (!known || !sameMessage(known, m)) changed = true;
+              byId.set(m.id, m);
+            }
+            if (!changed) return prev;
             return [...byId.values()].sort((a, b) => a.timestamp - b.timestamp);
           });
         })
@@ -191,30 +231,47 @@ export function Conversation({
             </p>
           </div>
         ) : (
-          messages.map((m, i) => {
-            const prev = messages[i - 1];
-            const showDaySeparator =
-              !prev || !isSameDay(prev.timestamp, m.timestamp);
-            // Rabinho só no primeiro balão de cada sequência do mesmo
-            // remetente — reduz repetição visual numa sequência longa.
-            const isFirstInGroup =
-              showDaySeparator || !prev || prev.fromMe !== m.fromMe;
-            return (
-              <Fragment key={m.id}>
-                {showDaySeparator && <DaySeparator timestamp={m.timestamp} />}
-                <Bubble
-                  account={account}
-                  message={m}
-                  chatName={name}
-                  showTail={isFirstInGroup}
-                  onReply={() => setReplyTo(m)}
-                  onForward={() => setForwardMsg(m)}
-                  onReact={(emoji) => handleReact(m, emoji)}
-                  onDelete={(mode) => handleDelete(m, mode)}
-                />
-              </Fragment>
-            );
-          })
+          <>
+            {hasOlder && (
+              <div className="flex justify-center pb-1">
+                <button
+                  type="button"
+                  onClick={loadOlder}
+                  disabled={loadingOlder}
+                  className="flex items-center gap-1.5 rounded-full bg-navy-800/80 px-3 py-1 text-[11px] font-medium text-navy-100/60 transition-colors hover:text-white disabled:opacity-60"
+                >
+                  {loadingOlder && <Loader2 className="h-3 w-3 animate-spin" />}
+                  {loadingOlder
+                    ? "Carregando…"
+                    : "Carregar mensagens anteriores"}
+                </button>
+              </div>
+            )}
+            {messages.map((m, i) => {
+              const prev = messages[i - 1];
+              const showDaySeparator =
+                !prev || !isSameDay(prev.timestamp, m.timestamp);
+              // Rabinho só no primeiro balão de cada sequência do mesmo
+              // remetente — reduz repetição visual numa sequência longa.
+              const isFirstInGroup =
+                showDaySeparator || !prev || prev.fromMe !== m.fromMe;
+              return (
+                <Fragment key={m.id}>
+                  {showDaySeparator && <DaySeparator timestamp={m.timestamp} />}
+                  <Bubble
+                    account={account}
+                    message={m}
+                    chatName={name}
+                    showTail={isFirstInGroup}
+                    onReply={() => setReplyTo(m)}
+                    onForward={() => setForwardMsg(m)}
+                    onReact={(emoji) => handleReact(m, emoji)}
+                    onDelete={(mode) => handleDelete(m, mode)}
+                  />
+                </Fragment>
+              );
+            })}
+          </>
         )}
         <div ref={bottomRef} />
       </div>
@@ -252,6 +309,18 @@ function DaySeparator({ timestamp }: { timestamp: number }) {
         {formatDayLabel(timestamp)}
       </span>
     </div>
+  );
+}
+
+/**
+ * Compara os campos que mudam depois da mensagem criada (o conteúdo em si
+ * nunca muda). Usado para decidir se a lista precisa ser reconstruída.
+ */
+function sameMessage(a: WaMessage, b: WaMessage): boolean {
+  return (
+    a.ackStatus === b.ackStatus &&
+    Boolean(a.deleted) === Boolean(b.deleted) &&
+    JSON.stringify(a.reactions ?? []) === JSON.stringify(b.reactions ?? [])
   );
 }
 

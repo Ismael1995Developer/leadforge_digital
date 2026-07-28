@@ -726,6 +726,11 @@ model ProposalVersion {
   @@index([tenantId])
 }
 
+// Fluxo comercial travado (2026-07-28): RASCUNHO → ENVIADA/AGUARDANDO_ACEITE
+// (SENT/VIEWED) → ACEITA → CONCLUÍDA, e nenhuma cobrança nasce antes do
+// contrato assinado. COMPLETED marca a proposta cujo contrato foi assinado
+// (só aí a cobrança é liberada); CANCELLED é o cancelamento manual antes de
+// qualquer decisão do cliente. Ver src/lib/propostas/status.ts.
 enum ProposalStatus {
   DRAFT
   SENT
@@ -733,6 +738,8 @@ enum ProposalStatus {
   ACCEPTED
   REJECTED
   EXPIRED
+  COMPLETED
+  CANCELLED
 }
 
 // ---------- MODELOS DE CONTRATO (templates reutilizáveis) ----------
@@ -779,6 +786,13 @@ model Contract {
   signedVersion        Int? // `version` vigente no momento da assinatura
   signedByName         String? // autodeclarado pelo signatário no link público
   signedByDocument     String? // CPF/CNPJ autodeclarado
+  // ---- Prazo de assinatura (2026-07-28) ----
+  // `sentAt` = primeiro envio ao cliente; `signatureDeadline` = limite pra
+  // assinar (48h a partir da geração/primeiro envio). NULL = contrato legado,
+  // anterior a esta regra: a rotina de expiração NUNCA o cancela — só contratos
+  // que nasceram com prazo entram no automático.
+  sentAt               DateTime?
+  signatureDeadline    DateTime?
   // ---- Fase 9: renovação automática (§16) ----
   renewalAdjustmentPct Decimal?       @db.Decimal(10, 2) // reajuste opcional aplicado no totalValue a cada renovação
   createdById          String?
@@ -792,11 +806,45 @@ model Contract {
   @@index([tenantId, space, status])
 }
 
+// SENT é o "AGUARDANDO_ASSINATURA" do fluxo comercial (contrato gerado e
+// enviado, esperando o cliente). CANCELLED_BY_EXPIRATION é o cancelamento
+// automático quando o prazo de assinatura estoura — distinto do cancelamento
+// manual (CANCELLED) porque não houve decisão humana. Ver
+// src/lib/contratos/status.ts.
 enum ContractStatus {
   DRAFT
   SENT
   SIGNED
   CANCELLED
+  CANCELLED_BY_EXPIRATION
+}
+
+// ---------- TRILHA DO FLUXO COMERCIAL (proposta → contrato → cobrança) ----------
+// Log append-only dos eventos do fluxo: aceite, geração/envio/assinatura do
+// contrato, expiração, cancelamento e liberação de cobrança. Existe porque as
+// três entidades são atualizadas por caminhos diferentes (link público, painel,
+// cron, webhook do gateway) e, sem uma trilha única, não dava pra reconstruir
+// por que uma cobrança foi (ou não foi) emitida. `type` é String de propósito —
+// novos eventos não exigem migration (mesmo precedente de WaMessage.type).
+// Ver src/lib/comercial/eventos.ts.
+model CommercialFlowEvent {
+  id         String  @id @default(cuid())
+  tenantId   String  @default("leadforge")
+  space      String
+  type       String // CommercialEventType (src/lib/comercial/eventos.ts)
+  proposalId String? // soft-FK — o log sobrevive ao soft-delete da origem
+  contractId String?
+  invoiceId  String?
+  message    String
+  metadata   Json?
+
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, space, createdAt])
+  @@index([proposalId])
+  @@index([contractId])
+  @@index([invoiceId])
 }
 
 // Versões do contrato (mesmo princípio de ProposalVersion): a cada mudança
@@ -1002,6 +1050,10 @@ model Invoice {
   lineType          InvoiceLineType? // classificação comercial da linha (Fase 9 — §16); null = genérica (ferramenta, folha, distribuição de lucro)
   shareToken        String?          @unique // link público de cobrança (/cobranca/[token]) — gerado sob demanda
   chargeSentAt      DateTime? // quando o e-mail/link de cobrança foi enviado (dedupe do cron + UI)
+  // Motivo da última falha de emissão (e-mail/gateway). Preenchido = estado
+  // ERRO na visão de cobrança; limpo assim que uma emissão dá certo. Sem isso
+  // uma cobrança que nunca saiu ficava indistinguível de uma ainda não emitida.
+  chargeError       String?
   paymentId         String? // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
   notes             String?
   createdById       String?

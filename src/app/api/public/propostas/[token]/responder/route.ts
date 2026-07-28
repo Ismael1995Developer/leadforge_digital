@@ -41,7 +41,13 @@ export async function POST(
       paymentMethod: paymentMethod ?? null,
     });
 
-    return NextResponse.json({ status: proposal.status });
+    // `contractWarning` presente = aceite registrado, mas o contrato não pôde
+    // ser gerado/enviado (cliente sem e-mail válido, falha no envio). O aceite
+    // NÃO é desfeito por isso — e, sem contrato assinado, nada é cobrado.
+    return NextResponse.json({
+      status: proposal.status,
+      contractWarning: proposal.contractWarning,
+    });
   } catch (error) {
     return handleApiError(error);
   }

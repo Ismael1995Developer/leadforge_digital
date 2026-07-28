@@ -11,17 +11,27 @@ export const PROPOSAL_STATUSES: ProposalStatus[] = [
   "SENT",
   "VIEWED",
   "ACCEPTED",
+  "COMPLETED",
   "REJECTED",
   "EXPIRED",
+  "CANCELLED",
 ];
 
+/**
+ * Rótulos do fluxo comercial. Os valores gravados seguem em inglês (contrato
+ * com o banco e com o código existente); a tradução para os nomes do fluxo —
+ * AGUARDANDO_ACEITE, CONCLUÍDA — vive aqui, em um lugar só. SENT e VIEWED são
+ * os dois estados de "aguardando aceite": muda só se o cliente já abriu o link.
+ */
 export const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
   DRAFT: "Rascunho",
-  SENT: "Enviada",
-  VIEWED: "Visualizada",
+  SENT: "Enviada (aguardando aceite)",
+  VIEWED: "Visualizada (aguardando aceite)",
   ACCEPTED: "Aceita",
   REJECTED: "Recusada",
   EXPIRED: "Expirada",
+  COMPLETED: "Concluída",
+  CANCELLED: "Cancelada",
 };
 
 /** Item congelado na proposta (snapshot de nome + preço). */
@@ -82,6 +92,12 @@ export interface ProposalDTO
   clientName?: string | null;
   clientWhatsapp?: string | null;
   dealTitle?: string | null;
+  /**
+   * Pendência do contrato gerado no aceite (cliente sem e-mail válido, falha
+   * no envio). Presente só na resposta do aceite — não é campo persistido; o
+   * histórico completo fica na trilha (CommercialFlowEvent).
+   */
+  contractWarning?: string;
 }
 
 /**

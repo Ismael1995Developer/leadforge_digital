@@ -47,12 +47,21 @@ export async function fetchChats(account: string): Promise<WaChat[]> {
   return data.chats;
 }
 
+/**
+ * Página de mensagens da conversa (as mais recentes por padrão). `before`
+ * (epoch em segundos) busca a página anterior a esse instante — é como o
+ * histórico antigo é carregado sob demanda.
+ */
 export async function fetchMessages(
   account: string,
   jid: string,
+  opts?: { limit?: number; before?: number },
 ): Promise<WaMessage[]> {
+  const params = new URLSearchParams({ jid });
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.before) params.set("before", String(opts.before));
   const data = await toJson<{ messages: WaMessage[] }>(
-    await fetch(`${base(account)}/messages?jid=${encodeURIComponent(jid)}`),
+    await fetch(`${base(account)}/messages?${params.toString()}`),
   );
   return data.messages;
 }

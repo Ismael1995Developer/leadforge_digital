@@ -1,10 +1,26 @@
 import { env } from "./env";
+import { logger } from "./logger";
 import type { SessionEvent, WaChat, WaContact, WaMessage } from "./types";
 
 const FLUSH_IDLE_MS = 400;
 const FLUSH_MAX_WAIT_MS = 2000;
+/**
+ * Teto de itens por POST. Um snapshot de histórico tem milhares de mensagens —
+ * mandar tudo num único corpo estourava o tempo do lado do Next.js (a ingestão
+ * roda uma transação por lote) e o lote inteiro se perdia. Lotes pequenos e
+ * sequenciais entregam o mesmo conteúdo sem nenhum ponto de falha total.
+ */
 const FLUSH_MAX_ITEMS = 300;
 const FETCH_TIMEOUT_MS = 15000;
+/** Backoff entre tentativas quando o webhook está fora ou recusando. */
+const RETRY_BASE_MS = 2000;
+const RETRY_MAX_MS = 60_000;
+/**
+ * Teto de lotes represados enquanto o Next.js não responde (~12k itens). Além
+ * disso os mais antigos são descartados — o `POST /sessions/:id/sync/resync`
+ * reconstrói o que faltar a partir do store local.
+ */
+const MAX_PENDING_BATCHES = 40;
 
 interface SyncBatch {
   account: string;
@@ -15,20 +31,29 @@ interface SyncBatch {
 }
 
 /**
- * Buffer fire-and-forget que espelha conversas/mensagens/contatos no Postgres
- * via webhook do Next.js (POST /api/whatsapp-webhooks/wa-sync). Sem
- * WPP_SYNC_WEBHOOK_URL/SECRET configurados, ou se o Next.js estiver fora, o
- * gateway segue funcionando exatamente como hoje — o Postgres é só um espelho
- * durável do que já vive no store.json local, nunca a fonte de verdade
- * imediata.
+ * Buffer que espelha conversas/mensagens/contatos no Postgres via webhook do
+ * Next.js (POST /api/whatsapp-webhooks/wa-sync). Sem WPP_SYNC_WEBHOOK_URL/
+ * SECRET configurados, ou se o Next.js estiver fora, o gateway segue
+ * funcionando exatamente como hoje — o store.json local continua sendo a
+ * fonte imediata do próprio gateway.
+ *
+ * Atenção ao operar: o painel lê conversas e histórico do Postgres, não do
+ * gateway. Um lote que não chega aqui é uma conversa que não aparece lá — por
+ * isso o envio é fatiado, tem retentativa com backoff e loga quando falha
+ * (antes o erro era silencioso, e sync desligado parecia "sistema quebrado").
  */
 export class SyncClient {
   private contacts = new Map<string, WaContact>();
   private chats = new Map<string, WaChat>();
   private messages = new Map<string, WaMessage>();
   private deletedChatJids = new Set<string>();
+  /** Lotes já fatiados que falharam e serão retentados antes dos novos. */
+  private pending: SyncBatch[] = [];
   private idleTimer: NodeJS.Timeout | null = null;
   private maxWaitTimer: NodeJS.Timeout | null = null;
+  private retryTimer: NodeJS.Timeout | null = null;
+  private retryDelayMs = 0;
+  private flushing = false;
 
   constructor(private readonly account: string) {}
 
@@ -89,6 +114,9 @@ export class SyncClient {
 
   private schedule(): void {
     if (!env.syncWebhookUrl || !env.syncWebhookSecret) return;
+    // Em backoff: o timer de retentativa já vai drenar tudo o que entrou
+    // nesse meio tempo — remarcar aqui furaria o intervalo de espera.
+    if (this.retryTimer) return;
 
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => void this.flush(), FLUSH_IDLE_MS);
@@ -96,15 +124,19 @@ export class SyncClient {
       this.maxWaitTimer = setTimeout(() => void this.flush(), FLUSH_MAX_WAIT_MS);
     }
 
-    const size =
+    if (this.bufferedItems() >= FLUSH_MAX_ITEMS) void this.flush();
+  }
+
+  private bufferedItems(): number {
+    return (
       this.contacts.size +
       this.chats.size +
       this.messages.size +
-      this.deletedChatJids.size;
-    if (size >= FLUSH_MAX_ITEMS) void this.flush();
+      this.deletedChatJids.size
+    );
   }
 
-  private async flush(): Promise<void> {
+  private clearTimers(): void {
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
@@ -113,31 +145,94 @@ export class SyncClient {
       clearTimeout(this.maxWaitTimer);
       this.maxWaitTimer = null;
     }
+  }
 
-    if (
-      this.contacts.size === 0 &&
-      this.chats.size === 0 &&
-      this.messages.size === 0 &&
-      this.deletedChatJids.size === 0
-    ) {
-      return;
+  /**
+   * Envia tudo o que está represado, em lotes de no máximo
+   * `FLUSH_MAX_ITEMS`. Serializado: se já houver um envio em andamento, ele
+   * mesmo drena o que chegar durante o percurso.
+   */
+  private async flush(): Promise<void> {
+    this.clearTimers();
+    if (this.flushing) return;
+    if (!env.syncWebhookUrl || !env.syncWebhookSecret) return;
+
+    this.flushing = true;
+    try {
+      for (;;) {
+        const batch = this.pending.shift() ?? this.takeBatch();
+        if (!batch) break;
+        if (await this.post(batch)) {
+          this.retryDelayMs = 0;
+          continue;
+        }
+        // Falhou: devolve o lote pra frente da fila e espera o backoff em vez
+        // de queimar o resto do buffer contra um destino que está fora.
+        this.pending.unshift(batch);
+        this.dropOverflow();
+        this.scheduleRetry();
+        break;
+      }
+    } finally {
+      this.flushing = false;
     }
+  }
 
+  /**
+   * Retira do buffer o próximo lote (até `FLUSH_MAX_ITEMS` itens), ou `null`
+   * se não há nada. Contatos e conversas saem antes das mensagens para que o
+   * lado do Postgres já conheça a conversa quando as mensagens chegarem.
+   */
+  private takeBatch(): SyncBatch | null {
+    if (this.bufferedItems() === 0) return null;
     const batch: SyncBatch = {
       account: this.account,
-      contacts: [...this.contacts.values()],
-      chats: [...this.chats.values()],
-      messages: [...this.messages.values()],
-      deletedChatJids: [...this.deletedChatJids],
+      contacts: [],
+      chats: [],
+      messages: [],
+      deletedChatJids: [],
     };
-    this.contacts.clear();
-    this.chats.clear();
-    this.messages.clear();
-    this.deletedChatJids.clear();
+    let room = FLUSH_MAX_ITEMS;
+    room -= drainMap(this.contacts, batch.contacts, room);
+    room -= drainMap(this.chats, batch.chats, room);
+    room -= drainSet(this.deletedChatJids, batch.deletedChatJids, room);
+    drainMap(this.messages, batch.messages, room);
+    return batch;
+  }
 
-    if (!env.syncWebhookUrl || !env.syncWebhookSecret) return;
+  private dropOverflow(): void {
+    while (this.pending.length > MAX_PENDING_BATCHES) {
+      this.pending.shift();
+      logger.error(
+        { session: this.account, pending: this.pending.length },
+        "buffer de sync cheio — lote mais antigo descartado (use /sync/resync depois de restabelecer o Next.js)",
+      );
+    }
+  }
+
+  private scheduleRetry(): void {
+    this.retryDelayMs = this.retryDelayMs
+      ? Math.min(this.retryDelayMs * 2, RETRY_MAX_MS)
+      : RETRY_BASE_MS;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.flush();
+    }, this.retryDelayMs);
+    this.retryTimer.unref?.();
+  }
+
+  /** `true` se o lote foi aceito; `false` (com log) em erro de rede ou HTTP. */
+  private async post(batch: SyncBatch): Promise<boolean> {
+    if (!env.syncWebhookUrl || !env.syncWebhookSecret) return false;
+    const size = {
+      contacts: batch.contacts.length,
+      chats: batch.chats.length,
+      messages: batch.messages.length,
+      deleted: batch.deletedChatJids.length,
+    };
     try {
-      await fetch(env.syncWebhookUrl, {
+      const res = await fetch(env.syncWebhookUrl, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -146,8 +241,46 @@ export class SyncClient {
         body: JSON.stringify(batch),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-    } catch {
-      /* best-effort — store.json local continua a fonte imediata */
+      if (!res.ok) {
+        logger.warn(
+          { session: this.account, status: res.status, ...size },
+          "webhook de sync recusou o lote — histórico não chegou ao Postgres",
+        );
+        return false;
+      }
+      return true;
+    } catch (err) {
+      logger.warn(
+        { session: this.account, err: (err as Error).message, ...size },
+        "falha ao enviar lote de sync — será retentado",
+      );
+      return false;
     }
   }
+}
+
+/** Move até `room` entradas do mapa para `into`; devolve quantas moveu. */
+function drainMap<T>(map: Map<string, T>, into: T[], room: number): number {
+  if (room <= 0) return 0;
+  let taken = 0;
+  for (const [key, value] of map) {
+    if (taken >= room) break;
+    into.push(value);
+    map.delete(key);
+    taken++;
+  }
+  return taken;
+}
+
+/** Igual a `drainMap`, para o conjunto de conversas apagadas. */
+function drainSet(set: Set<string>, into: string[], room: number): number {
+  if (room <= 0) return 0;
+  let taken = 0;
+  for (const value of set) {
+    if (taken >= room) break;
+    into.push(value);
+    set.delete(value);
+    taken++;
+  }
+  return taken;
 }

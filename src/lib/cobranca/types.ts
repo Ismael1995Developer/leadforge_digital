@@ -44,4 +44,6 @@ export interface BillingCycleResult {
   blocked: number;
   /** Cobranças avulsas de 24h que venceram sem pagamento (proposta → Expirada). */
   expired: number;
+  /** Faturas puladas porque o contrato ainda não está assinado (não é erro). */
+  blockedByContract: number;
 }

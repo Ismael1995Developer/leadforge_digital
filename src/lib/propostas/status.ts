@@ -14,12 +14,16 @@ import type { ProposalStatus } from "@prisma/client";
  * (updateProposal genérico não passa por aqui).
  */
 const TRANSITIONS: Record<ProposalStatus, ProposalStatus[]> = {
-  DRAFT: ["SENT"],
-  SENT: ["VIEWED", "ACCEPTED", "REJECTED", "EXPIRED"],
-  VIEWED: ["ACCEPTED", "REJECTED", "EXPIRED"],
-  ACCEPTED: [],
+  DRAFT: ["SENT", "CANCELLED"],
+  SENT: ["VIEWED", "ACCEPTED", "REJECTED", "EXPIRED", "CANCELLED"],
+  VIEWED: ["ACCEPTED", "REJECTED", "EXPIRED", "CANCELLED"],
+  // ACEITA → CONCLUÍDA acontece na assinatura do contrato, nunca antes: é
+  // esse passo que libera a cobrança. Ver contratos/repository.signContract*.
+  ACCEPTED: ["COMPLETED", "CANCELLED"],
   REJECTED: [],
   EXPIRED: [],
+  COMPLETED: [],
+  CANCELLED: [],
 };
 
 export function canTransition(
@@ -27,6 +31,23 @@ export function canTransition(
   to: ProposalStatus,
 ): boolean {
   return TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+/** Validade padrão de uma proposta nova: 7 dias corridos. */
+export const PROPOSAL_VALIDITY_DAYS = 7;
+
+/** `validUntil` padrão — preenchido na criação e editável antes do envio. */
+export function defaultValidUntil(now: Date = new Date()): Date {
+  return new Date(now.getTime() + PROPOSAL_VALIDITY_DAYS * 24 * 3600 * 1000);
+}
+
+/**
+ * Estados em que a proposta está no ar esperando a decisão do cliente
+ * ("AGUARDANDO_ACEITE" do fluxo comercial). São os únicos que a rotina de
+ * expiração pode fechar.
+ */
+export function isAwaitingAcceptance(status: ProposalStatus): boolean {
+  return status === "SENT" || status === "VIEWED";
 }
 
 /** true quando `validUntil` já passou. Sem validade definida, nunca expira. */

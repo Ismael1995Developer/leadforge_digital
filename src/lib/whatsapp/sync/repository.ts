@@ -26,6 +26,23 @@ import type { WaSyncBatch } from "./types";
 const TENANT_ID = "leadforge";
 
 /**
+ * Itens por rodada de escrita. A ingestão inteira já rodou dentro de uma única
+ * `$transaction` interativa, com um `findUnique` + um `create` por mensagem —
+ * um backfill de histórico (milhares de mensagens) passava fácil do timeout
+ * padrão de 5s do Prisma, a transação inteira era desfeita e o lote sumia sem
+ * deixar rastro no painel. Agora o trabalho é fatiado e feito em massa.
+ */
+const WRITE_CHUNK = 200;
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+
+/**
  * Status de entrega só avança, nunca regride — updates do Baileys podem
  * chegar fora de ordem (ex.: "lida" antes de "entregue" se o replay do
  * webhook atrasar). Sem `incoming`, mantém o que já está gravado.
@@ -45,152 +62,274 @@ export function nextAckStatus(
 export async function ingestSyncBatch(batch: WaSyncBatch): Promise<void> {
   const space = batch.account;
 
-  await prisma.$transaction(async (tx) => {
-    for (const c of batch.contacts) {
-      await tx.waContact.upsert({
-        where: {
-          tenantId_space_jid: { tenantId: TENANT_ID, space, jid: c.id },
-        },
-        create: {
-          tenantId: TENANT_ID,
-          space,
-          jid: c.id,
-          name: c.name ?? null,
-          notify: c.notify ?? null,
-        },
-        update: {
-          name: c.name ?? null,
-          notify: c.notify ?? null,
-        },
-      });
-    }
+  // Cada etapa é idempotente por si só (upsert por chave única), então não há
+  // nada a desfazer em conjunto: se uma falhar no meio, o gateway reenvia o
+  // mesmo lote e o resultado final é o mesmo.
+  await ingestContacts(space, batch.contacts);
+  const chatRowIdByJid = await ingestChats(space, batch.chats);
+  await softDeleteChats(space, batch.deletedChatJids);
+  await ingestMessages(space, batch.messages, chatRowIdByJid);
+}
 
-    // Guarda o id interno de cada chat já processado neste lote — evita
-    // reconsultar o mesmo jid ao resolver as mensagens logo abaixo.
-    const chatRowIdByJid = new Map<string, string>();
-    for (const c of batch.chats) {
-      const row = await tx.waChat.upsert({
-        where: {
-          tenantId_space_jid: { tenantId: TENANT_ID, space, jid: c.id },
-        },
-        create: {
-          tenantId: TENANT_ID,
-          space,
-          jid: c.id,
-          name: c.name,
-          isGroup: c.isGroup,
-          unread: c.unread,
-          lastText: c.lastText,
-          lastFromMe: c.lastFromMe,
-          lastMessageAt: new Date(c.timestamp * 1000),
-          muted: c.muted ?? false,
-          pinned: c.pinned ?? false,
-          archived: c.archived ?? false,
-          customName: c.customName ?? null,
-        },
-        update: {
-          name: c.name,
-          isGroup: c.isGroup,
-          unread: c.unread,
-          lastText: c.lastText,
-          lastFromMe: c.lastFromMe,
-          lastMessageAt: new Date(c.timestamp * 1000),
-          muted: c.muted ?? false,
-          pinned: c.pinned ?? false,
-          archived: c.archived ?? false,
-          customName: c.customName ?? null,
-        },
-        select: { id: true },
-      });
-      chatRowIdByJid.set(c.id, row.id);
-    }
-
-    if (batch.deletedChatJids.length > 0) {
-      await tx.waChat.updateMany({
-        where: {
-          tenantId: TENANT_ID,
-          space,
-          jid: { in: batch.deletedChatJids },
-        },
-        data: { deletedAt: new Date() },
-      });
-    }
-
-    for (const m of batch.messages) {
-      let chatRowId = chatRowIdByJid.get(m.chatId);
-      if (!chatRowId) {
-        // Mensagem chegou sem o chat correspondente no mesmo lote (não
-        // deveria acontecer — session.ts sempre emite chat+message juntos —
-        // mas o FK exige uma linha existente, então criamos um placeholder
-        // mínimo em vez de perder a mensagem).
-        const chat = await tx.waChat.upsert({
+async function ingestContacts(
+  space: string,
+  contacts: WaContact[],
+): Promise<void> {
+  for (const part of chunk(contacts, WRITE_CHUNK)) {
+    await prisma.$transaction(
+      part.map((c) =>
+        prisma.waContact.upsert({
           where: {
-            tenantId_space_jid: { tenantId: TENANT_ID, space, jid: m.chatId },
+            tenantId_space_jid: { tenantId: TENANT_ID, space, jid: c.id },
           },
           create: {
             tenantId: TENANT_ID,
             space,
-            jid: m.chatId,
-            name: m.chatId,
-            lastMessageAt: new Date(m.timestamp * 1000),
+            jid: c.id,
+            name: c.name ?? null,
+            notify: c.notify ?? null,
+          },
+          // Update parcial de propósito: o `contacts.update` do Baileys manda
+          // só o campo que mudou, e gravar `null` no que não veio apagava o
+          // nome já conhecido (a conversa voltava a se chamar pelo número).
+          update: { name: c.name ?? undefined, notify: c.notify ?? undefined },
+        }),
+      ),
+    );
+  }
+}
+
+/** Faz upsert das conversas e devolve o id interno de cada uma por jid. */
+async function ingestChats(
+  space: string,
+  chats: WaChat[],
+): Promise<Map<string, string>> {
+  const chatRowIdByJid = new Map<string, string>();
+  for (const part of chunk(chats, WRITE_CHUNK)) {
+    const rows = await prisma.$transaction(
+      part.map((c) => {
+        const data = {
+          name: c.name,
+          isGroup: c.isGroup,
+          unread: c.unread,
+          lastText: c.lastText,
+          lastFromMe: c.lastFromMe,
+          lastMessageAt: new Date(c.timestamp * 1000),
+          muted: c.muted ?? false,
+          pinned: c.pinned ?? false,
+          archived: c.archived ?? false,
+          customName: c.customName ?? null,
+        };
+        return prisma.waChat.upsert({
+          where: {
+            tenantId_space_jid: { tenantId: TENANT_ID, space, jid: c.id },
+          },
+          create: { tenantId: TENANT_ID, space, jid: c.id, ...data },
+          // `deletedAt: null` ressuscita uma conversa que tinha sido apagada
+          // no painel e voltou a receber mensagem — sem isso ela ficava
+          // invisível para sempre, junto com todo o histórico novo.
+          update: { ...data, deletedAt: null },
+          select: { id: true },
+        });
+      }),
+    );
+    part.forEach((c, i) => {
+      const row = rows[i];
+      if (row) chatRowIdByJid.set(c.id, row.id);
+    });
+  }
+  return chatRowIdByJid;
+}
+
+async function softDeleteChats(
+  space: string,
+  deletedChatJids: string[],
+): Promise<void> {
+  if (deletedChatJids.length === 0) return;
+  await prisma.waChat.updateMany({
+    where: { tenantId: TENANT_ID, space, jid: { in: deletedChatJids } },
+    data: { deletedAt: new Date() },
+  });
+}
+
+/**
+ * Grava as mensagens em massa: uma consulta para descobrir o que já existe,
+ * um `createMany` para o que é novo e updates só para as linhas que realmente
+ * mudaram (ack/apagada/reações). Reenviar o mesmo lote é inofensivo.
+ */
+async function ingestMessages(
+  space: string,
+  messages: WaMessage[],
+  chatRowIdByJid: Map<string, string>,
+): Promise<void> {
+  if (messages.length === 0) return;
+  await ensureChatRows(space, messages, chatRowIdByJid);
+
+  for (const part of chunk(messages, WRITE_CHUNK)) {
+    const rowIds = [
+      ...new Set(
+        part
+          .map((m) => chatRowIdByJid.get(m.chatId))
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const existingRows = await prisma.waMessage.findMany({
+      where: {
+        chatRowId: { in: rowIds },
+        waMessageId: { in: part.map((m) => m.id) },
+      },
+      select: {
+        id: true,
+        chatRowId: true,
+        waMessageId: true,
+        ackStatus: true,
+        deleted: true,
+      },
+    });
+    const existingByKey = new Map(
+      existingRows.map((row) => [`${row.chatRowId}|${row.waMessageId}`, row]),
+    );
+
+    const toCreate: Prisma.WaMessageCreateManyInput[] = [];
+    const toUpdate: Prisma.PrismaPromise<unknown>[] = [];
+    const seen = new Set<string>();
+
+    for (const m of part) {
+      const chatRowId = chatRowIdByJid.get(m.chatId);
+      if (!chatRowId) continue; // conversa não resolvida — reenviada no próximo lote
+      const key = `${chatRowId}|${m.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const existing = existingByKey.get(key);
+      if (!existing) {
+        toCreate.push(messageCreateData(space, chatRowId, m));
+        continue;
+      }
+      // Conteúdo nunca muda depois de criado — só ack/deleted/reactions
+      // são atualizáveis.
+      const ackStatus = nextAckStatus(existing.ackStatus, m.ackStatus);
+      const deleted = existing.deleted || (m.deleted ?? false);
+      const unchanged =
+        ackStatus === existing.ackStatus &&
+        deleted === existing.deleted &&
+        m.reactions === undefined;
+      if (unchanged) continue;
+      toUpdate.push(
+        prisma.waMessage.update({
+          where: { id: existing.id },
+          data: {
+            ackStatus,
+            deleted,
+            reactions: (m.reactions ?? undefined) as
+              | Prisma.InputJsonValue
+              | undefined,
+          },
+        }),
+      );
+    }
+
+    if (toCreate.length > 0) {
+      await prisma.waMessage.createMany({
+        data: toCreate,
+        skipDuplicates: true,
+      });
+    }
+    if (toUpdate.length > 0) await prisma.$transaction(toUpdate);
+  }
+}
+
+/**
+ * Garante uma linha de conversa para toda mensagem do lote. Acontece quando o
+ * lote foi fatiado e a conversa veio noutro pedaço, ou quando o WhatsApp
+ * mandou a mensagem antes dos metadados da conversa — o nome aqui é
+ * provisório e o upsert seguinte da conversa o corrige.
+ */
+async function ensureChatRows(
+  space: string,
+  messages: WaMessage[],
+  chatRowIdByJid: Map<string, string>,
+): Promise<void> {
+  const missing = [
+    ...new Set(
+      messages.map((m) => m.chatId).filter((jid) => !chatRowIdByJid.has(jid)),
+    ),
+  ];
+  if (missing.length === 0) return;
+
+  const known = await prisma.waChat.findMany({
+    where: { tenantId: TENANT_ID, space, jid: { in: missing } },
+    select: { id: true, jid: true },
+  });
+  for (const row of known) chatRowIdByJid.set(row.jid, row.id);
+
+  const stillMissing = missing.filter((jid) => !chatRowIdByJid.has(jid));
+  // Melhor palpite de "última atividade" enquanto a conversa de verdade não
+  // chega: a mensagem mais recente que veio no lote.
+  const latestTimestampByJid = new Map<string, number>();
+  for (const m of messages) {
+    const current = latestTimestampByJid.get(m.chatId);
+    if (current === undefined || m.timestamp > current) {
+      latestTimestampByJid.set(m.chatId, m.timestamp);
+    }
+  }
+
+  for (const part of chunk(stillMissing, WRITE_CHUNK)) {
+    const rows = await prisma.$transaction(
+      part.map((jid) =>
+        prisma.waChat.upsert({
+          where: { tenantId_space_jid: { tenantId: TENANT_ID, space, jid } },
+          create: {
+            tenantId: TENANT_ID,
+            space,
+            jid,
+            name: jid,
+            isGroup: jid.endsWith("@g.us"),
+            lastMessageAt: new Date(
+              (latestTimestampByJid.get(jid) ?? 0) * 1000,
+            ),
           },
           update: {},
           select: { id: true },
-        });
-        chatRowId = chat.id;
-        chatRowIdByJid.set(m.chatId, chatRowId);
-      }
+        }),
+      ),
+    );
+    part.forEach((jid, i) => {
+      const row = rows[i];
+      if (row) chatRowIdByJid.set(jid, row.id);
+    });
+  }
+}
 
-      const existing = await tx.waMessage.findUnique({
-        where: { chatRowId_waMessageId: { chatRowId, waMessageId: m.id } },
-        select: { id: true, ackStatus: true, deleted: true },
-      });
-
-      if (!existing) {
-        await tx.waMessage.create({
-          data: {
-            tenantId: TENANT_ID,
-            space,
-            chatRowId,
-            chatJid: m.chatId,
-            waMessageId: m.id,
-            fromMe: m.fromMe,
-            timestamp: new Date(m.timestamp * 1000),
-            text: m.text,
-            type: m.type,
-            pushName: m.pushName ?? null,
-            mimetype: m.mimetype ?? null,
-            fileName: m.fileName ?? null,
-            ackStatus: m.ackStatus ?? null,
-            quotedId: m.quotedId ?? null,
-            quotedText: m.quotedText ?? null,
-            quotedFromMe: m.quotedFromMe ?? null,
-            quotedType: m.quotedType ?? null,
-            deleted: m.deleted ?? false,
-            reactions: (m.reactions ?? undefined) as
-              | Prisma.InputJsonValue
-              | undefined,
-            linkPreview: (m.linkPreview ?? undefined) as
-              | Prisma.InputJsonValue
-              | undefined,
-          },
-        });
-      } else {
-        // Conteúdo nunca muda depois de criado — só ack/deleted/reactions
-        // são atualizáveis.
-        await tx.waMessage.update({
-          where: { id: existing.id },
-          data: {
-            ackStatus: nextAckStatus(existing.ackStatus, m.ackStatus),
-            deleted: existing.deleted || (m.deleted ?? false),
-            reactions: (m.reactions ?? undefined) as
-              | Prisma.InputJsonValue
-              | undefined,
-          },
-        });
-      }
-    }
-  });
+function messageCreateData(
+  space: string,
+  chatRowId: string,
+  m: WaMessage,
+): Prisma.WaMessageCreateManyInput {
+  return {
+    tenantId: TENANT_ID,
+    space,
+    chatRowId,
+    chatJid: m.chatId,
+    waMessageId: m.id,
+    fromMe: m.fromMe,
+    timestamp: new Date(m.timestamp * 1000),
+    text: m.text,
+    type: m.type,
+    pushName: m.pushName ?? null,
+    mimetype: m.mimetype ?? null,
+    fileName: m.fileName ?? null,
+    ackStatus: m.ackStatus ?? null,
+    quotedId: m.quotedId ?? null,
+    quotedText: m.quotedText ?? null,
+    quotedFromMe: m.quotedFromMe ?? null,
+    quotedType: m.quotedType ?? null,
+    deleted: m.deleted ?? false,
+    reactions: (m.reactions ?? undefined) as Prisma.InputJsonValue | undefined,
+    linkPreview: (m.linkPreview ?? undefined) as
+      | Prisma.InputJsonValue
+      | undefined,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -272,11 +411,20 @@ export async function listContacts(space: string): Promise<WaContact[]> {
     );
 }
 
-/** Últimas `limit` mensagens da conversa, em ordem crescente de tempo. */
+/**
+ * Últimas `limit` mensagens da conversa, em ordem crescente de tempo.
+ *
+ * `before` (epoch em segundos) pagina para trás — é o que permite carregar
+ * histórico antigo sem trazer a conversa inteira de uma vez. O corte é
+ * inclusivo (`lte`) de propósito: várias mensagens podem dividir o mesmo
+ * segundo, e um corte exclusivo pularia as vizinhas. Quem chama deduplica por
+ * id (a UI já faz isso ao mesclar).
+ */
 export async function listMessages(
   space: string,
   jid: string,
   limit = 50,
+  before?: number,
 ): Promise<WaMessage[]> {
   const chat = await prisma.waChat.findUnique({
     where: { tenantId_space_jid: { tenantId: TENANT_ID, space, jid } },
@@ -284,7 +432,10 @@ export async function listMessages(
   });
   if (!chat) return [];
   const rows = await prisma.waMessage.findMany({
-    where: { chatRowId: chat.id },
+    where: {
+      chatRowId: chat.id,
+      ...(before ? { timestamp: { lte: new Date(before * 1000) } } : {}),
+    },
     orderBy: { timestamp: "desc" },
     take: limit,
   });

@@ -2,8 +2,22 @@ import fs from "node:fs";
 import path from "node:path";
 import type { WaChat, WaContact, WaMessage, WaReaction } from "./types";
 
+/** Default do cache por conversa; sobreponível por `WPP_MAX_MESSAGES_PER_CHAT`. */
 export const MAX_MESSAGES_PER_CHAT = 100;
 const SAVE_DEBOUNCE_MS = 1000;
+
+/**
+ * Copia o objeto sem as chaves de valor `undefined` — para que um spread
+ * (`{...prev, ...patch}`) mescle de verdade em vez de apagar o que já existia
+ * com os campos ausentes do patch.
+ */
+function stripUndefined<T extends object>(value: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item !== undefined) out[key] = item;
+  }
+  return out as T;
+}
 
 interface Persisted {
   chats: WaChat[];
@@ -27,7 +41,14 @@ export class SessionStore {
   private saveTimer: NodeJS.Timeout | null = null;
   private readonly file: string;
 
-  constructor(private readonly dir: string) {
+  /**
+   * `maxMessagesPerChat` mantém o store desacoplado do env (os testes o
+   * instanciam direto) — quem sabe do ambiente é `WaSession`.
+   */
+  constructor(
+    private readonly dir: string,
+    private readonly maxMessagesPerChat: number = MAX_MESSAGES_PER_CHAT,
+  ) {
     this.file = path.join(dir, "store.json");
     this.load();
   }
@@ -77,9 +98,19 @@ export class SessionStore {
     return c?.name || c?.notify;
   }
 
+  /**
+   * Salva o contato mesclando por cima do que já existe. Campos `undefined`
+   * são ignorados (não apagam o que já sabíamos): o `contacts.update` do
+   * Baileys costuma trazer só um dos campos, e sobrescrever com `undefined`
+   * fazia o nome sumir — a conversa voltava a se chamar pelo número.
+   */
   upsertContact(contact: WaContact): void {
     const prev = this.contacts.get(contact.id);
-    this.contacts.set(contact.id, { ...prev, ...contact, id: contact.id });
+    this.contacts.set(contact.id, {
+      ...prev,
+      ...stripUndefined(contact),
+      id: contact.id,
+    });
     this.scheduleSave();
   }
 
@@ -88,15 +119,28 @@ export class SessionStore {
   }
 
   /**
-   * Salva a conversa — se houver um nome customizado para o jid, ele sempre
-   * prevalece sobre o nome recém-calculado do WhatsApp (pushName/contato),
-   * assim uma mensagem nova não derruba o apelido definido pelo atendente.
+   * Salva a conversa e devolve a versão realmente gravada — quem chama deve
+   * usar o retorno ao publicar no SSE/sync, senão o painel e o Postgres
+   * recebem uma versão sem o apelido e sem as flags (era assim que fixar/
+   * silenciar/arquivar sumia sozinho a cada mensagem nova).
+   *
+   * Duas regras de mesclagem:
+   * - o nome customizado sempre prevalece sobre o nome recém-calculado do
+   *   WhatsApp (pushName/contato);
+   * - flags de exibição (silenciada/fixada/arquivada) não vêm do WhatsApp,
+   *   são nossas — só mudam quando explicitamente informadas.
    */
-  upsertChat(chat: WaChat): void {
+  upsertChat(chat: WaChat): WaChat {
+    const prev = this.chats.get(chat.id);
     const custom = this.customNames.get(chat.id);
-    const finalChat = custom ? { ...chat, name: custom, customName: custom } : chat;
+    const finalChat: WaChat = {
+      ...prev,
+      ...stripUndefined(chat),
+      ...(custom ? { name: custom, customName: custom } : {}),
+    };
     this.chats.set(chat.id, finalChat);
     this.scheduleSave();
+    return finalChat;
   }
 
   /**
@@ -153,8 +197,8 @@ export class SessionStore {
     if (list.some((m) => m.id === msg.id)) return false;
     list.push(msg);
     list.sort((a, b) => a.timestamp - b.timestamp);
-    if (list.length > MAX_MESSAGES_PER_CHAT) {
-      list.splice(0, list.length - MAX_MESSAGES_PER_CHAT);
+    if (list.length > this.maxMessagesPerChat) {
+      list.splice(0, list.length - this.maxMessagesPerChat);
     }
     this.messages.set(msg.chatId, list);
     this.scheduleSave();

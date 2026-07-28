@@ -26,10 +26,10 @@ npm run dev               # sobe em http://localhost:8080
 | `PORT` | Porta HTTP interna (default 8080). |
 | `WPP_GATEWAY_TOKEN` | Segredo exigido no header `x-gateway-token` de toda rota (exceto `/health`). |
 | `WPP_SESSIONS_DIR` | Pasta de credenciais Baileys + cache de conversas (volume no Docker). |
-| `WPP_MAX_MESSAGES_PER_CHAT` | Quantas mensagens recentes manter por conversa no cache local (default `500`). |
-| `WPP_SYNC_FULL_HISTORY` | `1` tenta puxar mais histórico ao parear/retomar; use com cautela porque aumenta carga/instabilidade. |
-| `WPP_SYNC_WEBHOOK_URL` | URL server-to-server do painel para espelhar contatos, conversas e mensagens no Postgres. |
-| `WPP_SYNC_WEBHOOK_SECRET` | Segredo do webhook de sincronização; se ausente, usa `WPP_GATEWAY_TOKEN`. |
+| `WPP_MAX_MESSAGES_PER_CHAT` | Quantas mensagens recentes manter por conversa no cache local (default `100`). O histórico completo fica no Postgres; este número só define o quanto o gateway consegue reenviar sozinho depois de uma queda do painel. |
+| `WPP_SYNC_FULL_HISTORY` | `1` pede o histórico completo ao parear/retomar em vez do recorte recente; use com cautela porque aumenta carga/instabilidade. |
+| `WPP_SYNC_WEBHOOK_URL` | URL server-to-server do painel para espelhar contatos, conversas e mensagens no Postgres (ex.: `http://website:3000/api/whatsapp-webhooks/wa-sync`). |
+| `WPP_SYNC_WEBHOOK_SECRET` | Segredo do webhook de sincronização — **sem fallback**: precisa ser idêntico ao `WPP_SYNC_WEBHOOK_SECRET` do painel. Ausente aqui, a sincronização fica desligada (avisado no log ao subir) e o painel não mostra conversa nenhuma, porque ele lê do Postgres, não do gateway. |
 | `WPP_ALLOWED_SESSIONS` | CSV de IDs de sessão permitidos (= espaços: `marketing,solar,myfamily,particular`). |
 | `LOG_LEVEL` | Nível do log pino. |
 

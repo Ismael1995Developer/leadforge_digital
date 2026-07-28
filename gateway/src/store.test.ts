@@ -87,6 +87,56 @@ describe("upsertChat / getChat", () => {
     const store = new SessionStore(dir);
     expect(store.getChat("desconhecido")).toBeUndefined();
   });
+
+  it("preserva flags de exibição quando a mensagem nova não as informa", () => {
+    const store = new SessionStore(dir);
+    store.upsertChat(makeChat({ muted: true, pinned: true, archived: true }));
+    // Uma mensagem nova recalcula o chat sem saber das flags (elas são nossas,
+    // não vêm do WhatsApp) — antes isso desfixava/dessilenciava sozinho.
+    store.upsertChat(makeChat({ lastText: "mensagem nova", timestamp: 2000 }));
+
+    const chat = store.getChat("5554999999999@s.whatsapp.net");
+    expect(chat?.muted).toBe(true);
+    expect(chat?.pinned).toBe(true);
+    expect(chat?.archived).toBe(true);
+    expect(chat?.lastText).toBe("mensagem nova");
+  });
+
+  it("devolve a versão realmente gravada (com apelido e flags aplicados)", () => {
+    const store = new SessionStore(dir);
+    store.upsertChat(makeChat({ pinned: true }));
+    store.setChatCustomName(
+      "5554999999999@s.whatsapp.net",
+      "Apelido",
+      "Nome Normal",
+    );
+
+    const stored = store.upsertChat(makeChat({ name: "Nome Do WhatsApp" }));
+    expect(stored.name).toBe("Apelido");
+    expect(stored.pinned).toBe(true);
+  });
+});
+
+describe("limite de mensagens por conversa", () => {
+  it("respeita o teto configurado no construtor", () => {
+    const store = new SessionStore(dir, 3);
+    for (let i = 0; i < 5; i++) {
+      store.addMessage(makeMessage({ id: `msg-${i}`, timestamp: 1000 + i }));
+    }
+    const kept = store.getMessages("5554999999999@s.whatsapp.net", 100);
+    expect(kept).toHaveLength(3);
+    expect(kept.map((m) => m.id)).toEqual(["msg-2", "msg-3", "msg-4"]);
+  });
+
+  it("usa MAX_MESSAGES_PER_CHAT quando nenhum teto é passado", () => {
+    const store = new SessionStore(dir);
+    for (let i = 0; i < MAX_MESSAGES_PER_CHAT + 10; i++) {
+      store.addMessage(makeMessage({ id: `msg-${i}`, timestamp: 1000 + i }));
+    }
+    expect(
+      store.getMessages("5554999999999@s.whatsapp.net", 1000),
+    ).toHaveLength(MAX_MESSAGES_PER_CHAT);
+  });
 });
 
 describe("setChatCustomName + upsertChat", () => {

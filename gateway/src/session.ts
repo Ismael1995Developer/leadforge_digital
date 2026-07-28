@@ -17,7 +17,7 @@ import type { Boom } from "@hapi/boom";
 import { transcodeToOggOpus } from "./audio";
 import { env } from "./env";
 import { baileysLogger, logger } from "./logger";
-import { MAX_MESSAGES_PER_CHAT, SessionStore } from "./store";
+import { SessionStore } from "./store";
 import { SyncClient } from "./sync-client";
 import type {
   SessionConfig,
@@ -93,7 +93,7 @@ export class WaSession {
     this.id = id;
     this.dir = path.join(sessionsDir, id);
     fs.mkdirSync(this.dir, { recursive: true });
-    this.store = new SessionStore(this.dir);
+    this.store = new SessionStore(this.dir, env.maxMessagesPerChat);
     this.syncClient = new SyncClient(this.id);
     this.configFile = path.join(this.dir, "config.json");
     this.config = this.loadConfig();
@@ -173,7 +173,7 @@ export class WaSession {
     const chats = this.store.getChats();
     const contacts = this.store.getContacts();
     const messagesByChat = chats.map((c) =>
-      this.store.getMessages(c.id, MAX_MESSAGES_PER_CHAT),
+      this.store.getMessages(c.id, env.maxMessagesPerChat),
     );
     this.syncClient.enqueueSnapshot(chats, contacts, messagesByChat);
   }
@@ -275,7 +275,7 @@ export class WaSession {
         logger: baileysLogger as never,
         browser: Browsers.appropriate("Desktop"),
         markOnlineOnConnect: false, // anti-ban + mantém notificações no celular
-        syncFullHistory: false,
+        syncFullHistory: env.syncFullHistory,
         generateHighQualityLinkPreview: false,
       });
       this.sock = sock;
@@ -401,7 +401,7 @@ export class WaSession {
     if (!jid || jid === "status@broadcast") return;
     const ts = toNum(chat.conversationTimestamp);
     const existing = this.store.getChat(jid);
-    this.store.upsertChat({
+    const stored = this.store.upsertChat({
       id: jid,
       name:
         this.store.contactName(jid) ||
@@ -414,6 +414,10 @@ export class WaSession {
       lastFromMe: existing?.lastFromMe ?? false,
       unread: toNum(chat.unreadCount) || existing?.unread || 0,
     });
+    // Conversa vinda do histórico (`messaging-history.set`): não vai pro SSE
+    // (o painel não está esperando por ela), mas precisa ir pro Postgres —
+    // é de lá que a lista de conversas do painel é lida.
+    this.syncClient.enqueueChat(stored);
   }
 
   private ingestMessage(msg: WAMessage, live: boolean): void {
@@ -450,6 +454,11 @@ export class WaSession {
     if (!isNew) return;
 
     const existing = this.store.getChat(jid);
+    // O histórico chega fora de ordem: só uma mensagem mais nova que a última
+    // já conhecida pode virar a "última mensagem" da conversa. Sem isso, o
+    // backfill jogava um texto antigo (e um timestamp velho) na lista, e a
+    // ordenação das conversas embaralhava.
+    const isLatest = !existing || timestamp >= existing.timestamp;
     const chat: WaChat = {
       id: jid,
       name:
@@ -458,20 +467,29 @@ export class WaSession {
         existing?.name ||
         this.lastResortName(jid),
       isGroup: jid.endsWith("@g.us"),
-      timestamp,
-      lastText: text || placeholderFor(type),
-      lastFromMe: fromMe,
+      timestamp: isLatest ? timestamp : existing.timestamp,
+      lastText: isLatest ? text || placeholderFor(type) : existing.lastText,
+      lastFromMe: isLatest ? fromMe : existing.lastFromMe,
       unread: live && !fromMe ? (existing?.unread ?? 0) + 1 : (existing?.unread ?? 0),
     };
-    this.store.upsertChat(chat);
+    const stored = this.store.upsertChat(chat);
 
     if (live) {
       this.emit({ type: "message", message: waMsg });
-      this.emit({ type: "chat", chat });
+      this.emit({ type: "chat", chat: stored });
       if (!fromMe) {
         void this.maybeAutoReply(jid);
         void this.notifyFlowWebhook(jid);
       }
+    } else {
+      // Histórico (`messaging-history.set`) e mensagens espelhadas do celular
+      // (`messages.upsert` type "append"): fora do SSE de propósito — o painel
+      // não deve notificar mensagem velha —, mas vão pro Postgres, que é de
+      // onde o painel lê o histórico da conversa. Era exatamente isto que
+      // faltava: sem este enfileiramento, tudo que o WhatsApp mandava de
+      // histórico morria no store.json local e nunca chegava ao painel.
+      this.syncClient.enqueueMessage(waMsg);
+      this.syncClient.enqueueChat(stored);
     }
   }
 
@@ -557,10 +575,8 @@ export class WaSession {
       lastFromMe: true,
       unread: 0,
     };
-    this.store.upsertChat(chat);
-
     this.emit({ type: "message", message: waMsg });
-    this.emit({ type: "chat", chat });
+    this.emit({ type: "chat", chat: this.store.upsertChat(chat) });
     return waMsg;
   }
 
@@ -591,8 +607,7 @@ export class WaSession {
         const chat = this.store.getChat(jid);
         if (chat && chat.name !== meta.subject) {
           const updated: WaChat = { ...chat, name: meta.subject };
-          this.store.upsertChat(updated);
-          this.emit({ type: "chat", chat: updated });
+          this.emit({ type: "chat", chat: this.store.upsertChat(updated) });
         }
       })
       .catch(() => {
@@ -765,10 +780,8 @@ export class WaSession {
       lastFromMe: true,
       unread: 0,
     };
-    this.store.upsertChat(chat);
-
     this.emit({ type: "message", message: waMsg });
-    this.emit({ type: "chat", chat });
+    this.emit({ type: "chat", chat: this.store.upsertChat(chat) });
     return waMsg;
   }
 
@@ -823,10 +836,8 @@ export class WaSession {
       lastFromMe: true,
       unread: 0,
     };
-    this.store.upsertChat(chat);
-
     this.emit({ type: "message", message: waMsg });
-    this.emit({ type: "chat", chat });
+    this.emit({ type: "chat", chat: this.store.upsertChat(chat) });
     return waMsg;
   }
 
@@ -876,10 +887,8 @@ export class WaSession {
       lastFromMe: true,
       unread: 0,
     };
-    this.store.upsertChat(chat);
-
     this.emit({ type: "message", message: waMsg });
-    this.emit({ type: "chat", chat });
+    this.emit({ type: "chat", chat: this.store.upsertChat(chat) });
     return waMsg;
   }
 

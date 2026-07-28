@@ -19,15 +19,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { gwJson } from "@/lib/whatsapp/gateway";
 import {
+  RECENT_INBOUND_WINDOW_MS,
   touchInboxOnChat,
   touchInboxOnMessage,
 } from "@/lib/whatsapp/inbox/repository";
 import { ingestSyncBatch } from "@/lib/whatsapp/sync/repository";
 import type { WaSyncBatch } from "@/lib/whatsapp/sync/types";
+import type { WaMessage } from "@/lib/whatsapp/types";
 import { isSpaceId } from "@/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** Mensagens recentes o bastante para serem tratadas como tráfego ao vivo. */
+function liveMessages(messages: WaMessage[]): WaMessage[] {
+  const cutoff = Date.now() - RECENT_INBOUND_WINDOW_MS;
+  return messages.filter((m) => m.timestamp * 1000 >= cutoff);
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -67,7 +75,12 @@ export async function POST(req: NextRequest) {
       for (const chat of body.chats ?? []) {
         await touchInboxOnChat(space, chat).catch(() => undefined);
       }
-      for (const message of body.messages ?? []) {
+      // Só o tráfego ao vivo mexe na fila. O mesmo webhook também recebe
+      // backfill de histórico (mensagens de meses atrás), e tratá-lo como
+      // novidade reabria conversas já encerradas e jogava `lastInboundAt`
+      // para trás — a fila do atendimento aparecia bagunçada depois de cada
+      // reconexão.
+      for (const message of liveMessages(body.messages ?? [])) {
         const away = await touchInboxOnMessage(space, message).catch(
           () => null,
         );

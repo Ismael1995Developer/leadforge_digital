@@ -419,6 +419,14 @@ async function main(): Promise<void> {
     { port: env.port, sessions: env.allowedSessions },
     "wpp-gateway no ar",
   );
+  // O painel lê conversas e histórico do Postgres, alimentado por este
+  // webhook. Sem ele configurado nada aparece lá — e antes isso acontecia em
+  // silêncio absoluto, parecendo bug do painel.
+  if (!env.syncWebhookUrl || !env.syncWebhookSecret) {
+    logger.warn(
+      "WPP_SYNC_WEBHOOK_URL/WPP_SYNC_WEBHOOK_SECRET ausentes — sincronização com o Postgres DESLIGADA; o painel não vai mostrar conversas nem histórico",
+    );
+  }
 }
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {

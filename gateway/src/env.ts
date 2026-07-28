@@ -45,6 +45,15 @@ export const env = {
     .filter(Boolean),
   logLevel: process.env.LOG_LEVEL ?? "info",
   baileysLogLevel: process.env.BAILEYS_LOG_LEVEL ?? "silent",
+  /** Mensagens mantidas por conversa no cache local (o histórico completo vive no Postgres). */
+  maxMessagesPerChat:
+    Number(process.env.WPP_MAX_MESSAGES_PER_CHAT ?? 100) || 100,
+  /**
+   * Pede ao WhatsApp o histórico completo ao parear/retomar, em vez do
+   * recorte recente. Aumenta bastante a carga do pareamento — ligue só quando
+   * o objetivo for justamente puxar conversas antigas para o Postgres.
+   */
+  syncFullHistory: process.env.WPP_SYNC_FULL_HISTORY === "1",
   // Fluxos automáticos (opcional — sem isto, o gateway simplesmente não avisa
   // ninguém quando uma mensagem chega, e segue funcionando normalmente).
   flowWebhookUrl: process.env.WPP_FLOW_WEBHOOK_URL,

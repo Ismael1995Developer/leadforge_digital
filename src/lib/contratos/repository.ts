@@ -5,14 +5,27 @@
 
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
-import type { Contract, Prisma } from "@prisma/client";
+import type { Contract, ContractStatus, Prisma } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
-import { canTransition } from "./status";
+import {
+  canTransition,
+  computeSignatureDeadline,
+  isSignatureExpired,
+  isValidContractEmail,
+} from "./status";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import { isSpaceId } from "@/lib/spaces/config";
+import { getSpace, isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
+import { sendEmail } from "@/lib/email/sender";
+import { logCommercialEvent } from "@/lib/comercial/eventos";
+import { gateway } from "@/lib/pagamentos";
+import { contractEmail } from "./emails";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
-import { getProposal } from "@/lib/propostas/repository";
+import {
+  completeProposalAfterSignature,
+  getProposal,
+  syncInvoicesForSignedContract,
+} from "@/lib/propostas/repository";
 import type { ProposalItem } from "@/lib/propostas/types";
 import { getClient } from "@/lib/clientes/repository";
 import { assertClientNotBlocked } from "@/lib/clientes/blocking";
@@ -35,7 +48,11 @@ import type { ContractCreateInput, ContractUpdateInput } from "./validation";
 const TENANT_ID = "leadforge";
 
 type ContractWithClient = Contract & {
-  client?: { companyName: string; whatsapp: string | null } | null;
+  client?: {
+    companyName: string;
+    whatsapp: string | null;
+    email?: string | null;
+  } | null;
 };
 
 function toContractDTO(c: ContractWithClient): ContractDTO {
@@ -48,15 +65,20 @@ function toContractDTO(c: ContractWithClient): ContractDTO {
     updatedAt: c.updatedAt.toISOString(),
     deletedAt: c.deletedAt ? c.deletedAt.toISOString() : null,
     signedAt: c.signedAt ? c.signedAt.toISOString() : null,
+    sentAt: c.sentAt ? c.sentAt.toISOString() : null,
+    signatureDeadline: c.signatureDeadline
+      ? c.signatureDeadline.toISOString()
+      : null,
     renewalAdjustmentPct:
       c.renewalAdjustmentPct == null ? null : Number(c.renewalAdjustmentPct),
     clientName: c.client?.companyName ?? null,
     clientWhatsapp: c.client?.whatsapp ?? null,
+    clientEmail: c.client?.email ?? null,
   };
 }
 
 const includeClient = {
-  client: { select: { companyName: true, whatsapp: true } },
+  client: { select: { companyName: true, whatsapp: true, email: true } },
 } satisfies Prisma.ContractInclude;
 
 /**
@@ -153,6 +175,22 @@ export async function createContract(
     throw new BadRequestError("Essa proposta não tem cliente vinculado");
   }
 
+  // Idempotência: a geração é disparada pelo aceite (link público, possivelmente
+  // repetido), pelo painel e por retentativa — sem isto, um duplo clique ou um
+  // reenvio do webhook criava dois contratos para a mesma proposta. Contrato
+  // cancelado não conta: aí gerar de novo é justamente o que se quer.
+  const active = await prisma.contract.findFirst({
+    where: {
+      tenantId: TENANT_ID,
+      proposalId: proposal.id,
+      deletedAt: null,
+      status: { in: ["DRAFT", "SENT", "SIGNED"] },
+    },
+    include: includeClient,
+    orderBy: { createdAt: "desc" },
+  });
+  if (active) return toContractDTO(active);
+
   await assertClientNotBlocked(proposal.clientId);
 
   const client = await getClient(proposal.clientId);
@@ -217,6 +255,9 @@ export async function createContract(
       totalValue: proposal.total,
       content,
       renewalAdjustmentPct: input.renewalAdjustmentPct ?? null,
+      // Prazo de assinatura conta da geração (§ fluxo comercial): o contrato
+      // nasce já com a data limite, e é ela que a rotina de expiração lê.
+      signatureDeadline: computeSignatureDeadline(),
       createdById: userId ?? null,
     },
     include: includeClient,
@@ -230,6 +271,16 @@ export async function createContract(
     userId,
   );
   if (version !== null) dto = { ...dto, version };
+
+  await logCommercialEvent({
+    space,
+    type: "contract.generated",
+    message: `Contrato "${dto.title}" gerado a partir da proposta aceita.`,
+    proposalId: proposal.id,
+    contractId: dto.id,
+    metadata: { signatureDeadline: dto.signatureDeadline },
+    userId,
+  });
   return dto;
 }
 
@@ -254,6 +305,23 @@ export async function updateContract(
   const space = spaceOverride ?? (await getActiveSpaceId());
   const existing = await getContract(id, space);
   if (!existing) throw new NotFoundError("Contrato não encontrado");
+
+  // Cancelar não é só trocar um campo: precisa interromper a cobrança. O
+  // painel muda o status por um dropdown genérico, então a regra tem que estar
+  // aqui — senão dava para cancelar o contrato pela interface e deixar as
+  // faturas pendentes seguindo o ciclo normal de cobrança.
+  if (
+    input.status === "CANCELLED" &&
+    existing.status !== "CANCELLED" &&
+    existing.status !== "CANCELLED_BY_EXPIRATION"
+  ) {
+    const { contract } = await cancelContract(id, {
+      reason: "manual",
+      userId,
+      spaceOverride: space,
+    });
+    return contract;
+  }
 
   const duration = input.duration ?? existing.duration;
   const startDate = input.startDate
@@ -367,19 +435,124 @@ export async function markSentByShareToken(
   return toContractDTO(updated);
 }
 
-/** Transiciona DRAFT → SENT explicitamente (ação intencional do admin,
- *  mesmo padrão de sendProposal). No-op se o contrato já não estiver em DRAFT. */
-export async function sendContract(id: string): Promise<ContractDTO> {
+/**
+ * Envia (ou reenvia) o contrato por e-mail com o link de assinatura, e
+ * transiciona DRAFT → SENT (= AGUARDANDO_ASSINATURA).
+ *
+ * Regra que o fluxo comercial exige: uma falha de e-mail NUNCA apaga nem
+ * bloqueia o contrato já gerado. O documento continua na aba de Contratos com
+ * o link disponível pra copiar e pro reenvio — por isso a falha de envio é
+ * devolvida como um resultado (`sent: false` + `error`), não como exceção.
+ *
+ * O prazo de assinatura conta da geração e NÃO é reiniciado por um reenvio:
+ * reenviar um contrato não deveria dar mais 48h ao cliente toda vez.
+ */
+export async function sendContract(
+  id: string,
+  opts: { resend?: boolean; userId?: string } = {},
+): Promise<{
+  contract: ContractDTO;
+  sent: boolean;
+  sentTo?: string;
+  error?: string;
+}> {
   const existing = await getContract(id);
   if (!existing) throw new NotFoundError("Contrato não encontrado");
-  if (!canTransition(existing.status, "SENT")) return existing;
 
-  const c = await prisma.contract.update({
+  const email = existing.clientEmail;
+  if (!isValidContractEmail(email)) {
+    // Não é falha de infraestrutura: é cadastro incompleto, e a mensagem
+    // precisa dizer o que fazer.
+    throw new BadRequestError(
+      "O cliente não tem e-mail válido cadastrado. Cadastre ou corrija o e-mail do cliente para enviar o contrato.",
+    );
+  }
+
+  const contract = await ensureContractShareToken(id);
+  const link = buildContractLink(contract.shareToken as string);
+  const brandName = isSpaceId(contract.space)
+    ? getSpace(contract.space).name
+    : "LeadForge";
+
+  const { subject, html } = contractEmail({
+    brandName,
+    clientName: contract.clientName ?? null,
+    title: contract.title,
+    deadline: contract.signatureDeadline
+      ? formatDeadline(contract.signatureDeadline)
+      : null,
+    link,
+    resend: opts.resend,
+  });
+
+  const sent = await sendEmail({ to: email as string, subject, html });
+  if (!sent.success) {
+    await logCommercialEvent({
+      space: contract.space,
+      type: "contract.send_failed",
+      message: `Falha ao enviar o contrato "${contract.title}" para ${email}: ${sent.error ?? "erro desconhecido"}. O contrato segue disponível para copiar o link ou reenviar.`,
+      proposalId: contract.proposalId,
+      contractId: contract.id,
+      userId: opts.userId,
+    });
+    return {
+      contract,
+      sent: false,
+      error:
+        sent.error ||
+        "Não foi possível enviar o e-mail. O contrato foi gerado e continua disponível para copiar o link ou reenviar.",
+    };
+  }
+
+  // Só promove o status depois do envio bem-sucedido; `sentAt` marca o
+  // PRIMEIRO envio (o reenvio não sobrescreve — é o primeiro que ancora o
+  // prazo).
+  const updated = await prisma.contract.update({
     where: { id },
-    data: { status: "SENT" },
+    data: {
+      ...(canTransition(contract.status, "SENT") ? { status: "SENT" } : {}),
+      ...(contract.sentAt ? {} : { sentAt: new Date() }),
+    },
     include: includeClient,
   });
-  return toContractDTO(c);
+
+  await logCommercialEvent({
+    space: contract.space,
+    type: "contract.sent",
+    message: `Contrato "${contract.title}" ${opts.resend ? "reenviado" : "enviado"} para ${email}.`,
+    proposalId: contract.proposalId,
+    contractId: contract.id,
+    userId: opts.userId,
+  });
+
+  return {
+    contract: toContractDTO(updated),
+    sent: true,
+    sentTo: email as string,
+  };
+}
+
+/** Link público de assinatura (garante o token). Pro botão "Copiar link". */
+export async function getOrCreateContractLink(id: string): Promise<string> {
+  const contract = await ensureContractShareToken(id);
+  return buildContractLink(contract.shareToken as string);
+}
+
+export function buildContractLink(token: string): string {
+  const base =
+    process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, "") ||
+    "https://leadforgedigital.com.br";
+  return `${base}/contrato/${token}`;
+}
+
+function formatDeadline(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 /**
@@ -410,6 +583,17 @@ export async function signContractByShareToken(
   }
 
   const space = isSpaceId(contract.space) ? contract.space : "marketing";
+
+  // Prazo estourado: fecha o contrato aqui mesmo em vez de aceitar a
+  // assinatura. Sem esta checagem, um cliente que abrisse o link entre o
+  // vencimento e a próxima rodada do cron ainda assinaria — e a assinatura
+  // libera cobrança.
+  if (isSignatureExpired(contract.signatureDeadline)) {
+    await expireContract(contract.id, space);
+    throw new BadRequestError(
+      "O prazo para assinar este contrato expirou. Fale com nossa equipe para receber um novo contrato.",
+    );
+  }
   const signed = await updateContract(
     contract.id,
     { status: "SIGNED" },
@@ -425,6 +609,15 @@ export async function signContractByShareToken(
     },
   );
 
+  await logCommercialEvent({
+    space,
+    type: "contract.signed",
+    message: `Contrato "${signed.title}" assinado por ${audit.signedByName ?? "cliente"}.`,
+    proposalId: signed.proposalId,
+    contractId: signed.id,
+    metadata: { signedAt: signed.signedAt, ip: audit.ip },
+  });
+
   // Ativação automática (§17-19): gera serviços contratados + tarefas a
   // partir dos templates de execução. Nunca bloqueia a assinatura — o
   // cliente já assinou, um template ausente/erro num serviço específico
@@ -439,7 +632,244 @@ export async function signContractByShareToken(
     );
   }
 
+  // Só agora a cobrança pode existir. Mesmo princípio da ativação: uma falha
+  // aqui não desfaz a assinatura — o contrato assinado é o fato, e a fatura é
+  // reprocessável (`releaseBillingForSignedContract` é idempotente).
+  try {
+    await releaseBillingForSignedContract(signed, space);
+  } catch (err) {
+    console.error(
+      `[contratos] Falha ao liberar a cobrança do contrato ${signed.id}:`,
+      err,
+    );
+    await logCommercialEvent({
+      space,
+      type: "billing.emission_failed",
+      message: `Contrato assinado, mas a cobrança não pôde ser gerada: ${(err as Error).message}`,
+      proposalId: signed.proposalId,
+      contractId: signed.id,
+    });
+  }
+
   return signed;
+}
+
+/**
+ * Libera a cobrança de um contrato ASSINADO: marca a proposta de origem como
+ * CONCLUÍDA e gera as faturas (implantação + recorrente) a partir dela.
+ *
+ * Idempotente em dois níveis — o status da proposta só avança uma vez, e
+ * `syncInvoicesForSignedContract` não duplica se já existir fatura da
+ * proposta. É o que garante que reenvio de webhook, duplo clique no botão de
+ * assinar ou reprocessamento manual não gerem cobrança repetida.
+ */
+export async function releaseBillingForSignedContract(
+  contract: ContractDTO,
+  spaceOverride?: SpaceId,
+  userId?: string,
+): Promise<void> {
+  if (contract.status !== "SIGNED") {
+    throw new BadRequestError(
+      "A cobrança só pode ser liberada com o contrato assinado.",
+    );
+  }
+  const space =
+    spaceOverride ?? (isSpaceId(contract.space) ? contract.space : "marketing");
+  if (!contract.proposalId) return;
+
+  await completeProposalAfterSignature(contract.proposalId, space, userId);
+  const created = await syncInvoicesForSignedContract(
+    contract.proposalId,
+    contract.id,
+    space,
+    userId,
+  );
+
+  if (created > 0) {
+    await logCommercialEvent({
+      space,
+      type: "billing.released",
+      message: `Cobrança liberada pela assinatura do contrato "${contract.title}" (${created} lançamento(s) gerado(s)).`,
+      proposalId: contract.proposalId,
+      contractId: contract.id,
+      userId,
+    });
+  }
+}
+
+/**
+ * Cancela um contrato e interrompe a cobrança dele.
+ *
+ * `reason: "expired"` é o cancelamento automático por falta de assinatura no
+ * prazo (CANCELADO_POR_EXPIRAÇÃO); `"manual"` é a decisão de um operador.
+ * Em ambos, nenhuma cobrança nova pode nascer (o portão fecha junto com o
+ * status) e as pendentes são canceladas — inclusive no gateway, quando a API
+ * permite. Cobrança já PAGA nunca é tocada automaticamente: estorno é outra
+ * operação, com consequência financeira, e fica registrada para tratamento
+ * administrativo.
+ */
+export async function cancelContract(
+  id: string,
+  opts: {
+    reason?: "manual" | "expired";
+    userId?: string;
+    spaceOverride?: SpaceId;
+  } = {},
+): Promise<{
+  contract: ContractDTO;
+  cancelledInvoices: number;
+  paidInvoices: number;
+}> {
+  const existing = await getContract(id, opts.spaceOverride);
+  if (!existing) throw new NotFoundError("Contrato não encontrado");
+
+  const reason = opts.reason ?? "manual";
+  const target: ContractStatus =
+    reason === "expired" ? "CANCELLED_BY_EXPIRATION" : "CANCELLED";
+
+  // Já cancelado: não repete o trabalho nem duplica o log (idempotente).
+  if (
+    existing.status === "CANCELLED" ||
+    existing.status === "CANCELLED_BY_EXPIRATION"
+  ) {
+    return { contract: existing, cancelledInvoices: 0, paidInvoices: 0 };
+  }
+  if (!canTransition(existing.status, target)) {
+    throw new BadRequestError("Este contrato não pode ser cancelado.");
+  }
+
+  const space =
+    opts.spaceOverride ??
+    (isSpaceId(existing.space) ? existing.space : "marketing");
+
+  const c = await prisma.contract.update({
+    where: { id },
+    data: { status: target },
+    include: includeClient,
+  });
+  const contract = toContractDTO(c);
+
+  const billing = await cancelBillingForContract(id, space, opts.userId);
+
+  await logCommercialEvent({
+    space,
+    type: reason === "expired" ? "contract.expired" : "contract.cancelled",
+    message:
+      reason === "expired"
+        ? `Contrato "${contract.title}" cancelado automaticamente: prazo de assinatura expirado. Nenhuma cobrança foi emitida.`
+        : `Contrato "${contract.title}" cancelado. ${billing.cancelled} cobrança(s) pendente(s) cancelada(s).`,
+    proposalId: contract.proposalId,
+    contractId: contract.id,
+    metadata: { paidInvoices: billing.paid },
+    userId: opts.userId,
+  });
+
+  return {
+    contract,
+    cancelledInvoices: billing.cancelled,
+    paidInvoices: billing.paid,
+  };
+}
+
+/** Atalho do cancelamento automático por prazo (usado pela rotina agendada). */
+export async function expireContract(
+  id: string,
+  spaceOverride?: SpaceId,
+): Promise<ContractDTO> {
+  const { contract } = await cancelContract(id, {
+    reason: "expired",
+    spaceOverride,
+  });
+  return contract;
+}
+
+/**
+ * Cancela as cobranças de um contrato: faturas pendentes viram CANCELADA e,
+ * quando já existe um pagamento criado no gateway e ainda não capturado
+ * (Pix/boleto aguardando), tenta cancelar lá também.
+ *
+ * Falha no gateway não impede o cancelamento local — a fatura precisa parar de
+ * ser cobrada de qualquer forma —, mas fica registrada na trilha para alguém
+ * conferir no painel do provedor.
+ */
+async function cancelBillingForContract(
+  contractId: string,
+  space: SpaceId,
+  userId?: string,
+): Promise<{ cancelled: number; paid: number }> {
+  const invoices = await prisma.invoice.findMany({
+    where: { contractId, deletedAt: null },
+    select: { id: true, status: true, description: true, paymentId: true },
+  });
+
+  let cancelled = 0;
+  const paid = invoices.filter((i) => i.status === "PAID");
+
+  for (const invoice of invoices) {
+    if (invoice.status !== "PENDING") continue;
+    await prisma.invoice.update({
+      where: { id: invoice.id },
+      data: { status: "CANCELLED" },
+    });
+    cancelled++;
+    await cancelGatewayPaymentForInvoice(invoice.id, space, contractId, userId);
+  }
+
+  for (const invoice of paid) {
+    // Não estorna nada sozinho: só deixa o rastro para tratamento
+    // administrativo, como manda a regra do fluxo.
+    await logCommercialEvent({
+      space,
+      type: "billing.cancel_failed",
+      message: `Cobrança "${invoice.description}" já estava PAGA quando o contrato foi cancelado — estorno exige tratamento administrativo manual.`,
+      contractId,
+      invoiceId: invoice.id,
+      userId,
+    });
+  }
+
+  return { cancelled, paid: paid.length };
+}
+
+/**
+ * Cancela no gateway o pagamento pendente de uma fatura, quando houver.
+ * `cancelPayment` só serve para pagamento ainda NÃO capturado (Pix/boleto
+ * aguardando) — pagamento aprovado é reembolso, operação diferente, que não
+ * fazemos automaticamente.
+ */
+async function cancelGatewayPaymentForInvoice(
+  invoiceId: string,
+  space: SpaceId,
+  contractId: string,
+  userId?: string,
+): Promise<void> {
+  const payment = await prisma.payment.findFirst({
+    where: { reference: `invoice:${invoiceId}`, status: "pending" },
+    select: { id: true, externalId: true },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!payment?.externalId) return;
+
+  try {
+    await gateway.cancelPayment(payment.externalId);
+    await logCommercialEvent({
+      space,
+      type: "billing.cancelled",
+      message: `Pagamento pendente ${payment.externalId} cancelado no gateway.`,
+      contractId,
+      invoiceId,
+      userId,
+    });
+  } catch (err) {
+    await logCommercialEvent({
+      space,
+      type: "billing.cancel_failed",
+      message: `Fatura cancelada no sistema, mas o pagamento ${payment.externalId} não pôde ser cancelado no gateway: ${(err as Error).message} Verifique no painel do provedor.`,
+      contractId,
+      invoiceId,
+      userId,
+    });
+  }
 }
 
 /**

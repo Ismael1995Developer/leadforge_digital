@@ -11,6 +11,7 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
+import { assertContractBillable } from "@/lib/cobranca/gate";
 import { recalculateAllPrices } from "@/lib/precifica/versioning";
 import type { InvoiceDTO, InvoiceListFilters, FinanceStats } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
@@ -149,6 +150,10 @@ export async function createInvoice(
   spaceOverride?: SpaceId,
 ): Promise<InvoiceDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  // Ponto de entrada único da cobrança: uma fatura ligada a um contrato só
+  // pode nascer depois da assinatura. Vale pra qualquer origem (aceite de
+  // proposta, renovação, lançamento manual do painel) — ver lib/cobranca/gate.
+  await assertContractBillable(input.contractId ?? null);
   const data = toPrismaData(input) as Prisma.InvoiceUncheckedCreateInput;
   const i = await prisma.invoice.create({
     data: {

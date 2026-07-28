@@ -49,6 +49,11 @@ const brl = new Intl.NumberFormat("pt-BR", {
 export function ContractDetail({ contract }: { contract: ContractDTO }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [sendResult, setSendResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [publicUrl, setPublicUrl] = useState("");
   const [editing, setEditing] = useState(false);
@@ -117,10 +122,57 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
     window.open(whatsappUrl(), "_blank", "noopener,noreferrer");
   };
 
-  const sendContract = () => {
-    fetch(`/api/painel/contratos/${contract.id}/enviar`, { method: "POST" })
-      .then(() => router.refresh())
-      .catch(() => {});
+  /**
+   * Envia ou reenvia o contrato por e-mail. Uma falha de envio não é tratada
+   * como erro fatal: o contrato continua aqui, com link para copiar — é
+   * exatamente esse o caso em que o operador precisa do aviso e do botão de
+   * reenviar, não de uma tela vazia.
+   */
+  const sendContract = async (resend = false) => {
+    setBusy(true);
+    setSendResult(null);
+    try {
+      const res = await fetch(
+        `/api/painel/contratos/${contract.id}/enviar${resend ? "?resend=1" : ""}`,
+        { method: "POST" },
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSendResult({
+          ok: false,
+          message: data?.error ?? "Não foi possível enviar o contrato.",
+        });
+        return;
+      }
+      setSendResult(
+        data?.sent
+          ? { ok: true, message: `Contrato enviado para ${data.sentTo}.` }
+          : {
+              ok: false,
+              message: `${data?.error ?? "O e-mail não foi enviado."} O contrato continua disponível — copie o link abaixo ou tente reenviar.`,
+            },
+      );
+      router.refresh();
+    } catch {
+      setSendResult({
+        ok: false,
+        message:
+          "Falha de rede ao enviar. O contrato continua disponível para copiar o link ou reenviar.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyLink = async () => {
+    if (!publicUrl) return;
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      // Clipboard pode ser bloqueado pelo navegador.
+    }
   };
 
   const changeStatus = async (status: string) => {
@@ -204,11 +256,21 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
           {contract.status === "DRAFT" && (
             <button
               type="button"
-              onClick={sendContract}
+              onClick={() => sendContract(false)}
               disabled={busy}
               className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-400 disabled:opacity-50"
             >
               <Send className="h-4 w-4" /> Enviar contrato
+            </button>
+          )}
+          {contract.status === "SENT" && (
+            <button
+              type="button"
+              onClick={() => sendContract(true)}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-400 disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" /> Reenviar contrato
             </button>
           )}
           <button
@@ -260,10 +322,23 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
           </button>
         </div>
       </div>
+      {sendResult && (
+        <div
+          role="status"
+          className={`print-hide mx-auto mb-5 max-w-[860px] rounded-xl border p-3 text-sm ${
+            sendResult.ok
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-200"
+          }`}
+        >
+          {sendResult.message}
+        </div>
+      )}
+
       {publicUrl ? (
         <div className="print-hide mx-auto mb-5 max-w-[860px] rounded-xl border border-white/10 bg-white/5 p-3">
           <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/45">
-            <Link2 className="h-3.5 w-3.5" /> Contrato compartilhável
+            <Link2 className="h-3.5 w-3.5" /> Link de assinatura
           </p>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input
@@ -272,6 +347,18 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
               onFocus={(event) => event.currentTarget.select()}
               className="w-full flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-navy-100/70"
             />
+            <button
+              type="button"
+              onClick={copyLink}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5"
+            >
+              {linkCopied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-300" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}{" "}
+              {linkCopied ? "Copiado!" : "Copiar link"}
+            </button>
             <a
               href={publicUrl}
               target="_blank"
@@ -281,6 +368,21 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
               <ExternalLink className="h-3.5 w-3.5" /> Abrir contrato
             </a>
           </div>
+          {contract.status === "SENT" && contract.signatureDeadline && (
+            <p className="mt-2 text-xs text-navy-100/50">
+              Prazo para assinatura:{" "}
+              <strong className="text-navy-100/80">
+                {new Date(contract.signatureDeadline).toLocaleString("pt-BR", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </strong>
+              . Nenhuma cobrança é emitida antes da assinatura.
+            </p>
+          )}
         </div>
       ) : null}
 

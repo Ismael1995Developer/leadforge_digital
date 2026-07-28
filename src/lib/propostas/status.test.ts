@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { canTransition, isExpired, computeFinalTotal } from "./status";
+import {
+  canTransition,
+  defaultValidUntil,
+  isAwaitingAcceptance,
+  isExpired,
+  computeFinalTotal,
+  PROPOSAL_VALIDITY_DAYS,
+} from "./status";
 
 describe("canTransition — máquina de estados da proposta (§13)", () => {
   it("permite as transições esperadas do fluxo público", () => {
@@ -25,6 +32,43 @@ describe("canTransition — máquina de estados da proposta (§13)", () => {
 
   it("não permite regressão de VIEWED para SENT", () => {
     expect(canTransition("VIEWED", "SENT")).toBe(false);
+  });
+
+  it("ACEITA só conclui pela assinatura do contrato", () => {
+    expect(canTransition("ACCEPTED", "COMPLETED")).toBe(true);
+    // Concluída é terminal: a cobrança já foi liberada, não há volta.
+    expect(canTransition("COMPLETED", "ACCEPTED")).toBe(false);
+    expect(canTransition("COMPLETED", "CANCELLED")).toBe(false);
+  });
+
+  it("proposta expirada não pode ser aceita sem novo envio", () => {
+    expect(canTransition("EXPIRED", "ACCEPTED")).toBe(false);
+    expect(canTransition("EXPIRED", "SENT")).toBe(false);
+  });
+
+  it("permite cancelar enquanto o cliente ainda não decidiu", () => {
+    expect(canTransition("DRAFT", "CANCELLED")).toBe(true);
+    expect(canTransition("SENT", "CANCELLED")).toBe(true);
+    expect(canTransition("VIEWED", "CANCELLED")).toBe(true);
+    expect(canTransition("ACCEPTED", "CANCELLED")).toBe(true);
+  });
+});
+
+describe("validade da proposta", () => {
+  it("o padrão é 7 dias corridos", () => {
+    expect(PROPOSAL_VALIDITY_DAYS).toBe(7);
+    const now = new Date("2026-07-28T10:00:00.000Z");
+    expect(defaultValidUntil(now).toISOString()).toBe(
+      "2026-08-04T10:00:00.000Z",
+    );
+  });
+
+  it("SENT e VIEWED são os estados de aguardando aceite", () => {
+    expect(isAwaitingAcceptance("SENT")).toBe(true);
+    expect(isAwaitingAcceptance("VIEWED")).toBe(true);
+    expect(isAwaitingAcceptance("DRAFT")).toBe(false);
+    expect(isAwaitingAcceptance("ACCEPTED")).toBe(false);
+    expect(isAwaitingAcceptance("EXPIRED")).toBe(false);
   });
 });
 

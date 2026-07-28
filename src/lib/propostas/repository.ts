@@ -13,14 +13,21 @@ import type {
   Recurrence,
 } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
-import { canTransition, isExpired, computeFinalTotal } from "./status";
+import {
+  canTransition,
+  computeFinalTotal,
+  defaultValidUntil,
+  isExpired,
+} from "./status";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
 import { createDeal, markDealWon } from "@/lib/crm/repository";
-import { createContract } from "@/lib/contratos/repository";
+import { createContract, sendContract } from "@/lib/contratos/repository";
+import { isValidContractEmail } from "@/lib/contratos/status";
+import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { createInvoice } from "@/lib/financeiro/repository";
-import { updateClient } from "@/lib/clientes/repository";
+import { getClient, updateClient } from "@/lib/clientes/repository";
 import {
   assertClientNotBlocked,
   isClientBillingReady,
@@ -291,12 +298,13 @@ async function syncProposalInvoice(
   // padrão (marketing) mesmo para propostas de outro espaço. Passar explícito
   // garante que a fatura (e a liberação avulsa por ela) fica no espaço certo.
   space?: SpaceId,
-): Promise<void> {
+): Promise<number> {
   const existing = await prisma.invoice.findFirst({
     where: { proposalId: proposal.id, deletedAt: null },
     select: { id: true },
   });
-  if (existing) return;
+  if (existing) return 0;
+  let created = 0;
 
   const item = proposal.items[0];
   const recurring = isRecurringProposalItem(item);
@@ -327,6 +335,7 @@ async function syncProposalInvoice(
       userId,
       space,
     );
+    created++;
   }
 
   const setupGross = recurring ? (item?.setupPrice ?? 0) : (item?.price ?? 0);
@@ -358,7 +367,57 @@ async function syncProposalInvoice(
       userId,
       space,
     );
+    created++;
   }
+
+  return created;
+}
+
+/**
+ * Gera as faturas de um contrato ASSINADO (implantação + recorrente), a
+ * partir da proposta de origem. Devolve quantos lançamentos criou.
+ *
+ * Idempotente pela mesma checagem de sempre: se já existe QUALQUER fatura
+ * dessa proposta, não faz nada. É o que impede cobrança duplicada quando a
+ * assinatura é reprocessada (duplo clique, replay de webhook, reprocessamento
+ * manual).
+ */
+export async function syncInvoicesForSignedContract(
+  proposalId: string,
+  contractId: string,
+  space: SpaceId,
+  userId?: string,
+): Promise<number> {
+  const proposal = await getProposal(proposalId, space);
+  if (!proposal) return 0;
+  return syncProposalInvoice(proposal, userId, contractId, space);
+}
+
+/**
+ * ACEITA → CONCLUÍDA depois que o contrato é assinado. Idempotente: só
+ * avança a partir de ACCEPTED, então reprocessar a assinatura não mexe numa
+ * proposta já concluída (nem ressuscita uma cancelada).
+ */
+export async function completeProposalAfterSignature(
+  proposalId: string,
+  space: SpaceId,
+  userId?: string,
+): Promise<void> {
+  const proposal = await getProposal(proposalId, space);
+  if (!proposal) return;
+  if (!canTransition(proposal.status, "COMPLETED")) return;
+
+  await prisma.proposal.update({
+    where: { id: proposalId },
+    data: { status: "COMPLETED" },
+  });
+  await logCommercialEvent({
+    space,
+    type: "proposal.completed",
+    message: `Proposta "${proposal.title}" concluída: contrato assinado e cobrança liberada.`,
+    proposalId,
+    userId,
+  });
 }
 
 export async function listProposals(
@@ -417,9 +476,11 @@ export async function createProposal(
       billingCadence: input.billingCadence ?? null,
       total,
       status: input.status ?? "DRAFT",
+      // Validade padrão de 7 dias, já preenchida — e editável antes do envio
+      // (updateProposal aceita `validUntil`).
       validUntil: input.validUntil
         ? new Date(input.validUntil)
-        : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        : defaultValidUntil(),
       notes: input.notes ?? null,
       createdById: userId ?? null,
     },
@@ -501,10 +562,24 @@ export async function updateProposal(
   const dto = toProposalDTO(p);
   if (materialChange) await recordVersion(dto, userId);
 
+  /** Pendência do contrato (e-mail ausente, falha de envio) a mostrar a quem chamou. */
+  let contractWarning: string | undefined;
+
   const becameAccepted =
     existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
   if (becameAccepted) {
     await notifyProposalEvent(PROPOSAL_ACCEPTED_AUTOMATION_TYPE, space, dto);
+    await logCommercialEvent({
+      space,
+      type: "proposal.accepted",
+      message: `Proposta "${dto.title}" aceita pelo cliente.`,
+      proposalId: dto.id,
+      metadata: {
+        acceptedAt: dto.acceptedAt,
+        paymentMethod: dto.paymentMethod,
+      },
+      userId,
+    });
 
     // Serviço/combo SEM recorrência é AVULSO (decisão 2026-07-23): não gera
     // contrato — só a cobrança de 24h. O serviço é liberado (e as tarefas de
@@ -512,39 +587,24 @@ export async function updateProposal(
     // settle do webhook de pagamento. Recorrente/híbrido seguem com contrato.
     const recurring = isRecurringProposalItem(dto.items[0]);
 
-    // Recorrente/híbrido: gera automaticamente um rascunho de contrato
-    // (Precifica Fase 8 — §15), reaproveitando as cláusulas atribuídas aos
-    // serviços da proposta. Nunca bloqueia o aceite: dados internos
-    // incompletos (ex.: CPF/CNPJ do cliente ainda sem cadastro) são comuns
-    // nesse momento — a equipe completa e gera manualmente depois. `space` já
-    // é o espaço correto da proposta (não o cookie, ausente no aceite
-    // público). Roda ANTES de syncProposalInvoice (Fase 9 — §16) pra poder
-    // vincular as faturas de setup/mensalidade ao contrato (`contractId`).
-    let contractId: string | undefined;
     if (recurring) {
-      try {
-        const contract = await createContract(
-          {
-            proposalId: dto.id,
-            duration: toInvoiceCadence(dto.billingCadence) ?? "YEARLY",
-            startDate: todayStr(),
-            autoRenew: true,
-          },
-          userId,
-          space,
-        );
-        contractId = contract.id;
-      } catch {
-        // silencioso — ver comentário acima.
-      }
+      // Recorrente/híbrido: gera e envia o contrato. NENHUMA fatura nasce
+      // aqui — a cobrança só é liberada na assinatura (ver
+      // contratos/repository.releaseBillingForSignedContract). Antes desta
+      // regra, o aceite já criava as faturas de implantação/mensalidade, e o
+      // cliente podia ser cobrado sem nunca ter assinado nada.
+      contractWarning = await generateAndSendContractForAccepted(
+        dto,
+        space,
+        userId,
+      );
+    } else {
+      await syncProposalInvoice(dto, userId, undefined, space);
     }
 
-    await syncProposalInvoice(dto, userId, contractId, space);
     // Só promove o cliente a "Ativo" se o cadastro estiver completo pra
     // cobrança (documento válido + WhatsApp + endereço — ver
-    // isClientBillingReady). Sem isso, a fatura/link de pagamento gerado
-    // pelo syncProposalInvoice acima já falharia no Mercado Pago (ver
-    // lib/pagamentos). NÃO bloqueia o aceite em si — essa é uma ação do
+    // isClientBillingReady). NÃO bloqueia o aceite em si — essa é uma ação do
     // PRÓPRIO cliente na página pública; a proposta continua sendo marcada
     // ACCEPTED normalmente, só a promoção automática fica pendente até a
     // equipe completar o cadastro (o cliente permanece no status atual).
@@ -557,7 +617,80 @@ export async function updateProposal(
     if (dto.dealId) await markDealWon(dto.dealId);
   }
 
-  return dto;
+  return contractWarning ? { ...dto, contractWarning } : dto;
+}
+
+/**
+ * Gera e envia o contrato de uma proposta recém-aceita. Devolve um aviso
+ * legível quando o contrato NÃO pôde ser gerado/enviado, ou `undefined` em
+ * caso de sucesso.
+ *
+ * Nunca lança: o aceite é uma ação do cliente na página pública e sempre se
+ * completa. O que falha aqui vira pendência registrada na trilha, para a
+ * equipe resolver — e, sem contrato assinado, o portão de cobrança garante
+ * que nada é cobrado nesse meio tempo.
+ */
+async function generateAndSendContractForAccepted(
+  proposal: ProposalDTO,
+  space: SpaceId,
+  userId?: string,
+): Promise<string | undefined> {
+  // E-mail é pré-requisito: é por ele que o contrato vai. Sem e-mail válido o
+  // contrato NÃO é gerado — gerar um documento que ninguém recebe só criaria
+  // um contrato órfão contando prazo de 48h contra o cliente.
+  const client = proposal.clientId ? await getClient(proposal.clientId) : null;
+  if (!isValidContractEmail(client?.email)) {
+    const message =
+      "Cliente sem e-mail válido cadastrado: o contrato não foi gerado nem enviado. Cadastre ou corrija o e-mail do cliente e gere o contrato pela aba Contratos.";
+    await logCommercialEvent({
+      space,
+      type: "contract.generation_blocked",
+      message,
+      proposalId: proposal.id,
+      metadata: { clientId: proposal.clientId, email: client?.email ?? null },
+      userId,
+    });
+    return message;
+  }
+
+  let contractId: string;
+  try {
+    const contract = await createContract(
+      {
+        proposalId: proposal.id,
+        duration: toInvoiceCadence(proposal.billingCadence) ?? "YEARLY",
+        startDate: todayStr(),
+        autoRenew: true,
+      },
+      userId,
+      space,
+    );
+    contractId = contract.id;
+  } catch (err) {
+    // Dados internos incompletos (ex.: CPF/CNPJ do cliente ainda sem
+    // cadastro) são comuns nesse momento — a equipe completa e gera
+    // manualmente depois.
+    const message = `Não foi possível gerar o contrato automaticamente: ${(err as Error).message} Gere o contrato pela aba Contratos após corrigir.`;
+    await logCommercialEvent({
+      space,
+      type: "contract.generation_blocked",
+      message,
+      proposalId: proposal.id,
+      userId,
+    });
+    return message;
+  }
+
+  const result = await sendContract(contractId, { userId }).catch((err) => ({
+    sent: false as const,
+    error: (err as Error).message,
+  }));
+  if (!result.sent) {
+    // O contrato EXISTE e continua na aba de Contratos com link pra copiar e
+    // botão de reenviar — falha de e-mail não apaga documento gerado.
+    return `Contrato gerado, mas o e-mail não foi enviado: ${result.error ?? "erro no envio"} Use "Copiar link" ou "Reenviar" na aba Contratos.`;
+  }
+  return undefined;
 }
 
 export async function softDeleteProposal(id: string): Promise<void> {
@@ -692,6 +825,17 @@ export async function acceptOrDeclineProposal(
 ): Promise<ProposalDTO> {
   const proposal = await getProposalByShareToken(shareToken);
   if (!proposal) throw new NotFoundError("Proposta não encontrada");
+
+  // Validade vencida vale mesmo que ninguém tenha marcado a proposta como
+  // EXPIRADA ainda: quem transiciona o status é a página pública ou a rotina
+  // agendada, e entre um e outro havia uma janela em que uma proposta fora do
+  // prazo ainda podia ser aceita — e aceite gera contrato.
+  if (isExpired(proposal.validUntil)) {
+    await markExpiredIfPastDue(proposal);
+    throw new BadRequestError(
+      "Esta proposta expirou e não pode mais ser respondida. Peça um novo envio à nossa equipe.",
+    );
+  }
 
   const targetStatus: ProposalStatus =
     action === "ACCEPT" ? "ACCEPTED" : "REJECTED";
@@ -896,7 +1040,7 @@ export async function createProposalFromQuote(
         result,
       ) as unknown as Prisma.InputJsonValue,
       requiresApproval: result.requiresApproval,
-      validUntil: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      validUntil: defaultValidUntil(),
       createdById: userId ?? null,
     },
     include: includeRelations,

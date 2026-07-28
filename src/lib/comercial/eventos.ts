@@ -1,0 +1,118 @@
+/**
+ * Trilha do fluxo comercial (proposta → contrato → cobrança).
+ *
+ * As três entidades são atualizadas por caminhos independentes — link público
+ * do cliente, painel, cron e webhook do gateway de pagamento — então não havia
+ * como reconstruir depois por que uma cobrança foi (ou não foi) emitida. Este
+ * log append-only é essa resposta.
+ *
+ * Registrar um evento NUNCA pode derrubar a operação que o originou: um cliente
+ * que acabou de assinar não pode receber erro porque o log falhou. Por isso
+ * `logCommercialEvent` engole a própria falha (e a reporta no console).
+ */
+
+import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+
+const TENANT_ID = "leadforge";
+
+/**
+ * Eventos do fluxo. Gravado como String no banco (novos eventos não pedem
+ * migration), mas tipado aqui para não virar texto solto no código.
+ */
+export type CommercialEventType =
+  // Proposta
+  | "proposal.sent"
+  | "proposal.accepted"
+  | "proposal.rejected"
+  | "proposal.expired"
+  | "proposal.cancelled"
+  | "proposal.completed"
+  // Contrato
+  | "contract.generation_blocked"
+  | "contract.generated"
+  | "contract.sent"
+  | "contract.send_failed"
+  | "contract.signed"
+  | "contract.cancelled"
+  | "contract.expired"
+  // Cobrança
+  | "billing.released"
+  | "billing.blocked"
+  | "billing.emitted"
+  | "billing.emission_failed"
+  | "billing.cancelled"
+  | "billing.cancel_failed";
+
+export interface CommercialEventInput {
+  space: string;
+  type: CommercialEventType;
+  message: string;
+  proposalId?: string | null;
+  contractId?: string | null;
+  invoiceId?: string | null;
+  metadata?: Prisma.InputJsonValue;
+  userId?: string | null;
+}
+
+/** Grava um evento da trilha. Best-effort: nunca lança. */
+export async function logCommercialEvent(
+  input: CommercialEventInput,
+): Promise<void> {
+  try {
+    await prisma.commercialFlowEvent.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: input.space,
+        type: input.type,
+        message: input.message,
+        proposalId: input.proposalId ?? null,
+        contractId: input.contractId ?? null,
+        invoiceId: input.invoiceId ?? null,
+        metadata: input.metadata,
+        createdById: input.userId ?? null,
+      },
+    });
+  } catch (err) {
+    console.error("[comercial] falha ao registrar evento do fluxo:", err);
+  }
+}
+
+export interface CommercialFlowEventDTO {
+  id: string;
+  type: string;
+  message: string;
+  proposalId: string | null;
+  contractId: string | null;
+  invoiceId: string | null;
+  createdAt: string;
+}
+
+/** Trilha de uma proposta e de todo o contrato/cobrança que saiu dela. */
+export async function listCommercialEvents(filters: {
+  proposalId?: string;
+  contractId?: string;
+  invoiceId?: string;
+  limit?: number;
+}): Promise<CommercialFlowEventDTO[]> {
+  const or: Prisma.CommercialFlowEventWhereInput[] = [];
+  if (filters.proposalId) or.push({ proposalId: filters.proposalId });
+  if (filters.contractId) or.push({ contractId: filters.contractId });
+  if (filters.invoiceId) or.push({ invoiceId: filters.invoiceId });
+  if (or.length === 0) return [];
+
+  const rows = await prisma.commercialFlowEvent.findMany({
+    where: { tenantId: TENANT_ID, OR: or },
+    orderBy: { createdAt: "desc" },
+    take: filters.limit ?? 100,
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    type: row.type,
+    message: row.message,
+    proposalId: row.proposalId,
+    contractId: row.contractId,
+    invoiceId: row.invoiceId,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}

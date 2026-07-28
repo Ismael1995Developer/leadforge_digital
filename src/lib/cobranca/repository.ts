@@ -18,8 +18,14 @@ import { getCompanyInfo } from "@/lib/empresa/repository";
 import { sendEmail } from "@/lib/email/sender";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
+import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { getProposal } from "@/lib/propostas/repository";
 import { isRecurringProposalItem } from "@/lib/propostas/types";
+import {
+  assertContractBillable,
+  assertInvoiceBillable,
+  checkContractBillingGate,
+} from "./gate";
 import { chargeEmail } from "./emails";
 import type { CobrancaView, BillingCycleResult } from "./types";
 
@@ -175,6 +181,9 @@ export async function sendChargeEmail(
   if (inv.status !== "PENDING") {
     throw new BadRequestError("Esta fatura não está pendente");
   }
+  // Sem assinatura, sem cobrança — vale mesmo se a fatura já existir (ex.:
+  // contrato assinado e depois cancelado, ou fatura criada antes desta regra).
+  await assertContractBillable(inv.contractId);
   const email = inv.client?.email?.trim();
   if (!email) {
     throw new BadRequestError(
@@ -199,24 +208,48 @@ export async function sendChargeEmail(
 
   const sent = await sendEmail({ to: email, subject, html });
   if (!sent.success) {
+    const reason =
+      sent.error || "Não foi possível enviar o e-mail de cobrança.";
     // Não grava chargeSentAt se o e-mail não saiu — assim o cron tenta de novo.
-    throw new BadRequestError(
-      sent.error || "Não foi possível enviar o e-mail de cobrança.",
-    );
+    // Grava o motivo: sem isso, uma cobrança que nunca saiu ficava
+    // indistinguível de uma ainda não emitida (estado ERRO na visão de
+    // cobrança). Best-effort — o erro que importa é o que vai ser lançado.
+    await prisma.invoice
+      .update({ where: { id: invoiceId }, data: { chargeError: reason } })
+      .catch(() => undefined);
+    await logCommercialEvent({
+      space: inv.space,
+      type: "billing.emission_failed",
+      message: `Falha ao enviar cobrança "${inv.description}": ${reason}`,
+      invoiceId,
+      contractId: inv.contractId,
+      proposalId: inv.proposalId,
+    });
+    throw new BadRequestError(reason);
   }
   await prisma.invoice.update({
     where: { id: invoiceId },
-    data: { chargeSentAt: new Date() },
+    data: { chargeSentAt: new Date(), chargeError: null },
+  });
+  await logCommercialEvent({
+    space: inv.space,
+    type: "billing.emitted",
+    message: `Cobrança "${inv.description}" enviada para ${email}.`,
+    invoiceId,
+    contractId: inv.contractId,
+    proposalId: inv.proposalId,
   });
 
   return { link, sentTo: email };
 }
 
 /** Retorna só o link (garante token) sem enviar e-mail — pro botão "Copiar
- *  link" (WhatsApp). */
+ *  link" (WhatsApp). Passa pelo mesmo portão do envio: copiar o link é emitir
+ *  a cobrança por outro canal. */
 export async function getOrCreateChargeLink(
   invoiceId: string,
 ): Promise<string> {
+  await assertInvoiceBillable(invoiceId);
   const token = await ensureInvoiceShareToken(invoiceId);
   return buildChargeLink(token);
 }
@@ -320,10 +353,19 @@ export async function runBillingCycle(
       dueDate: { lte: chargeLimit },
       client: { is: { email: { not: null } } },
     },
-    select: { id: true },
+    select: { id: true, contractId: true },
   });
   let charged = 0;
-  for (const { id } of toCharge) {
+  let blockedByContract = 0;
+  for (const { id, contractId } of toCharge) {
+    // Contrato ainda não assinado (ou cancelado) não é erro — é a regra. Filtra
+    // antes de chamar `sendChargeEmail` pra não encher o log de exceções
+    // esperadas a cada rodada do cron.
+    const gate = await checkContractBillingGate(contractId);
+    if (!gate.allowed) {
+      blockedByContract++;
+      continue;
+    }
     try {
       await sendChargeEmail(id);
       charged++;
@@ -404,5 +446,5 @@ export async function runBillingCycle(
     }
   }
 
-  return { space, charged, blocked, expired };
+  return { space, charged, blocked, expired, blockedByContract };
 }

@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
+import { checkPaymentReferenceGate } from "@/lib/cobranca/gate";
 import {
   gateway,
   paymentsConfigured,
@@ -98,6 +99,18 @@ export async function POST(req: NextRequest) {
 
     const { website, ...input } = parsed.data;
     void website;
+
+    // Última linha de defesa do portão de cobrança: esta rota é pública e só
+    // precisa do link da fatura, então esconder o botão no painel não protege
+    // nada. Se a referência aponta pra uma fatura de contrato não assinado, o
+    // pagamento não chega a ser criado no gateway.
+    const gate = await checkPaymentReferenceGate(input.reference);
+    if (!gate.allowed) {
+      return NextResponse.json(
+        { error: gate.reason ?? "Cobrança indisponível." },
+        { status: 409 },
+      );
+    }
 
     let result;
     try {

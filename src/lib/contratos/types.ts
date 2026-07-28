@@ -13,13 +13,21 @@ export const CONTRACT_STATUSES: ContractStatus[] = [
   "SENT",
   "SIGNED",
   "CANCELLED",
+  "CANCELLED_BY_EXPIRATION",
 ];
 
+/**
+ * Rótulos do fluxo comercial. Os valores gravados seguem em inglês (é o
+ * contrato com o banco e com todo o código existente); a tradução para os
+ * nomes do fluxo — AGUARDANDO_ASSINATURA, CANCELADO_POR_EXPIRAÇÃO — vive aqui,
+ * em um lugar só.
+ */
 export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
   DRAFT: "Rascunho",
-  SENT: "Enviado",
+  SENT: "Aguardando assinatura",
   SIGNED: "Assinado",
   CANCELLED: "Cancelado",
+  CANCELLED_BY_EXPIRATION: "Cancelado por expiração",
 };
 
 /** Vigências válidas de um contrato (sem BIWEEKLY — não é usada aqui). */
@@ -47,6 +55,8 @@ export interface ContractDTO
     | "updatedAt"
     | "deletedAt"
     | "signedAt"
+    | "sentAt"
+    | "signatureDeadline"
     | "renewalAdjustmentPct"
   > {
   startDate: string;
@@ -56,9 +66,14 @@ export interface ContractDTO
   updatedAt: string;
   deletedAt: string | null;
   signedAt: string | null;
+  /** Primeiro envio ao cliente. */
+  sentAt: string | null;
+  /** Limite para assinar (48h). `null` = contrato anterior a esta regra. */
+  signatureDeadline: string | null;
   renewalAdjustmentPct: number | null;
   clientName?: string | null;
   clientWhatsapp?: string | null;
+  clientEmail?: string | null;
 }
 
 export interface ContractListFilters {

@@ -158,7 +158,9 @@ function InboxFields({
     setSaving(true);
     try {
       const next = await updateInbox(account, jid, patch);
-      onDetailsChange((prev) => (prev ? { ...prev, conversation: next } : prev));
+      onDetailsChange((prev) =>
+        prev ? { ...prev, conversation: next } : prev,
+      );
     } finally {
       setSaving(false);
     }
@@ -222,7 +224,9 @@ function InboxFields({
           </span>
           <select
             value={conversation.status}
-            onChange={(e) => void save({ status: e.target.value as WaInboxStatus })}
+            onChange={(e) =>
+              void save({ status: e.target.value as WaInboxStatus })
+            }
             disabled={saving}
             className="w-full rounded-lg border border-white/10 bg-navy-900 px-2.5 py-2 text-sm text-white outline-none"
           >
@@ -321,9 +325,7 @@ function InboxFields({
         </div>
         <div className="mt-3 space-y-2">
           {details.notes.length === 0 ? (
-            <p className="text-[11px] text-navy-100/30">
-              Nenhuma nota ainda.
-            </p>
+            <p className="text-[11px] text-navy-100/30">Nenhuma nota ainda.</p>
           ) : (
             details.notes.map((note) => (
               <div
@@ -332,7 +334,9 @@ function InboxFields({
               >
                 <div className="flex items-center gap-2 text-[10px] text-navy-100/40">
                   <span>{note.authorName ?? "Atendente"}</span>
-                  <span className="ml-auto">{formatNoteDate(note.createdAt)}</span>
+                  <span className="ml-auto">
+                    {formatNoteDate(note.createdAt)}
+                  </span>
                 </div>
                 <p className="mt-1 whitespace-pre-wrap break-words text-xs text-navy-100/75">
                   {note.text}

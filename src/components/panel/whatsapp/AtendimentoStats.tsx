@@ -25,20 +25,26 @@ export function AtendimentoStats({ account }: { account: SpaceId | null }) {
     if (!inbox) continue;
     if (inbox.status !== "encerrado") open += 1;
     if (inbox.status === "novo" || inbox.status === "aguardando") waiting += 1;
-    if (inbox.status === "encerrado" && inbox.closedAt && isToday(inbox.closedAt)) {
+    if (
+      inbox.status === "encerrado" &&
+      inbox.closedAt &&
+      isToday(inbox.closedAt)
+    ) {
       resolvedToday += 1;
     }
     if (inbox.lastInboundAt && inbox.lastOutboundAt) {
       const inbound = new Date(inbox.lastInboundAt).getTime();
       const outbound = new Date(inbox.lastOutboundAt).getTime();
-      if (outbound > inbound) responseSamples.push((outbound - inbound) / 60000);
+      if (outbound > inbound)
+        responseSamples.push((outbound - inbound) / 60000);
     }
   }
 
   const avgResponse =
     responseSamples.length > 0
       ? formatMinutes(
-          responseSamples.reduce((sum, m) => sum + m, 0) / responseSamples.length,
+          responseSamples.reduce((sum, m) => sum + m, 0) /
+            responseSamples.length,
         )
       : "—";
 
@@ -85,7 +91,9 @@ export function AtendimentoStats({ account }: { account: SpaceId | null }) {
             <p className="truncate text-lg font-semibold leading-tight text-white">
               {tile.value}
             </p>
-            <p className="truncate text-[11px] text-navy-100/45">{tile.label}</p>
+            <p className="truncate text-[11px] text-navy-100/45">
+              {tile.label}
+            </p>
           </div>
         </div>
       ))}

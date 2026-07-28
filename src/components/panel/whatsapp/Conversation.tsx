@@ -34,8 +34,14 @@ export function Conversation({
    *  detalhes do contato/atendimento (usado em telas menores que xl). */
   onToggleDetails?: () => void;
 }) {
-  const { chatsOf, openChat, subscribeMessages, presenceOf, react, deleteMessage } =
-    useWhatsApp();
+  const {
+    chatsOf,
+    openChat,
+    subscribeMessages,
+    presenceOf,
+    react,
+    deleteMessage,
+  } = useWhatsApp();
   const chat = chatsOf(account).find((c) => c.id === jid);
   const name = chat?.name || jidToNumber(jid);
   const group = chat?.isGroup || isGroupJid(jid);
@@ -550,4 +556,3 @@ function mediaLabel(type: WaMessageType): string {
   };
   return map[type];
 }
-

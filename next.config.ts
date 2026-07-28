@@ -16,6 +16,12 @@ const __dirname = path.dirname(__filename);
 const nextConfig: NextConfig = {
   // Força a raiz correta do projeto para tracing/watcher.
   outputFileTracingRoot: __dirname,
+  // Desliga a compressão gzip embutida do Next (default: true). Ela bufferiza
+  // a resposta até fechar um bloco deflate, o que atrasa a entrega de cada
+  // evento do SSE do WhatsApp (/api/painel/whatsapp/[account]/stream) — mesmo
+  // com Content-Encoding correto, o navegador só via os eventos em rajadas.
+  // O Nginx Proxy Manager na frente já pode comprimir o resto do site.
+  compress: false,
   images: {
     domains: ["leadforgedigital.com.br", "word.ismaelcode.dev.br"],
     remotePatterns: [

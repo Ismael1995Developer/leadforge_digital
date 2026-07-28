@@ -287,35 +287,35 @@ enum ContentPostStatus {
 // ---------- TAREFAS / KANBAN (LeadForge OS — Fase 1) ----------
 // Núcleo do "sair do ClickUp": quadro Kanban + próxima ação obrigatória.
 model Task {
-  id               String     @id @default(cuid())
-  tenantId         String     @default("leadforge")
-  space            String     @default("marketing") // espaço de trabalho: marketing | solar
+  id               String       @id @default(cuid())
+  tenantId         String       @default("leadforge")
+  space            String       @default("marketing") // espaço de trabalho: marketing | solar
   title            String
   description      String?
   clientId         String?
-  status           TaskStatus @default(BACKLOG)
-  priority         Priority   @default(MEDIUM)
+  status           TaskStatus   @default(BACKLOG)
+  priority         Priority     @default(MEDIUM)
   dueDate          DateTime?
   nextAction       String? // "próxima ação obrigatória"
   nextActionAt     DateTime?
   checklist        Json? // [{ text, done }]
   estimatedMinutes Int? // tempo estimado em minutos
-  trackedSeconds   Int        @default(0) // tempo executado acumulado em segundos
-  position         Int        @default(0) // ordem dentro da coluna (drag-and-drop)
+  trackedSeconds   Int          @default(0) // tempo executado acumulado em segundos
+  position         Int          @default(0) // ordem dentro da coluna (drag-and-drop)
   assigneeId       String? // colaborador responsável pela tarefa (vínculo de usuário)
   // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
-  teamRoleId   String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
-  dependsOnId  String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
-  slaHours     Int? // prazo informativo de atendimento
-  approvalType ApprovalType @default(NONE)
-  contractId   String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
+  teamRoleId       String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
+  dependsOnId      String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
+  slaHours         Int? // prazo informativo de atendimento
+  approvalType     ApprovalType @default(NONE)
+  contractId       String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
   // Origem alternativa (2026-07-23): serviço avulso (proposta SEM recorrência)
   // liberado ao pagar a cobrança de 24h — não gera contrato, então a ativação
   // é chaveada por esta proposta (soft-FK + idempotência), igual ao contractId.
-  proposalId   String?
+  proposalId       String?
   createdById      String?
-  createdAt        DateTime   @default(now())
-  updatedAt        DateTime   @updatedAt
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
   deletedAt        DateTime?
 
   client      Client?         @relation(fields: [clientId], references: [id])
@@ -490,22 +490,22 @@ model DocTemplate {
 // ---------- COMERCIAL: SERVIÇOS, COMBOS, PREÇOS (LeadForge OS — Fase 3) ----------
 // Catálogo de serviços e combos por espaço. Preços em faixas (mín/ideal/premium).
 model Service {
-  id                    String       @id @default(cuid())
-  tenantId              String       @default("leadforge")
-  space                 String       @default("marketing")
+  id                    String         @id @default(cuid())
+  tenantId              String         @default("leadforge")
+  space                 String         @default("marketing")
   name                  String
   category              String? // gestão mensal, tráfego, automação... (texto livre legado)
   nature                ServiceNature? // Avulso/Recorrente/Híbrido/Personalizado — dirige type/recurrence
-  type                  ServiceType  @default(RECURRING) // DERIVADO de `nature` no repositório (não vem do cliente)
+  type                  ServiceType    @default(RECURRING) // DERIVADO de `nature` no repositório (não vem do cliente)
   recurrence            Recurrence?
-  minPrice              Decimal?     @db.Decimal(10, 2)
-  idealPrice            Decimal?     @db.Decimal(10, 2)
-  premiumPrice          Decimal?     @db.Decimal(10, 2)
+  minPrice              Decimal?       @db.Decimal(10, 2)
+  idealPrice            Decimal?       @db.Decimal(10, 2)
+  premiumPrice          Decimal?       @db.Decimal(10, 2)
   priceNote             String? // faixa em texto livre quando não numérica (legado, campo removido do form)
   priceOverrideReason   String? // justificativa quando o preço comercial foi ajustado abaixo do mínimo calculado
   description           String?
   checklist             Json? // [{ text, done }] — checklist padrão do serviço
-  active                Boolean      @default(true)
+  active                Boolean        @default(true)
   sourceUrl             String? // rastreabilidade (ClickUp)
   // ---- LeadForge Precifica (Fase 2): campos do motor de precificação ----
   // TODOS opcionais: serviço sem esses dados usa o preço manual (min/ideal/
@@ -519,19 +519,19 @@ model Service {
   billingType           BillingType?
   internalDescription   String?
   commercialDescription String?
-  defaultHours          Decimal?     @db.Decimal(8, 2) // horas estimadas
+  defaultHours          Decimal?       @db.Decimal(8, 2) // horas estimadas
   standardDeliveryDays  Int? // prazo padrão (dias)
   minimumDeliveryDays   Int? // prazo mínimo técnico (abaixo disso = análise)
   includedRevisions     Int? // alterações incluídas
-  directCosts           Decimal?     @db.Decimal(10, 2) // custos diretos padrão
+  directCosts           Decimal?       @db.Decimal(10, 2) // custos diretos padrão
   // ---- Precifica Fase 4: versionamento de preço + faixa de mercado (§8-10) ----
-  priceVersion          Int          @default(1) // bump a cada mudança real de min/ideal/premium
-  marketMinPrice        Decimal?     @db.Decimal(10, 2) // faixa observada no mercado (informativo)
-  marketAvgPrice        Decimal?     @db.Decimal(10, 2)
-  marketMaxPrice        Decimal?     @db.Decimal(10, 2)
+  priceVersion          Int            @default(1) // bump a cada mudança real de min/ideal/premium
+  marketMinPrice        Decimal?       @db.Decimal(10, 2) // faixa observada no mercado (informativo)
+  marketAvgPrice        Decimal?       @db.Decimal(10, 2)
+  marketMaxPrice        Decimal?       @db.Decimal(10, 2)
   createdById           String?
-  createdAt             DateTime     @default(now())
-  updatedAt             DateTime     @updatedAt
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
   deletedAt             DateTime?
 
   comboServices     ComboService[]
@@ -561,18 +561,18 @@ enum Recurrence {
 }
 
 model Combo {
-  id            String      @id @default(cuid())
-  tenantId      String      @default("leadforge")
-  space         String      @default("marketing")
+  id            String            @id @default(cuid())
+  tenantId      String            @default("leadforge")
+  space         String            @default("marketing")
   name          String
   audience      String? // advocacia, beleza, salões...
   level         String? // entrada, intermediário, completo
-  type          ServiceType @default(RECURRING)
+  type          ServiceType       @default(RECURRING)
   recurrence    Recurrence?
-  minPrice      Decimal?    @db.Decimal(10, 2)
-  idealPrice    Decimal?    @db.Decimal(10, 2)
-  premiumPrice  Decimal?    @db.Decimal(10, 2)
-  setupPrice    Decimal?    @db.Decimal(10, 2)
+  minPrice      Decimal?          @db.Decimal(10, 2)
+  idealPrice    Decimal?          @db.Decimal(10, 2)
+  premiumPrice  Decimal?          @db.Decimal(10, 2)
+  setupPrice    Decimal?          @db.Decimal(10, 2)
   priceNote     String? // faixa em texto livre (ex.: "R$ 700–1.200/mês")
   // ---- Precifica Fase 5: combo automático (§11) ----
   // true (default): min/ideal/premium/setup são somados automaticamente a
@@ -581,11 +581,11 @@ model Combo {
   discountType  ComboDiscountType @default(NONE)
   discountValue Decimal?          @db.Decimal(10, 2) // fração (PERCENT) ou R$ (FIXED)
   description   String?
-  status        ComboStatus @default(ACTIVE)
+  status        ComboStatus       @default(ACTIVE)
   sourceUrl     String?
   createdById   String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
   deletedAt     DateTime?
 
   services ComboService[]
@@ -754,37 +754,37 @@ model ContractTemplate {
 // template + das cláusulas atribuídas a cada serviço da proposta (Fase 8,
 // ver ContractClause/ServiceContractClause).
 model Contract {
-  id          String         @id @default(cuid())
-  tenantId    String         @default("leadforge")
-  space       String         @default("marketing")
-  clientId    String
-  proposalId  String? // proposta de origem (soft FK, snapshot já congelado no content)
-  templateId  String? // modelo de contrato usado (soft FK)
-  shareToken  String?        @unique // link público (mesmo padrão de Proposal.shareToken)
-  title       String
-  duration    Recurrence // MONTHLY (teste 1 mês) | QUARTERLY | SEMIANNUAL | YEARLY
-  startDate   DateTime
-  endDate     DateTime
-  autoRenew   Boolean        @default(true)
-  status      ContractStatus @default(DRAFT)
-  totalValue  Decimal        @default(0) @db.Decimal(10, 2)
-  content     String // texto completo do contrato, editável
-  version     Int            @default(1) // versão atual (histórico em ContractVersion)
+  id                   String         @id @default(cuid())
+  tenantId             String         @default("leadforge")
+  space                String         @default("marketing")
+  clientId             String
+  proposalId           String? // proposta de origem (soft FK, snapshot já congelado no content)
+  templateId           String? // modelo de contrato usado (soft FK)
+  shareToken           String?        @unique // link público (mesmo padrão de Proposal.shareToken)
+  title                String
+  duration             Recurrence // MONTHLY (teste 1 mês) | QUARTERLY | SEMIANNUAL | YEARLY
+  startDate            DateTime
+  endDate              DateTime
+  autoRenew            Boolean        @default(true)
+  status               ContractStatus @default(DRAFT)
+  totalValue           Decimal        @default(0) @db.Decimal(10, 2)
+  content              String // texto completo do contrato, editável
+  version              Int            @default(1) // versão atual (histórico em ContractVersion)
   // ---- Fase 8: aceite/assinatura interna auditada (§15) ----
   // Sem provedor de assinatura eletrônica real (decisão travada — fica pra
   // sub-fase 8b, só quando pedido); aqui é aceite interno com auditoria.
-  signedAt         DateTime?
-  signedIp         String?
-  signedUserAgent  String?
-  signedVersion    Int? // `version` vigente no momento da assinatura
-  signedByName     String? // autodeclarado pelo signatário no link público
-  signedByDocument String? // CPF/CNPJ autodeclarado
+  signedAt             DateTime?
+  signedIp             String?
+  signedUserAgent      String?
+  signedVersion        Int? // `version` vigente no momento da assinatura
+  signedByName         String? // autodeclarado pelo signatário no link público
+  signedByDocument     String? // CPF/CNPJ autodeclarado
   // ---- Fase 9: renovação automática (§16) ----
-  renewalAdjustmentPct Decimal? @db.Decimal(10, 2) // reajuste opcional aplicado no totalValue a cada renovação
-  createdById      String?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-  deletedAt        DateTime?
+  renewalAdjustmentPct Decimal?       @db.Decimal(10, 2) // reajuste opcional aplicado no totalValue a cada renovação
+  createdById          String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  deletedAt            DateTime?
 
   client   Client            @relation(fields: [clientId], references: [id])
   versions ContractVersion[]
@@ -974,18 +974,18 @@ model OnboardingDocument {
 // Contas a receber/pagar. "Em atraso" é derivado (PENDING + dueDate < hoje),
 // não é um status armazenado — evita precisar de cron pra virar o status.
 model Invoice {
-  id                String        @id @default(cuid())
-  tenantId          String        @default("leadforge")
-  space             String        @default("marketing")
+  id                String           @id @default(cuid())
+  tenantId          String           @default("leadforge")
+  space             String           @default("marketing")
   clientId          String?
-  type              InvoiceType   @default(RECEIVABLE)
+  type              InvoiceType      @default(RECEIVABLE)
   description       String
-  amount            Decimal       @db.Decimal(10, 2)
+  amount            Decimal          @db.Decimal(10, 2)
   dueDate           DateTime
-  status            InvoiceStatus @default(PENDING)
+  status            InvoiceStatus    @default(PENDING)
   paidAt            DateTime?
-  recurring         Boolean       @default(false) // cobrança recorrente
-  recurringSpawned  Boolean       @default(false) // já gerou a próxima ocorrência
+  recurring         Boolean          @default(false) // cobrança recorrente
+  recurringSpawned  Boolean          @default(false) // já gerou a próxima ocorrência
   recurrenceCadence Recurrence? // intervalo entre ocorrências (null/ausente = mensal)
   // Liga todas as ocorrências da MESMA série recorrente (a semente e cada
   // clone gerado por spawnNextOccurrence carregam o mesmo valor, atribuído
@@ -1000,13 +1000,13 @@ model Invoice {
   userSpaceRoleId   String? // origem: vínculo (salário CLT/Terceiro ou distribuição de lucro Sócio) — soft FK, sem @relation
   contractId        String? // origem: Contrato (setup/mensalidade na criação, renovação depois) — soft FK, sem @relation
   lineType          InvoiceLineType? // classificação comercial da linha (Fase 9 — §16); null = genérica (ferramenta, folha, distribuição de lucro)
-  shareToken        String?       @unique // link público de cobrança (/cobranca/[token]) — gerado sob demanda
+  shareToken        String?          @unique // link público de cobrança (/cobranca/[token]) — gerado sob demanda
   chargeSentAt      DateTime? // quando o e-mail/link de cobrança foi enviado (dedupe do cron + UI)
   paymentId         String? // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
   notes             String?
   createdById       String?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
   deletedAt         DateTime?
 
   client Client? @relation(fields: [clientId], references: [id])
@@ -1514,74 +1514,90 @@ model WaFlowInstance {
   @@index([space, status, nextSendAt])
 }
 
-// ---------- WHATSAPP: SINCRONIZAÇÃO DURÁVEL ----------
-// Espelho durável do cache do wpp-gateway. O gateway continua sendo a fonte
-// operacional em tempo real (Baileys + SSE), mas conversa/mensagem/contato
-// ficam salvos no Postgres para sobreviver a restart, perda de volume ou queda
-// de stream no browser.
-model WaSyncedChat {
-  id          String   @id @default(cuid())
-  tenantId    String   @default("leadforge")
-  space       String
-  jid         String
-  name        String
-  unread      Int      @default(0)
-  timestamp   Int      @default(0) // segundos epoch da última atividade
-  lastText    String   @default("") @db.Text
-  lastFromMe  Boolean  @default(false)
-  isGroup     Boolean  @default(false)
-  muted       Boolean  @default(false)
-  pinned      Boolean  @default(false)
-  archived    Boolean  @default(false)
-  customName  String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+// ---------- WHATSAPP: SINCRONIZAÇÃO DURÁVEL (conversas/mensagens/contatos) ----------
+// Espelho durável do cache do gateway (gateway/src/store.ts, limitado a 100
+// msgs/conversa e perdido se o volume do container falhar). Alimentado via
+// webhook fire-and-forget do gateway (POST /api/whatsapp-webhooks/wa-sync) —
+// upsert idempotente, nunca reimplementa regra de negócio (nomes, contagem de
+// não-lidas etc. já vêm calculados do gateway). Ver src/lib/whatsapp/sync/repository.ts.
+model WaContact {
+  id       String  @id @default(cuid())
+  tenantId String  @default("leadforge")
+  space    String // marketing | solar | myfamily | particular
+  jid      String // ex.: 5511999999999@s.whatsapp.net
+  name     String?
+  notify   String?
+  // Cliente (Client.id) associado a este contato — soft-FK, sem @relation
+  // (só rastreabilidade; mantém o módulo de WhatsApp desacoplado do CRM).
+  clientId String?
 
-  @@unique([tenantId, space, jid])
-  @@index([tenantId, space, timestamp])
-}
-
-model WaSyncedContact {
-  id        String   @id @default(cuid())
-  tenantId  String   @default("leadforge")
-  space     String
-  jid       String
-  name      String?
-  notify    String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([tenantId, space, jid])
-  @@index([tenantId, space])
+  @@index([tenantId, space, clientId])
 }
 
-model WaSyncedMessage {
-  id             String   @id @default(cuid())
-  tenantId       String   @default("leadforge")
-  space          String
-  chatJid        String
-  messageId      String
-  fromMe         Boolean  @default(false)
-  timestamp      Int      @default(0) // segundos epoch da mensagem
-  text           String   @default("") @db.Text
-  type           String
-  pushName       String?
-  mimetype       String?
-  fileName       String?
-  ackStatus      Int?
-  quotedId       String?
-  quotedText     String?  @db.Text
-  quotedFromMe   Boolean?
-  quotedType     String?
-  deleted        Boolean  @default(false)
-  reactions      Json?
-  linkPreview    Json?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+model WaChat {
+  id            String    @id @default(cuid())
+  tenantId      String    @default("leadforge")
+  space         String
+  jid           String
+  name          String
+  isGroup       Boolean   @default(false)
+  unread        Int       @default(0)
+  lastText      String    @default("")
+  lastFromMe    Boolean   @default(false)
+  lastMessageAt DateTime?
+  muted         Boolean   @default(false)
+  pinned        Boolean   @default(false)
+  archived      Boolean   @default(false)
+  customName    String?
+  // soft-FK -> Client.id (ver WaContact.clientId acima)
+  clientId      String?
+  deletedAt     DateTime? // soft delete — "apagar conversa" no painel (nunca perde histórico)
 
-  @@unique([tenantId, space, chatJid, messageId])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages WaMessage[]
+
+  @@unique([tenantId, space, jid])
+  @@index([tenantId, space, archived, lastMessageAt])
+  @@index([tenantId, space, clientId])
+}
+
+model WaMessage {
+  id           String   @id @default(cuid())
+  tenantId     String   @default("leadforge")
+  space        String // denormalizado (mesmo padrão de WaFlowInstance.space)
+  chatRowId    String // FK real -> WaChat.id (relação interna ao módulo, não soft-FK)
+  chatJid      String // denormalizado — bate com WaMessage.chatId do contrato do gateway
+  waMessageId  String // Baileys key.id
+  fromMe       Boolean
+  timestamp    DateTime
+  text         String   @db.Text
+  type         String // WaMessageType (src/lib/whatsapp/types.ts) como string — evolui sem migration
+  pushName     String?
+  mimetype     String?
+  fileName     String?
+  // 1=pendente 2=enviada 3=entregue 4=lida 5=voz ouvida — só avança, nunca regride
+  ackStatus    Int?
+  quotedId     String?
+  quotedText   String?  @db.Text
+  quotedFromMe Boolean?
+  quotedType   String?
+  deleted      Boolean  @default(false) // apagada/revogada para todos — nunca desmarca
+  reactions    Json? // WaReaction[]
+  linkPreview  Json? // WaLinkPreview
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  chat WaChat @relation(fields: [chatRowId], references: [id], onDelete: Cascade)
+
+  @@unique([chatRowId, waMessageId])
   @@index([tenantId, space, chatJid, timestamp])
-  @@index([tenantId, space, timestamp])
 }
 
 // ---------- WHATSAPP: INBOX / ATENDIMENTO PROFISSIONAL ----------
@@ -1589,23 +1605,23 @@ model WaSyncedMessage {
 // trafego do WhatsApp; estes modelos guardam fila, responsavel, tags, notas e
 // configuracoes de atendimento.
 model WaInboxConversation {
-  id            String    @id @default(cuid())
-  tenantId      String    @default("leadforge")
-  space         String
-  chatJid       String
-  status        String    @default("novo") // novo | aguardando | em_atendimento | pendente | encerrado
-  department    String    @default("comercial")
-  assigneeId    String?
-  assigneeName  String?
-  assignedAt    DateTime?
-  assignedById  String?
-  tagNames      String[]  @default([])
-  lastInboundAt DateTime?
+  id             String    @id @default(cuid())
+  tenantId       String    @default("leadforge")
+  space          String
+  chatJid        String
+  status         String    @default("novo") // novo | aguardando | em_atendimento | pendente | encerrado
+  department     String    @default("comercial")
+  assigneeId     String?
+  assigneeName   String?
+  assignedAt     DateTime?
+  assignedById   String?
+  tagNames       String[]  @default([])
+  lastInboundAt  DateTime?
   lastOutboundAt DateTime?
-  lastAwayAt    DateTime?
-  closedAt      DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  lastAwayAt     DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@unique([tenantId, space, chatJid])
   @@index([tenantId, space, status, department])

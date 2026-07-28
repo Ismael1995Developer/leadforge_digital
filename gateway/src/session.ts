@@ -10,14 +10,15 @@ import makeWASocket, {
   type AnyMessageContent,
   type ConnectionState,
   type WAMessage,
+  type WAMessageKey,
   type WASocket,
 } from "@whiskeysockets/baileys";
 import type { Boom } from "@hapi/boom";
 import { transcodeToOggOpus } from "./audio";
 import { env } from "./env";
 import { baileysLogger, logger } from "./logger";
-import { SessionStore } from "./store";
-import { WaSyncQueue } from "./sync";
+import { MAX_MESSAGES_PER_CHAT, SessionStore } from "./store";
+import { SyncClient } from "./sync-client";
 import type {
   SessionConfig,
   SessionEvent,
@@ -68,7 +69,7 @@ export class WaSession {
   readonly emitter = new EventEmitter();
   private readonly dir: string;
   private readonly store: SessionStore;
-  private readonly sync: WaSyncQueue;
+  private readonly syncClient: SyncClient;
   private sock: WASocket | null = null;
   private status: SessionStatus = "disconnected";
   private qr: string | undefined;
@@ -93,12 +94,7 @@ export class WaSession {
     this.dir = path.join(sessionsDir, id);
     fs.mkdirSync(this.dir, { recursive: true });
     this.store = new SessionStore(this.dir);
-    this.sync = new WaSyncQueue(id);
-    this.sync.snapshot({
-      contacts: this.store.getContacts(),
-      chats: this.store.getChats(),
-      messages: this.store.getAllMessages(),
-    });
+    this.syncClient = new SyncClient(this.id);
     this.configFile = path.join(this.dir, "config.json");
     this.config = this.loadConfig();
     this.emitter.setMaxListeners(50);
@@ -157,6 +153,34 @@ export class WaSession {
 
   private emit(event: SessionEvent): void {
     this.emitter.emit("event", event);
+    this.syncClient.ingest(event);
+  }
+
+  /** Salva o contato no cache local e replica pro Postgres (fire-and-forget). */
+  private syncContact(contact: WaContact): void {
+    this.store.upsertContact(contact);
+    this.syncClient.enqueueContact(contact);
+  }
+
+  /**
+   * Reenfileira o snapshot local completo (conversas, contatos, últimas
+   * mensagens de cada uma) pro webhook de sync. Chamado a cada reconexão —
+   * como o lado Postgres faz upsert idempotente, reenviar dados já
+   * sincronizados é inofensivo, e isso cobre sozinho o backfill do que já
+   * está em store.json sem precisar de script de migração separado.
+   */
+  private reconcileToSync(): void {
+    const chats = this.store.getChats();
+    const contacts = this.store.getContacts();
+    const messagesByChat = chats.map((c) =>
+      this.store.getMessages(c.id, MAX_MESSAGES_PER_CHAT),
+    );
+    this.syncClient.enqueueSnapshot(chats, contacts, messagesByChat);
+  }
+
+  /** Redispara a reconciliação sem exigir uma reconexão completa (ver POST /sessions/:id/sync/resync). */
+  resync(): void {
+    this.reconcileToSync();
   }
 
   private setStatus(status: SessionStatus, extra?: { qr?: string; phone?: string }): void {
@@ -251,7 +275,7 @@ export class WaSession {
         logger: baileysLogger as never,
         browser: Browsers.appropriate("Desktop"),
         markOnlineOnConnect: false, // anti-ban + mantém notificações no celular
-        syncFullHistory: env.syncFullHistory,
+        syncFullHistory: false,
         generateHighQualityLinkPreview: false,
       });
       this.sock = sock;
@@ -263,13 +287,11 @@ export class WaSession {
       sock.ev.on("messaging-history.set", (h) => {
         for (const c of h.contacts ?? []) {
           if (c.id) {
-            const contact: WaContact = {
+            this.syncContact({
               id: c.id,
               name: c.name ?? undefined,
               notify: c.notify ?? undefined,
-            };
-            this.store.upsertContact(contact);
-            this.sync.contact(contact);
+            });
           }
         }
         for (const chat of h.chats ?? []) this.ingestChatMeta(chat);
@@ -281,25 +303,21 @@ export class WaSession {
       });
       sock.ev.on("contacts.upsert", (contacts) => {
         for (const c of contacts) {
-          const contact: WaContact = {
+          this.syncContact({
             id: c.id,
             name: c.name ?? undefined,
             notify: c.notify ?? undefined,
-          };
-          this.store.upsertContact(contact);
-          this.sync.contact(contact);
+          });
         }
       });
       sock.ev.on("contacts.update", (contacts) => {
         for (const c of contacts) {
           if (c.id) {
-            const contact: WaContact = {
+            this.syncContact({
               id: c.id,
               name: c.name ?? undefined,
               notify: c.notify ?? undefined,
-            };
-            this.store.upsertContact(contact);
-            this.sync.contact(contact);
+            });
           }
         }
       });
@@ -339,6 +357,7 @@ export class WaSession {
       this.reconnectAttempts = 0;
       this.setStatus("connected", { phone: jid ? jidToNumber(jid) : undefined });
       logger.info({ session: this.id, phone: this.phone }, "sessão conectada");
+      this.reconcileToSync();
     } else if (connection === "close") {
       const statusCode = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
       const loggedOut = statusCode === DisconnectReason.loggedOut;
@@ -382,7 +401,7 @@ export class WaSession {
     if (!jid || jid === "status@broadcast") return;
     const ts = toNum(chat.conversationTimestamp);
     const existing = this.store.getChat(jid);
-    const waChat: WaChat = {
+    this.store.upsertChat({
       id: jid,
       name:
         this.store.contactName(jid) ||
@@ -394,9 +413,7 @@ export class WaSession {
       lastText: existing?.lastText ?? "",
       lastFromMe: existing?.lastFromMe ?? false,
       unread: toNum(chat.unreadCount) || existing?.unread || 0,
-    };
-    this.store.upsertChat(waChat);
-    this.sync.chat(waChat);
+    });
   }
 
   private ingestMessage(msg: WAMessage, live: boolean): void {
@@ -431,7 +448,6 @@ export class WaSession {
     this.cacheRaw(id, msg);
     const isNew = this.store.addMessage(waMsg);
     if (!isNew) return;
-    this.sync.message(waMsg);
 
     const existing = this.store.getChat(jid);
     const chat: WaChat = {
@@ -448,7 +464,6 @@ export class WaSession {
       unread: live && !fromMe ? (existing?.unread ?? 0) + 1 : (existing?.unread ?? 0),
     };
     this.store.upsertChat(chat);
-    this.sync.chat(chat);
 
     if (live) {
       this.emit({ type: "message", message: waMsg });
@@ -467,10 +482,7 @@ export class WaSession {
     const status = (u.update as { status?: number }).status;
     if (!jid || !id || status === undefined) return;
     const updated = this.store.updateMessageStatus(jid, id, status);
-    if (updated) {
-      this.sync.message(updated);
-      this.emit({ type: "message", message: updated });
-    }
+    if (updated) this.emit({ type: "message", message: updated });
   }
 
   /** Reação (adicionada ou removida) de qualquer um dos lados a uma mensagem. */
@@ -488,10 +500,7 @@ export class WaSession {
     const participant = r.reaction.key?.participant || (fromMe ? "__me__" : jid);
     const emoji = r.reaction.text ?? "";
     const updated = this.store.setReaction(jid, id, participant, fromMe, emoji);
-    if (updated) {
-      this.sync.message(updated);
-      this.emit({ type: "message", message: updated });
-    }
+    if (updated) this.emit({ type: "message", message: updated });
   }
 
   /** "Digitando…"/"gravando…"/"online" de quem está do outro lado da conversa. */
@@ -536,7 +545,6 @@ export class WaSession {
     };
     if (sent) this.cacheRaw(waMsg.id, sent);
     this.store.addMessage(waMsg);
-    this.sync.message(waMsg);
 
     const existing = this.store.getChat(jid);
     const chat: WaChat = {
@@ -550,7 +558,6 @@ export class WaSession {
       unread: 0,
     };
     this.store.upsertChat(chat);
-    this.sync.chat(chat);
 
     this.emit({ type: "message", message: waMsg });
     this.emit({ type: "chat", chat });
@@ -585,7 +592,6 @@ export class WaSession {
         if (chat && chat.name !== meta.subject) {
           const updated: WaChat = { ...chat, name: meta.subject };
           this.store.upsertChat(updated);
-          this.sync.chat(updated);
           this.emit({ type: "chat", chat: updated });
         }
       })
@@ -747,7 +753,6 @@ export class WaSession {
       ...quotedMeta,
     };
     this.store.addMessage(waMsg);
-    this.sync.message(waMsg);
 
     const existing = this.store.getChat(jid);
     const chat: WaChat = {
@@ -761,7 +766,6 @@ export class WaSession {
       unread: 0,
     };
     this.store.upsertChat(chat);
-    this.sync.chat(chat);
 
     this.emit({ type: "message", message: waMsg });
     this.emit({ type: "chat", chat });
@@ -808,7 +812,6 @@ export class WaSession {
       ...quotedMeta,
     };
     this.store.addMessage(waMsg);
-    this.sync.message(waMsg);
 
     const existing = this.store.getChat(jid);
     const chat: WaChat = {
@@ -821,7 +824,6 @@ export class WaSession {
       unread: 0,
     };
     this.store.upsertChat(chat);
-    this.sync.chat(chat);
 
     this.emit({ type: "message", message: waMsg });
     this.emit({ type: "chat", chat });
@@ -860,7 +862,6 @@ export class WaSession {
       fileName,
     };
     this.store.addMessage(waMsg);
-    this.sync.message(waMsg);
 
     const existing = this.store.getChat(toJid);
     const chat: WaChat = {
@@ -876,7 +877,6 @@ export class WaSession {
       unread: 0,
     };
     this.store.upsertChat(chat);
-    this.sync.chat(chat);
 
     this.emit({ type: "message", message: waMsg });
     this.emit({ type: "chat", chat });
@@ -910,7 +910,6 @@ export class WaSession {
     }
     const updated = this.store.markDeleted(jid, id);
     if (!updated) throw new Error("Mensagem não encontrada.");
-    this.sync.message(updated);
     this.emit({ type: "message", message: updated });
     return updated;
   }
@@ -927,7 +926,6 @@ export class WaSession {
     await this.sock.sendMessage(jid, { react: { text: emoji, key } });
     const updated = this.store.setReaction(jid, id, "__me__", true, emoji);
     if (!updated) throw new Error("Mensagem não encontrada.");
-    this.sync.message(updated);
     this.emit({ type: "message", message: updated });
     return updated;
   }
@@ -945,22 +943,37 @@ export class WaSession {
     return { exists: false };
   }
 
-  /** Zera o contador de não-lidas localmente (sem enviar recibo de leitura). */
+  /** Zera o contador de não-lidas e avisa o WhatsApp (recibo de leitura real). */
   markRead(jid: string): void {
+    const unreadCount = this.store.getChat(jid)?.unread ?? 0;
+    if (unreadCount > 0) void this.sendReadReceipt(jid, unreadCount);
+
     const chat = this.store.markRead(jid);
-    if (chat) {
-      this.sync.chat(chat);
-      this.emit({ type: "chat", chat });
+    if (chat) this.emit({ type: "chat", chat });
+  }
+
+  /**
+   * Envia o recibo de leitura de verdade pro WhatsApp — sem isso, o
+   * atendente lia a mensagem no painel mas o ✓✓ no celular de quem mandou
+   * nunca ficava azul. Best-effort: nunca afeta o markRead local, que já
+   * zera o contador de qualquer forma.
+   */
+  private async sendReadReceipt(jid: string, unreadCount: number): Promise<void> {
+    if (!this.sock || this.status !== "connected") return;
+    const incoming = this.store.getMessages(jid, unreadCount);
+    const keys = resolveReadReceiptKeys(jid, incoming, this.rawMessages);
+    if (keys.length === 0) return;
+    try {
+      await this.sock.readMessages(keys);
+    } catch {
+      /* best-effort */
     }
   }
 
   /** Marca uma conversa como não lida (sem esperar mensagem nova de verdade). */
   markChatUnread(jid: string): WaChat | undefined {
     const chat = this.store.markUnread(jid);
-    if (chat) {
-      this.sync.chat(chat);
-      this.emit({ type: "chat", chat });
-    }
+    if (chat) this.emit({ type: "chat", chat });
     return chat;
   }
 
@@ -970,10 +983,7 @@ export class WaSession {
     patch: { muted?: boolean; pinned?: boolean; archived?: boolean },
   ): WaChat | undefined {
     const chat = this.store.setChatFlags(jid, patch);
-    if (chat) {
-      this.sync.chat(chat);
-      this.emit({ type: "chat", chat });
-    }
+    if (chat) this.emit({ type: "chat", chat });
     return chat;
   }
 
@@ -988,17 +998,13 @@ export class WaSession {
       this.store.getChat(jid)?.name ||
       this.lastResortName(jid);
     const chat = this.store.setChatCustomName(jid, name, fallback);
-    if (chat) {
-      this.sync.chat(chat);
-      this.emit({ type: "chat", chat });
-    }
+    if (chat) this.emit({ type: "chat", chat });
     return chat;
   }
 
   /** Apaga a conversa e seu histórico do cache local — não apaga no WhatsApp. */
   deleteChat(jid: string): void {
     this.store.deleteChat(jid);
-    this.sync.chatDeleted(jid);
     this.emit({ type: "chat-deleted", chatId: jid });
   }
 
@@ -1085,6 +1091,26 @@ export class WaSession {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Resolve as WAMessageKey das mensagens recebidas (não-nossas) de uma lista,
+ * para enviar como recibo de leitura de verdade ao WhatsApp
+ * (`sock.readMessages`). Prioriza o cache de mensagens brutas (`rawMessages`,
+ * tem o `participant` correto em grupos); sem cache (ex.: gateway
+ * reiniciou), reconstrói uma chave mínima — correta em conversas
+ * individuais, sub-especificada em grupos.
+ */
+export function resolveReadReceiptKeys(
+  jid: string,
+  messages: WaMessage[],
+  rawMessages: Map<string, WAMessage>,
+): WAMessageKey[] {
+  return messages
+    .filter((m) => !m.fromMe)
+    .map(
+      (m) => rawMessages.get(m.id)?.key ?? { remoteJid: jid, id: m.id, fromMe: false },
+    );
+}
 
 /** Roda `fn`; em falha, relança com uma mensagem que identifica a etapa. */
 async function step<T>(fn: () => Promise<T>, label: string): Promise<T> {

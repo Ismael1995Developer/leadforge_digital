@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import type {
+  WaChat as WaChatRow,
+  WaContact as WaContactRow,
+  WaMessage as WaMessageRow,
+} from "@prisma/client";
+import {
+  chatToWire,
+  contactToWire,
+  messageToWire,
+  nextAckStatus,
+} from "./repository";
+
+describe("nextAckStatus", () => {
+  it("mantém o existente quando não vem status novo", () => {
+    expect(nextAckStatus(3, undefined)).toBe(3);
+  });
+
+  it("avança quando o novo status é maior", () => {
+    expect(nextAckStatus(2, 4)).toBe(4);
+  });
+
+  it("nunca regride mesmo se o update chegar fora de ordem", () => {
+    expect(nextAckStatus(4, 3)).toBe(4);
+  });
+
+  it("aceita o primeiro status quando ainda não havia nenhum", () => {
+    expect(nextAckStatus(null, 2)).toBe(2);
+  });
+});
+
+function makeChatRow(overrides: Partial<WaChatRow> = {}): WaChatRow {
+  return {
+    id: "row-1",
+    tenantId: "leadforge",
+    space: "marketing",
+    jid: "5511999999999@s.whatsapp.net",
+    name: "Cliente Teste",
+    isGroup: false,
+    unread: 2,
+    lastText: "oi",
+    lastFromMe: false,
+    lastMessageAt: new Date("2026-07-27T12:00:00Z"),
+    muted: false,
+    pinned: false,
+    archived: false,
+    customName: null,
+    clientId: null,
+    deletedAt: null,
+    createdAt: new Date("2026-07-01T00:00:00Z"),
+    updatedAt: new Date("2026-07-27T12:00:00Z"),
+    ...overrides,
+  };
+}
+
+function makeContactRow(overrides: Partial<WaContactRow> = {}): WaContactRow {
+  return {
+    id: "row-1",
+    tenantId: "leadforge",
+    space: "marketing",
+    jid: "5511999999999@s.whatsapp.net",
+    name: "Ana",
+    notify: "Aninha",
+    clientId: null,
+    createdAt: new Date("2026-07-01T00:00:00Z"),
+    updatedAt: new Date("2026-07-01T00:00:00Z"),
+    ...overrides,
+  };
+}
+
+function makeMessageRow(overrides: Partial<WaMessageRow> = {}): WaMessageRow {
+  return {
+    id: "row-1",
+    tenantId: "leadforge",
+    space: "marketing",
+    chatRowId: "chat-row-1",
+    chatJid: "5511999999999@s.whatsapp.net",
+    waMessageId: "wa-msg-1",
+    fromMe: false,
+    timestamp: new Date("2026-07-27T12:00:00Z"),
+    text: "oi",
+    type: "text",
+    pushName: null,
+    mimetype: null,
+    fileName: null,
+    ackStatus: null,
+    quotedId: null,
+    quotedText: null,
+    quotedFromMe: null,
+    quotedType: null,
+    deleted: false,
+    reactions: null,
+    linkPreview: null,
+    createdAt: new Date("2026-07-27T12:00:00Z"),
+    updatedAt: new Date("2026-07-27T12:00:00Z"),
+    ...overrides,
+  };
+}
+
+describe("chatToWire", () => {
+  it("converte lastMessageAt (DateTime) pra timestamp em segundos", () => {
+    const wire = chatToWire(
+      makeChatRow({ lastMessageAt: new Date("2026-07-27T12:00:00.000Z") }),
+    );
+    expect(wire.timestamp).toBe(
+      Math.floor(new Date("2026-07-27T12:00:00.000Z").getTime() / 1000),
+    );
+  });
+
+  it("usa timestamp 0 quando lastMessageAt é null (conversa nunca ativa)", () => {
+    expect(chatToWire(makeChatRow({ lastMessageAt: null })).timestamp).toBe(0);
+  });
+
+  it("normaliza customName null para undefined", () => {
+    expect(
+      chatToWire(makeChatRow({ customName: null })).customName,
+    ).toBeUndefined();
+    expect(chatToWire(makeChatRow({ customName: "Apelido" })).customName).toBe(
+      "Apelido",
+    );
+  });
+
+  it("id do wire é o jid, não o id interno da linha", () => {
+    expect(
+      chatToWire(makeChatRow({ id: "row-xyz", jid: "551199@s.whatsapp.net" }))
+        .id,
+    ).toBe("551199@s.whatsapp.net");
+  });
+});
+
+describe("contactToWire", () => {
+  it("normaliza name/notify null para undefined", () => {
+    const wire = contactToWire(makeContactRow({ name: null, notify: null }));
+    expect(wire.name).toBeUndefined();
+    expect(wire.notify).toBeUndefined();
+  });
+});
+
+describe("messageToWire", () => {
+  it("id do wire é waMessageId (id do Baileys), chatId é chatJid", () => {
+    const wire = messageToWire(
+      makeMessageRow({
+        waMessageId: "BAE5F...",
+        chatJid: "551199@s.whatsapp.net",
+      }),
+    );
+    expect(wire.id).toBe("BAE5F...");
+    expect(wire.chatId).toBe("551199@s.whatsapp.net");
+  });
+
+  it("converte timestamp (DateTime) pra epoch em segundos", () => {
+    const date = new Date("2026-07-27T12:34:56.000Z");
+    expect(messageToWire(makeMessageRow({ timestamp: date })).timestamp).toBe(
+      Math.floor(date.getTime() / 1000),
+    );
+  });
+
+  it("normaliza ackStatus/quotedType null para undefined", () => {
+    const wire = messageToWire(
+      makeMessageRow({ ackStatus: null, quotedType: null }),
+    );
+    expect(wire.ackStatus).toBeUndefined();
+    expect(wire.quotedType).toBeUndefined();
+  });
+
+  it("preserva reactions/linkPreview quando presentes", () => {
+    const reactions = [{ emoji: "👍", fromMe: false }];
+    const wire = messageToWire(
+      makeMessageRow({
+        reactions: reactions as unknown as WaMessageRow["reactions"],
+      }),
+    );
+    expect(wire.reactions).toEqual(reactions);
+  });
+});

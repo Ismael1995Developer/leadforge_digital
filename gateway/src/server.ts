@@ -66,6 +66,16 @@ app.post<{ Params: { id: string } }>("/sessions/:id/logout", async (req, reply) 
   return { ok: true };
 });
 
+// Redispara o envio do snapshot local (conversas/contatos/mensagens) pro
+// webhook de sync, sem exigir uma reconexão completa — útil pra fechar uma
+// lacuna de sincronização sem derrubar a sessão ao vivo (o CD do gateway é
+// manual justamente porque recriar o container derruba sessões conectadas).
+app.post<{ Params: { id: string } }>("/sessions/:id/sync/resync", async (req, reply) => {
+  if (!ensureAllowed(req.params.id, reply)) return;
+  manager.get(req.params.id).resync();
+  return { ok: true };
+});
+
 app.get<{ Params: { id: string } }>("/sessions/:id/status", async (req, reply) => {
   if (!ensureAllowed(req.params.id, reply)) return;
   return { state: manager.get(req.params.id).state() };

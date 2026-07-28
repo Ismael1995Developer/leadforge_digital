@@ -12,7 +12,11 @@ import {
 import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
-import { fetchAccountConfig, saveAccountConfig } from "@/lib/whatsapp/client";
+import {
+  fetchAccountConfig,
+  resyncAccount,
+  saveAccountConfig,
+} from "@/lib/whatsapp/client";
 import { statusInfo } from "@/lib/whatsapp/ui";
 import { QrImage } from "@/components/panel/whatsapp/QrImage";
 import { useWhatsApp } from "@/components/panel/whatsapp/WhatsAppProvider";
@@ -50,6 +54,8 @@ function AccountCard({ account }: { account: SpaceId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
+  const [resyncing, setResyncing] = useState(false);
+  const [resyncDone, setResyncDone] = useState(false);
 
   const doConnect = async () => {
     setBusy(true);
@@ -70,6 +76,20 @@ function AccountCard({ account }: { account: SpaceId }) {
     } finally {
       setBusy(false);
       setConfirmingLogout(false);
+    }
+  };
+
+  const doResync = async () => {
+    setResyncing(true);
+    setResyncDone(false);
+    setError(null);
+    try {
+      await resyncAccount(account);
+      setResyncDone(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao ressincronizar.");
+    } finally {
+      setResyncing(false);
     }
   };
 
@@ -119,14 +139,31 @@ function AccountCard({ account }: { account: SpaceId }) {
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmingLogout(true)}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
-          >
-            <LogOut className="h-4 w-4" />
-            Desconectar número
-          </button>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmingLogout(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+            >
+              <LogOut className="h-4 w-4" />
+              Desconectar número
+            </button>
+            <button
+              type="button"
+              onClick={doResync}
+              disabled={resyncing}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/50 transition-colors hover:bg-white/5 hover:text-navy-100/80 disabled:opacity-60"
+            >
+              {resyncing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              {resyncDone
+                ? "Histórico ressincronizado"
+                : "Ressincronizar histórico"}
+            </button>
+          </div>
         )
       ) : status === "qr" && qr ? (
         <div className="flex flex-col items-center gap-3">

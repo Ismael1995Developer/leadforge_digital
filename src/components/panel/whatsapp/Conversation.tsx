@@ -173,7 +173,7 @@ export function Conversation({
         )}
       </div>
 
-      <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-3">
+      <div className="flex-1 space-y-1.5 overflow-y-auto bg-whatsapp-bg bg-wa-wallpaper px-3 py-3">
         {loading ? (
           <div className="flex h-full items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-navy-100/30" />
@@ -189,6 +189,10 @@ export function Conversation({
             const prev = messages[i - 1];
             const showDaySeparator =
               !prev || !isSameDay(prev.timestamp, m.timestamp);
+            // Rabinho só no primeiro balão de cada sequência do mesmo
+            // remetente — reduz repetição visual numa sequência longa.
+            const isFirstInGroup =
+              showDaySeparator || !prev || prev.fromMe !== m.fromMe;
             return (
               <Fragment key={m.id}>
                 {showDaySeparator && <DaySeparator timestamp={m.timestamp} />}
@@ -196,6 +200,7 @@ export function Conversation({
                   account={account}
                   message={m}
                   chatName={name}
+                  showTail={isFirstInGroup}
                   onReply={() => setReplyTo(m)}
                   onForward={() => setForwardMsg(m)}
                   onReact={(emoji) => handleReact(m, emoji)}
@@ -272,6 +277,7 @@ function Bubble({
   account,
   message,
   chatName,
+  showTail,
   onReply,
   onForward,
   onReact,
@@ -280,6 +286,7 @@ function Bubble({
   account: SpaceId;
   message: WaMessage;
   chatName: string;
+  showTail: boolean;
   onReply: () => void;
   onForward: () => void;
   onReact: (emoji: string) => void;
@@ -312,11 +319,13 @@ function Bubble({
         className={cn(
           "relative max-w-[80%] rounded-2xl px-2.5 py-1.5 text-sm",
           message.fromMe
-            ? "rounded-br-sm bg-emerald-600 text-white"
-            : "rounded-bl-sm bg-navy-800 text-navy-50",
+            ? "rounded-br-sm bg-whatsapp-sent text-white"
+            : "rounded-bl-sm bg-whatsapp-received text-navy-50",
           reactions.length > 0 && "mb-2",
         )}
       >
+        {showTail && <BubbleTail fromMe={message.fromMe} />}
+
         {message.quotedId && (
           <div
             className={cn(
@@ -465,12 +474,30 @@ function dedupeReactions(reactions?: WaMessage["reactions"]): string[] {
 /** ✓ enviada/entregue ao servidor · ✓✓ cinza entregue · ✓✓ azul lida. */
 function AckIcon({ status }: { status?: number }) {
   if (status !== undefined && status >= 4) {
-    return <CheckCheck className="h-3.5 w-3.5 text-sky-300" />;
+    return <CheckCheck className="h-3.5 w-3.5 text-whatsapp-tick" />;
   }
   if (status === 3) {
     return <CheckCheck className="h-3.5 w-3.5 text-white/60" />;
   }
   return <Check className="h-3.5 w-3.5 text-white/60" />;
+}
+
+/**
+ * Rabinho do balão — losango rotacionado 45° com metade escondida atrás do
+ * balão (z-index negativo dentro do container `relative`, que já é a
+ * própria bolha), só a ponta externa aparece. O losango é simétrico, então
+ * o mesmo shape serve pros dois lados — só a posição (direita/esquerda) muda.
+ */
+function BubbleTail({ fromMe }: { fromMe: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "absolute -z-10 bottom-0.5 h-3 w-3 rotate-45",
+        fromMe ? "-right-1 bg-whatsapp-sent" : "-left-1 bg-whatsapp-received",
+      )}
+    />
+  );
 }
 
 /** Padrões do WhatsApp: *negrito*, _itálico_, ~tachado~, ```código```. */

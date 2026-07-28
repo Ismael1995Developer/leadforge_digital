@@ -33,13 +33,10 @@ function required(name: string): string {
   return value;
 }
 
-const token = required("WPP_GATEWAY_TOKEN");
-
 export const env = {
   port: Number(process.env.PORT ?? 8080),
-  token,
+  token: required("WPP_GATEWAY_TOKEN"),
   sessionsDir: path.resolve(process.env.WPP_SESSIONS_DIR ?? "./sessions"),
-  syncFullHistory: process.env.WPP_SYNC_FULL_HISTORY === "1",
   allowedSessions: (
     process.env.WPP_ALLOWED_SESSIONS ?? "marketing,solar,myfamily,particular"
   )
@@ -52,6 +49,8 @@ export const env = {
   // ninguém quando uma mensagem chega, e segue funcionando normalmente).
   flowWebhookUrl: process.env.WPP_FLOW_WEBHOOK_URL,
   flowWebhookSecret: process.env.WPP_FLOW_WEBHOOK_SECRET,
+  // Sincronização durável no Postgres (opcional — sem isto, o gateway segue
+  // funcionando só com o cache local em store.json, como sempre funcionou).
   syncWebhookUrl: process.env.WPP_SYNC_WEBHOOK_URL,
-  syncWebhookSecret: process.env.WPP_SYNC_WEBHOOK_SECRET ?? token,
+  syncWebhookSecret: process.env.WPP_SYNC_WEBHOOK_SECRET,
 } as const;

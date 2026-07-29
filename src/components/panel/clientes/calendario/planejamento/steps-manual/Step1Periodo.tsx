@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { MONTHS } from "@/lib/campanhas/constants";
 import { NETWORKS } from "@/lib/calendario-editorial/types";
 import type { ManualPeriodoAnswers } from "@/lib/planejamento-editorial/manual-types";
@@ -31,6 +32,19 @@ function firstAndLastDayOf(
 
 export function Step1Periodo({ value, onChange }: Step1Props) {
   const channels = value.channels ?? [];
+
+  useEffect(() => {
+    if (value.year && value.month && !value.periodStart && !value.periodEnd) {
+      const { start, end } = firstAndLastDayOf(value.year, value.month);
+      onChange({
+        year: value.year,
+        month: value.month,
+        periodStart: start,
+        periodEnd: end,
+        timezone: value.timezone ?? "America/Sao_Paulo",
+      });
+    }
+  }, []);
 
   const setMonthYear = (year: number, month: number) => {
     const { start, end } = firstAndLastDayOf(year, month);

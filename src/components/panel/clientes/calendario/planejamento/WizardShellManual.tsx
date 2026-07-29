@@ -84,9 +84,21 @@ export function WizardShellManual({
     strategicSummary: string;
   } | null>(null);
 
+  const getInitialPeriodDates = () => {
+    const start = `${initialYear}-${String(initialMonth).padStart(2, "0")}-01`;
+    const lastDay = new Date(initialYear, initialMonth, 0).getDate();
+    const end = `${initialYear}-${String(initialMonth).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+    return { start, end };
+  };
+
+  const { start: initialStart, end: initialEnd } = getInitialPeriodDates();
+
   const [periodo, setPeriodo] = useState<Partial<ManualPeriodoAnswers>>({
     year: initialYear,
     month: initialMonth,
+    periodStart: initialStart,
+    periodEnd: initialEnd,
+    timezone: "America/Sao_Paulo",
   });
   const [quotas, setQuotas] = useState<ManualQuotasState>({});
   const [objetivosPilares, setObjetivosPilares] = useState<

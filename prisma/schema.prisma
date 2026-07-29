@@ -163,6 +163,9 @@ model Client {
   contracts             Contract[]
   integrations          ClientIntegration[]
   contractedServices    ContractedService[]
+  editorialPlans        EditorialPlan[]
+  editorialPlanItems    EditorialPlanItem[]    @relation("EditorialPlanItemClient")
+  clientDocuments       ClientDocument[]
 
   @@index([tenantId, space, status])
 }
@@ -252,7 +255,8 @@ model ContentPost {
   updatedAt    DateTime          @updatedAt
   deletedAt    DateTime? // soft delete
 
-  media ContentPostMedia[]
+  media    ContentPostMedia[]
+  planItem EditorialPlanItem?
 
   @@index([tenantId, space, clientId, date])
 }
@@ -954,19 +958,25 @@ model ActivityTemplate {
 // do catálogo no momento da ativação (histórico, mesmo padrão de outros
 // snapshots do projeto).
 model ContractedService {
-  id          String                  @id @default(cuid())
-  tenantId    String                  @default("leadforge")
-  space       String                  @default("marketing")
-  clientId    String
-  contractId  String? // soft-FK -> Contract de origem (também usado pra idempotência da ativação)
-  proposalId  String? // soft-FK -> Proposal de origem quando avulso (sem contrato); idempotência da ativação por pagamento
-  serviceId   String // soft-FK -> Service (catálogo)
-  serviceName String
-  status      ContractedServiceStatus @default(ACTIVE)
-  startDate   DateTime                @default(now())
-  createdAt   DateTime                @default(now())
-  updatedAt   DateTime                @updatedAt
-  deletedAt   DateTime?
+  id            String                  @id @default(cuid())
+  tenantId      String                  @default("leadforge")
+  space         String                  @default("marketing")
+  clientId      String
+  contractId    String? // soft-FK -> Contract de origem (também usado pra idempotência da ativação)
+  proposalId    String? // soft-FK -> Proposal de origem quando avulso (sem contrato); idempotência da ativação por pagamento
+  serviceId     String // soft-FK -> Service (catálogo)
+  serviceName   String
+  status        ContractedServiceStatus @default(ACTIVE)
+  startDate     DateTime                @default(now())
+  // Quantidades mensais contratadas de conteúdo (Planejamento Editorial IA) —
+  // { posts?, carousels?, reels?, stories?, storiesMode?: "individual"|"sequence",
+  // storiesPerSequence?, postsPerWeek? }. Nenhuma tela escreve aqui ainda
+  // (fase futura); null = o wizard cai no preenchimento manual (nunca inventa
+  // quantidade). Ver src/lib/planejamento-editorial/quota-resolution.ts.
+  contentQuotas Json?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  deletedAt     DateTime?
 
   client Client @relation(fields: [clientId], references: [id])
 
@@ -977,6 +987,203 @@ enum ContractedServiceStatus {
   ACTIVE
   PAUSED
   CANCELLED
+}
+
+// ---------- PLANEJAMENTO EDITORIAL IA ----------
+// Assistente por IA que gera uma passada inicial do calendário editorial de um
+// mês (Posts/Reels/Stories respeitando a quantidade contratada, pilares de
+// conteúdo, datas sazonais relevantes). Nunca escreve direto no calendário —
+// sempre passa por pré-visualização editável antes de confirmar (ver
+// EditorialPlanItem.contentPostId). Ver src/lib/planejamento-editorial.
+model EditorialPlan {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String @default("marketing")
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id])
+  year     Int
+  month    Int // 1-12
+
+  version Int                 @default(1) // nova versão ao "criar nova versão" no conflito
+  status  EditorialPlanStatus @default(ATUAL)
+
+  // AI = gerado por IA (src/lib/planejamento-editorial/ai.ts); MANUAL_RULES =
+  // motor determinístico sem IA (src/lib/planejamento-editorial/manual-engine.ts).
+  // Os dois fluxos usam os MESMOS modelos (nunca duplicar) — só este campo os
+  // distingue; nunca misturado dentro do mesmo plano.
+  generationMode EditorialPlanGenerationMode @default(AI)
+
+  // Quantidades EXATAS confirmadas no wizard (fonte da verdade da reconciliação
+  // com a IA e dos contadores do preview): { posts, carousels, reels, stories,
+  // storiesMode: "individual"|"sequence", storiesPerSequence?, postsPerWeek?,
+  // source: "contract"|"manual", manuallyAdjusted?: boolean }.
+  quotas Json
+
+  // Histórico de passadas pelo wizard: { runs: WizardRunSnapshot[] }. Uma
+  // "nova versão"/geração do zero cria o 1º run; "complementar" acrescenta um
+  // run sem perder o que já foi pedido antes (mesmo espírito de
+  // Proposal.calculationSnapshot / ProposalVersion.snapshot).
+  generationParameters Json
+
+  strategicSummary String? @db.Text
+
+  // soft-FK -> ContractedService de onde as quantidades vieram (auditoria; null
+  // quando quotas.source === "manual").
+  contractedServiceId String?
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  items     EditorialPlanItem[]
+  documents ClientDocument[]
+
+  @@index([tenantId, space, clientId, year, month])
+  @@index([tenantId, space, clientId, year, month, status])
+}
+
+enum EditorialPlanStatus {
+  ATUAL // versão vigente do planejamento deste cliente+período
+  HISTORICO // superada por uma versão mais nova (nunca apagada — auditoria)
+}
+
+enum EditorialPlanGenerationMode {
+  AI // gerado por IA (Anthropic) — src/lib/planejamento-editorial/ai.ts
+  MANUAL_RULES // motor determinístico, sem IA — src/lib/planejamento-editorial/manual-engine.ts
+}
+
+enum EditorialPlanItemFormat {
+  POST_FEED
+  CARROSSEL
+  REELS
+  STORY
+}
+
+enum EditorialPlanItemStatus {
+  PENDENTE_CONTEUDO // sem tema/conteúdo definido ainda (placeholder do motor sem IA)
+  RASCUNHO
+  EM_PRODUCAO
+  AGUARDANDO_APROVACAO
+  APROVADO
+  AGENDADO
+  PUBLICADO
+}
+
+// Um conteúdo dentro de um EditorialPlan — o "rascunho rico" gerado pela IA
+// (ou adicionado manualmente na pré-visualização). Ao confirmar o plano, cada
+// item cria (e se vincula a) um ContentPost no calendário de verdade — ver
+// src/lib/planejamento-editorial/status-mapping.ts pro mapeamento de status.
+model EditorialPlanItem {
+  id       String        @id @default(cuid())
+  tenantId String        @default("leadforge")
+  space    String        @default("marketing")
+  planId   String
+  plan     EditorialPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  clientId String
+  client   Client        @relation("EditorialPlanItemClient", fields: [clientId], references: [id])
+
+  date DateTime
+  time String? // "HH:MM"
+
+  format  EditorialPlanItemFormat
+  channel String // mesmo vocabulário de NETWORKS (calendario-editorial/types.ts), ex. "INSTAGRAM"
+  pillar  String // um dos PILLAR_PRESETS ou pilar customizado do wizard
+
+  objective       String?
+  title           String
+  summary         String?  @db.Text
+  captionIdea     String?  @db.Text
+  cta             String?
+  visualDirection String?  @db.Text
+  targetAudience  String?
+  hashtags        String[] @default([])
+
+  // Data comemorativa relacionada — datas sazonais não têm id de banco
+  // (computadas em runtime, ver calendario-editorial/datas-comemorativas.ts),
+  // então o vínculo usa uma chave sintética "yyyy-mm-dd:slug-do-nome".
+  seasonalDateId   String?
+  seasonalDateName String?
+  // false = conteúdo extra (fora da quantidade contratada) — ver quota-consumption.ts.
+  isContracted     Boolean @default(true)
+
+  status           EditorialPlanItemStatus @default(RASCUNHO)
+  designerNotes    String?                 @db.Text
+  socialMediaNotes String?                 @db.Text
+
+  // Reels
+  scriptSummary       String? @db.Text
+  reelHook            String?
+  reelStructure       String? @db.Text
+  reelScenes          Json? // [{ order, description, durationSeconds }]
+  reelDurationSeconds Int?
+  reelCta             String?
+
+  // Stories
+  storyFrameCount Int? // 1 = individual, N = sequência
+  storyFrames     Json? // [{ frame, content, interaction: "poll"|"question"|"link"|null }]
+
+  manuallyAdded Boolean @default(false) // adicionado no preview, não veio da IA
+  position      Int     @default(0)
+
+  // Campos usados pelo motor sem IA (também disponíveis, e opcionais, no fluxo
+  // de IA — mesmo modelo pros dois modos, nunca duplicar). "responsável" segue
+  // o mesmo padrão soft de WaInboxConversation.assigneeId/assigneeName (sem
+  // @relation — só rótulo, sem depender de o usuário ainda existir).
+  assigneeId         String?
+  assigneeName       String?
+  relatedProduct     String? // produto ou serviço relacionado ao tema
+  productionDeadline DateTime? // prazo de entrega da arte
+  approvalDeadline   DateTime? // prazo de aprovação do cliente
+
+  // Vínculo com o calendário de verdade — criado na confirmação do plano.
+  contentPostId String?      @unique
+  contentPost   ContentPost? @relation(fields: [contentPostId], references: [id])
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([tenantId, space, clientId, date])
+  @@index([planId])
+}
+
+// Área "Arquivos" do cliente — genérica de propósito (kind livre + planId
+// opcional), não exclusiva do Planejamento Editorial, para servir qualquer
+// documento futuro do cliente sem nova migration. Regenerar um documento cria
+// uma nova versão (supersedes) sem apagar a anterior.
+model ClientDocument {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String @default("marketing")
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id])
+
+  kind String // "PLANO_EDITORIAL_PDF" por ora — texto livre, sem exigir migração a cada tipo novo
+
+  planId String?
+  plan   EditorialPlan? @relation(fields: [planId], references: [id])
+
+  fileName String
+  filePath String
+  mimeType String
+  size     Int
+
+  version      Int             @default(1)
+  supersedesId String?         @unique
+  supersedes   ClientDocument? @relation("ClientDocumentVersions", fields: [supersedesId], references: [id])
+  supersededBy ClientDocument? @relation("ClientDocumentVersions")
+
+  formatOptions Json? // snapshot das opções/checkboxes usadas na geração (auditoria)
+  generatedAt   DateTime @default(now())
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  deletedAt   DateTime?
+
+  @@index([tenantId, space, clientId, createdAt])
+  @@index([planId])
 }
 
 // ---------- ONBOARDING (CRM) ----------

@@ -18,6 +18,7 @@ import {
   type ClientPersonType,
   type ClientDTO,
 } from "@/lib/clientes/types";
+import { updateClientSchema } from "@/lib/clientes/validation";
 
 /**
  * Valores do formulário — todos string (inputs controlados). A validação/
@@ -193,7 +194,8 @@ export function ClienteForm({
     // Tipo de pessoa + CPF/CNPJ válido são obrigatórios (schema) — documento
     // ausente/inválido faz o Mercado Pago recusar o Pix/boleto na cobrança
     // (ver lib/pagamentos). O schema é a fonte única de verdade dessa regra.
-    const parsed = createClientSchema.safeParse(values);
+    const schema = isEdit ? updateClientSchema : createClientSchema;
+    const parsed = schema.safeParse(values);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];

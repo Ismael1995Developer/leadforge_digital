@@ -1,0 +1,103 @@
+/**
+ * POST /api/painel/clientes/[id]/calendario/planejamento/[planId]/documento
+ * — gera o PDF do planejamento pras opções marcadas, grava no volume e cria a
+ * linha em `ClientDocument` (área "Arquivos" do cliente). Gerar de novo cria
+ * uma nova versão (supersedesId) sem apagar a anterior.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { requireAuth } from "@/lib/auth-guard";
+import { handleApiError, ForbiddenError, NotFoundError } from "@/lib/api";
+import { getClient } from "@/lib/clientes/repository";
+import {
+  createClientDocument,
+  getPlanById,
+} from "@/lib/planejamento-editorial/repository";
+import { generateEditorialPlanPdf } from "@/lib/planejamento-editorial/pdf";
+import { DEFAULT_PDF_OPTIONS } from "@/lib/planejamento-editorial/pdf-options";
+import { saveUpload } from "@/lib/uploads/storage";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+type Params = { params: Promise<{ id: string; planId: string }> };
+
+const DOCUMENT_KIND = "PLANO_EDITORIAL_PDF";
+
+const bodySchema = z.object({
+  options: z
+    .object({
+      includeCover: z.boolean(),
+      includeClientLogo: z.boolean(),
+      includeLeadforgeLogo: z.boolean(),
+      includeStrategicSummary: z.boolean(),
+      includeMonthlyCalendar: z.boolean(),
+      includeContentDescriptions: z.boolean(),
+      includeReelScripts: z.boolean(),
+      includeStorySequences: z.boolean(),
+      includeSeasonalDates: z.boolean(),
+      includeApprovalArea: z.boolean(),
+      detailLevel: z.enum(["resumido", "detalhado"]),
+    })
+    .default(DEFAULT_PDF_OPTIONS),
+  /** Documento anterior sendo substituído por esta nova versão (opcional). */
+  supersedesId: z.string().optional(),
+});
+
+export async function POST(req: NextRequest, { params }: Params) {
+  try {
+    const user = await requireAuth();
+    const { id, planId } = await params;
+
+    const plan = await getPlanById(planId);
+    if (plan.clientId !== id)
+      throw new ForbiddenError("Planejamento não pertence a este cliente.");
+
+    const client = await getClient(id);
+    if (!client) throw new NotFoundError("Cliente não encontrado");
+
+    const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+
+    const bytes = await generateEditorialPlanPdf(plan, parsed.data.options, {
+      companyName: client.companyName,
+      segment: client.segment,
+    });
+
+    const fileName = `planejamento-${plan.year}-${String(plan.month).padStart(2, "0")}.pdf`;
+    const file = new File([new Uint8Array(bytes)], fileName, {
+      type: "application/pdf",
+    });
+    const saved = await saveUpload(file, `clientes/${id}/planejamento`);
+
+    const doc = await createClientDocument({
+      clientId: id,
+      kind: DOCUMENT_KIND,
+      planId,
+      fileName: saved.fileName,
+      filePath: saved.filePath,
+      mimeType: saved.mimeType,
+      size: saved.size,
+      formatOptions: parsed.data.options,
+      createdById: user.id,
+      supersedesId: parsed.data.supersedesId,
+    });
+
+    return NextResponse.json(
+      {
+        document: doc,
+        downloadUrl: `/api/painel/clientes/${id}/documentos/${doc.id}/download`,
+      },
+      { status: 201 },
+    );
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

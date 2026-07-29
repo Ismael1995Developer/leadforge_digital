@@ -12,11 +12,16 @@ import {
   UserRound,
   X,
   GripVertical,
+  ClipboardList,
+  ChevronUp,
+  ChevronDown,
+  Tag,
 } from "lucide-react";
 import { APPROVAL_TYPE_LABELS } from "@/lib/tarefas/types";
-import { createTaskSchema } from "@/lib/tarefas/validation";
+import { createTaskSchema, updateTaskSchema } from "@/lib/tarefas/validation";
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
 import { fmtClock } from "@/lib/tarefas/time";
+import { ChecklistTemplatePicker } from "./ChecklistTemplatePicker";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
@@ -29,7 +34,7 @@ import {
   type Executor,
 } from "@/lib/tarefas/types";
 import { EXECUTOR_META } from "./executors";
-import type { KanbanColumn } from "@/lib/spaces/config";
+import type { KanbanColumn, SpaceAccent } from "@/lib/spaces/config";
 
 interface ClientOption {
   id: string;
@@ -95,9 +100,19 @@ interface TarefaFormProps {
   /** Usuário logado — vira o responsável padrão ao criar (ex.: MyFamily, onde
    *  o responsável é sempre quem está operando). */
   currentUserId?: string;
+  /** Nome do usuário logado — carimbado em itens de checklist marcados aqui. */
+  currentUserName?: string;
+  /** Cor de destaque do espaço (botões do modal de modelo de checklist). */
+  accent?: SpaceAccent;
   onSuccess: (task: TaskDTO) => void;
   onCancel: () => void;
 }
+
+const DEFAULT_ACCENT: SpaceAccent = {
+  badge: "from-orange-500 to-orange-400",
+  text: "text-orange-400",
+  dot: "bg-orange-400",
+};
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -112,6 +127,8 @@ export function TarefaForm({
   showClients = true,
   showAssignee = false,
   currentUserId,
+  currentUserName,
+  accent = DEFAULT_ACCENT,
   onSuccess,
   onCancel,
 }: TarefaFormProps) {
@@ -123,6 +140,9 @@ export function TarefaForm({
     initial?.checklist ?? [],
   );
   const [newItem, setNewItem] = useState("");
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
+  const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
+  const [newTag, setNewTag] = useState("");
 
   const timer = useTaskTimer();
   const [executor, setExecutor] = useState<Executor>("HUMAN");
@@ -198,6 +218,51 @@ export function TarefaForm({
     setNewItem("");
   };
 
+  // Marcar/desmarcar carimba (ou limpa) quem concluiu e quando — só quando a
+  // estrutura atual permite auditoria (usuário logado conhecido).
+  const toggleChecklistItem = (i: number) => {
+    setChecklist((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== i) return it;
+        const done = !it.done;
+        return {
+          ...it,
+          done,
+          completedById: done ? (currentUserId ?? null) : null,
+          completedByName: done ? (currentUserName ?? null) : null,
+          completedAt: done ? new Date().toISOString() : null,
+        };
+      }),
+    );
+  };
+
+  const moveChecklistItem = (i: number, dir: -1 | 1) => {
+    setChecklist((prev) => {
+      const j = i + dir;
+      if (j < 0 || j >= prev.length) return prev;
+      const next = [...prev];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  };
+
+  const addTag = () => {
+    const value = newTag.trim();
+    if (!value || tags.includes(value)) {
+      setNewTag("");
+      return;
+    }
+    setTags((prev) => [...prev, value]);
+    setNewTag("");
+  };
+
+  const applyChecklistTemplate = (
+    items: ChecklistItem[],
+    mode: "replace" | "append",
+  ) => {
+    setChecklist((prev) => (mode === "replace" ? items : [...prev, ...items]));
+  };
+
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
 
@@ -219,16 +284,25 @@ export function TarefaForm({
       nextAction: values.nextAction,
       nextActionAt: values.nextActionAt,
       checklist,
+      tags,
       estimatedMinutes: estimatedMinutes > 0 ? estimatedMinutes : null,
     };
 
-    const parsed = createTaskSchema.safeParse(payload);
+    const schema = isEdit ? updateTaskSchema : createTaskSchema;
+    const parsed = schema.safeParse(payload);
     if (!parsed.success) {
+      let shown = false;
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
         if (typeof key === "string" && key in EMPTY) {
           setError(key as keyof FormValues, { message: issue.message });
+          shown = true;
         }
+      }
+      // Erros em campos fora do form controlado (checklist, tags) não têm
+      // onde aparecer inline — cai no aviso genérico pra não falhar em silêncio.
+      if (!shown) {
+        setServerError(parsed.error.issues[0]?.message ?? "Dados inválidos.");
       }
       return;
     }
@@ -586,50 +660,125 @@ export function TarefaForm({
         )}
       </div>
 
+      {/* Etiquetas */}
+      <div>
+        <label className={labelCls}>Etiquetas</label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-navy-100/70"
+            >
+              <Tag className="h-3 w-3" />
+              {tag}
+              <button
+                type="button"
+                onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
+                className="text-navy-100/30 hover:text-red-400"
+                aria-label={`Remover etiqueta ${tag}`}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+          <input
+            value={newTag}
+            onChange={(e) => setNewTag(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addTag();
+              }
+            }}
+            placeholder="Adicionar etiqueta e Enter..."
+            className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2.5 py-1.5 text-xs text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
+          />
+        </div>
+      </div>
+
       {/* Checklist */}
       <div>
-        <label className={labelCls}>
-          Checklist{" "}
-          {checklist.length > 0 && (
-            <span className="text-navy-100/40">
-              ({doneCount}/{checklist.length})
-            </span>
-          )}
-        </label>
+        <div className="mb-1 flex items-center justify-between">
+          <label className={labelCls}>
+            Checklist{" "}
+            {checklist.length > 0 && (
+              <span className="text-navy-100/40">
+                ({doneCount}/{checklist.length})
+              </span>
+            )}
+          </label>
+          <button
+            type="button"
+            onClick={() => setShowTemplatePicker(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 hover:text-cyan-200"
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+            Usar modelo de checklist
+          </button>
+        </div>
         <div className="space-y-2">
           {checklist.map((item, i) => (
             <div
               key={i}
-              className="flex items-center gap-2 rounded-lg border border-white/10 bg-navy-950/40 px-2 py-1.5"
+              className="rounded-lg border border-white/10 bg-navy-950/40 px-2 py-1.5"
             >
-              <GripVertical className="h-3.5 w-3.5 shrink-0 text-navy-100/20" />
-              <input
-                type="checkbox"
-                checked={item.done}
-                onChange={() =>
-                  setChecklist((prev) =>
-                    prev.map((it, idx) =>
-                      idx === i ? { ...it, done: !it.done } : it,
-                    ),
-                  )
-                }
-                className="h-4 w-4 accent-orange-500"
-              />
-              <span
-                className={`flex-1 text-sm ${item.done ? "text-navy-100/40 line-through" : "text-white"}`}
-              >
-                {item.text}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setChecklist((prev) => prev.filter((_, idx) => idx !== i))
-                }
-                className="text-navy-100/30 hover:text-red-400"
-                aria-label="Remover item"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="flex shrink-0 flex-col">
+                  <button
+                    type="button"
+                    onClick={() => moveChecklistItem(i, -1)}
+                    disabled={i === 0}
+                    className="text-navy-100/20 hover:text-white disabled:opacity-20"
+                    aria-label="Mover item para cima"
+                  >
+                    <ChevronUp className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveChecklistItem(i, 1)}
+                    disabled={i === checklist.length - 1}
+                    className="text-navy-100/20 hover:text-white disabled:opacity-20"
+                    aria-label="Mover item para baixo"
+                  >
+                    <ChevronDown className="h-3 w-3" />
+                  </button>
+                </div>
+                <GripVertical className="h-3.5 w-3.5 shrink-0 text-navy-100/20" />
+                <input
+                  type="checkbox"
+                  checked={item.done}
+                  onChange={() => toggleChecklistItem(i)}
+                  className="h-4 w-4 accent-orange-500"
+                />
+                <input
+                  value={item.text}
+                  onChange={(e) =>
+                    setChecklist((prev) =>
+                      prev.map((it, idx) =>
+                        idx === i ? { ...it, text: e.target.value } : it,
+                      ),
+                    )
+                  }
+                  className={`flex-1 bg-transparent text-sm focus:outline-none ${item.done ? "text-navy-100/40 line-through" : "text-white"}`}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setChecklist((prev) => prev.filter((_, idx) => idx !== i))
+                  }
+                  className="text-navy-100/30 hover:text-red-400"
+                  aria-label="Remover item"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {item.done && item.completedByName && (
+                <p className="ml-[3.75rem] mt-0.5 text-[10px] text-navy-100/30">
+                  Concluído por {item.completedByName}
+                  {item.completedAt &&
+                    ` em ${new Date(item.completedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`}
+                </p>
+              )}
             </div>
           ))}
           <div className="flex gap-2">
@@ -656,6 +805,15 @@ export function TarefaForm({
           </div>
         </div>
       </div>
+
+      {showTemplatePicker && (
+        <ChecklistTemplatePicker
+          hasExistingItems={checklist.length > 0}
+          accent={accent}
+          onApply={applyChecklistTemplate}
+          onClose={() => setShowTemplatePicker(false)}
+        />
+      )}
 
       {serverError && (
         <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">

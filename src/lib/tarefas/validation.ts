@@ -41,6 +41,21 @@ const optDateTime = z.preprocess(
 const checklistItem = z.object({
   text: z.string().trim().min(1).max(280),
   done: z.boolean(),
+  // Auditoria (Fase 11 — checklist): quem marcou como concluído e quando.
+  // Preenchidos pelo cliente ao marcar o item (ver TarefaForm); undefined
+  // é normalizado para null p/ o Prisma aceitar no Json.
+  completedById: z.preprocess(
+    emptyToUndef,
+    z.string().max(40).optional().nullable(),
+  ),
+  completedByName: z.preprocess(
+    emptyToUndef,
+    z.string().max(180).optional().nullable(),
+  ),
+  completedAt: z.preprocess(
+    emptyToUndef,
+    z.string().datetime().optional().nullable(),
+  ),
 });
 
 const taskObject = z.object({
@@ -57,6 +72,10 @@ const taskObject = z.object({
   nextAction: optStr(280),
   nextActionAt: optDateTime,
   checklist: z.array(checklistItem).optional(),
+  tags: z
+    .array(z.string().trim().min(1).max(40))
+    .max(20, "No máximo 20 etiquetas")
+    .optional(),
   estimatedMinutes: z
     .number()
     .int()

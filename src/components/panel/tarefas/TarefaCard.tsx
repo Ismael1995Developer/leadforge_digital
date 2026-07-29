@@ -8,6 +8,7 @@ import {
   UserRound,
   Play,
   Pause,
+  Tag,
 } from "lucide-react";
 import {
   PRIORITY_LABELS,
@@ -16,6 +17,11 @@ import {
 } from "@/lib/tarefas/types";
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
 import { fmtClock } from "@/lib/tarefas/time";
+import {
+  checklistProgress,
+  isDueThisWeek,
+  isTaskOverdue,
+} from "@/lib/tarefas/board-filters";
 import { EXECUTOR_META } from "./executors";
 
 const PRIORITY_STYLES: Record<Priority, string> = {
@@ -25,19 +31,14 @@ const PRIORITY_STYLES: Record<Priority, string> = {
   URGENT: "bg-red-500/20 text-red-300",
 };
 
-function formatDue(iso: string): { label: string; overdue: boolean } {
-  const d = new Date(iso);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const overdue = d < today;
-  return {
-    label: d.toLocaleDateString("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-      timeZone: "UTC",
-    }),
-    overdue,
-  };
+function formatDueLabel(iso: string): string {
+  // Lida com a data como "pura" (sem fuso) — mesma leitura de
+  // lib/tarefas/board-filters:dueDateOnly, pra bater com o destaque de atraso.
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+  });
 }
 
 /** Card visual de uma tarefa (usado dentro do Kanban). */
@@ -60,9 +61,9 @@ export function TarefaCard({
     ? timer.secondsOf(task.id)
     : (liveTotal ?? task.trackedSeconds);
 
-  const done = task.checklist.filter((i) => i.done).length;
-  const total = task.checklist.length;
-  const due = task.dueDate ? formatDue(task.dueDate) : null;
+  const { done, total, complete } = checklistProgress(task);
+  const overdue = isTaskOverdue(task);
+  const dueSoon = !overdue && isDueThisWeek(task);
 
   const handleTimerClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -77,7 +78,13 @@ export function TarefaCard({
   return (
     <div
       onClick={onClick}
-      className="cursor-pointer rounded-lg border border-white/10 bg-navy-900/80 p-3 shadow-sm transition-colors hover:border-orange-400/40"
+      className={`cursor-pointer rounded-lg border p-3 shadow-sm transition-colors ${
+        overdue
+          ? "border-red-500/40 bg-red-950/20 hover:border-red-400/60"
+          : dueSoon
+            ? "border-amber-500/30 bg-navy-900/80 hover:border-amber-400/50"
+            : "border-white/10 bg-navy-900/80 hover:border-orange-400/40"
+      }`}
     >
       <div className="mb-2 flex items-start justify-between gap-2">
         <p className="text-sm font-medium leading-snug text-white">
@@ -123,17 +130,50 @@ export function TarefaCard({
         </div>
       )}
 
+      {task.tags.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1">
+          {task.tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center gap-1 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] text-navy-100/50"
+            >
+              <Tag className="h-2.5 w-2.5" />
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {total > 0 && (
+        <div className="mb-2">
+          <div className="h-1 w-full overflow-hidden rounded-full bg-white/5">
+            <div
+              className={`h-full rounded-full transition-all ${complete ? "bg-emerald-400" : "bg-cyan-400/70"}`}
+              style={{ width: `${(done / total) * 100}%` }}
+            />
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-3 text-[11px] text-navy-100/50">
-        {due && (
+        {task.dueDate && (
           <span
-            className={`inline-flex items-center gap-1 ${due.overdue ? "text-red-300" : ""}`}
+            className={`inline-flex items-center gap-1 ${
+              overdue
+                ? "font-semibold text-red-300"
+                : dueSoon
+                  ? "text-amber-300"
+                  : ""
+            }`}
           >
             <CalendarClock className="h-3 w-3" />
-            {due.label}
+            {formatDueLabel(task.dueDate)}
           </span>
         )}
         {total > 0 && (
-          <span className="inline-flex items-center gap-1">
+          <span
+            className={`inline-flex items-center gap-1 ${complete ? "text-emerald-300" : ""}`}
+          >
             <CheckSquare className="h-3 w-3" />
             {done}/{total}
           </span>

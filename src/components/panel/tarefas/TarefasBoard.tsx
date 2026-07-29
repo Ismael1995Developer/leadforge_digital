@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   DndContext,
   DragOverlay,
@@ -21,19 +22,56 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import Link from "next/link";
-import { ListTodo, Plus, Trash2, Presentation } from "lucide-react";
+import {
+  ListTodo,
+  Plus,
+  Trash2,
+  Presentation,
+  ChevronLeft,
+  ChevronRight,
+  Inbox,
+  History,
+  Lock,
+} from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { TarefaForm } from "./TarefaForm";
 import { TarefaCard } from "./TarefaCard";
-import type { TaskBoard, TaskDTO, TaskStatus } from "@/lib/tarefas/types";
+import { TarefasToolbar } from "./TarefasToolbar";
+import { ChecklistTemplateManager } from "./ChecklistTemplateManager";
+import {
+  applyTaskFilters,
+  countActiveFilters,
+  decodeBoardStateFromParams,
+  encodeBoardStateToParams,
+  isCompletedOlderThan,
+  sortTasks,
+} from "@/lib/tarefas/board-filters";
+import { taskMatchesQuery } from "@/lib/tarefas/search";
+import {
+  type TaskBoard,
+  type TaskBoardFilters,
+  type TaskDTO,
+  type TaskSortKey,
+  type TaskStatus,
+} from "@/lib/tarefas/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
-/** Card arrastável (Sortable). */
+const HIDE_OLD_DONE_DAYS = 30;
+
+interface TeamMember {
+  id: string;
+  name: string;
+}
+
+/** Card arrastável (Sortable). Desabilitado quando a ordenação/filtro/busca
+ *  está ativa — nesse modo a posição exibida não é a posição real salva. */
 function SortableCard({
   task,
+  disabled,
   onClick,
 }: {
   task: TaskDTO;
+  disabled: boolean;
   onClick: () => void;
 }) {
   const {
@@ -43,7 +81,7 @@ function SortableCard({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id });
+  } = useSortable({ id: task.id, disabled });
 
   return (
     <div
@@ -61,33 +99,98 @@ function SortableCard({
   );
 }
 
-/** Coluna droppable do Kanban. */
+/** Coluna droppable do Kanban — colapsável, com rolagem própria. */
 function Column({
   status,
   label,
   tasks,
+  totalRaw,
+  dndDisabled,
+  collapsed,
+  onToggleCollapse,
   onCardClick,
+  isDoneColumn,
+  hideOld,
+  onToggleHideOld,
+  hiddenOldCount,
 }: {
   status: TaskStatus;
   label: string;
   tasks: TaskDTO[];
+  totalRaw: number;
+  dndDisabled: boolean;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
   onCardClick: (t: TaskDTO) => void;
+  isDoneColumn: boolean;
+  hideOld: boolean;
+  onToggleHideOld: () => void;
+  hiddenOldCount: number;
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: status });
+  const { setNodeRef, isOver } = useDroppable({
+    id: status,
+    disabled: dndDisabled,
+  });
+
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        onClick={onToggleCollapse}
+        title={`Expandir "${label}"`}
+        className="flex w-10 shrink-0 flex-col items-center gap-3 rounded-xl border border-white/5 bg-navy-950/40 py-3 text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
+      >
+        <ChevronRight className="h-4 w-4" />
+        <span
+          className="text-xs font-semibold uppercase tracking-wider"
+          style={{ writingMode: "vertical-rl" }}
+        >
+          {label}
+        </span>
+        <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px]">
+          {tasks.length}
+        </span>
+      </button>
+    );
+  }
 
   return (
     <div className="flex w-72 shrink-0 flex-col">
       <div className="mb-2 flex items-center justify-between px-1">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
-          {label}
-        </h3>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Recolher coluna"
+            className="rounded p-0.5 text-navy-100/30 hover:bg-white/5 hover:text-white"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
+            {label}
+          </h3>
+        </div>
         <span className="rounded-full bg-white/5 px-2 py-0.5 text-xs text-navy-100/40">
           {tasks.length}
         </span>
       </div>
+
+      {isDoneColumn && (hideOld || hiddenOldCount > 0) && (
+        <button
+          type="button"
+          onClick={onToggleHideOld}
+          className="mb-2 inline-flex items-center gap-1.5 self-start rounded-full border border-white/10 px-2 py-1 text-[10px] font-medium text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
+        >
+          <History className="h-3 w-3" />
+          {hideOld
+            ? `${hiddenOldCount} concluída(s) há +${HIDE_OLD_DONE_DAYS}d ocultas — mostrar`
+            : `Ocultar concluídas há +${HIDE_OLD_DONE_DAYS}d`}
+        </button>
+      )}
+
       <div
         ref={setNodeRef}
-        className={`flex min-h-[120px] flex-1 flex-col gap-2 rounded-xl border border-white/5 p-2 transition-colors ${
+        className={`flex min-h-[120px] flex-1 flex-col gap-2 overflow-y-auto rounded-xl border border-white/5 p-2 transition-colors ${
           isOver ? "bg-white/5" : "bg-navy-950/40"
         }`}
       >
@@ -96,10 +199,44 @@ function Column({
           strategy={verticalListSortingStrategy}
         >
           {tasks.map((t) => (
-            <SortableCard key={t.id} task={t} onClick={() => onCardClick(t)} />
+            <SortableCard
+              key={t.id}
+              task={t}
+              disabled={dndDisabled}
+              onClick={() => onCardClick(t)}
+            />
           ))}
         </SortableContext>
+
+        {tasks.length === 0 && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
+            <Inbox className="h-5 w-5 text-navy-100/15" />
+            <p className="text-[11px] text-navy-100/30">
+              {totalRaw === 0 ? "Nenhuma tarefa aqui" : "Nada com esses filtros"}
+            </p>
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+function BoardSkeleton() {
+  return (
+    <div className="flex flex-1 gap-4 overflow-x-auto pb-4">
+      {[0, 1, 2, 3].map((col) => (
+        <div key={col} className="flex w-72 shrink-0 flex-col gap-2">
+          <div className="h-4 w-24 animate-pulse rounded bg-white/5" />
+          <div className="flex flex-1 flex-col gap-2 rounded-xl border border-white/5 bg-navy-950/40 p-2">
+            {[0, 1, 2].map((card) => (
+              <div
+                key={card}
+                className="h-24 animate-pulse rounded-lg border border-white/5 bg-white/5"
+              />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -107,10 +244,16 @@ function Column({
 export function TarefasBoard({
   space,
   currentUserId,
+  currentUserName,
 }: {
   space: SpaceConfig;
   currentUserId?: string;
+  currentUserName?: string;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
   const columns = space.board.columns;
   const statuses = useMemo(() => columns.map((c) => c.status), [columns]);
   const labelOf = useMemo(
@@ -135,6 +278,67 @@ export function TarefasBoard({
     space.board.defaultStatus,
   );
   const [editing, setEditing] = useState<TaskDTO | null>(null);
+  const [team, setTeam] = useState<TeamMember[]>([]);
+  const [showTemplateManager, setShowTemplateManager] = useState(false);
+
+  // ---- Busca, filtros e ordenação — refletidos na URL (?q, ?sort, ?status…) ----
+  const initialUrlState = useMemo(
+    () => decodeBoardStateFromParams(searchParams),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [query, setQuery] = useState(initialUrlState.q);
+  const [filters, setFilters] = useState<TaskBoardFilters>(
+    initialUrlState.filters,
+  );
+  const [sort, setSort] = useState<TaskSortKey>(initialUrlState.sort);
+
+  useEffect(() => {
+    const next = encodeBoardStateToParams(searchParams, { q: query, sort, filters });
+    const nextStr = next.toString();
+    if (nextStr !== searchParams.toString()) {
+      router.replace(nextStr ? `${pathname}?${nextStr}` : pathname, {
+        scroll: false,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, sort, filters, pathname]);
+
+  // ---- Colunas recolhidas — preferência local por espaço (não é dado do negócio). ----
+  const collapseStorageKey = `lf_tarefas_collapsed_${space.id}`;
+  const [collapsed, setCollapsed] = useState<Set<TaskStatus>>(new Set());
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(collapseStorageKey);
+      if (raw) setCollapsed(new Set(JSON.parse(raw) as TaskStatus[]));
+    } catch {
+      // localStorage indisponível (modo privado etc.) — segue sem persistir.
+    }
+  }, [collapseStorageKey]);
+  const toggleCollapse = (status: TaskStatus) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(status)) next.delete(status);
+      else next.add(status);
+      try {
+        localStorage.setItem(collapseStorageKey, JSON.stringify([...next]));
+      } catch {
+        // ignora
+      }
+      return next;
+    });
+  };
+
+  // ---- Ocultar concluídas antigas (por coluna "concluído" do espaço). ----
+  const [hideOldDone, setHideOldDone] = useState<Set<TaskStatus>>(new Set());
+  const toggleHideOldDone = (status: TaskStatus) => {
+    setHideOldDone((prev) => {
+      const next = new Set(prev);
+      if (next.has(status)) next.delete(status);
+      else next.add(status);
+      return next;
+    });
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -146,6 +350,9 @@ export function TarefasBoard({
       firstLoad.current = false;
     }
     try {
+      // Sem parâmetros de busca/filtro: o quadro inteiro já precisa estar no
+      // navegador para o drag-and-drop entre colunas — busca/filtro/ordenação
+      // são aplicados aqui do lado do cliente (ver lib/tarefas/board-filters).
       const res = await fetch("/api/painel/tarefas");
       if (res.ok) {
         const { board: b } = await res.json();
@@ -162,18 +369,80 @@ export function TarefasBoard({
     fetchBoard();
   }, [fetchBoard]);
 
+  useEffect(() => {
+    if (!space.showAssignee) return;
+    fetch("/api/painel/equipe")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.team) setTeam(j.team);
+      })
+      .catch(() => {});
+  }, [space.showAssignee]);
+
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of statuses) for (const t of board[s]) for (const tag of t.tags) set.add(tag);
+    return [...set].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [board, statuses]);
+
+  // Ativo quando busca, algum filtro OU ordenação automática estão em uso —
+  // nesse modo a lista exibida deixa de refletir 1:1 a `position` salva, então
+  // o drag-and-drop é desabilitado para não persistir uma posição errada
+  // (ver SortableCard/Column `disabled`). Volta a funcionar assim que a busca/
+  // filtros são limpos e a ordenação volta para "manual".
+  const dndDisabled = useMemo(() => {
+    if (query.trim()) return true;
+    if (sort !== "manual") return true;
+    return countActiveFilters(filters) > 0;
+  }, [query, sort, filters]);
+
+  const visibleColumns = useMemo(
+    () =>
+      filters.status.length
+        ? columns.filter((c) => filters.status.includes(c.status))
+        : columns,
+    [columns, filters.status],
+  );
+
+  /** Board pronto para exibição: busca → filtros → oculta concluídas antigas
+   *  → ordena. Cada etapa roda por coluna. */
+  const displayBoard = useMemo(() => {
+    const next = {} as TaskBoard;
+    const hiddenOldCounts: Partial<Record<TaskStatus, number>> = {};
+    for (const status of statuses) {
+      let list = board[status];
+      if (query.trim()) list = list.filter((t) => taskMatchesQuery(t, query));
+      list = applyTaskFilters(list, filters);
+
+      if (space.board.doneStatuses.includes(status) && hideOldDone.has(status)) {
+        const before = list.length;
+        list = list.filter((t) => !isCompletedOlderThan(t, HIDE_OLD_DONE_DAYS));
+        hiddenOldCounts[status] = before - list.length;
+      } else if (space.board.doneStatuses.includes(status)) {
+        hiddenOldCounts[status] = list.filter((t) =>
+          isCompletedOlderThan(t, HIDE_OLD_DONE_DAYS),
+        ).length;
+      }
+
+      next[status] = sortTasks(list, sort);
+    }
+    return { board: next, hiddenOldCounts };
+  }, [board, statuses, query, filters, sort, hideOldDone, space.board.doneStatuses]);
+
   const findContainer = (id: string): TaskStatus | undefined => {
     if (statuses.includes(id as TaskStatus)) return id as TaskStatus;
     return statuses.find((s) => board[s].some((t) => t.id === id));
   };
 
   const onDragStart = (e: DragStartEvent) => {
+    if (dndDisabled) return;
     const id = String(e.active.id);
     const c = findContainer(id);
     if (c) setActiveTask(board[c].find((t) => t.id === id) ?? null);
   };
 
   const onDragOver = (e: DragOverEvent) => {
+    if (dndDisabled) return;
     const { active, over } = e;
     if (!over) return;
     const activeId = String(active.id);
@@ -219,6 +488,10 @@ export function TarefasBoard({
   };
 
   const onDragEnd = (e: DragEndEvent) => {
+    if (dndDisabled) {
+      setActiveTask(null);
+      return;
+    }
     const { active, over } = e;
     setActiveTask(null);
     if (!over) return;
@@ -245,7 +518,7 @@ export function TarefasBoard({
 
   return (
     <div className="flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <ListTodo className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">{space.nav.board}</h1>
@@ -274,8 +547,31 @@ export function TarefasBoard({
         </div>
       </div>
 
+      <TarefasToolbar
+        query={query}
+        onQueryChange={setQuery}
+        filters={filters}
+        onFiltersChange={setFilters}
+        statusOptions={columns}
+        team={team}
+        allTags={allTags}
+        sort={sort}
+        onSortChange={setSort}
+        accent={space.accent}
+        onManageTemplates={() => setShowTemplateManager(true)}
+      />
+
+      {dndDisabled && !loading && (
+        <p className="mb-3 flex items-center gap-1.5 text-[11px] text-amber-300/70">
+          <Lock className="h-3 w-3" />
+          Arrastar-e-soltar desativado com busca, filtros ou ordenação
+          automática ativos — limpe-os e volte para &quot;Ordem manual&quot;
+          para reorganizar.
+        </p>
+      )}
+
       {loading ? (
-        <p className="text-sm text-navy-100/40">Carregando quadro...</p>
+        <BoardSkeleton />
       ) : (
         <DndContext
           sensors={sensors}
@@ -285,13 +581,21 @@ export function TarefasBoard({
           onDragEnd={onDragEnd}
         >
           <div className="flex flex-1 gap-4 overflow-x-auto pb-4">
-            {columns.map((col) => (
+            {visibleColumns.map((col) => (
               <Column
                 key={col.status}
                 status={col.status}
                 label={labelOf[col.status]}
-                tasks={board[col.status]}
+                tasks={displayBoard.board[col.status]}
+                totalRaw={board[col.status].length}
+                dndDisabled={dndDisabled}
+                collapsed={collapsed.has(col.status)}
+                onToggleCollapse={() => toggleCollapse(col.status)}
                 onCardClick={(t) => setEditing(t)}
+                isDoneColumn={space.board.doneStatuses.includes(col.status)}
+                hideOld={hideOldDone.has(col.status)}
+                onToggleHideOld={() => toggleHideOldDone(col.status)}
+                hiddenOldCount={displayBoard.hiddenOldCounts[col.status] ?? 0}
               />
             ))}
           </div>
@@ -310,6 +614,8 @@ export function TarefasBoard({
             showClients={space.showClients}
             showAssignee={space.showAssignee}
             currentUserId={currentUserId}
+            currentUserName={currentUserName}
+            accent={space.accent}
             onCancel={() => setShowCreate(false)}
             onSuccess={() => {
               setShowCreate(false);
@@ -337,6 +643,9 @@ export function TarefasBoard({
             statusOptions={columns}
             showClients={space.showClients}
             showAssignee={space.showAssignee}
+            currentUserId={currentUserId}
+            currentUserName={currentUserName}
+            accent={space.accent}
             onCancel={() => setEditing(null)}
             onSuccess={() => {
               setEditing(null);
@@ -344,6 +653,14 @@ export function TarefasBoard({
             }}
           />
         </Modal>
+      )}
+
+      {/* Modelos de checklist */}
+      {showTemplateManager && (
+        <ChecklistTemplateManager
+          space={space}
+          onClose={() => setShowTemplateManager(false)}
+        />
       )}
     </div>
   );

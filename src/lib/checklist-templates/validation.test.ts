@@ -22,8 +22,7 @@ describe("checklistTemplateSchema", () => {
 
   it("exige ao menos um item", () => {
     expect(
-      checklistTemplateSchema.safeParse({ name: "Modelo", items: [] })
-        .success,
+      checklistTemplateSchema.safeParse({ name: "Modelo", items: [] }).success,
     ).toBe(false);
   });
 

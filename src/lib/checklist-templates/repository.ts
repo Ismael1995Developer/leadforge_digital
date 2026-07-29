@@ -9,7 +9,10 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import { BUILTIN_CHECKLIST_TEMPLATES, getBuiltinChecklistTemplate } from "./templates";
+import {
+  BUILTIN_CHECKLIST_TEMPLATES,
+  getBuiltinChecklistTemplate,
+} from "./templates";
 import type { ChecklistTemplateDTO } from "./types";
 import type {
   ChecklistTemplateInput,

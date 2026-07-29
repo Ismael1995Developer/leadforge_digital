@@ -8,7 +8,6 @@ import {
   CalendarDays,
   ArrowRightCircle,
   Building2,
-  ListTodo,
   BellRing,
   ChevronRight,
 } from "lucide-react";
@@ -21,7 +20,6 @@ import type { MeuDiaItem, MeuDiaResult } from "@/lib/dashboard/repository";
 import type { RadarReminder, RadarSeverity } from "@/lib/dashboard/radar";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { ALL_STAGE_LABELS } from "@/lib/projetos/config";
-import { WhatsAppLauncherCard } from "@/components/panel/whatsapp/WhatsAppLauncherCard";
 
 const PRIORITY_DOT: Record<Priority, string> = {
   LOW: "bg-navy-100/40",
@@ -323,18 +321,6 @@ export function MeuDia({
         </>
       )}
 
-      <div className="mt-4">
-        <WhatsAppLauncherCard />
-      </div>
-
-      <button
-        type="button"
-        onClick={goToBoard}
-        className="mt-6 inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
-      >
-        <ListTodo className="h-4 w-4" />
-        Abrir {space.nav.board.toLowerCase()}
-      </button>
     </div>
   );
 }

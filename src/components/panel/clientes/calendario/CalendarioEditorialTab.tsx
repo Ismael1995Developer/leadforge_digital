@@ -11,15 +11,24 @@ import {
 import type { ContentPostDTO } from "@/lib/calendario-editorial/types";
 import { CalendarioGrid } from "./CalendarioGrid";
 import { PostFormModal } from "./PostFormModal";
+import { PlanejamentoButtons } from "./planejamento/PlanejamentoButtons";
 
 interface CalendarioEditorialTabProps {
   clientId: string;
+  clientName: string;
+  clientProfile: {
+    segment?: string | null;
+    city?: string | null;
+    state?: string | null;
+  };
 }
 
 const YEAR_RANGE = 2; // anos pra trás/frente do ano atual no seletor
 
 export function CalendarioEditorialTab({
   clientId,
+  clientName,
+  clientProfile,
 }: CalendarioEditorialTabProps) {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -125,6 +134,15 @@ export function CalendarioEditorialTab({
 
   return (
     <div>
+      <PlanejamentoButtons
+        clientId={clientId}
+        clientName={clientName}
+        clientProfile={clientProfile}
+        year={year}
+        month={month}
+        onPlanApplied={fetchPosts}
+      />
+
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button

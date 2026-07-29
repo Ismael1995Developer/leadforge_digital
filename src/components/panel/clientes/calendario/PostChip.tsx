@@ -3,7 +3,7 @@
 import { Film } from "lucide-react";
 import type { ContentPostDTO } from "@/lib/calendario-editorial/types";
 import { NETWORK_LABELS } from "@/lib/calendario-editorial/types";
-import { networkIcon, MeetingIcon } from "./icons";
+import { formatIcon, MeetingIcon } from "./icons";
 
 interface PostChipProps {
   post: ContentPostDTO;
@@ -21,7 +21,9 @@ const MEETING_CLS = "border-amber-400/30 bg-amber-400/10 text-amber-200";
 
 export function PostChip({ post, onClick }: PostChipProps) {
   const isMeeting = post.type === "REUNIAO";
-  const Icon = isMeeting ? MeetingIcon : networkIcon(post.network);
+  const Icon = isMeeting
+    ? MeetingIcon
+    : formatIcon(post.postType, post.network);
   const label = isMeeting
     ? post.description || "Reunião"
     : (post.network ? NETWORK_LABELS[post.network] : null) ||

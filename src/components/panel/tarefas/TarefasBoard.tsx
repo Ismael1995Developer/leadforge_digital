@@ -212,7 +212,9 @@ function Column({
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
             <Inbox className="h-5 w-5 text-navy-100/15" />
             <p className="text-[11px] text-navy-100/30">
-              {totalRaw === 0 ? "Nenhuma tarefa aqui" : "Nada com esses filtros"}
+              {totalRaw === 0
+                ? "Nenhuma tarefa aqui"
+                : "Nada com esses filtros"}
             </p>
           </div>
         )}
@@ -294,7 +296,11 @@ export function TarefasBoard({
   const [sort, setSort] = useState<TaskSortKey>(initialUrlState.sort);
 
   useEffect(() => {
-    const next = encodeBoardStateToParams(searchParams, { q: query, sort, filters });
+    const next = encodeBoardStateToParams(searchParams, {
+      q: query,
+      sort,
+      filters,
+    });
     const nextStr = next.toString();
     if (nextStr !== searchParams.toString()) {
       router.replace(nextStr ? `${pathname}?${nextStr}` : pathname, {
@@ -381,7 +387,8 @@ export function TarefasBoard({
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
-    for (const s of statuses) for (const t of board[s]) for (const tag of t.tags) set.add(tag);
+    for (const s of statuses)
+      for (const t of board[s]) for (const tag of t.tags) set.add(tag);
     return [...set].sort((a, b) => a.localeCompare(b, "pt-BR"));
   }, [board, statuses]);
 
@@ -414,7 +421,10 @@ export function TarefasBoard({
       if (query.trim()) list = list.filter((t) => taskMatchesQuery(t, query));
       list = applyTaskFilters(list, filters);
 
-      if (space.board.doneStatuses.includes(status) && hideOldDone.has(status)) {
+      if (
+        space.board.doneStatuses.includes(status) &&
+        hideOldDone.has(status)
+      ) {
         const before = list.length;
         list = list.filter((t) => !isCompletedOlderThan(t, HIDE_OLD_DONE_DAYS));
         hiddenOldCounts[status] = before - list.length;
@@ -427,7 +437,15 @@ export function TarefasBoard({
       next[status] = sortTasks(list, sort);
     }
     return { board: next, hiddenOldCounts };
-  }, [board, statuses, query, filters, sort, hideOldDone, space.board.doneStatuses]);
+  }, [
+    board,
+    statuses,
+    query,
+    filters,
+    sort,
+    hideOldDone,
+    space.board.doneStatuses,
+  ]);
 
   const findContainer = (id: string): TaskStatus | undefined => {
     if (statuses.includes(id as TaskStatus)) return id as TaskStatus;

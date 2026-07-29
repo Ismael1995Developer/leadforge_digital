@@ -118,7 +118,8 @@ export const BUILTIN_CHECKLIST_TEMPLATES: ChecklistTemplateDTO[] = [
   {
     ref: "cadastro-produto",
     name: "Cadastro ou atualização de produto",
-    description: "Conferência de dados, imagens e integração antes de publicar.",
+    description:
+      "Conferência de dados, imagens e integração antes de publicar.",
     category: "Produto",
     builtin: true,
     active: true,

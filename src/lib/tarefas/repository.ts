@@ -237,7 +237,9 @@ export async function updateTask(
 ): Promise<TaskDTO> {
   const existing = await getTask(id, spaceOverride);
   if (!existing) throw new NotFoundError("Tarefa não encontrada");
-  const space = spaceOverride ? getSpace(spaceOverride) : await getActiveSpace();
+  const space = spaceOverride
+    ? getSpace(spaceOverride)
+    : await getActiveSpace();
   const completedAt = resolveCompletedAt(space, existing.status, input.status);
 
   const t = await prisma.task.update({

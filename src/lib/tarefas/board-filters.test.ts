@@ -141,7 +141,12 @@ describe("isCompletedOlderThan", () => {
 describe("applyTaskFilters", () => {
   const tasks = [
     makeTask({ id: "t1", priority: "URGENT", assigneeId: "u1", tags: ["bug"] }),
-    makeTask({ id: "t2", priority: "LOW", assigneeId: "u2", tags: ["feature"] }),
+    makeTask({
+      id: "t2",
+      priority: "LOW",
+      assigneeId: "u2",
+      tags: ["feature"],
+    }),
     makeTask({
       id: "t3",
       priority: "MEDIUM",
@@ -299,11 +304,7 @@ describe("sortTasks", () => {
   const list = [a, b, c];
 
   it("manual preserva a ordem recebida (posição salva)", () => {
-    expect(sortTasks(list, "manual").map((t) => t.id)).toEqual([
-      "a",
-      "b",
-      "c",
-    ]);
+    expect(sortTasks(list, "manual").map((t) => t.id)).toEqual(["a", "b", "c"]);
   });
 
   it("não muta o array original", () => {
@@ -329,27 +330,15 @@ describe("sortTasks", () => {
   });
 
   it("prazo mais distante primeiro; sem prazo continua no fim", () => {
-    expect(sortTasks(list, "dueFar").map((t) => t.id)).toEqual([
-      "a",
-      "b",
-      "c",
-    ]);
+    expect(sortTasks(list, "dueFar").map((t) => t.id)).toEqual(["a", "b", "c"]);
   });
 
   it("mais recentes primeiro (por createdAt)", () => {
-    expect(sortTasks(list, "newest").map((t) => t.id)).toEqual([
-      "b",
-      "c",
-      "a",
-    ]);
+    expect(sortTasks(list, "newest").map((t) => t.id)).toEqual(["b", "c", "a"]);
   });
 
   it("mais antigas primeiro (por createdAt)", () => {
-    expect(sortTasks(list, "oldest").map((t) => t.id)).toEqual([
-      "a",
-      "c",
-      "b",
-    ]);
+    expect(sortTasks(list, "oldest").map((t) => t.id)).toEqual(["a", "c", "b"]);
   });
 
   it("atualizadas recentemente primeiro (por updatedAt)", () => {
@@ -415,9 +404,7 @@ describe("encode/decodeBoardStateFromParams", () => {
   });
 
   it("ignora um valor de sort desconhecido (cai pra manual)", () => {
-    const decoded = decodeBoardStateFromParams(
-      new URLSearchParams("sort=xyz"),
-    );
+    const decoded = decodeBoardStateFromParams(new URLSearchParams("sort=xyz"));
     expect(decoded.sort).toBe("manual");
   });
 });

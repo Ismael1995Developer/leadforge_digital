@@ -183,15 +183,18 @@ export function sortTasks(tasks: TaskDTO[], sort: TaskSortKey): TaskDTO[] {
       });
     case "newest":
       return copy.sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
     case "oldest":
       return copy.sort(
-        (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+        (a, b) =>
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
       );
     case "updatedRecent":
       return copy.sort(
-        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+        (a, b) =>
+          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
       );
     case "az":
       return copy.sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));

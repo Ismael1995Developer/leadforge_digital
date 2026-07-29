@@ -71,9 +71,9 @@ describe("tags", () => {
 
   it("rejeita mais de 20 etiquetas", () => {
     const tags = Array.from({ length: 21 }, (_, i) => `tag${i}`);
-    expect(
-      createTaskSchema.safeParse({ title: "Tarefa", tags }).success,
-    ).toBe(false);
+    expect(createTaskSchema.safeParse({ title: "Tarefa", tags }).success).toBe(
+      false,
+    );
   });
 
   it("rejeita etiqueta vazia", () => {

@@ -13,6 +13,8 @@ import {
   Share2,
   Handshake,
   PartyPopper,
+  Clapperboard,
+  CircleDot,
   type LucideIcon,
 } from "lucide-react";
 
@@ -31,6 +33,21 @@ export function networkIcon(network: string | null | undefined): LucideIcon {
     default:
       return Share2;
   }
+}
+
+/**
+ * Ícone por formato do post (Reels/Stories têm ícone próprio — o resto
+ * segue o ícone do canal). `postType` é texto livre; casa pelo prefixo pra
+ * tolerar variações ("Reels"/"reel"...) sem exigir um enum aqui.
+ */
+export function formatIcon(
+  postType: string | null | undefined,
+  network: string | null | undefined,
+): LucideIcon {
+  const t = (postType ?? "").toLowerCase();
+  if (t.startsWith("reel")) return Clapperboard;
+  if (t.startsWith("stor")) return CircleDot;
+  return networkIcon(network);
 }
 
 /** Ícone de reunião (item type=REUNIAO). */

@@ -404,7 +404,15 @@ export function ClienteDetail({
       )}
 
       {tab === "calendario" && showCalendario ? (
-        <CalendarioEditorialTab clientId={client.id} />
+        <CalendarioEditorialTab
+          clientId={client.id}
+          clientName={client.companyName}
+          clientProfile={{
+            segment: client.segment,
+            city: client.city,
+            state: client.state,
+          }}
+        />
       ) : tab === "publicacoes" && showCalendario ? (
         <PublicacoesTab clientId={client.id} />
       ) : tab === "integracoes" && showCalendario ? (

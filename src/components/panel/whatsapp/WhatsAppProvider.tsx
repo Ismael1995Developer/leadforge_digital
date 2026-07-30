@@ -61,6 +61,8 @@ interface WhatsAppContextValue {
   setViewing: (value: boolean) => void;
   /** Se o usuário logado é admin (pode conectar/desconectar números). */
   isAdmin: boolean;
+  /** Id do usuário logado — usado pra decidir se ele é autor de uma nota interna (editar/apagar). */
+  currentUserId: string;
   /** Contas (espaços) que o usuário pode ver. */
   accountIds: SpaceId[];
   labelOf: (id: SpaceId) => string;
@@ -151,9 +153,11 @@ export function useWhatsApp(): WhatsAppContextValue {
 export function WhatsAppProvider({
   children,
   isAdmin,
+  currentUserId,
 }: {
   children: React.ReactNode;
   isAdmin: boolean;
+  currentUserId: string;
 }) {
   const [accountIds, setAccountIds] = useState<SpaceId[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>({});
@@ -645,6 +649,7 @@ export function WhatsAppProvider({
       viewing,
       setViewing,
       isAdmin,
+      currentUserId,
       accountIds,
       labelOf: (id) => sessions[id]?.displayName || labels[id] || id,
       statusOf: (id) => sessions[id]?.status ?? "unknown",
@@ -691,6 +696,7 @@ export function WhatsAppProvider({
     [
       viewing,
       isAdmin,
+      currentUserId,
       accountIds,
       labels,
       sessions,

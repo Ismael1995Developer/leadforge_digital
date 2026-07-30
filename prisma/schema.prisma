@@ -1855,6 +1855,13 @@ model WaMessage {
   deleted      Boolean  @default(false) // apagada/revogada para todos — nunca desmarca
   reactions    Json? // WaReaction[]
   linkPreview  Json? // WaLinkPreview
+  // Localização recebida (type: "location") — nulos em mensagens antigas
+  // (coordenada era descartada na extração do gateway antes desta mudança) e
+  // em qualquer mensagem que não seja de localização.
+  latitude        Float?
+  longitude       Float?
+  locationName    String?
+  locationAddress String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1896,16 +1903,23 @@ model WaInboxConversation {
 }
 
 model WaInboxNote {
-  id         String    @id @default(cuid())
-  tenantId   String    @default("leadforge")
-  space      String
-  chatJid    String
-  authorId   String?
-  authorName String?
-  text       String    @db.Text
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  deletedAt  DateTime?
+  id          String    @id @default(cuid())
+  tenantId    String    @default("leadforge")
+  space       String
+  chatJid     String
+  authorId    String?
+  authorName  String?
+  text        String    @db.Text
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  // Preenchidos só quando a nota é de fato editada/apagada por alguém — nunca
+  // pelo sync automático (que não toca este model). Distintos de
+  // createdAt/updatedAt/deletedAt pra não confundir "quando foi tocado" com
+  // "quem editou/apagou".
+  editedById  String?
+  editedAt    DateTime?
+  deletedAt   DateTime?
+  deletedById String?
 
   @@index([tenantId, space, chatJid, createdAt])
 }

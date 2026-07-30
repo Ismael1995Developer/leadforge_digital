@@ -329,6 +329,10 @@ function messageCreateData(
     linkPreview: (m.linkPreview ?? undefined) as
       | Prisma.InputJsonValue
       | undefined,
+    latitude: m.latitude ?? null,
+    longitude: m.longitude ?? null,
+    locationName: m.locationName ?? null,
+    locationAddress: m.locationAddress ?? null,
   };
 }
 
@@ -382,16 +386,94 @@ export function messageToWire(row: WaMessageRow): WaMessage {
     reactions: (row.reactions as unknown as WaReaction[] | null) ?? undefined,
     linkPreview:
       (row.linkPreview as unknown as WaLinkPreview | null) ?? undefined,
+    latitude: row.latitude ?? undefined,
+    longitude: row.longitude ?? undefined,
+    locationName: row.locationName ?? undefined,
+    locationAddress: row.locationAddress ?? undefined,
   };
 }
 
+export interface ChatListFilters {
+  /** Busca textual (nome, nome customizado, texto da última mensagem). */
+  q?: string;
+  unreadOnly?: boolean;
+  /**
+   * Restringe aos jids deste conjunto — usado quando há filtro por
+   * status/departamento/responsável/tag, que vivem em `WaInboxConversation`
+   * (ver `findChatJidsByInboxFilters` em `inbox/repository.ts`); esta função
+   * não conhece esse model, mantendo a separação já existente entre os dois
+   * módulos.
+   */
+  chatJidIn?: string[];
+  /** Cursor de paginação (epoch em segundos, mesmo padrão de `listMessages`/`before`) — só chats com `lastMessageAt` anterior a este instante. */
+  before?: number;
+  /** Filtro de período (epoch em segundos) — só chats com `lastMessageAt` neste instante ou depois. Distinto de `before`: não é cursor de paginação, é limite inferior do período escolhido. */
+  since?: number;
+  /** Presença deste campo ativa a paginação (`take`); ausente = comportamento
+   *  histórico (devolve tudo numa query só, usado pela lista ao vivo do
+   *  WhatsAppProvider — nunca muda de página). */
+  limit?: number;
+}
+
+export interface ChatListPage {
+  chats: WaChat[];
+  /** `lastMessageAt` (epoch em segundos) do último item da página, ou `null` quando não há mais. */
+  nextCursor: number | null;
+}
+
 /** Conversas não-arquivadas e arquivadas (o client filtra a exibição); exclui soft-deleted. */
-export async function listChats(space: string): Promise<WaChat[]> {
+export async function listChats(
+  space: string,
+  filters: ChatListFilters = {},
+): Promise<ChatListPage> {
+  const where: Prisma.WaChatWhereInput = {
+    tenantId: TENANT_ID,
+    space,
+    deletedAt: null,
+  };
+  if (filters.chatJidIn) where.jid = { in: filters.chatJidIn };
+  if (filters.unreadOnly) where.unread = { gt: 0 };
+  if (filters.q?.trim()) {
+    const q = filters.q.trim();
+    where.OR = [
+      { name: { contains: q, mode: "insensitive" } },
+      { customName: { contains: q, mode: "insensitive" } },
+      { lastText: { contains: q, mode: "insensitive" } },
+    ];
+  }
+  if (filters.before || filters.since) {
+    where.lastMessageAt = {
+      ...(filters.before ? { lt: new Date(filters.before * 1000) } : {}),
+      ...(filters.since ? { gte: new Date(filters.since * 1000) } : {}),
+    };
+  }
+
+  // Sem `limit` explícito: comportamento idêntico ao anterior (tudo numa
+  // query só, sem paginação) — é o caminho usado pela lista ao vivo.
+  if (filters.limit === undefined) {
+    const rows = await prisma.waChat.findMany({
+      where,
+      orderBy: { lastMessageAt: "desc" },
+    });
+    return { chats: rows.map(chatToWire), nextCursor: null };
+  }
+
+  const limit = Math.min(Math.max(filters.limit, 1), 100);
   const rows = await prisma.waChat.findMany({
-    where: { tenantId: TENANT_ID, space, deletedAt: null },
+    where,
     orderBy: { lastMessageAt: "desc" },
+    take: limit + 1,
   });
-  return rows.map(chatToWire);
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+  return {
+    chats: page.map(chatToWire),
+    nextCursor:
+      hasMore && last?.lastMessageAt
+        ? Math.floor(last.lastMessageAt.getTime() / 1000)
+        : null,
+  };
 }
 
 /** Mesmo filtro/ordenação de gateway/src/store.ts `getContacts()`. */

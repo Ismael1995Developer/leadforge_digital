@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { checkQuotaAfterEdits, resolveContentQuotas } from "./quota-resolution";
+import {
+  applyManualQuotaPatch,
+  checkQuotaAfterEdits,
+  resolveContentQuotas,
+} from "./quota-resolution";
 import type { ContentQuotas } from "./types";
 
 describe("resolveContentQuotas", () => {
@@ -139,6 +143,56 @@ describe("checkQuotaAfterEdits (cenário 11 — edição antes de salvar)", () =
       format: "REELS",
       expected: 1,
       actual: 0,
+    });
+  });
+});
+
+describe("applyManualQuotaPatch (Etapa 2 do wizard 'Criar sem IA')", () => {
+  it("preenche storiesMode e source por padrão na primeira edição", () => {
+    const result = applyManualQuotaPatch({}, { posts: 8 }, false);
+
+    expect(result).toMatchObject({
+      posts: 8,
+      storiesMode: "individual",
+      source: "manual",
+      manuallyAdjusted: true,
+    });
+  });
+
+  it("usa source 'contract' quando as quantidades vieram do contrato", () => {
+    const result = applyManualQuotaPatch({}, { posts: 8 }, true);
+    expect(result.source).toBe("contract");
+  });
+
+  it("preserva o storiesMode/source já definidos em vez de sobrescrever", () => {
+    const current = {
+      storiesMode: "sequence" as const,
+      source: "contract" as const,
+    };
+    const result = applyManualQuotaPatch(current, { posts: 5 }, false);
+
+    expect(result.storiesMode).toBe("sequence");
+    expect(result.source).toBe("contract");
+  });
+
+  it("sempre marca manuallyAdjusted como true após qualquer edição", () => {
+    const result = applyManualQuotaPatch(
+      { manuallyAdjusted: false },
+      { carousels: 2 },
+      false,
+    );
+    expect(result.manuallyAdjusted).toBe(true);
+  });
+
+  it("mescla o patch sobre o estado atual sem perder outros campos", () => {
+    const current = { posts: 8, carousels: 2, reels: 4, stories: 12 };
+    const result = applyManualQuotaPatch(current, { posts: 10 }, false);
+
+    expect(result).toMatchObject({
+      posts: 10,
+      carousels: 2,
+      reels: 4,
+      stories: 12,
     });
   });
 });

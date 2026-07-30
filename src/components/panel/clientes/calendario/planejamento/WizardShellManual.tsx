@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ChevronLeft, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, Loader2, Sparkles, X } from "lucide-react";
 import * as api from "@/lib/planejamento-editorial/client";
+import { manualWizardAnswersSchema } from "@/lib/planejamento-editorial/manual-validation";
 import {
-  manualDatasSazonaisSchema,
-  manualDistribuicaoSchema,
-  manualObjetivosPilaresSchema,
-  manualPeriodoSchema,
-  manualQuotasSchema,
-  manualTemasSchema,
-} from "@/lib/planejamento-editorial/manual-validation";
+  createInteractionGate,
+  getNextManualWizardStep,
+  getPreviousManualWizardStep,
+  MANUAL_WIZARD_STEP_COUNT,
+  validateManualWizardStep,
+  type ManualWizardStep,
+} from "@/lib/planejamento-editorial/manual-wizard-navigation";
 import type {
   ManualDistribuicaoAnswers,
   ManualObjetivosPilaresAnswers,
@@ -74,7 +75,7 @@ export function WizardShellManual({
   onClose,
   onConfirmed,
 }: WizardShellManualProps) {
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState<ManualWizardStep>(1);
   const [phase, setPhase] = useState<Phase>("wizard");
   const [genError, setGenError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<DistributionConflict | null>(null);
@@ -126,6 +127,8 @@ export function WizardShellManual({
     blockedDates: [],
     reservedDates: [],
   });
+  const navigationGateRef = useRef(createInteractionGate());
+  const submitGateRef = useRef(createInteractionGate());
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
@@ -134,19 +137,27 @@ export function WizardShellManual({
     };
   }, []);
 
+  useEffect(() => {
+    navigationGateRef.current.release();
+  }, [step]);
+
   const patch = <T extends object>(
     setter: (fn: (prev: Partial<T>) => Partial<T>) => void,
     value: Partial<T>,
   ) => setter((prev) => ({ ...prev, ...value }));
 
-  const stepValid: Record<number, boolean> = {
-    1: manualPeriodoSchema.safeParse(periodo).success,
-    2: manualQuotasSchema.safeParse(quotas).success,
-    3: manualObjetivosPilaresSchema.safeParse(objetivosPilares).success,
-    4: manualTemasSchema.safeParse(temas).success,
-    5: manualDatasSazonaisSchema.safeParse(datasSazonais).success,
-    6: manualDistribuicaoSchema.safeParse(distribuicao).success,
-  };
+  const currentStepValidation = validateManualWizardStep(step, {
+    periodo,
+    quotas,
+    objetivosPilares,
+    temas,
+    datasSazonais,
+    distribuicao,
+  });
+  const isStepValid = currentStepValidation.isValid;
+  const isLoading = phase === "montando";
+  const canProceed = isStepValid && !isLoading;
+  const validationMessageId = `manual-step-${step}-validation`;
 
   const isDirty =
     step > 1 ||
@@ -161,13 +172,19 @@ export function WizardShellManual({
     onClose();
   };
 
-  const goNext = () => setStep((s) => Math.min(s + 1, STEP_TITLES.length));
-  const goBack = () => {
+  const handleNext = () => {
+    if (!canProceed || !navigationGateRef.current.tryEnter()) return;
+    setStep((current) => getNextManualWizardStep(current));
+  };
+
+  const handleBack = () => {
+    if (isLoading) return;
     if (step === 1) {
       requestClose();
       return;
     }
-    setStep((s) => Math.max(s - 1, 1));
+    if (!navigationGateRef.current.tryEnter()) return;
+    setStep((current) => getPreviousManualWizardStep(current));
   };
 
   const buildAnswers = () => ({
@@ -185,19 +202,26 @@ export function WizardShellManual({
   });
 
   const runBuild = async () => {
+    if (!submitGateRef.current.tryEnter()) return;
+
+    const parsedAnswers = manualWizardAnswersSchema.safeParse(buildAnswers());
+    if (!parsedAnswers.success) {
+      setGenError(
+        "Algumas informações do planejamento ficaram inválidas. Revise as etapas e tente novamente.",
+      );
+      setPhase("erro");
+      submitGateRef.current.release();
+      return;
+    }
+
     setPhase("montando");
     setGenError(null);
     setConflict(null);
     try {
-      const answers = buildAnswers();
-      const result = await api.generateManualPlanDraft(clientId, {
-        periodo: answers.periodo,
-        quotas: answers.quotas as never,
-        objetivosPilares: answers.objetivosPilares,
-        temas: answers.temas,
-        datasSazonais: answers.datasSazonais as never,
-        distribuicao: answers.distribuicao,
-      });
+      const result = await api.generateManualPlanDraft(
+        clientId,
+        parsedAnswers.data,
+      );
 
       if (!result.ok) {
         setConflict(result.conflict);
@@ -216,7 +240,14 @@ export function WizardShellManual({
           : "Não foi possível montar o planejamento.",
       );
       setPhase("erro");
+    } finally {
+      submitGateRef.current.release();
     }
+  };
+
+  const handleSubmit = () => {
+    if (!canProceed) return;
+    void runBuild();
   };
 
   const applyRelaxation = (option: ConflictRelaxationOption) => {
@@ -458,35 +489,64 @@ export function WizardShellManual({
           )}
         </div>
 
-        {phase === "wizard" && !confirmingClose && (
-          <div className="flex items-center justify-between border-t border-white/10 px-6 py-4">
+        {(phase === "wizard" || phase === "montando") && !confirmingClose && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-white/10 px-6 py-4">
             <button
               type="button"
-              onClick={goBack}
-              className="flex items-center gap-1.5 rounded-lg border border-white/10 px-4 py-2 text-sm text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+              onClick={handleBack}
+              disabled={isLoading}
+              className="flex items-center gap-1.5 rounded-lg border border-white/10 px-4 py-2 text-sm text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ChevronLeft className="h-4 w-4" />
               {step === 1 ? "Cancelar" : "Voltar"}
             </button>
-            {step < STEP_TITLES.length ? (
-              <button
-                type="button"
-                onClick={goNext}
-                disabled={!stepValid[step]}
-                className="rounded-lg bg-gradient-to-br from-cyan-500 to-emerald-500 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.01] active:scale-95 disabled:opacity-40 disabled:hover:scale-100"
-              >
-                Avançar
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={runBuild}
-                disabled={!stepValid[6]}
-                className="flex items-center gap-2 rounded-lg bg-gradient-to-br from-cyan-500 to-emerald-500 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.01] active:scale-95 disabled:opacity-40"
-              >
-                Montar planejamento
-              </button>
-            )}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+              {phase === "wizard" && !isStepValid && (
+                <p
+                  id={validationMessageId}
+                  role="status"
+                  aria-live="polite"
+                  className="max-w-md text-right text-xs text-amber-300"
+                >
+                  {currentStepValidation.message}
+                </p>
+              )}
+              {step < MANUAL_WIZARD_STEP_COUNT ? (
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  disabled={!canProceed}
+                  aria-disabled={!canProceed}
+                  aria-describedby={
+                    isStepValid ? undefined : validationMessageId
+                  }
+                  className="rounded-lg bg-gradient-to-br from-cyan-500 to-emerald-500 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-navy-900 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
+                >
+                  Avançar
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSubmit}
+                  disabled={!canProceed}
+                  aria-disabled={!canProceed}
+                  aria-busy={isLoading}
+                  aria-describedby={
+                    isStepValid ? undefined : validationMessageId
+                  }
+                  className="flex min-w-48 items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-cyan-500 to-emerald-500 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-navy-900 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
+                >
+                  {isLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Montando...
+                    </>
+                  ) : (
+                    "Montar planejamento"
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

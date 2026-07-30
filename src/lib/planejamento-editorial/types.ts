@@ -306,4 +306,8 @@ export interface ClientDocumentDTO {
   supersedesId: string | null;
   generatedAt: string;
   createdById: string | null;
+  /** Nome de quem gerou (resolvido de `User.name` a partir de `createdById`) — null quando o usuário não existe mais ou o documento não tem autor. */
+  createdByName?: string | null;
+  /** Extraído de `formatOptions` (snapshot das opções usadas na geração) — null quando ausente (documentos antigos). */
+  detailLevel?: "resumido" | "detalhado" | null;
 }

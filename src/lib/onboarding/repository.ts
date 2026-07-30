@@ -204,3 +204,24 @@ export async function getOnboardingDocumentForDownload(
   });
   return doc ? { doc } : null;
 }
+
+/**
+ * Logotipo mais recente do cliente (dentre todas as submissões de
+ * Onboarding vinculadas a ele) — única fonte de "logo do cliente" hoje, já
+ * que `Client` não tem campo próprio de logo. Usado pela exportação do
+ * Planejamento Editorial (ver `pdf-assets.ts`).
+ */
+export async function getClientLatestLogo(
+  clientId: string,
+): Promise<{ filePath: string; mimeType: string } | null> {
+  const space = await getActiveSpaceId();
+  const doc = await prisma.onboardingDocument.findFirst({
+    where: {
+      kind: "logotipo",
+      submission: { clientId, tenantId: TENANT_ID, space },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { filePath: true, mimeType: true },
+  });
+  return doc ?? null;
+}

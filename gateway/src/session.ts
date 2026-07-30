@@ -800,7 +800,17 @@ export class WaSession {
     const fromMe = Boolean(msg.key?.fromMe);
     const id = msg.key?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const timestamp = toNum(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
-    const { text, type, mimetype, fileName, linkPreview } = extractContent(msg);
+    const {
+      text,
+      type,
+      mimetype,
+      fileName,
+      linkPreview,
+      latitude,
+      longitude,
+      locationName,
+      locationAddress,
+    } = extractContent(msg);
     const pushName = msg.pushName ?? undefined;
     const ctx = extractContextInfo(msg);
     const quotedMeta = ctx?.stanzaId
@@ -818,6 +828,10 @@ export class WaSession {
       mimetype,
       fileName,
       linkPreview,
+      latitude,
+      longitude,
+      locationName,
+      locationAddress,
       ...quotedMeta,
     };
     // Cacheia toda mensagem (não só mídia) — necessário para citar/encaminhar/
@@ -1231,7 +1245,8 @@ export class WaSession {
     await this.throttle();
     const sent = await this.sock.sendMessage(toJid, { forward: raw });
 
-    const { text, type, mimetype, fileName } = extractContent(raw);
+    const { text, type, mimetype, fileName, latitude, longitude, locationName, locationAddress } =
+      extractContent(raw);
     const waId = sent?.key?.id ?? `${Date.now()}`;
     if (sent) this.cacheRaw(waId, sent);
 
@@ -1244,6 +1259,10 @@ export class WaSession {
       type,
       mimetype,
       fileName,
+      latitude,
+      longitude,
+      locationName,
+      locationAddress,
     };
     this.store.addMessage(waMsg);
 
@@ -1589,12 +1608,16 @@ function extractLinkPreview(ext: {
   };
 }
 
-function extractContent(msg: WAMessage): {
+export function extractContent(msg: WAMessage): {
   text: string;
   type: WaMessageType;
   mimetype?: string;
   fileName?: string;
   linkPreview?: WaLinkPreview;
+  latitude?: number;
+  longitude?: number;
+  locationName?: string;
+  locationAddress?: string;
 } {
   const m = msg.message;
   if (!m) return { text: "", type: "other" };
@@ -1654,7 +1677,17 @@ function extractContent(msg: WAMessage): {
       type: "sticker",
       mimetype: m.stickerMessage.mimetype ?? undefined,
     };
-  if (m.locationMessage) return { text: "", type: "location" };
+  if (m.locationMessage) {
+    const loc = m.locationMessage;
+    return {
+      text: "",
+      type: "location",
+      latitude: loc.degreesLatitude ?? undefined,
+      longitude: loc.degreesLongitude ?? undefined,
+      locationName: loc.name ?? undefined,
+      locationAddress: loc.address ?? undefined,
+    };
+  }
   if (m.contactMessage || m.contactsArrayMessage)
     return { text: "", type: "contact" };
   return { text: "", type: "other" };

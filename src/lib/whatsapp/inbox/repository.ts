@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
-import { BadRequestError } from "@/lib/api";
+import { z } from "zod";
+import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import type { AuthUser } from "@/lib/auth-guard";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -76,6 +77,7 @@ type InboxNoteRow = {
   text: string;
   createdAt: Date;
   updatedAt: Date;
+  editedAt: Date | null;
 };
 
 type InboxTagRow = {
@@ -171,7 +173,16 @@ function toNote(row: InboxNoteRow): WaInboxNote {
     text: row.text,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    editedAt: row.editedAt ? row.editedAt.toISOString() : undefined,
   };
+}
+
+/** Autor da nota ou admin — mesma regra pra editar e apagar. Pura, testável isolada. */
+export function canModifyNote(
+  note: { authorId: string | null | undefined },
+  actor: Pick<AuthUser, "id" | "role">,
+): boolean {
+  return note.authorId === actor.id || actor.role === "admin";
 }
 
 function toTag(row: InboxTagRow): WaInboxTag {
@@ -201,6 +212,48 @@ function normalizeBusinessHours(value: unknown): WaBusinessDay[] {
     })
     .filter((day): day is WaBusinessDay => Boolean(day));
   return days.length === 7 ? days : DEFAULT_BUSINESS_HOURS;
+}
+
+function parseMinutes(value: string): number {
+  const [hours, minutes] = value.split(":").map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return 0;
+  return hours * 60 + minutes;
+}
+
+/**
+ * Validação estrita do horário comercial enviado pelo usuário — usada só no
+ * caminho de escrita (`updateInboxSettings`). Ao contrário de
+ * `normalizeBusinessHours` (usada na leitura, sempre tolerante a dado antigo/
+ * malformado), aqui um formato inválido vira erro 400 claro em vez de cair
+ * silenciosamente nos defaults inteiros.
+ */
+const businessDaySchema = z
+  .object({
+    weekday: z.number().int().min(0).max(6),
+    enabled: z.boolean(),
+    start: z.string().regex(/^\d{2}:\d{2}$/, "Horário inválido (use HH:MM)."),
+    end: z.string().regex(/^\d{2}:\d{2}$/, "Horário inválido (use HH:MM)."),
+  })
+  .refine(
+    (day) => !day.enabled || parseMinutes(day.start) !== parseMinutes(day.end),
+    { message: "Horário de início e fim não podem ser iguais." },
+  );
+
+const businessHoursSchema = z
+  .array(businessDaySchema)
+  .length(7, "Informe os 7 dias da semana.")
+  .refine((days) => new Set(days.map((d) => d.weekday)).size === 7, {
+    message: "Cada dia da semana deve aparecer uma única vez.",
+  });
+
+function validateBusinessHoursInput(value: unknown): WaBusinessDay[] {
+  const result = businessHoursSchema.safeParse(value);
+  if (!result.success) {
+    throw new BadRequestError(
+      result.error.issues[0]?.message ?? "Horário comercial inválido.",
+    );
+  }
+  return result.data;
 }
 
 function toSettings(
@@ -248,8 +301,9 @@ export async function updateInboxSettings(
       awayEnabled: input.awayEnabled ?? false,
       awayMessage: input.awayMessage?.trim() || DEFAULT_AWAY_MESSAGE,
       timezone: input.timezone?.trim() || "America/Sao_Paulo",
-      businessHours: (input.businessHours ??
-        DEFAULT_BUSINESS_HOURS) as unknown as Prisma.InputJsonValue,
+      businessHours: (input.businessHours
+        ? validateBusinessHoursInput(input.businessHours)
+        : DEFAULT_BUSINESS_HOURS) as unknown as Prisma.InputJsonValue,
     },
     update: {
       departments,
@@ -263,7 +317,7 @@ export async function updateInboxSettings(
       businessHours:
         input.businessHours === undefined
           ? undefined
-          : (normalizeBusinessHours(
+          : (validateBusinessHoursInput(
               input.businessHours,
             ) as unknown as Prisma.InputJsonValue),
     },
@@ -448,6 +502,46 @@ export async function enrichChatsWithInbox(
   return chats.map((chat) => ({ ...chat, inbox: byJid.get(chat.id) }));
 }
 
+export interface InboxFilterInput {
+  status?: WaInboxStatus;
+  department?: string;
+  assigneeId?: string;
+  tag?: string;
+}
+
+/**
+ * Jids das conversas que batem com os filtros de atendimento (status,
+ * departamento, responsável, tag) — usa os índices já existentes em
+ * `WaInboxConversation` (`[tenantId,space,status,department]`,
+ * `[tenantId,space,assigneeId]`, GIN em `tagNames`). Devolve `null` quando
+ * nenhum filtro foi passado (sinal para o chamador de "não restringir").
+ */
+export async function findChatJidsByInboxFilters(
+  space: SpaceId,
+  filters: InboxFilterInput,
+): Promise<string[] | null> {
+  if (
+    !filters.status &&
+    !filters.department &&
+    !filters.assigneeId &&
+    !filters.tag
+  ) {
+    return null;
+  }
+  const rows = await prisma.waInboxConversation.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.department ? { department: filters.department } : {}),
+      ...(filters.assigneeId ? { assigneeId: filters.assigneeId } : {}),
+      ...(filters.tag ? { tagNames: { has: filters.tag } } : {}),
+    },
+    select: { chatJid: true },
+  });
+  return rows.map((row) => row.chatJid);
+}
+
 export async function listInboxTags(space: SpaceId): Promise<WaInboxTag[]> {
   const rows = await prisma.waInboxTag.findMany({
     where: { tenantId: TENANT_ID, space },
@@ -589,10 +683,69 @@ export async function addInboxNote(
   return toNote(note);
 }
 
-function parseMinutes(value: string): number {
-  const [hours, minutes] = value.split(":").map(Number);
-  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return 0;
-  return hours * 60 + minutes;
+async function loadOwnNote(
+  space: SpaceId,
+  chatJid: string,
+  noteId: string,
+  actor: AuthUser,
+) {
+  const note = await prisma.waInboxNote.findFirst({
+    where: { id: noteId, tenantId: TENANT_ID, space, chatJid, deletedAt: null },
+  });
+  if (!note) throw new NotFoundError("Nota não encontrada.");
+  if (!canModifyNote(note, actor)) {
+    throw new ForbiddenError(
+      "Só o autor ou um administrador pode alterar esta nota.",
+    );
+  }
+  return note;
+}
+
+export async function updateInboxNote(
+  space: SpaceId,
+  chatJid: string,
+  noteId: string,
+  text: string,
+  actor: AuthUser,
+): Promise<WaInboxNote> {
+  const clean = text.trim();
+  if (!clean) throw new BadRequestError("Nota obrigatoria.");
+  if (clean.length > 2000) throw new BadRequestError("Nota muito longa.");
+  await loadOwnNote(space, chatJid, noteId, actor);
+
+  const updated = await prisma.waInboxNote.update({
+    where: { id: noteId },
+    data: { text: clean, editedById: actor.id, editedAt: new Date() },
+  });
+  await createEvent({
+    space,
+    chatJid,
+    type: "note_updated",
+    actor,
+    payload: { noteId },
+  });
+  return toNote(updated);
+}
+
+export async function softDeleteInboxNote(
+  space: SpaceId,
+  chatJid: string,
+  noteId: string,
+  actor: AuthUser,
+): Promise<void> {
+  await loadOwnNote(space, chatJid, noteId, actor);
+
+  await prisma.waInboxNote.update({
+    where: { id: noteId },
+    data: { deletedAt: new Date(), deletedById: actor.id },
+  });
+  await createEvent({
+    space,
+    chatJid,
+    type: "note_deleted",
+    actor,
+    payload: { noteId },
+  });
 }
 
 function zonedParts(
@@ -622,5 +775,10 @@ export function isWithinBusinessHours(
   const { weekday, minutes } = zonedParts(date, settings.timezone);
   const day = settings.businessHours.find((item) => item.weekday === weekday);
   if (!day?.enabled) return false;
-  return minutes >= parseMinutes(day.start) && minutes <= parseMinutes(day.end);
+  const start = parseMinutes(day.start);
+  const end = parseMinutes(day.end);
+  // Intervalo que atravessa a meia-noite (ex.: 22:00–02:00) — a janela aberta
+  // é "depois do início OU antes do fim", não "entre início e fim".
+  if (end < start) return minutes >= start || minutes <= end;
+  return minutes >= start && minutes <= end;
 }

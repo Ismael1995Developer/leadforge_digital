@@ -91,6 +91,10 @@ function makeMessageRow(overrides: Partial<WaMessageRow> = {}): WaMessageRow {
     deleted: false,
     reactions: null,
     linkPreview: null,
+    latitude: null,
+    longitude: null,
+    locationName: null,
+    locationAddress: null,
     createdAt: new Date("2026-07-27T12:00:00Z"),
     updatedAt: new Date("2026-07-27T12:00:00Z"),
     ...overrides,
@@ -171,5 +175,29 @@ describe("messageToWire", () => {
       }),
     );
     expect(wire.reactions).toEqual(reactions);
+  });
+
+  it("preserva latitude/longitude/nome/endereço de uma mensagem de localização", () => {
+    const wire = messageToWire(
+      makeMessageRow({
+        type: "location",
+        latitude: -23.55052,
+        longitude: -46.633308,
+        locationName: "Praça da Sé",
+        locationAddress: "Praça da Sé - Sé, São Paulo - SP",
+      }),
+    );
+    expect(wire.latitude).toBe(-23.55052);
+    expect(wire.longitude).toBe(-46.633308);
+    expect(wire.locationName).toBe("Praça da Sé");
+    expect(wire.locationAddress).toBe("Praça da Sé - Sé, São Paulo - SP");
+  });
+
+  it("normaliza campos de localização null para undefined (mensagem que não é localização)", () => {
+    const wire = messageToWire(makeMessageRow({ type: "text" }));
+    expect(wire.latitude).toBeUndefined();
+    expect(wire.longitude).toBeUndefined();
+    expect(wire.locationName).toBeUndefined();
+    expect(wire.locationAddress).toBeUndefined();
   });
 });

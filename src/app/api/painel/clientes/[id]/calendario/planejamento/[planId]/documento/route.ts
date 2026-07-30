@@ -11,10 +11,13 @@ import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError, ForbiddenError, NotFoundError } from "@/lib/api";
 import { getClient } from "@/lib/clientes/repository";
 import {
+  computeNextDocumentVersion,
   createClientDocument,
   getPlanById,
 } from "@/lib/planejamento-editorial/repository";
 import { generateEditorialPlanPdf } from "@/lib/planejamento-editorial/pdf";
+import { buildPlanDocumentFileName } from "@/lib/planejamento-editorial/pdf-format";
+import { resolvePdfLogos } from "@/lib/planejamento-editorial/pdf-assets";
 import { DEFAULT_PDF_OPTIONS } from "@/lib/planejamento-editorial/pdf-options";
 import { saveUpload } from "@/lib/uploads/storage";
 
@@ -66,12 +69,28 @@ export async function POST(req: NextRequest, { params }: Params) {
       );
     }
 
-    const bytes = await generateEditorialPlanPdf(plan, parsed.data.options, {
-      companyName: client.companyName,
-      segment: client.segment,
-    });
+    // Versão calculada ANTES de gerar os bytes: entra no nome do arquivo e na
+    // capa do PDF ("Versão N"), e é reaproveitada (não recalculada) por
+    // createClientDocument.
+    const version = await computeNextDocumentVersion(
+      id,
+      parsed.data.supersedesId,
+    );
+    const logos = await resolvePdfLogos(id);
 
-    const fileName = `planejamento-${plan.year}-${String(plan.month).padStart(2, "0")}.pdf`;
+    const bytes = await generateEditorialPlanPdf(
+      plan,
+      parsed.data.options,
+      { companyName: client.companyName, segment: client.segment },
+      { logos, version },
+    );
+
+    const fileName = buildPlanDocumentFileName({
+      clientName: client.companyName,
+      year: plan.year,
+      month: plan.month,
+      version,
+    });
     const file = new File([new Uint8Array(bytes)], fileName, {
       type: "application/pdf",
     });
@@ -88,6 +107,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       formatOptions: parsed.data.options,
       createdById: user.id,
       supersedesId: parsed.data.supersedesId,
+      version,
     });
 
     return NextResponse.json(

@@ -32,18 +32,47 @@ export const DEFAULT_PDF_OPTIONS: EditorialPdfOptions = {
   detailLevel: "detalhado",
 };
 
+export type PdfOptionGroup = "capa" | "conteudo" | "encerramento";
+
+export const PDF_OPTION_GROUP_LABELS: Record<PdfOptionGroup, string> = {
+  capa: "Capa",
+  conteudo: "Conteúdo",
+  encerramento: "Encerramento",
+};
+
 export const PDF_OPTION_LABELS: {
   key: keyof EditorialPdfOptions;
   label: string;
+  group: PdfOptionGroup;
 }[] = [
-  { key: "includeCover", label: "Capa" },
-  { key: "includeClientLogo", label: "Logo do cliente" },
-  { key: "includeLeadforgeLogo", label: "Logo da LeadForge" },
-  { key: "includeStrategicSummary", label: "Resumo estratégico" },
-  { key: "includeMonthlyCalendar", label: "Calendário mensal" },
-  { key: "includeContentDescriptions", label: "Descrição dos conteúdos" },
-  { key: "includeReelScripts", label: "Roteiros de Reels" },
-  { key: "includeStorySequences", label: "Sequências de Stories" },
-  { key: "includeSeasonalDates", label: "Datas sazonais" },
-  { key: "includeApprovalArea", label: "Área para aprovação" },
+  { key: "includeCover", label: "Capa", group: "capa" },
+  { key: "includeClientLogo", label: "Logo do cliente", group: "capa" },
+  { key: "includeLeadforgeLogo", label: "Logo da LeadForge", group: "capa" },
+  {
+    key: "includeStrategicSummary",
+    label: "Resumo estratégico",
+    group: "conteudo",
+  },
+  {
+    key: "includeMonthlyCalendar",
+    label: "Calendário mensal",
+    group: "conteudo",
+  },
+  {
+    key: "includeContentDescriptions",
+    label: "Descrição dos conteúdos",
+    group: "conteudo",
+  },
+  { key: "includeReelScripts", label: "Roteiros de Reels", group: "conteudo" },
+  {
+    key: "includeStorySequences",
+    label: "Sequências de Stories",
+    group: "conteudo",
+  },
+  { key: "includeSeasonalDates", label: "Datas sazonais", group: "conteudo" },
+  {
+    key: "includeApprovalArea",
+    label: "Área para aprovação",
+    group: "encerramento",
+  },
 ];

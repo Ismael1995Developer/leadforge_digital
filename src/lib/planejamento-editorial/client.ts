@@ -146,6 +146,20 @@ export async function generatePlanDocument(
   );
 }
 
+export interface PdfLogoStatus {
+  hasClientLogo: boolean;
+  hasLeadforgeLogo: boolean;
+}
+
+export async function fetchLogoStatus(
+  clientId: string,
+  planId: string,
+): Promise<PdfLogoStatus> {
+  return toJson<PdfLogoStatus>(
+    await fetch(`${base(clientId)}/${planId}/documento/logo-status`),
+  );
+}
+
 export async function fetchClientDocuments(
   clientId: string,
 ): Promise<ClientDocumentDTO[]> {

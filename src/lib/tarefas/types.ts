@@ -82,6 +82,10 @@ export const EXECUTOR_LABELS: Record<Executor, string> = {
 export interface ChecklistItem {
   text: string;
   done: boolean;
+  /** Quem marcou como concluído (auditoria) — presente só quando `done`. */
+  completedById?: string | null;
+  completedByName?: string | null;
+  completedAt?: string | null;
 }
 
 /** Registro de tarefa serializado para a UI (datas em ISO, checklist tipado). */
@@ -94,12 +98,16 @@ export interface TaskDTO
     | "updatedAt"
     | "deletedAt"
     | "checklist"
+    | "completedAt"
   > {
   dueDate: string | null;
   nextActionAt: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** Quando entrou num status "concluído" do espaço (null = nunca concluída
+   *  desde que o campo passou a existir — ver nota no schema). */
+  completedAt: string | null;
   checklist: ChecklistItem[];
   /** Nome do cliente vinculado (quando houver) — para exibir no card. */
   clientName?: string | null;
@@ -129,3 +137,82 @@ export interface TaskListFilters {
 
 /** Board agrupado por status (uma lista ordenada por posição em cada coluna). */
 export type TaskBoard = Record<TaskStatus, TaskDTO[]>;
+
+/**
+ * Ordenação exibida no quadro (client-side, dentro de cada coluna). "manual"
+ * preserva a ordem por `position` e é a única que permite arrastar-e-soltar
+ * persistir a nova posição — ver TarefasBoard.
+ */
+export const TASK_SORT_KEYS = [
+  "manual",
+  "priority",
+  "dueSoon",
+  "dueFar",
+  "newest",
+  "oldest",
+  "updatedRecent",
+  "az",
+  "za",
+  "assignee",
+] as const;
+export type TaskSortKey = (typeof TASK_SORT_KEYS)[number];
+
+export const TASK_SORT_LABELS: Record<TaskSortKey, string> = {
+  manual: "Ordem manual",
+  priority: "Prioridade",
+  dueSoon: "Prazo mais próximo",
+  dueFar: "Prazo mais distante",
+  newest: "Mais recentes",
+  oldest: "Mais antigas",
+  updatedRecent: "Atualizadas recentemente",
+  az: "A – Z",
+  za: "Z – A",
+  assignee: "Responsável",
+};
+
+/** Ordem de urgência (menor = mais urgente) usada pela ordenação por prioridade. */
+export const PRIORITY_RANK: Record<Priority, number> = {
+  URGENT: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+};
+
+/** Estado dos filtros do quadro (client-side). Todo array vazio = sem filtro
+ *  naquela dimensão; todos os booleanos "false" = sem filtro. */
+export interface TaskBoardFilters {
+  /** Colunas (status) a exibir — vazio = todas as colunas do espaço. */
+  status: TaskStatus[];
+  priority: Priority[];
+  assigneeId: string[];
+  tags: string[];
+  createdFrom?: string;
+  createdTo?: string;
+  dueFrom?: string;
+  dueTo?: string;
+  overdue: boolean;
+  dueToday: boolean;
+  dueThisWeek: boolean;
+  noDueDate: boolean;
+  hasChecklist: boolean;
+  checklistPending: boolean;
+  checklistDone: boolean;
+}
+
+export const EMPTY_BOARD_FILTERS: TaskBoardFilters = {
+  status: [],
+  priority: [],
+  assigneeId: [],
+  tags: [],
+  createdFrom: undefined,
+  createdTo: undefined,
+  dueFrom: undefined,
+  dueTo: undefined,
+  overdue: false,
+  dueToday: false,
+  dueThisWeek: false,
+  noDueDate: false,
+  hasChecklist: false,
+  checklistPending: false,
+  checklistDone: false,
+};

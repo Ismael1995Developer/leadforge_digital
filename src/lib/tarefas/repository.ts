@@ -35,6 +35,7 @@ export function toTaskDTO(t: TaskWithClient): TaskDTO {
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),
     deletedAt: t.deletedAt ? t.deletedAt.toISOString() : null,
+    completedAt: t.completedAt ? t.completedAt.toISOString() : null,
     clientName: t.client?.companyName ?? null,
     assigneeName: t.assignee?.name ?? null,
   };
@@ -178,6 +179,26 @@ export async function getTask(
   return enriched;
 }
 
+/**
+ * Resolve o valor de `completedAt` diante de uma transição de status: entrou
+ * num status "concluído" do espaço → carimba agora; saiu de um "concluído"
+ * para outro status → limpa; sem mudança relevante → não mexe (undefined).
+ * Usada por `updateTask` e `moveTask` para manter o campo consistente com o
+ * Kanban sem exigir ação manual do usuário.
+ */
+function resolveCompletedAt(
+  space: SpaceConfig,
+  fromStatus: TaskDTO["status"],
+  toStatus: TaskDTO["status"] | undefined,
+): Date | null | undefined {
+  if (!toStatus || toStatus === fromStatus) return undefined;
+  const wasDone = space.board.doneStatuses.includes(fromStatus);
+  const isDone = space.board.doneStatuses.includes(toStatus);
+  if (isDone && !wasDone) return new Date();
+  if (!isDone && wasDone) return null;
+  return undefined;
+}
+
 export async function createTask(
   input: TaskCreateInput & Partial<Pick<Task, "contractId" | "proposalId">>,
   userId?: string,
@@ -200,6 +221,9 @@ export async function createTask(
       status,
       position: count,
       createdById: userId ?? null,
+      ...(space.board.doneStatuses.includes(status)
+        ? { completedAt: new Date() }
+        : {}),
     },
     include: includeClient,
   });
@@ -213,10 +237,17 @@ export async function updateTask(
 ): Promise<TaskDTO> {
   const existing = await getTask(id, spaceOverride);
   if (!existing) throw new NotFoundError("Tarefa não encontrada");
+  const space = spaceOverride
+    ? getSpace(spaceOverride)
+    : await getActiveSpace();
+  const completedAt = resolveCompletedAt(space, existing.status, input.status);
 
   const t = await prisma.task.update({
     where: { id },
-    data: toPrismaData(input) as Prisma.TaskUncheckedUpdateInput,
+    data: {
+      ...(toPrismaData(input) as Prisma.TaskUncheckedUpdateInput),
+      ...(completedAt !== undefined ? { completedAt } : {}),
+    },
     include: includeClient,
   });
   return toTaskDTO(t);
@@ -228,14 +259,21 @@ export async function moveTask(
   status: TaskDTO["status"],
   position: number,
 ): Promise<void> {
-  const space = await getActiveSpaceId();
+  const space = await getActiveSpace();
   const moved = await prisma.task.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId: TENANT_ID, space: space.id, deletedAt: null },
   });
   if (!moved) throw new NotFoundError("Tarefa não encontrada");
+  const completedAt = resolveCompletedAt(space, moved.status, status);
 
   const others = await prisma.task.findMany({
-    where: { tenantId: TENANT_ID, space, status, deletedAt: null, NOT: { id } },
+    where: {
+      tenantId: TENANT_ID,
+      space: space.id,
+      status,
+      deletedAt: null,
+      NOT: { id },
+    },
     orderBy: { position: "asc" },
     select: { id: true },
   });
@@ -245,7 +283,13 @@ export async function moveTask(
   ordered.splice(idx, 0, id);
 
   await prisma.$transaction([
-    prisma.task.update({ where: { id }, data: { status } }),
+    prisma.task.update({
+      where: { id },
+      data: {
+        status,
+        ...(completedAt !== undefined ? { completedAt } : {}),
+      },
+    }),
     ...ordered.map((taskId, i) =>
       prisma.task.update({ where: { id: taskId }, data: { position: i } }),
     ),

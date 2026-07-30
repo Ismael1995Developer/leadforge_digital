@@ -302,11 +302,17 @@ model Task {
   dueDate          DateTime?
   nextAction       String? // "próxima ação obrigatória"
   nextActionAt     DateTime?
-  checklist        Json? // [{ text, done }]
+  checklist        Json? // [{ text, done, completedById?, completedByName?, completedAt? }]
+  tags             String[]     @default([]) // etiquetas livres (busca/filtro na Kanban)
   estimatedMinutes Int? // tempo estimado em minutos
   trackedSeconds   Int          @default(0) // tempo executado acumulado em segundos
   position         Int          @default(0) // ordem dentro da coluna (drag-and-drop)
   assigneeId       String? // colaborador responsável pela tarefa (vínculo de usuário)
+  // Quando a tarefa entrou num status "concluído" do espaço (Kanban) —
+  // permite ocultar concluídas antigas (+30 dias) sem apagar nada; limpo se
+  // ela voltar para um status ativo. Registros concluídos ANTES desta coluna
+  // existir não têm valor aqui — a UI cai para `updatedAt` nesse caso.
+  completedAt      DateTime?
   // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
   teamRoleId       String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
   dependsOnId      String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
@@ -2000,6 +2006,30 @@ model MeetingTemplate {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   deletedAt    DateTime?
+
+  @@index([tenantId, space, active])
+}
+
+// Modelo (template) de checklist reutilizável em tarefas — evita recadastrar
+// os mesmos itens (ex.: "Correção de falha", "Desenvolvimento de software").
+// Mesmo padrão de MeetingTemplate: há modelos built-in (em
+// src/lib/checklist-templates/templates.ts, protegidos contra exclusão — não
+// são linhas do banco) e o usuário pode duplicar/criar os seus aqui.
+// space null = disponível em todos os espaços.
+model ChecklistTemplate {
+  id          String    @id @default(cuid())
+  tenantId    String    @default("leadforge")
+  space       String? // null = todos os espaços
+  name        String
+  description String?
+  category    String? // ex.: "Desenvolvimento", "Marketing" — agrupa na listagem
+  items       Json // [{ text }]
+  builtinSlug String? // origem, quando duplicado de um built-in
+  active      Boolean   @default(true)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
 
   @@index([tenantId, space, active])
 }

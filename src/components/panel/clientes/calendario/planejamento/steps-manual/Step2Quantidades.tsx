@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, PencilLine } from "lucide-react";
 import { fetchPlanejamentoStatus } from "@/lib/planejamento-editorial/client";
-import { resolveContentQuotas } from "@/lib/planejamento-editorial/quota-resolution";
+import {
+  applyManualQuotaPatch,
+  resolveContentQuotas,
+} from "@/lib/planejamento-editorial/quota-resolution";
 import type { ContentQuotas } from "@/lib/planejamento-editorial/types";
 import { inputCls, labelCls } from "../formClasses";
 
@@ -58,7 +61,10 @@ export function Step2Quantidades({
   }, [clientId, year, month]);
 
   const set = (patch: Partial<ManualQuotas>) =>
-    onChange({ ...value, ...patch, manuallyAdjusted: true });
+    onChange(applyManualQuotaPatch(value, patch, fromContract));
+
+  const optionalNumber = (rawValue: string) =>
+    rawValue === "" ? undefined : Number(rawValue);
 
   return (
     <div className="space-y-5">
@@ -94,7 +100,7 @@ export function Step2Quantidades({
               type="number"
               min={0}
               value={value.posts ?? ""}
-              onChange={(e) => set({ posts: Number(e.target.value) })}
+              onChange={(e) => set({ posts: optionalNumber(e.target.value) })}
               className={inputCls}
             />
           </div>
@@ -104,7 +110,9 @@ export function Step2Quantidades({
               type="number"
               min={0}
               value={value.carousels ?? ""}
-              onChange={(e) => set({ carousels: Number(e.target.value) })}
+              onChange={(e) =>
+                set({ carousels: optionalNumber(e.target.value) })
+              }
               className={inputCls}
             />
           </div>
@@ -114,7 +122,7 @@ export function Step2Quantidades({
               type="number"
               min={0}
               value={value.reels ?? ""}
-              onChange={(e) => set({ reels: Number(e.target.value) })}
+              onChange={(e) => set({ reels: optionalNumber(e.target.value) })}
               className={inputCls}
             />
           </div>
@@ -124,7 +132,7 @@ export function Step2Quantidades({
               type="number"
               min={0}
               value={value.stories ?? ""}
-              onChange={(e) => set({ stories: Number(e.target.value) })}
+              onChange={(e) => set({ stories: optionalNumber(e.target.value) })}
               className={inputCls}
             />
           </div>
@@ -154,7 +162,9 @@ export function Step2Quantidades({
                 min={1}
                 value={value.storiesPerSequence ?? ""}
                 onChange={(e) =>
-                  set({ storiesPerSequence: Number(e.target.value) })
+                  set({
+                    storiesPerSequence: optionalNumber(e.target.value),
+                  })
                 }
                 className={inputCls}
               />

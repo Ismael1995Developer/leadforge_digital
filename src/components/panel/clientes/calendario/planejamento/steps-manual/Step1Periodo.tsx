@@ -44,7 +44,14 @@ export function Step1Periodo({ value, onChange }: Step1Props) {
         timezone: value.timezone ?? "America/Sao_Paulo",
       });
     }
-  }, []);
+  }, [
+    onChange,
+    value.month,
+    value.periodEnd,
+    value.periodStart,
+    value.timezone,
+    value.year,
+  ]);
 
   const setMonthYear = (year: number, month: number) => {
     const { start, end } = firstAndLastDayOf(year, month);

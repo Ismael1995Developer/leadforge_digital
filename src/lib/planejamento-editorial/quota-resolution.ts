@@ -15,6 +15,29 @@ export interface ManualQuotasOverride {
   postsPerWeek?: number;
 }
 
+export type EditableManualQuotas = Partial<
+  ContentQuotas & { manuallyAdjusted: boolean }
+>;
+
+/**
+ * Normaliza uma edição manual da Etapa 2. O select mostra "individual" por
+ * padrão, então esse valor também precisa existir no estado enviado ao schema.
+ * A origem é preservada quando já veio do contrato.
+ */
+export function applyManualQuotaPatch(
+  current: EditableManualQuotas,
+  patch: EditableManualQuotas,
+  fromContract: boolean,
+): EditableManualQuotas {
+  return {
+    ...current,
+    storiesMode: current.storiesMode ?? "individual",
+    source: current.source ?? (fromContract ? "contract" : "manual"),
+    ...patch,
+    manuallyAdjusted: true,
+  };
+}
+
 /**
  * Combina o que veio do contrato (pode ser `null`/parcial) com o que o
  * usuário preencheu manualmente. NUNCA substitui uma quantidade ausente por

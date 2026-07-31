@@ -11,6 +11,8 @@ import { SPACES } from "@/lib/spaces/config";
 import { gwJson } from "@/lib/whatsapp/gateway";
 import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
 import type { SessionState, WaAccount } from "@/lib/whatsapp/types";
+import { prisma } from "@/lib/prisma";
+import { getDefaultTenantId } from "@/lib/tenant/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +21,20 @@ export async function GET() {
   try {
     const user = await requireAuth();
     const allowed = getAllowedWhatsAppSpaceIds(user);
+    const tenantId = user.tenantId ?? getDefaultTenantId();
+
+    const channelAccounts = await prisma.channelAccount.findMany({
+      where: {
+        tenantId,
+        space: { in: allowed },
+        channel: "WHATSAPP",
+        active: true,
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    const accountBySpace = new Map(
+      channelAccounts.map((account) => [account.space, account]),
+    );
 
     let states: SessionState[] = [];
     try {
@@ -29,10 +45,27 @@ export async function GET() {
     }
 
     const accounts: WaAccount[] = allowed.map((id) => {
-      const state = states.find((s) => s.id === id);
+      const channelAccount = accountBySpace.get(id);
+      if (channelAccount?.provider === "WHATSAPP_CLOUD_API") {
+        const configured = Boolean(
+          process.env.WHATSAPP_CLOUD_ACCESS_TOKEN?.trim() &&
+            process.env.WHATSAPP_CLOUD_API_VERSION?.trim(),
+        );
+        return {
+          id,
+          label: channelAccount.displayName || SPACES[id].name,
+          status: configured ? "connected" : "unknown",
+          phone: channelAccount.phoneNumber ?? undefined,
+          displayName: channelAccount.displayName ?? undefined,
+        };
+      }
+
+      const state = states.find(
+        (s) => s.id === (channelAccount?.externalId ?? id),
+      );
       return {
         id,
-        label: SPACES[id].name,
+        label: channelAccount?.displayName || SPACES[id].name,
         status: state?.status ?? "unknown",
         phone: state?.phone,
         // Motivo real da parada (ex.: 405 antes do QR) — o painel mostra isso

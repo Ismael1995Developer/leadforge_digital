@@ -6,6 +6,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { isAiGloballyEnabled } from "@/lib/ai/policy";
 import type { BioAiInput, BioAiResult, BioVariant } from "./types";
 
 const MODEL = "claude-haiku-4-5-20251001";
@@ -65,7 +66,7 @@ const RETURN_BIOS_TOOL: Anthropic.Tool = {
 };
 
 export function configured(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return isAiGloballyEnabled() && Boolean(process.env.ANTHROPIC_API_KEY);
 }
 
 function buildPrompt(input: BioAiInput): string {

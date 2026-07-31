@@ -21,8 +21,8 @@ import {
   type DealListFilters,
 } from "./types";
 import type { DealCreateInput, DealUpdateInput } from "./validation";
-
-const TENANT_ID = "leadforge";
+import { cancelProposalFollowUps } from "@/lib/comercial/follow-up";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 
 type DealWithClient = Deal & { client?: { companyName: string } | null };
 
@@ -66,8 +66,9 @@ export async function getBoard(
   filters: DealListFilters = {},
 ): Promise<DealBoard> {
   const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
   const where: Prisma.DealWhereInput = {
-    tenantId: TENANT_ID,
+    tenantId,
     space,
     deletedAt: null,
   };
@@ -99,8 +100,9 @@ export async function getDeal(
   spaceOverride?: SpaceId,
 ): Promise<DealDTO | null> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
   const d = await prisma.deal.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
     include: includeClient,
   });
   return d ? toDealDTO(d) : null;
@@ -112,14 +114,15 @@ export async function createDeal(
   spaceOverride?: SpaceId,
 ): Promise<DealDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
   const stage = input.stage ?? "NEW_LEAD";
   const count = await prisma.deal.count({
-    where: { tenantId: TENANT_ID, space, stage, deletedAt: null },
+    where: { tenantId, space, stage, deletedAt: null },
   });
   const d = await prisma.deal.create({
     data: {
       ...(toPrismaData(input) as Prisma.DealUncheckedCreateInput),
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       stage,
       position: count,
@@ -141,6 +144,12 @@ export async function updateDeal(
     data: toPrismaData(input) as Prisma.DealUncheckedUpdateInput,
     include: includeClient,
   });
+  if (existing.stage !== d.stage && (d.stage === "WON" || d.stage === "LOST")) {
+    await cancelProposalFollowUps({
+      dealId: d.id,
+      reason: d.stage === "LOST" ? "negócio perdido" : "negócio ganho",
+    });
+  }
   return toDealDTO(d);
 }
 
@@ -151,13 +160,14 @@ export async function moveDeal(
   position: number,
 ): Promise<void> {
   const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
   const moved = await prisma.deal.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
   });
   if (!moved) throw new NotFoundError("Negócio não encontrado");
 
   const others = await prisma.deal.findMany({
-    where: { tenantId: TENANT_ID, space, stage, deletedAt: null, NOT: { id } },
+    where: { tenantId, space, stage, deletedAt: null, NOT: { id } },
     orderBy: { position: "asc" },
     select: { id: true },
   });
@@ -172,6 +182,12 @@ export async function moveDeal(
       prisma.deal.update({ where: { id: dealId }, data: { position: i } }),
     ),
   ]);
+  if (stage === "WON" || stage === "LOST") {
+    await cancelProposalFollowUps({
+      dealId: id,
+      reason: stage === "LOST" ? "negócio perdido" : "negócio ganho",
+    });
+  }
 }
 
 /**
@@ -206,6 +222,10 @@ export async function markDealWon(dealId: string): Promise<void> {
       prisma.deal.update({ where: { id }, data: { position: i } }),
     ),
   ]);
+  await cancelProposalFollowUps({
+    dealId,
+    reason: "negócio ganho",
+  });
 }
 
 export async function softDeleteDeal(id: string): Promise<void> {
@@ -269,6 +289,7 @@ export async function getDealRecommendation(
   spaceOverride?: SpaceId,
 ): Promise<DealRecommendation> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
   const deal = await getDeal(dealId, spaceOverride);
   if (!deal) throw new NotFoundError("Negócio não encontrado");
 
@@ -278,7 +299,7 @@ export async function getDealRecommendation(
   const [services, combos] = await Promise.all([
     prisma.service.findMany({
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         active: true,
         deletedAt: null,
@@ -294,7 +315,7 @@ export async function getDealRecommendation(
     }),
     prisma.combo.findMany({
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         status: "ACTIVE",
         deletedAt: null,

@@ -11,6 +11,7 @@ import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import { getClient } from "@/lib/clientes/repository";
 import { aiConfigured, generatePostText } from "@/lib/calendario-editorial/ai";
+import { getTenantAiPolicy } from "@/lib/ai/policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +35,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     await requireAuth();
     const { id } = await params;
 
-    if (!aiConfigured()) {
+    const aiPolicy = await getTenantAiPolicy();
+    if (!aiPolicy.enabled || !aiConfigured()) {
       return NextResponse.json(
         {
           error:

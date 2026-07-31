@@ -22,8 +22,8 @@ import type {
   WaReaction,
 } from "@/lib/whatsapp/types";
 import type { WaSyncBatch } from "./types";
-
-const TENANT_ID = "leadforge";
+import { ingestGenericChannelBatch } from "@/lib/channels/sync";
+import { resolveTenantIdForChannelAccount } from "@/lib/tenant/context";
 
 /**
  * Itens por rodada de escrita. A ingestão inteira já rodou dentro de uma única
@@ -61,17 +61,20 @@ export function nextAckStatus(
 
 export async function ingestSyncBatch(batch: WaSyncBatch): Promise<void> {
   const space = batch.account;
+  const tenantId = await resolveTenantIdForChannelAccount(space);
 
   // Cada etapa é idempotente por si só (upsert por chave única), então não há
   // nada a desfazer em conjunto: se uma falhar no meio, o gateway reenvia o
   // mesmo lote e o resultado final é o mesmo.
-  await ingestContacts(space, batch.contacts);
-  const chatRowIdByJid = await ingestChats(space, batch.chats);
-  await softDeleteChats(space, batch.deletedChatJids);
-  await ingestMessages(space, batch.messages, chatRowIdByJid);
+  await ingestContacts(tenantId, space, batch.contacts);
+  const chatRowIdByJid = await ingestChats(tenantId, space, batch.chats);
+  await softDeleteChats(tenantId, space, batch.deletedChatJids);
+  await ingestMessages(tenantId, space, batch.messages, chatRowIdByJid);
+  await ingestGenericChannelBatch(tenantId, batch);
 }
 
 async function ingestContacts(
+  tenantId: string,
   space: string,
   contacts: WaContact[],
 ): Promise<void> {
@@ -80,10 +83,10 @@ async function ingestContacts(
       part.map((c) =>
         prisma.waContact.upsert({
           where: {
-            tenantId_space_jid: { tenantId: TENANT_ID, space, jid: c.id },
+            tenantId_space_jid: { tenantId, space, jid: c.id },
           },
           create: {
-            tenantId: TENANT_ID,
+            tenantId,
             space,
             jid: c.id,
             name: c.name ?? null,
@@ -101,6 +104,7 @@ async function ingestContacts(
 
 /** Faz upsert das conversas e devolve o id interno de cada uma por jid. */
 async function ingestChats(
+  tenantId: string,
   space: string,
   chats: WaChat[],
 ): Promise<Map<string, string>> {
@@ -122,9 +126,9 @@ async function ingestChats(
         };
         return prisma.waChat.upsert({
           where: {
-            tenantId_space_jid: { tenantId: TENANT_ID, space, jid: c.id },
+            tenantId_space_jid: { tenantId, space, jid: c.id },
           },
-          create: { tenantId: TENANT_ID, space, jid: c.id, ...data },
+          create: { tenantId, space, jid: c.id, ...data },
           // `deletedAt: null` ressuscita uma conversa que tinha sido apagada
           // no painel e voltou a receber mensagem — sem isso ela ficava
           // invisível para sempre, junto com todo o histórico novo.
@@ -142,12 +146,13 @@ async function ingestChats(
 }
 
 async function softDeleteChats(
+  tenantId: string,
   space: string,
   deletedChatJids: string[],
 ): Promise<void> {
   if (deletedChatJids.length === 0) return;
   await prisma.waChat.updateMany({
-    where: { tenantId: TENANT_ID, space, jid: { in: deletedChatJids } },
+    where: { tenantId, space, jid: { in: deletedChatJids } },
     data: { deletedAt: new Date() },
   });
 }
@@ -158,12 +163,13 @@ async function softDeleteChats(
  * mudaram (ack/apagada/reações). Reenviar o mesmo lote é inofensivo.
  */
 async function ingestMessages(
+  tenantId: string,
   space: string,
   messages: WaMessage[],
   chatRowIdByJid: Map<string, string>,
 ): Promise<void> {
   if (messages.length === 0) return;
-  await ensureChatRows(space, messages, chatRowIdByJid);
+  await ensureChatRows(tenantId, space, messages, chatRowIdByJid);
 
   for (const part of chunk(messages, WRITE_CHUNK)) {
     const rowIds = [
@@ -203,7 +209,7 @@ async function ingestMessages(
 
       const existing = existingByKey.get(key);
       if (!existing) {
-        toCreate.push(messageCreateData(space, chatRowId, m));
+        toCreate.push(messageCreateData(tenantId, space, chatRowId, m));
         continue;
       }
       // Conteúdo nunca muda depois de criado — só ack/deleted/reactions
@@ -246,6 +252,7 @@ async function ingestMessages(
  * provisório e o upsert seguinte da conversa o corrige.
  */
 async function ensureChatRows(
+  tenantId: string,
   space: string,
   messages: WaMessage[],
   chatRowIdByJid: Map<string, string>,
@@ -258,7 +265,7 @@ async function ensureChatRows(
   if (missing.length === 0) return;
 
   const known = await prisma.waChat.findMany({
-    where: { tenantId: TENANT_ID, space, jid: { in: missing } },
+    where: { tenantId, space, jid: { in: missing } },
     select: { id: true, jid: true },
   });
   for (const row of known) chatRowIdByJid.set(row.jid, row.id);
@@ -278,9 +285,9 @@ async function ensureChatRows(
     const rows = await prisma.$transaction(
       part.map((jid) =>
         prisma.waChat.upsert({
-          where: { tenantId_space_jid: { tenantId: TENANT_ID, space, jid } },
+          where: { tenantId_space_jid: { tenantId, space, jid } },
           create: {
-            tenantId: TENANT_ID,
+            tenantId,
             space,
             jid,
             name: jid,
@@ -302,12 +309,13 @@ async function ensureChatRows(
 }
 
 function messageCreateData(
+  tenantId: string,
   space: string,
   chatRowId: string,
   m: WaMessage,
 ): Prisma.WaMessageCreateManyInput {
   return {
-    tenantId: TENANT_ID,
+    tenantId,
     space,
     chatRowId,
     chatJid: m.chatId,
@@ -426,8 +434,9 @@ export async function listChats(
   space: string,
   filters: ChatListFilters = {},
 ): Promise<ChatListPage> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   const where: Prisma.WaChatWhereInput = {
-    tenantId: TENANT_ID,
+    tenantId,
     space,
     deletedAt: null,
   };
@@ -478,9 +487,10 @@ export async function listChats(
 
 /** Mesmo filtro/ordenação de gateway/src/store.ts `getContacts()`. */
 export async function listContacts(space: string): Promise<WaContact[]> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   const rows = await prisma.waContact.findMany({
     where: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       jid: { endsWith: "@s.whatsapp.net" },
       OR: [{ name: { not: null } }, { notify: { not: null } }],
@@ -508,8 +518,9 @@ export async function listMessages(
   limit = 50,
   before?: number,
 ): Promise<WaMessage[]> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   const chat = await prisma.waChat.findUnique({
-    where: { tenantId_space_jid: { tenantId: TENANT_ID, space, jid } },
+    where: { tenantId_space_jid: { tenantId, space, jid } },
     select: { id: true },
   });
   if (!chat) return [];

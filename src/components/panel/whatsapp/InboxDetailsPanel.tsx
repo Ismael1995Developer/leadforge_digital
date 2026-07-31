@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react";
 import {
+  Clock3,
   Copy,
   Globe,
+  History,
   Loader2,
   Pencil,
   Save,
@@ -385,6 +387,30 @@ function InboxFields({
 
       <div className="border-t border-white/10 pt-4">
         <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
+          <Clock3 className="h-3.5 w-3.5" />
+          SLA
+        </div>
+        <div className="space-y-2 text-[11px]">
+          <SlaLine
+            label="Primeira resposta"
+            dueAt={conversation.firstResponseDueAt}
+            completedAt={conversation.firstResponseAt}
+          />
+          <SlaLine
+            label="Resolução"
+            dueAt={conversation.resolutionDueAt}
+            completedAt={conversation.closedAt}
+          />
+          {conversation.reopenedCount > 0 && (
+            <p className="text-amber-200/75">
+              Reaberta {conversation.reopenedCount} vez(es)
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="border-t border-white/10 pt-4">
+        <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
           <StickyNote className="h-3.5 w-3.5" />
           Notas internas
         </div>
@@ -486,6 +512,39 @@ function InboxFields({
       </div>
 
       <div className="border-t border-white/10 pt-4">
+        <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
+          <History className="h-3.5 w-3.5" />
+          Histórico do atendimento
+        </div>
+        <div className="space-y-2">
+          {details.events.length === 0 ? (
+            <p className="text-[11px] text-navy-100/30">
+              Nenhum evento auditável ainda.
+            </p>
+          ) : (
+            details.events.map((event) => (
+              <div
+                key={event.id}
+                className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2"
+              >
+                <div className="flex gap-2 text-[10px] text-navy-100/45">
+                  <span>{eventLabel(event.type)}</span>
+                  <span className="ml-auto">
+                    {formatNoteDate(event.createdAt)}
+                  </span>
+                </div>
+                {event.actorName && (
+                  <p className="mt-1 text-[11px] text-navy-100/65">
+                    {event.actorName}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div className="border-t border-white/10 pt-4">
         <p className="text-[11px] text-navy-100/35">
           Ausência: {settings.awayEnabled ? "ativa" : "desativada"} ·{" "}
           {businessHoursSummary(settings.businessHours)}
@@ -496,6 +555,38 @@ function InboxFields({
               Configurar horário comercial
             </summary>
             <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.03] p-3">
+              <div className="mb-3 grid grid-cols-2 gap-2">
+                <label className="text-[10px] text-navy-100/55">
+                  1ª resposta (min)
+                  <input
+                    type="number"
+                    min={1}
+                    max={10080}
+                    defaultValue={settings.firstResponseSlaMinutes}
+                    onBlur={(event) =>
+                      void saveSettings({
+                        firstResponseSlaMinutes: Number(event.target.value),
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-navy-900 px-2 py-1.5 text-xs text-white outline-none"
+                  />
+                </label>
+                <label className="text-[10px] text-navy-100/55">
+                  Resolução (min)
+                  <input
+                    type="number"
+                    min={1}
+                    max={525600}
+                    defaultValue={settings.resolutionSlaMinutes}
+                    onBlur={(event) =>
+                      void saveSettings({
+                        resolutionSlaMinutes: Number(event.target.value),
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-navy-900 px-2 py-1.5 text-xs text-white outline-none"
+                  />
+                </label>
+              </div>
               <label className="flex items-center gap-2 text-xs text-navy-100/75">
                 <input
                   type="checkbox"
@@ -593,6 +684,53 @@ function InboxFields({
       </div>
     </div>
   );
+}
+
+function SlaLine({
+  label,
+  dueAt,
+  completedAt,
+}: {
+  label: string;
+  dueAt?: string;
+  completedAt?: string;
+}) {
+  if (!dueAt) {
+    return (
+      <p className="flex justify-between text-navy-100/45">
+        <span>{label}</span>
+        <span>não iniciado</span>
+      </p>
+    );
+  }
+  const due = new Date(dueAt);
+  const end = completedAt ? new Date(completedAt) : new Date();
+  const breached = end > due;
+  return (
+    <p className="flex justify-between gap-2">
+      <span className="text-navy-100/55">{label}</span>
+      <span className={breached ? "text-red-300" : "text-emerald-300"}>
+        {completedAt
+          ? breached
+            ? "fora do SLA"
+            : "dentro do SLA"
+          : breached
+            ? "SLA vencido"
+            : `vence ${formatNoteDate(dueAt)}`}
+      </span>
+    </p>
+  );
+}
+
+function eventLabel(type: string): string {
+  const labels: Record<string, string> = {
+    auto_assign: "Atribuição automática",
+    transferred: "Transferência",
+    conversation_update: "Atualização",
+    reopened: "Conversa reaberta",
+    note: "Nota interna",
+  };
+  return labels[type] ?? type.replace(/_/g, " ");
 }
 
 function Field({

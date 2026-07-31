@@ -12,6 +12,8 @@ function makeSettings(
     awayEnabled: false,
     awayMessage: "fora do horário",
     timezone: "America/Sao_Paulo",
+    firstResponseSlaMinutes: 30,
+    resolutionSlaMinutes: 1440,
     businessHours: [
       { weekday: 0, enabled: false, start: "09:00", end: "18:00" },
       { weekday: 1, enabled: true, start: "09:00", end: "18:00" },

@@ -34,7 +34,7 @@ export default async function PanelLayout({
 
   return (
     <TaskTimerProvider schedule={schedule}>
-      <WhatsAppProvider isAdmin={isAdmin}>
+      <WhatsAppProvider isAdmin={isAdmin} currentUserId={user.id}>
         <PanelShell
           space={space}
           spaceOptions={spaceOptions}

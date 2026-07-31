@@ -118,6 +118,8 @@ export interface WaInboxNote {
   text: string;
   createdAt: string;
   updatedAt: string;
+  /** Presente quando a nota já foi editada depois de criada. */
+  editedAt?: string;
 }
 
 export interface WaInboxTag {
@@ -228,6 +230,11 @@ export interface WaMessage {
   deleted?: boolean;
   reactions?: WaReaction[];
   linkPreview?: WaLinkPreview;
+  /** Preenchidos só em `type: "location"` recebida depois do suporte a geo no gateway — ausentes em mensagens antigas. */
+  latitude?: number;
+  longitude?: number;
+  locationName?: string;
+  locationAddress?: string;
 }
 
 /** Presença ao vivo de alguém numa conversa. */

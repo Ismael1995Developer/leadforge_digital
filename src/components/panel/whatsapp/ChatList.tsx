@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   Archive,
   BellOff,
+  Loader2,
+  MailWarning,
   MessageSquare,
   PenSquare,
   Pin,
@@ -14,13 +16,22 @@ import {
 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
+import { fetchFilteredChats } from "@/lib/whatsapp/client";
 import { formatStamp, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
-import type { WaChat } from "@/lib/whatsapp/types";
+import type { WaChat, WaInboxStatus } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { ContactAvatar } from "./ContactAvatar";
 import { ChatMenu } from "./ChatMenu";
 import { CreateClientModal } from "./CreateClientModal";
 import { RenameContactModal } from "./RenameContactModal";
+
+type PeriodPreset = "todos" | "hoje" | "7d" | "30d";
+
+function periodSince(preset: PeriodPreset): number | undefined {
+  if (preset === "todos") return undefined;
+  const days = preset === "hoje" ? 1 : preset === "7d" ? 7 : 30;
+  return Math.floor(Date.now() / 1000) - days * 24 * 60 * 60;
+}
 
 /** Lista de conversas com busca + atalho para iniciar uma nova conversa. */
 export function ChatList({ account }: { account: SpaceId }) {
@@ -41,6 +52,7 @@ export function ChatList({ account }: { account: SpaceId }) {
   const [assigneeFilter, setAssigneeFilter] = useState("todos");
   const [tagFilter, setTagFilter] = useState("todos");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [periodFilter, setPeriodFilter] = useState<PeriodPreset>("todos");
   const [showArchived, setShowArchived] = useState(false);
   const [renamingChat, setRenamingChat] = useState<WaChat | null>(null);
   const [creatingClientChat, setCreatingClientChat] = useState<WaChat | null>(
@@ -48,52 +60,133 @@ export function ChatList({ account }: { account: SpaceId }) {
   );
   const canCreateClient = getSpace(account).showClients;
 
+  const liveChats = chatsOf(account);
   const archived = archivedChatsOf(account);
-  const chats = showArchived ? archived : chatsOf(account);
 
-  const q = search.trim().toLowerCase();
+  const q = search.trim();
+  const hasActiveFilters =
+    statusFilter !== "todos" ||
+    departmentFilter !== "todos" ||
+    assigneeFilter !== "todos" ||
+    tagFilter !== "todos" ||
+    unreadOnly ||
+    periodFilter !== "todos" ||
+    q !== "";
+
+  // Opções dos filtros derivadas da lista viva (mesmo padrão já usado pra
+  // "departments" antes desta mudança) — não depende de endpoint novo.
   const departments = Array.from(
-    new Set(chats.map((c) => c.inbox?.department).filter(Boolean) as string[]),
-  ).sort();
-  const assignees = Array.from(
     new Set(
-      chats
-        .map((c) => c.inbox?.assigneeName)
-        .filter((value): value is string => Boolean(value)),
+      liveChats.map((c) => c.inbox?.department).filter(Boolean) as string[],
     ),
   ).sort();
+  const agents = Array.from(
+    new Map(
+      liveChats
+        .filter((c) => c.inbox?.assigneeId)
+        .map((c) => [c.inbox!.assigneeId!, c.inbox!.assigneeName ?? ""]),
+    ),
+  );
   const tags = Array.from(
-    new Set(chats.flatMap((c) => c.inbox?.tagNames ?? [])),
+    new Set(liveChats.flatMap((c) => c.inbox?.tagNames ?? [])),
   ).sort();
-  const filtered = chats.filter((c) => {
-    if (statusFilter !== "todos" && c.inbox?.status !== statusFilter) {
-      return false;
+
+  // Modo filtrado: busca server-side, paginada, com debounce — só ativa
+  // quando algum filtro está setado (preserva a lista viva/SSE sem chamada
+  // extra no caso comum, sem filtro nenhum). Arquivadas continuam 100%
+  // client-side (não fazem parte deste filtro).
+  const [serverChats, setServerChats] = useState<WaChat[] | null>(null);
+  const [serverCursor, setServerCursor] = useState<number | null>(null);
+  const [serverLoading, setServerLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  useEffect(() => {
+    if (!hasActiveFilters || showArchived) {
+      setServerChats(null);
+      setServerCursor(null);
+      return;
     }
-    if (
-      assigneeFilter !== "todos" &&
-      c.inbox?.assigneeName !== assigneeFilter
-    ) {
-      return false;
+    let cancelled = false;
+    setServerLoading(true);
+    const timer = setTimeout(() => {
+      fetchFilteredChats(account, {
+        status:
+          statusFilter !== "todos"
+            ? (statusFilter as WaInboxStatus)
+            : undefined,
+        department: departmentFilter !== "todos" ? departmentFilter : undefined,
+        assigneeId: assigneeFilter !== "todos" ? assigneeFilter : undefined,
+        tag: tagFilter !== "todos" ? tagFilter : undefined,
+        unreadOnly,
+        since: periodSince(periodFilter),
+        q: q || undefined,
+        limit: 30,
+      })
+        .then((page) => {
+          if (cancelled) return;
+          setServerChats(page.chats);
+          setServerCursor(page.nextCursor);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setServerChats([]);
+            setServerCursor(null);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setServerLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    account,
+    hasActiveFilters,
+    showArchived,
+    statusFilter,
+    departmentFilter,
+    assigneeFilter,
+    tagFilter,
+    unreadOnly,
+    periodFilter,
+    q,
+  ]);
+
+  const loadMore = async () => {
+    if (serverCursor === null || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchFilteredChats(account, {
+        status:
+          statusFilter !== "todos"
+            ? (statusFilter as WaInboxStatus)
+            : undefined,
+        department: departmentFilter !== "todos" ? departmentFilter : undefined,
+        assigneeId: assigneeFilter !== "todos" ? assigneeFilter : undefined,
+        tag: tagFilter !== "todos" ? tagFilter : undefined,
+        unreadOnly,
+        since: periodSince(periodFilter),
+        q: q || undefined,
+        before: serverCursor,
+        limit: 30,
+      });
+      setServerChats((prev) => [...(prev ?? []), ...page.chats]);
+      setServerCursor(page.nextCursor);
+    } finally {
+      setLoadingMore(false);
     }
-    if (tagFilter !== "todos" && !c.inbox?.tagNames.includes(tagFilter)) {
-      return false;
-    }
-    if (unreadOnly && c.unread <= 0) return false;
-    if (
-      departmentFilter !== "todos" &&
-      c.inbox?.department !== departmentFilter
-    ) {
-      return false;
-    }
-    if (!q) return true;
-    return (
-      c.name.toLowerCase().includes(q) ||
-      jidToNumber(c.id).includes(q) ||
-      c.lastText.toLowerCase().includes(q) ||
-      (c.inbox?.assigneeName ?? "").toLowerCase().includes(q) ||
-      (c.inbox?.tagNames ?? []).some((tag) => tag.toLowerCase().includes(q))
-    );
-  });
+  };
+
+  const chats = showArchived
+    ? archived
+    : hasActiveFilters
+      ? (serverChats ?? [])
+      : liveChats;
+  // Filtro já aplicado no servidor no modo filtrado; sem filtro nenhum ou
+  // arquivadas, `chats` já é exatamente o que deve ser exibido.
+  const filtered = chats;
 
   const handleOpen = (jid: string) => {
     openChat(jid);
@@ -206,10 +299,10 @@ export function ChatList({ account }: { account: SpaceId }) {
           onChange={(e) => setAssigneeFilter(e.target.value)}
           className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
         >
-          <option value="todos">Todos os atendentes</option>
-          {assignees.map((assignee) => (
-            <option key={assignee} value={assignee}>
-              {assignee}
+          <option value="todos">Todos os responsáveis</option>
+          {agents.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name || "Sem nome"}
             </option>
           ))}
         </select>
@@ -221,19 +314,46 @@ export function ChatList({ account }: { account: SpaceId }) {
           <option value="todos">Todas as tags</option>
           {tags.map((tag) => (
             <option key={tag} value={tag}>
-              #{tag}
+              {tag}
             </option>
           ))}
         </select>
-        <label className="col-span-2 flex cursor-pointer items-center gap-2 px-2 text-xs text-navy-100/65">
+        <select
+          value={periodFilter}
+          onChange={(e) => setPeriodFilter(e.target.value as PeriodPreset)}
+          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
+        >
+          <option value="todos">Qualquer período</option>
+          <option value="hoje">Hoje</option>
+          <option value="7d">Últimos 7 dias</option>
+          <option value="30d">Últimos 30 dias</option>
+        </select>
+        <label className="flex items-center gap-1.5 rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80">
           <input
             type="checkbox"
             checked={unreadOnly}
-            onChange={(event) => setUnreadOnly(event.target.checked)}
-            className="h-4 w-4 rounded border-white/20 bg-navy-900"
+            onChange={(e) => setUnreadOnly(e.target.checked)}
+            className="h-3.5 w-3.5 rounded border-white/20 bg-navy-950 accent-emerald-500"
           />
-          Somente não lidas
+          Só não lidas
         </label>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setStatusFilter("todos");
+              setDepartmentFilter("todos");
+              setAssigneeFilter("todos");
+              setTagFilter("todos");
+              setUnreadOnly(false);
+              setPeriodFilter("todos");
+            }}
+            className="rounded-full border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            Limpar filtros
+          </button>
+        )}
       </div>
 
       {showArchived ? (
@@ -261,13 +381,27 @@ export function ChatList({ account }: { account: SpaceId }) {
         )
       )}
 
-      {chats.length === 0 ? (
+      {hasActiveFilters &&
+      !showArchived &&
+      serverLoading &&
+      serverChats === null ? (
+        <div className="flex flex-1 items-center justify-center">
+          <Loader2 className="h-5 w-5 animate-spin text-navy-100/30" />
+        </div>
+      ) : chats.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
           {showArchived ? (
             <>
               <Archive className="h-9 w-9 text-navy-100/15" />
               <p className="text-sm text-navy-100/40">
                 Nenhuma conversa arquivada.
+              </p>
+            </>
+          ) : hasActiveFilters ? (
+            <>
+              <MailWarning className="h-9 w-9 text-navy-100/15" />
+              <p className="text-sm text-navy-100/40">
+                Nada encontrado para estes filtros.
               </p>
             </>
           ) : (
@@ -282,10 +416,6 @@ export function ChatList({ account }: { account: SpaceId }) {
             </>
           )}
         </div>
-      ) : filtered.length === 0 ? (
-        <p className="p-6 text-center text-xs text-navy-100/40">
-          Nada encontrado para “{search}”.
-        </p>
       ) : (
         <div className="flex-1 overflow-y-auto">
           {individualChats.length > 0 && (
@@ -307,6 +437,18 @@ export function ChatList({ account }: { account: SpaceId }) {
               onOpen={handleOpen}
               {...rowActions}
             />
+          )}
+          {hasActiveFilters && !showArchived && serverCursor !== null && (
+            <div className="p-3 text-center">
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+                className="rounded-full border border-white/10 px-4 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+              >
+                {loadingMore ? "Carregando…" : "Carregar mais"}
+              </button>
+            </div>
           )}
         </div>
       )}

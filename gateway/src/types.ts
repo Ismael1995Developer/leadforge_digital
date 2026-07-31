@@ -127,6 +127,11 @@ export interface WaMessage {
   deleted?: boolean;
   reactions?: WaReaction[];
   linkPreview?: WaLinkPreview;
+  /** Preenchidos só em `type: "location"`. */
+  latitude?: number;
+  longitude?: number;
+  locationName?: string;
+  locationAddress?: string;
 }
 
 /** Presença ao vivo de alguém numa conversa (equivalente ao WAPresence do Baileys). */

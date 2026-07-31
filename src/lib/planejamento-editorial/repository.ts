@@ -111,7 +111,24 @@ function toPlanDTO(
   };
 }
 
-function toDocumentDTO(doc: ClientDocument): ClientDocumentDTO {
+function extractDetailLevel(
+  formatOptions: Prisma.JsonValue | null,
+): "resumido" | "detalhado" | null {
+  if (
+    formatOptions &&
+    typeof formatOptions === "object" &&
+    !Array.isArray(formatOptions)
+  ) {
+    const level = (formatOptions as Record<string, unknown>).detailLevel;
+    if (level === "resumido" || level === "detalhado") return level;
+  }
+  return null;
+}
+
+function toDocumentDTO(
+  doc: ClientDocument,
+  createdByName?: string | null,
+): ClientDocumentDTO {
   return {
     id: doc.id,
     clientId: doc.clientId,
@@ -124,6 +141,8 @@ function toDocumentDTO(doc: ClientDocument): ClientDocumentDTO {
     supersedesId: doc.supersedesId,
     generatedAt: doc.generatedAt.toISOString(),
     createdById: doc.createdById,
+    createdByName: createdByName ?? null,
+    detailLevel: extractDetailLevel(doc.formatOptions),
   };
 }
 
@@ -515,6 +534,28 @@ export interface CreateClientDocumentInput {
   createdById?: string;
   /** Documento anterior sendo substituído por esta nova versão (mesmo `kind`+`planId`). */
   supersedesId?: string;
+  /** Versão já calculada (ex.: via `computeNextDocumentVersion`, usada pro nome de arquivo antes de salvar) — evita recalcular. Se omitido, calcula como antes. */
+  version?: number;
+}
+
+/**
+ * Próxima versão de um documento (1 se `supersedesId` ausente, senão
+ * `anterior + 1`). Extraído de `createClientDocument` pra poder ser chamado
+ * ANTES de salvar o arquivo em disco — o nome de arquivo amigável precisa da
+ * versão (ver `buildPlanDocumentFileName`), que só existia depois do
+ * `saveUpload` na versão anterior deste fluxo.
+ */
+export async function computeNextDocumentVersion(
+  clientId: string,
+  supersedesId?: string,
+): Promise<number> {
+  if (!supersedesId) return 1;
+  const space = await getActiveSpaceId();
+  const previous = await prisma.clientDocument.findFirst({
+    where: { id: supersedesId, tenantId: TENANT_ID, space, clientId },
+    select: { version: true },
+  });
+  return (previous?.version ?? 0) + 1;
 }
 
 export async function createClientDocument(
@@ -524,18 +565,9 @@ export async function createClientDocument(
   const client = await getClient(input.clientId);
   if (!client) throw new NotFoundError("Cliente não encontrado");
 
-  let version = 1;
-  if (input.supersedesId) {
-    const previous = await prisma.clientDocument.findFirst({
-      where: {
-        id: input.supersedesId,
-        tenantId: TENANT_ID,
-        space,
-        clientId: input.clientId,
-      },
-    });
-    version = (previous?.version ?? 0) + 1;
-  }
+  const version =
+    input.version ??
+    (await computeNextDocumentVersion(input.clientId, input.supersedesId));
 
   const doc = await prisma.clientDocument.create({
     data: {
@@ -566,7 +598,26 @@ export async function listClientDocuments(
     where: { tenantId: TENANT_ID, space, clientId, deletedAt: null },
     orderBy: { createdAt: "desc" },
   });
-  return docs.map(toDocumentDTO);
+
+  const authorIds = [
+    ...new Set(
+      docs.map((d) => d.createdById).filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const authors = authorIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: authorIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const authorNameById = new Map(authors.map((a) => [a.id, a.name]));
+
+  return docs.map((doc) =>
+    toDocumentDTO(
+      doc,
+      doc.createdById ? authorNameById.get(doc.createdById) : null,
+    ),
+  );
 }
 
 export async function getClientDocumentOrThrow(

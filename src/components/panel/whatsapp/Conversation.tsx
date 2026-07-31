@@ -8,6 +8,7 @@ import {
   FileText,
   Info,
   Loader2,
+  MapPin,
 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -370,6 +371,10 @@ function Bubble({
   const isMedia = MEDIA_TYPES.includes(message.type);
   const url = isMedia ? mediaUrl(account, message.id) : "";
   const reactions = dedupeReactions(message.reactions);
+  const hasLocation =
+    message.type === "location" &&
+    message.latitude != null &&
+    message.longitude != null;
 
   return (
     <div
@@ -482,6 +487,25 @@ function Bubble({
                   {message.fileName || "documento"}
                 </span>
               </a>
+            ) : hasLocation ? (
+              <a
+                href={`https://www.google.com/maps?q=${message.latitude},${message.longitude}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 rounded-lg bg-black/15 px-2.5 py-2 underline-offset-2 hover:underline"
+              >
+                <MapPin className="h-4 w-4 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    {message.locationName || "Localização compartilhada"}
+                  </span>
+                  {message.locationAddress && (
+                    <span className="block truncate text-[11px] opacity-70">
+                      {message.locationAddress}
+                    </span>
+                  )}
+                </span>
+              </a>
             ) : null}
 
             {message.text ? (
@@ -494,7 +518,8 @@ function Bubble({
                 {renderFormattedText(message.text)}
               </p>
             ) : (
-              !isMedia && (
+              !isMedia &&
+              !hasLocation && (
                 <span className="italic opacity-70">
                   {mediaLabel(message.type)}
                 </span>

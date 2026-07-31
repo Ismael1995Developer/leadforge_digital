@@ -16,6 +16,7 @@ import type {
   WaInboxNote,
   WaInboxSettings,
   WaInboxMetrics,
+  WaInboxStatus,
   WaMessage,
 } from "./types";
 
@@ -84,6 +85,45 @@ export async function fetchChats(account: string): Promise<WaChat[]> {
   return data.chats;
 }
 
+export interface ChatFilters {
+  status?: WaInboxStatus;
+  department?: string;
+  assigneeId?: string;
+  tag?: string;
+  unreadOnly?: boolean;
+  q?: string;
+  /** Cursor de paginação (epoch em segundos) — devolvido como `nextCursor`. */
+  before?: number;
+  /** Filtro de período (epoch em segundos) — só conversas com última mensagem neste instante ou depois. */
+  since?: number;
+  limit?: number;
+}
+
+export interface ChatListPage {
+  chats: WaChat[];
+  nextCursor: number | null;
+}
+
+/** Busca filtrada e paginada no servidor — usada quando algum filtro está ativo em ChatList. */
+export async function fetchFilteredChats(
+  account: string,
+  filters: ChatFilters,
+): Promise<ChatListPage> {
+  const sp = new URLSearchParams();
+  if (filters.status) sp.set("status", filters.status);
+  if (filters.department) sp.set("department", filters.department);
+  if (filters.assigneeId) sp.set("assigneeId", filters.assigneeId);
+  if (filters.tag) sp.set("tag", filters.tag);
+  if (filters.unreadOnly) sp.set("unread", "1");
+  if (filters.q) sp.set("q", filters.q);
+  if (filters.before) sp.set("before", String(filters.before));
+  if (filters.since) sp.set("since", String(filters.since));
+  sp.set("limit", String(filters.limit ?? 30));
+  return toJson<ChatListPage>(
+    await fetch(`${base(account)}/chats?${sp.toString()}`),
+  );
+}
+
 /**
  * Página de mensagens da conversa (as mais recentes por padrão). `before`
  * (epoch em segundos) busca a página anterior a esse instante — é como o
@@ -145,6 +185,38 @@ export async function addInboxNote(
     }),
   );
   return data.note;
+}
+
+export async function updateInboxNote(
+  account: string,
+  jid: string,
+  noteId: string,
+  text: string,
+): Promise<WaInboxNote> {
+  const data = await toJson<{ note: WaInboxNote }>(
+    await fetch(
+      `${base(account)}/inbox/notes/${noteId}?jid=${encodeURIComponent(jid)}`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      },
+    ),
+  );
+  return data.note;
+}
+
+export async function deleteInboxNote(
+  account: string,
+  jid: string,
+  noteId: string,
+): Promise<void> {
+  await toJson<{ ok: true }>(
+    await fetch(
+      `${base(account)}/inbox/notes/${noteId}?jid=${encodeURIComponent(jid)}`,
+      { method: "DELETE" },
+    ),
+  );
 }
 
 export async function fetchInboxSettings(

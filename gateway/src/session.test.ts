@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WAMessage } from "@whiskeysockets/baileys";
-import { resolveReadReceiptKeys } from "./session";
+import { extractContent, resolveReadReceiptKeys } from "./session";
 import type { WaMessage } from "./types";
 
 function makeMessage(overrides: Partial<WaMessage> = {}): WaMessage {
@@ -61,5 +61,59 @@ describe("resolveReadReceiptKeys", () => {
     );
 
     expect(keys).toEqual([raw.key, { remoteJid: jid, id: "msg-2", fromMe: false }]);
+  });
+});
+
+describe("extractContent — localização", () => {
+  function makeLocationMessage(overrides: {
+    degreesLatitude?: number | null;
+    degreesLongitude?: number | null;
+    name?: string | null;
+    address?: string | null;
+  }): WAMessage {
+    return {
+      message: {
+        locationMessage: {
+          degreesLatitude: overrides.degreesLatitude ?? null,
+          degreesLongitude: overrides.degreesLongitude ?? null,
+          name: overrides.name ?? null,
+          address: overrides.address ?? null,
+        },
+      },
+    } as unknown as WAMessage;
+  }
+
+  it("extrai latitude/longitude/nome/endereço de uma mensagem de localização", () => {
+    const result = extractContent(
+      makeLocationMessage({
+        degreesLatitude: -23.55052,
+        degreesLongitude: -46.633308,
+        name: "Praça da Sé",
+        address: "Praça da Sé - Sé, São Paulo - SP",
+      }),
+    );
+
+    expect(result.type).toBe("location");
+    expect(result.latitude).toBe(-23.55052);
+    expect(result.longitude).toBe(-46.633308);
+    expect(result.locationName).toBe("Praça da Sé");
+    expect(result.locationAddress).toBe("Praça da Sé - Sé, São Paulo - SP");
+  });
+
+  it("nome/endereço ausentes viram undefined (não null) — mesmo padrão do restante do parser", () => {
+    const result = extractContent(
+      makeLocationMessage({ degreesLatitude: 1, degreesLongitude: 2 }),
+    );
+
+    expect(result.locationName).toBeUndefined();
+    expect(result.locationAddress).toBeUndefined();
+  });
+
+  it("mensagem sem locationMessage não popula campos de geo", () => {
+    const result = extractContent({ message: { conversation: "oi" } } as unknown as WAMessage);
+
+    expect(result.type).toBe("text");
+    expect(result.latitude).toBeUndefined();
+    expect(result.longitude).toBeUndefined();
   });
 });

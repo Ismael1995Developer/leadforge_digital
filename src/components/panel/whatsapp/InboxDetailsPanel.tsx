@@ -3,11 +3,15 @@
 import { useEffect, useState } from "react";
 import {
   Clock3,
+  Copy,
+  Globe,
   History,
   Loader2,
+  Pencil,
   Save,
   StickyNote,
   Tag,
+  Trash2,
   UserRound,
   X,
 } from "lucide-react";
@@ -15,11 +19,14 @@ import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import {
   addInboxNote,
+  deleteInboxNote,
   fetchInboxDetails,
   saveInboxSettings,
+  updateInboxNote,
 } from "@/lib/whatsapp/client";
 import { isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
 import type {
+  WaBusinessDay,
   WaInboxDetails,
   WaInboxSettings,
   WaInboxStatus,
@@ -33,6 +40,16 @@ const INBOX_STATUSES: WaInboxStatus[] = [
   "em_atendimento",
   "pendente",
   "encerrado",
+];
+
+const WEEKDAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+/** Fusos horários brasileiros — cobre todos os horários oficiais do país. */
+const BRAZIL_TIMEZONES = [
+  { value: "America/Noronha", label: "Fernando de Noronha (UTC-2)" },
+  { value: "America/Sao_Paulo", label: "Brasília (UTC-3)" },
+  { value: "America/Manaus", label: "Manaus (UTC-4)" },
+  { value: "America/Rio_Branco", label: "Rio Branco (UTC-5)" },
 ];
 
 /**
@@ -134,17 +151,17 @@ function InboxFields({
   ) => void;
   updateInbox: ReturnType<typeof useWhatsApp>["updateInbox"];
 }) {
-  const { isAdmin } = useWhatsApp();
+  const { isAdmin, currentUserId } = useWhatsApp();
   const { conversation, settings, agents } = details;
   const [tagText, setTagText] = useState(conversation.tagNames.join(", "));
   const [noteText, setNoteText] = useState("");
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editingNoteText, setEditingNoteText] = useState("");
   const [awayMessage, setAwayMessage] = useState(settings.awayMessage);
-  const [businessStart, setBusinessStart] = useState(
-    settings.businessHours.find((day) => day.weekday === 1)?.start ?? "09:00",
+  const [businessDays, setBusinessDays] = useState<WaBusinessDay[]>(
+    settings.businessHours,
   );
-  const [businessEnd, setBusinessEnd] = useState(
-    settings.businessHours.find((day) => day.weekday === 1)?.end ?? "18:00",
-  );
+  const [timezone, setTimezone] = useState(settings.timezone);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -153,12 +170,8 @@ function InboxFields({
 
   useEffect(() => {
     setAwayMessage(settings.awayMessage);
-    setBusinessStart(
-      settings.businessHours.find((day) => day.weekday === 1)?.start ?? "09:00",
-    );
-    setBusinessEnd(
-      settings.businessHours.find((day) => day.weekday === 1)?.end ?? "18:00",
-    );
+    setBusinessDays(settings.businessHours);
+    setTimezone(settings.timezone);
   }, [settings]);
 
   const save = async (
@@ -198,6 +211,56 @@ function InboxFields({
     }
   };
 
+  const canModify = (note: { authorId?: string }) =>
+    note.authorId === currentUserId || isAdmin;
+
+  const startEditNote = (noteId: string, text: string) => {
+    setEditingNoteId(noteId);
+    setEditingNoteText(text);
+  };
+
+  const cancelEditNote = () => {
+    setEditingNoteId(null);
+    setEditingNoteText("");
+  };
+
+  const submitEditNote = async () => {
+    const text = editingNoteText.trim();
+    if (!text || !editingNoteId) return;
+    setSaving(true);
+    try {
+      const note = await updateInboxNote(account, jid, editingNoteId, text);
+      onDetailsChange((prev) =>
+        prev
+          ? {
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === note.id ? note : n)),
+            }
+          : prev,
+      );
+      cancelEditNote();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeNote = async (noteId: string) => {
+    if (!window.confirm("Apagar esta nota interna? Não dá pra desfazer.")) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await deleteInboxNote(account, jid, noteId);
+      onDetailsChange((prev) =>
+        prev
+          ? { ...prev, notes: prev.notes.filter((n) => n.id !== noteId) }
+          : prev,
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveSettings = async (patch: Partial<WaInboxSettings>) => {
     setSaving(true);
     try {
@@ -208,16 +271,34 @@ function InboxFields({
     }
   };
 
+  const updateBusinessDay = (
+    weekday: number,
+    patch: Partial<WaBusinessDay>,
+  ) => {
+    setBusinessDays((prev) =>
+      prev.map((day) => (day.weekday === weekday ? { ...day, ...patch } : day)),
+    );
+  };
+
+  const copyDayToOthers = (weekday: number) => {
+    const source = businessDays.find((day) => day.weekday === weekday);
+    if (!source) return;
+    setBusinessDays((prev) =>
+      prev.map((day) =>
+        day.weekday === weekday
+          ? day
+          : {
+              ...day,
+              enabled: source.enabled,
+              start: source.start,
+              end: source.end,
+            },
+      ),
+    );
+  };
+
   const saveBusinessHours = () =>
-    saveSettings({
-      awayMessage,
-      businessHours: settings.businessHours.map((day) => ({
-        ...day,
-        enabled: day.weekday > 0 && day.weekday < 6,
-        start: day.weekday > 0 && day.weekday < 6 ? businessStart : day.start,
-        end: day.weekday > 0 && day.weekday < 6 ? businessEnd : day.end,
-      })),
-    });
+    saveSettings({ awayMessage, businessHours: businessDays, timezone });
 
   return (
     <div className="flex-1 space-y-5 overflow-y-auto p-4">
@@ -367,13 +448,63 @@ function InboxFields({
               >
                 <div className="flex items-center gap-2 text-[10px] text-navy-100/40">
                   <span>{note.authorName ?? "Atendente"}</span>
-                  <span className="ml-auto">
-                    {formatNoteDate(note.createdAt)}
-                  </span>
+                  <span>{formatNoteDate(note.createdAt)}</span>
+                  {note.editedAt && <span>· editado</span>}
+                  {canModify(note) && editingNoteId !== note.id && (
+                    <div className="ml-auto flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => startEditNote(note.id, note.text)}
+                        aria-label="Editar nota"
+                        title="Editar nota"
+                        className="rounded p-0.5 text-navy-100/40 transition-colors hover:bg-white/10 hover:text-white"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void removeNote(note.id)}
+                        aria-label="Apagar nota"
+                        title="Apagar nota"
+                        className="rounded p-0.5 text-navy-100/40 transition-colors hover:bg-red-500/20 hover:text-red-200"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <p className="mt-1 whitespace-pre-wrap break-words text-xs text-navy-100/75">
-                  {note.text}
-                </p>
+                {editingNoteId === note.id ? (
+                  <div className="mt-1.5 space-y-1.5">
+                    <textarea
+                      value={editingNoteText}
+                      onChange={(e) => setEditingNoteText(e.target.value)}
+                      rows={2}
+                      autoFocus
+                      className="w-full resize-none rounded-lg border border-white/10 bg-navy-900 px-2 py-1.5 text-xs text-white outline-none"
+                    />
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void submitEditNote()}
+                        disabled={saving || !editingNoteText.trim()}
+                        className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        Salvar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelEditNote}
+                        className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-navy-100/70 transition-colors hover:bg-white/15"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-1 whitespace-pre-wrap break-words text-xs text-navy-100/75">
+                    {note.text}
+                  </p>
+                )}
               </div>
             ))
           )}
@@ -468,25 +599,76 @@ function InboxFields({
                 />
                 Mensagem de ausência fora do horário
               </label>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <input
-                  type="time"
-                  value={businessStart}
-                  onChange={(e) => setBusinessStart(e.target.value)}
-                  className="rounded-lg border border-white/10 bg-navy-900 px-2 py-1.5 text-xs text-white outline-none"
-                />
-                <input
-                  type="time"
-                  value={businessEnd}
-                  onChange={(e) => setBusinessEnd(e.target.value)}
-                  className="rounded-lg border border-white/10 bg-navy-900 px-2 py-1.5 text-xs text-white outline-none"
-                />
+
+              <label className="mt-3 flex items-center gap-2 text-[11px] text-navy-100/60">
+                <Globe className="h-3.5 w-3.5 shrink-0" />
+                <select
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className="min-w-0 flex-1 rounded-lg border border-white/10 bg-navy-900 px-2 py-1.5 text-xs text-white outline-none"
+                >
+                  {BRAZIL_TIMEZONES.map((tz) => (
+                    <option key={tz.value} value={tz.value}>
+                      {tz.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="mt-3 space-y-1.5">
+                {businessDays.map((day) => (
+                  <div key={day.weekday} className="flex items-center gap-1.5">
+                    <label className="flex w-16 shrink-0 items-center gap-1.5 text-[11px] text-navy-100/70">
+                      <input
+                        type="checkbox"
+                        checked={day.enabled}
+                        onChange={(e) =>
+                          updateBusinessDay(day.weekday, {
+                            enabled: e.target.checked,
+                          })
+                        }
+                        className="h-3.5 w-3.5 rounded border-white/20 bg-navy-900"
+                      />
+                      {WEEKDAY_LABELS[day.weekday]}
+                    </label>
+                    <input
+                      type="time"
+                      value={day.start}
+                      disabled={!day.enabled}
+                      onChange={(e) =>
+                        updateBusinessDay(day.weekday, {
+                          start: e.target.value,
+                        })
+                      }
+                      className="w-24 rounded-lg border border-white/10 bg-navy-900 px-1.5 py-1 text-[11px] text-white outline-none disabled:opacity-40"
+                    />
+                    <input
+                      type="time"
+                      value={day.end}
+                      disabled={!day.enabled}
+                      onChange={(e) =>
+                        updateBusinessDay(day.weekday, { end: e.target.value })
+                      }
+                      className="w-24 rounded-lg border border-white/10 bg-navy-900 px-1.5 py-1 text-[11px] text-white outline-none disabled:opacity-40"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyDayToOthers(day.weekday)}
+                      aria-label={`Copiar horário de ${WEEKDAY_LABELS[day.weekday]} pros outros dias`}
+                      title="Copiar pros outros dias"
+                      className="ml-auto shrink-0 rounded p-1 text-navy-100/35 transition-colors hover:bg-white/10 hover:text-white"
+                    >
+                      <Copy className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
               </div>
+
               <textarea
                 value={awayMessage}
                 onChange={(e) => setAwayMessage(e.target.value)}
                 rows={2}
-                className="mt-2 w-full resize-none rounded-lg border border-white/10 bg-navy-900 px-2 py-1.5 text-xs text-white placeholder:text-navy-100/30 focus:outline-none"
+                className="mt-3 w-full resize-none rounded-lg border border-white/10 bg-navy-900 px-2 py-1.5 text-xs text-white placeholder:text-navy-100/30 focus:outline-none"
               />
               <button
                 type="button"
@@ -613,7 +795,10 @@ function businessHoursSummary(
 ): string {
   const active = days.filter((day) => day.enabled);
   if (active.length === 0) return "sem horário ativo";
-  const first = active[0];
-  if (!first) return "sem horário ativo";
-  return `${first.start}-${first.end}`;
+  const uniqueRanges = new Set(active.map((day) => `${day.start}-${day.end}`));
+  const dayLabel = active.length === 1 ? "1 dia" : `${active.length} dias`;
+  if (uniqueRanges.size === 1) {
+    return `${dayLabel} · ${active[0]!.start}-${active[0]!.end}`;
+  }
+  return `${dayLabel} com horários diferentes`;
 }

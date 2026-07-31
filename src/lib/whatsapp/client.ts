@@ -15,6 +15,7 @@ import type {
   WaInboxDetails,
   WaInboxNote,
   WaInboxSettings,
+  WaInboxMetrics,
   WaMessage,
 } from "./types";
 
@@ -153,6 +154,20 @@ export async function fetchInboxSettings(
     await fetch(`${base(account)}/inbox/settings`),
   );
   return data.settings;
+}
+
+export async function fetchInboxMetrics(
+  account: string,
+  page = 1,
+  pageSize = 8,
+): Promise<WaInboxMetrics> {
+  const data = await toJson<{ metrics: WaInboxMetrics }>(
+    await fetch(
+      `${base(account)}/inbox/metrics?page=${page}&pageSize=${pageSize}`,
+      { cache: "no-store" },
+    ),
+  );
+  return data.metrics;
 }
 
 export async function saveInboxSettings(

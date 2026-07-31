@@ -16,8 +16,7 @@ import {
   type TaskListFilters,
 } from "./types";
 import type { TaskCreateInput, TaskUpdateInput } from "./validation";
-
-const TENANT_ID = "leadforge";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 
 type TaskWithClient = Task & {
   client?: { companyName: string } | null;
@@ -123,14 +122,36 @@ const includeClient = {
   assignee: { select: { name: true } },
 } satisfies Prisma.TaskInclude;
 
+async function syncFollowUpStatus(
+  taskId: string,
+  status: Task["status"],
+): Promise<void> {
+  if (status === "DONE" || status === "SOLAR_DONE") {
+    await prisma.proposalFollowUp.updateMany({
+      where: { taskId, status: "PENDING" },
+      data: { status: "COMPLETED" },
+    });
+  } else if (status === "CANCELLED") {
+    await prisma.proposalFollowUp.updateMany({
+      where: { taskId, status: "PENDING" },
+      data: {
+        status: "CANCELLED",
+        cancelledAt: new Date(),
+        cancelReason: "tarefa cancelada manualmente",
+      },
+    });
+  }
+}
+
 /** Board do espaço ativo — apenas as colunas configuradas, ordenadas. */
 export async function getBoard(
   filters: TaskListFilters = {},
 ): Promise<TaskBoard> {
   const space = await getActiveSpace();
+  const tenantId = await getCurrentTenantId();
 
   const where: Prisma.TaskWhereInput = {
-    tenantId: TENANT_ID,
+    tenantId,
     space: space.id,
     deletedAt: null,
   };
@@ -167,8 +188,9 @@ export async function getTask(
   spaceOverride?: SpaceId,
 ): Promise<TaskDTO | null> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
   const t = await prisma.task.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
     include: includeClient,
   });
   if (!t) return null;
@@ -207,16 +229,17 @@ export async function createTask(
   const space = spaceOverride
     ? getSpace(spaceOverride)
     : await getActiveSpace();
+  const tenantId = await getCurrentTenantId();
   const status = input.status ?? space.board.defaultStatus;
   // Nova tarefa entra no fim da coluna (dentro do espaço).
   const count = await prisma.task.count({
-    where: { tenantId: TENANT_ID, space: space.id, status, deletedAt: null },
+    where: { tenantId, space: space.id, status, deletedAt: null },
   });
 
   const t = await prisma.task.create({
     data: {
       ...(toPrismaData(input) as Prisma.TaskUncheckedCreateInput),
-      tenantId: TENANT_ID,
+      tenantId,
       space: space.id,
       status,
       position: count,
@@ -250,6 +273,7 @@ export async function updateTask(
     },
     include: includeClient,
   });
+  await syncFollowUpStatus(id, t.status);
   return toTaskDTO(t);
 }
 
@@ -260,20 +284,15 @@ export async function moveTask(
   position: number,
 ): Promise<void> {
   const space = await getActiveSpace();
+  const tenantId = await getCurrentTenantId();
   const moved = await prisma.task.findFirst({
-    where: { id, tenantId: TENANT_ID, space: space.id, deletedAt: null },
+    where: { id, tenantId, space: space.id, deletedAt: null },
   });
   if (!moved) throw new NotFoundError("Tarefa não encontrada");
   const completedAt = resolveCompletedAt(space, moved.status, status);
 
   const others = await prisma.task.findMany({
-    where: {
-      tenantId: TENANT_ID,
-      space: space.id,
-      status,
-      deletedAt: null,
-      NOT: { id },
-    },
+    where: { tenantId, space: space.id, status, deletedAt: null, NOT: { id } },
     orderBy: { position: "asc" },
     select: { id: true },
   });
@@ -294,6 +313,7 @@ export async function moveTask(
       prisma.task.update({ where: { id: taskId }, data: { position: i } }),
     ),
   ]);
+  await syncFollowUpStatus(id, status);
 }
 
 /**
@@ -313,8 +333,9 @@ export async function addTrackedSeconds(
   } = {},
 ): Promise<number> {
   const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
   const exists = await prisma.task.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
     select: { id: true },
   });
   if (!exists) throw new NotFoundError("Tarefa não encontrada");
@@ -332,7 +353,7 @@ export async function addTrackedSeconds(
     }),
     prisma.taskTimeEntry.create({
       data: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         taskId: id,
         executor: opts.executor ?? "HUMAN",
@@ -361,8 +382,9 @@ export async function updateTimeEntry(
   opts: { userId: string; isAdmin: boolean },
 ): Promise<void> {
   const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
   const entry = await prisma.taskTimeEntry.findFirst({
-    where: { id: entryId, tenantId: TENANT_ID, space },
+    where: { id: entryId, tenantId, space },
   });
   if (!entry) throw new NotFoundError("Sessão não encontrada");
   if (!opts.isAdmin && entry.createdById !== opts.userId) {

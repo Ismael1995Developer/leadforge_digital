@@ -2,8 +2,7 @@
 
 import type { NextRequest } from "next/server";
 import { guardAndRun } from "@/lib/whatsapp/guard";
-import { gwJson } from "@/lib/whatsapp/gateway";
-import type { WaMessage } from "@/lib/whatsapp/types";
+import { getWhatsAppProvider } from "@/lib/channels/registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,14 +16,13 @@ export async function POST(req: NextRequest, { params }: Params) {
     text?: string;
     quotedId?: string;
   };
-  return guardAndRun(account, ({ account }) =>
-    gwJson<{ message: WaMessage }>(`/sessions/${account}/send`, {
-      method: "POST",
-      body: JSON.stringify({
-        jid: body.jid,
-        text: body.text,
-        quotedId: body.quotedId,
-      }),
-    }),
-  );
+  return guardAndRun(account, async ({ account, user }) => {
+    const provider = await getWhatsAppProvider(account, user.tenantId);
+    const message = await provider.sendText({
+      recipientId: body.jid ?? "",
+      text: body.text ?? "",
+      quotedMessageId: body.quotedId,
+    });
+    return { message };
+  });
 }

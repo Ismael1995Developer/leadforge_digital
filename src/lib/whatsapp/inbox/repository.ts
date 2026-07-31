@@ -9,14 +9,16 @@ import type {
   WaInboxAgent,
   WaInboxConversation,
   WaInboxDetails,
+  WaInboxEvent,
   WaInboxNote,
   WaInboxSettings,
   WaInboxStatus,
   WaInboxTag,
   WaMessage,
 } from "../types";
+import { resolveTenantIdForChannelAccount } from "@/lib/tenant/context";
+import { slaOnInbound, slaOnOutbound } from "./sla";
 
-const TENANT_ID = "leadforge";
 /**
  * Janela que separa tráfego ao vivo de backfill de histórico. Uma mensagem
  * mais antiga que isto não move a fila nem dispara resposta de ausência — o
@@ -62,8 +64,14 @@ type InboxConversationRow = {
   tagNames: string[];
   lastInboundAt: Date | null;
   lastOutboundAt: Date | null;
+  firstInboundAt: Date | null;
+  firstResponseAt: Date | null;
+  firstResponseDueAt: Date | null;
+  resolutionDueAt: Date | null;
   lastAwayAt: Date | null;
   closedAt: Date | null;
+  reopenedCount: number;
+  lastReopenedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -92,6 +100,8 @@ type InboxSettingsRow = {
   awayMessage: string;
   timezone: string;
   businessHours: Prisma.JsonValue | null;
+  firstResponseSlaMinutes: number;
+  resolutionSlaMinutes: number;
 };
 
 export interface WaAwayReplyJob {
@@ -141,6 +151,17 @@ function normalizeTagNames(values: unknown): string[] {
   return [...seen].slice(0, 12);
 }
 
+function normalizeSlaMinutes(
+  value: number | undefined,
+  max: number,
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    throw new BadRequestError("Prazo de SLA inválido.");
+  }
+  return value;
+}
+
 function toConversation(row: InboxConversationRow): WaInboxConversation {
   return {
     id: row.id,
@@ -155,8 +176,14 @@ function toConversation(row: InboxConversationRow): WaInboxConversation {
     tagNames: row.tagNames ?? [],
     lastInboundAt: iso(row.lastInboundAt),
     lastOutboundAt: iso(row.lastOutboundAt),
+    firstInboundAt: iso(row.firstInboundAt),
+    firstResponseAt: iso(row.firstResponseAt),
+    firstResponseDueAt: iso(row.firstResponseDueAt),
+    resolutionDueAt: iso(row.resolutionDueAt),
     lastAwayAt: iso(row.lastAwayAt),
     closedAt: iso(row.closedAt),
+    reopenedCount: row.reopenedCount,
+    lastReopenedAt: iso(row.lastReopenedAt),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -218,14 +245,17 @@ function toSettings(
     awayMessage: row?.awayMessage || DEFAULT_AWAY_MESSAGE,
     timezone: row?.timezone || "America/Sao_Paulo",
     businessHours: normalizeBusinessHours(row?.businessHours),
+    firstResponseSlaMinutes: row?.firstResponseSlaMinutes ?? 30,
+    resolutionSlaMinutes: row?.resolutionSlaMinutes ?? 1440,
   };
 }
 
 export async function getInboxSettings(
   space: SpaceId,
 ): Promise<WaInboxSettings> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   const row = await prisma.waInboxSettings.findUnique({
-    where: { tenantId_space: { tenantId: TENANT_ID, space } },
+    where: { tenantId_space: { tenantId, space } },
   });
   return toSettings(row, space);
 }
@@ -234,14 +264,23 @@ export async function updateInboxSettings(
   space: SpaceId,
   input: Partial<WaInboxSettings>,
 ): Promise<WaInboxSettings> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   const departments =
     input.departments === undefined
       ? undefined
       : input.departments.map(normalizeDepartment).slice(0, 12);
+  const firstResponseSlaMinutes = normalizeSlaMinutes(
+    input.firstResponseSlaMinutes,
+    10_080,
+  );
+  const resolutionSlaMinutes = normalizeSlaMinutes(
+    input.resolutionSlaMinutes,
+    525_600,
+  );
   const updated = await prisma.waInboxSettings.upsert({
-    where: { tenantId_space: { tenantId: TENANT_ID, space } },
+    where: { tenantId_space: { tenantId, space } },
     create: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       departments: departments?.length ? departments : DEFAULT_DEPARTMENTS,
       autoAssign: input.autoAssign ?? true,
@@ -250,6 +289,8 @@ export async function updateInboxSettings(
       timezone: input.timezone?.trim() || "America/Sao_Paulo",
       businessHours: (input.businessHours ??
         DEFAULT_BUSINESS_HOURS) as unknown as Prisma.InputJsonValue,
+      firstResponseSlaMinutes: firstResponseSlaMinutes ?? 30,
+      resolutionSlaMinutes: resolutionSlaMinutes ?? 1440,
     },
     update: {
       departments,
@@ -266,15 +307,26 @@ export async function updateInboxSettings(
           : (normalizeBusinessHours(
               input.businessHours,
             ) as unknown as Prisma.InputJsonValue),
+      firstResponseSlaMinutes,
+      resolutionSlaMinutes,
     },
   });
   return toSettings(updated, space);
 }
 
 export async function listInboxAgents(space: SpaceId): Promise<WaInboxAgent[]> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
+  return listInboxAgentsForTenant(space, tenantId);
+}
+
+async function listInboxAgentsForTenant(
+  space: SpaceId,
+  tenantId: string,
+): Promise<WaInboxAgent[]> {
   const users = await prisma.user.findMany({
     where: {
       active: true,
+      tenantMemberships: { some: { tenantId, active: true } },
       OR: [{ role: "admin" }, { whatsappSpaces: { has: space } }],
     },
     orderBy: { name: "asc" },
@@ -287,13 +339,16 @@ export async function listInboxAgents(space: SpaceId): Promise<WaInboxAgent[]> {
   }));
 }
 
-async function leastLoadedAgent(space: SpaceId): Promise<WaInboxAgent | null> {
-  const agents = await listInboxAgents(space);
+async function leastLoadedAgent(
+  space: SpaceId,
+  tenantId: string,
+): Promise<WaInboxAgent | null> {
+  const agents = await listInboxAgentsForTenant(space, tenantId);
   if (agents.length === 0) return null;
   const loads = await prisma.waInboxConversation.groupBy({
     by: ["assigneeId"],
     where: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       assigneeId: { in: agents.map((a) => a.id) },
       status: { not: "encerrado" },
@@ -310,16 +365,18 @@ async function leastLoadedAgent(space: SpaceId): Promise<WaInboxAgent | null> {
 
 async function resolveAgent(
   space: SpaceId,
+  tenantId: string,
   assigneeId: string | null | undefined,
 ): Promise<WaInboxAgent | null> {
   if (!assigneeId) return null;
-  const agents = await listInboxAgents(space);
+  const agents = await listInboxAgentsForTenant(space, tenantId);
   const agent = agents.find((a) => a.id === assigneeId);
   if (!agent) throw new BadRequestError("Atendente invalido para esta conta.");
   return agent;
 }
 
 async function createEvent(input: {
+  tenantId: string;
   space: SpaceId;
   chatJid: string;
   type: string;
@@ -328,7 +385,7 @@ async function createEvent(input: {
 }): Promise<void> {
   await prisma.waInboxEvent.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId: input.tenantId,
       space: input.space,
       chatJid: input.chatJid,
       type: input.type,
@@ -343,17 +400,20 @@ export async function ensureInboxConversation(
   space: SpaceId,
   chatJid: string,
 ): Promise<WaInboxConversation> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   const existing = await prisma.waInboxConversation.findUnique({
-    where: { tenantId_space_chatJid: { tenantId: TENANT_ID, space, chatJid } },
+    where: { tenantId_space_chatJid: { tenantId, space, chatJid } },
   });
   if (existing) return toConversation(existing);
 
   const settings = await getInboxSettings(space);
-  const agent = settings.autoAssign ? await leastLoadedAgent(space) : null;
+  const agent = settings.autoAssign
+    ? await leastLoadedAgent(space, tenantId)
+    : null;
   const created = await prisma.waInboxConversation.upsert({
-    where: { tenantId_space_chatJid: { tenantId: TENANT_ID, space, chatJid } },
+    where: { tenantId_space_chatJid: { tenantId, space, chatJid } },
     create: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       chatJid,
       status: "novo",
@@ -366,6 +426,7 @@ export async function ensureInboxConversation(
   });
   if (agent) {
     await createEvent({
+      tenantId,
       space,
       chatJid,
       type: "auto_assign",
@@ -392,21 +453,56 @@ export async function touchInboxOnMessage(
   const now = new Date();
   const messageAt = new Date(message.timestamp * 1000);
   const incoming = !message.fromMe;
+  const settings = await getInboxSettings(space);
+  const slaState = {
+    firstInboundAt: conversation.firstInboundAt
+      ? new Date(conversation.firstInboundAt)
+      : null,
+    firstResponseAt: conversation.firstResponseAt
+      ? new Date(conversation.firstResponseAt)
+      : null,
+    firstResponseDueAt: conversation.firstResponseDueAt
+      ? new Date(conversation.firstResponseDueAt)
+      : null,
+    resolutionDueAt: conversation.resolutionDueAt
+      ? new Date(conversation.resolutionDueAt)
+      : null,
+    closedAt: conversation.closedAt ? new Date(conversation.closedAt) : null,
+  };
+  const slaPatch = incoming
+    ? slaOnInbound(slaState, messageAt, settings)
+    : slaOnOutbound(slaState, messageAt);
+  const reopened = incoming && conversation.status === "encerrado";
   const data: Prisma.WaInboxConversationUpdateInput = incoming
     ? {
         lastInboundAt: messageAt,
-        status: conversation.status === "encerrado" ? "novo" : undefined,
-        closedAt: conversation.status === "encerrado" ? null : undefined,
+        status: reopened ? "novo" : undefined,
+        closedAt: reopened ? null : undefined,
+        reopenedCount: reopened ? { increment: 1 } : undefined,
+        lastReopenedAt: reopened ? messageAt : undefined,
+        ...slaPatch,
       }
     : {
         lastOutboundAt: messageAt,
         status: conversation.status === "novo" ? "em_atendimento" : undefined,
+        ...slaPatch,
       };
 
   await prisma.waInboxConversation.update({
     where: { id: conversation.id },
     data,
   });
+
+  if (reopened) {
+    const tenantId = await resolveTenantIdForChannelAccount(space);
+    await createEvent({
+      tenantId,
+      space,
+      chatJid: message.chatId,
+      type: "reopened",
+      payload: { messageAt: messageAt.toISOString() },
+    });
+  }
 
   if (
     !incoming ||
@@ -415,7 +511,6 @@ export async function touchInboxOnMessage(
     return null;
   }
 
-  const settings = await getInboxSettings(space);
   if (!settings.awayEnabled || isWithinBusinessHours(settings, now))
     return null;
   const lastAwayAt = conversation.lastAwayAt
@@ -434,12 +529,13 @@ export async function enrichChatsWithInbox(
   space: SpaceId,
   chats: WaChat[],
 ): Promise<WaChat[]> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   await Promise.all(
     chats.map((chat) => ensureInboxConversation(space, chat.id)),
   );
   const rows = await prisma.waInboxConversation.findMany({
     where: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       chatJid: { in: chats.map((chat) => chat.id) },
     },
@@ -449,20 +545,25 @@ export async function enrichChatsWithInbox(
 }
 
 export async function listInboxTags(space: SpaceId): Promise<WaInboxTag[]> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   const rows = await prisma.waInboxTag.findMany({
-    where: { tenantId: TENANT_ID, space },
+    where: { tenantId, space },
     orderBy: { name: "asc" },
     select: { id: true, name: true, color: true },
   });
   return rows.map(toTag);
 }
 
-async function ensureTags(space: SpaceId, tagNames: string[]): Promise<void> {
+async function ensureTags(
+  space: SpaceId,
+  tenantId: string,
+  tagNames: string[],
+): Promise<void> {
   await Promise.all(
     tagNames.map((name) =>
       prisma.waInboxTag.upsert({
-        where: { tenantId_space_name: { tenantId: TENANT_ID, space, name } },
-        create: { tenantId: TENANT_ID, space, name },
+        where: { tenantId_space_name: { tenantId, space, name } },
+        create: { tenantId, space, name },
         update: {},
       }),
     ),
@@ -473,20 +574,37 @@ export async function getInboxDetails(
   space: SpaceId,
   chatJid: string,
 ): Promise<WaInboxDetails> {
-  const [conversation, notes, tags, agents, settings] = await Promise.all([
-    ensureInboxConversation(space, chatJid),
-    prisma.waInboxNote.findMany({
-      where: { tenantId: TENANT_ID, space, chatJid, deletedAt: null },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
-    listInboxTags(space),
-    listInboxAgents(space),
-    getInboxSettings(space),
-  ]);
+  const tenantId = await resolveTenantIdForChannelAccount(space);
+  const [conversation, notes, events, tags, agents, settings] =
+    await Promise.all([
+      ensureInboxConversation(space, chatJid),
+      prisma.waInboxNote.findMany({
+        where: { tenantId, space, chatJid, deletedAt: null },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+      prisma.waInboxEvent.findMany({
+        where: { tenantId, space, chatJid },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      listInboxTags(space),
+      listInboxAgents(space),
+      getInboxSettings(space),
+    ]);
   return {
     conversation,
     notes: notes.map(toNote),
+    events: events.map(
+      (event): WaInboxEvent => ({
+        id: event.id,
+        type: event.type,
+        actorId: event.actorId ?? undefined,
+        actorName: event.actorName ?? undefined,
+        payload: event.payload ?? undefined,
+        createdAt: event.createdAt.toISOString(),
+      }),
+    ),
     tags,
     agents,
     settings,
@@ -504,6 +622,7 @@ export async function updateInboxConversation(
   },
   actor: AuthUser,
 ): Promise<WaInboxConversation> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   const existing = await ensureInboxConversation(space, chatJid);
   const data: Prisma.WaInboxConversationUpdateInput = {};
   const payload: Record<string, unknown> = {};
@@ -522,7 +641,7 @@ export async function updateInboxConversation(
   }
 
   if (input.assigneeId !== undefined) {
-    const agent = await resolveAgent(space, input.assigneeId);
+    const agent = await resolveAgent(space, tenantId, input.assigneeId);
     data.assigneeId = agent?.id ?? null;
     data.assigneeName = agent?.name ?? null;
     data.assignedAt = agent ? new Date() : null;
@@ -536,7 +655,7 @@ export async function updateInboxConversation(
 
   if (input.tagNames !== undefined) {
     const tagNames = normalizeTagNames(input.tagNames);
-    await ensureTags(space, tagNames);
+    await ensureTags(space, tenantId, tagNames);
     data.tagNames = tagNames;
     payload.tags = tagNames;
   }
@@ -548,9 +667,13 @@ export async function updateInboxConversation(
 
   if (Object.keys(payload).length > 0) {
     await createEvent({
+      tenantId,
       space,
       chatJid,
-      type: "conversation_update",
+      type:
+        "department" in payload || "assignee" in payload
+          ? "transferred"
+          : "conversation_update",
       actor,
       payload: payload as Prisma.InputJsonValue,
     });
@@ -565,13 +688,14 @@ export async function addInboxNote(
   text: string,
   actor: AuthUser,
 ): Promise<WaInboxNote> {
+  const tenantId = await resolveTenantIdForChannelAccount(space);
   const clean = text.trim();
   if (!clean) throw new BadRequestError("Nota obrigatoria.");
   if (clean.length > 2000) throw new BadRequestError("Nota muito longa.");
   await ensureInboxConversation(space, chatJid);
   const note = await prisma.waInboxNote.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       chatJid,
       authorId: actor.id,
@@ -580,6 +704,7 @@ export async function addInboxNote(
     },
   });
   await createEvent({
+    tenantId,
     space,
     chatJid,
     type: "note",

@@ -17,6 +17,7 @@ import {
   generateEditorialPlanDraft,
 } from "@/lib/planejamento-editorial/ai";
 import { wizardAnswersSchema } from "@/lib/planejamento-editorial/validation";
+import { getTenantAiPolicy } from "@/lib/ai/policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +30,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     await requireAuth();
     const { id } = await params;
 
-    if (!aiConfigured()) {
+    const aiPolicy = await getTenantAiPolicy();
+    if (!aiPolicy.enabled || !aiConfigured()) {
       throw new ServiceUnavailableError(
         "Geração por IA indisponível: configure a ANTHROPIC_API_KEY.",
       );

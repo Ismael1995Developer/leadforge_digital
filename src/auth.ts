@@ -62,6 +62,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         const user = await prisma.user.findUnique({
           where: { email: parsed.data.email },
+          include: {
+            tenantMemberships: {
+              where: { active: true, tenant: { active: true } },
+              orderBy: { createdAt: "asc" },
+              take: 1,
+              select: { tenantId: true },
+            },
+          },
         });
         if (!user) return null;
         if (!user.active) return null; // acesso desligado
@@ -121,6 +129,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           role: user.role,
           spaces: user.spaces,
           whatsappSpaces: user.whatsappSpaces,
+          tenantId:
+            user.tenantMemberships[0]?.tenantId ??
+            process.env.DEFAULT_TENANT_ID?.trim() ??
+            "leadforge",
         };
       },
     }),

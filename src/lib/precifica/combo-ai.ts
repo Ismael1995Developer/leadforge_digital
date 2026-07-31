@@ -10,6 +10,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { isAiGloballyEnabled } from "@/lib/ai/policy";
 
 const MODEL = "claude-haiku-4-5-20251001";
 
@@ -30,7 +31,7 @@ export interface ComboAiSuggestion {
 }
 
 export function aiConfigured(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return isAiGloballyEnabled() && Boolean(process.env.ANTHROPIC_API_KEY);
 }
 
 const RETURN_COMBOS_TOOL: Anthropic.Tool = {

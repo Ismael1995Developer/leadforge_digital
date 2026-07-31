@@ -34,6 +34,42 @@ model User {
   schedule            WorkSchedule?
   assignedTasks       Task[]               @relation("TaskAssignee")
   roles               UserSpaceRole[]
+  tenantMemberships   TenantMembership[]
+}
+
+// ---------- SAAS / MULTI-TENANT ----------
+// Tenant é a fronteira de isolamento dos dados. O tenant legado é criado pela
+// migration da Fase 1 e os usuários atuais recebem membership nele.
+model Tenant {
+  id                  String   @id @default(cuid())
+  slug                String   @unique
+  name                String
+  active              Boolean  @default(true)
+  // IA é sempre opt-in. Resposta automática exige uma segunda autorização.
+  aiEnabled           Boolean  @default(false)
+  aiAutoReplyEnabled  Boolean  @default(false)
+  aiMonthlyLimitCents Int?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  memberships     TenantMembership[]
+  channelAccounts ChannelAccount[]
+}
+
+model TenantMembership {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  role      String   @default("admin")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([userId, active])
 }
 
 // Vínculo profissional do usuário POR ESPAÇO (independente da lista `spaces`
@@ -328,9 +364,10 @@ model Task {
   updatedAt        DateTime     @updatedAt
   deletedAt        DateTime?
 
-  client      Client?         @relation(fields: [clientId], references: [id])
-  assignee    User?           @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  client      Client?           @relation(fields: [clientId], references: [id])
+  assignee    User?             @relation("TaskAssignee", fields: [assigneeId], references: [id])
   timeEntries TaskTimeEntry[]
+  followUp    ProposalFollowUp?
 
   @@index([tenantId, space, status, position])
   @@index([assigneeId])
@@ -711,9 +748,10 @@ model Proposal {
   updatedAt           DateTime       @updatedAt
   deletedAt           DateTime?
 
-  client   Client?           @relation(fields: [clientId], references: [id])
-  deal     Deal?             @relation(fields: [dealId], references: [id])
-  versions ProposalVersion[]
+  client    Client?            @relation(fields: [clientId], references: [id])
+  deal      Deal?              @relation(fields: [dealId], references: [id])
+  versions  ProposalVersion[]
+  followUps ProposalFollowUp[]
 
   @@index([tenantId, space, status])
 }
@@ -842,6 +880,7 @@ model CommercialFlowEvent {
   tenantId   String  @default("leadforge")
   space      String
   type       String // CommercialEventType (src/lib/comercial/eventos.ts)
+  dealId     String? // soft-FK — timeline do negócio
   proposalId String? // soft-FK — o log sobrevive ao soft-delete da origem
   contractId String?
   invoiceId  String?
@@ -852,9 +891,42 @@ model CommercialFlowEvent {
   createdAt   DateTime @default(now())
 
   @@index([tenantId, space, createdAt])
+  @@index([dealId])
   @@index([proposalId])
   @@index([contractId])
   @@index([invoiceId])
+}
+
+// Lembretes comerciais criados quando a proposta é enviada. A linha dedicada
+// garante idempotência e permite cancelar tarefas pendentes sem apagar histórico.
+model ProposalFollowUp {
+  id           String                 @id @default(cuid())
+  tenantId     String
+  space        String
+  proposalId   String
+  dealId       String?
+  taskId       String                 @unique
+  sequence     Int
+  label        String
+  dueAt        DateTime
+  status       ProposalFollowUpStatus @default(PENDING)
+  cancelledAt  DateTime?
+  cancelReason String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  proposal Proposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  task     Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([proposalId, sequence])
+  @@index([tenantId, space, status, dueAt])
+  @@index([dealId, status])
+}
+
+enum ProposalFollowUpStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
 }
 
 // Versões do contrato (mesmo princípio de ProposalVersion): a cada mudança
@@ -1865,33 +1937,165 @@ model WaMessage {
   @@index([tenantId, space, chatJid, timestamp])
 }
 
+// ---------- CANAIS: CONTRATO OMNICHANNEL ----------
+// Modelos genéricos convivem com Wa* durante a migração. Os campos legacy*
+// permitem provar o backfill e fazer rollback sem perder a origem.
+enum ChannelType {
+  WHATSAPP
+}
+
+enum ChannelProviderType {
+  WHATSAPP_GATEWAY
+  WHATSAPP_CLOUD_API
+}
+
+enum ChannelConversationStatus {
+  OPEN
+  PENDING
+  CLOSED
+}
+
+enum ChannelMessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum ChannelDeliveryStatus {
+  UNKNOWN
+  PENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+model ChannelAccount {
+  id          String              @id @default(cuid())
+  tenantId    String
+  space       String
+  channel     ChannelType
+  provider    ChannelProviderType
+  externalId  String
+  displayName String?
+  phoneNumber String?
+  active      Boolean             @default(true)
+  // Somente metadados não secretos. Tokens permanecem em variáveis/secret store.
+  config      Json?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  contacts      Contact[]
+  conversations Conversation[]
+  messages      Message[]
+
+  @@unique([provider, externalId])
+  @@index([tenantId, space, channel, active])
+}
+
+model Contact {
+  id                String   @id @default(cuid())
+  tenantId          String
+  space             String
+  channelAccountId  String
+  externalId        String
+  name              String?
+  phone             String?
+  email             String?
+  clientId          String?
+  legacyWaContactId String?  @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  conversations  Conversation[]
+
+  @@unique([channelAccountId, externalId])
+  @@index([tenantId, space, clientId])
+}
+
+model Conversation {
+  id               String                    @id @default(cuid())
+  tenantId         String
+  space            String
+  channelAccountId String
+  contactId        String?
+  externalId       String
+  subject          String?
+  status           ChannelConversationStatus @default(OPEN)
+  unreadCount      Int                       @default(0)
+  lastMessageAt    DateTime?
+  legacyWaChatId   String?                   @unique
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  contact        Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  messages       Message[]
+
+  @@unique([channelAccountId, externalId])
+  @@index([tenantId, space, status, lastMessageAt])
+}
+
+model Message {
+  id                String                  @id @default(cuid())
+  tenantId          String
+  space             String
+  channelAccountId  String
+  conversationId    String
+  externalId        String
+  direction         ChannelMessageDirection
+  sentAt            DateTime
+  text              String                  @db.Text
+  type              String
+  deliveryStatus    ChannelDeliveryStatus   @default(UNKNOWN)
+  payload           Json?
+  legacyWaMessageId String?                 @unique
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, externalId])
+  @@index([tenantId, space, conversationId, sentAt])
+}
+
 // ---------- WHATSAPP: INBOX / ATENDIMENTO PROFISSIONAL ----------
 // Camada operacional da caixa de entrada compartilhada. O gateway guarda o
 // trafego do WhatsApp; estes modelos guardam fila, responsavel, tags, notas e
 // configuracoes de atendimento.
 model WaInboxConversation {
-  id             String    @id @default(cuid())
-  tenantId       String    @default("leadforge")
-  space          String
-  chatJid        String
-  status         String    @default("novo") // novo | aguardando | em_atendimento | pendente | encerrado
-  department     String    @default("comercial")
-  assigneeId     String?
-  assigneeName   String?
-  assignedAt     DateTime?
-  assignedById   String?
-  tagNames       String[]  @default([])
-  lastInboundAt  DateTime?
-  lastOutboundAt DateTime?
-  lastAwayAt     DateTime?
-  closedAt       DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id                 String    @id @default(cuid())
+  tenantId           String    @default("leadforge")
+  space              String
+  chatJid            String
+  status             String    @default("novo") // novo | aguardando | em_atendimento | pendente | encerrado
+  department         String    @default("comercial")
+  assigneeId         String?
+  assigneeName       String?
+  assignedAt         DateTime?
+  assignedById       String?
+  tagNames           String[]  @default([])
+  lastInboundAt      DateTime?
+  lastOutboundAt     DateTime?
+  firstInboundAt     DateTime?
+  firstResponseAt    DateTime?
+  firstResponseDueAt DateTime?
+  resolutionDueAt    DateTime?
+  lastAwayAt         DateTime?
+  closedAt           DateTime?
+  reopenedCount      Int       @default(0)
+  lastReopenedAt     DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   @@unique([tenantId, space, chatJid])
   @@index([tenantId, space, status, department])
   @@index([tenantId, space, assigneeId])
   @@index([tenantId, space])
+  @@index([tenantId, space, firstResponseDueAt])
+  @@index([tenantId, space, resolutionDueAt])
   @@index([tagNames], type: Gin)
 }
 
@@ -1938,17 +2142,19 @@ model WaInboxEvent {
 }
 
 model WaInboxSettings {
-  id            String   @id @default(cuid())
-  tenantId      String   @default("leadforge")
-  space         String
-  departments   String[] @default([])
-  autoAssign    Boolean  @default(true)
-  awayEnabled   Boolean  @default(false)
-  awayMessage   String   @default("Ola! Recebemos sua mensagem fora do nosso horario de atendimento. Assim que o time voltar, seguimos por aqui.") @db.Text
-  timezone      String   @default("America/Sao_Paulo")
-  businessHours Json?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                      String   @id @default(cuid())
+  tenantId                String   @default("leadforge")
+  space                   String
+  departments             String[] @default([])
+  autoAssign              Boolean  @default(true)
+  awayEnabled             Boolean  @default(false)
+  awayMessage             String   @default("Ola! Recebemos sua mensagem fora do nosso horario de atendimento. Assim que o time voltar, seguimos por aqui.") @db.Text
+  timezone                String   @default("America/Sao_Paulo")
+  businessHours           Json?
+  firstResponseSlaMinutes Int      @default(30)
+  resolutionSlaMinutes    Int      @default(1440)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
 
   @@unique([tenantId, space])
 }

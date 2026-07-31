@@ -38,6 +38,9 @@ export function ChatList({ account }: { account: SpaceId }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("todos");
   const [departmentFilter, setDepartmentFilter] = useState("todos");
+  const [assigneeFilter, setAssigneeFilter] = useState("todos");
+  const [tagFilter, setTagFilter] = useState("todos");
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [renamingChat, setRenamingChat] = useState<WaChat | null>(null);
   const [creatingClientChat, setCreatingClientChat] = useState<WaChat | null>(
@@ -52,10 +55,30 @@ export function ChatList({ account }: { account: SpaceId }) {
   const departments = Array.from(
     new Set(chats.map((c) => c.inbox?.department).filter(Boolean) as string[]),
   ).sort();
+  const assignees = Array.from(
+    new Set(
+      chats
+        .map((c) => c.inbox?.assigneeName)
+        .filter((value): value is string => Boolean(value)),
+    ),
+  ).sort();
+  const tags = Array.from(
+    new Set(chats.flatMap((c) => c.inbox?.tagNames ?? [])),
+  ).sort();
   const filtered = chats.filter((c) => {
     if (statusFilter !== "todos" && c.inbox?.status !== statusFilter) {
       return false;
     }
+    if (
+      assigneeFilter !== "todos" &&
+      c.inbox?.assigneeName !== assigneeFilter
+    ) {
+      return false;
+    }
+    if (tagFilter !== "todos" && !c.inbox?.tagNames.includes(tagFilter)) {
+      return false;
+    }
+    if (unreadOnly && c.unread <= 0) return false;
     if (
       departmentFilter !== "todos" &&
       c.inbox?.department !== departmentFilter
@@ -178,6 +201,39 @@ export function ChatList({ account }: { account: SpaceId }) {
             </option>
           ))}
         </select>
+        <select
+          value={assigneeFilter}
+          onChange={(e) => setAssigneeFilter(e.target.value)}
+          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
+        >
+          <option value="todos">Todos os atendentes</option>
+          {assignees.map((assignee) => (
+            <option key={assignee} value={assignee}>
+              {assignee}
+            </option>
+          ))}
+        </select>
+        <select
+          value={tagFilter}
+          onChange={(e) => setTagFilter(e.target.value)}
+          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
+        >
+          <option value="todos">Todas as tags</option>
+          {tags.map((tag) => (
+            <option key={tag} value={tag}>
+              #{tag}
+            </option>
+          ))}
+        </select>
+        <label className="col-span-2 flex cursor-pointer items-center gap-2 px-2 text-xs text-navy-100/65">
+          <input
+            type="checkbox"
+            checked={unreadOnly}
+            onChange={(event) => setUnreadOnly(event.target.checked)}
+            className="h-4 w-4 rounded border-white/20 bg-navy-900"
+          />
+          Somente não lidas
+        </label>
       </div>
 
       {showArchived ? (

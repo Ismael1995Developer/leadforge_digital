@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -29,8 +29,11 @@ import {
   UserCircle,
   Menu,
   X,
+  ChevronsLeft,
+  ChevronsRight,
 } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
+import { cn } from "@/utils/utils";
 import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
 import { PaletteHint } from "@/components/panel/PaletteHint";
@@ -49,6 +52,9 @@ interface NavItem {
   show: boolean;
   badge?: number;
 }
+
+/** Preferência de sidebar recolhida, por navegador. */
+const CHAVE_SIDEBAR = "leadforge:sidebar-colapsada";
 
 /**
  * Casca do painel com sidebar responsiva: estática no desktop (lg+) e em
@@ -74,6 +80,26 @@ export function PanelShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const { accountIds, totalUnread } = useWhatsApp();
 
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const abrirMenuRef = useRef<HTMLButtonElement | null>(null);
+
+  // Sidebar recolhida (só ícones) no desktop. Começa expandida e só aplica a
+  // preferência salva depois da montagem — ler localStorage no primeiro render
+  // causaria divergência de hidratação entre servidor e cliente.
+  const [colapsada, setColapsada] = useState(false);
+
+  useEffect(() => {
+    setColapsada(localStorage.getItem(CHAVE_SIDEBAR) === "1");
+  }, []);
+
+  const alternarColapso = useCallback(() => {
+    setColapsada((v) => {
+      const proximo = !v;
+      localStorage.setItem(CHAVE_SIDEBAR, proximo ? "1" : "0");
+      return proximo;
+    });
+  }, []);
+
   // Fecha o drawer ao trocar de rota.
   useEffect(() => {
     setMobileOpen(false);
@@ -88,6 +114,54 @@ export function PanelShell({
       };
     }
   }, [mobileOpen]);
+
+  const fecharDrawer = useCallback(() => {
+    setMobileOpen(false);
+    // Devolve o foco para o botão que abriu — sem isso o teclado volta ao topo
+    // da página e o usuário perde o contexto de navegação.
+    abrirMenuRef.current?.focus();
+  }, []);
+
+  /**
+   * Drawer acessível: Escape fecha e o Tab fica preso dentro dele enquanto
+   * aberto. Sem isso, o teclado continuava percorrendo o conteúdo atrás do
+   * overlay, que está visualmente inacessível.
+   */
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const focaveis = () =>
+      Array.from(
+        drawerRef.current?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((el) => el.offsetParent !== null);
+
+    focaveis()[0]?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        fecharDrawer();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const itens = focaveis();
+      if (itens.length === 0) return;
+      const primeiro = itens[0];
+      const ultimo = itens[itens.length - 1];
+      if (e.shiftKey && document.activeElement === primeiro) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primeiro.focus();
+      }
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen, fecharDrawer]);
 
   const boardHref = space.showProjects
     ? "/dashboard/projetos"
@@ -236,24 +310,43 @@ export function PanelShell({
       ? pathname === "/dashboard"
       : pathname === href || pathname.startsWith(href + "/");
 
-  const sidebarContent = (
+  /**
+   * `compacta` só é usado pela sidebar do desktop. O drawer mobile sempre
+   * renderiza a versão completa — lá o espaço não é o problema.
+   */
+  const conteudoSidebar = (compacta: boolean) => (
     <div className="flex h-full flex-col">
       {/* Produto + seletor de espaço */}
       <div className="border-b border-white/5 p-3">
-        <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-widest text-navy-100/30">
-          LeadForge <span className="text-navy-100/50">OS</span>
-        </p>
-        <SpaceSwitcher options={spaceOptions} activeId={space.id} />
+        {!compacta && (
+          <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-widest text-navy-100/30">
+            LeadForge <span className="text-navy-100/50">OS</span>
+          </p>
+        )}
+        {compacta ? (
+          <p
+            className="text-center text-sm font-bold text-navy-100/50"
+            title="LeadForge OS"
+          >
+            LF
+          </p>
+        ) : (
+          <SpaceSwitcher options={spaceOptions} activeId={space.id} />
+        )}
       </div>
 
       {/* Navegação */}
       <nav className="flex-1 overflow-y-auto p-3">
-        <div className="mb-3 hidden lg:block">
-          <PaletteHint />
-        </div>
-        <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-navy-100/30">
-          Menu
-        </p>
+        {!compacta && (
+          <div className="mb-3 hidden lg:block">
+            <PaletteHint />
+          </div>
+        )}
+        {!compacta && (
+          <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-navy-100/30">
+            Menu
+          </p>
+        )}
         <ul className="space-y-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -262,19 +355,35 @@ export function PanelShell({
               <li key={item.href + item.label}>
                 <Link
                   href={item.href}
-                  className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-all ${
+                  // No modo compacto o rótulo some visualmente, então title dá
+                  // o tooltip no mouse e aria-label mantém o nome acessível a
+                  // leitor de tela — o ícone sozinho não identifica o destino.
+                  title={compacta ? item.label : undefined}
+                  aria-label={compacta ? item.label : undefined}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "relative flex items-center gap-2.5 rounded-lg text-sm transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400",
+                    compacta ? "justify-center px-2 py-2.5" : "px-3 py-2",
                     active
                       ? "bg-white/10 font-medium text-white"
-                      : "text-navy-100/70 hover:bg-white/5 hover:text-white"
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="flex-1">{item.label}</span>
-                  {Boolean(item.badge) && (
-                    <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-emerald-500 px-1 text-[11px] font-bold text-white">
-                      {item.badge! > 99 ? "99+" : item.badge}
-                    </span>
+                      : "text-navy-100/70 hover:bg-white/5 hover:text-white",
                   )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {!compacta && <span className="flex-1">{item.label}</span>}
+                  {Boolean(item.badge) &&
+                    (compacta ? (
+                      // Compacto: ponto sobre o ícone, para o contador não
+                      // cobrir o próprio ícone.
+                      <span
+                        className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-500"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-emerald-500 px-1 text-[11px] font-bold text-white">
+                        {item.badge! > 99 ? "99+" : item.badge}
+                      </span>
+                    ))}
                 </Link>
               </li>
             );
@@ -284,40 +393,75 @@ export function PanelShell({
 
       {/* Usuário + Logout */}
       <div className="border-t border-white/5 p-3">
-        <div className="mb-1 px-3 py-2">
-          <p className="truncate text-sm font-medium text-white">{userName}</p>
-          <p className="truncate text-xs text-navy-100/40">{userEmail}</p>
-        </div>
+        {!compacta && (
+          <div className="mb-1 px-3 py-2">
+            <p className="truncate text-sm font-medium text-white">
+              {userName}
+            </p>
+            <p className="truncate text-xs text-navy-100/40">{userEmail}</p>
+          </div>
+        )}
         <SignOutButton />
       </div>
     </div>
   );
 
   return (
-    <div className="flex min-h-screen bg-navy-950">
-      {/* Sidebar desktop */}
-      <aside className="print-hide hidden w-60 shrink-0 flex-col border-r border-white/5 bg-navy-900/80 lg:flex">
-        {sidebarContent}
+    // min-h-[100dvh] com fallback: no celular, 100vh conta a barra do navegador
+    // que some ao rolar, deixando uma faixa cortada no rodapé.
+    <div className="flex min-h-screen bg-navy-950 [@supports(height:100dvh)]:min-h-[100dvh]">
+      {/* Sidebar desktop — largura alterna entre expandida e só ícones. */}
+      <aside
+        className={cn(
+          "print-hide hidden shrink-0 flex-col border-r border-white/5 bg-navy-900/80 transition-[width] duration-200 lg:flex",
+          colapsada ? "w-[4.5rem]" : "w-60",
+        )}
+      >
+        {conteudoSidebar(colapsada)}
+        <button
+          type="button"
+          onClick={alternarColapso}
+          aria-label={colapsada ? "Expandir menu" : "Recolher menu"}
+          title={colapsada ? "Expandir menu" : "Recolher menu"}
+          className="flex h-10 items-center justify-center gap-2 border-t border-white/5 text-xs text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cyan-400"
+        >
+          {colapsada ? (
+            <ChevronsRight className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <>
+              <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
+              Recolher
+            </>
+          )}
+        </button>
       </aside>
 
       {/* Drawer mobile */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+        <div
+          className="fixed inset-0 z-50 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu de navegação"
+        >
           <div
             className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={() => setMobileOpen(false)}
+            onClick={fecharDrawer}
             aria-hidden="true"
           />
-          <aside className="absolute left-0 top-0 h-full w-64 max-w-[82%] overflow-y-auto border-r border-white/10 bg-navy-900 shadow-2xl">
+          <aside
+            ref={drawerRef}
+            className="absolute left-0 top-0 h-full w-64 max-w-[82%] overflow-y-auto border-r border-white/10 bg-navy-900 shadow-2xl"
+          >
             <button
               type="button"
-              onClick={() => setMobileOpen(false)}
+              onClick={fecharDrawer}
               aria-label="Fechar menu"
-              className="absolute right-2 top-2 z-10 rounded-lg p-1.5 text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
+              className="absolute right-1 top-1 z-10 flex h-11 w-11 items-center justify-center rounded-lg text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400"
             >
-              <X className="h-5 w-5" />
+              <X className="h-5 w-5" aria-hidden="true" />
             </button>
-            {sidebarContent}
+            {conteudoSidebar(false)}
           </aside>
         </div>
       )}
@@ -325,14 +469,18 @@ export function PanelShell({
       {/* Coluna principal */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Barra superior mobile */}
-        <header className="print-hide flex items-center gap-3 border-b border-white/5 bg-navy-900/80 px-4 py-3 lg:hidden">
+        <header className="print-hide flex items-center gap-2 border-b border-white/5 bg-navy-900/80 px-2 py-1.5 lg:hidden">
+          {/* 44x44: área de toque mínima recomendada (WCAG 2.5.5). Antes eram
+              36x36 — e este é o único acesso à navegação no celular. */}
           <button
+            ref={abrirMenuRef}
             type="button"
             onClick={() => setMobileOpen(true)}
             aria-label="Abrir menu"
-            className="rounded-lg p-1.5 text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+            aria-expanded={mobileOpen}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400"
           >
-            <Menu className="h-6 w-6" />
+            <Menu className="h-6 w-6" aria-hidden="true" />
           </button>
           <span className="truncate font-bold text-white">{space.name}</span>
         </header>

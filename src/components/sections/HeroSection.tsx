@@ -96,9 +96,13 @@ export function HeroSection() {
                   <div className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500/20 to-orange-500/20">
                     <Icon className="h-7 w-7 text-cyan-300" />
                   </div>
-                  <h3 className="mb-2 text-lg font-bold text-white">
+                  {/* h2, não h3: os pilares vêm logo abaixo do h1 da página e
+                      não há h2 entre eles — pular nível quebra a navegação por
+                      cabeçalhos do leitor de tela. O tamanho vem das classes,
+                      então nada muda visualmente. */}
+                  <h2 className="mb-2 text-lg font-bold text-white">
                     {p.title}
-                  </h3>
+                  </h2>
                   <p className="text-sm leading-relaxed text-navy-100/70">
                     {p.description}
                   </p>

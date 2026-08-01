@@ -29,7 +29,7 @@ export default async function BioResultadoPage({
               <h1 className="text-xl font-bold text-navy-900">
                 Não encontramos essa geração
               </h1>
-              <p className="mt-2 text-sm text-navy-800/70">
+              <p className="mt-2 text-sm text-navy-800/80">
                 O link pode estar incorreto ou ter expirado.
               </p>
               <Link

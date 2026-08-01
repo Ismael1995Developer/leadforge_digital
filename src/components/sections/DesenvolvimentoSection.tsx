@@ -149,22 +149,34 @@ export function DesenvolvimentoSection() {
                             </li>
                           ))}
 
-                        <button
-                          type="button"
-                          onClick={() => toggleExpanded(service.slug)}
-                          className="flex items-center space-x-2 text-sm text-cyan-600 transition-colors hover:text-cyan-700"
-                        >
-                          <span>
-                            {expandedCards.has(service.slug)
-                              ? "Ver menos"
-                              : `Ver mais ${service.features.length - 5} itens`}
-                          </span>
-                          {expandedCards.has(service.slug) ? (
-                            <ChevronUp className="h-4 w-4" />
-                          ) : (
-                            <ChevronDown className="h-4 w-4" />
-                          )}
-                        </button>
+                        {/* O botão precisa vir dentro de um <li>: <ul> só aceita
+                            <li> como filho direto, e o leitor de tela ignorava
+                            este controle na contagem de itens da lista. */}
+                        <li>
+                          <button
+                            type="button"
+                            onClick={() => toggleExpanded(service.slug)}
+                            aria-expanded={expandedCards.has(service.slug)}
+                            className="flex items-center space-x-2 text-sm text-cyan-600 transition-colors hover:text-cyan-700"
+                          >
+                            <span>
+                              {expandedCards.has(service.slug)
+                                ? "Ver menos"
+                                : `Ver mais ${service.features.length - 5} itens`}
+                            </span>
+                            {expandedCards.has(service.slug) ? (
+                              <ChevronUp
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ChevronDown
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        </li>
                       </>
                     )}
                   </ul>

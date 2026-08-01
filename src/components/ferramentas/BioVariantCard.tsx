@@ -28,7 +28,7 @@ export function BioVariantCard({ variant }: { variant: BioVariant }) {
       <button
         type="button"
         onClick={copy}
-        className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-navy-200 px-3 py-1.5 text-xs font-medium text-navy-800/70 hover:bg-navy-950/[0.03]"
+        className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-navy-200 px-3 py-1.5 text-xs font-medium text-navy-800/80 hover:bg-navy-950/[0.03]"
       >
         {copied ? (
           <Check className="h-3.5 w-3.5 text-emerald-500" />

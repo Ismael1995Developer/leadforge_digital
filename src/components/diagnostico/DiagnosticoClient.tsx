@@ -17,7 +17,7 @@ import { maskPhone } from "@/utils/masks";
 const inputCls =
   "w-full rounded-lg border border-navy-200 bg-white px-3 py-2.5 text-sm text-navy-900 placeholder:text-navy-400 focus:border-orange-400 focus:outline-none focus:ring-1 focus:ring-orange-400/40 dark:border-white/10 dark:bg-navy-950/60 dark:text-white dark:placeholder:text-navy-100/30";
 const labelCls =
-  "mb-1 block text-xs font-medium text-navy-800/70 dark:text-navy-100/60";
+  "mb-1 block text-xs font-medium text-navy-800/80 dark:text-navy-100/60";
 
 function ringColor(score: number, reachable: boolean): string {
   if (!reachable) return "#f87171";
@@ -266,7 +266,7 @@ export function DiagnosticoClient() {
       />
 
       {/* Consentimento LGPD — obrigatório */}
-      <label className="mb-4 flex cursor-pointer items-start gap-2.5 text-xs text-navy-800/70 dark:text-navy-100/60">
+      <label className="mb-4 flex cursor-pointer items-start gap-2.5 text-xs text-navy-800/80 dark:text-navy-100/60">
         <input
           type="checkbox"
           checked={consent}

@@ -43,12 +43,16 @@ export const metadata: Metadata = {
     "marketing digital RS",
     "LeadForge Digital",
   ],
+  // O favicon anterior (/icon.svg, 120 kB) não era vetorial: era o PNG de
+  // 512×512 embutido em base64 dentro de um wrapper SVG — sem ganho de vetor e
+  // ~33% inflado pela codificação. Como carrega em toda página, era desperdício
+  // puro de banda. Substituído por PNGs no tamanho de uso.
   icons: {
     icon: [
-      { url: "/icon.svg", type: "image/svg+xml" },
-      { url: "/logo-leadforge.png", sizes: "512x512", type: "image/png" },
+      { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-192.png", sizes: "192x192", type: "image/png" },
     ],
-    apple: [{ url: "/logo-leadforge.png", sizes: "512x512" }],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
   },
   manifest: "/manifest.json",
   // Canonical auto-referente por rota ("./" resolve pro path atual sobre o

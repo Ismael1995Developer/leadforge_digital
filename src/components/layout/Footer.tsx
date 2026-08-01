@@ -39,9 +39,10 @@ export function Footer() {
           {/* Logo e descrição */}
           <div className="lg:col-span-1">
             <Link href="/" className="mb-4 flex items-center gap-2.5">
+              {/* alt vazio: o nome já aparece no <span> ao lado, no mesmo link. */}
               <Image
                 src="/logo-leadforge.png"
-                alt="LeadForge Digital"
+                alt=""
                 width={40}
                 height={40}
                 className="h-10 w-10 object-contain"

@@ -16,6 +16,21 @@ export interface ContentPostMediaDTO {
   kind: "image" | "video";
 }
 
+/** Canais da publicação social multi-canal (lib/social-publications) — independente do `network` legado abaixo. */
+export type SocialPublicationChannelValue = "FACEBOOK" | "INSTAGRAM";
+export type SocialPublicationJobStatusValue =
+  | "AGENDADO"
+  | "PROCESSANDO"
+  | "PUBLICADO"
+  | "FALHA";
+export type AggregatePublicationStatusValue =
+  | "SEM_CANAIS"
+  | "AGENDADO"
+  | "PROCESSANDO"
+  | "PARCIAL"
+  | "PUBLICADO"
+  | "FALHA";
+
 export interface ContentPostDTO {
   id: string;
   clientId: string;
@@ -31,6 +46,12 @@ export interface ContentPostDTO {
   externalId: string | null;
   publishedAt: string | null;
   publishError: string | null;
+  /** Canais Meta marcados pro pipeline novo (lib/social-publications) — [] = não usa esse pipeline. */
+  channels: SocialPublicationChannelValue[];
+  /** Instante (ISO) em que os jobs de canal ficam elegíveis pro claim-due. */
+  scheduledAt: string | null;
+  /** Status agregado calculado a partir dos SocialPublicationJob do post — null quando `channels` está vazio. */
+  socialChannelsStatus: AggregatePublicationStatusValue | null;
   createdAt: string;
   updatedAt: string;
   /** Ordenada por `position` — a primeira é a capa/miniatura. */

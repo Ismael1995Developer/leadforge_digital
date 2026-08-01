@@ -267,18 +267,18 @@ enum ClientPersonType {
 // Datas comemorativas do ano NÃO são gravadas aqui (computadas em runtime por
 // lib/calendario-editorial/datas-comemorativas.ts), só os itens do usuário.
 model ContentPost {
-  id           String            @id @default(cuid())
-  tenantId     String            @default("leadforge")
-  space        String            @default("marketing")
+  id           String                     @id @default(cuid())
+  tenantId     String                     @default("leadforge")
+  space        String                     @default("marketing")
   clientId     String
-  client       Client            @relation(fields: [clientId], references: [id])
+  client       Client                     @relation(fields: [clientId], references: [id])
   date         DateTime // dia do post/reunião (sem hora — meia-noite UTC)
-  type         ContentItemType   @default(POST)
+  type         ContentItemType            @default(POST)
   network      String? // instagram | facebook | whatsapp | email | linkedin | tiktok | outro (POST) — null em REUNIAO
   description  String?
   funnel       String? // TOFU | MOFU | BOFU (mesmo vocabulário de lib/campanhas/constants.ts)
   postType     String? // feed, reels, stories, carrossel... (texto livre)
-  status       ContentPostStatus @default(RASCUNHO)
+  status       ContentPostStatus          @default(RASCUNHO)
   // Publicação automática (Automação Fase 1): preenchidos pelo motor N8N via
   // webhook de entrada (type "post.published"). externalId = id do post na
   // plataforma; publishError = última falha reportada (status fica APROVADO
@@ -286,13 +286,22 @@ model ContentPost {
   externalId   String?
   publishedAt  DateTime?
   publishError String?
+  // Publicação social multi-canal (LeadForge OS × n8n — job por canal): quais
+  // redes Meta este post deve publicar, além do `network` legado acima (que
+  // continua servindo WhatsApp/E-mail/LinkedIn/TikTok/Outro sem mudança).
+  // `scheduledAt` é o instante exato (data+hora) em que os jobs ficam
+  // elegíveis pro claim-due — `date` continua sendo só o dia civil, sem hora.
+  // Ver lib/social-publications.
+  channels     SocialPublicationChannel[] @default([])
+  scheduledAt  DateTime?
   createdById  String?
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
+  createdAt    DateTime                   @default(now())
+  updatedAt    DateTime                   @updatedAt
   deletedAt    DateTime? // soft delete
 
-  media    ContentPostMedia[]
-  planItem EditorialPlanItem?
+  media                 ContentPostMedia[]
+  planItem              EditorialPlanItem?
+  socialPublicationJobs SocialPublicationJob[]
 
   @@index([tenantId, space, clientId, date])
 }
@@ -322,6 +331,94 @@ enum ContentPostStatus {
   RASCUNHO
   APROVADO
   PUBLICADO
+}
+
+// ---------- PUBLICAÇÃO SOCIAL MULTI-CANAL (LeadForge OS × n8n) ----------
+// Um job por canal (Facebook/Instagram) de um ContentPost aprovado. O OS
+// decide o que publicar e registra o resultado; o n8n só executa (reivindica
+// via claim-due/claim-one e confirma via jobs/:id/published|failed). Estado
+// agregado do post (ex. "parcial") NUNCA é persistido — é sempre calculado em
+// runtime a partir dos jobs (mesmo princípio de lib/integracoes/ingest.ts:
+// "KPIs não são armazenados"). Ver lib/social-publications.
+model SocialPublicationJob {
+  id               String                     @id @default(cuid())
+  tenantId         String                     @default("leadforge")
+  space            String                     @default("marketing")
+  postId           String
+  post             ContentPost                @relation(fields: [postId], references: [id], onDelete: Cascade)
+  clientId         String // desnormalizado do post — evita join em claim-due/claim-one
+  channel          SocialPublicationChannel
+  status           SocialPublicationJobStatus @default(AGENDADO)
+  // Instante em que o job fica elegível pro claim-due (cron do n8n, 1x/min).
+  scheduledAt      DateTime
+  // Única por job — o n8n devolve a mesma key no callback; usada pra detectar
+  // callback atrasado/duplicado de uma tentativa já superada (idempotência).
+  idempotencyKey   String                     @unique @default(cuid())
+  attempts         Int                        @default(0)
+  maxAttempts      Int                        @default(5)
+  // Preenchidos só durante PROCESSANDO (claim atômico) — ver repository.ts.
+  claimedAt        DateTime?
+  claimedBy        String? // workerId do n8n (claim-one) ou "n8n-cron" (claim-due)
+  externalId       String? // id do post/mídia retornado pela Meta
+  containerId      String? // container intermediário do fluxo de 2 etapas do IG Graph API
+  // Link público da publicação — o n8n informa direto (tem acesso ao
+  // permalink real da resposta da Graph API); a OS não tenta construir a URL
+  // a partir do externalId (o formato varia por rede e não é confiável).
+  permalinkUrl     String?
+  publishedAt      DateTime?
+  lastErrorCode    String?
+  lastErrorMessage String? // SEMPRE sanitizado (sem token/segredo) — ver dispatch.ts
+  lastHttpStatus   Int?
+  lastRetryable    Boolean?
+  requestedById    String? // usuário que clicou "Publicar agora"/"Retry" — null = automático
+  createdById      String?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  events SocialPublicationJobEvent[]
+
+  @@unique([postId, channel])
+  @@index([tenantId, space, status, scheduledAt])
+  @@index([clientId, status])
+}
+
+// Histórico detalhado por job/canal (auditoria) — distinto de AutomationRun
+// (que continua recebendo um registro-resumo por automação, pra aba
+// Automações não perder histórico). Cada tabela alimenta uma tela diferente.
+model SocialPublicationJobEvent {
+  id            String                     @id @default(cuid())
+  jobId         String
+  job           SocialPublicationJob       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  type          SocialPublicationEventType
+  automationId  String?
+  httpStatus    Int?
+  errorCode     String?
+  errorMessage  String? // sanitizado
+  externalId    String?
+  requestedById String?
+  metadata      Json? // dados leves não-sensíveis (workerId, mode, workflowId...)
+  createdAt     DateTime                   @default(now())
+
+  @@index([jobId, createdAt])
+}
+
+enum SocialPublicationChannel {
+  FACEBOOK
+  INSTAGRAM
+}
+
+enum SocialPublicationJobStatus {
+  AGENDADO // = QUEUED: aprovado, aguardando o horário/claim
+  PROCESSANDO // reivindicado por claim-due ou claim-one (n8n está executando)
+  PUBLICADO
+  FALHA // terminal — exige correção manual ou retry explícito do usuário
+}
+
+enum SocialPublicationEventType {
+  DISPATCH_ATTEMPT // OS → n8n (N8nDispatchService, modo manual/HIBRIDO)
+  CLAIMED // n8n reivindicou (claim-due ou claim-one)
+  PUBLISHED
+  FAILED
 }
 
 // ---------- TAREFAS / KANBAN (LeadForge OS — Fase 1) ----------
@@ -1380,23 +1477,33 @@ enum InvoiceLineType {
 // Padrão "o OS decide → o N8N executa → o OS registra". webhookUrl dispara o
 // fluxo; n8nWorkflowId liga ao workflow p/ status (API) e deep-link.
 model Automation {
-  id            String    @id @default(cuid())
-  tenantId      String    @default("leadforge")
-  space         String    @default("marketing")
+  id            String                 @id @default(cuid())
+  tenantId      String                 @default("leadforge")
+  space         String                 @default("marketing")
   name          String
   description   String?
-  type          String? // categoria livre (lead, cobrança, relatório...)
-  webhookUrl    String? // webhook do N8N (trigger)
+  type          String? // categoria livre (lead, cobrança, relatório...) — validada no Zod (validation.ts)
+  webhookUrl    String? // webhook do N8N (trigger) — validado anti-SSRF no Zod; oculto pra não-admin na API
   n8nWorkflowId String? // id do workflow no N8N (status + deep-link)
-  active        Boolean   @default(true)
+  // Como o OS aciona o webhook: AGENDADO (só cron externo chama a rota, ex.
+  // categorias legadas lead/cobrança), WEBHOOK (só disparo manual via
+  // N8nDispatchService) ou HIBRIDO (os dois — caso da publicação social).
+  mode          AutomationDispatchMode @default(AGENDADO)
+  active        Boolean                @default(true)
   createdById   String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
   deletedAt     DateTime?
 
   runs AutomationRun[]
 
   @@index([tenantId, space, active])
+}
+
+enum AutomationDispatchMode {
+  AGENDADO
+  WEBHOOK
+  HIBRIDO
 }
 
 model AutomationRun {
@@ -1905,28 +2012,28 @@ model WaChat {
 }
 
 model WaMessage {
-  id           String   @id @default(cuid())
-  tenantId     String   @default("leadforge")
-  space        String // denormalizado (mesmo padrão de WaFlowInstance.space)
-  chatRowId    String // FK real -> WaChat.id (relação interna ao módulo, não soft-FK)
-  chatJid      String // denormalizado — bate com WaMessage.chatId do contrato do gateway
-  waMessageId  String // Baileys key.id
-  fromMe       Boolean
-  timestamp    DateTime
-  text         String   @db.Text
-  type         String // WaMessageType (src/lib/whatsapp/types.ts) como string — evolui sem migration
-  pushName     String?
-  mimetype     String?
-  fileName     String?
+  id              String   @id @default(cuid())
+  tenantId        String   @default("leadforge")
+  space           String // denormalizado (mesmo padrão de WaFlowInstance.space)
+  chatRowId       String // FK real -> WaChat.id (relação interna ao módulo, não soft-FK)
+  chatJid         String // denormalizado — bate com WaMessage.chatId do contrato do gateway
+  waMessageId     String // Baileys key.id
+  fromMe          Boolean
+  timestamp       DateTime
+  text            String   @db.Text
+  type            String // WaMessageType (src/lib/whatsapp/types.ts) como string — evolui sem migration
+  pushName        String?
+  mimetype        String?
+  fileName        String?
   // 1=pendente 2=enviada 3=entregue 4=lida 5=voz ouvida — só avança, nunca regride
-  ackStatus    Int?
-  quotedId     String?
-  quotedText   String?  @db.Text
-  quotedFromMe Boolean?
-  quotedType   String?
-  deleted      Boolean  @default(false) // apagada/revogada para todos — nunca desmarca
-  reactions    Json? // WaReaction[]
-  linkPreview  Json? // WaLinkPreview
+  ackStatus       Int?
+  quotedId        String?
+  quotedText      String?  @db.Text
+  quotedFromMe    Boolean?
+  quotedType      String?
+  deleted         Boolean  @default(false) // apagada/revogada para todos — nunca desmarca
+  reactions       Json? // WaReaction[]
+  linkPreview     Json? // WaLinkPreview
   // Localização recebida (type: "location") — nulos em mensagens antigas
   // (coordenada era descartada na extração do gateway antes desta mudança) e
   // em qualquer mensagem que não seja de localização.

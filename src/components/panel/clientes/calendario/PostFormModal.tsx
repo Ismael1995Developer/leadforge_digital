@@ -14,6 +14,7 @@ import type {
   ContentPostDTO,
   ContentPostMediaDTO,
   ContentPostStatus,
+  SocialPublicationChannelValue,
 } from "@/lib/calendario-editorial/types";
 import { PostMediaManager } from "./PostMediaManager";
 import { PendingMediaPicker } from "./PendingMediaPicker";
@@ -61,6 +62,23 @@ export function PostFormModal({
   const [status, setStatus] = useState<ContentPostStatus>(
     existing?.status ?? "RASCUNHO",
   );
+  const [channels, setChannels] = useState<SocialPublicationChannelValue[]>(
+    existing?.channels ?? [],
+  );
+  const [scheduledTime, setScheduledTime] = useState(() => {
+    if (existing?.scheduledAt) {
+      const d = new Date(existing.scheduledAt);
+      return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    }
+    return "09:00";
+  });
+  const toggleChannel = (channel: SocialPublicationChannelValue) => {
+    setChannels((prev) =>
+      prev.includes(channel)
+        ? prev.filter((c) => c !== channel)
+        : [...prev, channel],
+    );
+  };
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -135,6 +153,11 @@ export function PostFormModal({
       funnel: type === "POST" ? funnel || undefined : undefined,
       postType: type === "POST" ? postType || undefined : undefined,
       status,
+      channels: type === "POST" ? channels : [],
+      scheduledAt:
+        type === "POST" && channels.length > 0
+          ? new Date(`${date}T${scheduledTime}:00`).toISOString()
+          : undefined,
     };
 
     setSaving(true);
@@ -283,6 +306,50 @@ export function PostFormModal({
                   ))}
                 </datalist>
               </div>
+            </div>
+
+            <div className="rounded-lg border border-white/10 bg-white/5 p-3">
+              <p className={`${labelCls} mb-2`}>
+                Publicação automática (Facebook/Instagram via n8n)
+              </p>
+              <div className="flex gap-4">
+                <label className="flex items-center gap-2 text-sm text-navy-100/70">
+                  <input
+                    type="checkbox"
+                    checked={channels.includes("FACEBOOK")}
+                    onChange={() => toggleChannel("FACEBOOK")}
+                    className="h-4 w-4 accent-cyan-500"
+                  />
+                  Facebook
+                </label>
+                <label className="flex items-center gap-2 text-sm text-navy-100/70">
+                  <input
+                    type="checkbox"
+                    checked={channels.includes("INSTAGRAM")}
+                    onChange={() => toggleChannel("INSTAGRAM")}
+                    className="h-4 w-4 accent-cyan-500"
+                  />
+                  Instagram
+                </label>
+              </div>
+              {channels.length > 0 && (
+                <div className="mt-3">
+                  <label className={labelCls} htmlFor="cal-scheduled-time">
+                    Horário da publicação
+                  </label>
+                  <input
+                    id="cal-scheduled-time"
+                    type="time"
+                    value={scheduledTime}
+                    onChange={(e) => setScheduledTime(e.target.value)}
+                    className={inputCls}
+                  />
+                  <p className="mt-1 text-xs text-navy-100/40">
+                    O post precisa estar Aprovado para entrar na fila de
+                    publicação — acompanhe o status na aba Publicações.
+                  </p>
+                </div>
+              )}
             </div>
           </>
         )}

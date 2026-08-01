@@ -19,6 +19,17 @@ const STATUS_CLS: Record<ContentPostDTO["status"], string> = {
 
 const MEETING_CLS = "border-amber-400/30 bg-amber-400/10 text-amber-200";
 
+/** Cor do badge de publicação social (Facebook/Instagram) por status agregado — ver lib/social-publications/aggregate.ts. */
+const SOCIAL_BADGE_CLS: Partial<
+  Record<NonNullable<ContentPostDTO["socialChannelsStatus"]>, string>
+> = {
+  AGENDADO: "bg-navy-100/30",
+  PROCESSANDO: "bg-amber-400 animate-pulse",
+  PARCIAL: "bg-amber-400",
+  PUBLICADO: "bg-emerald-400",
+  FALHA: "bg-red-400",
+};
+
 export function PostChip({ post, onClick }: PostChipProps) {
   const isMeeting = post.type === "REUNIAO";
   const Icon = isMeeting
@@ -32,6 +43,9 @@ export function PostChip({ post, onClick }: PostChipProps) {
   const cover = post.media[0];
   const coverUrl = cover
     ? `/api/painel/clientes/${post.clientId}/calendario/${post.id}/midia/${cover.id}`
+    : null;
+  const socialBadgeCls = post.socialChannelsStatus
+    ? SOCIAL_BADGE_CLS[post.socialChannelsStatus]
     : null;
 
   return (
@@ -58,6 +72,12 @@ export function PostChip({ post, onClick }: PostChipProps) {
         <Icon className="h-3 w-3 shrink-0" />
       )}
       <span className="truncate">{label}</span>
+      {socialBadgeCls && (
+        <span
+          title="Publicação social via n8n"
+          className={`ml-auto h-1.5 w-1.5 shrink-0 rounded-full ${socialBadgeCls}`}
+        />
+      )}
     </button>
   );
 }

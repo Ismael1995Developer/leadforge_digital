@@ -153,7 +153,7 @@ export default function DiagnosticoPage() {
             <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-navy-900 dark:text-white sm:text-4xl">
               Diagnóstico digital do seu site
             </h1>
-            <p className="mt-3 text-base text-navy-800/70 dark:text-navy-100/60">
+            <p className="mt-3 text-base text-navy-800/80 dark:text-navy-100/60">
               Em segundos, veja como está a presença digital do seu negócio:
               segurança, velocidade, SEO, adaptação ao celular e canais de
               contato — com uma nota e o que melhorar.
@@ -203,7 +203,7 @@ export default function DiagnosticoPage() {
                   <summary className="cursor-pointer list-none text-sm font-semibold text-navy-900 marker:hidden dark:text-white">
                     {f.q}
                   </summary>
-                  <p className="mt-2 text-sm text-navy-800/70 dark:text-navy-100/60">
+                  <p className="mt-2 text-sm text-navy-800/80 dark:text-navy-100/60">
                     {f.a}
                   </p>
                 </details>

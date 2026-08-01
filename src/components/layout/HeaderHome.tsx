@@ -25,9 +25,12 @@ function HeaderHomeComponent() {
         <div className="flex h-16 items-center justify-between">
           {/* Logo */}
           <Link href="/" className="group flex items-center gap-2.5">
+            {/* alt vazio: o nome "LeadForge Digital" já vem no <span> ao lado.
+                Com alt preenchido, o leitor de tela anunciava o nome duas
+                vezes no mesmo link. */}
             <Image
               src="/logo-leadforge.png"
-              alt="LeadForge Digital"
+              alt=""
               width={40}
               height={40}
               priority

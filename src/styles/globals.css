@@ -547,3 +547,70 @@
     line-height: 1.35 !important;
   }
 }
+
+/* ==========================================================================
+   Área de toque mínima em dispositivos de toque
+   ==========================================================================
+
+   O painel usa `px-3 py-2` como padrão de campos e botões (287 ocorrências),
+   o que resulta em ~36-38px de altura. No mouse isso é confortável e a
+   densidade é desejada; no dedo fica abaixo dos 44px recomendados pela WCAG
+   2.5.5, e a auditoria mostrou controles de 28 a 38px em telas de celular.
+
+   A regra abaixo eleva o alvo só onde o ponteiro é impreciso — `pointer:
+   coarse` cobre toque e caneta e não afeta desktop. Assim a correção vale para
+   todas as páginas de uma vez, em vez de depender de ajuste caso a caso.
+
+   Exceções deliberadas:
+   - Controles dentro de tabela: elevar a altura ali quebraria a densidade das
+     linhas, e a tabela já rola dentro do próprio container.
+   - Elementos marcados com `data-alvo-denso`, para quando a densidade for
+     intencional (ex.: chips e ações inline).
+*/
+@media (pointer: coarse) {
+  button:not([data-alvo-denso]),
+  [role="button"]:not([data-alvo-denso]),
+  a[href][class*="rounded"]:not([data-alvo-denso]),
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  select,
+  textarea {
+    min-height: 44px;
+  }
+
+  /* Ícone-botão quadrado: garante largura junto da altura. */
+  button[aria-label]:not([data-alvo-denso]):empty,
+  button[aria-label]:not([data-alvo-denso]) > svg:only-child {
+    min-width: 44px;
+  }
+
+  table button,
+  table a[href],
+  table input,
+  table select,
+  [data-alvo-denso] button,
+  [data-alvo-denso] input,
+  [data-alvo-denso] select {
+    min-height: 0;
+  }
+
+  textarea {
+    min-height: 88px;
+  }
+}
+
+/* ==========================================================================
+   Movimento reduzido
+   ==========================================================================
+   Respeita quem configurou o sistema para reduzir animações: transições e
+   animações passam a ser praticamente instantâneas, sem remover os estados
+   finais (o layout continua idêntico, só não anima). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

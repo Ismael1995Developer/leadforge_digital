@@ -18,6 +18,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
+    # Postgres real pros testes de integração de src/lib/social-publications/
+    # (claim atômico — precisam de concorrência de banco de verdade, não dá
+    # pra simular com mock; ver docs do módulo). O resto da suíte é função
+    # pura e não toca este serviço.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: leadforge
+          POSTGRES_PASSWORD: leadforge_ci_pass
+          POSTGRES_DB: leadforge_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U leadforge"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      DATABASE_URL: postgresql://leadforge:leadforge_ci_pass@localhost:5432/leadforge_ci
+
     steps:
       - name: Checkout código
         uses: actions/checkout@v4
@@ -40,11 +62,13 @@ jobs:
       - name: Executar ESLint
         run: npm run lint
 
+      - name: Aplicar migrations no Postgres do CI
+        run: npx prisma migrate deploy
+
       - name: Build da aplicação
         run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: 1
-          DATABASE_URL: postgresql://dummy:dummy@localhost:5432/dummy
 
       - name: Rodar testes (Vitest)
         run: npm test

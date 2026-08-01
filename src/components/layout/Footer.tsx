@@ -3,16 +3,25 @@ import Image from "next/image";
 import { Instagram, Linkedin, Mail } from "lucide-react";
 import { CookiePreferences } from "../../features/cookies/components";
 import { LeadCtaButton } from "../shared/LeadCtaButton";
+import { EMPRESA } from "@/lib/site";
 
 const footerLinks = {
+  // Âncoras descritivas: "Gestão de tráfego pago" comunica o serviço a quem
+  // navega e ao buscador melhor do que o rótulo genérico anterior.
   servicos: [
-    { name: "Gestão de Tráfego", href: "/servicos/gestor-trafego" },
-    { name: "Desenvolvimento Web", href: "/servicos/desenvolvimento-moderno" },
-    { name: "Sites WordPress", href: "/servicos/wordpress" },
+    { name: "Gestão de tráfego pago", href: "/servicos/gestor-trafego" },
+    {
+      name: "Criação de sites e landing pages",
+      href: "/servicos/desenvolvimento-moderno",
+    },
+    { name: "Sites em WordPress", href: "/servicos/wordpress" },
+    { name: "CRM com IA no WhatsApp", href: "/crm-whatsapp-ia" },
+    { name: "Todos os serviços", href: "/servicos" },
   ],
   links: [
     { name: "Início", href: "/" },
     { name: "Portfólio", href: "/portfolio" },
+    { name: "Diagnóstico digital gratuito", href: "/diagnostico" },
     { name: "Contato", href: "/#contato" },
   ],
   legal: [
@@ -69,7 +78,7 @@ export function Footer() {
                 <Linkedin className="h-5 w-5" />
               </a>
               <a
-                href="mailto:contato@ismaelcode.dev.br"
+                href={`mailto:${EMPRESA.email}`}
                 className="text-navy-100/70 transition-colors hover:text-cyan-400"
                 aria-label="E-mail"
               >

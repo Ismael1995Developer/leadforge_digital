@@ -1,28 +1,29 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site";
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = "https://leadforgedigital.com.br";
-
   return {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/icon.svg", "/logo-leadforge.png"],
-        // O painel interno fica em /dashboard (a versão antiga bloqueava
-        // /painel/, rota que nem existe). Login/recuperação e o formulário
-        // de chamados são páginas utilitárias — fora do índice.
+        allow: "/",
+        // Só entram aqui rotas que não devem ser NEM rastreadas: área logada,
+        // APIs e fluxos utilitários. Páginas que precisam sair do índice (as
+        // de token, por exemplo) usam `robots: { index: false }` no metadata
+        // da própria rota — bloquear no robots.txt impediria o Google de ler
+        // o noindex e a URL continuaria indexada.
         disallow: [
           "/api/",
           "/dashboard/",
           "/login",
           "/recuperar-senha",
           "/redefinir-senha",
-          "/abrir-chamado/",
-          "/ferramentas/*/resultado/",
-          "/proposta/",
+          "/pagamento/",
+          "/_next/static/chunks/",
         ],
       },
     ],
-    sitemap: `${baseUrl}/sitemap.xml`,
+    sitemap: `${SITE_URL}/sitemap.xml`,
+    host: SITE_URL,
   };
 }

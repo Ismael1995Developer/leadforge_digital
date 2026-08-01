@@ -1,4 +1,15 @@
+import type { Metadata } from "next";
 import { FileText, Mail, Phone, AlertTriangle } from "lucide-react";
+import { EMPRESA } from "@/lib/site";
+
+// Sem metadata própria, esta página herdava o title da home — dois endereços
+// diferentes competindo com o mesmo título no índice do Google.
+export const metadata: Metadata = {
+  title: "Termos de Uso",
+  description:
+    "Condições de uso do site da LeadForge Digital: regras de navegação, propriedade intelectual, responsabilidades e canais de contato.",
+  alternates: { canonical: "/politicas/termos" },
+};
 
 export default function TermosDeUso() {
   return (
@@ -282,13 +293,27 @@ export default function TermosDeUso() {
                 <div className="flex items-center gap-2">
                   <Mail className="h-5 w-5 text-green-600 dark:text-green-400" />
                   <span className="text-zinc-700 dark:text-zinc-300">
-                    E-mail: contato@ismaelcode.dev.br
+                    E-mail:{" "}
+                    <a
+                      href={`mailto:${EMPRESA.email}`}
+                      className="underline underline-offset-2 hover:text-green-600 dark:hover:text-green-400"
+                    >
+                      {EMPRESA.email}
+                    </a>
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Phone className="h-5 w-5 text-green-600 dark:text-green-400" />
                   <span className="text-zinc-700 dark:text-zinc-300">
-                    WhatsApp: (55) 54 99149-2210
+                    WhatsApp:{" "}
+                    <a
+                      href={`https://wa.me/${EMPRESA.whatsapp}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-2 hover:text-green-600 dark:hover:text-green-400"
+                    >
+                      {EMPRESA.telefoneExibicao}
+                    </a>
                   </span>
                 </div>
               </div>

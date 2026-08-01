@@ -36,7 +36,8 @@ const BASE_URL = "https://leadforgedigital.com.br";
 const PAGE_PATH = "/crm-whatsapp-ia";
 
 export const metadata: Metadata = {
-  title: "CRM com IA no WhatsApp para Vender Mais | LeadForge Digital",
+  // Sem a marca no fim: o template do layout raiz já anexa "| LeadForge Digital".
+  title: "CRM com IA no WhatsApp: Atenda e Venda 24h",
   description:
     "Atenda no WhatsApp com inteligência artificial e CRM integrados. A IA responde, qualifica leads 24h e preenche o CRM sozinha. Teste 7 dias grátis.",
   keywords: [
@@ -59,14 +60,14 @@ export const metadata: Metadata = {
     title: "CRM com IA no WhatsApp para Vender Mais | LeadForge Digital",
     description:
       "WhatsApp + IA + CRM em uma só plataforma. A IA atende e qualifica seus leads 24h por dia. Teste 7 dias grátis.",
-    images: ["/logo-leadforge.png"],
+    images: ["/og-image.jpg"],
   },
   twitter: {
     card: "summary_large_image",
     title: "CRM com IA no WhatsApp para Vender Mais | LeadForge Digital",
     description:
       "WhatsApp + IA + CRM em uma só plataforma. A IA atende e qualifica seus leads 24h por dia. Teste 7 dias grátis.",
-    images: ["/logo-leadforge.png"],
+    images: ["/og-image.jpg"],
   },
 };
 

@@ -4,15 +4,16 @@
  */
 
 import { prisma } from "@/lib/prisma";
+import { EMPRESA } from "@/lib/site";
 import type { CompanyInfoDTO } from "./types";
 import type { UpdateCompanyInfoInput } from "./validation";
 
 const TENANT_ID = "leadforge";
 
 const DEFAULTS: CompanyInfoDTO = {
-  phone: "(54) 99149-2210",
-  email: "contato@leadforgedigital.com.br",
-  location: "Caxias do Sul - RS",
+  phone: EMPRESA.telefoneExibicao,
+  email: EMPRESA.email,
+  location: `${EMPRESA.endereco.cidade} - ${EMPRESA.endereco.estado}`,
   legalName: "",
   cpfCnpj: "",
   fullAddress: "",

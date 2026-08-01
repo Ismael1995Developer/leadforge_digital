@@ -3,6 +3,12 @@ import { Montserrat } from "next/font/google";
 import "../styles/globals.css";
 import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
 import { GoogleAnalytics, META_VERIFICATIONS } from "@/lib/tracking";
+import {
+  EMPRESA,
+  SITE_URL,
+  organizacaoSchema,
+  websiteSchema,
+} from "@/lib/site";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -12,10 +18,14 @@ const montserrat = Montserrat({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://leadforgedigital.com.br"),
+  metadataBase: new URL(SITE_URL),
   title: {
     default:
       "LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios em Caxias do Sul",
+    // As páginas informam só o próprio assunto; a marca é anexada aqui.
+    // Repetir "LeadForge Digital" no title da página gera duplicação
+    // ("Assunto — LeadForge Digital | LeadForge Digital") e come caracteres
+    // úteis do snippet.
     template: "%s | LeadForge Digital",
   },
   description:
@@ -49,8 +59,8 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "pt_BR",
-    siteName: "LeadForge Digital",
-    url: "https://leadforgedigital.com.br",
+    siteName: EMPRESA.nome,
+    url: SITE_URL,
     // og-image real 1200x630 — antes usava o logo quadrado 512px, que fica
     // cortado no compartilhamento do WhatsApp/LinkedIn.
     images: [
@@ -95,71 +105,6 @@ export const metadata: Metadata = {
   },
 };
 
-const localBusinessSchema = {
-  "@context": "https://schema.org",
-  "@type": ["LocalBusiness", "MarketingAgency"],
-  name: "LeadForge Digital",
-  url: "https://leadforgedigital.com.br",
-  email: "contato@ismaelcode.dev.br",
-  // Mesmo número do WhatsApp de vendas (PLATAFORMA.whatsapp).
-  telephone: "+55-54-99149-2210",
-  logo: "https://leadforgedigital.com.br/logo-leadforge.png",
-  image: "https://leadforgedigital.com.br/og-image.jpg",
-  // sameAs liga a entidade aos perfis oficiais — sinal de autoridade
-  // pro Google e pra respostas de IA (IAO).
-  sameAs: [
-    "https://www.instagram.com/leadforge_digitalbrasil/",
-    "https://www.linkedin.com/in/joseismaelcorreia/",
-  ],
-  description:
-    "Agência de marketing digital especializada em pequenos negócios: tráfego pago, sites, CRM, automação e SEO local em Caxias do Sul e Serra Gaúcha.",
-  address: {
-    "@type": "PostalAddress",
-    streetAddress: "Rua Santo Dalfovo",
-    addressLocality: "Caxias do Sul",
-    addressRegion: "RS",
-    postalCode: "95080-330",
-    addressCountry: "BR",
-  },
-  geo: {
-    "@type": "GeoCoordinates",
-    latitude: -29.1678,
-    longitude: -51.1794,
-  },
-  areaServed: [
-    {
-      "@type": "City",
-      name: "Caxias do Sul",
-    },
-    {
-      "@type": "State",
-      name: "Rio Grande do Sul",
-    },
-    {
-      "@type": "Country",
-      name: "Brasil",
-    },
-  ],
-  priceRange: "$$",
-  openingHoursSpecification: [
-    {
-      "@type": "OpeningHoursSpecification",
-      dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
-      opens: "08:00",
-      closes: "18:00",
-    },
-  ],
-  knowsAbout: [
-    "Marketing Digital",
-    "Google Ads",
-    "Meta Ads",
-    "SEO Local",
-    "Criação de Sites",
-    "CRM",
-    "Automação de Marketing",
-  ],
-};
-
 export default function RootLayout({
   children,
 }: {
@@ -171,10 +116,13 @@ export default function RootLayout({
           classes/atributos no <body> antes da hidratação — não é estado da app. */}
       <body className="font-sans antialiased" suppressHydrationWarning>
         <LeadDialogProvider>{children}</LeadDialogProvider>
+        {/* Entidades sitewide (organização + site) com @id estável, para que os
+            schemas de página (Service, FAQPage, BreadcrumbList) apontem pra elas
+            em vez de repetir os dados da empresa e arriscar divergir. */}
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify(localBusinessSchema),
+            __html: JSON.stringify([organizacaoSchema, websiteSchema]),
           }}
         />
         <GoogleAnalytics />

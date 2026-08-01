@@ -13,6 +13,7 @@ import {
   type ContactFormData,
 } from "../../utils/validations";
 import { maskPhone } from "../../utils/masks";
+import { EMPRESA } from "@/lib/site";
 
 export function Contact() {
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -285,12 +286,12 @@ export function Contact() {
                       Resposta rápida
                     </p>
                     <a
-                      href="https://wa.me/5554991492210"
+                      href={`https://wa.me/${EMPRESA.whatsapp}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-navy-600 dark:text-navy-400 hover:underline"
                     >
-                      (54) 99149-2210
+                      {EMPRESA.telefoneExibicao}
                     </a>
                   </div>
                 </div>
@@ -309,10 +310,10 @@ export function Contact() {
                       Resposta em até 24h
                     </p>
                     <a
-                      href="mailto:contato@ismaelcode.dev.br"
+                      href={`mailto:${EMPRESA.email}`}
                       className="text-navy-600 dark:text-navy-400 hover:underline"
                     >
-                      contato@ismaelcode.dev.br
+                      {EMPRESA.email}
                     </a>
                   </div>
                 </div>
@@ -354,7 +355,7 @@ export function Contact() {
                   asChild
                 >
                   <a
-                    href="https://wa.me/5554991492210"
+                    href={`https://wa.me/${EMPRESA.whatsapp}`}
                     target="_blank"
                     rel="noopener noreferrer"
                   >

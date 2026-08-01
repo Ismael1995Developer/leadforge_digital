@@ -73,7 +73,10 @@ const nextConfig: NextConfig = {
   // páginas reais da LeadForge — evita 404 de links já indexados no Google.
   async redirects() {
     return [
-      { source: "/servicos", destination: "/#solucoes", permanent: true },
+      // "/servicos" era redirecionado para a âncora /#solucoes por não existir
+      // página própria. Agora existe um hub real em /servicos, que concentra os
+      // links internos para cada serviço — manter o redirect deixaria a página
+      // inacessível e faria toda navegação interna passar por um 308.
       {
         source: "/servicos-dev",
         destination: "/servicos/desenvolvimento-moderno",

@@ -2729,3 +2729,271 @@ model ServiceAddon {
 
   @@index([serviceId])
 }
+
+// ============================================================================
+// LeadForge Prospect AI — prospecção B2B
+// ============================================================================
+// Empresas coletadas por conectores externos, enriquecidas com a análise de
+// site que já existe (src/lib/diagnostico/audit.ts) e pontuadas por regras
+// configuráveis. O score NÃO é calculado aqui: fica em
+// src/lib/prospect/scoring, determinístico e coberto por testes.
+
+/// Origem dos dados de uma empresa. Novo conector = novo valor aqui.
+enum ProspectSource {
+  GOOGLE_PLACES
+  CSV_IMPORT
+  MANUAL
+}
+
+/// Estágio do processamento assíncrono de uma empresa.
+enum ProspectStatus {
+  COLETADA // veio do conector, ainda sem enriquecimento
+  ENRIQUECENDO // análise de site em andamento
+  ENRIQUECIDA // já tem ProspectEnrichment
+  ANALISADA // já tem score calculado
+  CONVERTIDA // virou Client/Deal no CRM
+  DESCARTADA
+  ERRO
+}
+
+/// Como a análise foi produzida — espelha os dois modos do módulo.
+enum ProspectAnalysisMode {
+  MANUAL_RULES // motor determinístico, sem IA
+  AI
+}
+
+/// Pesquisa salva e reutilizável. Guarda os filtros, não os resultados —
+/// reexecutar a mesma pesquisa deve trazer dados atualizados.
+///
+model ProspectSearch {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String @default("marketing")
+
+  name     String
+  keyword  String?
+  segment  String?
+  city     String?
+  state    String?
+  zipCode  String?
+  radiusKm Int?
+  category String?
+
+  /// Filtros de qualidade aplicados sobre o retorno do conector.
+  minRating      Decimal? @db.Decimal(2, 1)
+  minReviewCount Int?
+
+  source ProspectSource @default(GOOGLE_PLACES)
+
+  /// Última execução — a UI mostra frescor sem varrer as empresas.
+  lastRunAt    DateTime?
+  lastRunCount Int       @default(0)
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  companies ProspectCompany[]
+
+  @@index([tenantId, space, deletedAt])
+}
+
+/// Empresa prospectada. `source` + `externalId` identificam o registro na
+/// origem (ex.: place id do Google) e são a primeira barreira contra
+/// duplicidade; CNPJ, domínio, telefone e e-mail são as demais, aplicadas no
+/// serviço de deduplicação.
+///
+model ProspectCompany {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String @default("marketing")
+
+  searchId String?
+  source   ProspectSource
+
+  /// Identificador na origem (place id, linha do CSV, etc.).
+  externalId String?
+
+  // --- Identificação ---
+  name      String
+  legalName String?
+  tradeName String?
+  cnpj      String?
+  category  String?
+  segment   String?
+
+  // --- Localização ---
+  address   String?
+  city      String?
+  state     String?
+  zipCode   String?
+  latitude  Decimal? @db.Decimal(10, 7)
+  longitude Decimal? @db.Decimal(10, 7)
+
+  // --- Contato e presença digital ---
+  phone     String?
+  whatsapp  String?
+  email     String?
+  website   String?
+  /// Host normalizado do site (sem protocolo/www) — chave de deduplicação.
+  domain    String?
+  instagram String?
+  facebook  String?
+  linkedin  String?
+
+  // --- Reputação pública ---
+  rating       Decimal? @db.Decimal(2, 1)
+  reviewCount  Int?
+  /// Horário de funcionamento como veio do conector (formato varia por origem).
+  openingHours Json?
+
+  status ProspectStatus @default(COLETADA)
+  /// Score 0–100 desnormalizado da última análise, para ordenar sem join.
+  score  Int?
+
+  /// Cliente criado quando a empresa é convertida em lead no CRM.
+  convertedClientId String?
+  convertedAt       DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  search     ProspectSearch?     @relation(fields: [searchId], references: [id], onDelete: SetNull)
+  enrichment ProspectEnrichment?
+  analyses   ProspectAnalysis[]
+  events     ProspectEvent[]
+
+  // Deduplicação por origem: o mesmo place id não entra duas vezes no tenant.
+  @@unique([tenantId, source, externalId])
+  @@index([tenantId, space, status])
+  @@index([tenantId, space, score])
+  @@index([tenantId, domain])
+  @@index([tenantId, cnpj])
+  @@index([searchId])
+}
+
+/// Resultado do enriquecimento (análise do site). Um por empresa —
+/// reprocessar substitui. O histórico de execuções fica em ProspectEvent.
+///
+model ProspectEnrichment {
+  id        String @id @default(cuid())
+  companyId String @unique
+
+  /// URL efetivamente auditada, após normalização e redirecionamentos.
+  auditedUrl String?
+  reachable  Boolean @default(false)
+  responseMs Int?
+
+  hasSsl          Boolean @default(false)
+  hasViewport     Boolean @default(false)
+  hasTitle        Boolean @default(false)
+  hasDescription  Boolean @default(false)
+  hasOpenGraph    Boolean @default(false)
+  hasSitemap      Boolean @default(false)
+  hasRobots       Boolean @default(false)
+  hasAnalytics    Boolean @default(false)
+  hasTagManager   Boolean @default(false)
+  hasMetaPixel    Boolean @default(false)
+  hasContactForm  Boolean @default(false)
+  hasWhatsappLink Boolean @default(false)
+  hasChat         Boolean @default(false)
+
+  /// Nota 0–100 do diagnóstico do site (distinta do score de oportunidade).
+  siteScore    Int?
+  /// Checagens completas do audit.ts, preservadas para exibição e auditoria.
+  checks       Json?
+  /// Tecnologias detectadas no HTML.
+  technologies String[] @default([])
+
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company ProspectCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+/// Critério de score configurável. `field` e `operator` são interpretados pelo
+/// motor em src/lib/prospect/scoring — adicionar critério é inserir linha, não
+/// alterar código.
+///
+model ProspectScoreRule {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String @default("marketing")
+
+  label    String
+  /// Caminho do dado avaliado, ex.: "website", "rating", "enrichment.hasSsl".
+  field    String
+  /// eq, neq, gt, gte, lt, lte, exists, missing, contains
+  operator String
+  /// Valor comparado, serializado; ausente para exists/missing.
+  value    String?
+  /// Pontos somados (positivo) ou subtraídos (negativo) quando a regra casa.
+  points   Int
+
+  active   Boolean @default(true)
+  position Int     @default(0)
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([tenantId, space, active, position])
+}
+
+/// Resultado de uma análise. Guarda o modo usado e, no modo por regras, quais
+/// critérios dispararam — sem isso o número final não seria auditável.
+///
+model ProspectAnalysis {
+  id        String @id @default(cuid())
+  companyId String
+
+  mode  ProspectAnalysisMode
+  score Int
+
+  /// [{ ruleId, label, points }] no modo por regras.
+  breakdown Json?
+
+  // --- Campos preenchidos apenas pelo modo IA ---
+  summary               String?
+  strengths             String[] @default([])
+  weaknesses            String[] @default([])
+  opportunities         String[] @default([])
+  risks                 String[] @default([])
+  recommendations       String[] @default([])
+  conversionProbability Int?
+  priority              String?
+  nextSteps             String[] @default([])
+
+  /// Provedor e modelo do modo IA — necessários para custo e auditoria.
+  aiProvider String?
+  aiModel    String?
+
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  company ProspectCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+}
+
+/// Trilha de auditoria por empresa: coleta, enriquecimento, score, conversão.
+model ProspectEvent {
+  id        String @id @default(cuid())
+  companyId String
+
+  /// coletada, enriquecida, analisada, convertida, erro...
+  type    String
+  message String?
+  payload Json?
+
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  company ProspectCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+}

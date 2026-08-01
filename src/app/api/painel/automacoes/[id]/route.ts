@@ -7,6 +7,7 @@ import {
   softDeleteAutomation,
 } from "@/lib/automacoes/repository";
 import { updateAutomationSchema } from "@/lib/automacoes/validation";
+import { maskAutomationForRole } from "@/lib/automacoes/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,11 +16,13 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
     const { id } = await params;
     const automation = await getAutomation(id);
     if (!automation) throw new NotFoundError("Automação não encontrada");
-    return NextResponse.json({ automation });
+    return NextResponse.json({
+      automation: maskAutomationForRole(automation, user.role === "admin"),
+    });
   } catch (error) {
     return handleApiError(error);
   }
@@ -27,7 +30,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
     const { id } = await params;
     const body = await req.json();
     const parsed = updateAutomationSchema.safeParse(body);
@@ -37,8 +40,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         { status: 400 },
       );
     }
-    const automation = await updateAutomation(id, parsed.data);
-    return NextResponse.json({ automation });
+    const automation = await updateAutomation(id, parsed.data, user.role);
+    return NextResponse.json({
+      automation: maskAutomationForRole(automation, user.role === "admin"),
+    });
   } catch (error) {
     return handleApiError(error);
   }

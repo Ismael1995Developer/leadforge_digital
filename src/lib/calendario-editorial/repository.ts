@@ -11,6 +11,11 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getClient } from "@/lib/clientes/repository";
 import { triggerAutomationsByType } from "@/lib/automacoes/repository";
 import { POST_PUBLISH_AUTOMATION_TYPE } from "@/lib/automacoes/types";
+import { scheduleChannelJobs } from "@/lib/social-publications/repository";
+import {
+  computeAggregateStatus,
+  type SocialPublicationJobStatusValue,
+} from "@/lib/social-publications/aggregate";
 import type { ContentPostDTO, ContentPostMediaDTO } from "./types";
 import type {
   ContentPostCreateInput,
@@ -36,7 +41,10 @@ function toMediaDTO(m: ContentPostMedia): ContentPostMediaDTO {
   };
 }
 
-function toDTO(p: ContentPostWithMedia): ContentPostDTO {
+function toDTO(
+  p: ContentPostWithMedia,
+  socialChannelsStatus: ContentPostDTO["socialChannelsStatus"] = null,
+): ContentPostDTO {
   return {
     id: p.id,
     clientId: p.clientId,
@@ -50,6 +58,9 @@ function toDTO(p: ContentPostWithMedia): ContentPostDTO {
     externalId: p.externalId,
     publishedAt: p.publishedAt ? p.publishedAt.toISOString() : null,
     publishError: p.publishError,
+    channels: p.channels,
+    scheduledAt: p.scheduledAt ? p.scheduledAt.toISOString() : null,
+    socialChannelsStatus,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
     media: p.media.map(toMediaDTO),
@@ -58,6 +69,36 @@ function toDTO(p: ContentPostWithMedia): ContentPostDTO {
 
 function toDate(isoDay: string): Date {
   return new Date(`${isoDay}T00:00:00.000Z`);
+}
+
+/**
+ * Status agregado (lib/social-publications/aggregate.ts) por post, numa
+ * query só — evita N+1 quando `listContentPosts`/`listPublicacoes` renderiza
+ * vários posts de uma vez. Só posts com `channels` não-vazio entram no mapa.
+ */
+async function computeSocialChannelsStatusMap(
+  postIds: string[],
+): Promise<Map<string, ContentPostDTO["socialChannelsStatus"]>> {
+  const map = new Map<string, ContentPostDTO["socialChannelsStatus"]>();
+  if (postIds.length === 0) return map;
+
+  const jobs = await prisma.socialPublicationJob.findMany({
+    where: { postId: { in: postIds } },
+    select: { postId: true, status: true },
+  });
+  const byPost = new Map<
+    string,
+    { status: SocialPublicationJobStatusValue }[]
+  >();
+  for (const j of jobs) {
+    const list = byPost.get(j.postId) ?? [];
+    list.push({ status: j.status as SocialPublicationJobStatusValue });
+    byPost.set(j.postId, list);
+  }
+  for (const [postId, jobList] of byPost) {
+    map.set(postId, computeAggregateStatus(jobList));
+  }
+  return map;
 }
 
 /** Posts/reuniões de um cliente num mês (1-indexado). */
@@ -81,7 +122,10 @@ export async function listContentPosts(
     orderBy: { date: "asc" },
     include: mediaInclude,
   });
-  return rows.map(toDTO);
+  const statusMap = await computeSocialChannelsStatusMap(
+    rows.filter((r) => r.channels.length > 0).map((r) => r.id),
+  );
+  return rows.map((r) => toDTO(r, statusMap.get(r.id) ?? null));
 }
 
 export async function createContentPost(
@@ -104,10 +148,16 @@ export async function createContentPost(
       funnel: input.funnel || null,
       postType: input.postType || null,
       status: input.status,
+      channels: input.channels ?? [],
+      scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
     },
     include: mediaInclude,
   });
-  return toDTO(p);
+  await scheduleChannelJobs(p.id);
+  const statusMap = await computeSocialChannelsStatusMap(
+    p.channels.length > 0 ? [p.id] : [],
+  );
+  return toDTO(p, statusMap.get(p.id) ?? null);
 }
 
 async function getContentPostOrThrow(id: string): Promise<ContentPost> {
@@ -141,10 +191,20 @@ export async function updateContentPost(
         ? { postType: input.postType || null }
         : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.channels !== undefined ? { channels: input.channels } : {}),
+      ...(input.scheduledAt !== undefined
+        ? {
+            scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
+          }
+        : {}),
     },
     include: mediaInclude,
   });
-  return toDTO(p);
+  await scheduleChannelJobs(p.id);
+  const statusMap = await computeSocialChannelsStatusMap(
+    p.channels.length > 0 ? [p.id] : [],
+  );
+  return toDTO(p, statusMap.get(p.id) ?? null);
 }
 
 /** Soft delete: marca `deletedAt` (preserva o histórico). */
@@ -184,10 +244,14 @@ export async function listPublicacoes(clientId: string): Promise<{
     include: mediaInclude,
   });
 
+  const statusMap = await computeSocialChannelsStatusMap(
+    rows.filter((r) => r.channels.length > 0).map((r) => r.id),
+  );
+
   const prontos: ContentPostDTO[] = [];
   const publicados: ContentPostDTO[] = [];
   for (const r of rows) {
-    const dto = toDTO(r);
+    const dto = toDTO(r, statusMap.get(r.id) ?? null);
     (dto.status === "PUBLICADO" ? publicados : prontos).push(dto);
   }
   return { prontos, publicados };

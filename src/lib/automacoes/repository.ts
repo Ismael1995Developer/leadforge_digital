@@ -5,7 +5,7 @@
 
 import { prisma } from "@/lib/prisma";
 import type { Automation, Prisma } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import { NotFoundError, ForbiddenError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import {
@@ -102,10 +102,32 @@ export async function getAutomation(id: string): Promise<AutomationDTO | null> {
   return { ...baseDTO(a), lastRun: null, n8nStatus: null };
 }
 
+/** Webhook obrigatório quando o modo de disparo não é AGENDADO (a rotina automática não chama nada nesse caso). */
+function assertModeHasWebhookWhenRequired(
+  mode: Automation["mode"] | undefined,
+  webhookUrl: string | null | undefined,
+): void {
+  if (mode && mode !== "AGENDADO" && !webhookUrl) {
+    throw new BadRequestError(
+      "Webhook obrigatório quando o modo é Webhook ou Híbrido.",
+    );
+  }
+}
+
 export async function createAutomation(
   input: AutomationCreateInput,
   userId?: string,
+  userRole?: string | null,
 ): Promise<AutomationDTO> {
+  // Campo sensível: só admin cadastra/altera o webhook do n8n (o resto do
+  // formulário continua editável por qualquer colaborador autenticado).
+  if (input.webhookUrl && userRole !== "admin") {
+    throw new ForbiddenError(
+      "Só administradores podem cadastrar o webhook do n8n.",
+    );
+  }
+  assertModeHasWebhookWhenRequired(input.mode, input.webhookUrl);
+
   const space = await getActiveSpaceId();
   const a = await prisma.automation.create({
     data: {
@@ -121,9 +143,28 @@ export async function createAutomation(
 export async function updateAutomation(
   id: string,
   input: AutomationUpdateInput,
+  userRole?: string | null,
 ): Promise<AutomationDTO> {
-  const existing = await getAutomation(id);
+  const space = await getActiveSpaceId();
+  const existing = await prisma.automation.findFirst({
+    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+  });
   if (!existing) throw new NotFoundError("Automação não encontrada");
+
+  if (
+    input.webhookUrl !== undefined &&
+    input.webhookUrl !== (existing.webhookUrl ?? undefined) &&
+    userRole !== "admin"
+  ) {
+    throw new ForbiddenError(
+      "Só administradores podem alterar o webhook do n8n.",
+    );
+  }
+  const mergedMode = input.mode ?? existing.mode;
+  const mergedWebhookUrl =
+    input.webhookUrl !== undefined ? input.webhookUrl : existing.webhookUrl;
+  assertModeHasWebhookWhenRequired(mergedMode, mergedWebhookUrl);
+
   const a = await prisma.automation.update({ where: { id }, data: input });
   return { ...baseDTO(a), lastRun: null, n8nStatus: null };
 }

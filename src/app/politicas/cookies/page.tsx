@@ -1,15 +1,15 @@
 import { Metadata } from "next";
 import { Container } from "../../../components/ui/Container";
 import { Section } from "../../../components/ui/Section";
+import { EMPRESA } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Política de Cookies - José Ismael Correia",
+  // Antes trazia a identidade antiga do portfólio pessoal ("José Ismael
+  // Correia"), divergindo da marca do restante do site.
+  title: "Política de Cookies",
   description:
-    "Saiba como utilizamos cookies em nosso site para melhorar sua experiência de navegação.",
-  robots: {
-    index: true,
-    follow: true,
-  },
+    "Como a LeadForge Digital usa cookies neste site: quais tipos são utilizados, para que servem e como você pode gerenciar suas preferências.",
+  alternates: { canonical: "/politicas/cookies" },
 };
 
 export default function PoliticaCookies() {
@@ -197,14 +197,27 @@ export default function PoliticaCookies() {
               </p>
               <div className="bg-zinc-50 dark:bg-zinc-800 p-6 rounded-lg">
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  <strong>Email:</strong> contato@ismaelcode.dev.br
+                  <strong>Email:</strong>{" "}
+                  <a
+                    href={`mailto:${EMPRESA.email}`}
+                    className="underline underline-offset-2 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    {EMPRESA.email}
+                  </a>
                 </p>
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  <strong>WhatsApp:</strong> (54) 99149-2210
+                  <strong>WhatsApp:</strong>{" "}
+                  <a
+                    href={`https://wa.me/${EMPRESA.whatsapp}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline underline-offset-2 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    {EMPRESA.telefoneExibicao}
+                  </a>
                 </p>
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  <strong>Endereço:</strong> Rua Henrique Leonard, 645 - Caxias
-                  do Sul, RS
+                  <strong>Endereço:</strong> {EMPRESA.enderecoExibicao}
                 </p>
               </div>
             </Section>

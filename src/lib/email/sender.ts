@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { getEmailConfig } from "./config";
+import { EMPRESA } from "@/lib/site";
 
 /**
  * Tipos para envio de e-mail
@@ -238,14 +239,14 @@ export const emailTemplates = {
             
             <p style="color: #555;">
               Enquanto isso, você pode nos contatar diretamente pelo WhatsApp:
-              <a href="https://wa.me/5554991492210" style="color: #667eea; text-decoration: none;">(54) 99149-2210</a>
+              <a href="https://wa.me/${EMPRESA.whatsapp}" style="color: #667eea; text-decoration: none;">${EMPRESA.telefoneExibicao}</a>
             </p>
-            
+
             <div style="margin-top: 30px; padding: 15px; background: #fff; border-radius: 5px; text-align: center;">
               <p style="margin: 0; color: #777; font-size: 12px;">
                 Atenciosamente,<br>
-                <strong>José Ismael Correia</strong><br>
-                Desenvolvedor Front-end & Analista de Sistemas
+                <strong>${EMPRESA.nome}</strong><br>
+                Marketing digital, sites e automação
               </p>
             </div>
           </div>

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
   Archive,
@@ -58,6 +59,7 @@ export function ChatList({ account }: { account: SpaceId }) {
   const [creatingClientChat, setCreatingClientChat] = useState<WaChat | null>(
     null,
   );
+  const listScrollRef = useRef<HTMLDivElement>(null);
   const canCreateClient = getSpace(account).showClients;
 
   const liveChats = chatsOf(account);
@@ -417,8 +419,25 @@ export function ChatList({ account }: { account: SpaceId }) {
           )}
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto">
-          {individualChats.length > 0 && (
+        <div ref={listScrollRef} className="flex-1 overflow-y-auto">
+          {filtered.length > 40 && (
+            <VirtualChatCollection
+              scrollRef={listScrollRef}
+              account={account}
+              individualChats={individualChats}
+              groupChats={groupChats}
+              showHeaders={showHeaders}
+              activeJid={activeJid}
+              onOpen={handleOpen}
+              hasMore={
+                hasActiveFilters && !showArchived && serverCursor !== null
+              }
+              loadingMore={loadingMore}
+              onLoadMore={() => void loadMore()}
+              {...rowActions}
+            />
+          )}
+          {filtered.length <= 40 && individualChats.length > 0 && (
             <ChatSection
               account={account}
               title={showHeaders ? "Conversas" : undefined}
@@ -428,7 +447,7 @@ export function ChatList({ account }: { account: SpaceId }) {
               {...rowActions}
             />
           )}
-          {groupChats.length > 0 && (
+          {filtered.length <= 40 && groupChats.length > 0 && (
             <ChatSection
               account={account}
               title="Grupos"
@@ -438,18 +457,21 @@ export function ChatList({ account }: { account: SpaceId }) {
               {...rowActions}
             />
           )}
-          {hasActiveFilters && !showArchived && serverCursor !== null && (
-            <div className="p-3 text-center">
-              <button
-                type="button"
-                onClick={() => void loadMore()}
-                disabled={loadingMore}
-                className="rounded-full border border-white/10 px-4 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
-              >
-                {loadingMore ? "Carregando…" : "Carregar mais"}
-              </button>
-            </div>
-          )}
+          {filtered.length <= 40 &&
+            hasActiveFilters &&
+            !showArchived &&
+            serverCursor !== null && (
+              <div className="p-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => void loadMore()}
+                  disabled={loadingMore}
+                  className="rounded-full border border-white/10 px-4 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+                >
+                  {loadingMore ? "Carregando…" : "Carregar mais"}
+                </button>
+              </div>
+            )}
         </div>
       )}
 
@@ -483,6 +505,121 @@ interface RowActions {
   onDelete: (chat: WaChat) => void;
 }
 
+type VirtualChatItem =
+  | { type: "header"; id: string; label: string }
+  | { type: "chat"; id: string; chat: WaChat }
+  | { type: "load-more"; id: string };
+
+function VirtualChatCollection({
+  scrollRef,
+  account,
+  individualChats,
+  groupChats,
+  showHeaders,
+  activeJid,
+  onOpen,
+  hasMore,
+  loadingMore,
+  onLoadMore,
+  ...rowActions
+}: {
+  scrollRef: RefObject<HTMLDivElement | null>;
+  account: SpaceId;
+  individualChats: WaChat[];
+  groupChats: WaChat[];
+  showHeaders: boolean;
+  activeJid: string | null;
+  onOpen: (jid: string) => void;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
+} & RowActions) {
+  const items = useMemo<VirtualChatItem[]>(() => {
+    const result: VirtualChatItem[] = [];
+    if (individualChats.length > 0) {
+      if (showHeaders) {
+        result.push({
+          type: "header",
+          id: "header-conversas",
+          label: "Conversas",
+        });
+      }
+      individualChats.forEach((chat) =>
+        result.push({ type: "chat", id: `chat-${chat.id}`, chat }),
+      );
+    }
+    if (groupChats.length > 0) {
+      result.push({ type: "header", id: "header-grupos", label: "Grupos" });
+      groupChats.forEach((chat) =>
+        result.push({ type: "chat", id: `chat-${chat.id}`, chat }),
+      );
+    }
+    if (hasMore) result.push({ type: "load-more", id: "load-more" });
+    return result;
+  }, [groupChats, hasMore, individualChats, showHeaders]);
+
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (index) => {
+      const item = items[index];
+      return item?.type === "header"
+        ? 32
+        : item?.type === "load-more"
+          ? 56
+          : 92;
+    },
+    getItemKey: (index) => items[index]?.id ?? index,
+    overscan: 8,
+  });
+
+  return (
+    <div
+      role="list"
+      className="relative w-full"
+      style={{ height: virtualizer.getTotalSize() }}
+    >
+      {virtualizer.getVirtualItems().map((virtualRow) => {
+        const item = items[virtualRow.index];
+        return (
+          <div
+            key={virtualRow.key}
+            data-index={virtualRow.index}
+            ref={virtualizer.measureElement}
+            className="absolute left-0 top-0 w-full"
+            style={{ transform: `translateY(${virtualRow.start}px)` }}
+          >
+            {item.type === "header" ? (
+              <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-navy-100/30">
+                {item.label}
+              </p>
+            ) : item.type === "load-more" ? (
+              <div className="p-3 text-center">
+                <button
+                  type="button"
+                  onClick={onLoadMore}
+                  disabled={loadingMore}
+                  className="rounded-full border border-white/10 px-4 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+                >
+                  {loadingMore ? "Carregando…" : "Carregar mais"}
+                </button>
+              </div>
+            ) : (
+              <ChatRow
+                account={account}
+                chat={item.chat}
+                active={item.chat.id === activeJid}
+                onOpen={onOpen}
+                {...rowActions}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function ChatSection({
   account,
   title,
@@ -504,7 +641,7 @@ function ChatSection({
           {title}
         </p>
       )}
-      <ul className="divide-y divide-white/5">
+      <div role="list" className="divide-y divide-white/5">
         {chats.map((chat) => (
           <ChatRow
             key={chat.id}
@@ -515,7 +652,7 @@ function ChatSection({
             {...rowActions}
           />
         ))}
-      </ul>
+      </div>
     </div>
   );
 }
@@ -541,7 +678,7 @@ function ChatRow({
 } & RowActions) {
   const isGroup = chat.isGroup || isGroupJid(chat.id);
   return (
-    <li>
+    <div role="listitem">
       <div
         role="button"
         tabIndex={0}
@@ -637,7 +774,7 @@ function ChatRow({
           onDelete={() => onDelete(chat)}
         />
       </div>
-    </li>
+    </div>
   );
 }
 

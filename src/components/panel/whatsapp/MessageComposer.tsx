@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Paperclip, SendHorizontal, X } from "lucide-react";
+import { useDropzone } from "react-dropzone";
+import { toast } from "sonner";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { sendMedia, sendPresence, sendVoice } from "@/lib/whatsapp/client";
@@ -15,6 +17,24 @@ import { VoiceRecorder } from "./VoiceRecorder";
 const COMPOSING_THROTTLE_MS = 2000;
 // Sem nova tecla por esse tempo, avisa que parou de digitar.
 const PAUSED_AFTER_MS = 3000;
+
+const ACCEPTED_MEDIA = {
+  "image/*": [],
+  "video/*": [],
+  "audio/*": [],
+  "application/pdf": [".pdf"],
+  "application/msword": [".doc"],
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
+    ".docx",
+  ],
+  "application/vnd.ms-excel": [".xls"],
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
+    ".xlsx",
+  ],
+  "text/csv": [".csv"],
+  "text/plain": [".txt"],
+  "application/zip": [".zip"],
+};
 
 /** Compositor: texto (Enter envia), atalhos, emojis, anexo de arquivo e nota de voz. */
 export function MessageComposer({
@@ -33,7 +53,6 @@ export function MessageComposer({
   const [sending, setSending] = useState(false);
   const [recording, setRecording] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
   const pausedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastComposingAtRef = useRef(0);
 
@@ -96,10 +115,8 @@ export function MessageComposer({
     }
   };
 
-  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // permite reenviar o mesmo arquivo depois
-    if (!file || sending) return;
+  const onFile = async (file: File) => {
+    if (sending) return;
     setSending(true);
     const caption = text.trim();
     setText("");
@@ -112,6 +129,20 @@ export function MessageComposer({
       setSending(false);
     }
   };
+
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
+    accept: ACCEPTED_MEDIA,
+    multiple: false,
+    noClick: true,
+    noKeyboard: true,
+    disabled: sending,
+    onDropAccepted: ([file]) => {
+      if (file) void onFile(file);
+    },
+    onDropRejected: () => {
+      toast.error("Formato de arquivo não aceito neste atendimento.");
+    },
+  });
 
   const sendVoiceNote = async (blob: Blob) => {
     await sendVoice(account, jid, blob, replyTo?.id);
@@ -156,22 +187,25 @@ export function MessageComposer({
           </button>
         </div>
       )}
-      <div className="flex items-end gap-2 p-2">
+      <div
+        {...getRootProps({
+          className: "relative flex items-end gap-2 p-2",
+        })}
+      >
+        {isDragActive && (
+          <div className="pointer-events-none absolute inset-1 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-emerald-400 bg-navy-900/95 text-sm font-medium text-emerald-200">
+            Solte o arquivo para enviar
+          </div>
+        )}
         {!recording && (
           <>
             <EmojiPicker onPick={insertEmoji} />
             <QuickReplyPicker account={account} onPick={insertQuickReply} />
 
-            <input
-              ref={fileRef}
-              type="file"
-              onChange={onFile}
-              className="hidden"
-              accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
-            />
+            <input {...getInputProps({ "aria-label": "Selecionar anexo" })} />
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
+              onClick={open}
               disabled={sending}
               title="Anexar arquivo"
               aria-label="Anexar arquivo"

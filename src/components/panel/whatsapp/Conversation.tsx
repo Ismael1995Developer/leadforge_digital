@@ -20,6 +20,8 @@ import { MessageComposer } from "./MessageComposer";
 import { ContactAvatar } from "./ContactAvatar";
 import { MessageMenu } from "./MessageMenu";
 import { ForwardModal } from "./ForwardModal";
+import { MediaLightbox } from "./MediaLightbox";
+import { WaveAudio } from "./WaveAudio";
 
 /** Conversa aberta: histórico (fetch) + mensagens ao vivo (assinatura SSE). */
 export function Conversation({
@@ -460,13 +462,7 @@ function Bubble({
             )}
 
             {message.type === "image" || message.type === "sticker" ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={url}
-                alt={message.fileName || "imagem"}
-                loading="lazy"
-                className="max-h-72 max-w-full rounded-lg"
-              />
+              <MediaLightbox src={url} alt={message.fileName || "imagem"} />
             ) : message.type === "video" ? (
               <video
                 src={url}
@@ -474,7 +470,7 @@ function Bubble({
                 className="max-h-72 max-w-full rounded-lg"
               />
             ) : message.type === "audio" ? (
-              <audio src={url} controls className="w-56 max-w-full" />
+              <WaveAudio src={url} fromMe={message.fromMe} />
             ) : message.type === "document" ? (
               <a
                 href={url}

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Montserrat } from "next/font/google";
 import "../styles/globals.css";
 import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
+import { AppProviders } from "@/components/shared/AppProviders";
 import { GoogleAnalytics, META_VERIFICATIONS } from "@/lib/tracking";
 import {
   EMPRESA,
@@ -115,11 +116,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="pt-BR" className={montserrat.variable}>
+    <html lang="pt-BR" className={montserrat.variable} suppressHydrationWarning>
       {/* suppressHydrationWarning: extensões de navegador (ex.: ClickUp) injetam
           classes/atributos no <body> antes da hidratação — não é estado da app. */}
       <body className="font-sans antialiased" suppressHydrationWarning>
-        <LeadDialogProvider>{children}</LeadDialogProvider>
+        <AppProviders>
+          <LeadDialogProvider>{children}</LeadDialogProvider>
+        </AppProviders>
         {/* Entidades sitewide (organização + site) com @id estável, para que os
             schemas de página (Service, FAQPage, BreadcrumbList) apontem pra elas
             em vez de repetir os dados da empresa e arriscar divergir. */}

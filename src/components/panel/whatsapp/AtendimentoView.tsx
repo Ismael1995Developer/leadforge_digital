@@ -7,6 +7,18 @@ import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { isTransitionalStatus, sessionErrorMessage } from "@/lib/whatsapp/ui";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerTitle,
+} from "@/components/ui/Drawer";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/Resizable";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { WhatsAppTabs } from "./WhatsAppTabs";
 import { ChatList } from "./ChatList";
@@ -15,18 +27,10 @@ import { NewChat } from "./NewChat";
 import { InboxDetailsPanel } from "./InboxDetailsPanel";
 import { AtendimentoStats } from "./AtendimentoStats";
 
-/**
- * Página "Atendimento" — inbox de WhatsApp em tela cheia (substitui o antigo
- * widget flutuante). Lista + conversa sempre lado a lado a partir de lg;
- * detalhes do contato/atendimento viram uma 3ª coluna fixa a partir de xl,
- * ou um drawer abaixo disso.
- */
 export function AtendimentoView() {
   const { setViewing, activeAccountId, statusOf } = useWhatsApp();
   const [detailsOpen, setDetailsOpen] = useState(false);
 
-  // Marca a aba como "em vista" para suprimir notificações do sistema
-  // enquanto o usuário está com o atendimento aberto nesta tela.
   useEffect(() => {
     setViewing(true);
     return () => setViewing(false);
@@ -55,7 +59,7 @@ export function AtendimentoView() {
             <Body
               account={activeAccountId}
               detailsOpen={detailsOpen}
-              onToggleDetails={() => setDetailsOpen((v) => !v)}
+              onDetailsOpenChange={setDetailsOpen}
             />
           )}
         </div>
@@ -67,30 +71,78 @@ export function AtendimentoView() {
 function Body({
   account,
   detailsOpen,
-  onToggleDetails,
+  onDetailsOpenChange,
 }: {
   account: SpaceId;
   detailsOpen: boolean;
-  onToggleDetails: () => void;
+  onDetailsOpenChange: (open: boolean) => void;
 }) {
   const { activeJid, newChat } = useWhatsApp();
-  // Abaixo de lg, é master-detail: mostra a lista OU a conversa/nova conversa.
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const hasDetailsColumn = useMediaQuery("(min-width: 1280px)");
   const showList = !activeJid && !newChat;
+  const toggleDetails = () => onDetailsOpenChange(!detailsOpen);
+
+  if (isDesktop) {
+    return (
+      <ResizablePanelGroup
+        id="atendimento-layout"
+        orientation="horizontal"
+        className="min-h-0 flex-1"
+      >
+        <ResizablePanel
+          id="conversas"
+          defaultSize="28%"
+          minSize="280px"
+          maxSize="440px"
+        >
+          <div className="h-full border-r border-white/10">
+            <ChatList account={account} />
+          </div>
+        </ResizablePanel>
+        <ResizableHandle withHandle className="bg-white/10" />
+        <ResizablePanel id="mensagens" defaultSize="48%" minSize="420px">
+          <div className="h-full min-w-0">
+            {newChat ? (
+              <NewChat account={account} showBack />
+            ) : activeJid ? (
+              <Conversation
+                account={account}
+                jid={activeJid}
+                showBack
+                onToggleDetails={toggleDetails}
+              />
+            ) : (
+              <Empty text="Selecione uma conversa para começar." icon />
+            )}
+          </div>
+        </ResizablePanel>
+        {activeJid && hasDetailsColumn && (
+          <>
+            <ResizableHandle withHandle className="bg-white/10" />
+            <ResizablePanel
+              id="detalhes"
+              defaultSize="24%"
+              minSize="280px"
+              maxSize="420px"
+            >
+              <div className="h-full border-l border-white/10">
+                <InboxDetailsPanel account={account} jid={activeJid} />
+              </div>
+            </ResizablePanel>
+          </>
+        )}
+      </ResizablePanelGroup>
+    );
+  }
 
   return (
     <>
-      <div
-        className={cn(
-          "shrink-0 border-r border-white/10 lg:block lg:w-[320px] xl:w-[360px]",
-          showList ? "block w-full" : "hidden",
-        )}
-      >
+      <div className={cn(showList ? "block w-full" : "hidden")}>
         <ChatList account={account} />
       </div>
 
-      <div
-        className={cn("min-w-0 flex-1 lg:block", showList ? "hidden" : "block")}
-      >
+      <div className={cn("min-w-0 flex-1", showList ? "hidden" : "block")}>
         {newChat ? (
           <NewChat account={account} showBack />
         ) : activeJid ? (
@@ -98,35 +150,33 @@ function Body({
             account={account}
             jid={activeJid}
             showBack
-            onToggleDetails={onToggleDetails}
+            onToggleDetails={toggleDetails}
           />
         ) : (
           <Empty text="Selecione uma conversa para começar." icon />
         )}
       </div>
 
-      {activeJid && (
-        <div className="hidden shrink-0 border-l border-white/10 xl:block xl:w-[320px]">
-          <InboxDetailsPanel account={account} jid={activeJid} />
-        </div>
-      )}
-
-      {activeJid && detailsOpen && (
-        <div className="fixed inset-0 z-40 xl:hidden">
-          <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={onToggleDetails}
-            aria-hidden="true"
-          />
-          <div className="absolute right-0 top-0 h-full w-full max-w-sm border-l border-white/10 bg-navy-900 shadow-2xl">
-            <InboxDetailsPanel
-              account={account}
-              jid={activeJid}
-              onClose={onToggleDetails}
-            />
-          </div>
-        </div>
-      )}
+      <Drawer
+        open={Boolean(activeJid && detailsOpen)}
+        onOpenChange={onDetailsOpenChange}
+      >
+        <DrawerContent className="h-[88dvh] bg-navy-900 text-white">
+          <DrawerTitle className="sr-only">Detalhes do atendimento</DrawerTitle>
+          <DrawerDescription className="sr-only">
+            Dados do contato e do atendimento selecionado.
+          </DrawerDescription>
+          {activeJid && (
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <InboxDetailsPanel
+                account={account}
+                jid={activeJid}
+                onClose={() => onDetailsOpenChange(false)}
+              />
+            </div>
+          )}
+        </DrawerContent>
+      </Drawer>
     </>
   );
 }
@@ -140,12 +190,12 @@ function Empty({ text, icon }: { text: string; icon?: boolean }) {
   );
 }
 
-/** Conta não conectada: a conexão/QR mora nas Configurações (admin). */
 function NotConnected({ account }: { account: SpaceId }) {
   const { isAdmin, labelOf, statusOf, errorOf } = useWhatsApp();
   const status = statusOf(account);
   const pending = isTransitionalStatus(status);
   const sessionError = status === "error" ? errorOf(account) : undefined;
+
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
       <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-400">

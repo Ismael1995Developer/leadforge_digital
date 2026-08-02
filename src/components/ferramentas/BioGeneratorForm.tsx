@@ -604,7 +604,7 @@ export function BioGeneratorForm() {
           </>
         )}
       </button>
-      <p className="mt-3 text-center text-xs text-navy-800/50">
+      <p className="mt-3 text-center text-xs text-slate-600">
         Veja um exemplo grátis do seu segmento.
       </p>
     </form>

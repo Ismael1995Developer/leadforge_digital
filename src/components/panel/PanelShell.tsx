@@ -38,6 +38,7 @@ import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
 import { PaletteHint } from "@/components/panel/PaletteHint";
 import { SpaceSwitcher } from "@/components/panel/SpaceSwitcher";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useWhatsApp } from "@/components/panel/whatsapp/WhatsAppProvider";
 import {
   SPACE_OPTIONS,
@@ -393,6 +394,7 @@ export function PanelShell({
 
       {/* Usuário + Logout */}
       <div className="border-t border-white/5 p-3">
+        <ThemeToggle compact={compacta} />
         {!compacta && (
           <div className="mb-1 px-3 py-2">
             <p className="truncate text-sm font-medium text-white">

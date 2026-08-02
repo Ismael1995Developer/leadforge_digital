@@ -66,7 +66,7 @@ export function BeyondWebsiteSection() {
     <Section background="dark" className="py-20">
       <Container>
         <div className="max-w-7xl mx-auto">
-          <div className="text-center mb-16 animate-fade-in-up">
+          <div className="text-center mb-16">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-orange-400/10 border border-orange-400/20 mb-6 backdrop-blur-sm">
               <Sparkles className="h-4 w-4 text-orange-400" />
               <span className="text-sm font-semibold text-orange-400">
@@ -80,7 +80,7 @@ export function BeyondWebsiteSection() {
                 crescimento digital
               </span>
             </h2>
-            <p className="text-xl text-zinc-400 max-w-3xl mx-auto leading-relaxed">
+            <p className="text-xl text-zinc-300 max-w-3xl mx-auto leading-relaxed">
               Não entregamos apenas um site. Criamos presença digital completa
               que gera leads, organiza atendimento e faz seu negócio crescer.
             </p>
@@ -90,11 +90,7 @@ export function BeyondWebsiteSection() {
             {differentiators.map((item, index) => {
               const Icon = item.icon;
               return (
-                <div
-                  key={index}
-                  className="animate-fade-in-up"
-                  style={{ animationDelay: `${index * 0.1}s` }}
-                >
+                <div key={index}>
                   <Card className="group relative overflow-hidden bg-white/5 backdrop-blur-xl border-zinc-700/50 hover:border-navy-500/50 hover:bg-white/10 transition-all duration-500 hover:scale-[1.02] hover:shadow-xl hover:shadow-navy-500/10">
                     <CardContent className="p-6">
                       <div
@@ -105,7 +101,7 @@ export function BeyondWebsiteSection() {
                       <h3 className="text-xl font-bold text-white mb-3">
                         {item.title}
                       </h3>
-                      <p className="text-sm text-zinc-300 leading-relaxed">
+                      <p className="text-sm text-zinc-200 leading-relaxed">
                         {item.description}
                       </p>
                     </CardContent>
@@ -115,11 +111,8 @@ export function BeyondWebsiteSection() {
             })}
           </div>
 
-          <div
-            className="mt-16 text-center animate-fade-in-up"
-            style={{ animationDelay: "0.7s" }}
-          >
-            <p className="text-lg text-zinc-400 mb-6">
+          <div className="mt-16 text-center">
+            <p className="text-lg text-zinc-300 mb-6">
               Pronto para transformar sua presença digital?
             </p>
             <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-orange-500/20 to-cyan-500/20 border border-orange-500/30 backdrop-blur-sm">

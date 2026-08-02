@@ -110,6 +110,55 @@ Cada workflow já vem com `settings.timezone = "America/Sao_Paulo"` embutido no 
 cron roda nesse fuso independente do timezone padrão da instância N8N. Não precisa ajustar nada
 manualmente, mas se quiser conferir: ícone de engrenagem da workflow → **Settings** → **Timezone**.
 
+## Sonda de bootstrap — `GET /api/internal/n8n/health`
+
+Endpoint que a workflow **LF 00 | Core | Bootstrap e Validação do Ambiente** chama antes de
+qualquer outra coisa. Responde três perguntas de uma vez: a API do LeadForge está no ar, a chave
+configurada no n8n é a mesma do servidor, e a fronteira interna está ligada.
+
+| Item | Valor |
+|---|---|
+| Método | `GET` (qualquer outro método → 405) |
+| Header obrigatório | `X-N8N-Key: <LEADFORGE_N8N_API_KEY>` |
+| Cache | Nunca — responde `Cache-Control: no-store, no-cache, must-revalidate` |
+
+Teste manual (troque pela chave real, nunca comite ela):
+
+```bash
+curl --request GET \
+  --url "https://leadforgedigital.com.br/api/internal/n8n/health" \
+  --header "X-N8N-Key: SUA_CHAVE"
+```
+
+Resposta `200`:
+
+```json
+{
+  "success": true,
+  "service": "leadforge",
+  "status": "ok",
+  "version": "3.0.0",
+  "timestamp": "2026-08-02T16:20:00.000Z"
+}
+```
+
+`version` sai do `package.json` (fonte única, `lib/app-version.ts`).
+
+Os demais status — e o que fazer com cada um:
+
+| Status | Corpo (`error`) | Causa e correção |
+|---|---|---|
+| `401` | `UNAUTHORIZED` | Header ausente **ou** chave diferente da do servidor. A resposta é a mesma nos dois casos, de propósito: confira `LEADFORGE_N8N_API_KEY` nos dois lados. |
+| `503` | `SERVICE_NOT_CONFIGURED` | `LEADFORGE_N8N_API_KEY` não existe no servidor. A integração está desligada, não quebrada — configure a env var e reinicie o container. |
+| `500` | `INTERNAL_ERROR` | Falha inesperada; o detalhe fica só no log do servidor. |
+
+A sonda **não consulta o banco** de propósito: ela valida API e credencial. Amarrar o bootstrap do
+n8n à disponibilidade do Postgres criaria uma dependência que o OS não tem hoje e deixaria a
+verificação instável por um motivo que ela não se propõe a diagnosticar.
+
+O guard é o mesmo das rotas de publicação social (`lib/security/n8n-auth.ts`), com comparação em
+tempo constante — chave errada e chave de tamanho diferente custam o mesmo tempo de resposta.
+
 ## Rotas de máquina — o N8N aciona o núcleo comercial (Fase 11)
 
 Diferente das 8 rotinas acima (o N8N só *dispara* uma rotina interna em horário fixo), estas 4
@@ -184,7 +233,8 @@ publicar e registra o resultado; o n8n só executa.** Código em
 
 Ambos os endpoints de claim autenticam por header `X-N8N-Key` ==
 `LEADFORGE_N8N_API_KEY` — segredo PRÓPRIO desta fronteira (n8n reivindicando
-trabalho), distinto de `N8N_INGEST_SECRET`/`N8N_MACHINE_SECRET`.
+trabalho), distinto de `N8N_INGEST_SECRET`/`N8N_MACHINE_SECRET`. O guard é o
+`lib/security/n8n-auth.ts`, o mesmo da sonda `GET /api/internal/n8n/health`.
 
 ### Payload do disparo manual (LeadForge → n8n, Webhook Trigger)
 

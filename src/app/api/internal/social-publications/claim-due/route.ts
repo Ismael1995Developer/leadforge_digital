@@ -3,11 +3,11 @@
  * n8n chama isto 1x/min pra reivindicar atomicamente todos os jobs vencidos
  * (AGENDADO, scheduledAt <= agora, dentro do orçamento de tentativas).
  * Autenticação: header `X-N8N-Key` == LEADFORGE_N8N_API_KEY (ver
- * lib/social-publications/auth.ts). Sempre 200 — array vazio = nada devido.
+ * lib/security/n8n-auth.ts). Sempre 200 — array vazio = nada devido.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { BadRequestError, handleApiError } from "@/lib/api";
-import { requireN8nApiKey } from "@/lib/social-publications/auth";
+import { requireN8nApiKey } from "@/lib/security/n8n-auth";
 import { claimDueJobs } from "@/lib/social-publications/repository";
 import { buildClaimedJobDTO } from "@/lib/social-publications/claimed-job-dto";
 

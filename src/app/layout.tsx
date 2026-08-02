@@ -3,7 +3,7 @@ import { Montserrat } from "next/font/google";
 import "../styles/globals.css";
 import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
 import { AppProviders } from "@/components/shared/AppProviders";
-import { GoogleAnalytics, META_VERIFICATIONS } from "@/lib/tracking";
+import { GoogleAnalytics, MetaPixel, META_VERIFICATIONS } from "@/lib/tracking";
 import {
   EMPRESA,
   SITE_URL,
@@ -133,6 +133,7 @@ export default function RootLayout({
           }}
         />
         <GoogleAnalytics />
+        <MetaPixel />
       </body>
     </html>
   );

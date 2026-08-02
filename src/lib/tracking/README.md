@@ -5,8 +5,9 @@ Esta pasta contém todos os componentes relacionados a tracking, analytics e ver
 ## Estrutura
 
 ```
-src/components/tracking/
+src/lib/tracking/
 ├── GoogleAnalytics.tsx    # Componente para Google Analytics
+├── MetaPixel.tsx          # Componente para o Meta Pixel (Facebook/Instagram)
 ├── MetaVerification.tsx   # Componente para meta tags de verificação
 ├── index.ts              # Exportações centralizadas
 └── README.md             # Este arquivo
@@ -19,6 +20,9 @@ Configure as variáveis de ambiente no arquivo `.env.local`:
 ```env
 # Google Analytics
 NEXT_PUBLIC_GA_ID=G-XXXXXXXXXX
+
+# Meta Pixel (opcional — config.ts já traz o ID de produção como padrão)
+NEXT_PUBLIC_META_PIXEL_ID=0000000000000000
 
 # Verificações de propriedade do site
 NEXT_PUBLIC_GOOGLE_SEARCH_CONSOLE=seu-codigo-de-verificacao
@@ -81,6 +85,15 @@ Componente que renderiza o script do Google Analytics usando `@next/third-partie
 
 - **Props**: Nenhuma (usa configuração do `.env`)
 - **Comportamento**: Não renderiza se `GA_TRACKING_ID` não estiver configurado
+
+### MetaPixel
+
+Carrega o `fbevents.js` e dispara o `PageView` inicial, mais o `<noscript>` com o beacon 1x1.
+
+- **Props**: Nenhuma (usa `META_PIXEL_ID` do `config.ts`)
+- **Comportamento**: Não renderiza se `META_PIXEL_ID` estiver vazio
+- **Estratégia**: `lazyOnload`, mesma razão do GoogleAnalytics — manter script de terceiro fora da janela do LCP no celular
+- **Consentimento**: NÃO consulta o consentimento de cookies, por decisão explícita (mesmo comportamento do GoogleAnalytics). O gate entraria dentro deste componente, caso o banner passe a ser exibido de fato
 
 ### MetaVerification
 

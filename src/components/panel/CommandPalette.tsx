@@ -1,25 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Search,
-  Plus,
-  UserPlus,
-  Sun,
-  LayoutDashboard,
-  Users,
-  ListTodo,
-  CornerDownLeft,
   Building2,
-  Package,
-  Target,
+  CornerDownLeft,
   FileText,
+  LayoutDashboard,
+  ListTodo,
   MessageSquare,
+  Package,
+  Plus,
+  Sun,
+  Target,
+  UserPlus,
+  Users,
   Wallet,
   Wrench,
   Zap,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/Command";
 
 interface PaletteItem {
   id: string;
@@ -33,16 +41,12 @@ interface ClientHit {
   id: string;
   companyName: string;
 }
+
 interface TaskHit {
   id: string;
   title: string;
 }
 
-/**
- * Captura Rápida (Cmd/Ctrl+K): cria tarefa/cliente em segundos, busca registros
- * e navega — tudo pelo teclado. Montada no layout do painel (global). Os rótulos
- * de navegação acompanham o espaço de trabalho ativo.
- */
 export function CommandPalette({
   homeLabel,
   boardLabel,
@@ -63,7 +67,13 @@ export function CommandPalette({
   showAutomations: boolean;
 }) {
   const router = useRouter();
-  const NAV = useMemo(
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [clients, setClients] = useState<ClientHit[]>([]);
+  const [tasks, setTasks] = useState<TaskHit[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const navigation = useMemo(
     () => [
       { label: homeLabel, href: "/dashboard", icon: Sun },
       {
@@ -112,40 +122,29 @@ export function CommandPalette({
       { label: boardLabel, href: boardHref, icon: ListTodo },
     ],
     [
-      homeLabel,
-      boardLabel,
       boardHref,
+      boardLabel,
+      homeLabel,
+      showAutomations,
       showClients,
       showCommercial,
       showCrm,
       showFinance,
-      showAutomations,
     ],
   );
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [clients, setClients] = useState<ClientHit[]>([]);
-  const [tasks, setTasks] = useState<TaskHit[]>([]);
-  const [active, setActive] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const close = useCallback(() => {
     setOpen(false);
     setQuery("");
     setClients([]);
     setTasks([]);
-    setActive(0);
   }, []);
 
-  // Atalho global Cmd/Ctrl+K.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setOpen((v) => !v);
-      } else if (e.key === "Escape") {
-        setOpen(false);
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setOpen((current) => !current);
       }
     };
     const onOpen = () => setOpen(true);
@@ -158,62 +157,62 @@ export function CommandPalette({
   }, []);
 
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 20);
-  }, [open]);
-
-  // Busca debounced de clientes + tarefas.
-  useEffect(() => {
     if (!open) return;
-    const q = query.trim();
-    if (!q) {
+    const search = query.trim();
+    if (!search) {
       setClients([]);
       setTasks([]);
       return;
     }
-    const t = setTimeout(async () => {
+
+    const timeout = window.setTimeout(async () => {
       try {
-        const rt = await fetch(
-          `/api/painel/tarefas?q=${encodeURIComponent(q)}`,
+        const taskResponse = await fetch(
+          `/api/painel/tarefas?q=${encodeURIComponent(search)}`,
         );
-        if (rt.ok) {
-          const j = await rt.json();
-          const flat: TaskHit[] = Object.values(
-            j.board ?? {},
+        if (taskResponse.ok) {
+          const payload = await taskResponse.json();
+          const flattened = Object.values(
+            payload.board ?? {},
           ).flat() as TaskHit[];
-          setTasks(flat.slice(0, 4).map((t) => ({ id: t.id, title: t.title })));
+          setTasks(flattened.slice(0, 4));
         }
+
         if (showClients) {
-          const rc = await fetch(
-            `/api/painel/clientes?q=${encodeURIComponent(q)}`,
+          const clientResponse = await fetch(
+            `/api/painel/clientes?q=${encodeURIComponent(search)}`,
           );
-          if (rc.ok) {
-            const j = await rc.json();
-            setClients(
-              (j.clients ?? []).slice(0, 4).map((c: ClientHit) => ({
-                id: c.id,
-                companyName: c.companyName,
-              })),
-            );
+          if (clientResponse.ok) {
+            const payload = await clientResponse.json();
+            setClients((payload.clients ?? []).slice(0, 4));
           }
         }
       } catch {
-        /* silencioso */
+        setClients([]);
+        setTasks([]);
       }
     }, 250);
-    return () => clearTimeout(t);
-  }, [query, open, showClients]);
+
+    return () => window.clearTimeout(timeout);
+  }, [open, query, showClients]);
 
   const createTask = useCallback(
     async (title: string) => {
       setBusy(true);
       try {
-        const res = await fetch("/api/painel/tarefas", {
+        const response = await fetch("/api/painel/tarefas", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title }),
         });
+        if (!response.ok) throw new Error("Não foi possível criar a tarefa.");
         close();
-        if (res.ok) router.push("/dashboard/tarefas");
+        toast.success("Tarefa criada com sucesso.");
+        router.push("/dashboard/tarefas");
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : "Erro ao criar tarefa.",
+        );
       } finally {
         setBusy(false);
       }
@@ -225,15 +224,22 @@ export function CommandPalette({
     async (companyName: string) => {
       setBusy(true);
       try {
-        const res = await fetch("/api/painel/clientes", {
+        const response = await fetch("/api/painel/clientes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ companyName }),
         });
-        const j = await res.json();
+        const payload = await response.json();
+        if (!response.ok || !payload.client?.id) {
+          throw new Error(payload.error || "Não foi possível criar o cliente.");
+        }
         close();
-        if (res.ok && j.client?.id)
-          router.push(`/dashboard/clientes/${j.client.id}`);
+        toast.success("Cliente criado com sucesso.");
+        router.push(`/dashboard/clientes/${payload.client.id}`);
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : "Erro ao criar cliente.",
+        );
       } finally {
         setBusy(false);
       }
@@ -249,149 +255,115 @@ export function CommandPalette({
     [close, router],
   );
 
-  // Monta a lista achatada de itens (ações + navegação + resultados).
   const items = useMemo<PaletteItem[]>(() => {
-    const q = query.trim();
-    const list: PaletteItem[] = [];
+    const search = query.trim();
+    const result: PaletteItem[] = [];
 
-    if (q) {
-      list.push({
+    if (search) {
+      result.push({
         id: "create-task",
-        label: `Criar tarefa: “${q}”`,
+        label: `Criar tarefa: “${search}”`,
         hint: "Enter",
         icon: Plus,
-        onSelect: () => createTask(q),
+        onSelect: () => createTask(search),
       });
       if (showClients) {
-        list.push({
+        result.push({
           id: "create-client",
-          label: `Criar cliente: “${q}”`,
+          label: `Criar cliente: “${search}”`,
           icon: UserPlus,
-          onSelect: () => createClient(q),
+          onSelect: () => createClient(search),
         });
       }
     }
 
-    NAV.filter(
-      (n) => !q || n.label.toLowerCase().includes(q.toLowerCase()),
-    ).forEach((n) =>
-      list.push({
-        id: `nav-${n.href}`,
-        label: n.label,
-        hint: "Ir para",
-        icon: n.icon,
-        onSelect: () => go(n.href),
+    navigation
+      .filter(
+        (item) =>
+          !search || item.label.toLowerCase().includes(search.toLowerCase()),
+      )
+      .forEach((item) =>
+        result.push({
+          id: `nav-${item.href}`,
+          label: item.label,
+          hint: "Ir para",
+          icon: item.icon,
+          onSelect: () => go(item.href),
+        }),
+      );
+
+    clients.forEach((client) =>
+      result.push({
+        id: `client-${client.id}`,
+        label: client.companyName,
+        hint: "Cliente",
+        icon: Building2,
+        onSelect: () => go(`/dashboard/clientes/${client.id}`),
       }),
     );
 
-    if (showClients) {
-      clients.forEach((c) =>
-        list.push({
-          id: `client-${c.id}`,
-          label: c.companyName,
-          hint: "Cliente",
-          icon: Building2,
-          onSelect: () => go(`/dashboard/clientes/${c.id}`),
-        }),
-      );
-    }
-
-    tasks.forEach((t) =>
-      list.push({
-        id: `task-${t.id}`,
-        label: t.title,
+    tasks.forEach((task) =>
+      result.push({
+        id: `task-${task.id}`,
+        label: task.title,
         hint: "Tarefa",
         icon: ListTodo,
         onSelect: () => go("/dashboard/tarefas"),
       }),
     );
 
-    return list;
-  }, [query, clients, tasks, createTask, createClient, go, NAV, showClients]);
-
-  // Mantém o índice ativo dentro dos limites.
-  useEffect(() => {
-    setActive((a) => Math.min(a, Math.max(0, items.length - 1)));
-  }, [items.length]);
-
-  const onInputKey = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActive((a) => Math.min(a + 1, items.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      items[active]?.onSelect();
-    }
-  };
-
-  if (!open) return null;
+    return result;
+  }, [
+    clients,
+    createClient,
+    createTask,
+    go,
+    navigation,
+    query,
+    showClients,
+    tasks,
+  ]);
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-start justify-center bg-black/60 p-4 pt-[12vh] backdrop-blur-sm"
-      onClick={close}
+    <CommandDialog
+      open={open}
+      onOpenChange={(next) => (next ? setOpen(true) : close())}
     >
-      <div
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/10 bg-navy-900 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center gap-3 border-b border-white/10 px-4">
-          <Search className="h-4 w-4 shrink-0 text-navy-100/40" />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={onInputKey}
-            disabled={busy}
-            placeholder="Buscar ou criar — tarefa, cliente, ir para..."
-            className="w-full bg-transparent py-4 text-sm text-white placeholder:text-navy-100/30 focus:outline-none"
-          />
-        </div>
-
-        <div className="max-h-[50vh] overflow-y-auto p-2">
-          {items.length === 0 ? (
-            <p className="px-3 py-6 text-center text-sm text-navy-100/40">
-              Digite para buscar ou criar.
-            </p>
-          ) : (
-            items.map((item, i) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onMouseEnter={() => setActive(i)}
-                  onClick={() => item.onSelect()}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${
-                    i === active
-                      ? "bg-orange-500/15 text-white"
-                      : "text-navy-100/70 hover:bg-white/5"
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0 text-orange-300/80" />
-                  <span className="flex-1 truncate">{item.label}</span>
-                  {item.hint && (
-                    <span className="shrink-0 text-[11px] text-navy-100/30">
-                      {item.hint}
-                    </span>
-                  )}
-                  {i === active && (
-                    <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-navy-100/40" />
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
-
-        <div className="flex items-center justify-between border-t border-white/10 px-4 py-2 text-[11px] text-navy-100/30">
-          <span>↑↓ navegar · Enter selecionar · Esc fechar</span>
-          <span>Cmd/Ctrl + K</span>
-        </div>
+      <CommandInput
+        value={query}
+        onValueChange={setQuery}
+        disabled={busy}
+        placeholder="Buscar ou criar — tarefa, cliente, ir para..."
+      />
+      <CommandList>
+        <CommandEmpty>Digite para buscar ou criar.</CommandEmpty>
+        <CommandGroup>
+          {items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <CommandItem
+                key={item.id}
+                value={item.id}
+                disabled={busy}
+                onSelect={() => void item.onSelect()}
+              >
+                <Icon className="h-4 w-4 text-orange-400" aria-hidden="true" />
+                <span className="flex-1 truncate">{item.label}</span>
+                {item.hint && (
+                  <span className="text-[11px] text-muted-foreground">
+                    {item.hint}
+                  </span>
+                )}
+                <CornerDownLeft className="h-3.5 w-3.5 text-muted-foreground" />
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+      </CommandList>
+      <div className="flex items-center justify-between border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
+        <span>↑↓ navegar · Enter selecionar · Esc fechar</span>
+        <span>Cmd/Ctrl + K</span>
       </div>
-    </div>
+    </CommandDialog>
   );
 }

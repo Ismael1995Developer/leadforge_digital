@@ -46,8 +46,8 @@ export function DesenvolvimentoSection() {
       <Container>
         <div className="mb-12 text-center">
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-orange-400/40 bg-orange-400/10 px-4 py-2">
-            <Code2 className="h-4 w-4 text-orange-500" />
-            <span className="text-sm font-semibold text-orange-500">
+            <Code2 className="h-4 w-4 text-orange-800" />
+            <span className="text-sm font-semibold text-orange-800">
               Desenvolvimento Web
             </span>
           </div>
@@ -157,7 +157,7 @@ export function DesenvolvimentoSection() {
                             type="button"
                             onClick={() => toggleExpanded(service.slug)}
                             aria-expanded={expandedCards.has(service.slug)}
-                            className="flex items-center space-x-2 text-sm text-cyan-600 transition-colors hover:text-cyan-700"
+                            className="flex items-center space-x-2 text-sm text-cyan-700 transition-colors hover:text-cyan-800"
                           >
                             <span>
                               {expandedCards.has(service.slug)

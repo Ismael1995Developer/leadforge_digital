@@ -1,30 +1,48 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import {
-  LayoutDashboard,
-  Users,
-  ListTodo,
-  CheckCircle2,
   AlertTriangle,
+  CheckCircle2,
+  LayoutDashboard,
+  ListTodo,
+  Users,
 } from "lucide-react";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { CLIENT_STATUSES, CLIENT_STATUS_LABELS } from "@/lib/clientes/types";
-import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
 import type { DashboardKpis } from "@/lib/dashboard/kpis";
-import type { SpaceConfig } from "@/lib/spaces/config";
 import {
   PROJECT_FLOW_IDS,
   getFlowBoardStages,
   type ProjectStage,
 } from "@/lib/projetos/config";
+import type { SpaceConfig } from "@/lib/spaces/config";
+import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
+import type { DashboardChartSection } from "./DashboardCharts";
+
+const DashboardCharts = dynamic(() => import("./DashboardCharts"), {
+  ssr: false,
+  loading: () => (
+    <div
+      className="grid grid-cols-1 gap-4 lg:grid-cols-3"
+      aria-label="Carregando gráficos"
+    >
+      {[0, 1, 2].map((item) => (
+        <Skeleton key={item} className="h-[18.5rem] rounded-2xl bg-white/5" />
+      ))}
+    </div>
+  ),
+});
 
 const PRIORITIES_ORDER: Priority[] = ["URGENT", "HIGH", "MEDIUM", "LOW"];
 
-const PRIORITY_BAR: Record<Priority, string> = {
-  URGENT: "bg-red-400",
-  HIGH: "bg-orange-400",
-  MEDIUM: "bg-cyan-400",
-  LOW: "bg-navy-100/40",
+const PRIORITY_COLOR: Record<Priority, string> = {
+  URGENT: "#f87171",
+  HIGH: "#fb923c",
+  MEDIUM: "#22d3ee",
+  LOW: "#a3d1ff",
 };
 
 export function Kpi({
@@ -42,14 +60,15 @@ export function Kpi({
     <div className="rounded-xl border border-white/10 bg-white/5 p-4">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-xs text-navy-100/50">{label}</span>
-        <Icon className={`h-4 w-4 ${accent}`} />
+        <Icon className={`h-4 w-4 ${accent}`} aria-hidden="true" />
       </div>
-      <p className="text-2xl font-bold text-white">{value}</p>
+      <p className="text-2xl font-bold text-white">
+        {typeof value === "number" ? <AnimatedNumber value={value} /> : value}
+      </p>
     </div>
   );
 }
 
-/** Lista de distribuição com barra proporcional. */
 export function Distribution({
   title,
   rows,
@@ -57,23 +76,23 @@ export function Distribution({
   title: string;
   rows: { label: string; value: number; display?: string; bar?: string }[];
 }) {
-  const max = Math.max(1, ...rows.map((r) => r.value));
+  const max = Math.max(1, ...rows.map((row) => row.value));
   return (
     <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
       <h2 className="mb-4 text-sm font-semibold text-white">{title}</h2>
       <div className="space-y-3">
-        {rows.map((r) => (
-          <div key={r.label}>
+        {rows.map((row) => (
+          <div key={row.label}>
             <div className="mb-1 flex items-center justify-between text-xs">
-              <span className="text-navy-100/60">{r.label}</span>
+              <span className="text-navy-100/60">{row.label}</span>
               <span className="font-medium text-white">
-                {r.display ?? r.value}
+                {row.display ?? row.value}
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
               <div
-                className={`h-full rounded-full ${r.bar ?? "bg-gradient-to-r from-orange-500 to-orange-400"}`}
-                style={{ width: `${(r.value / max) * 100}%` }}
+                className={`h-full rounded-full ${row.bar ?? "bg-gradient-to-r from-orange-500 to-orange-400"}`}
+                style={{ width: `${(row.value / max) * 100}%` }}
               />
             </div>
           </div>
@@ -89,37 +108,66 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
 
   useEffect(() => {
     fetch("/api/painel/dashboard")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setData(j))
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => setData(payload))
       .finally(() => setLoading(false));
   }, []);
 
-  const t = data?.tasks;
-  const c = data?.clients;
+  const tasks = data?.tasks;
+  const clients = data?.clients;
 
   const statusRows = space.showProjects
     ? (() => {
         const seen = new Set<string>();
         const stages: ProjectStage[] = [];
-        for (const fid of PROJECT_FLOW_IDS) {
-          for (const s of getFlowBoardStages(fid)) {
-            if (!seen.has(s.id)) {
-              seen.add(s.id);
-              stages.push(s);
+        for (const flowId of PROJECT_FLOW_IDS) {
+          for (const stage of getFlowBoardStages(flowId)) {
+            if (!seen.has(stage.id)) {
+              seen.add(stage.id);
+              stages.push(stage);
             }
           }
         }
         return stages
-          .filter((s) => (t?.byStatus[s.id] ?? 0) > 0 || s.kind === "done")
-          .map((s) => ({
-            label: s.label,
-            value: t?.byStatus[s.id] ?? 0,
+          .filter(
+            (stage) =>
+              (tasks?.byStatus[stage.id] ?? 0) > 0 || stage.kind === "done",
+          )
+          .map((stage) => ({
+            label: stage.label,
+            value: tasks?.byStatus[stage.id] ?? 0,
+            color: "#ff7a1a",
           }));
       })()
-    : space.board.columns.map((col) => ({
-        label: col.label,
-        value: t?.byStatus[col.status] ?? 0,
+    : space.board.columns.map((column) => ({
+        label: column.label,
+        value: tasks?.byStatus[column.status] ?? 0,
+        color: "#ff7a1a",
       }));
+
+  const chartSections: DashboardChartSection[] = [
+    ...(space.showClients
+      ? [
+          {
+            title: "Clientes por status",
+            rows: CLIENT_STATUSES.map((status) => ({
+              label: CLIENT_STATUS_LABELS[status],
+              value: clients?.byStatus[status] ?? 0,
+              color: "#00b8d9",
+            })),
+          },
+        ]
+      : []),
+    { title: `${space.nav.board} por etapa`, rows: statusRows },
+    {
+      title: `${space.showProjects ? "Projetos ativos" : "Tarefas ativas"} por prioridade`,
+      rows: PRIORITIES_ORDER.map((priority) => ({
+        label: PRIORITY_LABELS[priority],
+        value: tasks?.byPriority[priority] ?? 0,
+        color: PRIORITY_COLOR[priority],
+      })),
+    },
+  ];
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
@@ -128,32 +176,31 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
         <h1 className="text-2xl font-bold text-white">Dashboard</h1>
       </div>
 
-      {/* KPIs */}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {space.showClients && (
           <Kpi
             icon={Users}
             label="Clientes"
-            value={loading ? "—" : (c?.total ?? 0)}
+            value={loading ? "—" : (clients?.total ?? 0)}
             accent="text-cyan-300"
           />
         )}
         <Kpi
           icon={ListTodo}
           label={space.showProjects ? "Projetos ativos" : "Tarefas ativas"}
-          value={loading ? "—" : (t?.active ?? 0)}
+          value={loading ? "—" : (tasks?.active ?? 0)}
           accent="text-orange-300"
         />
         <Kpi
           icon={CheckCircle2}
           label="Concluídas"
-          value={loading ? "—" : (t?.done ?? 0)}
+          value={loading ? "—" : (tasks?.done ?? 0)}
           accent="text-emerald-300"
         />
         <Kpi
           icon={AlertTriangle}
           label="Atrasadas"
-          value={loading ? "—" : (t?.overdue ?? 0)}
+          value={loading ? "—" : (tasks?.overdue ?? 0)}
           accent="text-red-300"
         />
       </div>
@@ -161,30 +208,7 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
       {loading ? (
         <p className="text-sm text-navy-100/40">Carregando métricas...</p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {space.showClients && (
-            <Distribution
-              title="Clientes por status"
-              rows={CLIENT_STATUSES.map((s) => ({
-                label: CLIENT_STATUS_LABELS[s],
-                value: c?.byStatus[s] ?? 0,
-                bar: "bg-gradient-to-r from-cyan-500 to-cyan-400",
-              }))}
-            />
-          )}
-          <Distribution
-            title={`${space.nav.board} por etapa`}
-            rows={statusRows}
-          />
-          <Distribution
-            title={`${space.showProjects ? "Projetos ativos" : "Tarefas ativas"} por prioridade`}
-            rows={PRIORITIES_ORDER.map((p) => ({
-              label: PRIORITY_LABELS[p],
-              value: t?.byPriority[p] ?? 0,
-              bar: PRIORITY_BAR[p],
-            }))}
-          />
-        </div>
+        <DashboardCharts sections={chartSections} />
       )}
     </div>
   );

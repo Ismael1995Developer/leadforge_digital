@@ -119,13 +119,13 @@ export function Projects() {
                 </CardHeader>
                 <CardContent className="flex flex-grow flex-col pt-0">
                   {project.resultado && (
-                    <div className="mb-4 flex items-center gap-2 rounded-lg bg-cyan-50 p-3 text-sm font-semibold text-cyan-700 dark:bg-cyan-900/20 dark:text-cyan-300">
+                    <div className="mb-4 flex items-center gap-2 rounded-lg bg-cyan-50 p-3 text-sm font-semibold text-cyan-900 dark:bg-cyan-900/20 dark:text-cyan-100">
                       <TrendingUp className="h-4 w-4 flex-shrink-0" />
                       <span>{project.resultado}</span>
                     </div>
                   )}
                   {project.stack?.length > 0 && (
-                    <p className="mb-4 text-xs text-zinc-400 dark:text-zinc-500">
+                    <p className="mb-4 text-xs text-zinc-600 dark:text-zinc-300">
                       {project.stack.slice(0, 4).join(" · ")}
                     </p>
                   )}

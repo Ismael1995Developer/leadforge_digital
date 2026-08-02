@@ -93,6 +93,7 @@ Particular sem duplicar código:
 | **Diagnóstico Digital** | Audita HTTP/HTML do site do visitante (sem IA) e gera nota 0–100 | `lib/diagnostico` | Público, sem sessão — reutilizável como isca de captação em qualquer landing |
 | **Tracking/SEO** | Google Analytics, verificação de meta tags (Search Console/Bing/Yandex/Facebook), tracking de interação | `lib/tracking` | Config por site/domínio, não por espaço do painel |
 | **Marca** | Logotipo por espaço (base64 no banco) | `lib/marca` | Um registro por espaço — trivial de estender pra tenant novo |
+| **Prospect AI** *(fundação — sem UI)* | Prospecção B2B: coleta empresas por conector, pontua a oportunidade por regras configuráveis e analisa por IA (ou sem ela) | `lib/prospect` | Conector e provedor de IA são plugáveis; regras de score vivem no banco, não no código. Ver [`architecture/prospect-ai.md`](architecture/prospect-ai.md) |
 
 ## Comunicação
 

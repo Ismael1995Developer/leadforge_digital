@@ -14,7 +14,7 @@ import {
   handleApiError,
 } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
-import { requireN8nApiKey } from "@/lib/social-publications/auth";
+import { requireN8nApiKey } from "@/lib/security/n8n-auth";
 import { claimOneJob } from "@/lib/social-publications/repository";
 import { buildClaimedJobDTO } from "@/lib/social-publications/claimed-job-dto";
 

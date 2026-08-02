@@ -9,7 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { handleApiError } from "@/lib/api";
-import { requireN8nApiKey } from "@/lib/social-publications/auth";
+import { requireN8nApiKey } from "@/lib/security/n8n-auth";
 import { markJobFailed } from "@/lib/social-publications/repository";
 
 export const runtime = "nodejs";

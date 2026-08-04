@@ -120,9 +120,9 @@ export default function GoogleAdsMcpPage() {
               {NOME_APP}
             </h1>
             <p className="max-w-2xl text-lg leading-relaxed text-navy-100/80">
-              Um conector que permite que assistentes de inteligência
-              artificial — como o Claude — consultem dados de contas do
-              Google Ads, em <strong className="text-white">modo somente leitura</strong>,
+              Um conector que permite que assistentes de inteligência artificial
+              — como o Claude — consultem dados de contas do Google Ads, em{" "}
+              <strong className="text-white">modo somente leitura</strong>,
               apenas depois que o próprio titular da conta autoriza o acesso
               pela tela oficial de login do Google.
             </p>
@@ -200,8 +200,8 @@ export default function GoogleAdsMcpPage() {
                   <li className="flex gap-2">
                     <Lock className="h-5 w-5 flex-shrink-0 text-cyan-600" />
                     <span>
-                      O login é feito na tela oficial do Google, nunca dentro
-                      do assistente de IA.
+                      O login é feito na tela oficial do Google, nunca dentro do
+                      assistente de IA.
                     </span>
                   </li>
                   <li className="flex gap-2">

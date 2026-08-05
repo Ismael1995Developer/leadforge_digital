@@ -1,19 +1,32 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   CheckCheck,
+  Clock3,
   FileText,
   Info,
   Loader2,
   MapPin,
+  RefreshCcw,
 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { fetchMessages, mediaUrl } from "@/lib/whatsapp/client";
-import { formatStamp, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
+import {
+  formatStamp,
+  isGroupJid,
+  jidToNumber,
+  mediaLabel,
+} from "@/lib/whatsapp/ui";
+import {
+  appendMessage,
+  markMessageFailed,
+  resolveMessage,
+} from "@/lib/whatsapp/optimistic";
 import type { WaMessage, WaMessageType } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { MessageComposer } from "./MessageComposer";
@@ -44,6 +57,7 @@ export function Conversation({
     presenceOf,
     react,
     deleteMessage,
+    send,
   } = useWhatsApp();
   const chat = chatsOf(account).find((c) => c.id === jid);
   const name = chat?.name || jidToNumber(jid);
@@ -60,14 +74,23 @@ export function Conversation({
 
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   /** `false` quando o topo do histórico já foi alcançado. */
   const [hasOlder, setHasOlder] = useState(true);
   const [replyTo, setReplyTo] = useState<WaMessage | null>(null);
   const [forwardMsg, setForwardMsg] = useState<WaMessage | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   /** Última mensagem já exibida — evita rolar pro fim ao carregar as antigas. */
   const lastShownId = useRef<string | null>(null);
+  /** `true` quando o usuário já está perto do fim da lista — só nesse caso uma
+   *  mensagem nova arrasta o scroll junto (sem re-render, atualizado no onScroll). */
+  const nearBottomRef = useRef(true);
+  const NEAR_BOTTOM_PX = 120;
+  /** Evita aplicar uma resposta de fetch desatualizada (troca de conversa ou
+   *  retry manual que ficou pra trás). */
+  const requestIdRef = useRef(0);
 
   // Ao trocar de conversa, descarta a resposta pendente da anterior.
   useEffect(() => {
@@ -110,20 +133,28 @@ export function Conversation({
       .finally(() => setLoadingOlder(false));
   };
 
-  useEffect(() => {
-    let active = true;
+  /** Busca o histórico do zero — usado no mount/troca de conversa e no retry
+   *  manual após falha. `requestIdRef` descarta respostas fora de ordem. */
+  const loadMessages = useCallback(() => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
+    setLoadError(false);
     setHasOlder(true);
     fetchMessages(account, jid)
       .then((msgs) => {
-        if (active) {
-          setMessages(msgs);
-          setLoading(false);
-        }
+        if (requestIdRef.current !== requestId) return;
+        setMessages(msgs);
+        setLoading(false);
       })
       .catch(() => {
-        if (active) setLoading(false);
+        if (requestIdRef.current !== requestId) return;
+        setLoading(false);
+        setLoadError(true);
       });
+  }, [account, jid]);
+
+  useEffect(() => {
+    loadMessages();
 
     const unsubscribe = subscribeMessages(account, jid, (m) => {
       setMessages((prev) => {
@@ -137,19 +168,59 @@ export function Conversation({
       });
     });
 
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [account, jid, subscribeMessages]);
+    return unsubscribe;
+  }, [account, jid, subscribeMessages, loadMessages]);
 
-  // Rola pro fim só quando a última mensagem muda — carregar histórico antigo
-  // (ou receber um update de status) não deve arrancar o usuário da leitura.
+  const addOptimisticMessage = useCallback((m: WaMessage) => {
+    setMessages((prev) => appendMessage(prev, m));
+  }, []);
+
+  const resolveOptimisticMessage = useCallback(
+    (tempId: string, real: WaMessage) => {
+      setMessages((prev) => resolveMessage(prev, tempId, real));
+    },
+    [],
+  );
+
+  const failOptimisticMessage = useCallback((tempId: string) => {
+    setMessages((prev) => markMessageFailed(prev, tempId));
+  }, []);
+
+  /** Reenvia uma mensagem de texto que falhou (ação da bolha com erro). */
+  const retryMessage = (m: WaMessage) => {
+    setMessages((prev) =>
+      prev.map((x) =>
+        x.id === m.id ? { ...x, pending: true, failed: false } : x,
+      ),
+    );
+    void send(account, jid, m.text, m.quotedId)
+      .then((real) => resolveOptimisticMessage(m.id, real))
+      .catch(() => failOptimisticMessage(m.id));
+  };
+
+  const onListScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    nearBottomRef.current =
+      el.scrollHeight - (el.scrollTop + el.clientHeight) < NEAR_BOTTOM_PX;
+  };
+
+  // Rola pro fim na carga inicial, quando é mensagem própria, ou quando o
+  // usuário já está perto do fim — preserva a posição de quem está lendo
+  // histórico antigo quando chega mensagem nova (SSE/polling). Carregar
+  // histórico antigo (ou receber só um update de status) não muda o id da
+  // última mensagem, então não entra aqui.
   useEffect(() => {
-    const lastId = messages[messages.length - 1]?.id ?? null;
+    const last = messages[messages.length - 1];
+    const lastId = last?.id ?? null;
     if (lastId === lastShownId.current) return;
+    const isInitialLoad = lastShownId.current === null;
     lastShownId.current = lastId;
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (isInitialLoad || last?.fromMe || nearBottomRef.current) {
+      bottomRef.current?.scrollIntoView({
+        behavior: isInitialLoad ? "auto" : "smooth",
+      });
+    }
   }, [messages]);
 
   // Polling de segurança: se o SSE não chegar (proxy bufferizando), busca as
@@ -222,10 +293,29 @@ export function Conversation({
         )}
       </div>
 
-      <div className="flex-1 space-y-1.5 overflow-y-auto bg-whatsapp-bg bg-wa-wallpaper px-3 py-3">
+      <div
+        ref={scrollContainerRef}
+        onScroll={onListScroll}
+        className="flex-1 space-y-1.5 overflow-y-auto bg-whatsapp-bg bg-wa-wallpaper px-3 py-3"
+      >
         {loading ? (
           <div className="flex h-full items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-navy-100/30" />
+          </div>
+        ) : loadError ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+            <AlertCircle className="h-8 w-8 text-red-400/70" />
+            <p className="text-xs text-navy-100/50">
+              Não foi possível carregar as mensagens.
+            </p>
+            <button
+              type="button"
+              onClick={loadMessages}
+              className="flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+            >
+              <RefreshCcw className="h-3.5 w-3.5" />
+              Tentar novamente
+            </button>
           </div>
         ) : messages.length === 0 ? (
           <div className="flex h-full items-center justify-center">
@@ -270,6 +360,11 @@ export function Conversation({
                     onForward={() => setForwardMsg(m)}
                     onReact={(emoji) => handleReact(m, emoji)}
                     onDelete={(mode) => handleDelete(m, mode)}
+                    onRetry={
+                      m.failed && m.type === "text"
+                        ? () => retryMessage(m)
+                        : undefined
+                    }
                   />
                 </Fragment>
               );
@@ -284,6 +379,9 @@ export function Conversation({
         jid={jid}
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
+        onOptimisticMessage={addOptimisticMessage}
+        onMessageResolved={resolveOptimisticMessage}
+        onMessageFailed={failOptimisticMessage}
       />
 
       {forwardMsg && (
@@ -360,6 +458,7 @@ function Bubble({
   onForward,
   onReact,
   onDelete,
+  onRetry,
 }: {
   account: SpaceId;
   message: WaMessage;
@@ -369,6 +468,8 @@ function Bubble({
   onForward: () => void;
   onReact: (emoji: string) => void;
   onDelete: (mode: "me" | "everyone") => void;
+  /** Presente só em mensagens de texto que falharam — reenvia com o mesmo texto. */
+  onRetry?: () => void;
 }) {
   const isMedia = MEDIA_TYPES.includes(message.type);
   const url = isMedia ? mediaUrl(account, message.id) : "";
@@ -385,17 +486,20 @@ function Bubble({
         message.fromMe ? "justify-end" : "justify-start",
       )}
     >
-      {message.fromMe && !message.deleted && (
-        <MessageMenu
-          message={message}
-          align="right"
-          onReply={onReply}
-          onForward={onForward}
-          onReact={onReact}
-          onDeleteMe={() => onDelete("me")}
-          onDeleteEveryone={() => onDelete("everyone")}
-        />
-      )}
+      {message.fromMe &&
+        !message.deleted &&
+        !message.pending &&
+        !message.failed && (
+          <MessageMenu
+            message={message}
+            align="right"
+            onReply={onReply}
+            onForward={onForward}
+            onReact={onReact}
+            onDeleteMe={() => onDelete("me")}
+            onDeleteEveryone={() => onDelete("everyone")}
+          />
+        )}
 
       <div
         className={cn(
@@ -461,7 +565,12 @@ function Bubble({
               </a>
             )}
 
-            {message.type === "image" || message.type === "sticker" ? (
+            {message.pending && isMedia ? (
+              <div className="flex items-center gap-2 rounded-lg bg-black/15 px-2.5 py-2 text-navy-100/70">
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                <span className="truncate text-xs">Enviando…</span>
+              </div>
+            ) : message.type === "image" || message.type === "sticker" ? (
               <MediaLightbox src={url} alt={message.fileName || "imagem"} />
             ) : message.type === "video" ? (
               <video
@@ -531,7 +640,27 @@ function Bubble({
           )}
         >
           {formatStamp(message.timestamp)}
-          {message.fromMe && <AckIcon status={message.ackStatus} />}
+          {message.fromMe && message.failed ? (
+            onRetry ? (
+              <button
+                type="button"
+                onClick={onRetry}
+                title="Falha ao enviar — toque para tentar novamente"
+                aria-label="Falha ao enviar — tentar novamente"
+                className="rounded-full p-0.5 text-red-300 transition-colors hover:text-red-200"
+              >
+                <AlertCircle className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <span title="Falha ao enviar">
+                <AlertCircle className="h-3.5 w-3.5 text-red-300" />
+              </span>
+            )
+          ) : message.fromMe && message.pending ? (
+            <Clock3 className="h-3 w-3 text-white/50" />
+          ) : (
+            message.fromMe && <AckIcon status={message.ackStatus} />
+          )}
         </span>
 
         {reactions.length > 0 && (
@@ -630,19 +759,4 @@ function renderFormattedText(text: string): React.ReactNode {
 
 function normalizeUrl(url: string): string {
   return /^https?:\/\//i.test(url) ? url : `https://${url}`;
-}
-
-function mediaLabel(type: WaMessageType): string {
-  const map: Record<WaMessageType, string> = {
-    text: "Mensagem",
-    image: "📷 Imagem",
-    video: "🎬 Vídeo",
-    audio: "🎙️ Áudio",
-    document: "📄 Documento",
-    sticker: "🩷 Figurinha",
-    location: "📍 Localização",
-    contact: "👤 Contato",
-    other: "Mensagem não suportada",
-  };
-  return map[type];
 }

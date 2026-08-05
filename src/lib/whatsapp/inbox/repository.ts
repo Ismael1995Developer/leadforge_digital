@@ -18,6 +18,8 @@ import type {
   WaMessage,
 } from "../types";
 import { resolveTenantIdForChannelAccount } from "@/lib/tenant/context";
+import { getDefaultDepartment } from "../departments/repository";
+import { normalizeDepartment } from "../departments/slug";
 import { slaOnInbound, slaOnOutbound } from "./sla";
 
 /**
@@ -124,13 +126,6 @@ function normalizeStatus(status: unknown): WaInboxStatus {
     throw new BadRequestError("Status de atendimento invalido.");
   }
   return status as WaInboxStatus;
-}
-
-function normalizeDepartment(value: unknown): string {
-  const raw = typeof value === "string" ? value : "";
-  const normalized = raw.trim().toLowerCase().replace(/\s+/g, "_").slice(0, 40);
-  if (!normalized) throw new BadRequestError("Departamento obrigatorio.");
-  return normalized;
 }
 
 function normalizeTagName(value: unknown): string | null {
@@ -471,7 +466,10 @@ export async function ensureInboxConversation(
       space,
       chatJid,
       status: "novo",
-      department: settings.departments[0] ?? "comercial",
+      department:
+        (await getDefaultDepartment(space))?.slug ??
+        settings.departments[0] ??
+        "comercial",
       assigneeId: agent?.id,
       assigneeName: agent?.name,
       assignedAt: agent ? new Date() : null,

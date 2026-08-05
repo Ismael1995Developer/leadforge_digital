@@ -91,6 +91,10 @@ export class WhatsAppCloudApiProvider implements ChannelProvider {
       text: input.text,
       type: "text",
       ackStatus: 2,
+      senderUserId: input.sender?.userId,
+      senderName: input.sender?.userName,
+      senderType: input.sender?.type,
+      automationId: input.sender?.automationId,
     };
   }
 }

@@ -21,6 +21,7 @@ import {
   isGroupJid,
   jidToNumber,
   mediaLabel,
+  senderLabel,
 } from "@/lib/whatsapp/ui";
 import {
   appendMessage,
@@ -344,10 +345,19 @@ export function Conversation({
               const prev = messages[i - 1];
               const showDaySeparator =
                 !prev || !isSameDay(prev.timestamp, m.timestamp);
-              // Rabinho só no primeiro balão de cada sequência do mesmo
-              // remetente — reduz repetição visual numa sequência longa.
-              const isFirstInGroup =
-                showDaySeparator || !prev || prev.fromMe !== m.fromMe;
+              // Rabinho e rótulo de autoria só no primeiro balão de cada
+              // sequência do mesmo remetente — reduz repetição visual numa
+              // sequência longa. Em grupos, uma troca de participante conta
+              // como novo remetente mesmo com fromMe igual (duas pessoas
+              // diferentes mandando mensagem, nenhuma delas é "fromMe").
+              const senderChanged =
+                !prev ||
+                prev.fromMe !== m.fromMe ||
+                (m.fromMe
+                  ? prev.senderUserId !== m.senderUserId ||
+                    prev.senderType !== m.senderType
+                  : prev.pushName !== m.pushName);
+              const isFirstInGroup = showDaySeparator || senderChanged;
               return (
                 <Fragment key={m.id}>
                   {showDaySeparator && <DaySeparator timestamp={m.timestamp} />}
@@ -356,6 +366,8 @@ export function Conversation({
                     message={m}
                     chatName={name}
                     showTail={isFirstInGroup}
+                    showSenderLabel={isFirstInGroup}
+                    isGroupChat={group}
                     onReply={() => setReplyTo(m)}
                     onForward={() => setForwardMsg(m)}
                     onReact={(emoji) => handleReact(m, emoji)}
@@ -454,6 +466,8 @@ function Bubble({
   message,
   chatName,
   showTail,
+  showSenderLabel,
+  isGroupChat,
   onReply,
   onForward,
   onReact,
@@ -464,6 +478,9 @@ function Bubble({
   message: WaMessage;
   chatName: string;
   showTail: boolean;
+  /** Só no primeiro balão de cada sequência do mesmo remetente. */
+  showSenderLabel: boolean;
+  isGroupChat: boolean;
   onReply: () => void;
   onForward: () => void;
   onReact: (emoji: string) => void;
@@ -478,6 +495,15 @@ function Bubble({
     message.type === "location" &&
     message.latitude != null &&
     message.longitude != null;
+  // Enviada: rótulo de autoria (atendente/automação) — mensagens antigas sem
+  // dado gravado ficam sem rótulo (fallback explícito, não inventa autor).
+  // Recebida: nome do participante, só em grupos (1:1 já identifica no
+  // cabeçalho — repetir por balão seria ruído).
+  const label = message.fromMe
+    ? senderLabel(message)
+    : isGroupChat
+      ? message.pushName
+      : null;
 
   return (
     <div
@@ -511,6 +537,17 @@ function Bubble({
         )}
       >
         {showTail && <BubbleTail fromMe={message.fromMe} />}
+
+        {showSenderLabel && label && (
+          <p
+            className={cn(
+              "mb-0.5 truncate text-[11px] font-semibold",
+              message.fromMe ? "text-white/70" : "text-emerald-300/90",
+            )}
+          >
+            {label}
+          </p>
+        )}
 
         {message.quotedId && (
           <div

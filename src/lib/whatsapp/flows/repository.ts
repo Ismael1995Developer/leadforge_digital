@@ -155,6 +155,8 @@ export interface FlowSendJob {
   /** JID da conversa. */
   jid: string;
   text: string;
+  /** Id do WaFlow — marca a mensagem como `senderType: "flow"` na origem. */
+  flowId: string;
 }
 
 /**
@@ -192,7 +194,7 @@ export async function startInstanceIfNeeded(
         : null,
     },
   });
-  return { account: space, jid: chatId, text: first.text };
+  return { account: space, jid: chatId, text: first.text, flowId: flow.id };
 }
 
 /**
@@ -235,6 +237,7 @@ export async function advanceDueInstances(): Promise<FlowSendJob[]> {
       account: instance.space,
       jid: instance.chatId,
       text: nextStep.text,
+      flowId: instance.flowId,
     });
   }
   return jobs;

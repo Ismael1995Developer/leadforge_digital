@@ -132,6 +132,29 @@ export interface WaMessage {
   longitude?: number;
   locationName?: string;
   locationAddress?: string;
+  /** Autoria (só em `fromMe: true`) — ausente em mensagens antigas/recebidas. */
+  senderUserId?: string;
+  senderName?: string;
+  senderType?: WaMessageSenderType;
+  /** Id do `WaFlow`, quando `senderType === "flow"`. */
+  automationId?: string;
+}
+
+/** IA reservado — sem consumidor que envie mensagem de WhatsApp via IA hoje. */
+export type WaMessageSenderType =
+  | "agent"
+  | "auto_reply"
+  | "away_message"
+  | "flow"
+  | "ai";
+
+/** Quem/o que está mandando uma mensagem — propagado da rota do painel (ou
+ *  de uma automação) até o `WaMessage` sincronizado ao Postgres. */
+export interface WaMessageSender {
+  userId?: string;
+  userName?: string;
+  type: WaMessageSenderType;
+  automationId?: string;
 }
 
 /** Presença ao vivo de alguém numa conversa (equivalente ao WAPresence do Baileys). */

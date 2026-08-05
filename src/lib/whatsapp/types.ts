@@ -239,7 +239,24 @@ export interface WaMessage {
   pending?: boolean;
   /** Só existe no cliente quando o envio falhou — nunca vem do servidor. */
   failed?: boolean;
+  /**
+   * Autoria (só em `fromMe: true`) — ausente em mensagens antigas, tratado
+   * como fallback na UI (nenhum rótulo), não como erro.
+   */
+  senderUserId?: string;
+  senderName?: string;
+  senderType?: WaMessageSenderType;
+  /** Id do `WaFlow`, quando `senderType === "flow"`. */
+  automationId?: string;
 }
+
+/** IA reservado — sem consumidor que envie mensagem de WhatsApp via IA hoje. */
+export type WaMessageSenderType =
+  | "agent"
+  | "auto_reply"
+  | "away_message"
+  | "flow"
+  | "ai";
 
 /** Presença ao vivo de alguém numa conversa. */
 export type WaPresenceValue =

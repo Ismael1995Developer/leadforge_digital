@@ -7,9 +7,11 @@ import type {
 import {
   chatToWire,
   contactToWire,
+  messageCreateData,
   messageToWire,
   nextAckStatus,
 } from "./repository";
+import type { WaMessage } from "@/lib/whatsapp/types";
 
 describe("nextAckStatus", () => {
   it("mantém o existente quando não vem status novo", () => {
@@ -95,6 +97,10 @@ function makeMessageRow(overrides: Partial<WaMessageRow> = {}): WaMessageRow {
     longitude: null,
     locationName: null,
     locationAddress: null,
+    senderUserId: null,
+    senderName: null,
+    senderType: null,
+    automationId: null,
     createdAt: new Date("2026-07-27T12:00:00Z"),
     updatedAt: new Date("2026-07-27T12:00:00Z"),
     ...overrides,
@@ -199,5 +205,83 @@ describe("messageToWire", () => {
     expect(wire.longitude).toBeUndefined();
     expect(wire.locationName).toBeUndefined();
     expect(wire.locationAddress).toBeUndefined();
+  });
+
+  it("preserva os campos de autoria (senderUserId/senderName/senderType/automationId)", () => {
+    const wire = messageToWire(
+      makeMessageRow({
+        senderUserId: "user-1",
+        senderName: "Ismael",
+        senderType: "agent",
+        automationId: null,
+      }),
+    );
+    expect(wire.senderUserId).toBe("user-1");
+    expect(wire.senderName).toBe("Ismael");
+    expect(wire.senderType).toBe("agent");
+    expect(wire.automationId).toBeUndefined();
+  });
+
+  it("mensagem antiga sem autoria gravada não inventa nenhum campo (undefined, não string vazia)", () => {
+    const wire = messageToWire(makeMessageRow());
+    expect(wire.senderUserId).toBeUndefined();
+    expect(wire.senderName).toBeUndefined();
+    expect(wire.senderType).toBeUndefined();
+    expect(wire.automationId).toBeUndefined();
+  });
+});
+
+function makeWireMessage(overrides: Partial<WaMessage> = {}): WaMessage {
+  return {
+    id: "wa-msg-1",
+    chatId: "5511999999999@s.whatsapp.net",
+    fromMe: true,
+    timestamp: 1_800_000_000,
+    text: "oi",
+    type: "text",
+    ...overrides,
+  };
+}
+
+describe("messageCreateData", () => {
+  it("grava os campos de autoria de uma mensagem enviada por um atendente", () => {
+    const data = messageCreateData(
+      "leadforge",
+      "marketing",
+      "chat-row-1",
+      makeWireMessage({
+        senderUserId: "user-1",
+        senderName: "Ismael",
+        senderType: "agent",
+      }),
+    );
+    expect(data.senderUserId).toBe("user-1");
+    expect(data.senderName).toBe("Ismael");
+    expect(data.senderType).toBe("agent");
+    expect(data.automationId).toBeNull();
+  });
+
+  it("grava automationId para mensagem de fluxo automático", () => {
+    const data = messageCreateData(
+      "leadforge",
+      "marketing",
+      "chat-row-1",
+      makeWireMessage({ senderType: "flow", automationId: "flow-1" }),
+    );
+    expect(data.senderType).toBe("flow");
+    expect(data.automationId).toBe("flow-1");
+  });
+
+  it("sem autoria informada, grava null (não undefined) — coluna nullable explícita", () => {
+    const data = messageCreateData(
+      "leadforge",
+      "marketing",
+      "chat-row-1",
+      makeWireMessage(),
+    );
+    expect(data.senderUserId).toBeNull();
+    expect(data.senderName).toBeNull();
+    expect(data.senderType).toBeNull();
+    expect(data.automationId).toBeNull();
   });
 });

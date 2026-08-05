@@ -9,6 +9,7 @@ import { WhatsAppApiError } from "./client";
 import {
   isTransitionalStatus,
   normalizeStatus,
+  senderLabel,
   sessionErrorMessage,
   statusInfo,
 } from "./ui";
@@ -141,5 +142,40 @@ describe("erro do gateway chegando ao painel", () => {
 
     expect(sessionError.code).toBe("WA_START_FAILED");
     expect(sessionError.retryable).toBe(true);
+  });
+});
+
+describe("senderLabel", () => {
+  it("mensagem de atendente humano usa o nome gravado", () => {
+    expect(senderLabel({ senderType: "agent", senderName: "Ismael" })).toBe(
+      "Ismael",
+    );
+  });
+
+  it("atendente sem nome gravado (dado antigo/incompleto) não mostra rótulo", () => {
+    expect(
+      senderLabel({ senderType: "agent", senderName: undefined }),
+    ).toBeNull();
+  });
+
+  it("cada automação tem um rótulo fixo, independente de senderName", () => {
+    expect(
+      senderLabel({ senderType: "auto_reply", senderName: undefined }),
+    ).toBe("Resposta automática");
+    expect(
+      senderLabel({ senderType: "away_message", senderName: undefined }),
+    ).toBe("Mensagem de ausência");
+    expect(senderLabel({ senderType: "flow", senderName: undefined })).toBe(
+      "Fluxo automático",
+    );
+    expect(senderLabel({ senderType: "ai", senderName: undefined })).toBe(
+      "Assistente IA",
+    );
+  });
+
+  it("mensagem antiga sem senderType não mostra rótulo (fallback, não erro)", () => {
+    expect(
+      senderLabel({ senderType: undefined, senderName: undefined }),
+    ).toBeNull();
   });
 });

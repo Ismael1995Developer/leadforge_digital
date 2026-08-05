@@ -2042,6 +2042,15 @@ model WaMessage {
   locationName    String?
   locationAddress String?
 
+  // Autoria (só em fromMe: true) — soft reference, mesmo padrão de
+  // WaInboxNote.authorId/WaInboxEvent.actorId (sem relação obrigatória, para
+  // não impedir exclusão de usuário). Nulos em mensagens antigas: fallback é
+  // não mostrar autor na UI, não inferir.
+  senderUserId String? // id do User, quando senderType = "agent"
+  senderName   String? // snapshot do nome no momento do envio (resiliente a rename/exclusão)
+  senderType   String? // "agent" | "auto_reply" | "away_message" | "flow" | "ai"
+  automationId String? // id do WaFlow, quando senderType = "flow"
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

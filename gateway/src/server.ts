@@ -2,7 +2,7 @@ import Fastify, { type FastifyReply } from "fastify";
 import { env } from "./env";
 import { logger } from "./logger";
 import { SessionManager } from "./session-manager";
-import type { SessionConfig, SessionEvent } from "./types";
+import type { SessionConfig, SessionEvent, WaMessageSender } from "./types";
 
 const app = Fastify({
   logger: false,
@@ -216,13 +216,20 @@ app.post<{
 
 app.post<{
   Params: { id: string };
-  Body: { jid?: string; text?: string; quotedId?: string };
+  Body: {
+    jid?: string;
+    text?: string;
+    quotedId?: string;
+    sender?: WaMessageSender;
+  };
 }>("/sessions/:id/send", async (req, reply) => {
   if (!ensureAllowed(req.params.id, reply)) return;
-  const { jid, text, quotedId } = req.body ?? {};
+  const { jid, text, quotedId, sender } = req.body ?? {};
   if (!jid || !text) return reply.code(400).send({ error: "jid e text obrigatórios" });
   try {
-    return { message: await manager.get(req.params.id).send(jid, text, quotedId) };
+    return {
+      message: await manager.get(req.params.id).send(jid, text, quotedId, sender),
+    };
   } catch (err) {
     return reply.code(409).send({ error: (err as Error).message });
   }

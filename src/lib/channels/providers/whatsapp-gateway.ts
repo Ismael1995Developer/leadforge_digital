@@ -5,7 +5,10 @@ import type {
 import { gwJson } from "@/lib/whatsapp/gateway";
 import type { WaMessage } from "@/lib/whatsapp/types";
 
-/** Adaptador do gateway atual (Baileys/QR), sem alterar seu contrato REST. */
+/**
+ * Adaptador do gateway atual (Baileys/QR). `sender` é a única extensão
+ * aditiva ao contrato REST — o gateway ignora o campo se não o reconhecer.
+ */
 export class WhatsAppGatewayProvider implements ChannelProvider {
   readonly provider = "WHATSAPP_GATEWAY" as const;
 
@@ -20,6 +23,7 @@ export class WhatsAppGatewayProvider implements ChannelProvider {
           jid: input.recipientId,
           text: input.text,
           quotedId: input.quotedMessageId,
+          sender: input.sender,
         }),
       },
     );

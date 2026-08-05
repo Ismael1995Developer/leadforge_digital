@@ -89,7 +89,11 @@ export async function POST(req: NextRequest) {
           const tenantId = await resolveTenantIdForChannelAccount(away.account);
           const provider = await getWhatsAppProvider(away.account, tenantId);
           await provider
-            .sendText({ recipientId: away.jid, text: away.text })
+            .sendText({
+              recipientId: away.jid,
+              text: away.text,
+              sender: { type: "away_message" },
+            })
             .catch(() => undefined);
         }
       }

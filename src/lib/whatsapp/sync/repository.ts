@@ -18,6 +18,7 @@ import type {
   WaContact,
   WaLinkPreview,
   WaMessage,
+  WaMessageSenderType,
   WaMessageType,
   WaReaction,
 } from "@/lib/whatsapp/types";
@@ -324,7 +325,7 @@ async function ensureChatRows(
   }
 }
 
-function messageCreateData(
+export function messageCreateData(
   tenantId: string,
   space: string,
   chatRowId: string,
@@ -357,6 +358,10 @@ function messageCreateData(
     longitude: m.longitude ?? null,
     locationName: m.locationName ?? null,
     locationAddress: m.locationAddress ?? null,
+    senderUserId: m.senderUserId ?? null,
+    senderName: m.senderName ?? null,
+    senderType: m.senderType ?? null,
+    automationId: m.automationId ?? null,
   };
 }
 
@@ -414,6 +419,10 @@ export function messageToWire(row: WaMessageRow): WaMessage {
     longitude: row.longitude ?? undefined,
     locationName: row.locationName ?? undefined,
     locationAddress: row.locationAddress ?? undefined,
+    senderUserId: row.senderUserId ?? undefined,
+    senderName: row.senderName ?? undefined,
+    senderType: (row.senderType as WaMessageSenderType | null) ?? undefined,
+    automationId: row.automationId ?? undefined,
   };
 }
 

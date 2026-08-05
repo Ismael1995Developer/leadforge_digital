@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WAMessage } from "@whiskeysockets/baileys";
-import { extractContent, resolveReadReceiptKeys } from "./session";
-import type { WaMessage } from "./types";
+import { extractContent, resolveReadReceiptKeys, senderFields } from "./session";
+import type { WaMessage, WaMessageSender } from "./types";
 
 function makeMessage(overrides: Partial<WaMessage> = {}): WaMessage {
   return {
@@ -115,5 +115,40 @@ describe("extractContent — localização", () => {
     expect(result.type).toBe("text");
     expect(result.latitude).toBeUndefined();
     expect(result.longitude).toBeUndefined();
+  });
+});
+
+describe("senderFields", () => {
+  it("mensagem de atendente humano carrega userId/userName/type", () => {
+    const sender: WaMessageSender = {
+      userId: "user-1",
+      userName: "Ismael",
+      type: "agent",
+    };
+    expect(senderFields(sender)).toEqual({
+      senderUserId: "user-1",
+      senderName: "Ismael",
+      senderType: "agent",
+      automationId: undefined,
+    });
+  });
+
+  it("mensagem de fluxo automático carrega automationId, sem userId/userName", () => {
+    const sender: WaMessageSender = { type: "flow", automationId: "flow-1" };
+    expect(senderFields(sender)).toEqual({
+      senderUserId: undefined,
+      senderName: undefined,
+      senderType: "flow",
+      automationId: "flow-1",
+    });
+  });
+
+  it("sem sender (chamador antigo), os 4 campos ficam undefined — nunca lança", () => {
+    expect(senderFields(undefined)).toEqual({
+      senderUserId: undefined,
+      senderName: undefined,
+      senderType: undefined,
+      automationId: undefined,
+    });
   });
 });

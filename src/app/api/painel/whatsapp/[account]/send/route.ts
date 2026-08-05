@@ -22,6 +22,11 @@ export async function POST(req: NextRequest, { params }: Params) {
       recipientId: body.jid ?? "",
       text: body.text ?? "",
       quotedMessageId: body.quotedId,
+      sender: {
+        userId: user.id,
+        userName: user.name ?? undefined,
+        type: "agent",
+      },
     });
     return { message };
   });

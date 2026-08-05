@@ -2275,6 +2275,9 @@ model WaInboxSettings {
   id                      String   @id @default(cuid())
   tenantId                String   @default("leadforge")
   space                   String
+  // Vestigial — WaDepartment (abaixo) é a fonte de verdade desde a
+  // introdução de departamentos configuráveis. Coluna mantida (migração
+  // aditiva, sem backfill reverso) mas nada mais escreve nela.
   departments             String[] @default([])
   autoAssign              Boolean  @default(true)
   awayEnabled             Boolean  @default(false)
@@ -2287,6 +2290,28 @@ model WaInboxSettings {
   updatedAt               DateTime @updatedAt
 
   @@unique([tenantId, space])
+}
+
+/// Departamento/fila de atendimento configurável (Configurações → WhatsApp →
+/// Departamentos). `slug` é o valor gravado em WaInboxConversation.department
+/// e no filtro "fila" da lista de conversas — mesmo campo, sem duplicar.
+model WaDepartment {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("leadforge")
+  space       String
+  name        String
+  slug        String
+  description String?  @db.Text
+  color       String?
+  icon        String?
+  order       Int      @default(0)
+  active      Boolean  @default(true)
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, space, slug])
+  @@index([tenantId, space, active, order])
 }
 
 // ---------- REUNIÕES (fluxo de reunião cronometrada) ----------

@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
-import { fetchFilteredChats } from "@/lib/whatsapp/client";
+import { fetchDepartments, fetchFilteredChats } from "@/lib/whatsapp/client";
 import { formatStamp, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
 import {
   DEFAULT_FILTERS,
@@ -80,12 +80,31 @@ export function ChatList({ account }: { account: SpaceId }) {
   const archived = archivedChatsOf(account);
   const filtersActive = hasActiveFilters(filters);
 
-  // Opções dos filtros derivadas da lista viva (mesmo padrão já usado pra
-  // "departments" antes desta mudança) — não depende de endpoint novo.
+  // Departamentos configurados em Configurações (fonte de verdade) — chats
+  // vivos ainda entram na união abaixo pra cobrir slugs antigos/órfãos que
+  // não têm mais um WaDepartment ativo por trás.
+  const [configuredDepartments, setConfiguredDepartments] = useState<string[]>(
+    [],
+  );
+  useEffect(() => {
+    let active = true;
+    fetchDepartments(account).then((list) => {
+      if (active) setConfiguredDepartments(list.map((d) => d.slug));
+    });
+    return () => {
+      active = false;
+    };
+  }, [account]);
+
+  // Um departamento novo sem conversa nenhuma ainda aparece como opção de
+  // filtro — não depende mais só do que já apareceu na lista viva.
   const departments = Array.from(
-    new Set(
-      liveChats.map((c) => c.inbox?.department).filter(Boolean) as string[],
-    ),
+    new Set([
+      ...configuredDepartments,
+      ...(liveChats
+        .map((c) => c.inbox?.department)
+        .filter(Boolean) as string[]),
+    ]),
   ).sort();
   const agents = Array.from(
     new Map(

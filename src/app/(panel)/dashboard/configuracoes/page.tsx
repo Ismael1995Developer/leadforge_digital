@@ -7,6 +7,7 @@ import {
   Calculator,
   FileText,
   History,
+  Inbox,
   ListChecks,
   Plug,
   Settings,
@@ -20,6 +21,7 @@ import { HistoricoVersoesSettings } from "@/components/panel/configuracoes/Histo
 import { HistoricoPrecosSettings } from "@/components/panel/configuracoes/HistoricoPrecosSettings";
 import { WhatsAppSettings } from "@/components/panel/configuracoes/WhatsAppSettings";
 import { QuickRepliesSettings } from "@/components/panel/configuracoes/QuickRepliesSettings";
+import { DepartmentsSettings } from "@/components/panel/configuracoes/DepartmentsSettings";
 import { WaFlowsSettings } from "@/components/panel/configuracoes/WaFlowsSettings";
 import { EmpresaSettings } from "@/components/panel/configuracoes/EmpresaSettings";
 import { N8nSettings } from "@/components/panel/configuracoes/N8nSettings";
@@ -248,6 +250,19 @@ export default async function ConfiguracoesPage() {
           gerenciar outro espaço, troque no seletor de espaço (topo do menu).
         </p>
         <QuickRepliesSettings space={space.id} spaceName={space.name} />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <Inbox className="h-4 w-4 text-cyan-300" />
+          <h2 className="text-sm font-semibold text-white">Departamentos</h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          As filas de atendimento deste espaço — o mesmo campo usado no filtro
+          &ldquo;fila&rdquo; e no seletor de departamento da conversa. Arquivar
+          preserva o histórico das conversas já classificadas nele.
+        </p>
+        <DepartmentsSettings space={space.id} spaceName={space.name} />
       </section>
 
       <section className="mt-8">

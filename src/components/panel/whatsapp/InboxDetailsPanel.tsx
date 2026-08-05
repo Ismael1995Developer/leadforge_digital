@@ -20,11 +20,12 @@ import type { SpaceId } from "@/lib/spaces/config";
 import {
   addInboxNote,
   deleteInboxNote,
+  fetchDepartments,
   fetchInboxDetails,
   saveInboxSettings,
   updateInboxNote,
 } from "@/lib/whatsapp/client";
-import { isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
+import { departmentLabel, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
 import type {
   WaBusinessDay,
   WaInboxDetails,
@@ -153,6 +154,9 @@ function InboxFields({
 }) {
   const { isAdmin, currentUserId } = useWhatsApp();
   const { conversation, settings, agents } = details;
+  const [departments, setDepartments] = useState<
+    { slug: string; name: string }[]
+  >([]);
   const [tagText, setTagText] = useState(conversation.tagNames.join(", "));
   const [noteText, setNoteText] = useState("");
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -163,6 +167,16 @@ function InboxFields({
   );
   const [timezone, setTimezone] = useState(settings.timezone);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchDepartments(account).then((list) => {
+      if (active) setDepartments(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [account]);
 
   useEffect(() => {
     setTagText(conversation.tagNames.join(", "));
@@ -300,6 +314,30 @@ function InboxFields({
   const saveBusinessHours = () =>
     saveSettings({ awayMessage, businessHours: businessDays, timezone });
 
+  // Fallback pro espaço ainda sem WaDepartment configurado (backfill vazio) —
+  // usa os valores vestigiais de settings.departments até alguém salvar a
+  // primeira vez em Configurações → WhatsApp → Departamentos.
+  const departmentOptions =
+    departments.length > 0
+      ? departments.map((d) => ({ slug: d.slug, name: d.name }))
+      : settings.departments.map((slug) => ({
+          slug,
+          name: departmentLabel(slug),
+        }));
+  // A conversa pode estar num departamento arquivado/removido da lista —
+  // mantém a opção visível em vez de esconder o valor atual do select.
+  const departmentOptionsWithCurrent = departmentOptions.some(
+    (d) => d.slug === conversation.department,
+  )
+    ? departmentOptions
+    : [
+        {
+          slug: conversation.department,
+          name: departmentLabel(conversation.department),
+        },
+        ...departmentOptions,
+      ];
+
   return (
     <div className="flex-1 space-y-5 overflow-y-auto p-4">
       <div className="space-y-3">
@@ -335,9 +373,9 @@ function InboxFields({
             disabled={saving}
             className="w-full rounded-lg border border-white/10 bg-navy-900 px-2.5 py-2 text-sm text-white outline-none"
           >
-            {settings.departments.map((department) => (
-              <option key={department} value={department}>
-                {departmentLabel(department)}
+            {departmentOptionsWithCurrent.map((department) => (
+              <option key={department.slug} value={department.slug}>
+                {department.name}
               </option>
             ))}
           </select>
@@ -770,15 +808,6 @@ function statusClass(status: string): string {
     encerrado: "bg-zinc-400/15 text-zinc-100",
   };
   return classes[status] ?? "bg-white/10 text-navy-100/60";
-}
-
-function departmentLabel(value: string): string {
-  const labels: Record<string, string> = {
-    comercial: "Comercial",
-    suporte: "Suporte",
-    financeiro: "Financeiro",
-  };
-  return labels[value] ?? value.replace(/_/g, " ");
 }
 
 function formatNoteDate(value: string): string {

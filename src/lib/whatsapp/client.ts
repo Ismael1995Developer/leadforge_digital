@@ -19,6 +19,7 @@ import type {
   WaInboxStatus,
   WaMessage,
 } from "./types";
+import type { WaDepartmentDTO } from "./departments/types";
 
 /**
  * Erro de uma rota do painel. Carrega o `code` do gateway (ex.:
@@ -217,6 +218,18 @@ export async function deleteInboxNote(
       { method: "DELETE" },
     ),
   );
+}
+
+/** Departamentos/fila ativos do espaço — mesmo campo de `WaInboxConversation.department`. */
+export async function fetchDepartments(
+  account: string,
+): Promise<WaDepartmentDTO[]> {
+  const data = await toJson<{ departments: WaDepartmentDTO[] }>(
+    await fetch(
+      `/api/painel/whatsapp/departments?space=${encodeURIComponent(account)}`,
+    ),
+  );
+  return data.departments;
 }
 
 export async function fetchInboxSettings(

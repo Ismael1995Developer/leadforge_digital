@@ -235,6 +235,10 @@ export interface WaMessage {
   longitude?: number;
   locationName?: string;
   locationAddress?: string;
+  /** Só existe no cliente enquanto o envio está em voo — nunca vem do servidor. */
+  pending?: boolean;
+  /** Só existe no cliente quando o envio falhou — nunca vem do servidor. */
+  failed?: boolean;
 }
 
 /** Presença ao vivo de alguém numa conversa. */

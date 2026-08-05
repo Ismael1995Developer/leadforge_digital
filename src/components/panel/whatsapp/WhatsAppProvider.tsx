@@ -11,6 +11,10 @@ import {
 } from "react";
 import type { SpaceId } from "@/lib/spaces/config";
 import * as api from "@/lib/whatsapp/client";
+import {
+  applyMessagePreview,
+  shouldCountUnread,
+} from "@/lib/whatsapp/chatPreview";
 import { isTransitionalStatus, normalizeStatus } from "@/lib/whatsapp/ui";
 import type {
   SessionError,
@@ -65,12 +69,21 @@ interface WhatsAppContextValue {
   currentUserId: string;
   /** Contas (espaços) que o usuário pode ver. */
   accountIds: SpaceId[];
+  /** `true` quando a última tentativa de buscar as contas falhou (rede/servidor). */
+  accountsError: boolean;
+  /** Repete a busca de contas depois de uma falha. */
+  retryAccounts: () => void;
   labelOf: (id: SpaceId) => string;
   statusOf: (id: SpaceId) => SessionStatus;
   phoneOf: (id: SpaceId) => string | undefined;
   qrOf: (id: SpaceId) => string | undefined;
   /** Motivo real da parada quando `statusOf(id) === "error"`. */
   errorOf: (id: SpaceId) => SessionError | undefined;
+  /** Estado do canal de tempo real (SSE) desta conta — distinto do status de
+   *  pareamento do WhatsApp (`statusOf`). */
+  sseStatusOf: (id: SpaceId) => "connecting" | "open" | "closed";
+  /** Rebusca as conversas da conta agora (usado pelo banner de reconexão). */
+  refreshChats: (id: SpaceId) => Promise<void>;
   /** Conversas visíveis (sem as arquivadas), fixadas primeiro. */
   chatsOf: (id: SpaceId) => WaChat[];
   /** Só as conversas arquivadas. */
@@ -170,6 +183,10 @@ export function WhatsAppProvider({
   const [activeAccountId, setActiveAccountId] = useState<SpaceId | null>(null);
   const [activeJid, setActiveJid] = useState<string | null>(null);
   const [newChat, setNewChat] = useState(false);
+  const [accountsError, setAccountsError] = useState(false);
+  const [sseStatus, setSseStatus] = useState<
+    Record<string, "connecting" | "open" | "closed">
+  >({});
 
   // Refs espelham o estado para uso dentro de handlers SSE sem closures velhas.
   const sessionsRef = useRef(sessions);
@@ -189,6 +206,11 @@ export function WhatsAppProvider({
   const presenceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map(),
   );
+  // Ids de mensagem já contados como não-lida, por `${accountId}:${chatId}` —
+  // evita contar de novo se o mesmo evento SSE chegar mais de uma vez
+  // (replay/reconexão). Limpo sempre que a verdade do servidor chega
+  // (upsertChat, markRead).
+  const countedMessageIds = useRef<Map<string, Set<string>>>(new Map());
 
   const loadChats = useCallback(async (id: SpaceId) => {
     try {
@@ -232,6 +254,9 @@ export function WhatsAppProvider({
   );
 
   const upsertChat = useCallback((id: SpaceId, chat: WaChat) => {
+    // A verdade do servidor chegou — reseta a contagem de não-lidas aplicada
+    // localmente por applyIncomingMessage (evita divergir para sempre).
+    countedMessageIds.current.delete(`${id}:${chat.id}`);
     setChats((prev) => {
       const list = prev[id] ? [...prev[id]] : [];
       const idx = list.findIndex((c) => c.id === chat.id);
@@ -241,6 +266,45 @@ export function WhatsAppProvider({
       return { ...prev, [id]: list };
     });
   }, []);
+
+  /**
+   * Atualiza a lista de conversas (prévia/horário/contador) assim que uma
+   * mensagem chega por SSE, sem esperar o evento "chat" separado do backend
+   * — sem isto, a lista só refletia mensagens novas no próximo polling (até
+   * 15s depois). Se o chat ainda não existe localmente (conversa nova),
+   * busca a lista completa em vez de tentar fabricar os metadados aqui.
+   */
+  const applyIncomingMessage = useCallback(
+    (id: SpaceId, message: WaMessage) => {
+      setChats((prev) => {
+        const list = prev[id];
+        if (!list || !list.some((c) => c.id === message.chatId)) {
+          void loadChats(id);
+          return prev;
+        }
+        const updated = applyMessagePreview(list, message);
+        const idx = updated.findIndex((c) => c.id === message.chatId);
+        if (idx === -1) return { ...prev, [id]: updated };
+
+        const isChatOpen =
+          viewingRef.current &&
+          activeAccRef.current === id &&
+          activeJidRef.current === message.chatId;
+        if (shouldCountUnread({ message, isChatOpen })) {
+          const key = `${id}:${message.chatId}`;
+          const seen = countedMessageIds.current.get(key) ?? new Set<string>();
+          countedMessageIds.current.set(key, seen);
+          if (!seen.has(message.id)) {
+            seen.add(message.id);
+            const chat = updated[idx]!;
+            updated[idx] = { ...chat, unread: chat.unread + 1 };
+          }
+        }
+        return { ...prev, [id]: updated };
+      });
+    },
+    [loadChats],
+  );
 
   useEffect(() => {
     const timers = presenceTimers.current;
@@ -290,6 +354,17 @@ export function WhatsAppProvider({
     }
   }, []);
 
+  /** Repete a busca de contas depois de uma falha (ação do banner de erro). */
+  const retryAccounts = useCallback(() => {
+    api
+      .fetchAccounts()
+      .then((accs) => {
+        setAccountsError(false);
+        applyAccounts(accs);
+      })
+      .catch(() => setAccountsError(true));
+  }, [applyAccounts]);
+
   // 1) Carrega as contas permitidas uma vez.
   useEffect(() => {
     let cancelled = false;
@@ -297,9 +372,12 @@ export function WhatsAppProvider({
       .fetchAccounts()
       .then((accs) => {
         if (cancelled) return;
+        setAccountsError(false);
         applyAccounts(accs);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setAccountsError(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -324,7 +402,17 @@ export function WhatsAppProvider({
     if (accountIds.length === 0) return;
     const sources: EventSource[] = [];
     for (const id of accountIds) {
+      setSseStatus((prev) => ({ ...prev, [id]: "connecting" }));
       const es = new EventSource(`/api/painel/whatsapp/${id}/stream`);
+
+      es.addEventListener("open", () => {
+        setSseStatus((prev) => ({ ...prev, [id]: "open" }));
+      });
+      // O EventSource nativo já reconecta sozinho — só precisamos refletir a
+      // queda na UI (banner de reconexão), não recriar a conexão manualmente.
+      es.onerror = () => {
+        setSseStatus((prev) => ({ ...prev, [id]: "closed" }));
+      };
 
       es.addEventListener("status", (event) => {
         const ev = JSON.parse((event as MessageEvent).data) as {
@@ -380,6 +468,7 @@ export function WhatsAppProvider({
           .get(`${id}:${ev.message.chatId}`)
           ?.forEach((cb) => cb(ev.message));
         notify(id, ev.message);
+        applyIncomingMessage(id, ev.message);
       });
 
       es.addEventListener("presence", (event) => {
@@ -395,7 +484,14 @@ export function WhatsAppProvider({
     return () => {
       for (const es of sources) es.close();
     };
-  }, [accountIds, loadChats, upsertChat, notify, setPresenceFor]);
+  }, [
+    accountIds,
+    loadChats,
+    upsertChat,
+    notify,
+    setPresenceFor,
+    applyIncomingMessage,
+  ]);
 
   // 3) Fallback por polling: se o SSE não chegar ao browser (ex.: proxy
   //    bufferizando o stream), enquanto uma conta está conectando/lendo QR o
@@ -538,6 +634,7 @@ export function WhatsAppProvider({
   }, []);
 
   const markRead = useCallback(async (id: SpaceId, jid: string) => {
+    countedMessageIds.current.delete(`${id}:${jid}`);
     setChats((prev) => ({
       ...prev,
       [id]: (prev[id] ?? []).map((c) =>
@@ -635,6 +732,9 @@ export function WhatsAppProvider({
     [],
   );
 
+  /** Rebusca as conversas da conta agora — ação do banner de reconexão. */
+  const refreshChats = useCallback((id: SpaceId) => loadChats(id), [loadChats]);
+
   // Conversas arquivadas não contam no total (mesmo comportamento do WhatsApp).
   const totalUnread = useMemo(
     () =>
@@ -651,11 +751,15 @@ export function WhatsAppProvider({
       isAdmin,
       currentUserId,
       accountIds,
+      accountsError,
+      retryAccounts,
       labelOf: (id) => sessions[id]?.displayName || labels[id] || id,
       statusOf: (id) => sessions[id]?.status ?? "unknown",
       phoneOf: (id) => sessions[id]?.phone,
       qrOf: (id) => sessions[id]?.qr,
       errorOf: (id) => sessions[id]?.error,
+      sseStatusOf: (id) => sseStatus[id] ?? "connecting",
+      refreshChats,
       chatsOf: (id) =>
         (chats[id] ?? [])
           .filter((c) => !c.archived)
@@ -698,8 +802,12 @@ export function WhatsAppProvider({
       isAdmin,
       currentUserId,
       accountIds,
+      accountsError,
+      retryAccounts,
       labels,
       sessions,
+      sseStatus,
+      refreshChats,
       chats,
       presences,
       totalUnread,

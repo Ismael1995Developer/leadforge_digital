@@ -70,7 +70,23 @@ export async function ingestSyncBatch(batch: WaSyncBatch): Promise<void> {
   const chatRowIdByJid = await ingestChats(tenantId, space, batch.chats);
   await softDeleteChats(tenantId, space, batch.deletedChatJids);
   await ingestMessages(tenantId, space, batch.messages, chatRowIdByJid);
-  await ingestGenericChannelBatch(tenantId, batch);
+
+  // Dual-write experimental para os modelos genéricos de canal (Fase 1, ver
+  // docs/architecture/phase-1-foundation.md) — a inbox ainda lê só dos
+  // modelos legados acima. Uma falha aqui não pode derrubar a ingestão que
+  // já foi persistida com sucesso: sem este isolamento, o webhook respondia
+  // erro mesmo com os dados corretos já gravados, e o SyncClient do gateway
+  // reenfileirava o mesmo lote na frente da fila (nunca avançava para os
+  // itens seguintes), travando toda sincronização nova daquela conta até o
+  // gateway reiniciar.
+  try {
+    await ingestGenericChannelBatch(tenantId, batch);
+  } catch (err) {
+    console.error(
+      `[whatsapp-sync] dual-write genérico falhou para "${space}" (ingestão legada já persistida, seguindo sem bloquear):`,
+      err,
+    );
+  }
 }
 
 async function ingestContacts(

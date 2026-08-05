@@ -1,8 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  AlertCircle,
   ArrowLeft,
   Archive,
   BellOff,
@@ -11,6 +19,7 @@ import {
   MessageSquare,
   PenSquare,
   Pin,
+  RefreshCcw,
   Search,
   Tag,
   UserRound,
@@ -19,22 +28,32 @@ import { cn } from "@/utils/utils";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import { fetchFilteredChats } from "@/lib/whatsapp/client";
 import { formatStamp, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
+import {
+  DEFAULT_FILTERS,
+  hasActiveFilters,
+  mergeServerChatsPage,
+  overlayLiveChats,
+  periodSince,
+  type ChatFilterValues,
+} from "@/lib/whatsapp/chatFilters";
+import { departmentLabel } from "@/lib/whatsapp/ui";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { WaChat, WaInboxStatus } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { ContactAvatar } from "./ContactAvatar";
 import { ChatMenu } from "./ChatMenu";
 import { CreateClientModal } from "./CreateClientModal";
 import { RenameContactModal } from "./RenameContactModal";
+import { ChatFiltersDesktop, ChatFiltersMobile } from "./ChatFilters";
 
-type PeriodPreset = "todos" | "hoje" | "7d" | "30d";
+/** Refetch de segurança da página 1 enquanto há filtro ativo — a lista viva
+ *  (SSE/polling do provider) já atualiza campos das linhas visíveis via
+ *  `overlayLiveChats`; isto cobre conversas que passaram a bater com o
+ *  filtro e ainda não estão na página carregada. Intervalo entre o polling
+ *  de chats vivos (5s) e o de reconciliação de contas (15s) do provider. */
+const FILTERED_REFRESH_MS = 7000;
 
-function periodSince(preset: PeriodPreset): number | undefined {
-  if (preset === "todos") return undefined;
-  const days = preset === "hoje" ? 1 : preset === "7d" ? 7 : 30;
-  return Math.floor(Date.now() / 1000) - days * 24 * 60 * 60;
-}
-
-/** Lista de conversas com busca + atalho para iniciar uma nova conversa. */
+/** Lista de conversas com busca + filtros + atalho para iniciar uma nova conversa. */
 export function ChatList({ account }: { account: SpaceId }) {
   const {
     chatsOf,
@@ -47,13 +66,8 @@ export function ChatList({ account }: { account: SpaceId }) {
     deleteChat,
     startNewChat,
   } = useWhatsApp();
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("todos");
-  const [departmentFilter, setDepartmentFilter] = useState("todos");
-  const [assigneeFilter, setAssigneeFilter] = useState("todos");
-  const [tagFilter, setTagFilter] = useState("todos");
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [periodFilter, setPeriodFilter] = useState<PeriodPreset>("todos");
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const [filters, setFilters] = useState<ChatFilterValues>(DEFAULT_FILTERS);
   const [showArchived, setShowArchived] = useState(false);
   const [renamingChat, setRenamingChat] = useState<WaChat | null>(null);
   const [creatingClientChat, setCreatingClientChat] = useState<WaChat | null>(
@@ -64,16 +78,7 @@ export function ChatList({ account }: { account: SpaceId }) {
 
   const liveChats = chatsOf(account);
   const archived = archivedChatsOf(account);
-
-  const q = search.trim();
-  const hasActiveFilters =
-    statusFilter !== "todos" ||
-    departmentFilter !== "todos" ||
-    assigneeFilter !== "todos" ||
-    tagFilter !== "todos" ||
-    unreadOnly ||
-    periodFilter !== "todos" ||
-    q !== "";
+  const filtersActive = hasActiveFilters(filters);
 
   // Opções dos filtros derivadas da lista viva (mesmo padrão já usado pra
   // "departments" antes desta mudança) — não depende de endpoint novo.
@@ -93,6 +98,10 @@ export function ChatList({ account }: { account: SpaceId }) {
     new Set(liveChats.flatMap((c) => c.inbox?.tagNames ?? [])),
   ).sort();
 
+  const patchFilters = (patch: Partial<ChatFilterValues>) =>
+    setFilters((prev) => ({ ...prev, ...patch }));
+  const clearFilters = () => setFilters(DEFAULT_FILTERS);
+
   // Modo filtrado: busca server-side, paginada, com debounce — só ativa
   // quando algum filtro está setado (preserva a lista viva/SSE sem chamada
   // extra no caso comum, sem filtro nenhum). Arquivadas continuam 100%
@@ -100,80 +109,86 @@ export function ChatList({ account }: { account: SpaceId }) {
   const [serverChats, setServerChats] = useState<WaChat[] | null>(null);
   const [serverCursor, setServerCursor] = useState<number | null>(null);
   const [serverLoading, setServerLoading] = useState(false);
+  const [serverError, setServerError] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  /** Descarta respostas de fetch fora de ordem (debounce + retry manual). */
+  const requestIdRef = useRef(0);
+
+  const filterParams = useCallback(
+    (before?: number) => ({
+      status:
+        filters.status !== "todos"
+          ? (filters.status as WaInboxStatus)
+          : undefined,
+      department:
+        filters.department !== "todos" ? filters.department : undefined,
+      assigneeId: filters.assignee !== "todos" ? filters.assignee : undefined,
+      tag: filters.tag !== "todos" ? filters.tag : undefined,
+      unreadOnly: filters.unreadOnly,
+      since: periodSince(filters.period),
+      q: filters.search.trim() || undefined,
+      before,
+      limit: 30,
+    }),
+    [filters],
+  );
+
+  const loadFilteredChats = useCallback(() => {
+    const requestId = ++requestIdRef.current;
+    setServerLoading(true);
+    setServerError(false);
+    fetchFilteredChats(account, filterParams())
+      .then((page) => {
+        if (requestIdRef.current !== requestId) return;
+        setServerChats(page.chats);
+        setServerCursor(page.nextCursor);
+      })
+      .catch(() => {
+        if (requestIdRef.current !== requestId) return;
+        setServerError(true);
+      })
+      .finally(() => {
+        if (requestIdRef.current === requestId) setServerLoading(false);
+      });
+  }, [account, filterParams]);
 
   useEffect(() => {
-    if (!hasActiveFilters || showArchived) {
+    if (!filtersActive || showArchived) {
       setServerChats(null);
       setServerCursor(null);
+      setServerError(false);
       return;
     }
-    let cancelled = false;
-    setServerLoading(true);
-    const timer = setTimeout(() => {
-      fetchFilteredChats(account, {
-        status:
-          statusFilter !== "todos"
-            ? (statusFilter as WaInboxStatus)
-            : undefined,
-        department: departmentFilter !== "todos" ? departmentFilter : undefined,
-        assigneeId: assigneeFilter !== "todos" ? assigneeFilter : undefined,
-        tag: tagFilter !== "todos" ? tagFilter : undefined,
-        unreadOnly,
-        since: periodSince(periodFilter),
-        q: q || undefined,
-        limit: 30,
-      })
+    const timer = setTimeout(loadFilteredChats, 250);
+    return () => clearTimeout(timer);
+  }, [filtersActive, showArchived, loadFilteredChats]);
+
+  // Refetch periódico da página 1 enquanto há filtro ativo — pega conversas
+  // que passaram a bater com o filtro sem perder o que já foi carregado via
+  // "Carregar mais" (ver mergeServerChatsPage). Falha aqui fica silenciosa:
+  // o fetch principal acima já mostra erro com retry quando algo está errado.
+  useEffect(() => {
+    if (!filtersActive || showArchived) return;
+    const interval = setInterval(() => {
+      fetchFilteredChats(account, filterParams())
         .then((page) => {
-          if (cancelled) return;
-          setServerChats(page.chats);
-          setServerCursor(page.nextCursor);
+          setServerChats((prev) =>
+            prev ? mergeServerChatsPage(prev, page.chats) : page.chats,
+          );
         })
-        .catch(() => {
-          if (!cancelled) {
-            setServerChats([]);
-            setServerCursor(null);
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setServerLoading(false);
-        });
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [
-    account,
-    hasActiveFilters,
-    showArchived,
-    statusFilter,
-    departmentFilter,
-    assigneeFilter,
-    tagFilter,
-    unreadOnly,
-    periodFilter,
-    q,
-  ]);
+        .catch(() => undefined);
+    }, FILTERED_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [filtersActive, showArchived, account, filterParams]);
 
   const loadMore = async () => {
     if (serverCursor === null || loadingMore) return;
     setLoadingMore(true);
     try {
-      const page = await fetchFilteredChats(account, {
-        status:
-          statusFilter !== "todos"
-            ? (statusFilter as WaInboxStatus)
-            : undefined,
-        department: departmentFilter !== "todos" ? departmentFilter : undefined,
-        assigneeId: assigneeFilter !== "todos" ? assigneeFilter : undefined,
-        tag: tagFilter !== "todos" ? tagFilter : undefined,
-        unreadOnly,
-        since: periodSince(periodFilter),
-        q: q || undefined,
-        before: serverCursor,
-        limit: 30,
-      });
+      const page = await fetchFilteredChats(
+        account,
+        filterParams(serverCursor),
+      );
       setServerChats((prev) => [...(prev ?? []), ...page.chats]);
       setServerCursor(page.nextCursor);
     } finally {
@@ -183,11 +198,9 @@ export function ChatList({ account }: { account: SpaceId }) {
 
   const chats = showArchived
     ? archived
-    : hasActiveFilters
-      ? (serverChats ?? [])
+    : filtersActive
+      ? overlayLiveChats(serverChats ?? [], liveChats, filters.unreadOnly)
       : liveChats;
-  // Filtro já aplicado no servidor no modo filtrado; sem filtro nenhum ou
-  // arquivadas, `chats` já é exatamente o que deve ser exibido.
   const filtered = chats;
 
   const handleOpen = (jid: string) => {
@@ -248,18 +261,30 @@ export function ChatList({ account }: { account: SpaceId }) {
   const groupChats = filtered.filter(isGroupChat);
   const showHeaders = individualChats.length > 0 && groupChats.length > 0;
 
+  const filterFieldOptions = { departments, agents, tags };
+  const showInitialError =
+    filtersActive && !showArchived && serverError && serverChats === null;
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-white/10 p-3">
         <div className="flex flex-1 items-center gap-2 rounded-full border border-white/5 bg-navy-900 px-3.5 py-2">
           <Search className="h-4 w-4 shrink-0 text-navy-100/30" />
           <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={filters.search}
+            onChange={(e) => patchFilters({ search: e.target.value })}
             placeholder="Buscar conversa, contato ou tag"
             className="w-full bg-transparent text-sm text-white placeholder:text-navy-100/30 focus:outline-none"
           />
         </div>
+        {!isDesktop && (
+          <ChatFiltersMobile
+            values={filters}
+            onApply={setFilters}
+            onClear={clearFilters}
+            {...filterFieldOptions}
+          />
+        )}
         <button
           type="button"
           onClick={startNewChat}
@@ -271,92 +296,14 @@ export function ChatList({ account }: { account: SpaceId }) {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 border-b border-white/10 px-3 pb-3">
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
-        >
-          <option value="todos">Todos os status</option>
-          <option value="novo">Novo</option>
-          <option value="aguardando">Aguardando</option>
-          <option value="em_atendimento">Em atendimento</option>
-          <option value="pendente">Pendente</option>
-          <option value="encerrado">Encerrado</option>
-        </select>
-        <select
-          value={departmentFilter}
-          onChange={(e) => setDepartmentFilter(e.target.value)}
-          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
-        >
-          <option value="todos">Todas as filas</option>
-          {departments.map((department) => (
-            <option key={department} value={department}>
-              {departmentLabel(department)}
-            </option>
-          ))}
-        </select>
-        <select
-          value={assigneeFilter}
-          onChange={(e) => setAssigneeFilter(e.target.value)}
-          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
-        >
-          <option value="todos">Todos os responsáveis</option>
-          {agents.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name || "Sem nome"}
-            </option>
-          ))}
-        </select>
-        <select
-          value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value)}
-          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
-        >
-          <option value="todos">Todas as tags</option>
-          {tags.map((tag) => (
-            <option key={tag} value={tag}>
-              {tag}
-            </option>
-          ))}
-        </select>
-        <select
-          value={periodFilter}
-          onChange={(e) => setPeriodFilter(e.target.value as PeriodPreset)}
-          className="rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80 outline-none transition-colors hover:border-white/20"
-        >
-          <option value="todos">Qualquer período</option>
-          <option value="hoje">Hoje</option>
-          <option value="7d">Últimos 7 dias</option>
-          <option value="30d">Últimos 30 dias</option>
-        </select>
-        <label className="flex items-center gap-1.5 rounded-full border border-white/10 bg-navy-900 px-3 py-1.5 text-xs font-medium text-navy-100/80">
-          <input
-            type="checkbox"
-            checked={unreadOnly}
-            onChange={(e) => setUnreadOnly(e.target.checked)}
-            className="h-3.5 w-3.5 rounded border-white/20 bg-navy-950 accent-emerald-500"
-          />
-          Só não lidas
-        </label>
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={() => {
-              setSearch("");
-              setStatusFilter("todos");
-              setDepartmentFilter("todos");
-              setAssigneeFilter("todos");
-              setTagFilter("todos");
-              setUnreadOnly(false);
-              setPeriodFilter("todos");
-            }}
-            className="rounded-full border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
-          >
-            Limpar filtros
-          </button>
-        )}
-      </div>
+      {isDesktop && (
+        <ChatFiltersDesktop
+          values={filters}
+          onChange={patchFilters}
+          onClear={clearFilters}
+          {...filterFieldOptions}
+        />
+      )}
 
       {showArchived ? (
         <button
@@ -383,10 +330,25 @@ export function ChatList({ account }: { account: SpaceId }) {
         )
       )}
 
-      {hasActiveFilters &&
-      !showArchived &&
-      serverLoading &&
-      serverChats === null ? (
+      {showInitialError ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+          <AlertCircle className="h-9 w-9 text-red-400/60" />
+          <p className="text-sm text-navy-100/40">
+            Não foi possível carregar as conversas.
+          </p>
+          <button
+            type="button"
+            onClick={loadFilteredChats}
+            className="flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <RefreshCcw className="h-3.5 w-3.5" />
+            Tentar novamente
+          </button>
+        </div>
+      ) : filtersActive &&
+        !showArchived &&
+        serverLoading &&
+        serverChats === null ? (
         <div className="flex flex-1 items-center justify-center">
           <Loader2 className="h-5 w-5 animate-spin text-navy-100/30" />
         </div>
@@ -399,7 +361,7 @@ export function ChatList({ account }: { account: SpaceId }) {
                 Nenhuma conversa arquivada.
               </p>
             </>
-          ) : hasActiveFilters ? (
+          ) : filtersActive ? (
             <>
               <MailWarning className="h-9 w-9 text-navy-100/15" />
               <p className="text-sm text-navy-100/40">
@@ -429,9 +391,7 @@ export function ChatList({ account }: { account: SpaceId }) {
               showHeaders={showHeaders}
               activeJid={activeJid}
               onOpen={handleOpen}
-              hasMore={
-                hasActiveFilters && !showArchived && serverCursor !== null
-              }
+              hasMore={filtersActive && !showArchived && serverCursor !== null}
               loadingMore={loadingMore}
               onLoadMore={() => void loadMore()}
               {...rowActions}
@@ -458,7 +418,7 @@ export function ChatList({ account }: { account: SpaceId }) {
             />
           )}
           {filtered.length <= 40 &&
-            hasActiveFilters &&
+            filtersActive &&
             !showArchived &&
             serverCursor !== null && (
               <div className="p-3 text-center">
@@ -798,13 +758,4 @@ function statusClass(status: string): string {
     encerrado: "bg-zinc-400/15 text-zinc-100",
   };
   return classes[status] ?? "bg-white/10 text-navy-100/60";
-}
-
-function departmentLabel(value: string): string {
-  const labels: Record<string, string> = {
-    comercial: "Comercial",
-    suporte: "Suporte",
-    financeiro: "Financeiro",
-  };
-  return labels[value] ?? value.replace(/_/g, " ");
 }

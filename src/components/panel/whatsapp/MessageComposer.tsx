@@ -7,6 +7,11 @@ import { toast } from "sonner";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { sendMedia, sendPresence, sendVoice } from "@/lib/whatsapp/client";
+import {
+  createOptimisticId,
+  createOptimisticMediaMessage,
+  createOptimisticTextMessage,
+} from "@/lib/whatsapp/optimistic";
 import type { WaMessage } from "@/lib/whatsapp/types";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { QuickReplyPicker } from "./QuickReplyPicker";
@@ -42,11 +47,21 @@ export function MessageComposer({
   jid,
   replyTo,
   onCancelReply,
+  onOptimisticMessage,
+  onMessageResolved,
+  onMessageFailed,
 }: {
   account: SpaceId;
   jid: string;
   replyTo?: WaMessage | null;
   onCancelReply?: () => void;
+  /** Chamado com uma mensagem provisória assim que o envio começa — mostra
+   *  feedback imediato antes do eco do servidor. */
+  onOptimisticMessage?: (message: WaMessage) => void;
+  /** Chamado quando o servidor confirma o envio — troca a provisória pela real. */
+  onMessageResolved?: (tempId: string, real: WaMessage) => void;
+  /** Chamado quando o envio falha — marca a provisória como falha (com retry). */
+  onMessageFailed?: (tempId: string) => void;
 }) {
   const { send } = useWhatsApp();
   const [text, setText] = useState("");
@@ -105,11 +120,21 @@ export function MessageComposer({
     setText("");
     if (pausedTimerRef.current) clearTimeout(pausedTimerRef.current);
     void sendPresence(account, jid, "paused");
+    const tempId = createOptimisticId();
+    onOptimisticMessage?.(
+      createOptimisticTextMessage({
+        chatId: jid,
+        text: value,
+        quotedId: replyTo?.id,
+      }),
+    );
     try {
-      await send(account, jid, value, replyTo?.id);
+      const real = await send(account, jid, value, replyTo?.id);
+      onMessageResolved?.(tempId, real);
       onCancelReply?.();
     } catch {
       setText(value);
+      onMessageFailed?.(tempId);
     } finally {
       setSending(false);
     }
@@ -120,11 +145,29 @@ export function MessageComposer({
     setSending(true);
     const caption = text.trim();
     setText("");
+    const tempId = createOptimisticId();
+    onOptimisticMessage?.(
+      createOptimisticMediaMessage({
+        chatId: jid,
+        mimetype: file.type,
+        fileName: file.name,
+        caption: caption || undefined,
+        quotedId: replyTo?.id,
+      }),
+    );
     try {
-      await sendMedia(account, jid, file, caption || undefined, replyTo?.id);
+      const real = await sendMedia(
+        account,
+        jid,
+        file,
+        caption || undefined,
+        replyTo?.id,
+      );
+      onMessageResolved?.(tempId, real);
       onCancelReply?.();
     } catch {
       setText(caption);
+      onMessageFailed?.(tempId);
     } finally {
       setSending(false);
     }
@@ -145,8 +188,22 @@ export function MessageComposer({
   });
 
   const sendVoiceNote = async (blob: Blob) => {
-    await sendVoice(account, jid, blob, replyTo?.id);
-    onCancelReply?.();
+    const tempId = createOptimisticId();
+    onOptimisticMessage?.(
+      createOptimisticMediaMessage({
+        chatId: jid,
+        mimetype: blob.type || "audio/ogg",
+        quotedId: replyTo?.id,
+      }),
+    );
+    try {
+      const real = await sendVoice(account, jid, blob, replyTo?.id);
+      onMessageResolved?.(tempId, real);
+      onCancelReply?.();
+    } catch (err) {
+      onMessageFailed?.(tempId);
+      throw err;
+    }
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -159,7 +216,7 @@ export function MessageComposer({
   const hasText = Boolean(text.trim());
 
   return (
-    <div className="border-t border-white/10 bg-navy-950/30">
+    <div className="border-t border-white/10 bg-navy-950/30 pb-[env(safe-area-inset-bottom)]">
       {replyTo && (
         <div className="flex items-center gap-2 border-b border-white/10 px-3 py-1.5">
           <div

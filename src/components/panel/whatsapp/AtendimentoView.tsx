@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { MessageSquare } from "lucide-react";
+import { useDefaultLayout, type LayoutStorage } from "react-resizable-panels";
+import { AlertCircle, MessageSquare, RefreshCcw } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -26,9 +27,16 @@ import { Conversation } from "./Conversation";
 import { NewChat } from "./NewChat";
 import { InboxDetailsPanel } from "./InboxDetailsPanel";
 import { AtendimentoStats } from "./AtendimentoStats";
+import { ConnectionBanner } from "./ConnectionBanner";
 
 export function AtendimentoView() {
-  const { setViewing, activeAccountId, statusOf } = useWhatsApp();
+  const {
+    setViewing,
+    activeAccountId,
+    statusOf,
+    accountsError,
+    retryAccounts,
+  } = useWhatsApp();
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   useEffect(() => {
@@ -50,9 +58,19 @@ export function AtendimentoView() {
 
       <div className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/10 bg-navy-900/60 sm:mt-6">
         <WhatsAppTabs />
+        {activeAccountId && connected && (
+          <ConnectionBanner account={activeAccountId} />
+        )}
         <div className="flex min-h-0 flex-1">
           {!activeAccountId ? (
-            <Empty text="Nenhuma conta de WhatsApp disponível para o seu acesso." />
+            accountsError ? (
+              <ErrorState
+                text="Não foi possível carregar as contas de WhatsApp."
+                onRetry={retryAccounts}
+              />
+            ) : (
+              <Empty text="Nenhuma conta de WhatsApp disponível para o seu acesso." />
+            )
           ) : !connected ? (
             <NotConnected account={activeAccountId} />
           ) : (
@@ -68,6 +86,16 @@ export function AtendimentoView() {
   );
 }
 
+/** Wrapper SSR-seguro sobre localStorage — a página é renderizada uma vez no
+ *  servidor (sem `window`) antes de hidratar no browser. */
+const layoutStorage: LayoutStorage = {
+  getItem: (key) =>
+    typeof window === "undefined" ? null : window.localStorage.getItem(key),
+  setItem: (key, value) => {
+    if (typeof window !== "undefined") window.localStorage.setItem(key, value);
+  },
+};
+
 function Body({
   account,
   detailsOpen,
@@ -82,102 +110,165 @@ function Body({
   const hasDetailsColumn = useMediaQuery("(min-width: 1280px)");
   const showList = !activeJid && !newChat;
   const toggleDetails = () => onDetailsOpenChange(!detailsOpen);
+  // Entre 1024px e 1279px a coluna fixa de detalhes não existe (só a partir
+  // de 1280px) — o drawer cobre essa faixa também, não só o mobile.
+  const showDetailsDrawer = !hasDetailsColumn;
+
+  const { defaultLayout, onLayoutChanged } = useDefaultLayout({
+    id: "atendimento-layout",
+    panelIds: [
+      "conversas",
+      "mensagens",
+      ...(activeJid && hasDetailsColumn ? ["detalhes"] : []),
+    ],
+    storage: layoutStorage,
+  });
 
   if (isDesktop) {
     return (
-      <ResizablePanelGroup
-        id="atendimento-layout"
-        orientation="horizontal"
-        className="min-h-0 flex-1"
-      >
-        <ResizablePanel
-          id="conversas"
-          defaultSize="28%"
-          minSize="280px"
-          maxSize="440px"
+      <>
+        <ResizablePanelGroup
+          id="atendimento-layout"
+          orientation="horizontal"
+          className="min-h-0 flex-1"
+          defaultLayout={defaultLayout}
+          onLayoutChanged={onLayoutChanged}
         >
-          <div className="h-full border-r border-white/10">
-            <ChatList account={account} />
-          </div>
-        </ResizablePanel>
-        <ResizableHandle withHandle className="bg-white/10" />
-        <ResizablePanel id="mensagens" defaultSize="48%" minSize="420px">
-          <div className="h-full min-w-0">
-            {newChat ? (
-              <NewChat account={account} showBack />
-            ) : activeJid ? (
-              <Conversation
-                account={account}
-                jid={activeJid}
-                showBack
-                onToggleDetails={toggleDetails}
-              />
-            ) : (
-              <Empty text="Selecione uma conversa para começar." icon />
-            )}
-          </div>
-        </ResizablePanel>
-        {activeJid && hasDetailsColumn && (
-          <>
-            <ResizableHandle withHandle className="bg-white/10" />
-            <ResizablePanel
-              id="detalhes"
-              defaultSize="24%"
-              minSize="280px"
-              maxSize="420px"
-            >
-              <div className="h-full border-l border-white/10">
-                <InboxDetailsPanel account={account} jid={activeJid} />
-              </div>
-            </ResizablePanel>
-          </>
+          <ResizablePanel
+            id="conversas"
+            defaultSize="28%"
+            minSize="280px"
+            maxSize="440px"
+          >
+            <div className="h-full border-r border-white/10">
+              <ChatList account={account} />
+            </div>
+          </ResizablePanel>
+          <ResizableHandle withHandle className="bg-white/10" />
+          <ResizablePanel id="mensagens" defaultSize="48%" minSize="420px">
+            <div className="h-full min-w-0">
+              {newChat ? (
+                <NewChat account={account} showBack />
+              ) : activeJid ? (
+                <Conversation
+                  account={account}
+                  jid={activeJid}
+                  showBack
+                  onToggleDetails={toggleDetails}
+                />
+              ) : (
+                <Empty text="Selecione uma conversa para começar." icon />
+              )}
+            </div>
+          </ResizablePanel>
+          {activeJid && hasDetailsColumn && (
+            <>
+              <ResizableHandle withHandle className="bg-white/10" />
+              <ResizablePanel
+                id="detalhes"
+                defaultSize="24%"
+                minSize="280px"
+                maxSize="420px"
+              >
+                <div className="h-full border-l border-white/10">
+                  <InboxDetailsPanel account={account} jid={activeJid} />
+                </div>
+              </ResizablePanel>
+            </>
+          )}
+        </ResizablePanelGroup>
+        {showDetailsDrawer && (
+          <DetailsDrawer
+            account={account}
+            jid={activeJid}
+            open={detailsOpen}
+            onOpenChange={onDetailsOpenChange}
+          />
         )}
-      </ResizablePanelGroup>
+      </>
     );
   }
 
   return (
     <>
-      <div className={cn(showList ? "block w-full" : "hidden")}>
-        <ChatList account={account} />
-      </div>
-
-      <div className={cn("min-w-0 flex-1", showList ? "hidden" : "block")}>
-        {newChat ? (
-          <NewChat account={account} showBack />
-        ) : activeJid ? (
-          <Conversation
-            account={account}
-            jid={activeJid}
-            showBack
-            onToggleDetails={toggleDetails}
-          />
-        ) : (
-          <Empty text="Selecione uma conversa para começar." icon />
-        )}
-      </div>
-
-      <Drawer
-        open={Boolean(activeJid && detailsOpen)}
-        onOpenChange={onDetailsOpenChange}
-      >
-        <DrawerContent className="h-[88dvh] bg-navy-900 text-white">
-          <DrawerTitle className="sr-only">Detalhes do atendimento</DrawerTitle>
-          <DrawerDescription className="sr-only">
-            Dados do contato e do atendimento selecionado.
-          </DrawerDescription>
-          {activeJid && (
-            <div className="min-h-0 flex-1 overflow-hidden">
-              <InboxDetailsPanel
-                account={account}
-                jid={activeJid}
-                onClose={() => onDetailsOpenChange(false)}
-              />
-            </div>
+      {/* `overflow-hidden` garante que o painel fora de tela nunca produza
+          scroll horizontal durante a transição. */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div
+          className={cn(
+            "absolute inset-0 transition-transform duration-200 ease-out motion-reduce:transition-none",
+            showList ? "translate-x-0" : "-translate-x-full",
           )}
-        </DrawerContent>
-      </Drawer>
+          aria-hidden={!showList}
+          inert={!showList || undefined}
+        >
+          <ChatList account={account} />
+        </div>
+
+        <div
+          className={cn(
+            "absolute inset-0 transition-transform duration-200 ease-out motion-reduce:transition-none",
+            showList ? "translate-x-full" : "translate-x-0",
+          )}
+          aria-hidden={showList}
+          inert={showList || undefined}
+        >
+          {newChat ? (
+            <NewChat account={account} showBack />
+          ) : activeJid ? (
+            <Conversation
+              account={account}
+              jid={activeJid}
+              showBack
+              onToggleDetails={toggleDetails}
+            />
+          ) : (
+            <Empty text="Selecione uma conversa para começar." icon />
+          )}
+        </div>
+      </div>
+
+      {showDetailsDrawer && (
+        <DetailsDrawer
+          account={account}
+          jid={activeJid}
+          open={detailsOpen}
+          onOpenChange={onDetailsOpenChange}
+        />
+      )}
     </>
+  );
+}
+
+function DetailsDrawer({
+  account,
+  jid,
+  open,
+  onOpenChange,
+}: {
+  account: SpaceId;
+  jid: string | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Drawer open={Boolean(jid && open)} onOpenChange={onOpenChange}>
+      <DrawerContent className="h-[88dvh] bg-navy-900 text-white">
+        <DrawerTitle className="sr-only">Detalhes do atendimento</DrawerTitle>
+        <DrawerDescription className="sr-only">
+          Dados do contato e do atendimento selecionado.
+        </DrawerDescription>
+        {jid && (
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <InboxDetailsPanel
+              account={account}
+              jid={jid}
+              onClose={() => onOpenChange(false)}
+            />
+          </div>
+        )}
+      </DrawerContent>
+    </Drawer>
   );
 }
 
@@ -186,6 +277,23 @@ function Empty({ text, icon }: { text: string; icon?: boolean }) {
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
       {icon && <MessageSquare className="h-10 w-10 text-navy-100/20" />}
       <p className="max-w-[16rem] text-sm text-navy-100/50">{text}</p>
+    </div>
+  );
+}
+
+function ErrorState({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+      <AlertCircle className="h-10 w-10 text-red-400/60" />
+      <p className="max-w-[16rem] text-sm text-navy-100/50">{text}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="flex items-center gap-1.5 rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/15"
+      >
+        <RefreshCcw className="h-3.5 w-3.5" />
+        Tentar novamente
+      </button>
     </div>
   );
 }

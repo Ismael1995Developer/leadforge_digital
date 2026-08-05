@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
 import { maskPhone } from "@/utils/masks";
+import { trackFbqEvent } from "@/lib/tracking";
 
 type PersonType = "PF" | "CNPJ";
 
@@ -78,11 +79,17 @@ export function LeadDialog({
     if (submitting) return;
     setSubmitting(true);
     setError(null);
+    const eventId = crypto.randomUUID();
     try {
       const res = await fetch("/api/public/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...data, origin }),
+        body: JSON.stringify({
+          ...data,
+          origin,
+          eventId,
+          pageUrl: window.location.href,
+        }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -91,6 +98,11 @@ export function LeadDialog({
         );
         return;
       }
+      trackFbqEvent(
+        "Lead",
+        { content_name: "lead_dialog", origin },
+        json.eventId ?? eventId,
+      );
       setDone(true);
     } catch {
       setError("Erro de rede. Verifique sua conexão e tente de novo.");

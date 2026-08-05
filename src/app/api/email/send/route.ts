@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  sendEmail,
-  emailTemplates,
-  validateEmailConfig,
-} from "../../../lib/email";
-import { getEnvFileName } from "../../../lib/env";
+import { randomUUID } from "node:crypto";
+import { sendEmail, emailTemplates, validateEmailConfig } from "@/lib/email";
+import { getEnvFileName } from "@/lib/env";
+import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
 
 /**
  * POST /api/email/send
@@ -17,6 +15,8 @@ import { getEnvFileName } from "../../../lib/env";
  * - subject: assunto
  * - data: dados do e-mail (varia conforme o tipo)
  * - html: HTML customizado (opcional, para tipo 'custom')
+ * - eventId/pageUrl: (só tipo 'contact') id de dedup e URL de origem para o
+ *   evento de conversão Meta CAPI — ver src/lib/tracking/metaCapi.ts
  */
 export async function POST(request: NextRequest) {
   try {
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { type, to, subject, data, html, replyTo } = body;
+    const { type, to, subject, data, html, replyTo, eventId, pageUrl } = body;
 
     // Validações básicas
     // Para tipo "contact", o destinatário é definido por EMAIL_ADMIN, então não precisa de "to"
@@ -122,9 +122,28 @@ export async function POST(request: NextRequest) {
           html: confirmationHtml,
         });
 
+        // Conversão de negócio real (pedido de orçamento) — dispara mesmo
+        // este formulário não gravando Client/Deal no CRM. Nunca lança;
+        // falha aqui não pode derrubar a confirmação já enviada ao usuário.
+        const finalEventId =
+          typeof eventId === "string" && eventId ? eventId : randomUUID();
+        await sendMetaCapiLeadEvent(request, {
+          eventId: finalEventId,
+          eventSourceUrl:
+            typeof pageUrl === "string" && pageUrl
+              ? pageUrl
+              : request.headers.get("referer") ||
+                "https://leadforgedigital.com.br/",
+          email: data.email,
+          phone: data.telefone,
+          fullName: data.nome,
+          customData: { content_name: "orcamento", servico: data.servico },
+        });
+
         return NextResponse.json({
           success: true,
           messageId: adminResult.messageId,
+          eventId: finalEventId,
           message: "E-mail enviado com sucesso",
         });
       }

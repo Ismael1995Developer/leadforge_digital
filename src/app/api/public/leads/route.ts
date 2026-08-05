@@ -7,11 +7,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handleApiError } from "@/lib/api";
 import { triggerAutomationsByType } from "@/lib/automacoes/repository";
 import { LEAD_NOVO_AUTOMATION_TYPE } from "@/lib/automacoes/types";
+import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +35,10 @@ const leadSchema = z.object({
   origin: z.string().trim().max(120).optional(),
   // honeypot anti-bot — se preenchido, descarta silenciosamente.
   website: z.string().max(0).optional().or(z.literal("")),
+  // Dedup do evento de conversão Meta CAPI com o Pixel do navegador (ver
+  // src/lib/tracking/metaCapi.ts) — opcional, o servidor gera um id se ausente.
+  eventId: z.string().trim().max(100).optional(),
+  pageUrl: z.string().trim().max(500).optional(),
 });
 
 // Rate limit por IP em memória (1 envio a cada 30s).
@@ -104,8 +110,23 @@ export async function POST(req: NextRequest) {
       origem,
     });
 
+    // Evento de conversão para a Meta CAPI — nunca falha o cadastro do lead
+    // por causa disso (ver src/lib/tracking/metaCapi.ts).
+    const finalEventId = data.eventId || randomUUID();
+    await sendMetaCapiLeadEvent(req, {
+      eventId: finalEventId,
+      eventSourceUrl:
+        data.pageUrl ||
+        req.headers.get("referer") ||
+        "https://leadforgedigital.com.br/",
+      email: data.email,
+      phone: data.whatsapp,
+      fullName: data.nome,
+      customData: { content_name: "lead_dialog" },
+    });
+
     lastByIp.set(ip, Date.now());
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, eventId: finalEventId });
   } catch (error) {
     return handleApiError(error);
   }

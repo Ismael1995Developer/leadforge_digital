@@ -14,6 +14,7 @@ import {
 } from "../../utils/validations";
 import { maskPhone } from "../../utils/masks";
 import { EMPRESA } from "@/lib/site";
+import { trackFbqEvent } from "@/lib/tracking";
 
 export function Contact() {
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -33,6 +34,7 @@ export function Contact() {
 
   const onSubmit = async (data: ContactFormData) => {
     setIsSubmitting(true);
+    const eventId = crypto.randomUUID();
 
     try {
       // Enviar e-mail através da API
@@ -43,6 +45,8 @@ export function Contact() {
         },
         body: JSON.stringify({
           type: "contact",
+          eventId,
+          pageUrl: window.location.href,
           data: {
             nome: data.nome,
             email: data.email,
@@ -59,6 +63,11 @@ export function Contact() {
         throw new Error(result.error || "Erro ao enviar mensagem");
       }
 
+      trackFbqEvent(
+        "Lead",
+        { content_name: "orcamento", servico: data.servico },
+        result.eventId ?? eventId,
+      );
       setIsSubmitted(true);
       reset();
 

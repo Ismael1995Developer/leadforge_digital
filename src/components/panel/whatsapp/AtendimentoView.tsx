@@ -26,7 +26,6 @@ import { ChatList } from "./ChatList";
 import { Conversation } from "./Conversation";
 import { NewChat } from "./NewChat";
 import { InboxDetailsPanel } from "./InboxDetailsPanel";
-import { AtendimentoStats } from "./AtendimentoStats";
 import { ConnectionBanner } from "./ConnectionBanner";
 
 export function AtendimentoView() {
@@ -54,9 +53,7 @@ export function AtendimentoView() {
         <h1 className="text-2xl font-bold text-white">Atendimento</h1>
       </div>
 
-      <AtendimentoStats account={activeAccountId} />
-
-      <div className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/10 bg-navy-900/60 sm:mt-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/10 bg-navy-900/60">
         <WhatsAppTabs />
         {activeAccountId && connected && (
           <ConnectionBanner account={activeAccountId} />

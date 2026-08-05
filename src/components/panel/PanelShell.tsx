@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Sun,
   LayoutDashboard,
   Users,
   ListTodo,
@@ -169,9 +168,8 @@ export function PanelShell({
     : "/dashboard/tarefas";
 
   const navItems: NavItem[] = [
-    { href: "/dashboard", label: space.nav.home, icon: Sun, show: true },
     {
-      href: "/dashboard/visao-geral",
+      href: "/dashboard",
       label: "Dashboard",
       icon: LayoutDashboard,
       show: true,
@@ -492,7 +490,6 @@ export function PanelShell({
 
       {/* Captura Rápida (Cmd/Ctrl+K) */}
       <CommandPalette
-        homeLabel={space.nav.home}
         boardLabel={space.nav.board}
         boardHref={boardHref}
         showClients={space.showClients}

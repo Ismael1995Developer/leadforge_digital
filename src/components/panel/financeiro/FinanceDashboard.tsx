@@ -17,7 +17,15 @@ const nowUTC = new Date();
 const CURRENT_MONTH = String(nowUTC.getMonth() + 1).padStart(2, "0");
 const CURRENT_YEAR = String(nowUTC.getFullYear());
 
-export function FinanceDashboard({ space }: { space: SpaceConfig }) {
+export function FinanceDashboard({
+  space,
+  embedded = false,
+}: {
+  space: SpaceConfig;
+  /** Sem cabeçalho/padding de página próprio — usado dentro do Dashboard
+   *  unificado, que já controla título de seção e espaçamento. */
+  embedded?: boolean;
+}) {
   const [data, setData] = useState<PersonalFinanceDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [monthFilter, setMonthFilter] = useState(CURRENT_MONTH);
@@ -35,13 +43,8 @@ export function FinanceDashboard({ space }: { space: SpaceConfig }) {
 
   const availableYears = data?.availableYears ?? [CURRENT_YEAR];
 
-  return (
-    <div className="p-4 sm:p-6 lg:p-8">
-      <div className="mb-6 flex items-center gap-3">
-        <LayoutDashboard className={`h-6 w-6 ${space.accent.text}`} />
-        <h1 className="text-2xl font-bold text-white">Dashboard</h1>
-      </div>
-
+  const body = (
+    <>
       {/* KPIs */}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi
@@ -135,6 +138,18 @@ export function FinanceDashboard({ space }: { space: SpaceConfig }) {
           }))}
         />
       )}
+    </>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8">
+      <div className="mb-6 flex items-center gap-3">
+        <LayoutDashboard className={`h-6 w-6 ${space.accent.text}`} />
+        <h1 className="text-2xl font-bold text-white">Dashboard</h1>
+      </div>
+      {body}
     </div>
   );
 }

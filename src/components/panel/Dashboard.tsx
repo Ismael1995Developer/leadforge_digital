@@ -102,7 +102,15 @@ export function Distribution({
   );
 }
 
-export function Dashboard({ space }: { space: SpaceConfig }) {
+export function Dashboard({
+  space,
+  embedded = false,
+}: {
+  space: SpaceConfig;
+  /** Sem cabeçalho/padding de página próprio — usado dentro do Dashboard
+   *  unificado, que já controla título de seção e espaçamento. */
+  embedded?: boolean;
+}) {
   const [data, setData] = useState<DashboardKpis | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -169,13 +177,8 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
     },
   ];
 
-  return (
-    <div className="p-4 sm:p-6 lg:p-8">
-      <div className="mb-6 flex items-center gap-3">
-        <LayoutDashboard className={`h-6 w-6 ${space.accent.text}`} />
-        <h1 className="text-2xl font-bold text-white">Dashboard</h1>
-      </div>
-
+  const body = (
+    <>
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {space.showClients && (
           <Kpi
@@ -210,6 +213,18 @@ export function Dashboard({ space }: { space: SpaceConfig }) {
       ) : (
         <DashboardCharts sections={chartSections} />
       )}
+    </>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8">
+      <div className="mb-6 flex items-center gap-3">
+        <LayoutDashboard className={`h-6 w-6 ${space.accent.text}`} />
+        <h1 className="text-2xl font-bold text-white">Dashboard</h1>
+      </div>
+      {body}
     </div>
   );
 }

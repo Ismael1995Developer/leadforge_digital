@@ -1,5 +1,5 @@
 import { auth } from "@/auth";
-import { MeuDia } from "@/components/panel/MeuDia";
+import { UnifiedDashboard } from "@/components/panel/UnifiedDashboard";
 import { getActiveSpace } from "@/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
@@ -8,5 +8,5 @@ export default async function DashboardPage() {
   const session = await auth();
   const firstName = (session?.user?.name ?? "Admin").split(" ")[0];
   const space = await getActiveSpace();
-  return <MeuDia key={space.id} userName={firstName} space={space} />;
+  return <UnifiedDashboard key={space.id} userName={firstName} space={space} />;
 }

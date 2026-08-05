@@ -11,7 +11,6 @@ import {
   MessageSquare,
   Package,
   Plus,
-  Sun,
   Target,
   UserPlus,
   Users,
@@ -48,7 +47,6 @@ interface TaskHit {
 }
 
 export function CommandPalette({
-  homeLabel,
   boardLabel,
   boardHref = "/dashboard/tarefas",
   showClients,
@@ -57,7 +55,6 @@ export function CommandPalette({
   showFinance,
   showAutomations,
 }: {
-  homeLabel: string;
   boardLabel: string;
   boardHref?: string;
   showClients: boolean;
@@ -75,12 +72,7 @@ export function CommandPalette({
 
   const navigation = useMemo(
     () => [
-      { label: homeLabel, href: "/dashboard", icon: Sun },
-      {
-        label: "Dashboard",
-        href: "/dashboard/visao-geral",
-        icon: LayoutDashboard,
-      },
+      { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
       ...(showClients
         ? [{ label: "Clientes", href: "/dashboard/clientes", icon: Users }]
         : []),
@@ -124,7 +116,6 @@ export function CommandPalette({
     [
       boardHref,
       boardLabel,
-      homeLabel,
       showAutomations,
       showClients,
       showCommercial,

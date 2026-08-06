@@ -28,8 +28,6 @@ function daysSince(date: Date, now: Date): number {
 export async function runDealIdleSweep(
   now: Date = new Date(),
 ): Promise<DealIdleSweepResult> {
-  const result: DealIdleSweepResult = { notified: 0, errors: [] };
-
   const deals = await prisma.deal.findMany({
     where: {
       tenantId: TENANT_ID,
@@ -47,36 +45,44 @@ export async function runDealIdleSweep(
     },
   });
 
-  for (const d of deals) {
-    const idleDays = daysSince(d.updatedAt, now);
-    const isStaleHot =
-      (d.stage === "PROPOSAL_SENT" || d.stage === "NEGOTIATION") &&
-      idleDays >= STALE_HOT_DAYS;
-    const isIdleLead =
-      (d.stage === "NEW_LEAD" ||
-        d.stage === "CONTACTED" ||
-        d.stage === "DIAGNOSIS") &&
-      idleDays >= IDLE_LEAD_DAYS;
-    if (!isStaleHot && !isIdleLead) continue;
-    if (!isSpaceId(d.space)) continue;
+  const idleDeals = deals
+    .map((d) => ({ ...d, idleDays: daysSince(d.updatedAt, now) }))
+    .filter((d) => {
+      const isStaleHot =
+        (d.stage === "PROPOSAL_SENT" || d.stage === "NEGOTIATION") &&
+        d.idleDays >= STALE_HOT_DAYS;
+      const isIdleLead =
+        (d.stage === "NEW_LEAD" ||
+          d.stage === "CONTACTED" ||
+          d.stage === "DIAGNOSIS") &&
+        d.idleDays >= IDLE_LEAD_DAYS;
+      return (isStaleHot || isIdleLead) && isSpaceId(d.space);
+    });
 
-    try {
-      const triggered = await triggerAutomationsByType(
-        d.space as SpaceId,
-        DEAL_IDLE_AUTOMATION_TYPE,
-        {
-          dealId: d.id,
-          title: d.title,
-          clientName: d.client?.companyName ?? null,
-          stage: d.stage,
-          idleDays,
-        },
-      );
-      if (triggered > 0) result.notified++;
-    } catch (err) {
-      result.errors.push(`negócio ${d.id}: ${(err as Error).message}`);
+  // `triggerAutomationsByType` já é best-effort (nunca lança), mas
+  // `allSettled` em vez de `all`: um cron diário não pode perder a contagem
+  // dos outros negócios só porque um deu uma exceção inesperada. Disparado
+  // em paralelo — 1-a-1 somaria N×10s (timeout do webhook) e estouraria o
+  // maxDuration da rota com muitos negócios parados.
+  const settled = await Promise.allSettled(
+    idleDeals.map((d) =>
+      triggerAutomationsByType(d.space as SpaceId, DEAL_IDLE_AUTOMATION_TYPE, {
+        dealId: d.id,
+        title: d.title,
+        clientName: d.client?.companyName ?? null,
+        stage: d.stage,
+        idleDays: d.idleDays,
+      }),
+    ),
+  );
+
+  const result: DealIdleSweepResult = { notified: 0, errors: [] };
+  settled.forEach((s, i) => {
+    if (s.status === "fulfilled") {
+      if (s.value > 0) result.notified++;
+    } else {
+      result.errors.push(`negócio ${idleDeals[i].id}: ${s.reason}`);
     }
-  }
-
+  });
   return result;
 }

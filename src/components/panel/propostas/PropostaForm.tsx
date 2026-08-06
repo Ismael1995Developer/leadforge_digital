@@ -146,7 +146,7 @@ export function PropostaForm({
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { board?: DealBoard } | null) => {
         if (!j?.board) return;
-        const flat = Object.values(j.board)
+        const flat = Object.values(j.board.columns)
           .flat()
           .filter((d) => !TERMINAL_STAGES.includes(d.stage));
         setDeals(flat);

@@ -14,9 +14,14 @@ import { TERMINAL_STAGES, DEAL_STAGE_LABELS } from "@/lib/crm/types";
 
 const TENANT_ID = "leadforge";
 
-/** Dias (a partir do último update) para considerar um negócio "parado". */
-const STALE_HOT_DAYS = 3; // proposta/negociação sem resposta
-const IDLE_LEAD_DAYS = 7; // lead novo/contato/diagnóstico sem mexer
+/**
+ * Dias (a partir do último update) para considerar um negócio "parado" —
+ * exportados porque `lib/crm/idle-sweep.ts` (CRM Fase 6) reaproveita os
+ * mesmos limiares pra disparar a automação "deal-idle" (n8n), evitando dois
+ * critérios divergentes de "parado" entre o Radar e a varredura.
+ */
+export const STALE_HOT_DAYS = 3; // proposta/negociação sem resposta
+export const IDLE_LEAD_DAYS = 7; // lead novo/contato/diagnóstico sem mexer
 /** Janela (em dias) para alertar faturas "a vencer". */
 const DUE_SOON_DAYS = 3;
 

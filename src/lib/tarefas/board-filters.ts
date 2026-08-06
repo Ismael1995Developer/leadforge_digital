@@ -13,6 +13,7 @@ import {
   type TaskDTO,
   type TaskSortKey,
   type TaskStatus,
+  type TaskType,
 } from "./types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -97,6 +98,7 @@ export function applyTaskFilters(
       !(t.assigneeId && filters.assigneeId.includes(t.assigneeId))
     )
       return false;
+    if (filters.type.length && !filters.type.includes(t.type)) return false;
     if (
       filters.tags.length &&
       !filters.tags.some((tag) => t.tags.includes(tag))
@@ -136,6 +138,7 @@ export function countActiveFilters(filters: TaskBoardFilters): number {
   if (filters.status.length) count++;
   if (filters.priority.length) count++;
   if (filters.assigneeId.length) count++;
+  if (filters.type.length) count++;
   if (filters.tags.length) count++;
   if (filters.createdFrom || filters.createdTo) count++;
   if (filters.dueFrom || filters.dueTo) count++;
@@ -243,6 +246,7 @@ export function encodeBoardStateToParams(
   set("status", state.filters.status.join(",") || undefined);
   set("priority", state.filters.priority.join(",") || undefined);
   set("assignee", state.filters.assigneeId.join(",") || undefined);
+  set("type", state.filters.type.join(",") || undefined);
   set("tags", state.filters.tags.join(",") || undefined);
   set("createdFrom", state.filters.createdFrom);
   set("createdTo", state.filters.createdTo);
@@ -271,6 +275,7 @@ export function decodeBoardStateFromParams(params: URLSearchParams): {
     status: csv("status") as TaskStatus[],
     priority: csv("priority") as Priority[],
     assigneeId: csv("assignee"),
+    type: csv("type") as TaskType[],
     tags: csv("tags"),
     createdFrom: params.get("createdFrom") ?? undefined,
     createdTo: params.get("createdTo") ?? undefined,

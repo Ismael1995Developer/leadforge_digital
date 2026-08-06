@@ -7,7 +7,10 @@ import type { CrmContact } from "@prisma/client";
 
 /** Contato serializado para a UI (datas em ISO). */
 export interface CrmContactDTO
-  extends Omit<CrmContact, "consentAt" | "createdAt" | "updatedAt" | "deletedAt"> {
+  extends Omit<
+    CrmContact,
+    "consentAt" | "createdAt" | "updatedAt" | "deletedAt"
+  > {
   consentAt: string | null;
   createdAt: string;
   updatedAt: string;

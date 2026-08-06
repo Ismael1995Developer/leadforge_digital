@@ -14,7 +14,10 @@ import {
   Trash2,
 } from "lucide-react";
 import { CRM_COLORS, type CrmColor } from "@/lib/crm/constants";
-import { STAGE_CATEGORIES, STAGE_CATEGORY_LABELS } from "@/lib/crm/pipelines/types";
+import {
+  STAGE_CATEGORIES,
+  STAGE_CATEGORY_LABELS,
+} from "@/lib/crm/pipelines/types";
 import type { PipelineDTO, PipelineStageDTO } from "@/lib/crm/pipelines/types";
 
 /** Gerência (CRUD) de pipelines/etapas configuráveis do CRM. Admin. */
@@ -95,7 +98,10 @@ export function CrmPipelinesSettings() {
       </div>
 
       {showForm && (
-        <PipelineForm onClose={() => setShowForm(false)} onSaved={onPipelineSaved} />
+        <PipelineForm
+          onClose={() => setShowForm(false)}
+          onSaved={onPipelineSaved}
+        />
       )}
 
       {loading ? (
@@ -120,7 +126,9 @@ export function CrmPipelinesSettings() {
                   ) : (
                     <ChevronRight className="h-4 w-4 text-navy-100/50" />
                   )}
-                  <span className="text-sm font-medium text-white">{p.name}</span>
+                  <span className="text-sm font-medium text-white">
+                    {p.name}
+                  </span>
                   {p.isDefault && (
                     <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
                       Padrão
@@ -197,7 +205,8 @@ function PipelineForm({
         className="w-full rounded-lg border border-white/10 bg-navy-900 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-500/50 focus:outline-none"
       />
       <p className="text-[11px] text-navy-100/40">
-        Nasce com as 7 etapas padrão (Novo Lead → Perdido) — edite/reordene/apague como quiser.
+        Nasce com as 7 etapas padrão (Novo Lead → Perdido) —
+        edite/reordene/apague como quiser.
       </p>
       {error && <p className="text-xs text-red-300">{error}</p>}
       <div className="flex gap-2">
@@ -246,7 +255,10 @@ function StagesManager({
     const neighbor = stages[idx + direction];
     if (!neighbor) return;
     const reordered = [...stages];
-    [reordered[idx], reordered[idx + direction]] = [reordered[idx + direction], reordered[idx]];
+    [reordered[idx], reordered[idx + direction]] = [
+      reordered[idx + direction],
+      reordered[idx],
+    ];
     await fetch(`/api/painel/crm/pipelines/${pipeline.id}/etapas/reordenar`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -269,7 +281,9 @@ function StagesManager({
   const remove = async (stage: PipelineStageDTO) => {
     setError(null);
     setBusyId(stage.id);
-    const r = await fetch(`/api/painel/crm/etapas/${stage.id}`, { method: "DELETE" });
+    const r = await fetch(`/api/painel/crm/etapas/${stage.id}`, {
+      method: "DELETE",
+    });
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       setError(j.error ?? "Não foi possível excluir a etapa.");
@@ -282,7 +296,9 @@ function StagesManager({
   return (
     <div className="space-y-2">
       {error && (
-        <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>
+        <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          {error}
+        </p>
       )}
       {stages.map((s, i) => (
         <div

@@ -40,7 +40,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       );
     }
 
-    if (!force && (parsed.data.email || parsed.data.phone || parsed.data.whatsapp)) {
+    if (
+      !force &&
+      (parsed.data.email || parsed.data.phone || parsed.data.whatsapp)
+    ) {
       const duplicates = await findCrmContactDuplicates({
         email: parsed.data.email,
         phone: parsed.data.phone,
@@ -50,7 +53,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if (duplicates.length > 0) {
         return NextResponse.json(
           {
-            error: "Já existe um contato com este e-mail, telefone ou WhatsApp.",
+            error:
+              "Já existe um contato com este e-mail, telefone ou WhatsApp.",
             duplicates,
           },
           { status: 409 },

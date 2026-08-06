@@ -53,7 +53,8 @@ export async function POST(req: NextRequest) {
       if (duplicates.length > 0) {
         return NextResponse.json(
           {
-            error: "Já existe um contato com este e-mail, telefone ou WhatsApp.",
+            error:
+              "Já existe um contato com este e-mail, telefone ou WhatsApp.",
             duplicates,
           },
           { status: 409 },

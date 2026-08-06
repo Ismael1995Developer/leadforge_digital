@@ -58,7 +58,8 @@ export async function createOnboarding(
   const space = await getActiveSpaceId();
   const { answers, clientId: linkClientId, ...clientFields } = input;
   const pipeline = await getDefaultPipeline(TENANT_ID, space);
-  const initialStage = pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
+  const initialStage =
+    pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
 
   const submission = await prisma.$transaction(async (tx) => {
     let clientId: string;
@@ -94,7 +95,12 @@ export async function createOnboarding(
     }
 
     const position = await tx.deal.count({
-      where: { tenantId: TENANT_ID, space, stageId: initialStage?.id, deletedAt: null },
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        stageId: initialStage?.id,
+        deletedAt: null,
+      },
     });
     const deal = await tx.deal.create({
       data: {

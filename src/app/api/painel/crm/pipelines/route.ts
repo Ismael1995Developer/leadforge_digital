@@ -15,7 +15,8 @@ export async function GET(req: NextRequest) {
     await requireAuth();
     const space = await getActiveSpaceId();
     const tenantId = await getCurrentTenantId();
-    const includeInactive = req.nextUrl.searchParams.get("includeInactive") === "1";
+    const includeInactive =
+      req.nextUrl.searchParams.get("includeInactive") === "1";
     const pipelines = await listPipelines(tenantId, space, { includeInactive });
     return NextResponse.json({ pipelines });
   } catch (error) {

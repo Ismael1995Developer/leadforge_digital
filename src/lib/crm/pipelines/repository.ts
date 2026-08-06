@@ -30,7 +30,9 @@ const DEFAULT_STAGE_SEED: {
   { name: "Perdido", color: "#f87171", category: "LOST" },
 ];
 
-function toStageDTO(s: PipelineStage & { _count?: { deals: number } }): PipelineStageDTO {
+function toStageDTO(
+  s: PipelineStage & { _count?: { deals: number } },
+): PipelineStageDTO {
   return {
     id: s.id,
     pipelineId: s.pipelineId,
@@ -192,7 +194,9 @@ async function findOwnedPipelineOrThrow(
   space: string,
   id: string,
 ): Promise<Pipeline> {
-  const existing = await prisma.pipeline.findFirst({ where: { id, tenantId, space } });
+  const existing = await prisma.pipeline.findFirst({
+    where: { id, tenantId, space },
+  });
   if (!existing) throw new NotFoundError("Pipeline não encontrado.");
   return existing;
 }
@@ -277,7 +281,8 @@ export async function createStage(
     return await prisma.$transaction(async (tx) => {
       if (input.isInitial) await unsetOtherInitialStages(tx, pipelineId);
       const order =
-        input.order ?? (await tx.pipelineStage.count({ where: { pipelineId } }));
+        input.order ??
+        (await tx.pipelineStage.count({ where: { pipelineId } }));
       const created = await tx.pipelineStage.create({
         data: {
           pipelineId,
@@ -295,8 +300,13 @@ export async function createStage(
       return toStageDTO(created);
     });
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      throw new BadRequestError("Já existe uma etapa com esse nome neste pipeline.");
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      throw new BadRequestError(
+        "Já existe uma etapa com esse nome neste pipeline.",
+      );
     }
     throw err;
   }
@@ -310,7 +320,8 @@ export async function updateStage(
 ): Promise<PipelineStageDTO> {
   const existing = await findOwnedStageOrThrow(tenantId, space, id);
   const updated = await prisma.$transaction(async (tx) => {
-    if (input.isInitial) await unsetOtherInitialStages(tx, existing.pipelineId, id);
+    if (input.isInitial)
+      await unsetOtherInitialStages(tx, existing.pipelineId, id);
     return tx.pipelineStage.update({
       where: { id },
       data: {
@@ -321,7 +332,9 @@ export async function updateStage(
         isInitial: input.isInitial ?? undefined,
         active: input.active ?? undefined,
         defaultProbability:
-          input.defaultProbability === undefined ? undefined : input.defaultProbability,
+          input.defaultProbability === undefined
+            ? undefined
+            : input.defaultProbability,
         maxDays: input.maxDays === undefined ? undefined : input.maxDays,
       },
       include: { _count: { select: { deals: true } } },
@@ -343,7 +356,10 @@ export async function reorderStages(
     select: { id: true },
   });
   const ownedIds = new Set(owned.map((s) => s.id));
-  if (stageIds.length !== owned.length || stageIds.some((id) => !ownedIds.has(id))) {
+  if (
+    stageIds.length !== owned.length ||
+    stageIds.some((id) => !ownedIds.has(id))
+  ) {
     throw new BadRequestError("Lista de etapas inválida para este pipeline.");
   }
   await prisma.$transaction(
@@ -360,7 +376,9 @@ export async function deleteStage(
   id: string,
 ): Promise<void> {
   const existing = await findOwnedStageOrThrow(tenantId, space, id);
-  const dealCount = await prisma.deal.count({ where: { stageId: id, deletedAt: null } });
+  const dealCount = await prisma.deal.count({
+    where: { stageId: id, deletedAt: null },
+  });
   if (dealCount > 0) {
     throw new BadRequestError(
       `Mova os ${dealCount} negócio(s) desta etapa para outra etapa antes de excluí-la.`,

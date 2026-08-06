@@ -34,7 +34,12 @@ const isValidBrPhone = (v: string) => {
 const optPhone = (label: string) =>
   z.preprocess(
     emptyToUndef,
-    z.string().trim().max(40).refine(isValidBrPhone, `${label} inválido`).optional(),
+    z
+      .string()
+      .trim()
+      .max(40)
+      .refine(isValidBrPhone, `${label} inválido`)
+      .optional(),
   );
 
 const contactObject = z.object({

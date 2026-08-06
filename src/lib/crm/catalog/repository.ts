@@ -4,12 +4,19 @@
  * `kind`. Gerenciado em Configurações > CRM.
  */
 
-import { Prisma, type CrmCatalogItem, type CrmCatalogKind } from "@prisma/client";
+import {
+  Prisma,
+  type CrmCatalogItem,
+  type CrmCatalogKind,
+} from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BadRequestError, NotFoundError } from "@/lib/api";
 import { slugify } from "../slug";
 import type { CrmCatalogItemDTO } from "./types";
-import type { CreateCatalogItemInput, UpdateCatalogItemInput } from "./validation";
+import type {
+  CreateCatalogItemInput,
+  UpdateCatalogItemInput,
+} from "./validation";
 
 function toDTO(row: CrmCatalogItem): CrmCatalogItemDTO {
   return {
@@ -54,7 +61,9 @@ export async function createCatalogItem(
   try {
     const order =
       input.order ??
-      (await prisma.crmCatalogItem.count({ where: { tenantId, space, kind: input.kind } }));
+      (await prisma.crmCatalogItem.count({
+        where: { tenantId, space, kind: input.kind },
+      }));
     const created = await prisma.crmCatalogItem.create({
       data: {
         tenantId,
@@ -69,8 +78,13 @@ export async function createCatalogItem(
     });
     return toDTO(created);
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      throw new BadRequestError("Já existe um item com esse nome nesta categoria.");
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      throw new BadRequestError(
+        "Já existe um item com esse nome nesta categoria.",
+      );
     }
     throw err;
   }
@@ -81,7 +95,9 @@ async function findOwnedOrThrow(
   space: string,
   id: string,
 ): Promise<CrmCatalogItem> {
-  const existing = await prisma.crmCatalogItem.findFirst({ where: { id, tenantId, space } });
+  const existing = await prisma.crmCatalogItem.findFirst({
+    where: { id, tenantId, space },
+  });
   if (!existing) throw new NotFoundError("Item de catálogo não encontrado.");
   return existing;
 }
@@ -98,7 +114,8 @@ export async function updateCatalogItem(
     data: {
       name: input.name ?? undefined,
       color: input.color === undefined ? undefined : input.color,
-      description: input.description === undefined ? undefined : input.description,
+      description:
+        input.description === undefined ? undefined : input.description,
       order: input.order ?? undefined,
       active: input.active ?? undefined,
     },
@@ -120,7 +137,8 @@ export async function deleteCatalogItem(
 ): Promise<void> {
   const existing = await findOwnedOrThrow(tenantId, space, id);
   if (existing.kind === "OBJECTION" || existing.kind === "LOSS_REASON") {
-    const field = existing.kind === "OBJECTION" ? "objectionId" : "lossReasonId";
+    const field =
+      existing.kind === "OBJECTION" ? "objectionId" : "lossReasonId";
     const count = await prisma.deal.count({
       where: { [field]: id, deletedAt: null } as Prisma.DealWhereInput,
     });

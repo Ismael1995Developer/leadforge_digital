@@ -3,7 +3,10 @@ import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
-import { updateCatalogItem, deleteCatalogItem } from "@/lib/crm/catalog/repository";
+import {
+  updateCatalogItem,
+  deleteCatalogItem,
+} from "@/lib/crm/catalog/repository";
 import { updateCatalogItemSchema } from "@/lib/crm/catalog/validation";
 
 export const runtime = "nodejs";

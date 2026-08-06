@@ -80,7 +80,9 @@ export async function listCrmContacts(
     where.OR = [
       { name: { contains: q, mode: "insensitive" } },
       { email: { contains: q, mode: "insensitive" } },
-      ...(digits ? [{ whatsapp: { contains: digits } }, { phone: { contains: digits } }] : []),
+      ...(digits
+        ? [{ whatsapp: { contains: digits } }, { phone: { contains: digits } }]
+        : []),
     ];
   }
   const rows = await prisma.crmContact.findMany({

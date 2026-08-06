@@ -7,7 +7,10 @@ import {
   createCrmContactSchema,
   type CrmContactCreateInput,
 } from "@/lib/crm/contacts/validation";
-import type { CrmContactDTO, CrmContactDuplicate } from "@/lib/crm/contacts/types";
+import type {
+  CrmContactDTO,
+  CrmContactDuplicate,
+} from "@/lib/crm/contacts/types";
 
 interface ClientOption {
   id: string;
@@ -81,9 +84,12 @@ export function ContactForm({
 }) {
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [duplicates, setDuplicates] = useState<CrmContactDuplicate[] | null>(null);
+  const [duplicates, setDuplicates] = useState<CrmContactDuplicate[] | null>(
+    null,
+  );
   const [clients, setClients] = useState<ClientOption[]>([]);
-  const [pendingValues, setPendingValues] = useState<CrmContactCreateInput | null>(null);
+  const [pendingValues, setPendingValues] =
+    useState<CrmContactCreateInput | null>(null);
 
   const {
     register,
@@ -122,7 +128,9 @@ export function ContactForm({
   async function submit(values: CrmContactCreateInput, force: boolean) {
     setServerError(null);
     const res = await fetch(
-      isEdit ? `/api/painel/crm/contatos/${initial!.id}` : "/api/painel/crm/contatos",
+      isEdit
+        ? `/api/painel/crm/contatos/${initial!.id}`
+        : "/api/painel/crm/contatos",
       {
         method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -178,7 +186,11 @@ export function ContactForm({
         <label className={labelCls} htmlFor="contact-clientId">
           Empresa
         </label>
-        <select id="contact-clientId" className={inputCls} {...register("clientId")}>
+        <select
+          id="contact-clientId"
+          className={inputCls}
+          {...register("clientId")}
+        >
           <option value="" className="bg-navy-950">
             Sem empresa vinculada
           </option>
@@ -202,7 +214,9 @@ export function ContactForm({
             {...register("whatsapp")}
           />
           {errors.whatsapp && (
-            <p className="mt-1 text-xs text-red-400">{errors.whatsapp.message}</p>
+            <p className="mt-1 text-xs text-red-400">
+              {errors.whatsapp.message}
+            </p>
           )}
         </div>
         <div>

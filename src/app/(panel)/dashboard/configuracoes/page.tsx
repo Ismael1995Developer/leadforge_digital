@@ -172,12 +172,14 @@ export default async function ConfiguracoesPage() {
           <section className="mt-8">
             <div className="mb-3 flex items-center gap-2">
               <Target className="h-4 w-4 text-orange-300" />
-              <h2 className="text-sm font-semibold text-white">CRM · Pipelines</h2>
+              <h2 className="text-sm font-semibold text-white">
+                CRM · Pipelines
+              </h2>
             </div>
             <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
               Funis e etapas do Kanban de negócios. Mais de um pipeline pode
-              existir por espaço (ex.: Comercial, Sites, Tráfego) — cada um
-              com suas próprias etapas, cores e ordem.
+              existir por espaço (ex.: Comercial, Sites, Tráfego) — cada um com
+              suas próprias etapas, cores e ordem.
             </p>
             <CrmPipelinesSettings />
           </section>
@@ -200,7 +202,9 @@ export default async function ConfiguracoesPage() {
           <section className="mt-8">
             <div className="mb-3 flex items-center gap-2">
               <ThumbsDown className="h-4 w-4 text-orange-300" />
-              <h2 className="text-sm font-semibold text-white">CRM · Objeções</h2>
+              <h2 className="text-sm font-semibold text-white">
+                CRM · Objeções
+              </h2>
             </div>
             <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
               Objeção principal registrada no negócio (ex.: Preço, Sem

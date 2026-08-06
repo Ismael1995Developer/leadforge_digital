@@ -70,7 +70,10 @@ const dealObject = z.object({
   lossReason: optStr(280),
   lossReasonId: optStr(40),
   objectionId: optStr(40),
-  tagNames: z.array(z.string().trim().min(1).max(40)).max(20, "No máximo 20 tags").optional(),
+  tagNames: z
+    .array(z.string().trim().min(1).max(40))
+    .max(20, "No máximo 20 tags")
+    .optional(),
 });
 
 export const createDealSchema = dealObject;

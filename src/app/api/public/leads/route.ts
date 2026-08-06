@@ -89,7 +89,8 @@ export async function POST(req: NextRequest) {
     });
 
     const pipeline = await getDefaultPipeline("leadforge", "marketing");
-    const initialStage = pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
+    const initialStage =
+      pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
     await prisma.deal.create({
       data: {
         tenantId: "leadforge",

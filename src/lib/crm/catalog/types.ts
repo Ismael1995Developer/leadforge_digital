@@ -8,7 +8,11 @@ import type { CrmCatalogKind } from "@prisma/client";
 
 export type { CrmCatalogKind };
 
-export const CRM_CATALOG_KINDS: CrmCatalogKind[] = ["TAG", "OBJECTION", "LOSS_REASON"];
+export const CRM_CATALOG_KINDS: CrmCatalogKind[] = [
+  "TAG",
+  "OBJECTION",
+  "LOSS_REASON",
+];
 
 export const CRM_CATALOG_KIND_LABELS: Record<CrmCatalogKind, string> = {
   TAG: "Tag",

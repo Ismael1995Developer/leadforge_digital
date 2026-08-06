@@ -1,9 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { CRM_COLORS, type CrmColor } from "@/lib/crm/constants";
-import type { CrmCatalogItemDTO, CrmCatalogKind } from "@/lib/crm/catalog/types";
+import type {
+  CrmCatalogItemDTO,
+  CrmCatalogKind,
+} from "@/lib/crm/catalog/types";
 
 /**
  * Gerência (CRUD) de um catálogo do CRM (Tags | Objeções | Motivos de
@@ -25,7 +35,9 @@ export function CrmCatalogSettings({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await fetch(`/api/painel/crm/catalogo?kind=${kind}&includeInactive=1`);
+      const r = await fetch(
+        `/api/painel/crm/catalogo?kind=${kind}&includeInactive=1`,
+      );
       const j = r.ok ? await r.json() : { items: [] };
       setItems(j.items ?? []);
     } finally {
@@ -62,7 +74,9 @@ export function CrmCatalogSettings({
   };
 
   const remove = async (item: CrmCatalogItemDTO) => {
-    const r = await fetch(`/api/painel/crm/catalogo/${item.id}`, { method: "DELETE" });
+    const r = await fetch(`/api/painel/crm/catalogo/${item.id}`, {
+      method: "DELETE",
+    });
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       window.alert(j.error ?? "Não foi possível excluir.");
@@ -72,7 +86,9 @@ export function CrmCatalogSettings({
   };
 
   const move = async (item: CrmCatalogItemDTO, direction: -1 | 1) => {
-    const active = items.filter((x) => x.active).sort((a, b) => a.order - b.order);
+    const active = items
+      .filter((x) => x.active)
+      .sort((a, b) => a.order - b.order);
     const idx = active.findIndex((x) => x.id === item.id);
     const neighbor = active[idx + direction];
     if (!neighbor) return;
@@ -92,7 +108,9 @@ export function CrmCatalogSettings({
     if (rb.ok) onSaved((await rb.json()).item as CrmCatalogItemDTO);
   };
 
-  const activeItems = items.filter((x) => x.active).sort((a, b) => a.order - b.order);
+  const activeItems = items
+    .filter((x) => x.active)
+    .sort((a, b) => a.order - b.order);
   const inactiveItems = items.filter((x) => !x.active);
 
   return (
@@ -242,8 +260,12 @@ function CatalogItemForm({
     setError(null);
     try {
       const isEdit = Boolean(editing);
-      const url = isEdit ? `/api/painel/crm/catalogo/${editing?.id}` : "/api/painel/crm/catalogo";
-      const body = isEdit ? { name, description, color } : { kind, name, description, color };
+      const url = isEdit
+        ? `/api/painel/crm/catalogo/${editing?.id}`
+        : "/api/painel/crm/catalogo";
+      const body = isEdit
+        ? { name, description, color }
+        : { kind, name, description, color };
       const r = await fetch(url, {
         method: isEdit ? "PATCH" : "POST",
         headers: { "content-type": "application/json" },

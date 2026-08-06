@@ -80,7 +80,9 @@ export function DealDetail({
   const [confirmingLost, setConfirmingLost] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [lossReasonId, setLossReasonId] = useState("");
-  const [lossReasons, setLossReasons] = useState<{ id: string; name: string }[]>([]);
+  const [lossReasons, setLossReasons] = useState<
+    { id: string; name: string }[]
+  >([]);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -114,7 +116,10 @@ export function DealDetail({
     };
   }, [onClose]);
 
-  async function patchStage(stage: "WON" | "LOST", extra?: Record<string, unknown>) {
+  async function patchStage(
+    stage: "WON" | "LOST",
+    extra?: Record<string, unknown>,
+  ) {
     setBusy(true);
     setActionError(null);
     try {
@@ -140,7 +145,9 @@ export function DealDetail({
     setBusy(true);
     setActionError(null);
     try {
-      const res = await fetch(`/api/painel/crm/${dealId}`, { method: "DELETE" });
+      const res = await fetch(`/api/painel/crm/${dealId}`, {
+        method: "DELETE",
+      });
       if (!res.ok) throw new Error("Erro ao excluir negócio");
       onDeleted();
     } catch (e) {
@@ -202,7 +209,10 @@ export function DealDetail({
                   className="rounded-full bg-orange-500/15 px-2.5 py-1 text-xs font-medium text-orange-300"
                   style={
                     deal.stageColor
-                      ? { backgroundColor: `${deal.stageColor}26`, color: deal.stageColor }
+                      ? {
+                          backgroundColor: `${deal.stageColor}26`,
+                          color: deal.stageColor,
+                        }
                       : undefined
                   }
                 >
@@ -379,7 +389,10 @@ function VisaoGeralTab({ deal }: { deal: DealDTO }) {
   const rows: { label: string; value: string | null }[] = [
     { label: "Origem", value: deal.source },
     { label: "Interesse (combo/serviço)", value: deal.interest },
-    { label: "Orçamento mensal do lead", value: deal.budgetMonthly != null ? brl.format(deal.budgetMonthly) : null },
+    {
+      label: "Orçamento mensal do lead",
+      value: deal.budgetMonthly != null ? brl.format(deal.budgetMonthly) : null,
+    },
     { label: "Próxima ação", value: deal.nextAction },
     { label: "Data da próxima ação", value: fmtDate(deal.nextActionAt) },
     { label: "Objeção principal", value: deal.objectionName ?? null },
@@ -425,7 +438,9 @@ function ContatosTab({ deal }: { deal: DealDTO }) {
     ]).then(([c, list]) => {
       if (!active) return;
       setContact(c);
-      setRelated((list as CrmContactDTO[]).filter((x) => x.id !== deal.contactId));
+      setRelated(
+        (list as CrmContactDTO[]).filter((x) => x.id !== deal.contactId),
+      );
       setLoading(false);
     });
     return () => {
@@ -445,13 +460,21 @@ function ContatosTab({ deal }: { deal: DealDTO }) {
             {contact.whatsapp && <p>WhatsApp: {contact.whatsapp}</p>}
             {contact.phone && <p>Telefone: {contact.phone}</p>}
             {contact.email && <p>E-mail: {contact.email}</p>}
-            {contact.city && <p>Cidade: {contact.city}{contact.state ? `/${contact.state}` : ""}</p>}
-            <p>Consentimento: {contact.consentGiven ? "Sim" : "Não registrado"}</p>
+            {contact.city && (
+              <p>
+                Cidade: {contact.city}
+                {contact.state ? `/${contact.state}` : ""}
+              </p>
+            )}
+            <p>
+              Consentimento: {contact.consentGiven ? "Sim" : "Não registrado"}
+            </p>
           </div>
         </div>
       ) : (
         <p className="text-sm text-navy-100/40">
-          Nenhum contato principal vinculado. Use &ldquo;Editar&rdquo; para vincular um.
+          Nenhum contato principal vinculado. Use &ldquo;Editar&rdquo; para
+          vincular um.
         </p>
       )}
 
@@ -538,7 +561,10 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
   return (
     <div className="space-y-3">
       {tasks.map((t) => (
-        <div key={t.id} className={`${fieldCls} flex items-center justify-between gap-3`}>
+        <div
+          key={t.id}
+          className={`${fieldCls} flex items-center justify-between gap-3`}
+        >
           <div>
             <p className="text-sm text-white">{t.title}</p>
             <p className="text-xs text-navy-100/50">
@@ -547,16 +573,20 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
               {t.dueDate ? ` · vence ${fmtDate(t.dueDate)}` : ""}
             </p>
           </div>
-          {t.status !== "DONE" && t.dueDate && new Date(t.dueDate) < new Date() && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] text-red-300">
-              <Clock className="h-3 w-3" />
-              Atrasada
-            </span>
-          )}
+          {t.status !== "DONE" &&
+            t.dueDate &&
+            new Date(t.dueDate) < new Date() && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] text-red-300">
+                <Clock className="h-3 w-3" />
+                Atrasada
+              </span>
+            )}
         </div>
       ))}
       {tasks.length === 0 && (
-        <p className="text-sm text-navy-100/40">Nenhuma tarefa vinculada a este negócio.</p>
+        <p className="text-sm text-navy-100/40">
+          Nenhuma tarefa vinculada a este negócio.
+        </p>
       )}
 
       {!showForm ? (
@@ -589,7 +619,9 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
               value={assigneeId}
               onChange={(e) => setAssigneeId(e.target.value)}
             >
-              <option value="" className="bg-navy-950">Sem responsável</option>
+              <option value="" className="bg-navy-950">
+                Sem responsável
+              </option>
               {team.map((u) => (
                 <option key={u.id} value={u.id} className="bg-navy-950">
                   {u.name}
@@ -689,7 +721,9 @@ function HistoricoTab({ dealId }: { dealId: string }) {
 
   if (loading) return <p className="text-sm text-navy-100/40">Carregando...</p>;
   if (events.length === 0) {
-    return <p className="text-sm text-navy-100/40">Sem eventos registrados ainda.</p>;
+    return (
+      <p className="text-sm text-navy-100/40">Sem eventos registrados ainda.</p>
+    );
   }
 
   return (

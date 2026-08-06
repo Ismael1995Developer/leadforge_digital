@@ -3,9 +3,15 @@ import { requireAuth, requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
-import { listCatalogItems, createCatalogItem } from "@/lib/crm/catalog/repository";
+import {
+  listCatalogItems,
+  createCatalogItem,
+} from "@/lib/crm/catalog/repository";
 import { createCatalogItemSchema } from "@/lib/crm/catalog/validation";
-import { CRM_CATALOG_KINDS, type CrmCatalogKind } from "@/lib/crm/catalog/types";
+import {
+  CRM_CATALOG_KINDS,
+  type CrmCatalogKind,
+} from "@/lib/crm/catalog/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,12 +24,21 @@ export async function GET(req: NextRequest) {
     const tenantId = await getCurrentTenantId();
     const kindParam = req.nextUrl.searchParams.get("kind");
     if (!CRM_CATALOG_KINDS.includes(kindParam as CrmCatalogKind)) {
-      return NextResponse.json({ error: "Informe kind=TAG|OBJECTION|LOSS_REASON." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Informe kind=TAG|OBJECTION|LOSS_REASON." },
+        { status: 400 },
+      );
     }
-    const includeInactive = req.nextUrl.searchParams.get("includeInactive") === "1";
-    const items = await listCatalogItems(tenantId, space, kindParam as CrmCatalogKind, {
-      includeInactive,
-    });
+    const includeInactive =
+      req.nextUrl.searchParams.get("includeInactive") === "1";
+    const items = await listCatalogItems(
+      tenantId,
+      space,
+      kindParam as CrmCatalogKind,
+      {
+        includeInactive,
+      },
+    );
     return NextResponse.json({ items });
   } catch (error) {
     return handleApiError(error);

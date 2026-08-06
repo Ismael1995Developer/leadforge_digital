@@ -26,7 +26,10 @@ import type { DealCreateInput, DealUpdateInput } from "./validation";
 import { getDefaultPipeline, getPipeline } from "./pipelines/repository";
 import type { PipelineDTO, PipelineStageDTO } from "./pipelines/types";
 import { cancelProposalFollowUps } from "@/lib/comercial/follow-up";
-import { logCommercialEvent, listCommercialEvents } from "@/lib/comercial/eventos";
+import {
+  logCommercialEvent,
+  listCommercialEvents,
+} from "@/lib/comercial/eventos";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 
 type DealWithRelations = Deal & {
@@ -72,7 +75,9 @@ export function toDealDTO(d: DealWithRelations): DealDTO {
 async function attachCatalogNames(deals: DealDTO[]): Promise<DealDTO[]> {
   const ids = [
     ...new Set(
-      deals.flatMap((d) => [d.objectionId, d.lossReasonId]).filter((v): v is string => Boolean(v)),
+      deals
+        .flatMap((d) => [d.objectionId, d.lossReasonId])
+        .filter((v): v is string => Boolean(v)),
     ),
   ];
   if (ids.length === 0) return deals;
@@ -84,7 +89,9 @@ async function attachCatalogNames(deals: DealDTO[]): Promise<DealDTO[]> {
   return deals.map((d) => ({
     ...d,
     objectionName: d.objectionId ? (nameById.get(d.objectionId) ?? null) : null,
-    lossReasonName: d.lossReasonId ? (nameById.get(d.lossReasonId) ?? null) : null,
+    lossReasonName: d.lossReasonId
+      ? (nameById.get(d.lossReasonId) ?? null)
+      : null,
   }));
 }
 
@@ -154,7 +161,8 @@ async function resolveStagePlacement(
   let stage: PipelineStageDTO | undefined;
   if (input.stageId) {
     stage = pipeline.stages.find((s) => s.id === input.stageId);
-    if (!stage) throw new BadRequestError("Etapa não pertence a este pipeline.");
+    if (!stage)
+      throw new BadRequestError("Etapa não pertence a este pipeline.");
   } else if (input.stage) {
     stage = pipeline.stages.find((s) => s.category === input.stage);
   }
@@ -353,7 +361,9 @@ export async function updateDeal(
   if (!existing) throw new NotFoundError("Negócio não encontrado");
 
   const wantsStageChange =
-    input.stageId !== undefined || input.pipelineId !== undefined || input.stage !== undefined;
+    input.stageId !== undefined ||
+    input.pipelineId !== undefined ||
+    input.stage !== undefined;
   const placement = wantsStageChange
     ? await resolveStagePlacement(
         existing.tenantId,
@@ -372,14 +382,21 @@ export async function updateDeal(
     data: {
       ...(toPrismaData(input) as Prisma.DealUncheckedUpdateInput),
       ...(placement
-        ? { pipelineId: placement.pipelineId, stageId: placement.stageId, stage: placement.stage }
+        ? {
+            pipelineId: placement.pipelineId,
+            stageId: placement.stageId,
+            stage: placement.stage,
+          }
         : {}),
       ...(lossReasonText !== undefined ? { lossReason: lossReasonText } : {}),
     },
     include: dealInclude,
   });
   const [dto] = await attachCatalogNames([toDealDTO(d)]);
-  if (existing.stage !== dto.stage && (dto.stage === "WON" || dto.stage === "LOST")) {
+  if (
+    existing.stage !== dto.stage &&
+    (dto.stage === "WON" || dto.stage === "LOST")
+  ) {
     await cancelProposalFollowUps({
       dealId: dto.id,
       reason: dto.stage === "LOST" ? "negócio perdido" : "negócio ganho",
@@ -421,7 +438,11 @@ export async function moveDeal(
   await prisma.$transaction([
     prisma.deal.update({
       where: { id },
-      data: { stageId, pipelineId: targetStage.pipelineId, stage: targetStage.category },
+      data: {
+        stageId,
+        pipelineId: targetStage.pipelineId,
+        stage: targetStage.category,
+      },
     }),
     ...ordered.map((dealId, i) =>
       prisma.deal.update({ where: { id: dealId }, data: { position: i } }),
@@ -441,7 +462,8 @@ export async function moveDeal(
   if (targetStage.category === "WON" || targetStage.category === "LOST") {
     await cancelProposalFollowUps({
       dealId: id,
-      reason: targetStage.category === "LOST" ? "negócio perdido" : "negócio ganho",
+      reason:
+        targetStage.category === "LOST" ? "negócio perdido" : "negócio ganho",
     });
   }
 }
@@ -469,7 +491,10 @@ export async function markDealWon(
   const wonStage =
     pipeline?.stages.find((s) => s.category === "WON") ??
     (await prisma.pipelineStage.findFirst({
-      where: { pipeline: { tenantId: deal.tenantId, space: deal.space }, category: "WON" },
+      where: {
+        pipeline: { tenantId: deal.tenantId, space: deal.space },
+        category: "WON",
+      },
     }));
   if (!wonStage) {
     // Sem etapa "Ganho" configurada em nenhum pipeline do espaço — não há pra

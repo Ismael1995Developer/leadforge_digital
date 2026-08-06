@@ -14,7 +14,10 @@ export const createCatalogItemSchema = z.object({
   kind: z.enum(KIND_VALUES),
   name: z.string().trim().min(1, "Informe um nome").max(80),
   color: z.preprocess(emptyToUndef, hexColor.optional()),
-  description: z.preprocess(emptyToUndef, z.string().trim().max(280).optional()),
+  description: z.preprocess(
+    emptyToUndef,
+    z.string().trim().max(280).optional(),
+  ),
   order: z.number().int().min(0).max(9999).optional(),
 });
 export type CreateCatalogItemInput = z.infer<typeof createCatalogItemSchema>;

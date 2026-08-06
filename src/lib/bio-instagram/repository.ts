@@ -159,7 +159,8 @@ async function registerLead(
   });
 
   const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
-  const initialStage = pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
+  const initialStage =
+    pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
   await prisma.deal.create({
     data: {
       tenantId: TENANT_ID,

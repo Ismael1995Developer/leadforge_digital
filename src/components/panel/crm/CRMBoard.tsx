@@ -195,7 +195,8 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
 
   const findContainer = (id: string): string | undefined => {
     if (board?.columns[id]) return id;
-    return stages.find((s) => board?.columns[s.id]?.some((d) => d.id === id))?.id;
+    return stages.find((s) => board?.columns[s.id]?.some((d) => d.id === id))
+      ?.id;
   };
 
   const onDragStart = (e: DragStartEvent) => {

@@ -18,11 +18,19 @@ export async function GET(req: NextRequest) {
     const assigneeId = searchParams.get("assigneeId")?.trim() || undefined;
     const pipelineId = searchParams.get("pipelineId")?.trim() || undefined;
     const temperatureParam = searchParams.get("temperature");
-    const temperature = DEAL_TEMPERATURES.includes(temperatureParam as DealTemperature)
+    const temperature = DEAL_TEMPERATURES.includes(
+      temperatureParam as DealTemperature,
+    )
       ? (temperatureParam as DealTemperature)
       : undefined;
     const tag = searchParams.get("tag")?.trim() || undefined;
-    const board = await getBoard(pipelineId, { q, clientId, assigneeId, temperature, tag });
+    const board = await getBoard(pipelineId, {
+      q,
+      clientId,
+      assigneeId,
+      temperature,
+      tag,
+    });
     return NextResponse.json({ board });
   } catch (error) {
     return handleApiError(error);

@@ -21,6 +21,7 @@ import {
   type DealBoard,
   type DealDTO,
   type DealListFilters,
+  type DealStage,
 } from "./types";
 import type { DealCreateInput, DealUpdateInput } from "./validation";
 import { getDefaultPipeline, getPipeline } from "./pipelines/repository";
@@ -58,6 +59,8 @@ export function toDealDTO(d: DealWithRelations): DealDTO {
     createdAt: d.createdAt.toISOString(),
     updatedAt: d.updatedAt.toISOString(),
     deletedAt: d.deletedAt ? d.deletedAt.toISOString() : null,
+    wonAt: d.wonAt ? d.wonAt.toISOString() : null,
+    lostAt: d.lostAt ? d.lostAt.toISOString() : null,
     clientName: d.client?.companyName ?? null,
     contactName: d.contact?.name ?? null,
     assigneeName: d.assignee?.name ?? null,
@@ -106,6 +109,21 @@ function toPrismaData(input: DealCreateInput | DealUpdateInput) {
       ? { nextActionAt: nextActionAt ? new Date(nextActionAt) : null }
       : {}),
   };
+}
+
+/**
+ * Marca `wonAt`/`lostAt` só na transição de entrada na categoria (CRM Fase
+ * 5 — KPIs comerciais). Reaberto e ganho de novo depois? `wonAt` avança pra
+ * data da nova vitória — o dado vale para a etapa atual, não a primeira vez.
+ */
+function wonLostAtPatch(
+  fromStage: DealStage,
+  toStage: DealStage,
+): Prisma.DealUncheckedUpdateInput {
+  if (fromStage === toStage) return {};
+  if (toStage === "WON") return { wonAt: new Date() };
+  if (toStage === "LOST") return { lostAt: new Date() };
+  return {};
 }
 
 const dealInclude = {
@@ -389,6 +407,7 @@ export async function updateDeal(
           }
         : {}),
       ...(lossReasonText !== undefined ? { lossReason: lossReasonText } : {}),
+      ...(placement ? wonLostAtPatch(existing.stage, placement.stage) : {}),
     },
     include: dealInclude,
   });
@@ -442,6 +461,7 @@ export async function moveDeal(
         stageId,
         pipelineId: targetStage.pipelineId,
         stage: targetStage.category,
+        ...wonLostAtPatch(moved.stage, targetStage.category),
       },
     }),
     ...ordered.map((dealId, i) =>
@@ -499,7 +519,10 @@ export async function markDealWon(
   if (!wonStage) {
     // Sem etapa "Ganho" configurada em nenhum pipeline do espaço — não há pra
     // onde mover; só marca o campo legado (mantém o resto do fluxo comercial vivo).
-    await prisma.deal.update({ where: { id: dealId }, data: { stage: "WON" } });
+    await prisma.deal.update({
+      where: { id: dealId },
+      data: { stage: "WON", wonAt: new Date() },
+    });
     return;
   }
 
@@ -517,6 +540,7 @@ export async function markDealWon(
         stage: "WON",
         stageId: wonStage.id,
         pipelineId: wonStage.pipelineId,
+        wonAt: new Date(),
       },
     }),
     ...ordered.map((id, i) =>

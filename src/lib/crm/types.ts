@@ -57,6 +57,8 @@ export interface DealDTO
     | "createdAt"
     | "updatedAt"
     | "deletedAt"
+    | "wonAt"
+    | "lostAt"
   > {
   estimatedValue: number | null;
   // Precifica Fase 6: orçamento + necessidades detectadas (§12).
@@ -66,6 +68,9 @@ export interface DealDTO
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  // CRM Fase 5: quando o negócio entrou na etapa WON/LOST atual.
+  wonAt: string | null;
+  lostAt: string | null;
   clientName?: string | null;
   /** Nome do contato principal vinculado (quando houver). */
   contactName?: string | null;

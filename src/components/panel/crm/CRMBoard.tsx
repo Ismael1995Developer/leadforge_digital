@@ -27,6 +27,8 @@ import {
   ClipboardList,
   FileSearch,
   Sparkles,
+  LayoutGrid,
+  BarChart3,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { DealForm } from "./DealForm";
@@ -36,6 +38,7 @@ import { EnviarWhatsAppModal } from "./EnviarWhatsAppModal";
 import { OnboardingForm } from "./OnboardingForm";
 import { OnboardingViewer } from "./OnboardingViewer";
 import { DealRecommendationViewer } from "./DealRecommendationViewer";
+import { ComercialKpisPanel } from "./ComercialKpisPanel";
 import type { DealBoard, DealDTO } from "@/lib/crm/types";
 import type { PipelineDTO, PipelineStageDTO } from "@/lib/crm/pipelines/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
@@ -140,6 +143,7 @@ function Column({
 }
 
 export function CRMBoard({ space }: { space: SpaceConfig }) {
+  const [view, setView] = useState<"kanban" | "kpis">("kanban");
   const [pipelines, setPipelines] = useState<PipelineDTO[]>([]);
   const [pipelineId, setPipelineId] = useState<string | null>(null);
   const [board, setBoard] = useState<DealBoard | null>(null);
@@ -300,7 +304,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
         <div className="flex items-center gap-3">
           <Target className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">CRM — Funil</h1>
-          {pipelines.length > 1 && (
+          {view === "kanban" && pipelines.length > 1 && (
             <select
               value={pipelineId ?? ""}
               onChange={(e) => setPipelineId(e.target.value)}
@@ -315,26 +319,58 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
           )}
         </div>
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setShowOnboarding(true)}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-semibold text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
-          >
-            <ClipboardList className="h-4 w-4" />
-            Onboarding
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-          >
-            <Plus className="h-4 w-4" />
-            Novo lead
-          </button>
+          <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 p-1">
+            <button
+              type="button"
+              onClick={() => setView("kanban")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                view === "kanban"
+                  ? "bg-white/10 text-white"
+                  : "text-navy-100/50 hover:text-white"
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Funil
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("kpis")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                view === "kpis"
+                  ? "bg-white/10 text-white"
+                  : "text-navy-100/50 hover:text-white"
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              Visão geral
+            </button>
+          </div>
+          {view === "kanban" && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowOnboarding(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2 text-sm font-semibold text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+              >
+                <ClipboardList className="h-4 w-4" />
+                Onboarding
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreate(true)}
+                className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+              >
+                <Plus className="h-4 w-4" />
+                Novo lead
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      {loading || !board ? (
+      {view === "kpis" ? (
+        <ComercialKpisPanel space={space} />
+      ) : loading || !board ? (
         <p className="text-sm text-navy-100/40">Carregando funil...</p>
       ) : (
         <DndContext

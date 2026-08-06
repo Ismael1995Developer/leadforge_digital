@@ -873,6 +873,12 @@ model Deal {
   assigneeId     String?
   temperature    DealTemperature?
   probability    Int? // 0-100, manual (percentual de chance de fechar)
+  // ---- CRM Fase 5: KPIs comerciais (dashboard/metas) ----
+  // Setados só quando a etapa entra na categoria WON/LOST (nunca direto pela
+  // UI) — apuram receita/vitórias por período sem depender de `updatedAt`,
+  // que muda em qualquer edição do negócio, não só troca de etapa.
+  wonAt          DateTime?
+  lostAt         DateTime?
   // ---- Precifica Fase 6: qualificação + recomendação por regras (§12) ----
   budgetMonthly  Decimal?  @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
   needsProfile   Json? // [{ areaId, reason }] — sinais de necessidade detectados, regenerável
@@ -979,6 +985,27 @@ enum DealTemperature {
   COLD
   WARM
   HOT
+}
+
+// ---------- CRM: METAS COMERCIAIS (LeadForge OS — CRM Fase 5) ----------
+// Meta de receita e/ou negócios ganhos por período (mês "YYYY-MM"). Sem
+// @relation com User (soft-FK, mesmo padrão de Deal.assigneeId sendo lido
+// isoladamente em lib/comercial) — `assigneeId` nulo é a meta do time
+// inteiro no espaço/período; uma linha por vendedor quando distribuída.
+model SalesGoal {
+  id            String   @id @default(cuid())
+  tenantId      String   @default("leadforge")
+  space         String
+  period        String // "YYYY-MM"
+  assigneeId    String? // null = meta do time inteiro
+  targetRevenue Decimal? @db.Decimal(12, 2)
+  targetDeals   Int?
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([tenantId, space, period, assigneeId])
+  @@index([tenantId, space, period])
 }
 
 // ---------- CRM: CONTATOS (LeadForge OS — CRM Fase 1) ----------

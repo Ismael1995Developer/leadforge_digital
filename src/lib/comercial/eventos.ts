@@ -20,6 +20,14 @@ import { getCurrentTenantId } from "@/lib/tenant/context";
  * migration), mas tipado aqui para não virar texto solto no código.
  */
 export type CommercialEventType =
+  // Negócio (CRM Fase 1 — timeline do negócio, aba "Histórico")
+  | "deal.created"
+  | "deal.stage_changed"
+  | "deal.assignee_changed"
+  | "deal.temperature_changed"
+  | "deal.value_changed"
+  | "deal.contact_linked"
+  | "deal.objection_changed"
   // Proposta
   | "proposal.sent"
   | "proposal.accepted"

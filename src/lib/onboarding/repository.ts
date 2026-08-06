@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import type { OnboardingDocument, OnboardingSubmission } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import { saveUpload } from "@/lib/uploads/storage";
 import type {
   OnboardingAnswers,
@@ -56,6 +57,8 @@ export async function createOnboarding(
 ): Promise<OnboardingSubmissionDTO> {
   const space = await getActiveSpaceId();
   const { answers, clientId: linkClientId, ...clientFields } = input;
+  const pipeline = await getDefaultPipeline(TENANT_ID, space);
+  const initialStage = pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
 
   const submission = await prisma.$transaction(async (tx) => {
     let clientId: string;
@@ -91,7 +94,7 @@ export async function createOnboarding(
     }
 
     const position = await tx.deal.count({
-      where: { tenantId: TENANT_ID, space, stage: "NEW_LEAD", deletedAt: null },
+      where: { tenantId: TENANT_ID, space, stageId: initialStage?.id, deletedAt: null },
     });
     const deal = await tx.deal.create({
       data: {
@@ -100,6 +103,8 @@ export async function createOnboarding(
         title: `Onboarding — ${clientFields.companyName}`,
         clientId,
         stage: "NEW_LEAD",
+        pipelineId: pipeline.id,
+        stageId: initialStage?.id,
         source: "Onboarding",
         position,
         createdById: userId ?? null,

@@ -62,6 +62,7 @@ const taskObject = z.object({
   title: z.string().trim().min(2, "Informe um título").max(255),
   description: optStr(5000),
   clientId: optStr(40),
+  dealId: optStr(40),
   assigneeId: optStr(40),
   status: z.preprocess(emptyToUndef, z.enum(TASK_STATUS_VALUES).optional()),
   priority: z.preprocess(

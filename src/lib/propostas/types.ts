@@ -149,4 +149,5 @@ export interface ProposalVersionDTO {
 export interface ProposalListFilters {
   q?: string;
   status?: ProposalStatus;
+  dealId?: string;
 }

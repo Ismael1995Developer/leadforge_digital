@@ -15,6 +15,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const q = searchParams.get("q")?.trim() || undefined;
     const clientId = searchParams.get("clientId")?.trim() || undefined;
+    const dealId = searchParams.get("dealId")?.trim() || undefined;
     const priorityParam = searchParams.get("priority");
     const priority = (
       ["LOW", "MEDIUM", "HIGH", "URGENT"] as Priority[]
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
       ? (priorityParam as Priority)
       : undefined;
 
-    const board = await getBoard({ q, clientId, priority });
+    const board = await getBoard({ q, clientId, dealId, priority });
     return NextResponse.json({ board });
   } catch (error) {
     return handleApiError(error);

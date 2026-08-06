@@ -1,0 +1,47 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth, requireAdmin } from "@/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@/lib/api";
+import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getCurrentTenantId } from "@/lib/tenant/context";
+import { getPipeline, updatePipeline } from "@/lib/crm/pipelines/repository";
+import { updatePipelineSchema } from "@/lib/crm/pipelines/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ id: string }> };
+
+export async function GET(_req: NextRequest, { params }: Params) {
+  try {
+    await requireAuth();
+    const space = await getActiveSpaceId();
+    const tenantId = await getCurrentTenantId();
+    const { id } = await params;
+    const pipeline = await getPipeline(tenantId, space, id);
+    if (!pipeline) throw new NotFoundError("Pipeline não encontrado.");
+    return NextResponse.json({ pipeline });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+/** PATCH — renomear, reordenar, marcar padrão, ativar/arquivar (admin). */
+export async function PATCH(req: NextRequest, { params }: Params) {
+  try {
+    await requireAdmin();
+    const space = await getActiveSpaceId();
+    const tenantId = await getCurrentTenantId();
+    const { id } = await params;
+    const parsed = updatePipelineSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+    const pipeline = await updatePipeline(tenantId, space, id, parsed.data);
+    return NextResponse.json({ pipeline });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

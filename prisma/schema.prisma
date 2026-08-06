@@ -33,6 +33,7 @@ model User {
   passwordResetTokens PasswordResetToken[]
   schedule            WorkSchedule?
   assignedTasks       Task[]               @relation("TaskAssignee")
+  assignedDeals       Deal[]               @relation("DealAssignee")
   roles               UserSpaceRole[]
   tenantMemberships   TenantMembership[]
 }
@@ -185,6 +186,7 @@ model Client {
 
   tasks                 Task[]
   deals                 Deal[]
+  crmContacts           CrmContact[]
   proposals             Proposal[]
   invoices              Invoice[]
   tools                 Tool[]
@@ -456,6 +458,11 @@ model Task {
   // liberado ao pagar a cobrança de 24h — não gera contrato, então a ativação
   // é chaveada por esta proposta (soft-FK + idempotência), igual ao contractId.
   proposalId       String?
+  // Negócio do CRM ao qual esta atividade pertence (CRM Fase 1 — aba
+  // "Tarefas" do detalhe do negócio). Soft-FK, mesmo padrão de
+  // proposalId/contractId — uma task de follow-up comercial não precisa
+  // travar exclusão do Deal nem o inverso.
+  dealId           String?
   createdById      String?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
@@ -469,6 +476,7 @@ model Task {
   @@index([tenantId, space, status, position])
   @@index([assigneeId])
   @@index([proposalId])
+  @@index([dealId])
 }
 
 // Quem executou um trecho de tempo cronometrado. Permite distinguir a jornada
@@ -768,13 +776,49 @@ model Deal {
   space          String    @default("marketing")
   title          String
   clientId       String?
+  // Contato principal do negócio (LeadForge OS — CRM Fase 1: cadastro de
+  // contato separado de empresa). Opcional — negócios antigos/sem contato
+  // vinculado continuam funcionando só com clientId.
+  contactId      String?
+  // `stage` é mantido como espelho DERIVADO da categoria da PipelineStage
+  // atual (CRM Fase 2) — nunca mais setado direto pela UI quando há
+  // pipelineId/stageId. Existe pra não quebrar nada que já lê este campo:
+  // lib/dashboard/radar.ts (heurística de lead/proposta parada),
+  // lib/comercial/follow-up.ts (cancela follow-up em WON/LOST) e o fluxo de
+  // aceite público da proposta continuam funcionando sem alteração.
   stage          DealStage @default(NEW_LEAD)
+  // Pipeline/etapa configurável (CRM Fase 2 — Configurações > CRM >
+  // Pipelines). Opcional só durante o rollout: todo Deal novo ganha os dois
+  // via o pipeline padrão do espaço; a migration desta fase faz o backfill
+  // dos negócios existentes.
+  pipelineId     String?
+  stageId        String?
   estimatedValue Decimal?  @db.Decimal(10, 2)
   source         String? // origem do lead (form, indicação, prospecção...)
   interest       String? // combo/serviço de interesse
   nextAction     String?
   nextActionAt   DateTime?
-  lossReason     String? // preenchido quando LOST
+  lossReason     String? // texto livre (legado) — preenchido quando LOST
+  // Motivo de perda estruturado (CRM Fase 2 — Configurações > CRM > Motivos
+  // de perda), soft-FK -> CrmCatalogItem (kind=LOSS_REASON). `lossReason`
+  // acima continua sendo preenchido em paralelo (nome do item escolhido, ou
+  // texto livre) — nenhum consumidor existente do campo de texto quebra.
+  lossReasonId   String?
+  // Objeção principal atual (CRM Fase 2), soft-FK -> CrmCatalogItem
+  // (kind=OBJECTION). Histórico de objeções já é coberto pela timeline
+  // (CommercialFlowEvent, evento "deal.objection_changed") — não duplica tabela.
+  objectionId    String?
+  // Tags livres (CRM Fase 2) — mesmo padrão de WaInboxConversation.tagNames:
+  // catálogo configurável (CrmCatalogItem kind=TAG) + nomes denormalizados
+  // aqui, sem tabela de junção.
+  tagNames       String[]  @default([])
+  // ---- CRM Fase 1: responsável + qualificação comercial ----
+  // Vendedor responsável pelo negócio — distinto de `createdById` (quem
+  // criou o registro). Nulo = sem distribuição ainda (todo mundo enxerga,
+  // conforme a mesma regra de visibilidade já aplicada a Client/Task).
+  assigneeId     String?
+  temperature    DealTemperature?
+  probability    Int? // 0-100, manual (percentual de chance de fechar)
   // ---- Precifica Fase 6: qualificação + recomendação por regras (§12) ----
   budgetMonthly  Decimal?  @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
   needsProfile   Json? // [{ areaId, reason }] — sinais de necessidade detectados, regenerável
@@ -784,10 +828,141 @@ model Deal {
   updatedAt      DateTime  @updatedAt
   deletedAt      DateTime?
 
-  client    Client?    @relation(fields: [clientId], references: [id])
-  proposals Proposal[]
+  client        Client?        @relation(fields: [clientId], references: [id])
+  contact       CrmContact?    @relation(fields: [contactId], references: [id])
+  assignee      User?          @relation("DealAssignee", fields: [assigneeId], references: [id])
+  pipeline      Pipeline?      @relation(fields: [pipelineId], references: [id])
+  pipelineStage PipelineStage? @relation(fields: [stageId], references: [id])
+  proposals     Proposal[]
 
   @@index([tenantId, space, stage, position])
+  @@index([tenantId, space, assigneeId])
+  @@index([contactId])
+  @@index([pipelineId, stageId, position])
+  @@index([tagNames], type: Gin)
+}
+
+// ---------- CRM: PIPELINES E ETAPAS CONFIGURÁVEIS (LeadForge OS — CRM Fase 2) ----------
+// Cada espaço pode ter mais de um funil (ex.: "Comercial", "Sites",
+// "Tráfego"). `category` de PipelineStage REAPROVEITA o enum DealStage — não
+// como valor fixo da etapa, mas como o "balde" semântico que ela representa
+// (uma etapa customizada "Aguardando decisão" pode ser category=NEGOTIATION).
+// Isso permite qualquer nome/cor/ordem/quantidade de etapa por pipeline sem
+// quebrar quem já lê Deal.stage esperando um dos 7 valores conhecidos.
+model Pipeline {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  space     String
+  name      String
+  isDefault Boolean  @default(false)
+  order     Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  stages PipelineStage[]
+  deals  Deal[]
+
+  @@index([tenantId, space, active, order])
+}
+
+model PipelineStage {
+  id                 String    @id @default(cuid())
+  pipelineId         String
+  name               String
+  slug               String
+  color              String?
+  category           DealStage
+  order              Int       @default(0)
+  // Etapa em que negócios novos deste pipeline nascem — exatamente uma por
+  // pipeline (garantido no repositório, não no banco).
+  isInitial          Boolean   @default(false)
+  active             Boolean   @default(true)
+  defaultProbability Int? // probabilidade padrão sugerida ao entrar nesta etapa
+  maxDays            Int? // prazo máximo recomendado nesta etapa (informativo)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  deals    Deal[]
+
+  @@unique([pipelineId, slug])
+  @@index([pipelineId, active, order])
+}
+
+// ---------- CRM: CATÁLOGO DE TAGS / OBJEÇÕES / MOTIVOS DE PERDA (CRM Fase 2) ----------
+// Um único modelo pros três catálogos (mesmo formato: nome/cor/descrição/
+// ordem/ativo) — evita 3 tabelas quase idênticas; `kind` os mantém separados
+// (nunca aparecem misturados numa mesma tela ou dropdown). Mesmo padrão de
+// WaInboxTag/WaDepartment: catálogo configurável em Configurações, valor
+// denormalizado em quem usa (Deal.tagNames / Deal.objectionId / Deal.lossReasonId).
+enum CrmCatalogKind {
+  TAG
+  OBJECTION
+  LOSS_REASON
+}
+
+model CrmCatalogItem {
+  id          String         @id @default(cuid())
+  tenantId    String         @default("leadforge")
+  space       String
+  kind        CrmCatalogKind
+  name        String
+  slug        String
+  color       String?
+  description String?
+  order       Int            @default(0)
+  active      Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@unique([tenantId, space, kind, slug])
+  @@index([tenantId, space, kind, active, order])
+}
+
+// Temperatura de qualificação do lead (frio/morno/quente) — CRM Fase 1.
+enum DealTemperature {
+  COLD
+  WARM
+  HOT
+}
+
+// ---------- CRM: CONTATOS (LeadForge OS — CRM Fase 1) ----------
+// Pessoa de contato, separada da empresa (Client). Um Client pode ter vários
+// CrmContact; um CrmContact pode existir sem empresa vinculada (lead pessoa
+// física) e pode estar ligado a vários Deal ao longo do tempo. Nome
+// "CrmContact" (não "Contact") para não colidir com o Contact genérico de
+// canal (ChannelAccount/Conversation/Message — contrato omnichannel em
+// migração, ver WaContact/WaChat) — são conceitos diferentes.
+model CrmContact {
+  id              String    @id @default(cuid())
+  tenantId        String    @default("leadforge")
+  space           String    @default("marketing")
+  clientId        String? // empresa vinculada — opcional (contato pode existir sem empresa)
+  name            String
+  email           String?
+  phone           String? // telefone principal
+  phoneSecondary  String?
+  whatsapp        String?
+  role            String? // cargo/função na empresa
+  city            String?
+  state           String?
+  notes           String?
+  source          String? // origem do contato (form, indicação, prospecção...)
+  consentGiven    Boolean   @default(false) // consentimento para contato (LGPD)
+  consentAt       DateTime?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  client Client? @relation(fields: [clientId], references: [id])
+  deals  Deal[]
+
+  @@index([tenantId, space, clientId])
+  @@index([tenantId, space, email])
+  @@index([tenantId, space, whatsapp])
+  @@index([tenantId, space, phone])
 }
 
 enum DealStage {

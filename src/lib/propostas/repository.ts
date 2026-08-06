@@ -434,6 +434,7 @@ export async function listProposals(
     deletedAt: null,
   };
   if (filters.status) where.status = filters.status;
+  if (filters.dealId) where.dealId = filters.dealId;
   if (filters.q) {
     where.title = { contains: filters.q.trim(), mode: "insensitive" };
   }

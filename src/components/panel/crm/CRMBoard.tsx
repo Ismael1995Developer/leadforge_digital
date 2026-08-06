@@ -31,23 +31,13 @@ import {
 import { Modal } from "@/components/panel/Modal";
 import { DealForm } from "./DealForm";
 import { DealCard } from "./DealCard";
+import { DealDetail } from "./DealDetail";
 import { OnboardingForm } from "./OnboardingForm";
 import { OnboardingViewer } from "./OnboardingViewer";
 import { DealRecommendationViewer } from "./DealRecommendationViewer";
-import {
-  DEAL_STAGES,
-  DEAL_STAGE_LABELS,
-  type DealBoard,
-  type DealDTO,
-  type DealStage,
-} from "@/lib/crm/types";
+import type { DealBoard, DealDTO } from "@/lib/crm/types";
+import type { PipelineDTO, PipelineStageDTO } from "@/lib/crm/pipelines/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
-
-function emptyBoard(): DealBoard {
-  return Object.fromEntries(
-    DEAL_STAGES.map((s) => [s, [] as DealDTO[]]),
-  ) as DealBoard;
-}
 
 function SortableCard({
   deal,
@@ -85,21 +75,37 @@ function Column({
   deals,
   onCardClick,
 }: {
-  stage: DealStage;
+  stage: PipelineStageDTO;
   deals: DealDTO[];
   onCardClick: (d: DealDTO) => void;
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: stage });
+  const { setNodeRef, isOver } = useDroppable({ id: stage.id });
+  const total = deals.reduce((sum, d) => sum + (d.estimatedValue ?? 0), 0);
   return (
     <div className="flex w-72 shrink-0 flex-col">
       <div className="mb-2 flex items-center justify-between px-1">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
-          {DEAL_STAGE_LABELS[stage]}
+        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/50">
+          {stage.color && (
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: stage.color }}
+            />
+          )}
+          {stage.name}
         </h3>
         <span className="rounded-full bg-white/5 px-2 py-0.5 text-xs text-navy-100/40">
           {deals.length}
         </span>
       </div>
+      {total > 0 && (
+        <p className="mb-2 px-1 text-[11px] text-emerald-300/70">
+          {new Intl.NumberFormat("pt-BR", {
+            style: "currency",
+            currency: "BRL",
+            maximumFractionDigits: 0,
+          }).format(total)}
+        </p>
+      )}
       <div
         ref={setNodeRef}
         className={`flex min-h-[120px] flex-1 flex-col gap-2 rounded-xl border border-white/5 p-2 transition-colors ${
@@ -120,14 +126,16 @@ function Column({
 }
 
 export function CRMBoard({ space }: { space: SpaceConfig }) {
-  const [board, setBoard] = useState<DealBoard>(emptyBoard);
+  const [pipelines, setPipelines] = useState<PipelineDTO[]>([]);
+  const [pipelineId, setPipelineId] = useState<string | null>(null);
+  const [board, setBoard] = useState<DealBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
   const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [createStage, setCreateStage] = useState<DealStage>("NEW_LEAD");
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [editing, setEditing] = useState<DealDTO | null>(null);
+  const [viewingDealId, setViewingDealId] = useState<string | null>(null);
   const [onboardingId, setOnboardingId] = useState<string | null>(null);
   const [viewingOnboarding, setViewingOnboarding] = useState(false);
   const [viewingRecommendation, setViewingRecommendation] = useState(false);
@@ -136,23 +144,32 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
   );
 
+  useEffect(() => {
+    fetch("/api/painel/crm/pipelines")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.pipelines) setPipelines(j.pipelines);
+      })
+      .catch(() => {});
+  }, []);
+
   const fetchBoard = useCallback(async () => {
     if (firstLoad.current) {
       setLoading(true);
       firstLoad.current = false;
     }
     try {
-      const res = await fetch("/api/painel/crm");
+      const qs = pipelineId ? `?pipelineId=${pipelineId}` : "";
+      const res = await fetch(`/api/painel/crm${qs}`);
       if (res.ok) {
         const { board: b } = await res.json();
-        const next = emptyBoard();
-        for (const s of DEAL_STAGES) next[s] = b[s] ?? [];
-        setBoard(next);
+        setBoard(b);
+        if (!pipelineId) setPipelineId(b.pipeline.id);
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pipelineId]);
 
   useEffect(() => {
     fetchBoard();
@@ -174,20 +191,22 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
     };
   }, [editing]);
 
-  const findContainer = (id: string): DealStage | undefined => {
-    if (DEAL_STAGES.includes(id as DealStage)) return id as DealStage;
-    return DEAL_STAGES.find((s) => board[s].some((d) => d.id === id));
+  const stages = board?.pipeline.stages ?? [];
+
+  const findContainer = (id: string): string | undefined => {
+    if (board?.columns[id]) return id;
+    return stages.find((s) => board?.columns[s.id]?.some((d) => d.id === id))?.id;
   };
 
   const onDragStart = (e: DragStartEvent) => {
     const id = String(e.active.id);
     const c = findContainer(id);
-    if (c) setActiveDeal(board[c].find((d) => d.id === id) ?? null);
+    if (c) setActiveDeal(board?.columns[c].find((d) => d.id === id) ?? null);
   };
 
   const onDragOver = (e: DragOverEvent) => {
     const { active, over } = e;
-    if (!over) return;
+    if (!over || !board) return;
     const activeId = String(active.id);
     const overId = String(over.id);
     const from = findContainer(activeId);
@@ -195,34 +214,34 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
     if (!from || !to || from === to) return;
 
     setBoard((prev) => {
-      const fromItems = prev[from];
-      const toItems = prev[to];
+      if (!prev) return prev;
+      const fromItems = prev.columns[from];
+      const toItems = prev.columns[to];
       const moved = fromItems.find((d) => d.id === activeId);
       if (!moved) return prev;
       let overIndex = toItems.findIndex((d) => d.id === overId);
       if (overIndex === -1) overIndex = toItems.length;
       return {
         ...prev,
-        [from]: fromItems.filter((d) => d.id !== activeId),
-        [to]: [
-          ...toItems.slice(0, overIndex),
-          moved,
-          ...toItems.slice(overIndex),
-        ],
+        columns: {
+          ...prev.columns,
+          [from]: fromItems.filter((d) => d.id !== activeId),
+          [to]: [
+            ...toItems.slice(0, overIndex),
+            moved,
+            ...toItems.slice(overIndex),
+          ],
+        },
       };
     });
   };
 
-  const persistMove = async (
-    id: string,
-    stage: DealStage,
-    position: number,
-  ) => {
+  const persistMove = async (id: string, stageId: string, position: number) => {
     try {
       const res = await fetch(`/api/painel/crm/${id}/mover`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stage, position }),
+        body: JSON.stringify({ stageId, position }),
       });
       if (!res.ok) throw new Error();
     } catch {
@@ -233,19 +252,21 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
   const onDragEnd = (e: DragEndEvent) => {
     const { active, over } = e;
     setActiveDeal(null);
-    if (!over) return;
+    if (!over || !board) return;
     const activeId = String(active.id);
     const to = findContainer(String(over.id));
     if (!to) return;
 
-    const items = board[to];
+    const items = board.columns[to];
     const oldIndex = items.findIndex((d) => d.id === activeId);
     let newIndex = items.findIndex((d) => d.id === String(over.id));
     if (newIndex === -1) newIndex = items.length - 1;
     if (oldIndex === -1) return;
 
     const reordered = arrayMove(items, oldIndex, newIndex);
-    setBoard((prev) => ({ ...prev, [to]: reordered }));
+    setBoard((prev) =>
+      prev ? { ...prev, columns: { ...prev.columns, [to]: reordered } } : prev,
+    );
     persistMove(activeId, to, newIndex < 0 ? 0 : newIndex);
   };
 
@@ -255,12 +276,27 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
     fetchBoard();
   };
 
+  const initialStageId = stages.find((s) => s.isInitial)?.id ?? stages[0]?.id;
+
   return (
     <div className="flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Target className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">CRM — Funil</h1>
+          {pipelines.length > 1 && (
+            <select
+              value={pipelineId ?? ""}
+              onChange={(e) => setPipelineId(e.target.value)}
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            >
+              {pipelines.map((p) => (
+                <option key={p.id} value={p.id} className="bg-navy-950">
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -273,10 +309,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setCreateStage("NEW_LEAD");
-              setShowCreate(true);
-            }}
+            onClick={() => setShowCreate(true)}
             className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
           >
             <Plus className="h-4 w-4" />
@@ -285,7 +318,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
         </div>
       </div>
 
-      {loading ? (
+      {loading || !board ? (
         <p className="text-sm text-navy-100/40">Carregando funil...</p>
       ) : (
         <DndContext
@@ -296,12 +329,12 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
           onDragEnd={onDragEnd}
         >
           <div className="flex flex-1 gap-4 overflow-x-auto pb-4">
-            {DEAL_STAGES.map((s) => (
+            {stages.map((s) => (
               <Column
-                key={s}
+                key={s.id}
                 stage={s}
-                deals={board[s]}
-                onCardClick={(d) => setEditing(d)}
+                deals={board.columns[s.id] ?? []}
+                onCardClick={(d) => setViewingDealId(d.id)}
               />
             ))}
           </div>
@@ -311,10 +344,27 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
         </DndContext>
       )}
 
+      {viewingDealId && (
+        <DealDetail
+          dealId={viewingDealId}
+          onClose={() => setViewingDealId(null)}
+          onEdit={(d) => {
+            setViewingDealId(null);
+            setEditing(d);
+          }}
+          onChanged={fetchBoard}
+          onDeleted={() => {
+            setViewingDealId(null);
+            fetchBoard();
+          }}
+        />
+      )}
+
       {showCreate && (
         <Modal title="Novo lead / negócio" onClose={() => setShowCreate(false)}>
           <DealForm
-            defaultStage={createStage}
+            defaultPipelineId={pipelineId ?? undefined}
+            defaultStageId={initialStageId}
             onCancel={() => setShowCreate(false)}
             onSuccess={() => {
               setShowCreate(false);

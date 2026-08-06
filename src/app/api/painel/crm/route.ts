@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getBoard, createDeal } from "@/lib/crm/repository";
 import { createDealSchema } from "@/lib/crm/validation";
+import { DEAL_TEMPERATURES, type DealTemperature } from "@/lib/crm/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,14 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const q = searchParams.get("q")?.trim() || undefined;
     const clientId = searchParams.get("clientId")?.trim() || undefined;
-    const board = await getBoard({ q, clientId });
+    const assigneeId = searchParams.get("assigneeId")?.trim() || undefined;
+    const pipelineId = searchParams.get("pipelineId")?.trim() || undefined;
+    const temperatureParam = searchParams.get("temperature");
+    const temperature = DEAL_TEMPERATURES.includes(temperatureParam as DealTemperature)
+      ? (temperatureParam as DealTemperature)
+      : undefined;
+    const tag = searchParams.get("tag")?.trim() || undefined;
+    const board = await getBoard(pipelineId, { q, clientId, assigneeId, temperature, tag });
     return NextResponse.json({ board });
   } catch (error) {
     return handleApiError(error);

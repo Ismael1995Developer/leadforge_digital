@@ -156,6 +156,7 @@ export async function getBoard(
     deletedAt: null,
   };
   if (filters.clientId) where.clientId = filters.clientId;
+  if (filters.dealId) where.dealId = filters.dealId;
   if (filters.priority) where.priority = filters.priority;
   if (filters.q) {
     const q = filters.q.trim();

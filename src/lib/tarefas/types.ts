@@ -132,6 +132,8 @@ export interface TaskListFilters {
   q?: string;
   status?: TaskStatus;
   clientId?: string;
+  /** Negócio do CRM ao qual a atividade pertence (aba "Tarefas" do detalhe do negócio). */
+  dealId?: string;
   priority?: Priority;
 }
 

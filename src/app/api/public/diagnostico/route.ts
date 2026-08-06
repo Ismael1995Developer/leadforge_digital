@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handleApiError } from "@/lib/api";
+import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import {
   auditSite,
   normalizeSiteUrl,
@@ -147,6 +148,8 @@ export async function POST(req: NextRequest) {
           )}.`,
         },
       });
+      const pipeline = await getDefaultPipeline("leadforge", "marketing");
+      const initialStage = pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
       await prisma.deal.create({
         data: {
           tenantId: "leadforge",
@@ -154,6 +157,8 @@ export async function POST(req: NextRequest) {
           title: `Diagnóstico digital — ${data.nome}`,
           clientId: client.id,
           stage: "NEW_LEAD",
+          pipelineId: pipeline.id,
+          stageId: initialStage?.id,
           source: "Diagnóstico digital",
           interest: `Nota ${result.score}/100 — ${result.url}`,
           nextAction: `Apresentar diagnóstico e proposta. WhatsApp: ${data.whatsapp}`,

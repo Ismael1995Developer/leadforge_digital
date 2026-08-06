@@ -85,10 +85,17 @@ const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
 export function PropostaForm({
   initial,
+  prefillDealId,
+  prefillClientId,
+  prefillTitle,
   onSuccess,
   onCancel,
 }: {
   initial?: ProposalDTO;
+  /** Pré-preenchimento pra criação a partir de um negócio (CRM Fase 3, §6) — ignorado em edição. */
+  prefillDealId?: string;
+  prefillClientId?: string;
+  prefillTitle?: string;
   onSuccess: (p: ProposalDTO) => void;
   onCancel: () => void;
 }) {
@@ -107,7 +114,11 @@ export function PropostaForm({
     return item ? { kind: item.kind, id: item.refId } : null;
   });
   const [linkMode, setLinkModeState] = useState<"deal" | "client">(() =>
-    initial?.dealId ? "deal" : initial?.clientId ? "client" : "deal",
+    initial?.dealId || prefillDealId
+      ? "deal"
+      : initial?.clientId || prefillClientId
+        ? "client"
+        : "deal",
   );
 
   const {
@@ -118,7 +129,14 @@ export function PropostaForm({
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
-    defaultValues: initial ? dtoToForm(initial) : EMPTY,
+    defaultValues: initial
+      ? dtoToForm(initial)
+      : {
+          ...EMPTY,
+          dealId: prefillDealId ?? "",
+          clientId: prefillClientId ?? "",
+          title: prefillTitle ?? "",
+        },
   });
 
   // Negócio e Cliente direto são mutuamente exclusivos — trocar de modo
@@ -139,18 +157,28 @@ export function PropostaForm({
         // O <select> só ganha as <option> depois deste fetch; sem isto, o
         // defaultValue do RHF (aplicado no mount, com a lista ainda vazia)
         // não encontra a opção e a proposta perde a exibição do cliente.
-        if (initial?.clientId) setValue("clientId", initial.clientId);
+        const clientId = initial?.clientId ?? prefillClientId;
+        if (clientId) setValue("clientId", clientId);
       })
       .catch(() => {});
     fetch("/api/painel/crm")
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: { board?: DealBoard } | null) => {
+      .then(async (j: { board?: DealBoard } | null) => {
         if (!j?.board) return;
         const flat = Object.values(j.board.columns)
           .flat()
           .filter((d) => !TERMINAL_STAGES.includes(d.stage));
+        // O negócio pré-preenchido pode estar num pipeline diferente do
+        // padrão (o board acima só traz o ativo) — busca à parte se faltar.
+        const dealId = initial?.dealId ?? prefillDealId;
+        if (dealId && !flat.some((d) => d.id === dealId)) {
+          const dealRes = await fetch(`/api/painel/crm/${dealId}`).then((r) =>
+            r.ok ? r.json() : null,
+          );
+          if (dealRes?.deal) flat.push(dealRes.deal);
+        }
         setDeals(flat);
-        if (initial?.dealId) setValue("dealId", initial.dealId);
+        if (dealId) setValue("dealId", dealId);
       })
       .catch(() => {});
     fetch("/api/painel/servicos")

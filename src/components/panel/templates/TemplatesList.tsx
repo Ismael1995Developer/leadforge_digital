@@ -1,7 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
-import { MessageSquare, Plus, Copy, Check, Pencil, Search } from "lucide-react";
+import {
+  MessageSquare,
+  Plus,
+  Copy,
+  CopyPlus,
+  Check,
+  Pencil,
+  Search,
+  Star,
+} from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { TemplateForm } from "./TemplateForm";
 import {
@@ -18,6 +27,8 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
   const [channel, setChannel] = useState("");
+  const [sort, setSort] = useState<"az" | "recent" | "usage">("az");
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<TemplateDTO | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -32,6 +43,8 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
       if (q) params.set("q", q);
       if (category) params.set("category", category);
       if (channel) params.set("channel", channel);
+      if (favoriteOnly) params.set("favoriteOnly", "1");
+      params.set("sort", sort);
       const res = await fetch(`/api/painel/templates?${params.toString()}`);
       if (res.ok) {
         const j = await res.json();
@@ -40,7 +53,7 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
     } finally {
       setLoading(false);
     }
-  }, [q, category, channel]);
+  }, [q, category, channel, favoriteOnly, sort]);
 
   useEffect(() => {
     const t = setTimeout(fetchTemplates, 250);
@@ -60,6 +73,20 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
   const deleteTemplate = async (id: string) => {
     setEditing(null);
     await fetch(`/api/painel/templates/${id}`, { method: "DELETE" });
+    fetchTemplates();
+  };
+
+  const toggleFavorite = async (t: TemplateDTO) => {
+    await fetch(`/api/painel/templates/${t.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ favorite: !t.favorite }),
+    });
+    fetchTemplates();
+  };
+
+  const duplicate = async (t: TemplateDTO) => {
+    await fetch(`/api/painel/templates/${t.id}/duplicar`, { method: "POST" });
     fetchTemplates();
   };
 
@@ -122,6 +149,33 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
             </option>
           ))}
         </select>
+        <select
+          value={sort}
+          onChange={(e) => setSort(e.target.value as typeof sort)}
+          className={selectCls}
+        >
+          <option value="az" className="bg-navy-950">
+            A – Z
+          </option>
+          <option value="recent" className="bg-navy-950">
+            Mais recentes
+          </option>
+          <option value="usage" className="bg-navy-950">
+            Mais usados
+          </option>
+        </select>
+        <button
+          type="button"
+          onClick={() => setFavoriteOnly((v) => !v)}
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm transition-colors ${
+            favoriteOnly
+              ? "border-amber-400/60 bg-amber-500/10 text-amber-300"
+              : "border-white/10 text-navy-100/60 hover:bg-white/5"
+          }`}
+        >
+          <Star className="h-3.5 w-3.5" />
+          Favoritos
+        </button>
       </div>
 
       {loading ? (
@@ -142,9 +196,21 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
             >
               <div className="mb-2 flex items-start justify-between gap-2">
                 <h3 className="text-sm font-semibold text-white">{t.title}</h3>
-                <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-navy-100/60">
-                  {t.category}
-                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-navy-100/60">
+                    {t.category}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => toggleFavorite(t)}
+                    aria-label={t.favorite ? "Desfavoritar" : "Favoritar"}
+                    className="text-navy-100/40 transition-colors hover:text-amber-300"
+                  >
+                    <Star
+                      className={`h-3.5 w-3.5 ${t.favorite ? "fill-amber-300 text-amber-300" : ""}`}
+                    />
+                  </button>
+                </div>
               </div>
               <p className="mb-3 line-clamp-4 flex-1 whitespace-pre-wrap text-xs text-navy-100/60">
                 {t.body}
@@ -169,6 +235,14 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
                       <Copy className="h-3.5 w-3.5" />
                     )}
                     {copiedId === t.id ? "Copiado" : "Copiar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => duplicate(t)}
+                    aria-label="Duplicar"
+                    className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+                  >
+                    <CopyPlus className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"

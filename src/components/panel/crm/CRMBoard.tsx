@@ -32,6 +32,7 @@ import { Modal } from "@/components/panel/Modal";
 import { DealForm } from "./DealForm";
 import { DealCard } from "./DealCard";
 import { DealDetail } from "./DealDetail";
+import { EnviarWhatsAppModal } from "./EnviarWhatsAppModal";
 import { OnboardingForm } from "./OnboardingForm";
 import { OnboardingViewer } from "./OnboardingViewer";
 import { DealRecommendationViewer } from "./DealRecommendationViewer";
@@ -42,9 +43,11 @@ import type { SpaceConfig } from "@/lib/spaces/config";
 function SortableCard({
   deal,
   onClick,
+  onWhatsAppClick,
 }: {
   deal: DealDTO;
   onClick: () => void;
+  onWhatsAppClick: () => void;
 }) {
   const {
     attributes,
@@ -65,7 +68,11 @@ function SortableCard({
       {...attributes}
       {...listeners}
     >
-      <DealCard deal={deal} onClick={onClick} />
+      <DealCard
+        deal={deal}
+        onClick={onClick}
+        onWhatsAppClick={onWhatsAppClick}
+      />
     </div>
   );
 }
@@ -74,10 +81,12 @@ function Column({
   stage,
   deals,
   onCardClick,
+  onWhatsAppClick,
 }: {
   stage: PipelineStageDTO;
   deals: DealDTO[];
   onCardClick: (d: DealDTO) => void;
+  onWhatsAppClick: (d: DealDTO) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
   const total = deals.reduce((sum, d) => sum + (d.estimatedValue ?? 0), 0);
@@ -117,7 +126,12 @@ function Column({
           strategy={verticalListSortingStrategy}
         >
           {deals.map((d) => (
-            <SortableCard key={d.id} deal={d} onClick={() => onCardClick(d)} />
+            <SortableCard
+              key={d.id}
+              deal={d}
+              onClick={() => onCardClick(d)}
+              onWhatsAppClick={() => onWhatsAppClick(d)}
+            />
           ))}
         </SortableContext>
       </div>
@@ -136,6 +150,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [editing, setEditing] = useState<DealDTO | null>(null);
   const [viewingDealId, setViewingDealId] = useState<string | null>(null);
+  const [whatsAppDealId, setWhatsAppDealId] = useState<string | null>(null);
   const [onboardingId, setOnboardingId] = useState<string | null>(null);
   const [viewingOnboarding, setViewingOnboarding] = useState(false);
   const [viewingRecommendation, setViewingRecommendation] = useState(false);
@@ -336,6 +351,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
                 stage={s}
                 deals={board.columns[s.id] ?? []}
                 onCardClick={(d) => setViewingDealId(d.id)}
+                onWhatsAppClick={(d) => setWhatsAppDealId(d.id)}
               />
             ))}
           </div>
@@ -348,6 +364,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
       {viewingDealId && (
         <DealDetail
           dealId={viewingDealId}
+          spaceId={space.id}
           onClose={() => setViewingDealId(null)}
           onEdit={(d) => {
             setViewingDealId(null);
@@ -358,6 +375,15 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
             setViewingDealId(null);
             fetchBoard();
           }}
+        />
+      )}
+
+      {whatsAppDealId && (
+        <EnviarWhatsAppModal
+          dealId={whatsAppDealId}
+          spaceId={space.id}
+          onClose={() => setWhatsAppDealId(null)}
+          onSent={fetchBoard}
         />
       )}
 

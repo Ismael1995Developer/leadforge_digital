@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useDefaultLayout, type LayoutStorage } from "react-resizable-panels";
 import { AlertCircle, MessageSquare, RefreshCcw } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
@@ -35,8 +36,10 @@ export function AtendimentoView() {
     statusOf,
     accountsError,
     retryAccounts,
+    openChat,
   } = useWhatsApp();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const searchParams = useSearchParams();
 
   useEffect(() => {
     setViewing(true);
@@ -45,6 +48,16 @@ export function AtendimentoView() {
 
   const status = activeAccountId ? statusOf(activeAccountId) : "unknown";
   const connected = status === "connected";
+
+  // Deep-link "Abrir conversa" vindo do botão de WhatsApp do CRM
+  // (?jid=5511...@s.whatsapp.net) — abre a conversa assim que a conta ativa
+  // conectar. Não limpa a URL: reabrir a página com o mesmo link continua
+  // levando pra mesma conversa.
+  useEffect(() => {
+    const jid = searchParams.get("jid");
+    if (jid && connected) openChat(jid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, connected]);
 
   return (
     <div className="flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8">

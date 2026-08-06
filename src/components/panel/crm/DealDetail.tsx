@@ -12,7 +12,9 @@ import {
   XCircle,
   Plus,
   Clock,
+  FileSignature,
 } from "lucide-react";
+import { FaWhatsapp } from "react-icons/fa";
 import type { DealDTO } from "@/lib/crm/types";
 import { DEAL_STAGE_LABELS, DEAL_TEMPERATURE_LABELS } from "@/lib/crm/types";
 import type { CrmContactDTO } from "@/lib/crm/contacts/types";
@@ -21,6 +23,10 @@ import { TASK_STATUS_LABELS } from "@/lib/tarefas/types";
 import type { ProposalDTO } from "@/lib/propostas/types";
 import { PROPOSAL_STATUS_LABELS } from "@/lib/propostas/types";
 import type { CommercialFlowEventDTO } from "@/lib/comercial/eventos";
+import type { SpaceId } from "@/lib/spaces/config";
+import { EnviarWhatsAppModal } from "./EnviarWhatsAppModal";
+import { Modal } from "@/components/panel/Modal";
+import { PropostaForm } from "@/components/panel/propostas/PropostaForm";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -63,12 +69,14 @@ const fieldValueCls = "mt-1 text-sm text-white";
 
 export function DealDetail({
   dealId,
+  spaceId,
   onClose,
   onEdit,
   onChanged,
   onDeleted,
 }: {
   dealId: string;
+  spaceId: SpaceId;
   onClose: () => void;
   onEdit: (deal: DealDTO) => void;
   onChanged: () => void;
@@ -85,6 +93,10 @@ export function DealDetail({
   >([]);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [showWhatsApp, setShowWhatsApp] = useState(false);
+  const [showProposal, setShowProposal] = useState(false);
+  const [confirmingDuplicateProposal, setConfirmingDuplicateProposal] =
+    useState(false);
 
   const loadDeal = useCallback(async () => {
     const res = await fetch(`/api/painel/crm/${dealId}`);
@@ -156,232 +168,339 @@ export function DealDetail({
     }
   }
 
+  /**
+   * Antes de abrir o formulário de proposta, verifica se o negócio já tem
+   * alguma proposta "viva" (nem recusada/expirada/cancelada) — evita gerar
+   * duplicata sem avisar (§6 do briefing).
+   */
+  async function openProposalForm() {
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/painel/propostas?dealId=${dealId}`);
+      const json = res.ok ? await res.json() : null;
+      const proposals: ProposalDTO[] = json?.proposals ?? [];
+      const hasOpenProposal = proposals.some(
+        (p) => !["REJECTED", "EXPIRED", "CANCELLED"].includes(p.status),
+      );
+      if (hasOpenProposal && !confirmingDuplicateProposal) {
+        setConfirmingDuplicateProposal(true);
+        return;
+      }
+      setConfirmingDuplicateProposal(false);
+      setShowProposal(true);
+    } catch {
+      setShowProposal(true);
+    }
+  }
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:p-8"
-      onClick={onClose}
-    >
+    <>
       <div
-        className="my-auto w-full max-w-4xl rounded-2xl border border-white/10 bg-navy-900 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:p-8"
+        onClick={onClose}
       >
-        {loading || !deal ? (
-          <div className="p-10 text-center text-sm text-navy-100/40">
-            Carregando negócio...
-          </div>
-        ) : (
-          <>
-            {/* Cabeçalho */}
-            <div className="border-b border-white/10 px-6 py-4">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-lg font-bold text-white">{deal.title}</h2>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-navy-100/60">
-                    {deal.clientName && (
-                      <span className="inline-flex items-center gap-1">
-                        <Building2 className="h-3.5 w-3.5" />
-                        {deal.clientName}
-                      </span>
-                    )}
-                    {deal.contactName && (
-                      <span className="inline-flex items-center gap-1">
-                        <UserIcon className="h-3.5 w-3.5" />
-                        {deal.contactName}
-                      </span>
-                    )}
-                    {deal.assigneeName && (
-                      <span>Responsável: {deal.assigneeName}</span>
-                    )}
+        <div
+          className="my-auto w-full max-w-4xl rounded-2xl border border-white/10 bg-navy-900 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {loading || !deal ? (
+            <div className="p-10 text-center text-sm text-navy-100/40">
+              Carregando negócio...
+            </div>
+          ) : (
+            <>
+              {/* Cabeçalho */}
+              <div className="border-b border-white/10 px-6 py-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-white">
+                      {deal.title}
+                    </h2>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-navy-100/60">
+                      {deal.clientName && (
+                        <span className="inline-flex items-center gap-1">
+                          <Building2 className="h-3.5 w-3.5" />
+                          {deal.clientName}
+                        </span>
+                      )}
+                      {deal.contactName && (
+                        <span className="inline-flex items-center gap-1">
+                          <UserIcon className="h-3.5 w-3.5" />
+                          {deal.contactName}
+                        </span>
+                      )}
+                      {deal.assigneeName && (
+                        <span>Responsável: {deal.assigneeName}</span>
+                      )}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Fechar"
+                    className="rounded-lg p-1 text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Fechar"
-                  className="rounded-lg p-1 text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span
-                  className="rounded-full bg-orange-500/15 px-2.5 py-1 text-xs font-medium text-orange-300"
-                  style={
-                    deal.stageColor
-                      ? {
-                          backgroundColor: `${deal.stageColor}26`,
-                          color: deal.stageColor,
-                        }
-                      : undefined
-                  }
-                >
-                  {deal.stageName ?? DEAL_STAGE_LABELS[deal.stage]}
-                </span>
-                {deal.temperature && (
-                  <span className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-navy-100/70">
-                    {DEAL_TEMPERATURE_LABELS[deal.temperature]}
-                  </span>
-                )}
-                {deal.estimatedValue != null && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-300">
-                    <CircleDollarSign className="h-3 w-3" />
-                    {brl.format(deal.estimatedValue)}
-                  </span>
-                )}
-                {deal.probability != null && (
-                  <span className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-navy-100/70">
-                    {deal.probability}% de chance
-                  </span>
-                )}
-                {deal.tagNames.map((tag) => (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span
-                    key={tag}
-                    className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-navy-100/70"
+                    className="rounded-full bg-orange-500/15 px-2.5 py-1 text-xs font-medium text-orange-300"
+                    style={
+                      deal.stageColor
+                        ? {
+                            backgroundColor: `${deal.stageColor}26`,
+                            color: deal.stageColor,
+                          }
+                        : undefined
+                    }
                   >
-                    {tag}
+                    {deal.stageName ?? DEAL_STAGE_LABELS[deal.stage]}
                   </span>
-                ))}
-              </div>
+                  {deal.temperature && (
+                    <span className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-navy-100/70">
+                      {DEAL_TEMPERATURE_LABELS[deal.temperature]}
+                    </span>
+                  )}
+                  {deal.estimatedValue != null && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-300">
+                      <CircleDollarSign className="h-3 w-3" />
+                      {brl.format(deal.estimatedValue)}
+                    </span>
+                  )}
+                  {deal.probability != null && (
+                    <span className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-navy-100/70">
+                      {deal.probability}% de chance
+                    </span>
+                  )}
+                  {deal.tagNames.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-navy-100/70"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
 
-              {/* Ações rápidas */}
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onEdit(deal)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  Editar
-                </button>
-                {deal.stage !== "WON" && (
+                {/* Ações rápidas */}
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => patchStage("WON")}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10 disabled:opacity-50"
+                    onClick={() => onEdit(deal)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
                   >
-                    <Trophy className="h-3.5 w-3.5" />
-                    Marcar como ganho
+                    <Pencil className="h-3.5 w-3.5" />
+                    Editar
                   </button>
-                )}
-                {deal.stage !== "LOST" && !confirmingLost && (
                   <button
                     type="button"
-                    onClick={() => setConfirmingLost(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+                    onClick={() => setShowWhatsApp(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
                   >
-                    <XCircle className="h-3.5 w-3.5" />
-                    Marcar como perdido
+                    <FaWhatsapp className="h-3.5 w-3.5" />
+                    Enviar WhatsApp
                   </button>
-                )}
-                {!confirmingDelete ? (
                   <button
                     type="button"
-                    onClick={() => setConfirmingDelete(true)}
-                    className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                    onClick={openProposalForm}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Excluir
+                    <FileSignature className="h-3.5 w-3.5" />
+                    Gerar proposta
                   </button>
-                ) : (
-                  <span className="ml-auto inline-flex items-center gap-2 text-xs text-red-300">
-                    Excluir este negócio?
+                  {deal.stage !== "WON" && (
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={handleDelete}
-                      className="rounded-lg border border-red-500/40 px-2.5 py-1 font-semibold hover:bg-red-500/10 disabled:opacity-50"
+                      onClick={() => patchStage("WON")}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10 disabled:opacity-50"
                     >
-                      Confirmar
+                      <Trophy className="h-3.5 w-3.5" />
+                      Marcar como ganho
                     </button>
+                  )}
+                  {deal.stage !== "LOST" && !confirmingLost && (
                     <button
                       type="button"
-                      onClick={() => setConfirmingDelete(false)}
-                      className="rounded-lg border border-white/10 px-2.5 py-1 text-navy-100/60 hover:text-white"
+                      onClick={() => setConfirmingLost(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
                     >
-                      Cancelar
+                      <XCircle className="h-3.5 w-3.5" />
+                      Marcar como perdido
                     </button>
-                  </span>
+                  )}
+                  {!confirmingDelete ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingDelete(true)}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Excluir
+                    </button>
+                  ) : (
+                    <span className="ml-auto inline-flex items-center gap-2 text-xs text-red-300">
+                      Excluir este negócio?
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleDelete}
+                        className="rounded-lg border border-red-500/40 px-2.5 py-1 font-semibold hover:bg-red-500/10 disabled:opacity-50"
+                      >
+                        Confirmar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDelete(false)}
+                        className="rounded-lg border border-white/10 px-2.5 py-1 text-navy-100/60 hover:text-white"
+                      >
+                        Cancelar
+                      </button>
+                    </span>
+                  )}
+                </div>
+
+                {confirmingDuplicateProposal && (
+                  <div className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+                    <p className="mb-2 flex items-center gap-2 text-xs text-amber-200">
+                      Este negócio já tem uma proposta em andamento. Gerar outra
+                      mesmo assim?
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmingDuplicateProposal(false);
+                          setShowProposal(true);
+                        }}
+                        className="rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
+                      >
+                        Gerar mesmo assim
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDuplicateProposal(false)}
+                        className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-navy-100/60 hover:text-white"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {confirmingLost && (
+                  <div className="mt-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3">
+                    <label className="mb-1 block text-xs font-medium text-navy-100/60">
+                      Motivo da perda *
+                    </label>
+                    <div className="flex gap-2">
+                      <select
+                        autoFocus
+                        className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-red-400/60 focus:outline-none"
+                        value={lossReasonId}
+                        onChange={(e) => setLossReasonId(e.target.value)}
+                      >
+                        <option value="" className="bg-navy-950">
+                          Selecione um motivo
+                        </option>
+                        {lossReasons.map((r) => (
+                          <option
+                            key={r.id}
+                            value={r.id}
+                            className="bg-navy-950"
+                          >
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={busy || !lossReasonId}
+                        onClick={() => patchStage("LOST", { lossReasonId })}
+                        className="shrink-0 rounded-lg bg-red-500/20 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/30 disabled:opacity-50"
+                      >
+                        Confirmar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingLost(false)}
+                        className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs text-navy-100/60 hover:text-white"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {actionError && (
+                  <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-400">
+                    {actionError}
+                  </p>
                 )}
               </div>
 
-              {confirmingLost && (
-                <div className="mt-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3">
-                  <label className="mb-1 block text-xs font-medium text-navy-100/60">
-                    Motivo da perda *
-                  </label>
-                  <div className="flex gap-2">
-                    <select
-                      autoFocus
-                      className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-red-400/60 focus:outline-none"
-                      value={lossReasonId}
-                      onChange={(e) => setLossReasonId(e.target.value)}
-                    >
-                      <option value="" className="bg-navy-950">
-                        Selecione um motivo
-                      </option>
-                      {lossReasons.map((r) => (
-                        <option key={r.id} value={r.id} className="bg-navy-950">
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      disabled={busy || !lossReasonId}
-                      onClick={() => patchStage("LOST", { lossReasonId })}
-                      className="shrink-0 rounded-lg bg-red-500/20 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/30 disabled:opacity-50"
-                    >
-                      Confirmar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingLost(false)}
-                      className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs text-navy-100/60 hover:text-white"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* Abas */}
+              <div className="flex gap-1 overflow-x-auto border-b border-white/10 px-4">
+                {TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id)}
+                    className={`shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
+                      tab === t.id
+                        ? "border-orange-400 text-white"
+                        : "border-transparent text-navy-100/50 hover:text-white"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
 
-              {actionError && (
-                <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-400">
-                  {actionError}
-                </p>
-              )}
-            </div>
-
-            {/* Abas */}
-            <div className="flex gap-1 overflow-x-auto border-b border-white/10 px-4">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id)}
-                  className={`shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
-                    tab === t.id
-                      ? "border-orange-400 text-white"
-                      : "border-transparent text-navy-100/50 hover:text-white"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="max-h-[60vh] overflow-y-auto p-6">
-              {tab === "geral" && <VisaoGeralTab deal={deal} />}
-              {tab === "contatos" && <ContatosTab deal={deal} />}
-              {tab === "tarefas" && <TarefasTab deal={deal} />}
-              {tab === "propostas" && <PropostasTab deal={deal} />}
-              {tab === "historico" && <HistoricoTab dealId={deal.id} />}
-            </div>
-          </>
-        )}
+              <div className="max-h-[60vh] overflow-y-auto p-6">
+                {tab === "geral" && <VisaoGeralTab deal={deal} />}
+                {tab === "contatos" && <ContatosTab deal={deal} />}
+                {tab === "tarefas" && <TarefasTab deal={deal} />}
+                {tab === "propostas" && <PropostasTab deal={deal} />}
+                {tab === "historico" && <HistoricoTab dealId={deal.id} />}
+              </div>
+            </>
+          )}
+        </div>
       </div>
-    </div>
+      {showWhatsApp && deal && (
+        <EnviarWhatsAppModal
+          dealId={deal.id}
+          spaceId={spaceId}
+          onClose={() => setShowWhatsApp(false)}
+          onSent={() => {
+            loadDeal();
+            onChanged();
+          }}
+        />
+      )}
+      {showProposal && deal && (
+        <Modal title="Gerar proposta" onClose={() => setShowProposal(false)}>
+          <PropostaForm
+            prefillDealId={deal.id}
+            prefillClientId={deal.clientId ?? undefined}
+            prefillTitle={
+              deal.clientName && deal.interest
+                ? `${deal.clientName} — ${deal.interest}`
+                : deal.title
+            }
+            onCancel={() => setShowProposal(false)}
+            onSuccess={() => {
+              setShowProposal(false);
+              loadDeal();
+              onChanged();
+            }}
+          />
+        </Modal>
+      )}
+    </>
   );
 }
 

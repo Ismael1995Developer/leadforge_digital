@@ -32,6 +32,12 @@ import {
   listCommercialEvents,
 } from "@/lib/comercial/eventos";
 import { getCurrentTenantId } from "@/lib/tenant/context";
+import { triggerAutomationsByType } from "@/lib/automacoes/repository";
+import {
+  DEAL_CREATED_AUTOMATION_TYPE,
+  DEAL_WON_AUTOMATION_TYPE,
+  DEAL_LOST_AUTOMATION_TYPE,
+} from "@/lib/automacoes/types";
 
 type DealWithRelations = Deal & {
   client?: { companyName: string } | null;
@@ -124,6 +130,26 @@ function wonLostAtPatch(
   if (toStage === "WON") return { wonAt: new Date() };
   if (toStage === "LOST") return { lostAt: new Date() };
   return {};
+}
+
+/**
+ * Dispara a automação (n8n) do ciclo de vida do negócio (CRM Fase 6 —
+ * regras comerciais). Reaproveita `triggerAutomationsByType`, que já nunca
+ * lança e já registra o AutomationRun — aqui só decide o payload.
+ */
+async function notifyDealAutomation(
+  space: SpaceId,
+  type:
+    | typeof DEAL_CREATED_AUTOMATION_TYPE
+    | typeof DEAL_WON_AUTOMATION_TYPE
+    | typeof DEAL_LOST_AUTOMATION_TYPE,
+  deal: { id: string; title: string; clientName?: string | null },
+): Promise<void> {
+  await triggerAutomationsByType(space, type, {
+    dealId: deal.id,
+    title: deal.title,
+    clientName: deal.clientName ?? null,
+  });
 }
 
 const dealInclude = {
@@ -287,6 +313,7 @@ export async function createDeal(
     dealId: dto.id,
     userId,
   });
+  await notifyDealAutomation(space, DEAL_CREATED_AUTOMATION_TYPE, dto);
   return dto;
 }
 
@@ -420,6 +447,13 @@ export async function updateDeal(
       dealId: dto.id,
       reason: dto.stage === "LOST" ? "negócio perdido" : "negócio ganho",
     });
+    await notifyDealAutomation(
+      dto.space as SpaceId,
+      dto.stage === "LOST"
+        ? DEAL_LOST_AUTOMATION_TYPE
+        : DEAL_WON_AUTOMATION_TYPE,
+      dto,
+    );
   }
   await logDealChanges(existing, dto, userId);
   return dto;
@@ -436,6 +470,7 @@ export async function moveDeal(
   const tenantId = await getCurrentTenantId();
   const moved = await prisma.deal.findFirst({
     where: { id, tenantId, space, deletedAt: null },
+    include: { client: { select: { companyName: true } } },
   });
   if (!moved) throw new NotFoundError("Negócio não encontrado");
 
@@ -486,6 +521,22 @@ export async function moveDeal(
         targetStage.category === "LOST" ? "negócio perdido" : "negócio ganho",
     });
   }
+  if (
+    moved.stage !== targetStage.category &&
+    (targetStage.category === "WON" || targetStage.category === "LOST")
+  ) {
+    await notifyDealAutomation(
+      space,
+      targetStage.category === "LOST"
+        ? DEAL_LOST_AUTOMATION_TYPE
+        : DEAL_WON_AUTOMATION_TYPE,
+      {
+        id: moved.id,
+        title: moved.title,
+        clientName: moved.client?.companyName,
+      },
+    );
+  }
 }
 
 /**
@@ -500,7 +551,7 @@ export async function markDealWon(
 ): Promise<void> {
   const deal = await prisma.deal.findFirst({
     where: { id: dealId, deletedAt: null },
-    include: { pipelineStage: true },
+    include: { pipelineStage: true, client: { select: { companyName: true } } },
   });
   if (!deal || deal.stage === "WON") return;
 
@@ -523,6 +574,15 @@ export async function markDealWon(
       where: { id: dealId },
       data: { stage: "WON", wonAt: new Date() },
     });
+    await notifyDealAutomation(
+      deal.space as SpaceId,
+      DEAL_WON_AUTOMATION_TYPE,
+      {
+        id: deal.id,
+        title: deal.title,
+        clientName: deal.client?.companyName,
+      },
+    );
     return;
   }
 
@@ -559,6 +619,11 @@ export async function markDealWon(
   await cancelProposalFollowUps({
     dealId,
     reason: "negócio ganho",
+  });
+  await notifyDealAutomation(deal.space as SpaceId, DEAL_WON_AUTOMATION_TYPE, {
+    id: deal.id,
+    title: deal.title,
+    clientName: deal.client?.companyName,
   });
 }
 

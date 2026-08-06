@@ -51,11 +51,25 @@ export const PROPOSAL_ACCEPTED_AUTOMATION_TYPE = "proposal-accepted";
 export const SOCIAL_POSTING_AUTOMATION_TYPE = "social_posting";
 
 /**
+ * Categorias (`Automation.type`) do ciclo de vida do negócio no CRM (CRM
+ * Fase 6 — regras comerciais). Disparadas por lib/crm/repository.ts (criado/
+ * ganho/perdido) e pela varredura diária de inatividade (ver
+ * lib/crm/idle-sweep.ts + /api/cron/crm-inatividade) para o caso "parado".
+ * Payload sempre inclui dealId/title/clientName — o N8N decide o que fazer
+ * (notificar Slack, criar card no ClickUp, remover de audiência de ads etc).
+ */
+export const DEAL_CREATED_AUTOMATION_TYPE = "deal-created";
+export const DEAL_WON_AUTOMATION_TYPE = "deal-won";
+export const DEAL_LOST_AUTOMATION_TYPE = "deal-lost";
+export const DEAL_IDLE_AUTOMATION_TYPE = "deal-idle";
+
+/**
  * Categorias controladas exibidas no `<select>` "Categoria" do formulário —
- * as 5 pedidas pelo produto. Categorias legadas (lead, post-publish,
- * campaign-*, proposal-*) continuam válidas pra automações já cadastradas
- * (ver AUTOMATION_TYPE_VALUES), só não aparecem como opção pra cadastro novo
- * fora daqui — "lead" é a exceção, presente nos dois grupos.
+ * as 5 pedidas originalmente pelo produto + as 4 do CRM (Fase 6). Categorias
+ * legadas (post-publish, campaign-*, proposal-*) continuam válidas pra
+ * automações já cadastradas (ver AUTOMATION_TYPE_VALUES), só não aparecem
+ * como opção pra cadastro novo fora daqui — "lead" é a exceção, presente nos
+ * dois grupos.
  */
 export const AUTOMATION_CATEGORY_OPTIONS: { value: string; label: string }[] = [
   {
@@ -63,6 +77,10 @@ export const AUTOMATION_CATEGORY_OPTIONS: { value: string; label: string }[] = [
     label: "Publicação social (Facebook/Instagram)",
   },
   { value: LEAD_NOVO_AUTOMATION_TYPE, label: "Lead" },
+  { value: DEAL_CREATED_AUTOMATION_TYPE, label: "CRM · Negócio criado" },
+  { value: DEAL_WON_AUTOMATION_TYPE, label: "CRM · Negócio ganho" },
+  { value: DEAL_LOST_AUTOMATION_TYPE, label: "CRM · Negócio perdido" },
+  { value: DEAL_IDLE_AUTOMATION_TYPE, label: "CRM · Negócio parado" },
   { value: "cobranca", label: "Cobrança" },
   { value: "relatorio", label: "Relatório" },
   { value: "outro", label: "Outro" },

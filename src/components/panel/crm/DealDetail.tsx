@@ -515,6 +515,70 @@ export function DealDetail({
   );
 }
 
+/**
+ * Sugestão de próxima ação por IA local (Ollama, CRM Fase 6) — sob demanda
+ * (botão), nunca automática: a chamada pode levar dezenas de segundos em
+ * CPU. Sem fallback simulado: se o Ollama não responder, mostra o erro real
+ * (ex.: serviço fora do ar) em vez de inventar uma sugestão.
+ */
+function AiSuggestionBox({ dealId }: { dealId: string }) {
+  const [loading, setLoading] = useState(false);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const generate = async () => {
+    setLoading(true);
+    setError(null);
+    setSuggestion(null);
+    try {
+      const res = await fetch(`/api/painel/crm/${dealId}/sugestao`, {
+        method: "POST",
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(j.error ?? "Não foi possível gerar a sugestão.");
+        return;
+      }
+      setSuggestion(j.suggestion as string);
+    } catch {
+      setError("Não foi possível gerar a sugestão.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className={`${fieldCls} sm:col-span-2`}>
+      <div className="flex items-center justify-between gap-3">
+        <p className={fieldLabelCls}>Sugestão de próxima ação (IA local)</p>
+        <button
+          type="button"
+          onClick={generate}
+          disabled={loading}
+          className="shrink-0 rounded-lg border border-white/10 px-3 py-1 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+        >
+          {loading
+            ? "Gerando..."
+            : suggestion
+              ? "Gerar de novo"
+              : "Gerar sugestão"}
+        </button>
+      </div>
+      {loading && (
+        <p className="mt-2 text-xs text-navy-100/40">
+          Pode levar até 1 minuto (roda localmente, sem custo).
+        </p>
+      )}
+      {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
+      {suggestion && (
+        <p className="mt-2 whitespace-pre-line text-sm text-white">
+          {suggestion}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function VisaoGeralTab({ deal }: { deal: DealDTO }) {
   const rows: { label: string; value: string | null }[] = [
     { label: "Origem", value: deal.source },
@@ -531,6 +595,7 @@ function VisaoGeralTab({ deal }: { deal: DealDTO }) {
   ];
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <AiSuggestionBox dealId={deal.id} />
       {rows
         .filter((r) => r.value)
         .map((r) => (

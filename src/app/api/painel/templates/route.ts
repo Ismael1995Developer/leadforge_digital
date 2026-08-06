@@ -14,7 +14,21 @@ export async function GET(req: NextRequest) {
     const q = searchParams.get("q")?.trim() || undefined;
     const category = searchParams.get("category")?.trim() || undefined;
     const channel = searchParams.get("channel")?.trim() || undefined;
-    const templates = await listTemplates({ q, category, channel });
+    const favoriteOnly = searchParams.get("favoriteOnly") === "1";
+    const includeInactive = searchParams.get("includeInactive") === "1";
+    const sortParam = searchParams.get("sort");
+    const sort =
+      sortParam === "recent" || sortParam === "usage" || sortParam === "az"
+        ? sortParam
+        : undefined;
+    const templates = await listTemplates({
+      q,
+      category,
+      channel,
+      favoriteOnly,
+      includeInactive,
+      sort,
+    });
     return NextResponse.json({ templates });
   } catch (error) {
     return handleApiError(error);

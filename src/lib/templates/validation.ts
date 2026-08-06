@@ -15,6 +15,8 @@ const templateObject = z.object({
   title: z.string().trim().min(2, "Informe um título").max(180),
   body: z.string().trim().min(1, "Escreva a mensagem").max(5000),
   channel: optStr(40),
+  favorite: z.boolean().optional(),
+  active: z.boolean().optional(),
 });
 
 export const createTemplateSchema = templateObject;

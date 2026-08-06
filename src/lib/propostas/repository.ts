@@ -493,6 +493,17 @@ export async function createProposal(
   });
   const dto = toProposalDTO(p);
   await recordVersion(dto, userId);
+  if (dto.dealId) {
+    await logCommercialEvent({
+      tenantId: dto.tenantId,
+      space,
+      dealId: dto.dealId,
+      proposalId: dto.id,
+      type: "deal.proposal_generated",
+      message: `Proposta "${dto.title}" gerada.`,
+      userId,
+    });
+  }
   return dto;
 }
 

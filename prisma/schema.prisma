@@ -1804,12 +1804,17 @@ model MessageTemplate {
   title       String
   body        String
   channel     String? // whatsapp, email, instagram
+  // ---- CRM Fase 3: mensagens rápidas comerciais (§5) ----
+  favorite    Boolean   @default(false)
+  usageCount  Int       @default(0) // incrementado a cada uso real (ex.: enviado pelo botão WhatsApp do CRM)
+  active      Boolean   @default(true) // desativar sem apagar (mantém histórico de quem usou)
   createdById String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
   @@index([tenantId, space, category])
+  @@index([tenantId, space, active, favorite])
 }
 
 // ---------- GESTÃO DE TRÁFEGO / CAMPANHAS (LeadForge OS) ----------

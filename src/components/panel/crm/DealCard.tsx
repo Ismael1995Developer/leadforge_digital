@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2, CircleDollarSign, UserRound, Clock } from "lucide-react";
+import { FaWhatsapp } from "react-icons/fa";
 import type { DealDTO } from "@/lib/crm/types";
 import { DEAL_TEMPERATURE_LABELS } from "@/lib/crm/types";
 
@@ -29,9 +30,11 @@ function fmt(iso: string | null): string | null {
 export function DealCard({
   deal,
   onClick,
+  onWhatsAppClick,
 }: {
   deal: DealDTO;
   onClick?: () => void;
+  onWhatsAppClick?: () => void;
 }) {
   const next = fmt(deal.nextActionAt);
   const overdue =
@@ -46,12 +49,27 @@ export function DealCard({
     >
       <div className="mb-1 flex items-start justify-between gap-2">
         <p className="text-sm font-medium text-white">{deal.title}</p>
-        {deal.temperature && (
-          <span
-            title={DEAL_TEMPERATURE_LABELS[deal.temperature]}
-            className={`mt-1 h-2 w-2 shrink-0 rounded-full ${TEMPERATURE_DOT[deal.temperature]}`}
-          />
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onWhatsAppClick && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onWhatsAppClick();
+              }}
+              title="Enviar WhatsApp"
+              className="text-navy-100/40 transition-colors hover:text-emerald-400"
+            >
+              <FaWhatsapp className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {deal.temperature && (
+            <span
+              title={DEAL_TEMPERATURE_LABELS[deal.temperature]}
+              className={`h-2 w-2 rounded-full ${TEMPERATURE_DOT[deal.temperature]}`}
+            />
+          )}
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-navy-100/50">
         {deal.clientName && (

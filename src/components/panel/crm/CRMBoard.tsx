@@ -142,10 +142,17 @@ function Column({
   );
 }
 
+interface TeamOption {
+  id: string;
+  name: string;
+}
+
 export function CRMBoard({ space }: { space: SpaceConfig }) {
   const [view, setView] = useState<"kanban" | "kpis">("kanban");
   const [pipelines, setPipelines] = useState<PipelineDTO[]>([]);
   const [pipelineId, setPipelineId] = useState<string | null>(null);
+  const [team, setTeam] = useState<TeamOption[]>([]);
+  const [assigneeId, setAssigneeId] = useState("");
   const [board, setBoard] = useState<DealBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
@@ -170,6 +177,12 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
         if (j?.pipelines) setPipelines(j.pipelines);
       })
       .catch(() => {});
+    fetch("/api/painel/equipe")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.team) setTeam(j.team);
+      })
+      .catch(() => {});
   }, []);
 
   const fetchBoard = useCallback(async () => {
@@ -178,7 +191,10 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
       firstLoad.current = false;
     }
     try {
-      const qs = pipelineId ? `?pipelineId=${pipelineId}` : "";
+      const params = new URLSearchParams();
+      if (pipelineId) params.set("pipelineId", pipelineId);
+      if (assigneeId) params.set("assigneeId", assigneeId);
+      const qs = params.toString() ? `?${params.toString()}` : "";
       const res = await fetch(`/api/painel/crm${qs}`);
       if (res.ok) {
         const { board: b } = await res.json();
@@ -188,7 +204,7 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
     } finally {
       setLoading(false);
     }
-  }, [pipelineId]);
+  }, [pipelineId, assigneeId]);
 
   useEffect(() => {
     fetchBoard();
@@ -313,6 +329,23 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
               {pipelines.map((p) => (
                 <option key={p.id} value={p.id} className="bg-navy-950">
                   {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {view === "kanban" && team.length > 0 && (
+            <select
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
+              aria-label="Filtrar por responsável"
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            >
+              <option value="" className="bg-navy-950">
+                Todos os responsáveis
+              </option>
+              {team.map((t) => (
+                <option key={t.id} value={t.id} className="bg-navy-950">
+                  {t.name}
                 </option>
               ))}
             </select>

@@ -10,6 +10,8 @@ import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import { saveUpload } from "@/lib/uploads/storage";
+import { triggerAutomationsByType } from "@/lib/automacoes/repository";
+import { DEAL_CREATED_AUTOMATION_TYPE } from "@/lib/automacoes/types";
 import type {
   OnboardingAnswers,
   OnboardingDocumentDTO,
@@ -131,6 +133,18 @@ export async function createOnboarding(
 
     return toSubmissionDTO(created, deal.title);
   });
+
+  // Fora da transação (dispara webhook — I/O de rede não deve segurar o
+  // commit). Cria negócio como o "Novo lead" do CRM (createDeal), então
+  // dispara a mesma automação (CRM Fase 6) — sem isso, onboarding era o
+  // único caminho de criação de negócio sem nenhum aviso de automação.
+  if (submission.dealId) {
+    await triggerAutomationsByType(space, DEAL_CREATED_AUTOMATION_TYPE, {
+      dealId: submission.dealId,
+      title: submission.dealTitle,
+      clientName: submission.clientName,
+    });
+  }
 
   return submission;
 }

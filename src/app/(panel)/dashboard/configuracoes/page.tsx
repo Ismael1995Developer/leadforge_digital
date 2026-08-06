@@ -15,6 +15,7 @@ import {
   Target,
   ThumbsDown,
   TrendingDown,
+  Trophy,
   Users,
   Workflow,
   Zap,
@@ -37,6 +38,7 @@ import { TeamRolesSettings } from "@/components/panel/configuracoes/TeamRolesSet
 import { ActivityTemplatesSettings } from "@/components/panel/configuracoes/ActivityTemplatesSettings";
 import { CrmPipelinesSettings } from "@/components/panel/configuracoes/CrmPipelinesSettings";
 import { CrmCatalogSettings } from "@/components/panel/configuracoes/CrmCatalogSettings";
+import { CrmGoalsSettings } from "@/components/panel/configuracoes/CrmGoalsSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -232,6 +234,20 @@ export default async function ConfiguracoesPage() {
               kind="LOSS_REASON"
               emptyHint="Nenhum motivo de perda cadastrado ainda."
             />
+          </section>
+
+          <section className="mt-8">
+            <div className="mb-3 flex items-center gap-2">
+              <Trophy className="h-4 w-4 text-orange-300" />
+              <h2 className="text-sm font-semibold text-white">
+                CRM · Metas comerciais
+              </h2>
+            </div>
+            <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+              Meta de receita e/ou negócios ganhos por mês — do time inteiro ou
+              por vendedor. Acompanhamento em CRM &rsaquo; Visão geral.
+            </p>
+            <CrmGoalsSettings />
           </section>
         </>
       )}

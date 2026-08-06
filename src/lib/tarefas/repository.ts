@@ -16,6 +16,7 @@ import {
   type TaskListFilters,
 } from "./types";
 import type { TaskCreateInput, TaskUpdateInput } from "./validation";
+import { addTaskRecurrence } from "./recurrence";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 
 type TaskWithClient = Task & {
@@ -100,6 +101,23 @@ async function attachRoleAndDependencyInfo(
   });
 }
 
+/** Resolve `contactName` em lote (CrmContact é soft-FK, sem @relation — mesmo padrão de teamRole/dependsOn acima). */
+async function attachContactNames(tasks: TaskDTO[]): Promise<TaskDTO[]> {
+  const contactIds = [
+    ...new Set(tasks.map((t) => t.contactId).filter(Boolean)),
+  ] as string[];
+  if (contactIds.length === 0) return tasks;
+  const contacts = await prisma.crmContact.findMany({
+    where: { id: { in: contactIds } },
+    select: { id: true, name: true },
+  });
+  const nameById = new Map(contacts.map((c) => [c.id, c.name]));
+  return tasks.map((t) => ({
+    ...t,
+    contactName: t.contactId ? (nameById.get(t.contactId) ?? null) : null,
+  }));
+}
+
 /** Converte a entrada validada no shape do Prisma (datas + checklist JSON). */
 function toPrismaData(input: TaskCreateInput | TaskUpdateInput) {
   const { dueDate, nextActionAt, checklist, ...rest } = input;
@@ -143,6 +161,50 @@ async function syncFollowUpStatus(
   }
 }
 
+/**
+ * Ao concluir uma tarefa recorrente, gera a próxima ocorrência (mesmo padrão
+ * de `spawnNextOccurrence` do Financeiro — clona os campos de negócio, avança
+ * a data pela cadência, volta pro status inicial da coluna). Só roda na
+ * transição PARA um status concluído (`completedAt` acabou de ser carimbado)
+ * — chamar de novo com a task já concluída não duplica.
+ */
+async function spawnNextTaskOccurrence(task: Task): Promise<void> {
+  if (!task.recurrence) return;
+  const space = getSpace(task.space as SpaceId);
+  const status = space.board.defaultStatus;
+  const nextDue = addTaskRecurrence(
+    task.dueDate ?? new Date(),
+    task.recurrence,
+  );
+  const count = await prisma.task.count({
+    where: {
+      tenantId: task.tenantId,
+      space: task.space,
+      status,
+      deletedAt: null,
+    },
+  });
+  await prisma.task.create({
+    data: {
+      tenantId: task.tenantId,
+      space: task.space,
+      title: task.title,
+      description: task.description,
+      type: task.type,
+      clientId: task.clientId,
+      dealId: task.dealId,
+      contactId: task.contactId,
+      assigneeId: task.assigneeId,
+      priority: task.priority,
+      recurrence: task.recurrence,
+      dueDate: nextDue,
+      status,
+      position: count,
+      createdById: task.createdById,
+    },
+  });
+}
+
 /** Board do espaço ativo — apenas as colunas configuradas, ordenadas. */
 export async function getBoard(
   filters: TaskListFilters = {},
@@ -158,6 +220,8 @@ export async function getBoard(
   if (filters.clientId) where.clientId = filters.clientId;
   if (filters.dealId) where.dealId = filters.dealId;
   if (filters.priority) where.priority = filters.priority;
+  if (filters.type) where.type = filters.type;
+  if (filters.assigneeId) where.assigneeId = filters.assigneeId;
   if (filters.q) {
     const q = filters.q.trim();
     where.OR = [
@@ -176,9 +240,8 @@ export async function getBoard(
     space.board.columns.map((c) => [c.status, [] as TaskDTO[]]),
   ) as TaskBoard;
   // Só agrupa em colunas conhecidas do espaço (status fora do board é ignorado).
-  const enriched = await attachRoleAndDependencyInfo(
-    rows.map(toTaskDTO),
-    space,
+  const enriched = await attachContactNames(
+    await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
   );
   for (const row of enriched) board[row.status]?.push(row);
   return board;
@@ -195,9 +258,8 @@ export async function getTask(
     include: includeClient,
   });
   if (!t) return null;
-  const [enriched] = await attachRoleAndDependencyInfo(
-    [toTaskDTO(t)],
-    getSpace(space),
+  const [enriched] = await attachContactNames(
+    await attachRoleAndDependencyInfo([toTaskDTO(t)], getSpace(space)),
   );
   return enriched;
 }
@@ -275,6 +337,10 @@ export async function updateTask(
     include: includeClient,
   });
   await syncFollowUpStatus(id, t.status);
+  // completedAt truthy = acabou de entrar num status concluído agora mesmo
+  // (resolveCompletedAt só devolve Date novo nessa transição — null/undefined
+  // são as outras duas transições, não geram próxima ocorrência).
+  if (completedAt) await spawnNextTaskOccurrence(t);
   return toTaskDTO(t);
 }
 
@@ -315,6 +381,7 @@ export async function moveTask(
     ),
   ]);
   await syncFollowUpStatus(id, status);
+  if (completedAt) await spawnNextTaskOccurrence({ ...moved, status });
 }
 
 /**

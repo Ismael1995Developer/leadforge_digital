@@ -30,6 +30,7 @@ export type CommercialEventType =
   | "deal.objection_changed"
   | "deal.whatsapp_sent"
   | "deal.proposal_generated"
+  | "deal.followup_completed"
   // Proposta
   | "proposal.sent"
   | "proposal.accepted"

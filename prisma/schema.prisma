@@ -463,6 +463,27 @@ model Task {
   // proposalId/contractId — uma task de follow-up comercial não precisa
   // travar exclusão do Deal nem o inverso.
   dealId           String?
+  // ---- CRM Fase 4: tipo de atividade, follow-up e recorrência (§9-10) ----
+  type             TaskType         @default(TASK)
+  // Contato do CRM envolvido (ex.: quem vai ser ligado/visitado). Soft-FK,
+  // mesmo padrão de dealId — uma task não trava exclusão de contato.
+  contactId        String?
+  // Resultado/observação de fechamento livre (qualquer tipo de atividade).
+  outcome          String?
+  // Resultado estruturado — só relevante quando type = FOLLOW_UP (funil de
+  // motivos, ver TarefasTab "concluir follow-up"). Enum próprio: os valores
+  // do briefing (§10) são vocabulário fixo do funil comercial, não um
+  // catálogo configurável como Tag/Objeção/MotivoDePerda.
+  followUpResult   FollowUpResult?
+  // Recorrência da atividade — enum PRÓPRIO (não o `Recurrence` de
+  // faturamento): follow-up comercial pede cadência diária/semanal, que o
+  // motor de meses (addMonths/monthsForCadence) não expressa. Ao concluir
+  // uma task com `recurrence` setado, uma próxima ocorrência é gerada
+  // automaticamente (mesmo padrão de spawnNextOccurrence do Financeiro).
+  recurrence       TaskRecurrence?
+  // Lembrete antecipado (minutos antes de `dueDate`) — consumido pelo radar
+  // do "Meu Dia" (lib/dashboard/radar.ts), não é notificação push.
+  remindBeforeMinutes Int?
   createdById      String?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
@@ -477,6 +498,39 @@ model Task {
   @@index([assigneeId])
   @@index([proposalId])
   @@index([dealId])
+  @@index([tenantId, space, type, status])
+}
+
+enum TaskType {
+  TASK
+  CALL
+  MEETING
+  FOLLOW_UP
+  SEND_PROPOSAL
+  SEND_MESSAGE
+  VISIT
+  REMINDER
+  OTHER
+}
+
+// Vocabulário fixo de resultado de follow-up comercial (briefing §10).
+enum FollowUpResult {
+  RESPONDEU
+  PEDIU_RETORNO_DEPOIS
+  SEM_RESPOSTA
+  NUMERO_INVALIDO
+  SEM_INTERESSE
+  EM_ANALISE
+  PROPOSTA_ENVIADA
+  REUNIAO_MARCADA
+}
+
+// Cadência de recorrência de atividade — dias/semanas, distinto de Recurrence (meses, faturamento).
+enum TaskRecurrence {
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
 }
 
 // Quem executou um trecho de tempo cronometrado. Permite distinguir a jornada

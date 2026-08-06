@@ -26,6 +26,7 @@ export type RadarKind =
   | "deal_action" // próxima ação do CRM vencendo/atrasada
   | "proposal_stale" // proposta/negociação parada sem resposta
   | "lead_idle" // lead sem contato há dias
+  | "followup_overdue" // atividade de follow-up (Task) atrasada
   | "invoice_due" // recebimento/pagamento a vencer
   | "invoice_overdue"; // fatura vencida
 
@@ -165,6 +166,50 @@ async function crmReminders(spaceId: string): Promise<RadarReminder[]> {
   return out;
 }
 
+/**
+ * Atividades de follow-up (Task type=FOLLOW_UP) atrasadas e vinculadas a um
+ * negócio (CRM Fase 4, §10) — complementa `crmReminders`: aquele só enxerga
+ * `Deal.nextActionAt`, este pega follow-up agendado direto na aba "Tarefas"
+ * do negócio sem passar por lá, pra nenhum negócio ficar "esquecido" mesmo
+ * que a próxima ação do Deal não tenha sido atualizada.
+ */
+async function followUpReminders(spaceId: string): Promise<RadarReminder[]> {
+  const now = new Date();
+  const today = startOfToday();
+
+  const tasks = await prisma.task.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space: spaceId,
+      deletedAt: null,
+      type: "FOLLOW_UP",
+      dealId: { not: null },
+      status: { notIn: ["DONE", "CANCELLED", "SOLAR_DONE"] },
+      dueDate: { lt: today },
+    },
+    select: {
+      id: true,
+      title: true,
+      dueDate: true,
+      client: { select: { companyName: true } },
+    },
+  });
+
+  return tasks.map((t) => {
+    const idle = t.dueDate ? daysSince(t.dueDate, now) : 0;
+    const who = t.client?.companyName ? ` · ${t.client.companyName}` : "";
+    return {
+      id: `followup-${t.id}`,
+      kind: "followup_overdue" as const,
+      title: `${t.title}${who}`,
+      detail: `Follow-up atrasado há ${idle} dia${idle === 1 ? "" : "s"}`,
+      date: t.dueDate ? t.dueDate.toISOString() : null,
+      href: "/dashboard/crm",
+      severity: (idle >= 3 ? "danger" : "warning") as RadarSeverity,
+    };
+  });
+}
+
 async function financeReminders(spaceId: string): Promise<RadarReminder[]> {
   const now = new Date();
   const today = startOfToday();
@@ -233,6 +278,7 @@ export async function getRadar(
 ): Promise<RadarResult> {
   const groups = await Promise.all([
     opts.crm ? crmReminders(spaceId) : Promise.resolve([]),
+    opts.crm ? followUpReminders(spaceId) : Promise.resolve([]),
     opts.finance ? financeReminders(spaceId) : Promise.resolve([]),
   ]);
   const reminders = groups.flat();

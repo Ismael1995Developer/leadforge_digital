@@ -27,11 +27,16 @@ import {
   PRIORITY_LABELS,
   EXECUTORS,
   EXECUTOR_LABELS,
+  TASK_TYPES,
+  TASK_TYPE_LABELS,
+  TASK_RECURRENCES,
+  TASK_RECURRENCE_LABELS,
   type TaskStatus,
   type Priority,
   type TaskDTO,
   type ChecklistItem,
   type Executor,
+  type TaskType,
 } from "@/lib/tarefas/types";
 import { EXECUTOR_META } from "./executors";
 import type { KanbanColumn, SpaceAccent } from "@/lib/spaces/config";
@@ -53,9 +58,12 @@ interface FormValues {
   assigneeId: string;
   status: TaskStatus;
   priority: Priority;
+  type: TaskType;
+  recurrence: string;
   dueDate: string;
   nextAction: string;
   nextActionAt: string;
+  outcome: string;
   estimatedH: string;
   estimatedM: string;
 }
@@ -69,9 +77,12 @@ function dtoToForm(t: TaskDTO): FormValues {
     assigneeId: t.assigneeId ?? "",
     status: t.status,
     priority: t.priority,
+    type: t.type,
+    recurrence: t.recurrence ?? "",
     dueDate: t.dueDate ? t.dueDate.slice(0, 10) : "",
     nextAction: t.nextAction ?? "",
     nextActionAt: t.nextActionAt ? t.nextActionAt.slice(0, 10) : "",
+    outcome: t.outcome ?? "",
     estimatedH: em > 0 ? String(Math.floor(em / 60)) : "",
     estimatedM: em > 0 ? String(em % 60) : "",
   };
@@ -84,9 +95,12 @@ const EMPTY: FormValues = {
   assigneeId: "",
   status: "BACKLOG",
   priority: "MEDIUM",
+  type: "TASK",
+  recurrence: "",
   dueDate: "",
   nextAction: "",
   nextActionAt: "",
+  outcome: "",
   estimatedH: "",
   estimatedM: "",
 };
@@ -280,9 +294,12 @@ export function TarefaForm({
       assigneeId: values.assigneeId,
       status: values.status,
       priority: values.priority,
+      type: values.type,
+      recurrence: values.recurrence,
       dueDate: values.dueDate,
       nextAction: values.nextAction,
       nextActionAt: values.nextActionAt,
+      outcome: values.outcome,
       checklist,
       tags,
       estimatedMinutes: estimatedMinutes > 0 ? estimatedMinutes : null,
@@ -354,6 +371,43 @@ export function TarefaForm({
           placeholder="Detalhes da tarefa..."
           {...register("description")}
         />
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls} htmlFor="type">
+            Tipo de atividade
+          </label>
+          <select id="type" className={inputCls} {...register("type")}>
+            {TASK_TYPES.map((t) => (
+              <option key={t} value={t} className="bg-navy-950">
+                {TASK_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="recurrence">
+            Recorrência
+          </label>
+          <select
+            id="recurrence"
+            className={inputCls}
+            {...register("recurrence")}
+          >
+            <option value="" className="bg-navy-950">
+              Não repetir
+            </option>
+            {TASK_RECURRENCES.map((r) => (
+              <option key={r} value={r} className="bg-navy-950">
+                {TASK_RECURRENCE_LABELS[r]}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-[11px] text-navy-100/40">
+            Ao concluir, a próxima ocorrência é criada automaticamente.
+          </p>
+        </div>
       </div>
 
       <div
@@ -517,6 +571,19 @@ export function TarefaForm({
             {...register("nextActionAt")}
           />
         </div>
+      </div>
+
+      <div>
+        <label className={labelCls} htmlFor="outcome">
+          Resultado / observações da atividade
+        </label>
+        <textarea
+          id="outcome"
+          rows={2}
+          className={`${inputCls} resize-none`}
+          placeholder="Ex.: cliente pediu retorno na próxima semana..."
+          {...register("outcome")}
+        />
       </div>
 
       {/* Tempo estimado + Cronômetro */}

@@ -1,4 +1,7 @@
 import { prisma } from "@/lib/prisma";
+import type { FollowUpResult } from "@prisma/client";
+import { NotFoundError } from "@/lib/api";
+import { FOLLOW_UP_RESULT_LABELS } from "@/lib/tarefas/types";
 import { logCommercialEvent } from "./eventos";
 
 export interface FollowUpScheduleItem {
@@ -182,4 +185,99 @@ export async function cancelProposalFollowUps(input: {
     ),
   );
   return pending.length;
+}
+
+/**
+ * Conclui uma atividade de follow-up comercial (Task type=FOLLOW_UP):
+ * grava o resultado, marca concluída e, se um próximo contato for informado,
+ * já cria a próxima tentativa e atualiza a "próxima ação" do negócio — nunca
+ * deixa o negócio sem próxima ação quando o vendedor decide continuar
+ * tentando (briefing CRM §10). Mesmo padrão das duas funções acima: prisma
+ * direto, sem depender do repositório do Kanban nem do CRM.
+ */
+export async function completeDealFollowUp(
+  taskId: string,
+  input: {
+    result: FollowUpResult;
+    nextFollowUpAt?: Date;
+    nextFollowUpNote?: string;
+    userId?: string;
+  },
+): Promise<{ taskId: string; nextTaskId: string | null }> {
+  const task = await prisma.task.findFirst({
+    where: { id: taskId, deletedAt: null },
+  });
+  if (!task) throw new NotFoundError("Atividade não encontrada");
+
+  await prisma.task.update({
+    where: { id: taskId },
+    data: {
+      status: "DONE",
+      completedAt: new Date(),
+      followUpResult: input.result,
+    },
+  });
+
+  let nextTaskId: string | null = null;
+  if (input.nextFollowUpAt) {
+    const position = await prisma.task.count({
+      where: {
+        tenantId: task.tenantId,
+        space: task.space,
+        status: "TODO",
+        deletedAt: null,
+      },
+    });
+    const nextTask = await prisma.task.create({
+      data: {
+        tenantId: task.tenantId,
+        space: task.space,
+        title: task.title,
+        type: "FOLLOW_UP",
+        clientId: task.clientId,
+        dealId: task.dealId,
+        contactId: task.contactId,
+        assigneeId: task.assigneeId,
+        priority: task.priority,
+        status: "TODO",
+        dueDate: input.nextFollowUpAt,
+        nextAction: input.nextFollowUpNote || "Follow-up",
+        nextActionAt: input.nextFollowUpAt,
+        position,
+        createdById: input.userId ?? null,
+      },
+    });
+    nextTaskId = nextTask.id;
+  }
+
+  if (task.dealId) {
+    await prisma.deal
+      .update({
+        where: { id: task.dealId },
+        data: input.nextFollowUpAt
+          ? {
+              nextAction: input.nextFollowUpNote || "Follow-up",
+              nextActionAt: input.nextFollowUpAt,
+            }
+          : {},
+      })
+      .catch(() => undefined);
+
+    await logCommercialEvent({
+      tenantId: task.tenantId,
+      space: task.space,
+      dealId: task.dealId,
+      type: "deal.followup_completed",
+      message: `Follow-up concluído: ${FOLLOW_UP_RESULT_LABELS[input.result]}.${
+        nextTaskId ? " Próximo follow-up agendado." : ""
+      }`,
+      metadata: {
+        result: input.result,
+        nextFollowUpAt: input.nextFollowUpAt?.toISOString() ?? null,
+      },
+      userId: input.userId,
+    });
+  }
+
+  return { taskId, nextTaskId };
 }

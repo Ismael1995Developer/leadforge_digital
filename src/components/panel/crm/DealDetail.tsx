@@ -18,8 +18,19 @@ import { FaWhatsapp } from "react-icons/fa";
 import type { DealDTO } from "@/lib/crm/types";
 import { DEAL_STAGE_LABELS, DEAL_TEMPERATURE_LABELS } from "@/lib/crm/types";
 import type { CrmContactDTO } from "@/lib/crm/contacts/types";
-import type { TaskDTO, TaskStatus } from "@/lib/tarefas/types";
-import { TASK_STATUS_LABELS } from "@/lib/tarefas/types";
+import type {
+  TaskDTO,
+  TaskStatus,
+  TaskType,
+  FollowUpResult,
+} from "@/lib/tarefas/types";
+import {
+  TASK_STATUS_LABELS,
+  TASK_TYPES,
+  TASK_TYPE_LABELS,
+  FOLLOW_UP_RESULTS,
+  FOLLOW_UP_RESULT_LABELS,
+} from "@/lib/tarefas/types";
 import type { ProposalDTO } from "@/lib/propostas/types";
 import { PROPOSAL_STATUS_LABELS } from "@/lib/propostas/types";
 import type { CommercialFlowEventDTO } from "@/lib/comercial/eventos";
@@ -624,9 +635,11 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
+  const [type, setType] = useState<TaskType>("FOLLOW_UP");
   const [dueDate, setDueDate] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [completingId, setCompletingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/painel/tarefas?dealId=${deal.id}`);
@@ -657,7 +670,9 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: title.trim(),
+          type,
           dealId: deal.id,
+          contactId: deal.contactId || undefined,
           clientId: deal.clientId || undefined,
           dueDate: dueDate || undefined,
           assigneeId: assigneeId || undefined,
@@ -677,29 +692,69 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
 
   if (loading) return <p className="text-sm text-navy-100/40">Carregando...</p>;
 
+  const followUpAttempts = tasks.filter((t) => t.type === "FOLLOW_UP").length;
+
   return (
     <div className="space-y-3">
+      {followUpAttempts > 0 && (
+        <p className="text-xs text-navy-100/40">
+          {followUpAttempts} tentativa{followUpAttempts === 1 ? "" : "s"} de
+          follow-up registrada{followUpAttempts === 1 ? "" : "s"}.
+        </p>
+      )}
       {tasks.map((t) => (
-        <div
-          key={t.id}
-          className={`${fieldCls} flex items-center justify-between gap-3`}
-        >
-          <div>
-            <p className="text-sm text-white">{t.title}</p>
-            <p className="text-xs text-navy-100/50">
-              {TASK_STATUS_LABELS[t.status]}
-              {t.assigneeName ? ` · ${t.assigneeName}` : ""}
-              {t.dueDate ? ` · vence ${fmtDate(t.dueDate)}` : ""}
-            </p>
+        <div key={t.id} className={fieldCls}>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm text-white">
+                {t.title}
+                <span className="ml-2 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] text-navy-100/50">
+                  {TASK_TYPE_LABELS[t.type]}
+                </span>
+              </p>
+              <p className="text-xs text-navy-100/50">
+                {TASK_STATUS_LABELS[t.status]}
+                {t.assigneeName ? ` · ${t.assigneeName}` : ""}
+                {t.dueDate ? ` · vence ${fmtDate(t.dueDate)}` : ""}
+                {t.followUpResult
+                  ? ` · ${FOLLOW_UP_RESULT_LABELS[t.followUpResult]}`
+                  : ""}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {t.status !== "DONE" &&
+                t.dueDate &&
+                new Date(t.dueDate) < new Date() && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] text-red-300">
+                    <Clock className="h-3 w-3" />
+                    Atrasada
+                  </span>
+                )}
+              {t.type === "FOLLOW_UP" &&
+                t.status !== "DONE" &&
+                t.status !== "CANCELLED" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCompletingId(completingId === t.id ? null : t.id)
+                    }
+                    className="rounded-lg border border-emerald-500/30 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/10"
+                  >
+                    Concluir follow-up
+                  </button>
+                )}
+            </div>
           </div>
-          {t.status !== "DONE" &&
-            t.dueDate &&
-            new Date(t.dueDate) < new Date() && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] text-red-300">
-                <Clock className="h-3 w-3" />
-                Atrasada
-              </span>
-            )}
+          {completingId === t.id && (
+            <CompleteFollowUpForm
+              taskId={t.id}
+              onDone={() => {
+                setCompletingId(null);
+                load();
+              }}
+              onCancel={() => setCompletingId(null)}
+            />
+          )}
         </div>
       ))}
       {tasks.length === 0 && (
@@ -715,39 +770,50 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
           className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
         >
           <Plus className="h-3.5 w-3.5" />
-          Nova tarefa
+          Nova atividade
         </button>
       ) : (
         <div className={fieldCls}>
           <input
             autoFocus
             className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
-            placeholder="Título da tarefa"
+            placeholder="Título da atividade"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
           <div className="mt-2 grid grid-cols-2 gap-2">
+            <select
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+              value={type}
+              onChange={(e) => setType(e.target.value as TaskType)}
+            >
+              {TASK_TYPES.map((t) => (
+                <option key={t} value={t} className="bg-navy-950">
+                  {TASK_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </select>
             <input
               type="date"
               className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
             />
-            <select
-              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
-              value={assigneeId}
-              onChange={(e) => setAssigneeId(e.target.value)}
-            >
-              <option value="" className="bg-navy-950">
-                Sem responsável
-              </option>
-              {team.map((u) => (
-                <option key={u.id} value={u.id} className="bg-navy-950">
-                  {u.name}
-                </option>
-              ))}
-            </select>
           </div>
+          <select
+            className="mt-2 w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            value={assigneeId}
+            onChange={(e) => setAssigneeId(e.target.value)}
+          >
+            <option value="" className="bg-navy-950">
+              Sem responsável
+            </option>
+            {team.map((u) => (
+              <option key={u.id} value={u.id} className="bg-navy-950">
+                {u.name}
+              </option>
+            ))}
+          </select>
           <div className="mt-2 flex justify-end gap-2">
             <button
               type="button"
@@ -762,11 +828,112 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
               onClick={createTask}
               className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
             >
-              {saving ? "Salvando..." : "Criar tarefa"}
+              {saving ? "Salvando..." : "Criar atividade"}
             </button>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function CompleteFollowUpForm({
+  taskId,
+  onDone,
+  onCancel,
+}: {
+  taskId: string;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [result, setResult] = useState<FollowUpResult | "">("");
+  const [nextFollowUpAt, setNextFollowUpAt] = useState("");
+  const [nextFollowUpNote, setNextFollowUpNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    if (!result) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/painel/tarefas/${taskId}/concluir-followup`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            result,
+            nextFollowUpAt: nextFollowUpAt || undefined,
+            nextFollowUpNote: nextFollowUpNote || undefined,
+          }),
+        },
+      );
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error ?? "Erro ao concluir follow-up.");
+      }
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao concluir follow-up.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+      <select
+        autoFocus
+        className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-emerald-400/60 focus:outline-none"
+        value={result}
+        onChange={(e) => setResult(e.target.value as FollowUpResult)}
+      >
+        <option value="" className="bg-navy-950">
+          Qual foi o resultado?
+        </option>
+        {FOLLOW_UP_RESULTS.map((r) => (
+          <option key={r} value={r} className="bg-navy-950">
+            {FOLLOW_UP_RESULT_LABELS[r]}
+          </option>
+        ))}
+      </select>
+      <div className="grid grid-cols-2 gap-2">
+        <input
+          type="date"
+          className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-emerald-400/60 focus:outline-none"
+          value={nextFollowUpAt}
+          onChange={(e) => setNextFollowUpAt(e.target.value)}
+          title="Próximo follow-up (opcional)"
+        />
+        <input
+          className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
+          placeholder="Nota do próximo contato"
+          value={nextFollowUpNote}
+          onChange={(e) => setNextFollowUpNote(e.target.value)}
+        />
+      </div>
+      <p className="text-[11px] text-navy-100/40">
+        Informe a data acima para já agendar a próxima tentativa.
+      </p>
+      {error && <p className="text-xs text-red-400">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg px-3 py-1.5 text-xs text-navy-100/60 hover:text-white"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          disabled={saving || !result}
+          onClick={submit}
+          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+        >
+          {saving ? "Salvando..." : "Confirmar"}
+        </button>
+      </div>
     </div>
   );
 }

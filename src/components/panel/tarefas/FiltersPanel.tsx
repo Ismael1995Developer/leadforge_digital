@@ -6,9 +6,12 @@ import {
   EMPTY_BOARD_FILTERS,
   PRIORITIES,
   PRIORITY_LABELS,
+  TASK_TYPES,
+  TASK_TYPE_LABELS,
   type Priority,
   type TaskBoardFilters,
   type TaskStatus,
+  type TaskType,
 } from "@/lib/tarefas/types";
 import type { KanbanColumn, SpaceAccent } from "@/lib/spaces/config";
 
@@ -117,6 +120,32 @@ export function FiltersPanel({
                   }
                 />
                 {PRIORITY_LABELS[p]}
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {/* Tipo de atividade — filtrar por "Follow-up" dá a fila de follow-up (CRM §10) */}
+        <div>
+          <p className={sectionTitleCls}>Tipo de atividade</p>
+          <div className="flex flex-wrap gap-3">
+            {TASK_TYPES.map((t) => (
+              <label
+                key={t}
+                className="flex items-center gap-1.5 text-xs text-navy-100/70"
+              >
+                <input
+                  type="checkbox"
+                  className={checkboxCls}
+                  checked={draft.type.includes(t)}
+                  onChange={() =>
+                    setDraft((d) => ({
+                      ...d,
+                      type: toggle<TaskType>(d.type, t),
+                    }))
+                  }
+                />
+                {TASK_TYPE_LABELS[t]}
               </label>
             ))}
           </div>

@@ -14,8 +14,7 @@ import { DONE_STAGE_IDS } from "@/lib/projetos/config";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { getRadar, type RadarResult } from "./radar";
 import type { TaskDTO, TaskStatus } from "@/lib/tarefas/types";
-
-const TENANT_ID = "leadforge";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 
 const includeClient = {
   client: { select: { companyName: true } },
@@ -78,6 +77,7 @@ function taskToItem(t: TaskDTO): MeuDiaItem {
 }
 
 async function getMeuDiaTasks(
+  tenantId: string,
   spaceId: string,
   inactiveStatuses: TaskStatus[],
 ): Promise<MeuDiaResult> {
@@ -85,7 +85,7 @@ async function getMeuDiaTasks(
   const tomorrow = startOfTomorrow();
 
   const base: Prisma.TaskWhereInput = {
-    tenantId: TENANT_ID,
+    tenantId,
     space: spaceId,
     deletedAt: null,
     status: { notIn: inactiveStatuses },
@@ -123,12 +123,15 @@ async function getMeuDiaTasks(
   };
 }
 
-async function getMeuDiaProjects(spaceId: string): Promise<MeuDiaResult> {
+async function getMeuDiaProjects(
+  tenantId: string,
+  spaceId: string,
+): Promise<MeuDiaResult> {
   const today = startOfToday();
   const tomorrow = startOfTomorrow();
 
   const base: Prisma.ProjectWhereInput = {
-    tenantId: TENANT_ID,
+    tenantId,
     space: spaceId,
     deletedAt: null,
     stage: { notIn: DONE_STAGE_IDS },
@@ -173,9 +176,10 @@ async function getMeuDiaProjects(spaceId: string): Promise<MeuDiaResult> {
 /** Monta a visão do dia — escolhe Task ou Project conforme o espaço. */
 export async function getMeuDia(): Promise<MeuDiaResult> {
   const space = await getActiveSpace();
+  const tenantId = await getCurrentTenantId();
   const result = space.showProjects
-    ? await getMeuDiaProjects(space.id)
-    : await getMeuDiaTasks(space.id, space.board.inactiveStatuses);
+    ? await getMeuDiaProjects(tenantId, space.id)
+    : await getMeuDiaTasks(tenantId, space.id, space.board.inactiveStatuses);
 
   // Radar só faz sentido onde há CRM e/ou Financeiro (hoje: marketing).
   if (space.showCrm || space.showFinance) {

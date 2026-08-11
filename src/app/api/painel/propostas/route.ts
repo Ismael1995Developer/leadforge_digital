@@ -15,11 +15,12 @@ export async function GET(req: NextRequest) {
     await requireAuth();
     const { searchParams } = new URL(req.url);
     const q = searchParams.get("q")?.trim() || undefined;
+    const dealId = searchParams.get("dealId")?.trim() || undefined;
     const statusParam = searchParams.get("status");
     const status = VALID.includes(statusParam as ProposalStatus)
       ? (statusParam as ProposalStatus)
       : undefined;
-    const proposals = await listProposals({ q, status });
+    const proposals = await listProposals({ q, status, dealId });
     return NextResponse.json({ proposals });
   } catch (error) {
     return handleApiError(error);

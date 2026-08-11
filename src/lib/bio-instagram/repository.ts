@@ -11,6 +11,7 @@
 import crypto from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import {
   NotFoundError,
   BadRequestError,
@@ -157,6 +158,9 @@ async function registerLead(
     },
   });
 
+  const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+  const initialStage =
+    pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
   await prisma.deal.create({
     data: {
       tenantId: TENANT_ID,
@@ -164,6 +168,8 @@ async function registerLead(
       title: `Gerador de Bio Instagram — ${input.contactName || "lead"}`,
       clientId: client.id,
       stage: "NEW_LEAD",
+      pipelineId: pipeline.id,
+      stageId: initialStage?.id,
       source: "Gerador de Bio Instagram",
       interest: "Ferramenta paga — pacote de créditos de bio",
     },

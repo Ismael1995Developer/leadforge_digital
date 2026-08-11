@@ -6,9 +6,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handleApiError } from "@/lib/api";
+import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import {
   auditSite,
   normalizeSiteUrl,
@@ -17,6 +19,7 @@ import {
 import type { DiagnosticResult } from "@/lib/diagnostico/types";
 import { triggerAutomationsByType } from "@/lib/automacoes/repository";
 import { LEAD_NOVO_AUTOMATION_TYPE } from "@/lib/automacoes/types";
+import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,6 +39,10 @@ const schema = z.object({
   consent: z.boolean().optional(),
   // honeypot — bots costumam preencher; se vier, descarta silenciosamente.
   fax: z.string().max(0).optional().or(z.literal("")),
+  // Dedup do evento de conversão Meta CAPI com o Pixel do navegador (ver
+  // src/lib/tracking/metaCapi.ts) — opcional, o servidor gera um id se ausente.
+  eventId: z.string().trim().max(100).optional(),
+  pageUrl: z.string().trim().max(500).optional(),
 });
 
 const lastByIp = new Map<string, number>();
@@ -117,6 +124,11 @@ export async function POST(req: NextRequest) {
       };
     }
 
+    // Dedup do evento de conversão Meta CAPI com o Pixel do navegador —
+    // gerado aqui (fora do try abaixo) para ir na resposta mesmo se o
+    // registro do lead falhar.
+    const finalEventId = data.eventId || randomUUID();
+
     // Cria o lead no CRM (espaço marketing), sem bloquear o retorno do diagnóstico.
     try {
       const client = await prisma.client.create({
@@ -136,6 +148,9 @@ export async function POST(req: NextRequest) {
           )}.`,
         },
       });
+      const pipeline = await getDefaultPipeline("leadforge", "marketing");
+      const initialStage =
+        pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
       await prisma.deal.create({
         data: {
           tenantId: "leadforge",
@@ -143,6 +158,8 @@ export async function POST(req: NextRequest) {
           title: `Diagnóstico digital — ${data.nome}`,
           clientId: client.id,
           stage: "NEW_LEAD",
+          pipelineId: pipeline.id,
+          stageId: initialStage?.id,
           source: "Diagnóstico digital",
           interest: `Nota ${result.score}/100 — ${result.url}`,
           nextAction: `Apresentar diagnóstico e proposta. WhatsApp: ${data.whatsapp}`,
@@ -158,11 +175,26 @@ export async function POST(req: NextRequest) {
         email: client.email,
         origem: "Diagnóstico digital",
       });
+
+      // Evento de conversão para a Meta CAPI — event_source_url é a página do
+      // formulário, não o site sendo auditado (esse é um dado do lead, não da
+      // conversão). Nunca falha (ver src/lib/tracking/metaCapi.ts).
+      await sendMetaCapiLeadEvent(req, {
+        eventId: finalEventId,
+        eventSourceUrl:
+          data.pageUrl ||
+          req.headers.get("referer") ||
+          "https://leadforgedigital.com.br/diagnostico",
+        email: data.email,
+        phone: data.whatsapp,
+        fullName: data.nome,
+        customData: { content_name: "diagnostico" },
+      });
     } catch {
       // Não falha o diagnóstico se o registro do lead der erro.
     }
 
-    return NextResponse.json({ result });
+    return NextResponse.json({ result, eventId: finalEventId });
   } catch (error) {
     return handleApiError(error);
   }

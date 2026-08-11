@@ -1,0 +1,40 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@/lib/api";
+import { getDeal, getDealTimeline } from "@/lib/crm/repository";
+import { DEAL_STAGE_LABELS } from "@/lib/crm/types";
+import { suggestNextAction } from "@/lib/crm/ai/suggestion";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+type Params = { params: Promise<{ id: string }> };
+
+/** POST /api/painel/crm/[id]/sugestao — sugestão de próxima ação via Ollama local. */
+export async function POST(_req: NextRequest, { params }: Params) {
+  try {
+    await requireAuth();
+    const { id } = await params;
+    const deal = await getDeal(id);
+    if (!deal) throw new NotFoundError("Negócio não encontrado");
+
+    const timeline = await getDealTimeline(id);
+    const daysInStage = Math.floor(
+      (Date.now() - new Date(deal.updatedAt).getTime()) / 86_400_000,
+    );
+
+    const result = await suggestNextAction({
+      title: deal.title,
+      stageName: deal.stageName ?? DEAL_STAGE_LABELS[deal.stage],
+      temperature: deal.temperature,
+      daysInStage,
+      clientName: deal.clientName,
+      objectionName: deal.objectionName,
+      recentEvents: timeline.slice(0, 5).map((e) => e.message),
+    });
+    return NextResponse.json(result);
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

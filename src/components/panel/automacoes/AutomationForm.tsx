@@ -3,6 +3,12 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createAutomationSchema } from "@/lib/automacoes/validation";
+import {
+  AUTOMATION_CATEGORY_OPTIONS,
+  AUTOMATION_MODE_OPTIONS,
+  SOCIAL_POSTING_AUTOMATION_TYPE,
+  SOCIAL_POSTING_CATEGORY_DESCRIPTION,
+} from "@/lib/automacoes/types";
 import type { AutomationDTO } from "@/lib/automacoes/types";
 
 interface FormValues {
@@ -11,6 +17,7 @@ interface FormValues {
   type: string;
   webhookUrl: string;
   n8nWorkflowId: string;
+  mode: string;
   active: boolean;
 }
 
@@ -20,6 +27,7 @@ const EMPTY: FormValues = {
   type: "",
   webhookUrl: "",
   n8nWorkflowId: "",
+  mode: "AGENDADO",
   active: true,
 };
 
@@ -30,36 +38,60 @@ function dtoToForm(a: AutomationDTO): FormValues {
     type: a.type ?? "",
     webhookUrl: a.webhookUrl ?? "",
     n8nWorkflowId: a.n8nWorkflowId ?? "",
+    mode: a.mode ?? "AGENDADO",
     active: a.active,
   };
 }
 
 const inputCls =
-  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
+  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40 disabled:cursor-not-allowed disabled:opacity-50";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
 export function AutomationForm({
   initial,
   workflows,
+  isAdmin,
   onSuccess,
   onCancel,
 }: {
   initial?: AutomationDTO;
   workflows: { id: string; name: string }[];
+  isAdmin: boolean;
   onSuccess: (a: AutomationDTO) => void;
   onCancel: () => void;
 }) {
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const {
     register,
     handleSubmit,
+    watch,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial ? dtoToForm(initial) : EMPTY,
   });
+
+  const type = watch("type");
+  const mode = watch("mode");
+  const webhookRequired = mode !== "AGENDADO";
+
+  // Mostra o valor atual mesmo que não esteja entre as opções canônicas
+  // (categoria legada de outro módulo) — mesmo padrão já usado pra
+  // n8nWorkflowId logo abaixo.
+  const categoryOptions =
+    type && !AUTOMATION_CATEGORY_OPTIONS.some((o) => o.value === type)
+      ? [
+          { value: type, label: `${type} (categoria legada)` },
+          ...AUTOMATION_CATEGORY_OPTIONS,
+        ]
+      : AUTOMATION_CATEGORY_OPTIONS;
 
   // Mostra o id atual mesmo que o N8N não tenha listado (ou esteja off).
   const wfOptions =
@@ -105,6 +137,29 @@ export function AutomationForm({
     }
   };
 
+  const testConnection = async () => {
+    if (!isEdit || testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch(`/api/painel/automacoes/${initial!.id}/test`, {
+        method: "POST",
+      });
+      const json = await res.json().catch(() => ({}));
+      setTestResult({
+        ok: Boolean(json.ok),
+        message: json.message || (json.ok ? "Conexão OK." : "Falha no teste."),
+      });
+    } catch {
+      setTestResult({
+        ok: false,
+        message: "Não foi possível testar a conexão.",
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <div>
@@ -139,17 +194,43 @@ export function AutomationForm({
         <label className={labelCls} htmlFor="type">
           Categoria
         </label>
-        <input
-          id="type"
-          className={inputCls}
-          placeholder="lead, cobrança, relatório..."
-          {...register("type")}
-        />
-        <p className="mt-1 text-xs text-navy-100/40">
-          Categoria <span className="text-navy-100/60">lead</span> dispara
-          sozinha (sem precisar clicar em &quot;Executar agora&quot;) sempre que
-          um lead novo chegar pelo site ou pelo Diagnóstico digital.
-        </p>
+        <select id="type" className={inputCls} {...register("type")}>
+          <option value="" className="bg-navy-950">
+            — selecione —
+          </option>
+          {categoryOptions.map((opt) => (
+            <option key={opt.value} value={opt.value} className="bg-navy-950">
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        {type === SOCIAL_POSTING_AUTOMATION_TYPE ? (
+          <p className="mt-1 text-xs text-navy-100/40">
+            {SOCIAL_POSTING_CATEGORY_DESCRIPTION}
+          </p>
+        ) : type === "lead" ? (
+          <p className="mt-1 text-xs text-navy-100/40">
+            Categoria <span className="text-navy-100/60">lead</span> dispara
+            sozinha (sem precisar clicar em &quot;Executar agora&quot;) sempre
+            que um lead novo chegar pelo site ou pelo Diagnóstico digital.
+          </p>
+        ) : null}
+        {errors.type && (
+          <p className="mt-1 text-xs text-red-400">{errors.type.message}</p>
+        )}
+      </div>
+
+      <div>
+        <label className={labelCls} htmlFor="mode">
+          Modo de execução
+        </label>
+        <select id="mode" className={inputCls} {...register("mode")}>
+          {AUTOMATION_MODE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value} className="bg-navy-950">
+              {opt.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div>
@@ -160,8 +241,19 @@ export function AutomationForm({
           id="webhookUrl"
           className={inputCls}
           placeholder="https://n8n.ismaelcode.dev.br/webhook/..."
+          disabled={!isAdmin}
           {...register("webhookUrl")}
         />
+        {!isAdmin && (
+          <p className="mt-1 text-xs text-navy-100/40">
+            Só administradores podem ver e alterar o webhook.
+          </p>
+        )}
+        {webhookRequired && (
+          <p className="mt-1 text-xs text-navy-100/40">
+            Obrigatório quando o modo é Webhook ou Híbrido.
+          </p>
+        )}
         {errors.webhookUrl && (
           <p className="mt-1 text-xs text-red-400">
             {errors.webhookUrl.message}
@@ -206,6 +298,36 @@ export function AutomationForm({
         />
         Ativa
       </label>
+
+      {isEdit && (
+        <div className="rounded-lg border border-white/10 bg-white/5 p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-navy-100/70">
+                Testar conexão
+              </p>
+              <p className="text-xs text-navy-100/40">
+                Envia um evento de teste ao webhook, sem publicar/executar nada.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={testConnection}
+              disabled={testing}
+              className="shrink-0 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+            >
+              {testing ? "Testando..." : "Testar conexão"}
+            </button>
+          </div>
+          {testResult && (
+            <p
+              className={`mt-2 text-xs ${testResult.ok ? "text-emerald-300" : "text-red-400"}`}
+            >
+              {testResult.message}
+            </p>
+          )}
+        </div>
+      )}
 
       {serverError && (
         <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">

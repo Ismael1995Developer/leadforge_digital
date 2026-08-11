@@ -16,6 +16,6 @@ export default defineConfig({
     },
   },
   test: {
-    exclude: [...configDefaults.exclude, "gateway/**"],
+    exclude: [...configDefaults.exclude, "gateway/**", "e2e/**"],
   },
 });

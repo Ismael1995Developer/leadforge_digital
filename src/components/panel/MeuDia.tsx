@@ -199,9 +199,13 @@ function RadarSection({
 export function MeuDia({
   userName,
   space,
+  embedded = false,
 }: {
   userName: string;
   space: SpaceConfig;
+  /** Sem cabeçalho/padding de página próprio — usado dentro do Dashboard
+   *  unificado, que já controla título de seção e espaçamento. */
+  embedded?: boolean;
 }) {
   const router = useRouter();
   const [data, setData] = useState<MeuDiaResult | null>(null);
@@ -244,18 +248,8 @@ export function MeuDia({
       : []),
   ];
 
-  return (
-    <div className="p-4 sm:p-6 lg:p-8">
-      <div className="mb-6">
-        <div className="mb-1 flex items-center gap-3">
-          <Sun className={`h-6 w-6 ${space.accent.text}`} />
-          <h1 className="text-2xl font-bold text-white">{space.nav.home}</h1>
-        </div>
-        <p className="ml-9 text-sm text-navy-100/50">
-          Bom trabalho, {userName} — aqui está o foco de hoje.
-        </p>
-      </div>
-
+  const body = (
+    <>
       {/* KPIs */}
       <div
         className={`mb-6 grid grid-cols-2 gap-3 ${hasNextActions ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}
@@ -320,6 +314,23 @@ export function MeuDia({
           )}
         </>
       )}
+    </>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8">
+      <div className="mb-6">
+        <div className="mb-1 flex items-center gap-3">
+          <Sun className={`h-6 w-6 ${space.accent.text}`} />
+          <h1 className="text-2xl font-bold text-white">{space.nav.home}</h1>
+        </div>
+        <p className="ml-9 text-sm text-navy-100/50">
+          Bom trabalho, {userName} — aqui está o foco de hoje.
+        </p>
+      </div>
+      {body}
     </div>
   );
 }

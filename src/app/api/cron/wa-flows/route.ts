@@ -40,7 +40,11 @@ export async function POST(req: NextRequest) {
       try {
         await gwJson<{ message: WaMessage }>(`/sessions/${job.account}/send`, {
           method: "POST",
-          body: JSON.stringify({ jid: job.jid, text: job.text }),
+          body: JSON.stringify({
+            jid: job.jid,
+            text: job.text,
+            sender: { type: "flow", automationId: job.flowId },
+          }),
         });
         sent++;
       } catch (err) {

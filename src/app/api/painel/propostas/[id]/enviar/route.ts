@@ -17,9 +17,9 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function POST(_req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
     const { id } = await params;
-    const proposal = await sendProposal(id);
+    const proposal = await sendProposal(id, undefined, user.id);
     return NextResponse.json({ proposal });
   } catch (error) {
     return handleApiError(error);

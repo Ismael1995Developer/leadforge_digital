@@ -1,0 +1,33 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getCurrentTenantId } from "@/lib/tenant/context";
+import { reorderStages } from "@/lib/crm/pipelines/repository";
+import { reorderStagesSchema } from "@/lib/crm/pipelines/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ id: string }> };
+
+/** PATCH — reordena as etapas do pipeline (drag-and-drop na tela de config, admin). */
+export async function PATCH(req: NextRequest, { params }: Params) {
+  try {
+    await requireAdmin();
+    const space = await getActiveSpaceId();
+    const tenantId = await getCurrentTenantId();
+    const { id } = await params;
+    const parsed = reorderStagesSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+    await reorderStages(tenantId, space, id, parsed.data.stageIds);
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

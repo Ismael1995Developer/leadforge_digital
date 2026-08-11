@@ -1,15 +1,15 @@
 import { Metadata } from "next";
 import { Container } from "../../../components/ui/Container";
 import { Section } from "../../../components/ui/Section";
+import { EMPRESA } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Política de Cookies - José Ismael Correia",
+  // Antes trazia a identidade antiga do portfólio pessoal ("José Ismael
+  // Correia"), divergindo da marca do restante do site.
+  title: "Política de Cookies",
   description:
-    "Saiba como utilizamos cookies em nosso site para melhorar sua experiência de navegação.",
-  robots: {
-    index: true,
-    follow: true,
-  },
+    "Como a LeadForge Digital usa cookies neste site: quais tipos são utilizados, para que servem e como você pode gerenciar suas preferências.",
+  alternates: { canonical: "/politicas/cookies" },
 };
 
 export default function PoliticaCookies() {
@@ -69,7 +69,7 @@ export default function PoliticaCookies() {
                     usuário.
                   </p>
                   <p className="text-sm text-zinc-500 dark:text-zinc-500">
-                    <strong>Ferramentas:</strong> Google Analytics, Hotjar
+                    <strong>Ferramentas:</strong> Google Analytics
                   </p>
                 </div>
 
@@ -83,8 +83,8 @@ export default function PoliticaCookies() {
                     interesses.
                   </p>
                   <p className="text-sm text-zinc-500 dark:text-zinc-500">
-                    <strong>Ferramentas:</strong> Google Ads, Facebook Pixel,
-                    LinkedIn Insight
+                    <strong>Ferramentas:</strong> Meta Pixel (Facebook e
+                    Instagram)
                   </p>
                 </div>
 
@@ -93,12 +93,13 @@ export default function PoliticaCookies() {
                     ⚙️ Cookies Funcionais
                   </h3>
                   <p className="text-zinc-600 dark:text-zinc-400 mb-2">
-                    Permitem funcionalidades avançadas como chat ao vivo,
-                    formulários interativos e personalização da interface do
-                    usuário.
+                    Guardam escolhas suas para que o site se comporte do mesmo
+                    jeito na próxima visita.
                   </p>
                   <p className="text-sm text-zinc-500 dark:text-zinc-500">
-                    <strong>Ferramentas:</strong> Intercom, Typeform, Calendly
+                    <strong>Ferramentas:</strong> armazenamento local do próprio
+                    site (preferência de tema claro/escuro e suas preferências
+                    de cookies). Nenhum serviço de terceiros.
                   </p>
                 </div>
               </div>
@@ -113,12 +114,36 @@ export default function PoliticaCookies() {
                 momento:
               </p>
               <ul className="list-disc list-inside text-zinc-600 dark:text-zinc-400 space-y-2">
-                <li>Use o banner de cookies que aparece na primeira visita</li>
-                <li>Acesse as configurações de cookies no rodapé do site</li>
                 <li>
-                  Configure seu navegador para bloquear ou aceitar cookies
+                  Configure seu navegador para bloquear ou apagar cookies —
+                  todos os navegadores permitem isso, por site ou no geral
                 </li>
-                <li>Use ferramentas de opt-out fornecidas por terceiros</li>
+                <li>
+                  Desative o Google Analytics em qualquer site instalando o{" "}
+                  <a
+                    href="https://tools.google.com/dlpage/gaoptout"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline underline-offset-2 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    complemento oficial de desativação
+                  </a>
+                </li>
+                <li>
+                  Ajuste o que a Meta pode usar para anúncios nas{" "}
+                  <a
+                    href="https://www.facebook.com/adpreferences"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline underline-offset-2 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    preferências de anúncios da sua conta
+                  </a>
+                </li>
+                <li>
+                  Fale com a gente pelos contatos no fim desta página para
+                  exercer qualquer direito previsto na LGPD
+                </li>
               </ul>
             </Section>
 
@@ -140,17 +165,8 @@ export default function PoliticaCookies() {
                     comportamento
                   </li>
                   <li>
-                    <strong>Google Ads:</strong> Publicidade direcionada
-                  </li>
-                  <li>
-                    <strong>Facebook Pixel:</strong> Rastreamento de conversões
-                  </li>
-                  <li>
-                    <strong>LinkedIn Insight:</strong> Análise de público
-                    profissional
-                  </li>
-                  <li>
-                    <strong>Hotjar:</strong> Análise de experiência do usuário
+                    <strong>Meta Pixel:</strong> Medição de conversões e público
+                    dos anúncios no Facebook e Instagram
                   </li>
                 </ul>
               </div>
@@ -177,9 +193,9 @@ export default function PoliticaCookies() {
                 Alterações nesta política
               </h2>
               <p className="text-zinc-600 dark:text-zinc-400 mb-4">
-                Podemos atualizar esta política de cookies periodicamente.
-                Quando isso acontecer, notificaremos você através de um banner
-                no site ou por email.
+                Podemos atualizar esta política de cookies periodicamente. As
+                mudanças passam a valer assim que publicadas nesta página — a
+                data de atualização abaixo sempre reflete a versão vigente.
               </p>
               <p className="text-sm text-zinc-500 dark:text-zinc-500">
                 <strong>Última atualização:</strong>{" "}
@@ -197,14 +213,27 @@ export default function PoliticaCookies() {
               </p>
               <div className="bg-zinc-50 dark:bg-zinc-800 p-6 rounded-lg">
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  <strong>Email:</strong> contato@ismaelcode.dev.br
+                  <strong>Email:</strong>{" "}
+                  <a
+                    href={`mailto:${EMPRESA.email}`}
+                    className="underline underline-offset-2 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    {EMPRESA.email}
+                  </a>
                 </p>
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  <strong>WhatsApp:</strong> (54) 99149-2210
+                  <strong>WhatsApp:</strong>{" "}
+                  <a
+                    href={`https://wa.me/${EMPRESA.whatsapp}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline underline-offset-2 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    {EMPRESA.telefoneExibicao}
+                  </a>
                 </p>
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  <strong>Endereço:</strong> Rua Henrique Leonard, 645 - Caxias
-                  do Sul, RS
+                  <strong>Endereço:</strong> {EMPRESA.enderecoExibicao}
                 </p>
               </div>
             </Section>

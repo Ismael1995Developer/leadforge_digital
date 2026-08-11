@@ -1,5 +1,7 @@
-import nodemailer from "nodemailer";
+import nodemailer from "leadforge-nodemailer";
+import type { SendMailOptions, Transporter } from "nodemailer";
 import { getEmailConfig } from "./config";
+import { EMPRESA } from "@/lib/site";
 
 /**
  * Tipos para envio de e-mail
@@ -30,19 +32,19 @@ export interface EmailResult {
  * Classe para envio de e-mails via SMTP
  */
 class EmailSender {
-  private transporter: nodemailer.Transporter | null = null;
+  private transporter: Transporter | null = null;
 
   /**
    * Inicializar o transporter de e-mail
    */
-  private async getTransporter(): Promise<nodemailer.Transporter> {
+  private async getTransporter(): Promise<Transporter> {
     if (this.transporter) {
       return this.transporter;
     }
 
     const config = getEmailConfig();
 
-    this.transporter = nodemailer.createTransport({
+    const transporter = nodemailer.createTransport({
       host: config.host,
       port: config.port,
       secure: config.secure,
@@ -54,14 +56,15 @@ class EmailSender {
 
     // Verificar conexão
     try {
-      await this.transporter.verify();
+      await transporter.verify();
       console.log("✅ Servidor SMTP conectado com sucesso");
     } catch (error) {
       console.error("❌ Erro ao verificar conexão SMTP:", error);
       throw new Error("Não foi possível conectar ao servidor de e-mail");
     }
 
-    return this.transporter;
+    this.transporter = transporter;
+    return transporter;
   }
 
   /**
@@ -72,7 +75,7 @@ class EmailSender {
       const transporter = await this.getTransporter();
       const config = getEmailConfig();
 
-      const mailOptions: nodemailer.SendMailOptions = {
+      const mailOptions: SendMailOptions = {
         from: `${config.from.name} <${config.from.address}>`,
         to: Array.isArray(options.to) ? options.to.join(", ") : options.to,
         subject: options.subject,
@@ -238,14 +241,14 @@ export const emailTemplates = {
             
             <p style="color: #555;">
               Enquanto isso, você pode nos contatar diretamente pelo WhatsApp:
-              <a href="https://wa.me/5554991492210" style="color: #667eea; text-decoration: none;">(54) 99149-2210</a>
+              <a href="https://wa.me/${EMPRESA.whatsapp}" style="color: #667eea; text-decoration: none;">${EMPRESA.telefoneExibicao}</a>
             </p>
-            
+
             <div style="margin-top: 30px; padding: 15px; background: #fff; border-radius: 5px; text-align: center;">
               <p style="margin: 0; color: #777; font-size: 12px;">
                 Atenciosamente,<br>
-                <strong>José Ismael Correia</strong><br>
-                Desenvolvedor Front-end & Analista de Sistemas
+                <strong>${EMPRESA.nome}</strong><br>
+                Marketing digital, sites e automação
               </p>
             </div>
           </div>

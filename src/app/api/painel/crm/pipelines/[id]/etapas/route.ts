@@ -1,0 +1,33 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getCurrentTenantId } from "@/lib/tenant/context";
+import { createStage } from "@/lib/crm/pipelines/repository";
+import { createStageSchema } from "@/lib/crm/pipelines/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ id: string }> };
+
+/** POST /api/painel/crm/pipelines/[id]/etapas — cria uma etapa no pipeline (admin). */
+export async function POST(req: NextRequest, { params }: Params) {
+  try {
+    await requireAdmin();
+    const space = await getActiveSpaceId();
+    const tenantId = await getCurrentTenantId();
+    const { id } = await params;
+    const parsed = createStageSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+    const stage = await createStage(tenantId, space, id, parsed.data);
+    return NextResponse.json({ stage }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

@@ -32,6 +32,7 @@ import {
   type WaContact,
   type WaLinkPreview,
   type WaMessage,
+  type WaMessageSender,
   type WaMessageType,
   type WaPresenceValue,
 } from "./types";
@@ -925,8 +926,15 @@ export class WaSession {
     this.emit({ type: "presence", chatId: u.id, presence });
   }
 
-  /** Envia uma mensagem de texto. Lança se a sessão não estiver conectada. */
-  async send(jidInput: string, text: string, quotedId?: string): Promise<WaMessage> {
+  /** Envia uma mensagem de texto. Lança se a sessão não estiver conectada.
+   *  `sender` identifica quem/o que está mandando (atendente, resposta
+   *  automática, fluxo) — ausente = sem autoria marcada (chamador antigo). */
+  async send(
+    jidInput: string,
+    text: string,
+    quotedId?: string,
+    sender?: WaMessageSender,
+  ): Promise<WaMessage> {
     if (!this.sock || this.status !== "connected") {
       throw new Error("Sessão não conectada");
     }
@@ -947,6 +955,7 @@ export class WaSession {
       text,
       type: "text",
       ...quotedMeta,
+      ...senderFields(sender),
     };
     if (sent) this.cacheRaw(waMsg.id, sent);
     this.store.addMessage(waMsg);
@@ -1445,7 +1454,9 @@ export class WaSession {
     if (now - (this.autoRepliedAt.get(jid) ?? 0) < AUTO_REPLY_COOLDOWN_MS) return;
     this.autoRepliedAt.set(jid, now);
     try {
-      await this.send(jid, this.config.autoReplyText);
+      await this.send(jid, this.config.autoReplyText, undefined, {
+        type: "auto_reply",
+      });
     } catch {
       /* offline/erro — ignora */
     }
@@ -1486,6 +1497,25 @@ export class WaSession {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Campos de autoria a mesclar num `WaMessage` de saída — `sender` ausente
+ * (chamador antigo, ou mensagem sem autoria marcada) vira os 4 campos
+ * `undefined`, nunca lança.
+ */
+export function senderFields(sender?: WaMessageSender): {
+  senderUserId?: string;
+  senderName?: string;
+  senderType?: WaMessageSender["type"];
+  automationId?: string;
+} {
+  return {
+    senderUserId: sender?.userId,
+    senderName: sender?.userName,
+    senderType: sender?.type,
+    automationId: sender?.automationId,
+  };
+}
 
 /**
  * Resolve as WAMessageKey das mensagens recebidas (não-nossas) de uma lista,

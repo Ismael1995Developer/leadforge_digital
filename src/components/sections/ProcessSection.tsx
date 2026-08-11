@@ -60,7 +60,7 @@ export function ProcessSection() {
     <Section id="como-funciona" background="dark" className="py-20">
       <Container>
         <div className="max-w-7xl mx-auto">
-          <div className="text-center mb-16 animate-fade-in-up">
+          <div className="text-center mb-16">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-cyan-500/10 border border-cyan-500/20 mb-6 backdrop-blur-sm">
               <CheckCircle2 className="h-4 w-4 text-cyan-400" />
               <span className="text-sm font-semibold text-cyan-400">
@@ -74,7 +74,7 @@ export function ProcessSection() {
                 previsível
               </span>
             </h2>
-            <p className="text-xl text-zinc-400 max-w-3xl mx-auto leading-relaxed">
+            <p className="text-xl text-zinc-300 max-w-3xl mx-auto leading-relaxed">
               Um processo de crescimento digital em 5 etapas: do diagnóstico à
               otimização contínua, com transparência e resultados a cada mês.
             </p>
@@ -87,11 +87,7 @@ export function ProcessSection() {
               {steps.map((step, index) => {
                 const Icon = step.icon;
                 return (
-                  <div
-                    key={index}
-                    className="relative animate-fade-in-up"
-                    style={{ animationDelay: `${index * 0.15}s` }}
-                  >
+                  <div key={index} className="relative">
                     <div className="absolute -top-4 left-1/2 transform -translate-x-1/2 z-10 lg:relative lg:top-0 lg:left-0 lg:transform-none lg:mb-4">
                       <div
                         className={`w-12 h-12 rounded-full bg-gradient-to-br ${step.color} flex items-center justify-center border-4 border-navy-950 shadow-lg`}
@@ -112,7 +108,7 @@ export function ProcessSection() {
                         <h3 className="text-lg font-bold text-white mb-3">
                           {step.title}
                         </h3>
-                        <p className="text-sm text-zinc-300 leading-relaxed">
+                        <p className="text-sm text-zinc-200 leading-relaxed">
                           {step.description}
                         </p>
                       </CardContent>
@@ -123,11 +119,8 @@ export function ProcessSection() {
             </div>
           </div>
 
-          <div
-            className="mt-16 text-center animate-fade-in-up"
-            style={{ animationDelay: "0.75s" }}
-          >
-            <p className="text-lg text-zinc-400 mb-4">
+          <div className="mt-16 text-center">
+            <p className="text-lg text-zinc-300 mb-4">
               Quer saber mais sobre como trabalhamos?
             </p>
             <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-cyan-500/20 to-orange-500/20 border border-cyan-500/30 backdrop-blur-sm">

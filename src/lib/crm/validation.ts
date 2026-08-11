@@ -37,10 +37,30 @@ const optNum = z.preprocess((v) => {
   return Number.isFinite(n) ? n : undefined;
 }, z.number().nonnegative("Valor inválido").optional());
 
+const DEAL_TEMPERATURE_VALUES = ["COLD", "WARM", "HOT"] as const;
+
+const optProbability = z.preprocess(
+  (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
+  z.number().int().min(0).max(100).optional().nullable(),
+);
+
 const dealObject = z.object({
   title: z.string().trim().min(2, "Informe um título").max(200),
   clientId: optStr(40),
+  contactId: optStr(40),
+  assigneeId: optStr(40),
+  // Legado: aceito por compatibilidade (ex.: lib/propostas/repository.ts cria
+  // Deal informando só `stage`) — o repositório resolve pipelineId/stageId a
+  // partir dele quando pipelineId/stageId não vêm explícitos. Novo formulário
+  // já manda stageId direto.
   stage: z.preprocess(emptyToUndef, z.enum(DEAL_STAGE_VALUES).optional()),
+  pipelineId: optStr(40),
+  stageId: optStr(40),
+  temperature: z.preprocess(
+    emptyToUndef,
+    z.enum(DEAL_TEMPERATURE_VALUES).optional().nullable(),
+  ),
+  probability: optProbability,
   estimatedValue: optNum,
   budgetMonthly: optNum,
   source: optStr(120),
@@ -48,13 +68,19 @@ const dealObject = z.object({
   nextAction: optStr(280),
   nextActionAt: optDate,
   lossReason: optStr(280),
+  lossReasonId: optStr(40),
+  objectionId: optStr(40),
+  tagNames: z
+    .array(z.string().trim().min(1).max(40))
+    .max(20, "No máximo 20 tags")
+    .optional(),
 });
 
 export const createDealSchema = dealObject;
 export const updateDealSchema = dealObject.partial();
 
 export const moveDealSchema = z.object({
-  stage: z.enum(DEAL_STAGE_VALUES),
+  stageId: z.string().min(1),
   position: z.number().int().nonnegative(),
 });
 

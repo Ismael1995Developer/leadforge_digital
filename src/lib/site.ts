@@ -1,0 +1,271 @@
+/**
+ * Identidade pública da LeadForge Digital — fonte ÚNICA de verdade para NAP
+ * (nome, endereço, telefone), perfis sociais e dados estruturados.
+ *
+ * Existia divergência real entre o JSON-LD do layout, o rodapé e as páginas
+ * de políticas: e-mails diferentes, endereços diferentes e o telefone escrito
+ * com DDI e DDD trocados ("(55) 54 ...", em vez de "(54) ...").
+ * NAP inconsistente derruba SEO local e confunde mecanismos generativos, que
+ * cruzam esses dados pra decidir se a entidade é confiável. Tudo que for
+ * exibido publicamente ou emitido em JSON-LD deve sair daqui.
+ *
+ * Produto/planos continuam em src/content/plataforma.ts — o telefone é
+ * derivado de PLATAFORMA.whatsapp pra não abrir uma segunda fonte.
+ */
+
+import { PLATAFORMA } from "@/content/plataforma";
+
+/** Domínio canônico, sem barra final (usado para montar URLs absolutas). */
+export const SITE_URL = "https://leadforgedigital.com.br";
+
+/** Monta uma URL absoluta a partir de um path interno ("/servicos" → "https://…/servicos"). */
+export function absoluteUrl(path = "/"): string {
+  return new URL(path, SITE_URL).toString();
+}
+
+/**
+ * Dados cadastrais da empresa.
+ *
+ * Só entram aqui informações verificadas no próprio projeto. Campos que
+ * dependem de confirmação comercial ficam explicitamente vazios em vez de
+ * receberem um valor inventado.
+ */
+export const EMPRESA = {
+  nome: "LeadForge Digital",
+  descricao:
+    "Agência de marketing digital especializada em pequenos negócios: tráfego pago, criação de sites, CRM, automação de WhatsApp com IA e SEO local em Caxias do Sul e na Serra Gaúcha.",
+  url: SITE_URL,
+  logo: absoluteUrl("/logo-leadforge.png"),
+  imagem: absoluteUrl("/og-image.jpg"),
+
+  /**
+   * E-mail publicado no site (rodapé, contato e políticas).
+   * O site publicava `contato@ismaelcode.dev.br`, herdado do portfólio
+   * pessoal, enquanto o cadastro da empresa usava este — confirmado como o
+   * correto pelo responsável em 01/08/2026.
+   */
+  email: "contato@leadforgedigital.com.br",
+
+  /** Telefone no formato E.164 exigido pelo schema.org. */
+  telefone: `+${PLATAFORMA.whatsapp.slice(0, 2)}-${PLATAFORMA.whatsapp.slice(2, 4)}-${PLATAFORMA.whatsapp.slice(4, 9)}-${PLATAFORMA.whatsapp.slice(9)}`,
+  /** Mesmo número em formato de leitura, para exibir na interface. */
+  telefoneExibicao: `(${PLATAFORMA.whatsapp.slice(2, 4)}) ${PLATAFORMA.whatsapp.slice(4, 9)}-${PLATAFORMA.whatsapp.slice(9)}`,
+  /** Número no formato aceito pelo wa.me. */
+  whatsapp: PLATAFORMA.whatsapp,
+
+  /**
+   * Endereço confirmado pelo responsável em 01/08/2026. O projeto tinha um
+   * segundo endereço conflitante ("Rua Henrique Leonard, 645 — CEP
+   * 95020-000"), herdado do portfólio pessoal antigo e exibido na página de
+   * cookies; foi descartado.
+   *
+   * Pendente: o número do logradouro, que não consta em nenhum lugar do
+   * projeto. Sem ele o `streetAddress` fica incompleto para o Google Business
+   * Profile — completar quando disponível.
+   */
+  endereco: {
+    rua: "Rua Santo Dalfovo",
+    cidade: "Caxias do Sul",
+    estado: "RS",
+    estadoExtenso: "Rio Grande do Sul",
+    cep: "95080-330",
+    pais: "BR",
+  },
+
+  geo: { latitude: -29.1678, longitude: -51.1794 },
+
+  /** Endereço em uma linha, para exibir na interface. */
+  get enderecoExibicao(): string {
+    return `${this.endereco.rua} — ${this.endereco.cidade}, ${this.endereco.estado}`;
+  },
+
+  /** Perfis oficiais — sinal de autoridade para busca e para respostas de IA. */
+  perfis: [
+    "https://www.instagram.com/leadforge_digitalbrasil/",
+    "https://www.linkedin.com/in/joseismaelcorreia/",
+  ],
+
+  atendimento: {
+    dias: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+    abre: "08:00",
+    fecha: "18:00",
+  },
+} as const;
+
+/** Cidade/região atendidas — usadas em metadados e em areaServed. */
+export const AREA_ATENDIDA = {
+  cidade: EMPRESA.endereco.cidade,
+  regiao: "Serra Gaúcha",
+  estado: EMPRESA.endereco.estadoExtenso,
+  pais: "Brasil",
+} as const;
+
+/* -------------------------------------------------------------------------- */
+/*                              Dados estruturados                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * @id estáveis: permitem que os schemas das páginas referenciem a organização
+ * em vez de repetir (e potencialmente divergir) os dados dela.
+ */
+export const SCHEMA_IDS = {
+  organizacao: `${SITE_URL}/#organization`,
+  site: `${SITE_URL}/#website`,
+} as const;
+
+/**
+ * A organização como entidade local. LocalBusiness é usado (em vez de
+ * Organization puro) porque há endereço, telefone e horário de atendimento
+ * reais — sem esses dados o tipo não se sustentaria.
+ */
+export const organizacaoSchema = {
+  "@context": "https://schema.org",
+  "@type": ["LocalBusiness", "ProfessionalService"],
+  "@id": SCHEMA_IDS.organizacao,
+  name: EMPRESA.nome,
+  url: EMPRESA.url,
+  logo: EMPRESA.logo,
+  image: EMPRESA.imagem,
+  email: EMPRESA.email,
+  telephone: EMPRESA.telefone,
+  description: EMPRESA.descricao,
+  sameAs: [...EMPRESA.perfis],
+  address: {
+    "@type": "PostalAddress",
+    streetAddress: EMPRESA.endereco.rua,
+    addressLocality: EMPRESA.endereco.cidade,
+    addressRegion: EMPRESA.endereco.estado,
+    postalCode: EMPRESA.endereco.cep,
+    addressCountry: EMPRESA.endereco.pais,
+  },
+  geo: {
+    "@type": "GeoCoordinates",
+    latitude: EMPRESA.geo.latitude,
+    longitude: EMPRESA.geo.longitude,
+  },
+  areaServed: [
+    { "@type": "City", name: AREA_ATENDIDA.cidade },
+    { "@type": "State", name: AREA_ATENDIDA.estado },
+    { "@type": "Country", name: AREA_ATENDIDA.pais },
+  ],
+  openingHoursSpecification: [
+    {
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: [...EMPRESA.atendimento.dias],
+      opens: EMPRESA.atendimento.abre,
+      closes: EMPRESA.atendimento.fecha,
+    },
+  ],
+  knowsAbout: [
+    "Marketing Digital",
+    "Tráfego Pago",
+    "Google Ads",
+    "Meta Ads",
+    "SEO Local",
+    "Criação de Sites",
+    "CRM",
+    "Automação de WhatsApp",
+    "Inteligência Artificial para Atendimento",
+    "Automação de Processos",
+  ],
+} as const;
+
+/** O site como entidade, ligado à organização que o publica. */
+export const websiteSchema = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "@id": SCHEMA_IDS.site,
+  url: EMPRESA.url,
+  name: EMPRESA.nome,
+  description: EMPRESA.descricao,
+  inLanguage: "pt-BR",
+  publisher: { "@id": SCHEMA_IDS.organizacao },
+} as const;
+
+/* -------------------------------------------------------------------------- */
+/*                          Construtores por página                            */
+/* -------------------------------------------------------------------------- */
+
+export interface Breadcrumb {
+  nome: string;
+  /** Path interno, ex.: "/servicos/gestor-trafego". */
+  path: string;
+}
+
+/**
+ * BreadcrumbList a partir da trilha da página. O Google usa isso pra exibir a
+ * hierarquia no lugar da URL crua no resultado de busca.
+ */
+export function breadcrumbSchema(trilha: readonly Breadcrumb[]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: trilha.map((item, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      name: item.nome,
+      item: absoluteUrl(item.path),
+    })),
+  };
+}
+
+/**
+ * Service prestado pela organização. `serviceType` deve descrever o serviço
+ * como alguém o buscaria — é o que conecta a página à intenção de busca.
+ */
+export function servicoSchema(params: {
+  nome: string;
+  descricao: string;
+  path: string;
+  serviceType: string;
+  /** Itens realmente entregues, exibidos na página. */
+  inclui?: readonly string[];
+}) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Service",
+    name: params.nome,
+    description: params.descricao,
+    url: absoluteUrl(params.path),
+    serviceType: params.serviceType,
+    provider: { "@id": SCHEMA_IDS.organizacao },
+    areaServed: [
+      { "@type": "City", name: AREA_ATENDIDA.cidade },
+      { "@type": "State", name: AREA_ATENDIDA.estado },
+      { "@type": "Country", name: AREA_ATENDIDA.pais },
+    ],
+    ...(params.inclui?.length
+      ? {
+          hasOfferCatalog: {
+            "@type": "OfferCatalog",
+            name: `O que está incluído — ${params.nome}`,
+            itemListElement: params.inclui.map((item) => ({
+              "@type": "Offer",
+              itemOffered: { "@type": "Service", name: item },
+            })),
+          },
+        }
+      : {}),
+  };
+}
+
+export interface PerguntaFrequente {
+  pergunta: string;
+  resposta: string;
+}
+
+/**
+ * FAQPage. Só deve ser emitido quando as perguntas e respostas estão de fato
+ * visíveis na página — schema de FAQ oculto é violação de diretriz do Google.
+ */
+export function faqSchema(perguntas: readonly PerguntaFrequente[]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: perguntas.map((item) => ({
+      "@type": "Question",
+      name: item.pergunta,
+      acceptedAnswer: { "@type": "Answer", text: item.resposta },
+    })),
+  };
+}

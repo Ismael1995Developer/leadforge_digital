@@ -15,9 +15,11 @@ import type {
   WaInboxDetails,
   WaInboxNote,
   WaInboxSettings,
+  WaInboxMetrics,
   WaInboxStatus,
   WaMessage,
 } from "./types";
+import type { WaDepartmentDTO } from "./departments/types";
 
 /**
  * Erro de uma rota do painel. Carrega o `code` do gateway (ex.:
@@ -218,6 +220,18 @@ export async function deleteInboxNote(
   );
 }
 
+/** Departamentos/fila ativos do espaço — mesmo campo de `WaInboxConversation.department`. */
+export async function fetchDepartments(
+  account: string,
+): Promise<WaDepartmentDTO[]> {
+  const data = await toJson<{ departments: WaDepartmentDTO[] }>(
+    await fetch(
+      `/api/painel/whatsapp/departments?space=${encodeURIComponent(account)}`,
+    ),
+  );
+  return data.departments;
+}
+
 export async function fetchInboxSettings(
   account: string,
 ): Promise<WaInboxSettings> {
@@ -225,6 +239,20 @@ export async function fetchInboxSettings(
     await fetch(`${base(account)}/inbox/settings`),
   );
   return data.settings;
+}
+
+export async function fetchInboxMetrics(
+  account: string,
+  page = 1,
+  pageSize = 8,
+): Promise<WaInboxMetrics> {
+  const data = await toJson<{ metrics: WaInboxMetrics }>(
+    await fetch(
+      `${base(account)}/inbox/metrics?page=${page}&pageSize=${pageSize}`,
+      { cache: "no-store" },
+    ),
+  );
+  return data.metrics;
 }
 
 export async function saveInboxSettings(

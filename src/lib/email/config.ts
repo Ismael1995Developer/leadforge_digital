@@ -30,9 +30,12 @@ export function getEmailConfig(): EmailConfig {
   const secure = process.env.SMTP_SECURE !== "false"; // default true para porta 465
   const user = process.env.SMTP_USER || process.env.EMAIL_USER || "";
   const pass = process.env.SMTP_PASS || process.env.EMAIL_PASSWORD || "";
+  // Identidade da marca atual — antes caía em "José Ismael - Portfolio", nome
+  // do portfólio pessoal antigo, que aparecia como remetente para o cliente.
+  // Ambos continuam sobrescrevíveis por variável de ambiente.
   const fromEmail =
-    process.env.EMAIL_FROM || user || "contato@ismaelcode.dev.br";
-  const fromName = process.env.EMAIL_FROM_NAME || "José Ismael - Portfolio";
+    process.env.EMAIL_FROM || user || "contato@leadforgedigital.com.br";
+  const fromName = process.env.EMAIL_FROM_NAME || "LeadForge Digital";
 
   if (!user || !pass) {
     throw new Error(

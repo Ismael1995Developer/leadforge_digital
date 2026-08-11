@@ -12,7 +12,7 @@ type Params = { params: Promise<{ id: string }> };
 /** PATCH /api/painel/crm/[id]/mover — drag-and-drop: troca estágio + posição. */
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
     const { id } = await params;
     const body = await req.json();
     const parsed = moveDealSchema.safeParse(body);
@@ -22,7 +22,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         { status: 400 },
       );
     }
-    await moveDeal(id, parsed.data.stage, parsed.data.position);
+    await moveDeal(id, parsed.data.stageId, parsed.data.position, user.id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

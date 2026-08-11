@@ -98,8 +98,14 @@ export interface WaInboxConversation {
   tagNames: string[];
   lastInboundAt?: string;
   lastOutboundAt?: string;
+  firstInboundAt?: string;
+  firstResponseAt?: string;
+  firstResponseDueAt?: string;
+  resolutionDueAt?: string;
   lastAwayAt?: string;
   closedAt?: string;
+  reopenedCount: number;
+  lastReopenedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -143,14 +149,48 @@ export interface WaInboxSettings {
   awayMessage: string;
   timezone: string;
   businessHours: WaBusinessDay[];
+  firstResponseSlaMinutes: number;
+  resolutionSlaMinutes: number;
+}
+
+export interface WaInboxEvent {
+  id: string;
+  type: string;
+  actorId?: string;
+  actorName?: string;
+  payload?: unknown;
+  createdAt: string;
 }
 
 export interface WaInboxDetails {
   conversation: WaInboxConversation;
   notes: WaInboxNote[];
+  events: WaInboxEvent[];
   tags: WaInboxTag[];
   agents: WaInboxAgent[];
   settings: WaInboxSettings;
+}
+
+export interface WaInboxMetrics {
+  open: number;
+  waiting: number;
+  firstResponseSlaBreached: number;
+  resolutionSlaBreached: number;
+  averageFirstResponseMinutes: number | null;
+  averageResolutionMinutes: number | null;
+  reopenRate: number;
+  productivity: Array<{
+    key: string;
+    label: string;
+    open: number;
+    resolved: number;
+  }>;
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
 }
 
 /** Uma reação (emoji) de um participante a uma mensagem. */
@@ -195,7 +235,28 @@ export interface WaMessage {
   longitude?: number;
   locationName?: string;
   locationAddress?: string;
+  /** Só existe no cliente enquanto o envio está em voo — nunca vem do servidor. */
+  pending?: boolean;
+  /** Só existe no cliente quando o envio falhou — nunca vem do servidor. */
+  failed?: boolean;
+  /**
+   * Autoria (só em `fromMe: true`) — ausente em mensagens antigas, tratado
+   * como fallback na UI (nenhum rótulo), não como erro.
+   */
+  senderUserId?: string;
+  senderName?: string;
+  senderType?: WaMessageSenderType;
+  /** Id do `WaFlow`, quando `senderType === "flow"`. */
+  automationId?: string;
 }
+
+/** IA reservado — sem consumidor que envie mensagem de WhatsApp via IA hoje. */
+export type WaMessageSenderType =
+  | "agent"
+  | "auto_reply"
+  | "away_message"
+  | "flow"
+  | "ai";
 
 /** Presença ao vivo de alguém numa conversa. */
 export type WaPresenceValue =

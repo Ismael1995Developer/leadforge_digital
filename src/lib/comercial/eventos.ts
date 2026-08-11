@@ -13,14 +13,24 @@
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
-
-const TENANT_ID = "leadforge";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 
 /**
  * Eventos do fluxo. Gravado como String no banco (novos eventos não pedem
  * migration), mas tipado aqui para não virar texto solto no código.
  */
 export type CommercialEventType =
+  // Negócio (CRM Fase 1 — timeline do negócio, aba "Histórico")
+  | "deal.created"
+  | "deal.stage_changed"
+  | "deal.assignee_changed"
+  | "deal.temperature_changed"
+  | "deal.value_changed"
+  | "deal.contact_linked"
+  | "deal.objection_changed"
+  | "deal.whatsapp_sent"
+  | "deal.proposal_generated"
+  | "deal.followup_completed"
   // Proposta
   | "proposal.sent"
   | "proposal.accepted"
@@ -28,6 +38,8 @@ export type CommercialEventType =
   | "proposal.expired"
   | "proposal.cancelled"
   | "proposal.completed"
+  | "proposal.followups_created"
+  | "proposal.followups_cancelled"
   // Contrato
   | "contract.generation_blocked"
   | "contract.generated"
@@ -45,9 +57,11 @@ export type CommercialEventType =
   | "billing.cancel_failed";
 
 export interface CommercialEventInput {
+  tenantId?: string;
   space: string;
   type: CommercialEventType;
   message: string;
+  dealId?: string | null;
   proposalId?: string | null;
   contractId?: string | null;
   invoiceId?: string | null;
@@ -60,12 +74,14 @@ export async function logCommercialEvent(
   input: CommercialEventInput,
 ): Promise<void> {
   try {
+    const tenantId = input.tenantId ?? (await getCurrentTenantId());
     await prisma.commercialFlowEvent.create({
       data: {
-        tenantId: TENANT_ID,
+        tenantId,
         space: input.space,
         type: input.type,
         message: input.message,
+        dealId: input.dealId ?? null,
         proposalId: input.proposalId ?? null,
         contractId: input.contractId ?? null,
         invoiceId: input.invoiceId ?? null,
@@ -82,6 +98,7 @@ export interface CommercialFlowEventDTO {
   id: string;
   type: string;
   message: string;
+  dealId: string | null;
   proposalId: string | null;
   contractId: string | null;
   invoiceId: string | null;
@@ -90,19 +107,22 @@ export interface CommercialFlowEventDTO {
 
 /** Trilha de uma proposta e de todo o contrato/cobrança que saiu dela. */
 export async function listCommercialEvents(filters: {
+  dealId?: string;
   proposalId?: string;
   contractId?: string;
   invoiceId?: string;
   limit?: number;
 }): Promise<CommercialFlowEventDTO[]> {
   const or: Prisma.CommercialFlowEventWhereInput[] = [];
+  if (filters.dealId) or.push({ dealId: filters.dealId });
   if (filters.proposalId) or.push({ proposalId: filters.proposalId });
   if (filters.contractId) or.push({ contractId: filters.contractId });
   if (filters.invoiceId) or.push({ invoiceId: filters.invoiceId });
   if (or.length === 0) return [];
 
+  const tenantId = await getCurrentTenantId();
   const rows = await prisma.commercialFlowEvent.findMany({
-    where: { tenantId: TENANT_ID, OR: or },
+    where: { tenantId, OR: or },
     orderBy: { createdAt: "desc" },
     take: filters.limit ?? 100,
   });
@@ -110,6 +130,7 @@ export async function listCommercialEvents(filters: {
     id: row.id,
     type: row.type,
     message: row.message,
+    dealId: row.dealId,
     proposalId: row.proposalId,
     contractId: row.contractId,
     invoiceId: row.invoiceId,

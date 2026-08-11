@@ -58,16 +58,49 @@ const checklistItem = z.object({
   ),
 });
 
+const TASK_TYPE_VALUES = [
+  "TASK",
+  "CALL",
+  "MEETING",
+  "FOLLOW_UP",
+  "SEND_PROPOSAL",
+  "SEND_MESSAGE",
+  "VISIT",
+  "REMINDER",
+  "OTHER",
+] as const;
+
+const FOLLOW_UP_RESULT_VALUES = [
+  "RESPONDEU",
+  "PEDIU_RETORNO_DEPOIS",
+  "SEM_RESPOSTA",
+  "NUMERO_INVALIDO",
+  "SEM_INTERESSE",
+  "EM_ANALISE",
+  "PROPOSTA_ENVIADA",
+  "REUNIAO_MARCADA",
+] as const;
+
+const TASK_RECURRENCE_VALUES = [
+  "DAILY",
+  "WEEKLY",
+  "BIWEEKLY",
+  "MONTHLY",
+] as const;
+
 const taskObject = z.object({
   title: z.string().trim().min(2, "Informe um título").max(255),
   description: optStr(5000),
   clientId: optStr(40),
+  dealId: optStr(40),
+  contactId: optStr(40),
   assigneeId: optStr(40),
   status: z.preprocess(emptyToUndef, z.enum(TASK_STATUS_VALUES).optional()),
   priority: z.preprocess(
     emptyToUndef,
     z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
   ),
+  type: z.preprocess(emptyToUndef, z.enum(TASK_TYPE_VALUES).optional()),
   dueDate: optDateTime,
   nextAction: optStr(280),
   nextActionAt: optDateTime,
@@ -81,6 +114,23 @@ const taskObject = z.object({
     .int()
     .nonnegative()
     .max(100000)
+    .optional()
+    .nullable(),
+  // ---- CRM Fase 4: resultado, follow-up e recorrência (§9-10) ----
+  outcome: optStr(2000),
+  followUpResult: z.preprocess(
+    emptyToUndef,
+    z.enum(FOLLOW_UP_RESULT_VALUES).optional().nullable(),
+  ),
+  recurrence: z.preprocess(
+    emptyToUndef,
+    z.enum(TASK_RECURRENCE_VALUES).optional().nullable(),
+  ),
+  remindBeforeMinutes: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(43200)
     .optional()
     .nullable(),
   // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
@@ -100,6 +150,13 @@ export const updateTaskSchema = taskObject.partial();
 export const moveTaskSchema = z.object({
   status: z.enum(TASK_STATUS_VALUES),
   position: z.number().int().nonnegative(),
+});
+
+/** Concluir uma atividade de follow-up: resultado obrigatório + próximo contato opcional (CRM Fase 4, §10). */
+export const completeFollowUpSchema = z.object({
+  result: z.enum(FOLLOW_UP_RESULT_VALUES),
+  nextFollowUpAt: optDateTime,
+  nextFollowUpNote: optStr(280),
 });
 
 /**
@@ -148,3 +205,4 @@ export type TaskUpdateInput = z.infer<typeof updateTaskSchema>;
 export type TaskMoveInput = z.infer<typeof moveTaskSchema>;
 export type AddTimeInput = z.infer<typeof addTimeSchema>;
 export type EditTimeEntryInput = z.infer<typeof editTimeEntrySchema>;
+export type CompleteFollowUpInput = z.infer<typeof completeFollowUpSchema>;

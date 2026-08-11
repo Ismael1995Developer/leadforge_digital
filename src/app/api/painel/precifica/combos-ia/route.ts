@@ -10,6 +10,7 @@ import { handleApiError, ServiceUnavailableError } from "@/lib/api";
 import { z } from "zod";
 import { listServices } from "@/lib/comercial/repository";
 import { aiConfigured, generateCombos } from "@/lib/precifica/combo-ai";
+import { getTenantAiPolicy } from "@/lib/ai/policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,8 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   try {
     await requireAuth();
-    if (!aiConfigured()) {
+    const aiPolicy = await getTenantAiPolicy();
+    if (!aiPolicy.enabled || !aiConfigured()) {
       throw new ServiceUnavailableError(
         "Geração por IA indisponível. Configure ANTHROPIC_API_KEY.",
       );

@@ -2,9 +2,86 @@
  * Tipos compartilhados do módulo de Tarefas/Kanban (LeadForge OS — Fase 1).
  */
 
-import type { Task, TaskStatus, Priority, ApprovalType } from "@prisma/client";
+import type {
+  Task,
+  TaskStatus,
+  Priority,
+  ApprovalType,
+  TaskType,
+  FollowUpResult,
+  TaskRecurrence,
+} from "@prisma/client";
 
-export type { TaskStatus, Priority, ApprovalType };
+export type {
+  TaskStatus,
+  Priority,
+  ApprovalType,
+  TaskType,
+  FollowUpResult,
+  TaskRecurrence,
+};
+
+/** Tipos de atividade (briefing CRM §9). */
+export const TASK_TYPES: TaskType[] = [
+  "TASK",
+  "CALL",
+  "MEETING",
+  "FOLLOW_UP",
+  "SEND_PROPOSAL",
+  "SEND_MESSAGE",
+  "VISIT",
+  "REMINDER",
+  "OTHER",
+];
+
+export const TASK_TYPE_LABELS: Record<TaskType, string> = {
+  TASK: "Tarefa",
+  CALL: "Ligação",
+  MEETING: "Reunião",
+  FOLLOW_UP: "Follow-up",
+  SEND_PROPOSAL: "Enviar proposta",
+  SEND_MESSAGE: "Enviar mensagem",
+  VISIT: "Visita",
+  REMINDER: "Lembrete",
+  OTHER: "Outra atividade",
+};
+
+/** Resultados de follow-up comercial (briefing CRM §10). */
+export const FOLLOW_UP_RESULTS: FollowUpResult[] = [
+  "RESPONDEU",
+  "PEDIU_RETORNO_DEPOIS",
+  "SEM_RESPOSTA",
+  "NUMERO_INVALIDO",
+  "SEM_INTERESSE",
+  "EM_ANALISE",
+  "PROPOSTA_ENVIADA",
+  "REUNIAO_MARCADA",
+];
+
+export const FOLLOW_UP_RESULT_LABELS: Record<FollowUpResult, string> = {
+  RESPONDEU: "Respondeu",
+  PEDIU_RETORNO_DEPOIS: "Pediu retorno depois",
+  SEM_RESPOSTA: "Sem resposta",
+  NUMERO_INVALIDO: "Número inválido",
+  SEM_INTERESSE: "Não possui interesse",
+  EM_ANALISE: "Em análise",
+  PROPOSTA_ENVIADA: "Proposta enviada",
+  REUNIAO_MARCADA: "Reunião marcada",
+};
+
+export const TASK_RECURRENCES: TaskRecurrence[] = [
+  "DAILY",
+  "WEEKLY",
+  "BIWEEKLY",
+  "MONTHLY",
+];
+
+export const TASK_RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
+  DAILY: "Diária",
+  WEEKLY: "Semanal",
+  BIWEEKLY: "Quinzenal",
+  MONTHLY: "Mensal",
+};
 
 export const APPROVAL_TYPES: ApprovalType[] = ["NONE", "INTERNAL", "CLIENT"];
 
@@ -126,13 +203,19 @@ export interface TaskDTO
   dependsOnTitle?: string | null;
   /** True quando há dependência e ela ainda não está num status "concluído" do espaço. */
   blockedByDependency?: boolean;
+  /** Nome do contato do CRM vinculado (quando houver). */
+  contactName?: string | null;
 }
 
 export interface TaskListFilters {
   q?: string;
   status?: TaskStatus;
   clientId?: string;
+  /** Negócio do CRM ao qual a atividade pertence (aba "Tarefas" do detalhe do negócio). */
+  dealId?: string;
   priority?: Priority;
+  type?: TaskType;
+  assigneeId?: string;
 }
 
 /** Board agrupado por status (uma lista ordenada por posição em cada coluna). */
@@ -185,6 +268,8 @@ export interface TaskBoardFilters {
   status: TaskStatus[];
   priority: Priority[];
   assigneeId: string[];
+  /** Tipo de atividade — vazio = todos. Filtrar por FOLLOW_UP dá a "fila de follow-up" (briefing §10). */
+  type: TaskType[];
   tags: string[];
   createdFrom?: string;
   createdTo?: string;
@@ -203,6 +288,7 @@ export const EMPTY_BOARD_FILTERS: TaskBoardFilters = {
   status: [],
   priority: [],
   assigneeId: [],
+  type: [],
   tags: [],
   createdFrom: undefined,
   createdTo: undefined,

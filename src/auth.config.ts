@@ -18,6 +18,7 @@ export const authConfig: NextAuthConfig = {
         token.spaces = (user as { spaces?: string[] }).spaces ?? [];
         token.whatsappSpaces =
           (user as { whatsappSpaces?: string[] }).whatsappSpaces ?? [];
+        token.tenantId = (user as { tenantId?: string }).tenantId;
       }
       return token;
     },
@@ -28,6 +29,8 @@ export const authConfig: NextAuthConfig = {
         (token.spaces as string[]) ?? [];
       (session.user as { whatsappSpaces?: string[] }).whatsappSpaces =
         (token.whatsappSpaces as string[]) ?? [];
+      (session.user as { tenantId?: string }).tenantId =
+        token.tenantId as string;
       return session;
     },
   },

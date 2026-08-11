@@ -1,11 +1,12 @@
 /**
- * Repositório do CRM — board por estágio, CRUD, soft delete e reordenação (DnD).
- * Escopado pelo espaço ativo.
+ * Repositório do CRM — board por etapa, CRUD, soft delete e reordenação (DnD).
+ * Escopado pelo espaço ativo. CRM Fase 2: etapas vêm do Pipeline configurável
+ * do espaço, não mais de um enum fixo — ver lib/crm/pipelines.
  */
 
 import { prisma } from "@/lib/prisma";
 import type { Deal, Prisma } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import { extractNeedsFromOnboarding, type NeedSignal } from "./necessidades";
@@ -15,16 +16,36 @@ import {
   type RecommendationResult,
 } from "@/lib/precifica/recomendacao";
 import {
-  DEAL_STAGES,
+  DEAL_STAGE_LABELS,
+  DEAL_TEMPERATURE_LABELS,
   type DealBoard,
   type DealDTO,
   type DealListFilters,
+  type DealStage,
 } from "./types";
 import type { DealCreateInput, DealUpdateInput } from "./validation";
+import { getDefaultPipeline, getPipeline } from "./pipelines/repository";
+import type { PipelineDTO, PipelineStageDTO } from "./pipelines/types";
+import { cancelProposalFollowUps } from "@/lib/comercial/follow-up";
+import {
+  logCommercialEvent,
+  listCommercialEvents,
+} from "@/lib/comercial/eventos";
+import { getCurrentTenantId } from "@/lib/tenant/context";
+import { triggerAutomationsByType } from "@/lib/automacoes/repository";
+import {
+  DEAL_CREATED_AUTOMATION_TYPE,
+  DEAL_WON_AUTOMATION_TYPE,
+  DEAL_LOST_AUTOMATION_TYPE,
+} from "@/lib/automacoes/types";
 
-const TENANT_ID = "leadforge";
-
-type DealWithClient = Deal & { client?: { companyName: string } | null };
+type DealWithRelations = Deal & {
+  client?: { companyName: string } | null;
+  contact?: { name: string } | null;
+  assignee?: { name: string } | null;
+  pipeline?: { name: string } | null;
+  pipelineStage?: { name: string; color: string | null } | null;
+};
 
 function dec(d: Prisma.Decimal | null): number | null {
   return d == null ? null : Number(d);
@@ -34,7 +55,7 @@ function toNeedsProfile(json: Prisma.JsonValue | null): NeedSignal[] | null {
   return Array.isArray(json) ? (json as unknown as NeedSignal[]) : null;
 }
 
-export function toDealDTO(d: DealWithClient): DealDTO {
+export function toDealDTO(d: DealWithRelations): DealDTO {
   return {
     ...d,
     estimatedValue: dec(d.estimatedValue),
@@ -44,12 +65,50 @@ export function toDealDTO(d: DealWithClient): DealDTO {
     createdAt: d.createdAt.toISOString(),
     updatedAt: d.updatedAt.toISOString(),
     deletedAt: d.deletedAt ? d.deletedAt.toISOString() : null,
+    wonAt: d.wonAt ? d.wonAt.toISOString() : null,
+    lostAt: d.lostAt ? d.lostAt.toISOString() : null,
     clientName: d.client?.companyName ?? null,
+    contactName: d.contact?.name ?? null,
+    assigneeName: d.assignee?.name ?? null,
+    pipelineName: d.pipeline?.name ?? null,
+    stageName: d.pipelineStage?.name ?? null,
+    stageColor: d.pipelineStage?.color ?? null,
   };
 }
 
+/**
+ * Objeção/motivo de perda são soft-FK (CrmCatalogItem, sem @relation do
+ * Prisma) — resolvidos em lote pra não virar N+1. Chamado depois de
+ * `toDealDTO` em todo ponto que devolve DealDTO pra fora do repositório.
+ */
+async function attachCatalogNames(deals: DealDTO[]): Promise<DealDTO[]> {
+  const ids = [
+    ...new Set(
+      deals
+        .flatMap((d) => [d.objectionId, d.lossReasonId])
+        .filter((v): v is string => Boolean(v)),
+    ),
+  ];
+  if (ids.length === 0) return deals;
+  const items = await prisma.crmCatalogItem.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, name: true },
+  });
+  const nameById = new Map(items.map((i) => [i.id, i.name]));
+  return deals.map((d) => ({
+    ...d,
+    objectionName: d.objectionId ? (nameById.get(d.objectionId) ?? null) : null,
+    lossReasonName: d.lossReasonId
+      ? (nameById.get(d.lossReasonId) ?? null)
+      : null,
+  }));
+}
+
 function toPrismaData(input: DealCreateInput | DealUpdateInput) {
-  const { nextActionAt, ...rest } = input;
+  // stage/pipelineId/stageId são resolvidos à parte (resolveStagePlacement) —
+  // excluídos daqui pra não conflitar com o valor calculado.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { nextActionAt, stage, pipelineId, stageId, ...rest } = input;
   return {
     ...rest,
     ...(nextActionAt !== undefined
@@ -58,20 +117,128 @@ function toPrismaData(input: DealCreateInput | DealUpdateInput) {
   };
 }
 
-const includeClient = {
+/**
+ * Marca `wonAt`/`lostAt` só na transição de entrada na categoria (CRM Fase
+ * 5 — KPIs comerciais). Reaberto e ganho de novo depois? `wonAt` avança pra
+ * data da nova vitória — o dado vale para a etapa atual, não a primeira vez.
+ */
+function wonLostAtPatch(
+  fromStage: DealStage,
+  toStage: DealStage,
+): Prisma.DealUncheckedUpdateInput {
+  if (fromStage === toStage) return {};
+  if (toStage === "WON") return { wonAt: new Date() };
+  if (toStage === "LOST") return { lostAt: new Date() };
+  return {};
+}
+
+/**
+ * Dispara a automação (n8n) do ciclo de vida do negócio (CRM Fase 6 —
+ * regras comerciais). Reaproveita `triggerAutomationsByType`, que já nunca
+ * lança e já registra o AutomationRun — aqui só decide o payload.
+ */
+async function notifyDealAutomation(
+  space: SpaceId,
+  type:
+    | typeof DEAL_CREATED_AUTOMATION_TYPE
+    | typeof DEAL_WON_AUTOMATION_TYPE
+    | typeof DEAL_LOST_AUTOMATION_TYPE,
+  deal: { id: string; title: string; clientName?: string | null },
+): Promise<void> {
+  await triggerAutomationsByType(space, type, {
+    dealId: deal.id,
+    title: deal.title,
+    clientName: deal.clientName ?? null,
+  });
+}
+
+const dealInclude = {
   client: { select: { companyName: true } },
+  contact: { select: { name: true } },
+  assignee: { select: { name: true } },
+  pipeline: { select: { name: true } },
+  pipelineStage: { select: { name: true, color: true } },
 } satisfies Prisma.DealInclude;
 
+/**
+ * Quando `lossReasonId` vem de um catálogo (DealForm/DealDetail selecionam,
+ * não digitam), espelha o nome no campo `lossReason` (texto livre legado) —
+ * assim qualquer lugar que ainda lê `lossReason` (ex.: aba "Visão geral" do
+ * detalhe) continua mostrando o motivo, sem precisar saber que existe um
+ * `lossReasonId` estruturado por trás.
+ */
+async function resolveLossReasonText(
+  lossReasonId: string | undefined,
+): Promise<string | undefined> {
+  if (!lossReasonId) return undefined;
+  const item = await prisma.crmCatalogItem.findUnique({
+    where: { id: lossReasonId },
+    select: { name: true },
+  });
+  return item?.name;
+}
+
+/**
+ * Resolve pipeline+etapa de destino a partir do input recebido (CRM Fase 2).
+ * Prioridade: `stageId` explícito > `stage` legado (casa por categoria no
+ * pipeline alvo) > etapa inicial do pipeline. `pipelineId` explícito >
+ * pipeline padrão do espaço. Devolve também o `stage` (enum) derivado da
+ * categoria da etapa escolhida — mantém DEAL_STAGE_LABELS/radar/follow-up
+ * funcionando sem mudança.
+ */
+async function resolveStagePlacement(
+  tenantId: string,
+  space: string,
+  input: { pipelineId?: string; stageId?: string; stage?: DealDTO["stage"] },
+  fallbackPipelineId?: string,
+): Promise<{ pipelineId: string; stageId: string; stage: DealDTO["stage"] }> {
+  const pipeline: PipelineDTO | null = input.pipelineId
+    ? await getPipeline(tenantId, space, input.pipelineId)
+    : fallbackPipelineId
+      ? await getPipeline(tenantId, space, fallbackPipelineId)
+      : await getDefaultPipeline(tenantId, space);
+  if (!pipeline) throw new NotFoundError("Pipeline não encontrado.");
+  if (pipeline.stages.length === 0) {
+    throw new BadRequestError("Este pipeline não tem etapas configuradas.");
+  }
+
+  let stage: PipelineStageDTO | undefined;
+  if (input.stageId) {
+    stage = pipeline.stages.find((s) => s.id === input.stageId);
+    if (!stage)
+      throw new BadRequestError("Etapa não pertence a este pipeline.");
+  } else if (input.stage) {
+    stage = pipeline.stages.find((s) => s.category === input.stage);
+  }
+  if (!stage) {
+    stage = pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
+  }
+
+  return { pipelineId: pipeline.id, stageId: stage.id, stage: stage.category };
+}
+
 export async function getBoard(
+  pipelineId: string | undefined,
   filters: DealListFilters = {},
 ): Promise<DealBoard> {
   const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
+  const pipeline = pipelineId
+    ? await getPipeline(tenantId, space, pipelineId)
+    : await getDefaultPipeline(tenantId, space);
+  if (!pipeline) throw new NotFoundError("Pipeline não encontrado.");
+
   const where: Prisma.DealWhereInput = {
-    tenantId: TENANT_ID,
+    tenantId,
     space,
+    pipelineId: pipeline.id,
     deletedAt: null,
   };
   if (filters.clientId) where.clientId = filters.clientId;
+  if (filters.assigneeId) where.assigneeId = filters.assigneeId;
+  if (filters.stageId) where.stageId = filters.stageId;
+  if (filters.temperature) where.temperature = filters.temperature;
+  if (filters.tag) where.tagNames = { has: filters.tag };
   if (filters.q) {
     const q = filters.q.trim();
     where.OR = [
@@ -84,14 +251,16 @@ export async function getBoard(
   const rows = await prisma.deal.findMany({
     where,
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    include: includeClient,
+    include: dealInclude,
   });
 
-  const board = Object.fromEntries(
-    DEAL_STAGES.map((s) => [s, [] as DealDTO[]]),
-  ) as DealBoard;
-  for (const row of rows) board[row.stage].push(toDealDTO(row));
-  return board;
+  const columns: Record<string, DealDTO[]> = {};
+  for (const s of pipeline.stages) columns[s.id] = [];
+  const dtos = await attachCatalogNames(rows.map(toDealDTO));
+  for (const dto of dtos) {
+    if (dto.stageId && columns[dto.stageId]) columns[dto.stageId].push(dto);
+  }
+  return { pipeline, columns };
 }
 
 export async function getDeal(
@@ -99,11 +268,14 @@ export async function getDeal(
   spaceOverride?: SpaceId,
 ): Promise<DealDTO | null> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
   const d = await prisma.deal.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
-    include: includeClient,
+    where: { id, tenantId, space, deletedAt: null },
+    include: dealInclude,
   });
-  return d ? toDealDTO(d) : null;
+  if (!d) return null;
+  const [dto] = await attachCatalogNames([toDealDTO(d)]);
+  return dto;
 }
 
 export async function createDeal(
@@ -112,52 +284,203 @@ export async function createDeal(
   spaceOverride?: SpaceId,
 ): Promise<DealDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
-  const stage = input.stage ?? "NEW_LEAD";
+  const tenantId = await getCurrentTenantId();
+  const placement = await resolveStagePlacement(tenantId, space, input);
+  const lossReasonText = await resolveLossReasonText(input.lossReasonId);
   const count = await prisma.deal.count({
-    where: { tenantId: TENANT_ID, space, stage, deletedAt: null },
+    where: { stageId: placement.stageId, deletedAt: null },
   });
   const d = await prisma.deal.create({
     data: {
       ...(toPrismaData(input) as Prisma.DealUncheckedCreateInput),
-      tenantId: TENANT_ID,
+      tenantId,
       space,
-      stage,
+      pipelineId: placement.pipelineId,
+      stageId: placement.stageId,
+      stage: placement.stage,
       position: count,
       createdById: userId ?? null,
+      ...(lossReasonText !== undefined ? { lossReason: lossReasonText } : {}),
     },
-    include: includeClient,
+    include: dealInclude,
   });
-  return toDealDTO(d);
+  const dto = toDealDTO(d);
+  await logCommercialEvent({
+    tenantId,
+    space,
+    type: "deal.created",
+    message: `Negócio "${dto.title}" criado${dto.clientName ? ` (${dto.clientName})` : ""}.`,
+    dealId: dto.id,
+    userId,
+  });
+  await notifyDealAutomation(space, DEAL_CREATED_AUTOMATION_TYPE, dto);
+  return dto;
+}
+
+/** Registra na timeline os campos "importantes" que mudaram (§3 do briefing). */
+async function logDealChanges(
+  before: DealDTO,
+  after: DealDTO,
+  userId?: string,
+): Promise<void> {
+  if (before.stageId !== after.stageId) {
+    await logCommercialEvent({
+      tenantId: after.tenantId,
+      space: after.space,
+      type: "deal.stage_changed",
+      message: `Etapa alterada de "${before.stageName ?? DEAL_STAGE_LABELS[before.stage]}" para "${after.stageName ?? DEAL_STAGE_LABELS[after.stage]}".`,
+      dealId: after.id,
+      userId,
+      metadata: { from: before.stageId, to: after.stageId },
+    });
+  }
+  if (before.assigneeId !== after.assigneeId) {
+    await logCommercialEvent({
+      tenantId: after.tenantId,
+      space: after.space,
+      type: "deal.assignee_changed",
+      message: after.assigneeName
+        ? `Responsável alterado para ${after.assigneeName}.`
+        : "Responsável removido.",
+      dealId: after.id,
+      userId,
+      metadata: { from: before.assigneeId, to: after.assigneeId },
+    });
+  }
+  if (before.temperature !== after.temperature) {
+    await logCommercialEvent({
+      tenantId: after.tenantId,
+      space: after.space,
+      type: "deal.temperature_changed",
+      message: `Temperatura alterada para ${after.temperature ? DEAL_TEMPERATURE_LABELS[after.temperature] : "não definida"}.`,
+      dealId: after.id,
+      userId,
+      metadata: { from: before.temperature, to: after.temperature },
+    });
+  }
+  if (before.estimatedValue !== after.estimatedValue) {
+    await logCommercialEvent({
+      tenantId: after.tenantId,
+      space: after.space,
+      type: "deal.value_changed",
+      message: `Valor estimado alterado.`,
+      dealId: after.id,
+      userId,
+      metadata: { from: before.estimatedValue, to: after.estimatedValue },
+    });
+  }
+  if (before.contactId !== after.contactId) {
+    await logCommercialEvent({
+      tenantId: after.tenantId,
+      space: after.space,
+      type: "deal.contact_linked",
+      message: after.contactName
+        ? `Contato principal vinculado: ${after.contactName}.`
+        : "Contato principal removido.",
+      dealId: after.id,
+      userId,
+      metadata: { from: before.contactId, to: after.contactId },
+    });
+  }
+  if (before.objectionId !== after.objectionId) {
+    await logCommercialEvent({
+      tenantId: after.tenantId,
+      space: after.space,
+      type: "deal.objection_changed",
+      message: after.objectionName
+        ? `Objeção principal: ${after.objectionName}.`
+        : "Objeção principal removida.",
+      dealId: after.id,
+      userId,
+      metadata: { from: before.objectionId, to: after.objectionId },
+    });
+  }
 }
 
 export async function updateDeal(
   id: string,
   input: DealUpdateInput,
+  userId?: string,
 ): Promise<DealDTO> {
   const existing = await getDeal(id);
   if (!existing) throw new NotFoundError("Negócio não encontrado");
+
+  const wantsStageChange =
+    input.stageId !== undefined ||
+    input.pipelineId !== undefined ||
+    input.stage !== undefined;
+  const placement = wantsStageChange
+    ? await resolveStagePlacement(
+        existing.tenantId,
+        existing.space,
+        input,
+        existing.pipelineId ?? undefined,
+      )
+    : null;
+  const lossReasonText =
+    input.lossReasonId !== undefined
+      ? await resolveLossReasonText(input.lossReasonId)
+      : undefined;
+
   const d = await prisma.deal.update({
     where: { id },
-    data: toPrismaData(input) as Prisma.DealUncheckedUpdateInput,
-    include: includeClient,
+    data: {
+      ...(toPrismaData(input) as Prisma.DealUncheckedUpdateInput),
+      ...(placement
+        ? {
+            pipelineId: placement.pipelineId,
+            stageId: placement.stageId,
+            stage: placement.stage,
+          }
+        : {}),
+      ...(lossReasonText !== undefined ? { lossReason: lossReasonText } : {}),
+      ...(placement ? wonLostAtPatch(existing.stage, placement.stage) : {}),
+    },
+    include: dealInclude,
   });
-  return toDealDTO(d);
+  const [dto] = await attachCatalogNames([toDealDTO(d)]);
+  if (
+    existing.stage !== dto.stage &&
+    (dto.stage === "WON" || dto.stage === "LOST")
+  ) {
+    await cancelProposalFollowUps({
+      dealId: dto.id,
+      reason: dto.stage === "LOST" ? "negócio perdido" : "negócio ganho",
+    });
+    await notifyDealAutomation(
+      dto.space as SpaceId,
+      dto.stage === "LOST"
+        ? DEAL_LOST_AUTOMATION_TYPE
+        : DEAL_WON_AUTOMATION_TYPE,
+      dto,
+    );
+  }
+  await logDealChanges(existing, dto, userId);
+  return dto;
 }
 
-/** Move o negócio para `stage` no índice `position` e renumera a coluna. */
+/** Move o negócio pra `stageId` no índice `position` e renumera a coluna. */
 export async function moveDeal(
   id: string,
-  stage: DealDTO["stage"],
+  stageId: string,
   position: number,
+  userId?: string,
 ): Promise<void> {
   const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
   const moved = await prisma.deal.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
+    include: { client: { select: { companyName: true } } },
   });
   if (!moved) throw new NotFoundError("Negócio não encontrado");
 
+  const targetStage = await prisma.pipelineStage.findFirst({
+    where: { id: stageId, pipeline: { tenantId, space } },
+  });
+  if (!targetStage) throw new BadRequestError("Etapa inválida.");
+
   const others = await prisma.deal.findMany({
-    where: { tenantId: TENANT_ID, space, stage, deletedAt: null, NOT: { id } },
+    where: { stageId, deletedAt: null, NOT: { id } },
     orderBy: { position: "asc" },
     select: { id: true },
   });
@@ -167,45 +490,146 @@ export async function moveDeal(
   ordered.splice(idx, 0, id);
 
   await prisma.$transaction([
-    prisma.deal.update({ where: { id }, data: { stage } }),
+    prisma.deal.update({
+      where: { id },
+      data: {
+        stageId,
+        pipelineId: targetStage.pipelineId,
+        stage: targetStage.category,
+        ...wonLostAtPatch(moved.stage, targetStage.category),
+      },
+    }),
     ...ordered.map((dealId, i) =>
       prisma.deal.update({ where: { id: dealId }, data: { position: i } }),
     ),
   ]);
+  if (moved.stageId !== stageId) {
+    await logCommercialEvent({
+      tenantId,
+      space,
+      type: "deal.stage_changed",
+      message: `Etapa alterada para "${targetStage.name}" (arrastar no Kanban).`,
+      dealId: id,
+      userId,
+      metadata: { from: moved.stageId, to: stageId },
+    });
+  }
+  if (targetStage.category === "WON" || targetStage.category === "LOST") {
+    await cancelProposalFollowUps({
+      dealId: id,
+      reason:
+        targetStage.category === "LOST" ? "negócio perdido" : "negócio ganho",
+    });
+  }
+  if (
+    moved.stage !== targetStage.category &&
+    (targetStage.category === "WON" || targetStage.category === "LOST")
+  ) {
+    await notifyDealAutomation(
+      space,
+      targetStage.category === "LOST"
+        ? DEAL_LOST_AUTOMATION_TYPE
+        : DEAL_WON_AUTOMATION_TYPE,
+      {
+        id: moved.id,
+        title: moved.title,
+        clientName: moved.client?.companyName,
+      },
+    );
+  }
 }
 
 /**
- * Move o negócio para o estágio "Fechado" (WON) ao final da coluna, renumerando
- * as posições — mesmo cuidado do `moveDeal`, mas derivando o espaço do próprio
- * negócio (não do cookie da requisição), pra poder rodar também no aceite
- * público da proposta (sem sessão). No-op se já estiver em WON.
+ * Move o negócio pra etapa "Ganho" (categoria WON) do pipeline atual, ao
+ * final da coluna — mesmo cuidado do `moveDeal`, mas derivando o espaço do
+ * próprio negócio (não do cookie da requisição), pra poder rodar também no
+ * aceite público da proposta (sem sessão). No-op se já estiver numa etapa WON.
  */
-export async function markDealWon(dealId: string): Promise<void> {
+export async function markDealWon(
+  dealId: string,
+  userId?: string,
+): Promise<void> {
   const deal = await prisma.deal.findFirst({
     where: { id: dealId, deletedAt: null },
-    select: { id: true, tenantId: true, space: true, stage: true },
+    include: { pipelineStage: true, client: { select: { companyName: true } } },
   });
   if (!deal || deal.stage === "WON") return;
 
+  // Resolve o pipeline do negócio (ou o padrão do espaço, se ele nunca teve um).
+  const pipeline = deal.pipelineId
+    ? await getPipeline(deal.tenantId, deal.space, deal.pipelineId)
+    : await getDefaultPipeline(deal.tenantId, deal.space);
+  const wonStage =
+    pipeline?.stages.find((s) => s.category === "WON") ??
+    (await prisma.pipelineStage.findFirst({
+      where: {
+        pipeline: { tenantId: deal.tenantId, space: deal.space },
+        category: "WON",
+      },
+    }));
+  if (!wonStage) {
+    // Sem etapa "Ganho" configurada em nenhum pipeline do espaço — não há pra
+    // onde mover; só marca o campo legado (mantém o resto do fluxo comercial vivo).
+    await prisma.deal.update({
+      where: { id: dealId },
+      data: { stage: "WON", wonAt: new Date() },
+    });
+    await notifyDealAutomation(
+      deal.space as SpaceId,
+      DEAL_WON_AUTOMATION_TYPE,
+      {
+        id: deal.id,
+        title: deal.title,
+        clientName: deal.client?.companyName,
+      },
+    );
+    return;
+  }
+
   const wonColumn = await prisma.deal.findMany({
-    where: {
-      tenantId: deal.tenantId,
-      space: deal.space,
-      stage: "WON",
-      deletedAt: null,
-      NOT: { id: dealId },
-    },
+    where: { stageId: wonStage.id, deletedAt: null, NOT: { id: dealId } },
     orderBy: { position: "asc" },
     select: { id: true },
   });
 
   const ordered = [...wonColumn.map((d) => d.id), dealId];
   await prisma.$transaction([
-    prisma.deal.update({ where: { id: dealId }, data: { stage: "WON" } }),
+    prisma.deal.update({
+      where: { id: dealId },
+      data: {
+        stage: "WON",
+        stageId: wonStage.id,
+        pipelineId: wonStage.pipelineId,
+        wonAt: new Date(),
+      },
+    }),
     ...ordered.map((id, i) =>
       prisma.deal.update({ where: { id }, data: { position: i } }),
     ),
   ]);
+  await logCommercialEvent({
+    tenantId: deal.tenantId,
+    space: deal.space,
+    type: "deal.stage_changed",
+    message: `Etapa alterada de "${deal.pipelineStage?.name ?? DEAL_STAGE_LABELS[deal.stage]}" para "${wonStage.name}".`,
+    dealId,
+    userId,
+    metadata: { from: deal.stageId, to: wonStage.id },
+  });
+  await cancelProposalFollowUps({
+    dealId,
+    reason: "negócio ganho",
+  });
+  await notifyDealAutomation(deal.space as SpaceId, DEAL_WON_AUTOMATION_TYPE, {
+    id: deal.id,
+    title: deal.title,
+    clientName: deal.client?.companyName,
+  });
+}
+
+/** Timeline completa do negócio (proposta/contrato/cobrança + eventos próprios do CRM). */
+export async function getDealTimeline(dealId: string) {
+  return listCommercialEvents({ dealId });
 }
 
 export async function softDeleteDeal(id: string): Promise<void> {
@@ -251,9 +675,10 @@ export async function extractAndSaveNeeds(dealId: string): Promise<DealDTO> {
         ? { budgetMonthly: result.budgetMonthly }
         : {}),
     },
-    include: includeClient,
+    include: dealInclude,
   });
-  return toDealDTO(d);
+  const [dto] = await attachCatalogNames([toDealDTO(d)]);
+  return dto;
 }
 
 /** Serviço/combo do catálogo resolvido para a recomendação, com o nome exibível. */
@@ -269,6 +694,7 @@ export async function getDealRecommendation(
   spaceOverride?: SpaceId,
 ): Promise<DealRecommendation> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
   const deal = await getDeal(dealId, spaceOverride);
   if (!deal) throw new NotFoundError("Negócio não encontrado");
 
@@ -278,7 +704,7 @@ export async function getDealRecommendation(
   const [services, combos] = await Promise.all([
     prisma.service.findMany({
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         active: true,
         deletedAt: null,
@@ -294,7 +720,7 @@ export async function getDealRecommendation(
     }),
     prisma.combo.findMany({
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         status: "ACTIVE",
         deletedAt: null,

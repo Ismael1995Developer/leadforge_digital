@@ -17,7 +17,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
-import { gwJson } from "@/lib/whatsapp/gateway";
 import {
   RECENT_INBOUND_WINDOW_MS,
   touchInboxOnChat,
@@ -27,6 +26,8 @@ import { ingestSyncBatch } from "@/lib/whatsapp/sync/repository";
 import type { WaSyncBatch } from "@/lib/whatsapp/sync/types";
 import type { WaMessage } from "@/lib/whatsapp/types";
 import { isSpaceId } from "@/lib/spaces/config";
+import { getWhatsAppProvider } from "@/lib/channels/registry";
+import { resolveTenantIdForChannelAccount } from "@/lib/tenant/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,10 +86,15 @@ export async function POST(req: NextRequest) {
           () => null,
         );
         if (away) {
-          await gwJson(`/sessions/${away.account}/send`, {
-            method: "POST",
-            body: JSON.stringify({ jid: away.jid, text: away.text }),
-          }).catch(() => undefined);
+          const tenantId = await resolveTenantIdForChannelAccount(away.account);
+          const provider = await getWhatsAppProvider(away.account, tenantId);
+          await provider
+            .sendText({
+              recipientId: away.jid,
+              text: away.text,
+              sender: { type: "away_message" },
+            })
+            .catch(() => undefined);
         }
       }
     }

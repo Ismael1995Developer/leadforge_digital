@@ -1,5 +1,6 @@
 /**
  * Repositório da Central de Templates — CRUD por espaço, soft delete.
+ * CRM Fase 3 (§5): favoritar, duplicar, incrementar uso, ordenar por uso.
  */
 
 import { prisma } from "@/lib/prisma";
@@ -20,6 +21,15 @@ export function toTemplateDTO(t: MessageTemplate): TemplateDTO {
   };
 }
 
+const ORDER_BY: Record<
+  NonNullable<TemplateListFilters["sort"]>,
+  Prisma.MessageTemplateOrderByWithRelationInput[]
+> = {
+  recent: [{ updatedAt: "desc" }],
+  usage: [{ usageCount: "desc" }, { title: "asc" }],
+  az: [{ category: "asc" }, { title: "asc" }],
+};
+
 export async function listTemplates(
   filters: TemplateListFilters = {},
 ): Promise<TemplateDTO[]> {
@@ -28,9 +38,11 @@ export async function listTemplates(
     tenantId: TENANT_ID,
     space,
     deletedAt: null,
+    ...(filters.includeInactive ? {} : { active: true }),
   };
   if (filters.category) where.category = filters.category;
   if (filters.channel) where.channel = filters.channel;
+  if (filters.favoriteOnly) where.favorite = true;
   if (filters.q) {
     const q = filters.q.trim();
     where.OR = [
@@ -40,7 +52,7 @@ export async function listTemplates(
   }
   const rows = await prisma.messageTemplate.findMany({
     where,
-    orderBy: [{ category: "asc" }, { title: "asc" }],
+    orderBy: [{ favorite: "desc" }, ...ORDER_BY[filters.sort ?? "az"]],
   });
   return rows.map(toTemplateDTO);
 }
@@ -88,5 +100,34 @@ export async function softDeleteTemplate(id: string): Promise<void> {
   await prisma.messageTemplate.update({
     where: { id },
     data: { deletedAt: new Date() },
+  });
+}
+
+/** Cópia do template ("Duplicar" na lista) — nasce com o mesmo conteúdo, uso zerado. */
+export async function duplicateTemplate(
+  id: string,
+  userId?: string,
+): Promise<TemplateDTO> {
+  const existing = await getTemplate(id);
+  if (!existing) throw new NotFoundError("Template não encontrado");
+  const t = await prisma.messageTemplate.create({
+    data: {
+      tenantId: existing.tenantId,
+      space: existing.space,
+      category: existing.category,
+      title: `${existing.title} (cópia)`,
+      body: existing.body,
+      channel: existing.channel,
+      createdById: userId ?? null,
+    },
+  });
+  return toTemplateDTO(t);
+}
+
+/** Marca um uso real (ex.: enviado pelo botão WhatsApp do CRM) — alimenta a ordenação "mais usados". */
+export async function incrementTemplateUsage(id: string): Promise<void> {
+  await prisma.messageTemplate.updateMany({
+    where: { id, tenantId: TENANT_ID },
+    data: { usageCount: { increment: 1 } },
   });
 }

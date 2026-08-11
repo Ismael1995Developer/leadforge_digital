@@ -7,6 +7,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { isAiGloballyEnabled } from "@/lib/ai/policy";
 import {
   buildCorrectiveMessage,
   reconcileQuantities,
@@ -30,7 +31,7 @@ const MAX_TOKENS = 16000;
 const MAX_ATTEMPTS = 2;
 
 export function aiConfigured(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return isAiGloballyEnabled() && Boolean(process.env.ANTHROPIC_API_KEY);
 }
 
 export interface GeneratePlanInput {

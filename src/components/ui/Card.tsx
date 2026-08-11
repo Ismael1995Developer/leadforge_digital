@@ -1,49 +1,45 @@
-import { cn } from "../../../src/utils/utils";
+import * as React from "react";
+import { cn } from "@/utils/utils";
 
-interface CardProps {
-  children: React.ReactNode;
-  className?: string;
+interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   hover?: boolean;
 }
 
-export function Card({ children, className, hover = false }: CardProps) {
+export const Card = React.forwardRef<HTMLDivElement, CardProps>(function Card(
+  { className, hover = false, ...props },
+  ref,
+) {
   return (
     <div
+      ref={ref}
       className={cn(
-        "rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-sm",
+        "rounded-2xl border border-border bg-card text-card-foreground shadow-sm",
         hover &&
-          "hover:shadow-lg hover:shadow-navy-500/10 transition-all duration-300 hover:-translate-y-1",
+          "transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:shadow-navy-500/10",
         className,
       )}
-    >
-      {children}
-    </div>
+      {...props}
+    />
   );
+});
+
+export function CardHeader({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn("p-6 pb-4", className)} {...props} />;
 }
 
-interface CardHeaderProps {
-  children: React.ReactNode;
-  className?: string;
+export function CardContent({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn("p-6 pt-0", className)} {...props} />;
 }
 
-export function CardHeader({ children, className }: CardHeaderProps) {
-  return <div className={cn("p-6 pb-4", className)}>{children}</div>;
-}
-
-interface CardContentProps {
-  children: React.ReactNode;
-  className?: string;
-}
-
-export function CardContent({ children, className }: CardContentProps) {
-  return <div className={cn("p-6 pt-0", className)}>{children}</div>;
-}
-
-interface CardFooterProps {
-  children: React.ReactNode;
-  className?: string;
-}
-
-export function CardFooter({ children, className }: CardFooterProps) {
-  return <div className={cn("p-6 pt-4", className)}>{children}</div>;
+export function CardFooter({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn("p-6 pt-4", className)} {...props} />;
 }

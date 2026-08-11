@@ -74,7 +74,7 @@ const STYLE_OPTIONS: { value: BioStyle; label: string }[] = [
 
 const inputCls =
   "w-full rounded-lg border border-navy-200 bg-white px-3 py-2.5 text-sm text-navy-900 placeholder:text-navy-400 focus:border-orange-400 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
-const labelCls = "mb-1 block text-xs font-medium text-navy-800/70";
+const labelCls = "mb-1 block text-xs font-medium text-navy-800/80";
 
 function ChipGroup<T extends string>({
   options,
@@ -95,7 +95,7 @@ function ChipGroup<T extends string>({
           className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
             value === o.value
               ? "border-orange-400 bg-orange-500/10 text-orange-600"
-              : "border-navy-200 text-navy-800/70 hover:border-orange-300"
+              : "border-navy-200 text-navy-800/80 hover:border-orange-300"
           }`}
         >
           {o.label}
@@ -254,7 +254,7 @@ export function BioGeneratorForm() {
         <h3 className="mt-2 text-lg font-bold text-navy-900">
           Gere a bio personalizada com os SEUS dados
         </h3>
-        <p className="mt-1 text-sm text-navy-800/70">
+        <p className="mt-1 text-sm text-navy-800/80">
           Você acabou de ver um exemplo genérico. Pague{" "}
           <strong>{brl(example.nextPrice)}</strong> e a IA gera 3 versões reais
           e personalizadas pra você — já com mais 2 créditos pra gerar de novo
@@ -299,7 +299,7 @@ export function BioGeneratorForm() {
                 onChange={(e) => setContactWhatsapp(maskPhone(e.target.value))}
               />
             </div>
-            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-navy-800/70">
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-navy-800/80">
               <input
                 type="checkbox"
                 checked={consent}
@@ -313,7 +313,7 @@ export function BioGeneratorForm() {
             </label>
 
             <div className="flex items-center justify-between rounded-lg border border-navy-200 p-3">
-              <span className="text-sm text-navy-800/70">
+              <span className="text-sm text-navy-800/80">
                 Bio real + 3 créditos
               </span>
               <span className="text-lg font-bold text-navy-900">
@@ -476,7 +476,7 @@ export function BioGeneratorForm() {
           ))}
         </div>
 
-        <p className="mt-5 text-center text-sm text-navy-800/70">
+        <p className="mt-5 text-center text-sm text-navy-800/80">
           Gostou do estilo? Gere a SUA bio real por apenas{" "}
           <strong className="text-navy-900">{brl(example.nextPrice)}</strong>.
         </p>
@@ -604,7 +604,7 @@ export function BioGeneratorForm() {
           </>
         )}
       </button>
-      <p className="mt-3 text-center text-xs text-navy-800/50">
+      <p className="mt-3 text-center text-xs text-slate-600">
         Veja um exemplo grátis do seu segmento.
       </p>
     </form>

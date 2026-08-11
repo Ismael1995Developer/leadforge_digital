@@ -35,7 +35,10 @@ export function BioGeneratorSection() {
       <Container>
         <div className="grid items-center gap-12 lg:grid-cols-2">
           <div>
-            <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-orange-400/30 bg-orange-400/10 px-4 py-2 text-sm font-semibold text-orange-600">
+            {/* orange-800 no texto: sobre o fundo claro do badge, o orange-600
+                dava 3,0:1 e reprovava no WCAG AA. A borda e o fundo laranja da
+                marca ficam como estão — só o texto escurece. */}
+            <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-orange-400/30 bg-orange-400/10 px-4 py-2 text-sm font-semibold text-orange-800">
               <Sparkles className="h-4 w-4" />
               Ferramenta com Inteligência Artificial
             </span>
@@ -58,7 +61,7 @@ export function BioGeneratorSection() {
                   </span>
                   <div>
                     <p className="font-semibold text-navy-900">{b.titulo}</p>
-                    <p className="text-sm text-navy-800/70">{b.descricao}</p>
+                    <p className="text-sm text-navy-800/80">{b.descricao}</p>
                   </div>
                 </li>
               ))}

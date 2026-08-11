@@ -115,7 +115,7 @@ export default function LoginPage() {
               </span>
             </span>
           </div>
-          <p className="text-navy-100/50 text-sm">Sistema interno de gestão</p>
+          <p className="text-navy-100/60 text-sm">Sistema interno de gestão</p>
         </div>
 
         {/* Card */}
@@ -160,6 +160,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                   className="absolute right-4 top-1/2 -translate-y-1/2 text-navy-100/40 hover:text-navy-100/80 transition-colors"
                 >
                   {showPassword ? (
@@ -189,7 +190,7 @@ export default function LoginPage() {
                   placeholder="000000 ou código de backup"
                   className="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white placeholder-navy-100/30 focus:outline-none focus:border-orange-500/50 focus:bg-white/8 transition-all text-sm"
                 />
-                <p className="mt-1 text-xs text-navy-100/40">
+                <p className="mt-1 text-xs text-navy-100/60">
                   Use o código do seu app autenticador ou um código de backup.
                 </p>
                 <label className="mt-3 flex cursor-pointer select-none items-center gap-2.5 text-sm text-navy-100/70">
@@ -206,7 +207,7 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setShow2fa(true)}
-                className="text-xs text-navy-100/50 transition-colors hover:text-orange-300"
+                className="text-xs text-navy-100/60 transition-colors hover:text-orange-300"
               >
                 Tenho um código de verificação (2FA)
               </button>
@@ -226,7 +227,7 @@ export default function LoginPage() {
             <div className="text-right -mt-1">
               <a
                 href="/recuperar-senha"
-                className="text-xs text-navy-100/50 hover:text-orange-300 transition-colors"
+                className="text-xs text-navy-100/60 hover:text-orange-300 transition-colors"
               >
                 Esqueci minha senha
               </a>
@@ -266,7 +267,7 @@ export default function LoginPage() {
           </form>
         </div>
 
-        <p className="text-center text-navy-100/30 text-xs mt-6">
+        <p className="text-center text-navy-100/60 text-xs mt-6">
           LeadForge Digital · Acesso restrito
         </p>
       </div>

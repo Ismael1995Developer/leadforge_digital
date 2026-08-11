@@ -7,9 +7,15 @@ import {
   Calculator,
   FileText,
   History,
+  Inbox,
   ListChecks,
   Plug,
   Settings,
+  Tags,
+  Target,
+  ThumbsDown,
+  TrendingDown,
+  Trophy,
   Users,
   Workflow,
   Zap,
@@ -20,6 +26,7 @@ import { HistoricoVersoesSettings } from "@/components/panel/configuracoes/Histo
 import { HistoricoPrecosSettings } from "@/components/panel/configuracoes/HistoricoPrecosSettings";
 import { WhatsAppSettings } from "@/components/panel/configuracoes/WhatsAppSettings";
 import { QuickRepliesSettings } from "@/components/panel/configuracoes/QuickRepliesSettings";
+import { DepartmentsSettings } from "@/components/panel/configuracoes/DepartmentsSettings";
 import { WaFlowsSettings } from "@/components/panel/configuracoes/WaFlowsSettings";
 import { EmpresaSettings } from "@/components/panel/configuracoes/EmpresaSettings";
 import { N8nSettings } from "@/components/panel/configuracoes/N8nSettings";
@@ -29,6 +36,9 @@ import { ContractTemplatesSettings } from "@/components/panel/configuracoes/Cont
 import { ContractClausesSettings } from "@/components/panel/configuracoes/ContractClausesSettings";
 import { TeamRolesSettings } from "@/components/panel/configuracoes/TeamRolesSettings";
 import { ActivityTemplatesSettings } from "@/components/panel/configuracoes/ActivityTemplatesSettings";
+import { CrmPipelinesSettings } from "@/components/panel/configuracoes/CrmPipelinesSettings";
+import { CrmCatalogSettings } from "@/components/panel/configuracoes/CrmCatalogSettings";
+import { CrmGoalsSettings } from "@/components/panel/configuracoes/CrmGoalsSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -159,6 +169,89 @@ export default async function ConfiguracoesPage() {
         <TeamRolesSettings />
       </section>
 
+      {space.showCrm && (
+        <>
+          <section className="mt-8">
+            <div className="mb-3 flex items-center gap-2">
+              <Target className="h-4 w-4 text-orange-300" />
+              <h2 className="text-sm font-semibold text-white">
+                CRM · Pipelines
+              </h2>
+            </div>
+            <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+              Funis e etapas do Kanban de negócios. Mais de um pipeline pode
+              existir por espaço (ex.: Comercial, Sites, Tráfego) — cada um com
+              suas próprias etapas, cores e ordem.
+            </p>
+            <CrmPipelinesSettings />
+          </section>
+
+          <section className="mt-8">
+            <div className="mb-3 flex items-center gap-2">
+              <Tags className="h-4 w-4 text-orange-300" />
+              <h2 className="text-sm font-semibold text-white">CRM · Tags</h2>
+            </div>
+            <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+              Classificação livre de negócios (ex.: Prioridade, Indicação).
+              Usadas no formulário do negócio e exibidas no card do Kanban.
+            </p>
+            <CrmCatalogSettings
+              kind="TAG"
+              emptyHint="Nenhuma tag cadastrada ainda."
+            />
+          </section>
+
+          <section className="mt-8">
+            <div className="mb-3 flex items-center gap-2">
+              <ThumbsDown className="h-4 w-4 text-orange-300" />
+              <h2 className="text-sm font-semibold text-white">
+                CRM · Objeções
+              </h2>
+            </div>
+            <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+              Objeção principal registrada no negócio (ex.: Preço, Sem
+              orçamento). Uma por negócio — o histórico de mudanças fica na
+              timeline (aba &ldquo;Histórico&rdquo;).
+            </p>
+            <CrmCatalogSettings
+              kind="OBJECTION"
+              emptyHint="Nenhuma objeção cadastrada ainda."
+            />
+          </section>
+
+          <section className="mt-8">
+            <div className="mb-3 flex items-center gap-2">
+              <TrendingDown className="h-4 w-4 text-orange-300" />
+              <h2 className="text-sm font-semibold text-white">
+                CRM · Motivos de perda
+              </h2>
+            </div>
+            <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+              Exigido ao marcar um negócio como perdido. Excluir um motivo em
+              uso é bloqueado até os negócios serem atualizados.
+            </p>
+            <CrmCatalogSettings
+              kind="LOSS_REASON"
+              emptyHint="Nenhum motivo de perda cadastrado ainda."
+            />
+          </section>
+
+          <section className="mt-8">
+            <div className="mb-3 flex items-center gap-2">
+              <Trophy className="h-4 w-4 text-orange-300" />
+              <h2 className="text-sm font-semibold text-white">
+                CRM · Metas comerciais
+              </h2>
+            </div>
+            <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+              Meta de receita e/ou negócios ganhos por mês — do time inteiro ou
+              por vendedor. Acompanhamento em CRM &rsaquo; Visão geral.
+            </p>
+            <CrmGoalsSettings />
+          </section>
+        </>
+      )}
+
       <section className="mt-8">
         <div className="mb-3 flex items-center gap-2">
           <ListChecks className="h-4 w-4 text-orange-300" />
@@ -248,6 +341,19 @@ export default async function ConfiguracoesPage() {
           gerenciar outro espaço, troque no seletor de espaço (topo do menu).
         </p>
         <QuickRepliesSettings space={space.id} spaceName={space.name} />
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center gap-2">
+          <Inbox className="h-4 w-4 text-cyan-300" />
+          <h2 className="text-sm font-semibold text-white">Departamentos</h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          As filas de atendimento deste espaço — o mesmo campo usado no filtro
+          &ldquo;fila&rdquo; e no seletor de departamento da conversa. Arquivar
+          preserva o histórico das conversas já classificadas nele.
+        </p>
+        <DepartmentsSettings space={space.id} spaceName={space.name} />
       </section>
 
       <section className="mt-8">

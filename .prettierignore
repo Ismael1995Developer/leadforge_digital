@@ -4,6 +4,10 @@ node_modules/
 out/
 coverage/
 
+# Configurações locais de ferramentas e editor
+.claude/
+.vscode/
+
 # Sandbox de testes — não vai para produção (ver src/app/_dev/README.md)
 src/app/_dev/
 

@@ -1,7 +1,12 @@
 /** Helpers puros de apresentação do módulo de WhatsApp (client-safe). */
 
 import { SPACE_OPTIONS, type SpaceId } from "@/lib/spaces/config";
-import type { SessionError, SessionStatus } from "./types";
+import type {
+  SessionError,
+  SessionStatus,
+  WaMessage,
+  WaMessageType,
+} from "./types";
 
 export function accountLabel(id: SpaceId): string {
   return SPACE_OPTIONS.find((o) => o.id === id)?.name ?? id;
@@ -150,4 +155,54 @@ export function formatStamp(ts: number): string {
 /** True para conversa de grupo. */
 export function isGroupJid(jid: string): boolean {
   return jid.endsWith("@g.us");
+}
+
+/**
+ * Rótulo discreto de autoria para uma mensagem enviada (`fromMe: true`).
+ * `null` = sem rótulo — mensagem antiga ou sem `senderType` gravado; a UI não
+ * inventa autor, só omite o rótulo (fallback explícito, não erro).
+ */
+export function senderLabel(
+  message: Pick<WaMessage, "senderType" | "senderName">,
+): string | null {
+  switch (message.senderType) {
+    case "agent":
+      return message.senderName || null;
+    case "auto_reply":
+      return "Resposta automática";
+    case "away_message":
+      return "Mensagem de ausência";
+    case "flow":
+      return "Fluxo automático";
+    case "ai":
+      return "Assistente IA";
+    default:
+      return null;
+  }
+}
+
+/** Rótulo legível de uma fila/departamento — usado no filtro e no chip da linha. */
+export function departmentLabel(value: string): string {
+  const labels: Record<string, string> = {
+    comercial: "Comercial",
+    suporte: "Suporte",
+    financeiro: "Financeiro",
+  };
+  return labels[value] ?? value.replace(/_/g, " ");
+}
+
+/** Rótulo de prévia para mensagens sem texto (mídia, localização, etc). */
+export function mediaLabel(type: WaMessageType): string {
+  const map: Record<WaMessageType, string> = {
+    text: "Mensagem",
+    image: "📷 Imagem",
+    video: "🎬 Vídeo",
+    audio: "🎙️ Áudio",
+    document: "📄 Documento",
+    sticker: "🩷 Figurinha",
+    location: "📍 Localização",
+    contact: "👤 Contato",
+    other: "Mensagem não suportada",
+  };
+  return map[type];
 }

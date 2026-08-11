@@ -26,6 +26,10 @@ import { createDeal, markDealWon } from "@/lib/crm/repository";
 import { createContract, sendContract } from "@/lib/contratos/repository";
 import { isValidContractEmail } from "@/lib/contratos/status";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
+import {
+  cancelProposalFollowUps,
+  createProposalFollowUps,
+} from "@/lib/comercial/follow-up";
 import { createInvoice } from "@/lib/financeiro/repository";
 import { getClient, updateClient } from "@/lib/clientes/repository";
 import {
@@ -430,6 +434,7 @@ export async function listProposals(
     deletedAt: null,
   };
   if (filters.status) where.status = filters.status;
+  if (filters.dealId) where.dealId = filters.dealId;
   if (filters.q) {
     where.title = { contains: filters.q.trim(), mode: "insensitive" };
   }
@@ -488,6 +493,17 @@ export async function createProposal(
   });
   const dto = toProposalDTO(p);
   await recordVersion(dto, userId);
+  if (dto.dealId) {
+    await logCommercialEvent({
+      tenantId: dto.tenantId,
+      space,
+      dealId: dto.dealId,
+      proposalId: dto.id,
+      type: "deal.proposal_generated",
+      message: `Proposta "${dto.title}" gerada.`,
+      userId,
+    });
+  }
   return dto;
 }
 
@@ -562,6 +578,48 @@ export async function updateProposal(
   const dto = toProposalDTO(p);
   if (materialChange) await recordVersion(dto, userId);
 
+  const becameSent = existing.status !== "SENT" && dto.status === "SENT";
+  if (becameSent) {
+    await createProposalFollowUps(dto.id, { userId });
+    await logCommercialEvent({
+      tenantId: dto.tenantId,
+      space,
+      dealId: dto.dealId,
+      proposalId: dto.id,
+      type: "proposal.sent",
+      message: `Proposta "${dto.title}" enviada.`,
+      userId,
+    });
+  }
+
+  if (
+    existing.status !== dto.status &&
+    ["ACCEPTED", "REJECTED", "CANCELLED", "EXPIRED"].includes(dto.status)
+  ) {
+    await cancelProposalFollowUps({
+      proposalId: dto.id,
+      reason: `proposta ${dto.status.toLowerCase()}`,
+      userId,
+    });
+    if (dto.status === "REJECTED" || dto.status === "CANCELLED") {
+      await logCommercialEvent({
+        tenantId: dto.tenantId,
+        space,
+        dealId: dto.dealId,
+        proposalId: dto.id,
+        type:
+          dto.status === "REJECTED"
+            ? "proposal.rejected"
+            : "proposal.cancelled",
+        message:
+          dto.status === "REJECTED"
+            ? `Proposta "${dto.title}" recusada.`
+            : `Proposta "${dto.title}" cancelada.`,
+        userId,
+      });
+    }
+  }
+
   /** Pendência do contrato (e-mail ausente, falha de envio) a mostrar a quem chamou. */
   let contractWarning: string | undefined;
 
@@ -570,7 +628,9 @@ export async function updateProposal(
   if (becameAccepted) {
     await notifyProposalEvent(PROPOSAL_ACCEPTED_AUTOMATION_TYPE, space, dto);
     await logCommercialEvent({
+      tenantId: dto.tenantId,
       space,
+      dealId: dto.dealId,
       type: "proposal.accepted",
       message: `Proposta "${dto.title}" aceita pelo cliente.`,
       proposalId: dto.id,
@@ -747,7 +807,17 @@ export async function markSentByShareToken(
     data: { status: "SENT" },
     include: includeRelations,
   });
-  return toProposalDTO(updated);
+  const dto = toProposalDTO(updated);
+  await createProposalFollowUps(dto.id);
+  await logCommercialEvent({
+    tenantId: dto.tenantId,
+    space: dto.space,
+    dealId: dto.dealId,
+    proposalId: dto.id,
+    type: "proposal.sent",
+    message: `Proposta "${dto.title}" enviada por link público.`,
+  });
+  return dto;
 }
 
 /** Transiciona DRAFT → SENT explicitamente (ação intencional do admin,
@@ -756,6 +826,7 @@ export async function markSentByShareToken(
 export async function sendProposal(
   id: string,
   spaceOverride?: SpaceId,
+  userId?: string,
 ): Promise<ProposalDTO> {
   const existing = await getProposal(id, spaceOverride);
   if (!existing) throw new NotFoundError("Proposta não encontrada");
@@ -766,7 +837,18 @@ export async function sendProposal(
     data: { status: "SENT" },
     include: includeRelations,
   });
-  return toProposalDTO(p);
+  const dto = toProposalDTO(p);
+  await createProposalFollowUps(dto.id, { userId });
+  await logCommercialEvent({
+    tenantId: dto.tenantId,
+    space: dto.space,
+    dealId: dto.dealId,
+    proposalId: dto.id,
+    type: "proposal.sent",
+    message: `Proposta "${dto.title}" enviada.`,
+    userId,
+  });
+  return dto;
 }
 
 /** Transiciona SENT → VIEWED na primeira abertura do link público (idempotente). */
@@ -804,7 +886,20 @@ export async function markExpiredIfPastDue(
     data: { status: "EXPIRED" },
     include: includeRelations,
   });
-  return toProposalDTO(p);
+  const dto = toProposalDTO(p);
+  await cancelProposalFollowUps({
+    proposalId: dto.id,
+    reason: "proposta expirada",
+  });
+  await logCommercialEvent({
+    tenantId: dto.tenantId,
+    space: dto.space,
+    dealId: dto.dealId,
+    proposalId: dto.id,
+    type: "proposal.expired",
+    message: `Proposta "${dto.title}" expirada.`,
+  });
+  return dto;
 }
 
 /**

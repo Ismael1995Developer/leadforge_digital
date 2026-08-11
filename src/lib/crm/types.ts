@@ -1,13 +1,28 @@
 /**
- * Tipos do módulo CRM (funil de leads/oportunidades) — LeadForge OS Fase 3.
+ * Tipos do módulo CRM (funil de leads/oportunidades) — LeadForge OS Fase 3,
+ * estendido na CRM Fase 2 (pipelines/etapas configuráveis).
  */
 
-import type { Deal, DealStage } from "@prisma/client";
+import type { Deal, DealStage, DealTemperature } from "@prisma/client";
 import type { NeedSignal } from "./necessidades";
+import type { PipelineDTO } from "./pipelines/types";
 
-export type { DealStage };
+export type { DealStage, DealTemperature };
 
-/** Estágios na ordem do funil (todas as colunas do board). */
+export const DEAL_TEMPERATURES: DealTemperature[] = ["COLD", "WARM", "HOT"];
+
+export const DEAL_TEMPERATURE_LABELS: Record<DealTemperature, string> = {
+  COLD: "Frio",
+  WARM: "Morno",
+  HOT: "Quente",
+};
+
+/**
+ * Os 7 valores "de sempre" do funil — mantidos como o vocabulário de
+ * `Deal.stage` (espelho derivado da categoria da etapa atual) e como seed
+ * default de pipeline novo. NÃO são mais as colunas fixas do Kanban: isso
+ * agora vem do Pipeline ativo (CRM Fase 2) — ver DealBoard.
+ */
 export const DEAL_STAGES: DealStage[] = [
   "NEW_LEAD",
   "CONTACTED",
@@ -42,6 +57,8 @@ export interface DealDTO
     | "createdAt"
     | "updatedAt"
     | "deletedAt"
+    | "wonAt"
+    | "lostAt"
   > {
   estimatedValue: number | null;
   // Precifica Fase 6: orçamento + necessidades detectadas (§12).
@@ -51,14 +68,37 @@ export interface DealDTO
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  // CRM Fase 5: quando o negócio entrou na etapa WON/LOST atual.
+  wonAt: string | null;
+  lostAt: string | null;
   clientName?: string | null;
+  /** Nome do contato principal vinculado (quando houver). */
+  contactName?: string | null;
+  /** Nome do vendedor responsável (quando houver). */
+  assigneeName?: string | null;
+  /** Nome/cor da etapa atual (CRM Fase 2 — pipeline configurável). */
+  stageName?: string | null;
+  stageColor?: string | null;
+  /** Nome do pipeline atual. */
+  pipelineName?: string | null;
+  /** Nome da objeção principal (quando houver). */
+  objectionName?: string | null;
+  /** Nome do motivo de perda estruturado (quando houver — além do texto livre em `lossReason`). */
+  lossReasonName?: string | null;
 }
 
 export interface DealListFilters {
   q?: string;
   stage?: DealStage;
   clientId?: string;
+  assigneeId?: string;
+  stageId?: string;
+  temperature?: DealTemperature;
+  tag?: string;
 }
 
-/** Board agrupado por estágio (cada coluna ordenada por posição). */
-export type DealBoard = Record<DealStage, DealDTO[]>;
+/** Board do Kanban: pipeline ativo (com etapas ordenadas) + negócios agrupados por etapa. */
+export interface DealBoard {
+  pipeline: PipelineDTO;
+  columns: Record<string, DealDTO[]>;
+}

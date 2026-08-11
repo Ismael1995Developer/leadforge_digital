@@ -7,6 +7,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { isAiGloballyEnabled } from "@/lib/ai/policy";
 import { NETWORK_LABELS } from "./types";
 
 const MODEL = "claude-haiku-4-5-20251001";
@@ -48,7 +49,7 @@ const RETURN_POST_TOOL: Anthropic.Tool = {
 };
 
 export function aiConfigured(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return isAiGloballyEnabled() && Boolean(process.env.ANTHROPIC_API_KEY);
 }
 
 const FUNNEL_HINT: Record<string, string> = {

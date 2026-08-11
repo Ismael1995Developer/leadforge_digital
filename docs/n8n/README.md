@@ -110,6 +110,55 @@ Cada workflow já vem com `settings.timezone = "America/Sao_Paulo"` embutido no 
 cron roda nesse fuso independente do timezone padrão da instância N8N. Não precisa ajustar nada
 manualmente, mas se quiser conferir: ícone de engrenagem da workflow → **Settings** → **Timezone**.
 
+## Sonda de bootstrap — `GET /api/internal/n8n/health`
+
+Endpoint que a workflow **LF 00 | Core | Bootstrap e Validação do Ambiente** chama antes de
+qualquer outra coisa. Responde três perguntas de uma vez: a API do LeadForge está no ar, a chave
+configurada no n8n é a mesma do servidor, e a fronteira interna está ligada.
+
+| Item | Valor |
+|---|---|
+| Método | `GET` (qualquer outro método → 405) |
+| Header obrigatório | `X-N8N-Key: <LEADFORGE_N8N_API_KEY>` |
+| Cache | Nunca — responde `Cache-Control: no-store, no-cache, must-revalidate` |
+
+Teste manual (troque pela chave real, nunca comite ela):
+
+```bash
+curl --request GET \
+  --url "https://leadforgedigital.com.br/api/internal/n8n/health" \
+  --header "X-N8N-Key: SUA_CHAVE"
+```
+
+Resposta `200`:
+
+```json
+{
+  "success": true,
+  "service": "leadforge",
+  "status": "ok",
+  "version": "3.0.0",
+  "timestamp": "2026-08-02T16:20:00.000Z"
+}
+```
+
+`version` sai do `package.json` (fonte única, `lib/app-version.ts`).
+
+Os demais status — e o que fazer com cada um:
+
+| Status | Corpo (`error`) | Causa e correção |
+|---|---|---|
+| `401` | `UNAUTHORIZED` | Header ausente **ou** chave diferente da do servidor. A resposta é a mesma nos dois casos, de propósito: confira `LEADFORGE_N8N_API_KEY` nos dois lados. |
+| `503` | `SERVICE_NOT_CONFIGURED` | `LEADFORGE_N8N_API_KEY` não existe no servidor. A integração está desligada, não quebrada — configure a env var e reinicie o container. |
+| `500` | `INTERNAL_ERROR` | Falha inesperada; o detalhe fica só no log do servidor. |
+
+A sonda **não consulta o banco** de propósito: ela valida API e credencial. Amarrar o bootstrap do
+n8n à disponibilidade do Postgres criaria uma dependência que o OS não tem hoje e deixaria a
+verificação instável por um motivo que ela não se propõe a diagnosticar.
+
+O guard é o mesmo das rotas de publicação social (`lib/security/n8n-auth.ts`), com comparação em
+tempo constante — chave errada e chave de tamanho diferente custam o mesmo tempo de resposta.
+
 ## Rotas de máquina — o N8N aciona o núcleo comercial (Fase 11)
 
 Diferente das 8 rotinas acima (o N8N só *dispara* uma rotina interna em horário fixo), estas 4
@@ -160,6 +209,148 @@ fluxo em si (quando qualificar, o que perguntar, quando desistir de um lead frio
 negócio que se desenha **dentro do N8N**, workflow por workflow, e não algo que este código possa
 gerar por conta própria. Nenhuma workflow de prospecção vem pronta neste diretório.
 
+## Publicação social (Facebook/Instagram) — Calendário Editorial × n8n
+
+Pipeline de jobs por canal (um post pode publicar em Facebook **e** Instagram
+independentemente) para os conteúdos aprovados/agendados no Calendário
+Editorial. Mesmo princípio do resto deste documento: **o OS decide o que
+publicar e registra o resultado; o n8n só executa.** Código em
+`src/lib/social-publications/`.
+
+### Os 2 triggers do workflow n8n
+
+1. **Schedule Trigger (1x/min)** → `POST /api/internal/social-publications/claim-due`
+   — reivindica atomicamente (`AGENDADO → PROCESSANDO`) todos os jobs vencidos.
+   Corpo opcional `{ "workerId": "n8n-cron", "limit": 20 }`. Resposta sempre
+   `200 { "jobs": [...] }` — array vazio é normal (nada devido).
+2. **Webhook Trigger (manual)** → o LeadForge dispara este webhook quando
+   alguém clica **"Publicar agora"**/**"Tentar novamente"** no painel
+   (`N8nDispatchService`, `dispatch.ts`). O workflow, ao receber, chama
+   `POST /api/internal/social-publications/claim-one` com
+   `{ "jobId": "...", "workerId": "n8n-webhook" }` pra reivindicar aquele job
+   específico antes de publicar. `409` = já reivindicado/concluído (proteção
+   contra duplo clique e corrida com o Schedule Trigger).
+
+Ambos os endpoints de claim autenticam por header `X-N8N-Key` ==
+`LEADFORGE_N8N_API_KEY` — segredo PRÓPRIO desta fronteira (n8n reivindicando
+trabalho), distinto de `N8N_INGEST_SECRET`/`N8N_MACHINE_SECRET`. O guard é o
+`lib/security/n8n-auth.ts`, o mesmo da sonda `GET /api/internal/n8n/health`.
+
+### Payload do disparo manual (LeadForge → n8n, Webhook Trigger)
+
+```json
+{
+  "event": "social_publication.publish_requested",
+  "automationId": "...",
+  "publicationId": "id do ContentPost",
+  "jobId": "...",
+  "tenantId": "leadforge",
+  "idempotencyKey": "...",
+  "requestedAt": "2026-07-31T18:00:00.000Z",
+  "mode": "HIBRIDO",
+  "channel": "FACEBOOK"
+}
+```
+
+Assinado com 3 headers — verifique os três antes de processar:
+
+| Header | Valor |
+|---|---|
+| `X-LeadForge-Key` | Igual a `LEADFORGE_N8N_DISPATCH_SECRET` (comparação simples) |
+| `X-LeadForge-Timestamp` | Unix epoch em segundos, no instante do envio |
+| `X-LeadForge-Signature` | `HMAC-SHA256(secret, "${timestamp}.${corpoBruto}")`, em hex |
+
+O n8n deve recalcular a assinatura sobre o **corpo bruto exato** recebido
+(antes de qualquer parse) concatenado com o timestamp, e comparar em tempo
+constante — igual a `lib/social-publications/hmac.ts` no lado do OS.
+
+### Contrato de retorno (n8n → LeadForge)
+
+Sucesso — `PATCH /api/internal/social-publications/jobs/:id/published`:
+
+```json
+{
+  "publicationId": "...",
+  "platform": "FACEBOOK",
+  "externalId": "id retornado pela Meta",
+  "containerId": null,
+  "permalinkUrl": "https://facebook.com/.../posts/...",
+  "publishedAt": "2026-07-31T18:00:05.000Z",
+  "idempotencyKey": "...",
+  "metaResponse": {}
+}
+```
+
+`permalinkUrl` é opcional mas recomendado — é o link exibido no painel ("Ver
+publicação"); o OS **não tenta construir essa URL sozinho** a partir do
+`externalId` (o formato varia por rede e não é confiável).
+
+Falha — `PATCH /api/internal/social-publications/jobs/:id/failed`:
+
+```json
+{
+  "publicationId": "...",
+  "platform": "INSTAGRAM",
+  "errorCode": "META_PUBLICATION_ERROR",
+  "errorMessage": "Descrição segura do erro (sem token/segredo)",
+  "retryable": true,
+  "metaStatusCode": 500,
+  "failedAt": "2026-07-31T18:00:05.000Z",
+  "idempotencyKey": "...",
+  "metaResponse": {}
+}
+```
+
+`publicationId`/`platform` precisam bater com o job (`:id` na URL) — o OS
+rejeita com `409` se não conferirem. `idempotencyKey` também precisa bater
+com a tentativa atual do job; um callback repetido com a mesma key devolve
+`200` sem reprocessar (idempotência — protege contra retry de rede do n8n).
+
+**Retryable vs. permanente:** o OS reclassifica `retryable` sempre que
+`metaStatusCode` vem preenchido (não confia cegamente no que o n8n reporta —
+ver `isRetryableHttpError`, `lib/social-publications/retry-policy.ts`):
+
+| Situação | `retryable` efetivo | O que acontece |
+|---|---|---|
+| HTTP 429, timeout, 500/502/503/504 | `true` | Job volta pra `AGENDADO` com backoff exponencial (até `maxAttempts`) |
+| Permissão negada, mídia inválida, conta desconectada, 400/401/403/404/422 | `false` | Job fica `FALHA` — exige "Tentar novamente" manual no painel |
+
+### Mídia — URL pública assinada e temporária
+
+A rota autenticada do calendário (`/calendario/[postId]/midia/[mediaId]`)
+exige sessão de navegador — o n8n/Meta não conseguem buscá-la. Por isso, o
+payload de `claim-due`/`claim-one` já vem com `content.media[].url` apontando
+pra `GET /api/public/social-publications/media/:jobId/:mediaId?token=&exp=`:
+sem sessão, protegida por HMAC (`SOCIAL_MEDIA_URL_SECRET`) com expiração
+curta (~30min por padrão). Nunca uma URL pública permanente — se o workflow
+demorar mais que isso pra buscar a mídia, peça um novo `claim` (o token é
+gerado de novo a cada claim).
+
+### Cadastrar a automação no painel
+
+Em `/dashboard/automacoes` → **Nova automação**:
+
+- **Categoria**: `Publicação social (Facebook/Instagram)`.
+- **Modo de execução**: `Híbrido` (agendado + manual) na maioria dos casos —
+  use `Webhook` só se o agendamento automático (`claim-due`) não for
+  desejado por algum motivo.
+- **Webhook do n8n**: URL de **produção** do Webhook Trigger (nunca a URL de
+  teste) — só admin vê/edita este campo, e só passa se for HTTPS num domínio
+  permitido (anti-SSRF, vale pra toda automação, não só esta categoria):
+  `N8N_WEBHOOK_ALLOWED_DOMAIN` se estiver setado, senão o hostname de
+  `N8N_BASE_URL` (a mesma instância já usada pela aba Automações — não
+  precisa configurar o domínio duas vezes).
+- **Testar conexão**: dispara um evento `connection.test` assinado (mesmo
+  HMAC), sem publicar nada — confirme antes de ativar de verdade.
+
+### Marcar um post pro pipeline
+
+No Calendário Editorial, ao criar/editar um post: marque **Facebook** e/ou
+**Instagram** (checkboxes independentes do campo "Rede social" legado, que
+continua servindo WhatsApp/E-mail/LinkedIn/TikTok/Outro) e defina o horário.
+Um job por canal marcado é criado quando o post é salvo com status
+**Aprovado** — acompanhe/reprocesse pela aba **Publicações**.
+
 ## Módulo Automações do painel — assunto separado
 
 O painel tem uma aba **Automações** que lista as workflows do N8N e mostra o status da última
@@ -191,3 +382,9 @@ e o resto do painel funciona normalmente (degrada com elegância, não quebra na
 | Rota `/api/machine/*` retorna 503 | `N8N_MACHINE_SECRET` não está setado — não confundir com `CRON_SECRET`/`N8N_INGEST_SECRET`, são 3 segredos independentes |
 | Rota `/api/machine/*` retorna 401 | Header errado (`x-n8n-machine-secret`, não `x-cron-secret` nem `x-n8n-secret`) ou valor não bate |
 | Rota `/api/machine/*` retorna 400 "Espaço inválido" | Faltou `space` no corpo/query, ou o valor não é um dos quatro espaços válidos (`marketing`, `solar`, `myfamily`, `particular`) |
+| `/api/internal/social-publications/*` retorna 503 | `LEADFORGE_N8N_API_KEY` não está setado — segredo distinto de `N8N_INGEST_SECRET`/`N8N_MACHINE_SECRET` |
+| `/api/internal/social-publications/*` retorna 401 | Header errado (`X-N8N-Key`, não `x-cron-secret`/`x-n8n-secret`) ou valor não bate |
+| `claim-one` retorna 409 | Job já reivindicado (duplo clique, ou corrida com o `claim-due`), já concluído, ou tentativas esgotadas — normal, não é bug |
+| Botão "Publicar agora" fica desabilitado/dá 400 | Alguma pré-condição falhou: post não aprovado, integração da rede não conectada, ID de página/conta não configurado em Integrações, ou mídia sem URL HTTPS pública (`SOCIAL_MEDIA_URL_SECRET`/`NEXT_PUBLIC_BASE_URL` não configurados) |
+| Disparo manual não sai (job fica `AGENDADO` parado) | `LEADFORGE_N8N_DISPATCH_SECRET` não configurado, ou nenhuma automação `social_posting` ativa em modo `WEBHOOK`/`HIBRIDO` — o job não se perde, o próximo `claim-due` pega |
+| "Testar conexão" falha com "Webhook fora do domínio permitido" | A URL cadastrada não é HTTPS ou não está no domínio de `N8N_WEBHOOK_ALLOWED_DOMAIN` |

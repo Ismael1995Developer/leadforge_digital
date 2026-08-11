@@ -63,7 +63,13 @@ function StatusBadge({ a }: { a: AutomationDTO }) {
   );
 }
 
-export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
+export function AutomacoesPanel({
+  space,
+  isAdmin,
+}: {
+  space: SpaceConfig;
+  isAdmin: boolean;
+}) {
   const [automations, setAutomations] = useState<AutomationDTO[]>([]);
   const [n8n, setN8n] = useState<N8nInfo>({
     configured: false,
@@ -280,6 +286,7 @@ export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
         <Modal title="Nova automação" onClose={() => setShowForm(false)}>
           <AutomationForm
             workflows={n8n.workflows}
+            isAdmin={isAdmin}
             onCancel={() => setShowForm(false)}
             onSuccess={() => {
               setShowForm(false);
@@ -303,6 +310,7 @@ export function AutomacoesPanel({ space }: { space: SpaceConfig }) {
           <AutomationForm
             initial={editing}
             workflows={n8n.workflows}
+            isAdmin={isAdmin}
             onCancel={() => setEditing(null)}
             onSuccess={() => {
               setEditing(null);

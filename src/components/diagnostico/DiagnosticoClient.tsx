@@ -13,11 +13,12 @@ import {
 import { PLATAFORMA } from "@/content/plataforma";
 import type { DiagnosticResult, CheckStatus } from "@/lib/diagnostico/types";
 import { maskPhone } from "@/utils/masks";
+import { trackFbqEvent } from "@/lib/tracking";
 
 const inputCls =
   "w-full rounded-lg border border-navy-200 bg-white px-3 py-2.5 text-sm text-navy-900 placeholder:text-navy-400 focus:border-orange-400 focus:outline-none focus:ring-1 focus:ring-orange-400/40 dark:border-white/10 dark:bg-navy-950/60 dark:text-white dark:placeholder:text-navy-100/30";
 const labelCls =
-  "mb-1 block text-xs font-medium text-navy-800/70 dark:text-navy-100/60";
+  "mb-1 block text-xs font-medium text-navy-800/80 dark:text-navy-100/60";
 
 function ringColor(score: number, reachable: boolean): string {
   if (!reachable) return "#f87171";
@@ -100,14 +101,29 @@ export function DiagnosticoClient() {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    const eventId = crypto.randomUUID();
     try {
       const res = await fetch("/api/public/diagnostico", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ site, nome, whatsapp, email, fax, consent }),
+        body: JSON.stringify({
+          site,
+          nome,
+          whatsapp,
+          email,
+          fax,
+          consent,
+          eventId,
+          pageUrl: window.location.href,
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Não foi possível analisar.");
+      trackFbqEvent(
+        "Lead",
+        { content_name: "diagnostico" },
+        json.eventId ?? eventId,
+      );
       setResult(json.result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao analisar o site.");
@@ -266,7 +282,7 @@ export function DiagnosticoClient() {
       />
 
       {/* Consentimento LGPD — obrigatório */}
-      <label className="mb-4 flex cursor-pointer items-start gap-2.5 text-xs text-navy-800/70 dark:text-navy-100/60">
+      <label className="mb-4 flex cursor-pointer items-start gap-2.5 text-xs text-navy-800/80 dark:text-navy-100/60">
         <input
           type="checkbox"
           checked={consent}

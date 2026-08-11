@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { sendMetaCapiLeadEvent } from "./metaCapi";
+import { sha256Hex } from "./metaCapiHash";
 
 function fakeRequest(): NextRequest {
   return new NextRequest("https://leadforgedigital.com.br/diagnostico", {
@@ -14,7 +15,9 @@ function fakeRequest(): NextRequest {
 describe("sendMetaCapiLeadEvent", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
+    vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("META_CAPI_ACCESS_TOKEN", "test-token");
+    vi.stubEnv("META_CAPI_API_VERSION", "v23.0");
   });
 
   afterEach(() => {
@@ -64,8 +67,13 @@ describe("sendMetaCapiLeadEvent", () => {
     );
     expect(Array.isArray(event.user_data.em)).toBe(true);
     expect(Array.isArray(event.user_data.ph)).toBe(true);
-    expect(event.user_data.fn).toEqual(["jose"]);
-    expect(event.user_data.ln).toEqual(["silva"]);
+    expect(event.user_data.fn).toEqual([sha256Hex("jose")]);
+    expect(event.user_data.ln).toEqual([sha256Hex("silva")]);
+    expect(event.user_data.external_id).toEqual([
+      sha256Hex("email:lead@exemplo.com"),
+    ]);
+    expect(init.body).not.toContain("jose");
+    expect(init.body).not.toContain("silva");
     expect(event.user_data.fbp).toBe("fb.1.111.222");
     expect(event.user_data.fbc).toBe("fb.1.111.333");
     expect(event.user_data.client_user_agent).toBe("vitest-agent");
@@ -139,5 +147,76 @@ describe("sendMetaCapiLeadEvent", () => {
     const event = JSON.parse(call[1].body as string).data[0];
     expect(event.user_data.em).toBeUndefined();
     expect(event.user_data.ph).toBeUndefined();
+    expect(event.user_data.external_id).toBeUndefined();
+  });
+
+  it("bloqueia localhost e 127.0.0.1 mesmo com token", async () => {
+    for (const url of [
+      "http://localhost:3000/api/public/leads",
+      "http://127.0.0.1:3000/api/public/leads",
+    ]) {
+      await sendMetaCapiLeadEvent(new NextRequest(url), {
+        eventId: "local",
+        eventSourceUrl: url,
+      });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("permite o domínio de produção e preserva event_id", async () => {
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    });
+    await sendMetaCapiLeadEvent(fakeRequest(), {
+      eventId: "dedup-123",
+      eventSourceUrl: "https://leadforgedigital.com.br/diagnostico",
+    });
+    const call = (fetch as unknown as ReturnType<typeof vi.fn>).mock
+      .calls[0] as [string, RequestInit];
+    expect(JSON.parse(call[1].body as string).data[0].event_id).toBe(
+      "dedup-123",
+    );
+  });
+
+  it("substitui event_source_url externo pelo fallback canônico", async () => {
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    });
+    await sendMetaCapiLeadEvent(fakeRequest(), {
+      eventId: "source-url",
+      eventSourceUrl: "https://site-informado-pelo-lead.example/",
+      fallbackPath: "/diagnostico",
+    });
+    const call = (fetch as unknown as ReturnType<typeof vi.fn>).mock
+      .calls[0] as [string, RequestInit];
+    expect(JSON.parse(call[1].body as string).data[0].event_source_url).toBe(
+      "https://leadforgedigital.com.br/diagnostico",
+    );
+  });
+
+  it("deriva fbc do fbclid confiável quando o cookie não existe", async () => {
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    });
+    const request = new NextRequest(
+      "https://leadforgedigital.com.br/api/public/leads",
+      {
+        headers: {
+          referer: "https://leadforgedigital.com.br/?fbclid=click-123",
+        },
+      },
+    );
+    await sendMetaCapiLeadEvent(request, {
+      eventId: "fbclid",
+      eventSourceUrl: "https://leadforgedigital.com.br/",
+    });
+    const call = (fetch as unknown as ReturnType<typeof vi.fn>).mock
+      .calls[0] as [string, RequestInit];
+    const userData = JSON.parse(call[1].body as string).data[0].user_data;
+    expect(userData.fbc).toMatch(/^fb\.1\.\d+\.click-123$/);
+    expect(userData.fbp).toBeUndefined();
   });
 });

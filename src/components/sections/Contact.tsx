@@ -15,6 +15,7 @@ import {
 import { maskPhone } from "../../utils/masks";
 import { EMPRESA } from "@/lib/site";
 import { trackFbqEvent } from "@/lib/tracking";
+import { MetaContactLink } from "@/components/shared/MetaContactLink";
 
 export function Contact() {
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -294,14 +295,15 @@ export function Contact() {
                     <p className="text-zinc-600 dark:text-zinc-400">
                       Resposta rápida
                     </p>
-                    <a
+                    <MetaContactLink
+                      source="contact_info"
                       href={`https://wa.me/${EMPRESA.whatsapp}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-navy-600 dark:text-navy-400 hover:underline"
                     >
                       {EMPRESA.telefoneExibicao}
-                    </a>
+                    </MetaContactLink>
                   </div>
                 </div>
 
@@ -363,14 +365,15 @@ export function Contact() {
                   className="border-white text-white hover:bg-white hover:text-navy-600"
                   asChild
                 >
-                  <a
+                  <MetaContactLink
+                    source="contact_cta"
                     href={`https://wa.me/${EMPRESA.whatsapp}`}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
                     <MessageCircle className="h-5 w-5 mr-2" />
                     Chamar no WhatsApp
-                  </a>
+                  </MetaContactLink>
                 </Button>
               </CardContent>
             </Card>

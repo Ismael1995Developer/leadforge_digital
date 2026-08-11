@@ -8,6 +8,7 @@ import { PlanosPricing } from "../../components/plataforma/PlanosPricing";
 import { PlataformaFAQ } from "../../components/plataforma/PlataformaFAQ";
 import { ArteWhatsApp } from "../../components/plataforma/ArteWhatsApp";
 import { LeadCtaButton } from "../../components/shared/LeadCtaButton";
+import { MetaContactLink } from "../../components/shared/MetaContactLink";
 import {
   Bot,
   FileText,
@@ -197,7 +198,8 @@ export default function CrmWhatsappIaPage() {
                     Testar {PLATAFORMA.trialDias} dias grátis
                     <ArrowRight className="h-5 w-5" />
                   </Link>
-                  <a
+                  <MetaContactLink
+                    source="crm_whatsapp_hero"
                     href={whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -205,7 +207,7 @@ export default function CrmWhatsappIaPage() {
                   >
                     <MessageCircle className="h-5 w-5" />
                     Falar no WhatsApp
-                  </a>
+                  </MetaContactLink>
                 </div>
 
                 <div className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-sm text-navy-100/70">

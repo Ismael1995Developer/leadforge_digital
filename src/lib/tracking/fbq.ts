@@ -13,6 +13,8 @@ type Fbq = {
   ): void;
 };
 
+import { isMetaBrowserTrackingAllowed } from "./metaEnvironment";
+
 declare global {
   interface Window {
     fbq?: Fbq;
@@ -29,7 +31,7 @@ export function trackFbqEvent(
   params?: Record<string, unknown>,
   eventId?: string,
 ): void {
-  if (typeof window === "undefined" || typeof window.fbq !== "function") {
+  if (!isMetaBrowserTrackingAllowed() || typeof window.fbq !== "function") {
     return;
   }
   try {
@@ -39,7 +41,17 @@ export function trackFbqEvent(
       params ?? {},
       eventId ? { eventID: eventId } : undefined,
     );
-  } catch {
-    // Falha silenciosa — tracking nunca deve interromper o fluxo do usuário.
+  } catch (error) {
+    console.warn("[Meta Pixel] Evento não enviado.", {
+      eventName,
+      reason: error instanceof Error ? error.name : "unknown",
+    });
   }
+}
+
+export function trackMetaContact(params: {
+  content_name: "whatsapp";
+  source: string;
+}): void {
+  trackFbqEvent("Contact", params);
 }

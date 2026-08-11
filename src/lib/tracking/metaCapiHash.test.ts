@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   hashBrPhoneCandidatesForCapi,
   hashEmailForCapi,
+  hashExternalIdForCapi,
+  hashNameForCapi,
+  hashNamePartForCapi,
   normalizeBrPhoneCandidates,
   normalizeEmailForCapi,
   sha256Hex,
@@ -121,5 +124,39 @@ describe("splitNameForCapi", () => {
       fn: "ana",
       ln: "souza",
     });
+  });
+});
+
+describe("hashNameForCapi", () => {
+  it("normaliza e aplica SHA-256 em primeiro e último nome", () => {
+    expect(hashNameForCapi("José da Silva")).toEqual({
+      fn: sha256Hex("jose"),
+      ln: sha256Hex("silva"),
+    });
+    expect(hashNamePartForCapi("  MARÍA ")).toBe(sha256Hex("maria"));
+  });
+
+  it("omite partes ausentes", () => {
+    expect(hashNameForCapi(undefined)).toEqual({ fn: null, ln: null });
+  });
+});
+
+describe("hashExternalIdForCapi", () => {
+  it("é determinístico e prioriza o e-mail normalizado", () => {
+    const expected = sha256Hex("email:foo@bar.com");
+    expect(hashExternalIdForCapi({ email: " Foo@Bar.com " })).toBe(expected);
+    expect(
+      hashExternalIdForCapi({
+        email: "foo@bar.com",
+        phone: "(51) 99999-9999",
+      }),
+    ).toBe(expected);
+  });
+
+  it("usa telefone normalizado quando não há e-mail e omite sem dado", () => {
+    expect(hashExternalIdForCapi({ phone: "(51) 99999-9999" })).toBe(
+      sha256Hex("phone:5551999999999"),
+    );
+    expect(hashExternalIdForCapi({})).toBeNull();
   });
 });

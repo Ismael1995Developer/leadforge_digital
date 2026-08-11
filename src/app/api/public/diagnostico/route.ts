@@ -185,13 +185,20 @@ export async function POST(req: NextRequest) {
           data.pageUrl ||
           req.headers.get("referer") ||
           "https://leadforgedigital.com.br/diagnostico",
+        fallbackPath: "/diagnostico",
         email: data.email,
         phone: data.whatsapp,
         fullName: data.nome,
         customData: { content_name: "diagnostico" },
       });
-    } catch {
+    } catch (error) {
       // Não falha o diagnóstico se o registro do lead der erro.
+      console.error(
+        "[Diagnóstico] Resultado gerado, mas lead não persistido.",
+        {
+          reason: error instanceof Error ? error.name : "unknown",
+        },
+      );
     }
 
     return NextResponse.json({ result, eventId: finalEventId });

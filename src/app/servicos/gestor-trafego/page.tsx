@@ -5,6 +5,7 @@ import HeaderHome from "../../../components/layout/HeaderHome";
 import { Footer } from "../../../components/layout/Footer";
 import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { MetaContactLink } from "@/components/shared/MetaContactLink";
 import { FaqSection } from "@/components/shared/FaqSection";
 import { Container } from "../../../components/ui/Container";
 import { Section } from "../../../components/ui/Section";
@@ -133,7 +134,8 @@ export default function GestorTrafegoPage() {
             </p>
 
             <div className="flex flex-col gap-3 pt-2 sm:flex-row">
-              <a
+              <MetaContactLink
+                source="gestor_trafego_hero"
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -141,7 +143,7 @@ export default function GestorTrafegoPage() {
               >
                 <MessageCircle className="h-5 w-5" aria-hidden="true" />
                 Pedir proposta de tráfego pago
-              </a>
+              </MetaContactLink>
               <Link
                 href="/servicos"
                 className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/30 px-7 py-3.5 font-semibold text-white transition-colors hover:bg-white/10"

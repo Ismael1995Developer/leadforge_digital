@@ -5,6 +5,7 @@ import HeaderHome from "../../components/layout/HeaderHome";
 import { Footer } from "../../components/layout/Footer";
 import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { MetaContactLink } from "@/components/shared/MetaContactLink";
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import { Contact } from "../../components/sections/Contact";
@@ -136,7 +137,8 @@ export default function ServicosPage() {
             </p>
 
             <div className="pt-2">
-              <a
+              <MetaContactLink
+                source="servicos_hero"
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -144,7 +146,7 @@ export default function ServicosPage() {
               >
                 <MessageCircle className="h-5 w-5" aria-hidden="true" />
                 Falar sobre meu projeto
-              </a>
+              </MetaContactLink>
             </div>
           </Container>
         </Section>

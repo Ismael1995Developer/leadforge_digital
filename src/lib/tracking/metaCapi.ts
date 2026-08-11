@@ -11,18 +11,25 @@ import type { NextRequest } from "next/server";
 import { sanitizeMetaResponse } from "@/lib/social-publications/sanitize-meta-response";
 import { META_PIXEL_ID } from "./config";
 import {
+  canonicalMetaSourceUrl,
+  isMetaServerTrackingAllowed,
+} from "./metaEnvironment";
+import {
+  hashExternalIdForCapi,
   hashBrPhoneCandidatesForCapi,
   hashEmailForCapi,
-  splitNameForCapi,
+  hashNameForCapi,
 } from "./metaCapiHash";
 
-export interface CapiLeadInput {
+export type MetaCapiEventName = "Lead" | "Contact" | "Schedule";
+
+export interface CapiEventInput {
   /** Mesmo id usado no `fbq('track', ..., {eventID})` do cliente — permite a
    *  Meta deduplicar o evento do Pixel com o da CAPI. */
   eventId: string;
-  /** Default "Lead" — nome de evento padrão da Meta. */
-  eventName?: string;
+  eventName: MetaCapiEventName;
   eventSourceUrl: string;
+  fallbackPath?: string;
   email?: string | null;
   phone?: string | null;
   fullName?: string | null;
@@ -39,14 +46,28 @@ function clientIpFromRequest(req: NextRequest): string | null {
 
 export async function sendMetaCapiLeadEvent(
   req: NextRequest,
-  input: CapiLeadInput,
+  input: Omit<CapiEventInput, "eventName">,
 ): Promise<void> {
+  return sendMetaCapiEvent(req, { ...input, eventName: "Lead" });
+}
+
+export async function sendMetaCapiEvent(
+  req: NextRequest,
+  input: CapiEventInput,
+): Promise<void> {
+  if (!isMetaServerTrackingAllowed(req.url)) {
+    console.info("[Meta CAPI] Evento ignorado fora dos domínios de produção.", {
+      eventName: input.eventName,
+    });
+    return;
+  }
+
   const token = process.env.META_CAPI_ACCESS_TOKEN;
   if (!token) {
     if (!warnedNotConfigured) {
       warnedNotConfigured = true;
       console.warn(
-        "[metaCapi] META_CAPI_ACCESS_TOKEN não configurado — eventos de servidor para a Meta CAPI estão desativados.",
+        "[Meta CAPI] META_CAPI_ACCESS_TOKEN não configurado — eventos de servidor desativados.",
       );
     }
     return;
@@ -61,9 +82,12 @@ export async function sendMetaCapiLeadEvent(
     const phHashes = hashBrPhoneCandidatesForCapi(input.phone);
     if (phHashes.length > 0) userData.ph = phHashes;
 
-    const { fn, ln } = splitNameForCapi(input.fullName);
+    const { fn, ln } = hashNameForCapi(input.fullName);
     if (fn) userData.fn = [fn];
     if (ln) userData.ln = [ln];
+
+    const externalId = hashExternalIdForCapi(input);
+    if (externalId) userData.external_id = [externalId];
 
     const ip = clientIpFromRequest(req);
     if (ip) userData.client_ip_address = ip;
@@ -71,17 +95,29 @@ export async function sendMetaCapiLeadEvent(
     if (userAgent) userData.client_user_agent = userAgent;
     const fbp = req.cookies.get("_fbp")?.value;
     if (fbp) userData.fbp = fbp;
-    const fbc = req.cookies.get("_fbc")?.value;
-    if (fbc) userData.fbc = fbc;
+    const cookieFbc = req.cookies.get("_fbc")?.value;
+    if (cookieFbc) {
+      userData.fbc = cookieFbc;
+    } else {
+      const referer = canonicalMetaSourceUrl(
+        req.headers.get("referer"),
+        input.fallbackPath,
+      );
+      const fbclid = new URL(referer).searchParams.get("fbclid");
+      if (fbclid) userData.fbc = `fb.1.${Date.now()}.${fbclid}`;
+    }
 
     const payload = {
       data: [
         {
-          event_name: input.eventName ?? "Lead",
+          event_name: input.eventName,
           event_time: Math.floor(Date.now() / 1000),
           event_id: input.eventId,
           action_source: "website",
-          event_source_url: input.eventSourceUrl,
+          event_source_url: canonicalMetaSourceUrl(
+            input.eventSourceUrl,
+            input.fallbackPath,
+          ),
           user_data: userData,
           ...(input.customData ? { custom_data: input.customData } : {}),
         },
@@ -91,7 +127,13 @@ export async function sendMetaCapiLeadEvent(
         : {}),
     };
 
-    const version = process.env.META_CAPI_API_VERSION || "v21.0";
+    const version = process.env.META_CAPI_API_VERSION?.trim();
+    if (!version) {
+      console.warn(
+        "[Meta CAPI] META_CAPI_API_VERSION não configurada — evento ignorado.",
+      );
+      return;
+    }
     const url = `https://graph.facebook.com/${version}/${META_PIXEL_ID}/events?access_token=${encodeURIComponent(token)}`;
 
     const res = await fetch(url, {
@@ -103,12 +145,19 @@ export async function sendMetaCapiLeadEvent(
     if (!res.ok) {
       const body = await res.json().catch(() => undefined);
       console.error(
-        "[metaCapi] Falha ao enviar evento:",
+        "[Meta CAPI] Meta respondeu com erro:",
         res.status,
         sanitizeMetaResponse(body),
       );
+    } else {
+      console.info("[Meta CAPI] Evento enviado.", {
+        eventName: input.eventName,
+      });
     }
   } catch (err) {
-    console.error("[metaCapi] Erro inesperado ao enviar evento:", err);
+    console.error("[Meta CAPI] Evento não enviado.", {
+      eventName: input.eventName,
+      reason: err instanceof Error ? err.name : "unknown",
+    });
   }
 }

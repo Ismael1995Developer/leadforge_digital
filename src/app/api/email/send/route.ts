@@ -134,6 +134,7 @@ export async function POST(request: NextRequest) {
               ? pageUrl
               : request.headers.get("referer") ||
                 "https://leadforgedigital.com.br/",
+          fallbackPath: "/",
           email: data.email,
           phone: data.telefone,
           fullName: data.nome,

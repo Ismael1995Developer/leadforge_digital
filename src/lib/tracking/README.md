@@ -8,6 +8,10 @@ Esta pasta contém todos os componentes relacionados a tracking, analytics e ver
 src/lib/tracking/
 ├── GoogleAnalytics.tsx    # Componente para Google Analytics
 ├── MetaPixel.tsx          # Componente para o Meta Pixel (Facebook/Instagram)
+├── MetaPageView.tsx       # PageView nas mudanças de rota do App Router
+├── metaCapi.ts            # Eventos server-side da Conversions API
+├── metaCapiHash.ts        # Normalização e SHA-256 de user_data
+├── metaEnvironment.ts     # Gate de localhost/preview e URL canônica
 ├── MetaVerification.tsx   # Componente para meta tags de verificação
 ├── index.ts              # Exportações centralizadas
 └── README.md             # Este arquivo
@@ -21,8 +25,15 @@ Configure as variáveis de ambiente no arquivo `.env.local`:
 # Google Analytics
 NEXT_PUBLIC_GA_ID=G-XXXXXXXXXX
 
-# Meta Pixel (opcional — config.ts já traz o ID de produção como padrão)
-NEXT_PUBLIC_META_PIXEL_ID=0000000000000000
+# Meta Pixel público (secret de build no GitHub Actions)
+NEXT_PUBLIC_META_PIXEL_ID=1558366032601563
+
+# Meta CAPI — runtime e somente servidor
+META_CAPI_ACCESS_TOKEN=token-secreto
+META_CAPI_API_VERSION=vXX.X # fixe uma versão suportada validada no changelog oficial
+
+# Somente durante a validação no Events Manager; remover depois
+META_CAPI_TEST_EVENT_CODE=
 
 # Verificações de propriedade do site
 NEXT_PUBLIC_GOOGLE_SEARCH_CONSOLE=seu-codigo-de-verificacao
@@ -86,14 +97,29 @@ Componente que renderiza o script do Google Analytics usando `@next/third-partie
 - **Props**: Nenhuma (usa configuração do `.env`)
 - **Comportamento**: Não renderiza se `GA_TRACKING_ID` não estiver configurado
 
-### MetaPixel
+### Meta Pixel e eventos
 
 Carrega o `fbevents.js` e dispara o `PageView` inicial, mais o `<noscript>` com o beacon 1x1.
 
 - **Props**: Nenhuma (usa `META_PIXEL_ID` do `config.ts`)
-- **Comportamento**: Não renderiza se `META_PIXEL_ID` estiver vazio
+- **Ambiente**: carrega somente em `leadforgedigital.com.br` e `www`
 - **Estratégia**: `lazyOnload`, mesma razão do GoogleAnalytics — manter script de terceiro fora da janela do LCP no celular
+- **PageView**: carga inicial e navegações client-side, sem duplicar a primeira
+- **Lead**: após confirmação do backend; Browser + CAPI usam o mesmo `event_id`
+- **Contact**: clique intencional nos CTAs comerciais de WhatsApp; somente Browser
+- **Schedule**: não implementado porque não existe confirmação pública de agendamento
 - **Consentimento**: NÃO consulta o consentimento de cookies, por decisão explícita (mesmo comportamento do GoogleAnalytics). O gate entraria dentro deste componente, caso o banner passe a ser exibido de fato
+
+### User data da CAPI
+
+Quando disponíveis, são enviados `em`, `ph`, `fn`, `ln`, `external_id`,
+`fbp`, `fbc`, `client_ip_address` e `client_user_agent`. Os cinco primeiros
+identificadores pessoais são normalizados e protegidos por SHA-256; valores
+ausentes são omitidos. `_fbc` também pode ser derivado de `fbclid` presente em
+um referer do domínio oficial quando o cookie ainda não existe.
+
+Falhas de Pixel ou CAPI nunca interrompem o formulário, CRM, diagnóstico ou
+e-mail. Logs registram nome do evento e classe/status do erro, sem token ou PII.
 
 ### MetaVerification
 

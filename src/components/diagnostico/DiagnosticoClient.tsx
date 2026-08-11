@@ -14,6 +14,7 @@ import { PLATAFORMA } from "@/content/plataforma";
 import type { DiagnosticResult, CheckStatus } from "@/lib/diagnostico/types";
 import { maskPhone } from "@/utils/masks";
 import { trackFbqEvent } from "@/lib/tracking";
+import { MetaContactLink } from "@/components/shared/MetaContactLink";
 
 const inputCls =
   "w-full rounded-lg border border-navy-200 bg-white px-3 py-2.5 text-sm text-navy-900 placeholder:text-navy-400 focus:border-orange-400 focus:outline-none focus:ring-1 focus:ring-orange-400/40 dark:border-white/10 dark:bg-navy-950/60 dark:text-white dark:placeholder:text-navy-100/30";
@@ -186,7 +187,8 @@ export function DiagnosticoClient() {
             <p className="text-sm font-medium text-navy-900 dark:text-white">
               Quer ajuda para subir essa nota e atrair mais clientes?
             </p>
-            <a
+            <MetaContactLink
+              source="diagnostico_result"
               href={`https://wa.me/${PLATAFORMA.whatsapp}?text=${waMsg}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -194,7 +196,7 @@ export function DiagnosticoClient() {
             >
               <MessageCircle className="h-4 w-4" />
               Falar com um especialista
-            </a>
+            </MetaContactLink>
           </div>
         </div>
 

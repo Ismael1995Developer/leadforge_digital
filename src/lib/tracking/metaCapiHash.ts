@@ -91,6 +91,13 @@ function normalizeNamePartForCapi(part: string | undefined): string | null {
   return cleaned || null;
 }
 
+export function hashNamePartForCapi(
+  part: string | null | undefined,
+): string | null {
+  const normalized = normalizeNamePartForCapi(part ?? undefined);
+  return normalized ? sha256Hex(normalized) : null;
+}
+
 /** Primeiro e último token do nome, normalizados — nomes do meio são ignorados. */
 export function splitNameForCapi(fullName: string | null | undefined): {
   fn: string | null;
@@ -105,4 +112,27 @@ export function splitNameForCapi(fullName: string | null | undefined): {
         ? normalizeNamePartForCapi(parts[parts.length - 1])
         : null,
   };
+}
+
+export function hashNameForCapi(fullName: string | null | undefined): {
+  fn: string | null;
+  ln: string | null;
+} {
+  const { fn, ln } = splitNameForCapi(fullName);
+  return {
+    fn: hashNamePartForCapi(fn),
+    ln: hashNamePartForCapi(ln),
+  };
+}
+
+/** Identificador recorrente, determinístico e não reversível para Event Match Quality. */
+export function hashExternalIdForCapi(input: {
+  email?: string | null;
+  phone?: string | null;
+}): string | null {
+  const email = normalizeEmailForCapi(input.email);
+  if (email) return sha256Hex(`email:${email}`);
+
+  const phone = normalizeBrPhoneCandidates(input.phone)[0];
+  return phone ? sha256Hex(`phone:${phone}`) : null;
 }

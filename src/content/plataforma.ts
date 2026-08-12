@@ -118,7 +118,7 @@ export const PLANOS: Plano[] = [
       "Tarefas e produtos para organizar a operação",
     ],
     inscricaoUrl:
-      "http://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Operations",
+      "https://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Operations",
   },
   {
     id: "presence",
@@ -148,7 +148,7 @@ export const PLANOS: Plano[] = [
       "Tudo integrado: nada de leads perdidos",
     ],
     inscricaoUrl:
-      "http://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Presence",
+      "https://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Presence",
   },
   {
     id: "growth",
@@ -175,7 +175,7 @@ export const PLANOS: Plano[] = [
       "Ideal para quem recebe muito contato no WhatsApp",
     ],
     inscricaoUrl:
-      "http://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Growth",
+      "https://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Growth",
   },
 ];
 

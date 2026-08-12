@@ -7,6 +7,7 @@ import { Section } from "../../components/ui/Section";
 import { PlanosPricing } from "../../components/plataforma/PlanosPricing";
 import { PlataformaFAQ } from "../../components/plataforma/PlataformaFAQ";
 import { ArteWhatsApp } from "../../components/plataforma/ArteWhatsApp";
+import { PlataformaPixelEvents } from "../../components/plataforma/PlataformaPixelEvents";
 import { LeadCtaButton } from "../../components/shared/LeadCtaButton";
 import { MetaContactLink } from "../../components/shared/MetaContactLink";
 import {
@@ -159,6 +160,7 @@ export default function CrmWhatsappIaPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
 
+      <PlataformaPixelEvents />
       <HeaderHome />
       <main>
         {/* HERO */}

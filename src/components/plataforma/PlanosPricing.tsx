@@ -1,3 +1,5 @@
+"use client";
+
 import {
   Check,
   Star,
@@ -16,8 +18,10 @@ import {
   PLATAFORMA,
   precoInicial,
   FERRAMENTA_LABELS,
+  type Plano,
   type FerramentaKey,
 } from "../../content/plataforma";
+import { trackFbqEvent, buildCheckoutUrl } from "../../lib/tracking";
 
 const FERRAMENTA_ICON: Record<FerramentaKey, React.ElementType> = {
   whatsapp: MessageCircle,
@@ -36,6 +40,30 @@ function brl(value: number): string {
     currency: "BRL",
     minimumFractionDigits: 0,
   });
+}
+
+/**
+ * AddToCart antes do redirecionamento ao checkout — dispara com o plano
+ * clicado e anexa fbc/fbp/UTMs capturados na sessão (ver lib/tracking/attribution)
+ * à URL, já que o cadastro roda em outro subdomínio.
+ */
+function handlePlanoClick(
+  event: React.MouseEvent<HTMLAnchorElement>,
+  plano: Plano,
+) {
+  event.preventDefault();
+  trackFbqEvent("AddToCart", {
+    content_name: plano.nome,
+    content_ids: [plano.id],
+    content_type: "product",
+    value: precoInicial(plano),
+    currency: "BRL",
+  });
+  window.open(
+    buildCheckoutUrl(plano.inscricaoUrl),
+    "_blank",
+    "noopener,noreferrer",
+  );
 }
 
 /**
@@ -138,6 +166,7 @@ export function PlanosPricing() {
               href={plano.inscricaoUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(event) => handlePlanoClick(event, plano)}
               className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold transition-transform hover:scale-[1.02] ${
                 plano.destaque
                   ? "bg-gradient-to-r from-orange-500 to-orange-400 text-white shadow-lg"

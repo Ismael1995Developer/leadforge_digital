@@ -9,6 +9,7 @@ import { PlataformaFAQ } from "../../components/plataforma/PlataformaFAQ";
 import { ArteWhatsApp } from "../../components/plataforma/ArteWhatsApp";
 import { PlataformaPixelEvents } from "../../components/plataforma/PlataformaPixelEvents";
 import { ProvaSocial } from "../../components/plataforma/ProvaSocial";
+import { ComparativoPreco } from "../../components/plataforma/ComparativoPreco";
 import { LeadCtaButton } from "../../components/shared/LeadCtaButton";
 import { MetaContactLink } from "../../components/shared/MetaContactLink";
 import {
@@ -309,6 +310,13 @@ export default function CrmWhatsappIaPage() {
                 );
               })}
             </div>
+          </Container>
+        </Section>
+
+        {/* COMPARAÇÃO DE PREÇO */}
+        <Section background="default">
+          <Container>
+            <ComparativoPreco />
           </Container>
         </Section>
 

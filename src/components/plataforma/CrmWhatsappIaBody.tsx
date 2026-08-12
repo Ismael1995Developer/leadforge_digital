@@ -134,7 +134,7 @@ export async function CrmWhatsappIaBody({
   ctaOrigin = "crm-whatsapp-ia",
 }: CrmWhatsappIaBodyProps) {
   const sitePackages = await listPublicSitePackages({
-    page: "crm-whatsapp-ia",
+    placement: "WHATSAPP_AI",
     category: "WHATSAPP_IA",
   });
 

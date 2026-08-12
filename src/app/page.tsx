@@ -34,7 +34,7 @@ export const metadata: Metadata = {
 
 export default async function HomePage() {
   const sitePackages = await listPublicSitePackages({
-    page: "pacotes",
+    placement: "PACKAGES",
     category: "PACOTES_DIGITAIS",
   });
 

@@ -76,7 +76,7 @@ export function toSitePackageDTO(row: SitePackageWithCombo): SitePackageDTO {
   return {
     id: row.id,
     category: row.category,
-    page: row.page,
+    placements: row.placements,
     name: row.name,
     slug: row.slug,
     shortDescription: row.shortDescription,
@@ -116,7 +116,7 @@ export function toPublicSitePackageDTO(
   return {
     id: row.id,
     category: row.category,
-    page: row.page,
+    placements: row.placements,
     name: row.name,
     slug: row.slug,
     shortDescription: row.shortDescription,

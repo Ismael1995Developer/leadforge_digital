@@ -16,7 +16,7 @@ function pkg(overrides: Partial<Row> = {}): Row {
     tenantId: "leadforge",
     space: "marketing",
     category: "PACOTES_DIGITAIS",
-    page: "pacotes",
+    placements: ["PACKAGES"],
     name: "Crescimento Digital",
     slug: "crescimento-digital",
     shortDescription: null,

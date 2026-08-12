@@ -836,10 +836,11 @@ model SitePackage {
   tenantId String              @default("leadforge")
   space    String              @default("marketing")
   category SitePackageCategory
-  // Página pública onde o card aparece (slug livre — ex.: "crm-whatsapp-ia",
-  // "crm-whatsapp-ia-lp", "pacotes"). Texto livre em vez de enum: cada seção
-  // nova do site vira só um valor novo, sem migration.
-  page     String
+  // Onde o card aparece publicamente — independente de `category` (comercial)
+  // e multi-valorado: o mesmo pacote pode aparecer em mais de uma página
+  // (ex.: destaque também na Home). Substituiu o antigo campo `page`
+  // (string livre, um valor só) — ver migration 20260813000000.
+  placements SitePackagePlacement[] @default([])
 
   name                  String
   slug                  String
@@ -889,8 +890,19 @@ model SitePackage {
   deals Deal[]
 
   @@unique([tenantId, space, slug])
-  @@index([tenantId, space, page, active, sortOrder])
+  @@index([tenantId, space, active, sortOrder])
+  @@index([placements], type: Gin)
   @@index([comboId])
+}
+
+// Página pública onde o pacote aparece — decisão de EXIBIÇÃO, separada de
+// `category` (organização comercial). Extensível: nova página do site vira
+// um valor novo aqui (com migration, mas cada valor é explícito e validável,
+// em vez de string livre sujeita a erro de digitação no painel).
+enum SitePackagePlacement {
+  WHATSAPP_AI
+  PACKAGES
+  HOME
 }
 
 enum SitePackageCategory {

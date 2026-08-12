@@ -8,12 +8,29 @@ import type {
   SitePackageCategory,
   SitePackageBillingPeriod,
   SitePackageCtaType,
+  SitePackagePlacement,
 } from "@prisma/client";
 
 export type {
   SitePackageCategory,
   SitePackageBillingPeriod,
   SitePackageCtaType,
+  SitePackagePlacement,
+};
+
+export const SITE_PACKAGE_PLACEMENTS: SitePackagePlacement[] = [
+  "WHATSAPP_AI",
+  "PACKAGES",
+  "HOME",
+];
+
+export const SITE_PACKAGE_PLACEMENT_LABELS: Record<
+  SitePackagePlacement,
+  string
+> = {
+  WHATSAPP_AI: "Página WhatsApp IA",
+  PACKAGES: "Página Pacotes",
+  HOME: "Homepage",
 };
 
 export const SITE_PACKAGE_CATEGORIES: SitePackageCategory[] = [
@@ -67,7 +84,7 @@ export interface SitePackageCompositionItem {
 export interface SitePackageDTO {
   id: string;
   category: SitePackageCategory;
-  page: string;
+  placements: SitePackagePlacement[];
   name: string;
   slug: string;
   shortDescription: string | null;
@@ -105,7 +122,7 @@ export interface SitePackageDTO {
 export interface PublicSitePackageDTO {
   id: string;
   category: SitePackageCategory;
-  page: string;
+  placements: SitePackagePlacement[];
   name: string;
   slug: string;
   shortDescription: string | null;
@@ -130,6 +147,6 @@ export interface PublicSitePackageDTO {
 export interface SitePackageListFilters {
   q?: string;
   category?: SitePackageCategory;
-  page?: string;
+  placement?: SitePackagePlacement;
   active?: boolean;
 }

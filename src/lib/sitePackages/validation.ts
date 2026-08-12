@@ -33,7 +33,14 @@ const sitePackageObject = z.object({
   category: z.enum(["WHATSAPP_IA", "PACOTES_DIGITAIS"], {
     error: "Selecione a categoria",
   }),
-  page: z.string().trim().min(1, "Informe a página").max(80),
+  // Onde o pacote aparece publicamente — independente da categoria acima
+  // (ver comentário no model SitePackage). Vazio é um estado válido: o
+  // pacote existe no painel mas não aparece em nenhuma página ainda.
+  placements: z
+    .array(z.enum(["WHATSAPP_AI", "PACKAGES", "HOME"]))
+    .max(3)
+    .optional()
+    .default([]),
   name: z.string().trim().min(2, "Informe o nome do pacote").max(120),
   shortDescription: optStr(200),
   commercialDescription: optStr(2000),

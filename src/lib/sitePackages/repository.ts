@@ -11,7 +11,7 @@
  */
 
 import { Prisma } from "@prisma/client";
-import type { SitePackageCategory } from "@prisma/client";
+import type { SitePackageCategory, SitePackagePlacement } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BadRequestError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
@@ -80,7 +80,7 @@ export async function listSitePackages(
     deletedAt: null,
   };
   if (filters.category) where.category = filters.category;
-  if (filters.page) where.page = filters.page;
+  if (filters.placement) where.placements = { has: filters.placement };
   if (filters.active !== undefined) where.active = filters.active;
   if (filters.q) {
     const q = filters.q.trim();
@@ -142,7 +142,7 @@ export async function createSitePackage(
         tenantId: TENANT_ID,
         space,
         category: input.category,
-        page: input.page,
+        placements: input.placements ?? [],
         name: input.name,
         slug,
         shortDescription: input.shortDescription ?? null,
@@ -220,7 +220,9 @@ export async function updateSitePackage(
       where: { id },
       data: {
         ...(input.category !== undefined ? { category: input.category } : {}),
-        ...(input.page !== undefined ? { page: input.page } : {}),
+        ...(input.placements !== undefined
+          ? { placements: input.placements }
+          : {}),
         ...(input.name !== undefined ? { name: input.name, slug } : {}),
         ...(input.shortDescription !== undefined
           ? { shortDescription: input.shortDescription ?? null }
@@ -322,7 +324,7 @@ export async function duplicateSitePackage(
       tenantId: TENANT_ID,
       space,
       category: original.category,
-      page: original.page,
+      placements: original.placements,
       name,
       slug,
       shortDescription: original.shortDescription,
@@ -384,7 +386,7 @@ export async function softDeleteSitePackage(id: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export async function listPublicSitePackages(filters: {
-  page?: string;
+  placement?: SitePackagePlacement;
   category?: SitePackageCategory;
   space?: string;
 }): Promise<PublicSitePackageDTO[]> {
@@ -394,7 +396,7 @@ export async function listPublicSitePackages(filters: {
     deletedAt: null,
     active: true,
   };
-  if (filters.page) where.page = filters.page;
+  if (filters.placement) where.placements = { has: filters.placement };
   if (filters.category) where.category = filters.category;
   const rows = await prisma.sitePackage.findMany({
     where,

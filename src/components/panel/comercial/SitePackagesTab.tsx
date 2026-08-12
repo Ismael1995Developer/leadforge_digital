@@ -18,12 +18,15 @@ import { formatCurrencyValue, currencyToNumber } from "@/lib/currency";
 import {
   SITE_PACKAGE_CATEGORIES,
   SITE_PACKAGE_CATEGORY_LABELS,
+  SITE_PACKAGE_PLACEMENTS,
+  SITE_PACKAGE_PLACEMENT_LABELS,
   SITE_PACKAGE_BILLING_PERIODS,
   SITE_PACKAGE_BILLING_PERIOD_LABELS,
   SITE_PACKAGE_CTA_TYPES,
   SITE_PACKAGE_CTA_TYPE_LABELS,
   type SitePackageDTO,
   type SitePackageCategory,
+  type SitePackagePlacement,
   type SitePackageBillingPeriod,
   type SitePackageCtaType,
 } from "@/lib/sitePackages/types";
@@ -41,7 +44,7 @@ interface ComboOption {
 
 interface FormState {
   category: SitePackageCategory;
-  page: string;
+  placements: SitePackagePlacement[];
   name: string;
   shortDescription: string;
   commercialDescription: string;
@@ -66,7 +69,7 @@ interface FormState {
 
 const EMPTY: FormState = {
   category: "WHATSAPP_IA",
-  page: "crm-whatsapp-ia",
+  placements: ["WHATSAPP_AI"],
   name: "",
   shortDescription: "",
   commercialDescription: "",
@@ -92,7 +95,7 @@ const EMPTY: FormState = {
 function dtoToForm(p: SitePackageDTO): FormState {
   return {
     category: p.category,
-    page: p.page,
+    placements: p.placements,
     name: p.name,
     shortDescription: p.shortDescription ?? "",
     commercialDescription: p.commercialDescription ?? "",
@@ -121,7 +124,7 @@ function dtoToForm(p: SitePackageDTO): FormState {
 function formToPayload(f: FormState) {
   return {
     category: f.category,
-    page: f.page.trim(),
+    placements: f.placements,
     name: f.name.trim(),
     shortDescription: f.shortDescription.trim() || undefined,
     commercialDescription: f.commercialDescription.trim() || undefined,
@@ -147,10 +150,15 @@ function formToPayload(f: FormState) {
   };
 }
 
-/** Link de pré-visualização — mapeamento simples slug de página → rota pública. */
-function previewHref(page: string): string {
-  if (page === "pacotes") return "/#pacotes";
-  return `/${page}`;
+/** Link de pré-visualização de cada placement — primeiro item selecionado. */
+const PLACEMENT_HREF: Record<SitePackagePlacement, string> = {
+  WHATSAPP_AI: "/crm-whatsapp-ia",
+  PACKAGES: "/#pacotes",
+  HOME: "/",
+};
+
+function previewHref(placements: SitePackagePlacement[]): string | null {
+  return placements.length ? PLACEMENT_HREF[placements[0]] : null;
 }
 
 function StringListEditor({
@@ -382,7 +390,7 @@ export function SitePackagesTab() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className={labelCls}>Categoria</label>
             <select
@@ -400,16 +408,6 @@ export function SitePackagesTab() {
             </select>
           </div>
           <div>
-            <label className={labelCls}>Página (slug da rota)</label>
-            <input
-              className={inputCls}
-              value={form.page}
-              placeholder="crm-whatsapp-ia"
-              onChange={(e) => set("page", e.target.value)}
-              required
-            />
-          </div>
-          <div>
             <label className={labelCls}>Nome</label>
             <input
               className={inputCls}
@@ -418,6 +416,41 @@ export function SitePackagesTab() {
               required
             />
           </div>
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-navy-950/30 p-4">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+            Exibir em
+          </p>
+          <div className="flex flex-wrap gap-4">
+            {SITE_PACKAGE_PLACEMENTS.map((placement) => (
+              <label
+                key={placement}
+                className="flex items-center gap-2 text-sm text-navy-100/70"
+              >
+                <input
+                  type="checkbox"
+                  checked={form.placements.includes(placement)}
+                  onChange={(e) =>
+                    set(
+                      "placements",
+                      e.target.checked
+                        ? [...form.placements, placement]
+                        : form.placements.filter((p) => p !== placement),
+                    )
+                  }
+                  className="h-4 w-4 rounded border-white/20 bg-navy-950"
+                />
+                {SITE_PACKAGE_PLACEMENT_LABELS[placement]}
+              </label>
+            ))}
+          </div>
+          {form.placements.length === 0 && (
+            <p className="mt-2 text-[11px] text-amber-400/80">
+              Sem página marcada, o pacote não aparece em nenhum lugar do
+              site.
+            </p>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -730,6 +763,12 @@ export function SitePackagesTab() {
                         {" · "}
                         {SITE_PACKAGE_CTA_TYPE_LABELS[p.ctaType]}
                         {p.comboName ? ` · Combo: ${p.comboName}` : ""}
+                        {" · "}
+                        {p.placements.length > 0
+                          ? p.placements
+                              .map((pl) => SITE_PACKAGE_PLACEMENT_LABELS[pl])
+                              .join(", ")
+                          : "Não exibido no site"}
                       </p>
                     </div>
 
@@ -752,15 +791,17 @@ export function SitePackagesTab() {
                       >
                         <ArrowDown className="h-4 w-4" />
                       </button>
-                      <a
-                        href={previewHref(p.page)}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Visualizar no site"
-                        className="rounded-lg p-1.5 text-navy-100/50 hover:bg-white/10"
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                      </a>
+                      {previewHref(p.placements) && (
+                        <a
+                          href={previewHref(p.placements)!}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Visualizar no site"
+                          className="rounded-lg p-1.5 text-navy-100/50 hover:bg-white/10"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                      )}
                       <button
                         type="button"
                         title={p.active ? "Desativar" : "Ativar"}

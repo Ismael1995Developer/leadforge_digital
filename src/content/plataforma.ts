@@ -276,3 +276,34 @@ export const FAQ_PLATAFORMA: { question: string; answer: string }[] = [
       "Para pequenos e médios negócios que atendem pelo WhatsApp — comércio local, clínicas e saúde, estética e beleza, prestadores de serviço, advocacia e pet shops — e que querem organizar o atendimento, automatizar respostas com IA e acompanhar as vendas em um CRM.",
   },
 ];
+
+/**
+ * Objeções que travam a decisão de compra — exibidas acima do FAQ, em
+ * formato mais direto (pergunta/resposta curta) do que o FAQ tradicional.
+ */
+export const OBJECOES_PLATAFORMA: { pergunta: string; resposta: string }[] = [
+  {
+    pergunta: "Preciso trocar meu número de WhatsApp?",
+    resposta:
+      "Não. A conexão é feita com o número que você já usa, sem trocar nada.",
+  },
+  {
+    pergunta: "Vou perder meu histórico de conversas?",
+    resposta:
+      "Não. Seu histórico de conversas é preservado ao conectar o WhatsApp à plataforma.",
+  },
+  {
+    pergunta: "E se eu não souber configurar?",
+    resposta:
+      "Você não precisa configurar sozinho: onboarding e suporte para colocar a plataforma no ar estão incluídos.",
+  },
+  {
+    pergunta: "Posso cancelar quando quiser?",
+    resposta: "Sim. Não há fidelidade — você cancela quando quiser, sem multa.",
+  },
+  {
+    pergunta: "A IA vai responder besteira para meu cliente?",
+    resposta:
+      "Você treina o tom de voz da IA e pode assumir a conversa a qualquer momento, sem perder o contexto.",
+  },
+];

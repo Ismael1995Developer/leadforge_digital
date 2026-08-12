@@ -8,6 +8,9 @@ import { PlataformaPixelEvents } from "./PlataformaPixelEvents";
 import { ProvaSocial } from "./ProvaSocial";
 import { ComparativoPreco } from "./ComparativoPreco";
 import { VideoDemo } from "./VideoDemo";
+import { PerguntasQueTravam } from "./PerguntasQueTravam";
+import { StickyMobileCta } from "./StickyMobileCta";
+import { SelosConfianca } from "./SelosConfianca";
 import { LeadCtaButton } from "../shared/LeadCtaButton";
 import { MetaContactLink } from "../shared/MetaContactLink";
 import {
@@ -143,6 +146,7 @@ export function CrmWhatsappIaBody({
       />
 
       <PlataformaPixelEvents />
+      <StickyMobileCta />
       <main>
         {/* HERO */}
         <Section background="navy" className="relative overflow-hidden pt-28">
@@ -371,6 +375,22 @@ export function CrmWhatsappIaBody({
           </Container>
         </Section>
 
+        {/* PERGUNTAS QUE TRAVAM A DECISÃO */}
+        <Section background="muted">
+          <Container>
+            <div className="mb-12 text-center">
+              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                Perguntas que travam a decisão
+              </h2>
+              <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                As dúvidas mais comuns antes de começar, respondidas direto ao
+                ponto.
+              </p>
+            </div>
+            <PerguntasQueTravam />
+          </Container>
+        </Section>
+
         {/* FAQ */}
         <Section background="default">
           <Container>
@@ -413,6 +433,7 @@ export function CrmWhatsappIaBody({
                   Tenho dúvidas, quero falar
                 </LeadCtaButton>
               </div>
+              <SelosConfianca />
             </div>
           </Container>
         </Section>

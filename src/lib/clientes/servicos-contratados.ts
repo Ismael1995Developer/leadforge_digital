@@ -10,6 +10,7 @@ import { NotFoundError } from "@/lib/api";
 import type {
   ContractedService,
   ContractedServiceStatus,
+  SitePackageBillingPeriod,
 } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -19,17 +20,19 @@ const TENANT_ID = "leadforge";
 export interface ContractedServiceDTO
   extends Omit<
     ContractedService,
-    "startDate" | "createdAt" | "updatedAt" | "deletedAt"
+    "startDate" | "createdAt" | "updatedAt" | "deletedAt" | "price"
   > {
   startDate: string;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  price: number | null;
 }
 
 function toDTO(c: ContractedService): ContractedServiceDTO {
   return {
     ...c,
+    price: c.price === null ? null : Number(c.price),
     startDate: c.startDate.toISOString(),
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
@@ -59,24 +62,36 @@ export async function listContractedServicesByContract(
 }
 
 /**
- * Idempotente por (contractId, serviceId) ou (proposalId, serviceId): se a
- * ativação já gerou este serviço contratado pra este contrato/proposta,
- * retorna o existente em vez de duplicar (protege contra reprocessamento do
- * orquestrador de ativação — contrato assinado OU cobrança avulsa paga).
+ * Idempotente por (contractId, serviceId), (proposalId, serviceId) ou
+ * `paymentReference` (checkout público — ver [[lib/sitePackages/checkout]]):
+ * se a ativação já gerou este serviço contratado pra esta origem, retorna o
+ * existente em vez de duplicar (protege contra reprocessamento do
+ * orquestrador de ativação — contrato assinado, cobrança avulsa paga OU
+ * webhook do Mercado Pago reenviado).
  */
 export async function createContractedService(
   input: {
     clientId: string;
     contractId?: string | null;
     proposalId?: string | null;
+    sitePackageId?: string | null;
     serviceId: string;
     serviceName: string;
+    price?: number | null;
+    pricePeriod?: SitePackageBillingPeriod | null;
+    paymentReference?: string | null;
+    origin?: string | null;
   },
   spaceOverride?: SpaceId,
 ): Promise<ContractedServiceDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
 
-  if (input.contractId || input.proposalId) {
+  if (input.paymentReference) {
+    const existing = await prisma.contractedService.findFirst({
+      where: { paymentReference: input.paymentReference, deletedAt: null },
+    });
+    if (existing) return toDTO(existing);
+  } else if (input.contractId || input.proposalId) {
     const existing = await prisma.contractedService.findFirst({
       where: {
         ...(input.contractId
@@ -96,8 +111,13 @@ export async function createContractedService(
       clientId: input.clientId,
       contractId: input.contractId ?? null,
       proposalId: input.proposalId ?? null,
+      sitePackageId: input.sitePackageId ?? null,
       serviceId: input.serviceId,
       serviceName: input.serviceName,
+      price: input.price ?? null,
+      pricePeriod: input.pricePeriod ?? null,
+      paymentReference: input.paymentReference ?? null,
+      origin: input.origin ?? null,
     },
   });
   return toDTO(c);

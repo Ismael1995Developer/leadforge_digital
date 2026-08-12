@@ -8,7 +8,7 @@ import {
 } from "@/components/pagamentos/CheckoutBrick";
 import { ThreeDsChallenge } from "@/components/pagamentos/ThreeDsChallenge";
 import { PendingPayment } from "@/components/pagamentos/PendingPayment";
-import type { DealCheckoutView } from "@/lib/sitePackages/checkout";
+import type { SitePackagePurchaseView } from "@/lib/sitePackages/checkout";
 
 const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
   approved: { text: "Pagamento aprovado ✅", cls: "text-emerald-300" },
@@ -18,14 +18,18 @@ const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
   cancelled: { text: "Cancelado ❌", cls: "text-red-300" },
 };
 
-/** Reconstrói a mesma reference que o backend usa (`dealcheckout:<id>`) — ver
+/** Reconstrói a mesma reference que o backend usa
+ *  (`sitepkgcheckout:<clientId>:<sitePackageId>`) — ver
  *  src/lib/sitePackages/checkout.ts (não importado aqui pra não levar Prisma
  *  pro bundle do cliente). */
-function dealCheckoutReference(dealId: string): string {
-  return `dealcheckout:${dealId}`;
+function sitePackageCheckoutReference(
+  clientId: string,
+  sitePackageId: string,
+): string {
+  return `sitepkgcheckout:${clientId}:${sitePackageId}`;
 }
 
-export function PacoteCheckout({ view }: { view: DealCheckoutView }) {
+export function PacoteCheckout({ view }: { view: SitePackagePurchaseView }) {
   const [result, setResult] = useState<CheckoutResult | null>(null);
 
   return (
@@ -119,7 +123,10 @@ export function PacoteCheckout({ view }: { view: DealCheckoutView }) {
         <CheckoutBrick
           amount={view.amount}
           description={view.description}
-          reference={dealCheckoutReference(view.dealId)}
+          reference={sitePackageCheckoutReference(
+            view.clientId,
+            view.sitePackageId,
+          )}
           space="marketing"
           payerEmail={view.payerEmail ?? undefined}
           payerDocType={view.payerDocType ?? undefined}

@@ -2,164 +2,187 @@
  * Checkout Mercado Pago de um pacote público — reaproveita o gateway/webhook
  * já existentes (src/lib/pagamentos), pelo mesmo mecanismo de `reference`
  * usado pela Cobrança (ver lib/cobranca/gate.ts): aqui o prefixo é
- * `"dealcheckout:<dealId>"` em vez de `"invoice:<id>"`.
+ * `"sitepkgcheckout:<clientId>:<sitePackageId>"` em vez de `"invoice:<id>"`.
  *
  * O ponto central de segurança: o valor cobrado NUNCA vem do que o frontend
  * mandou pra /api/pagamentos/criar — `checkSitePackageCheckoutGate` relê o
- * Deal → SitePackage → Combo no banco e devolve o valor AUTORITATIVO, que a
- * rota usa no lugar do `amount` recebido (item 28 do briefing Combos Site:
- * preço manipulado via DevTools/API não pode chegar a um pagamento real).
+ * SitePackage → Combo no banco e devolve o valor AUTORITATIVO, que a rota usa
+ * no lugar do `amount` recebido (item 28 do briefing Combos Site: preço
+ * manipulado via DevTools/API não pode chegar a um pagamento real).
+ *
+ * Diferente do fluxo de Teste grátis/URL personalizada/Proposta, uma compra
+ * via Mercado Pago NÃO cria Deal/card de CRM — uma compra confirmada não é
+ * um lead precisando de atendimento comercial. O cliente fica com
+ * `status=LEAD` (não "ativo só por preencher formulário") até o webhook
+ * confirmar o pagamento aprovado, quando vira `ACTIVE` e ganha um registro em
+ * ContractedService (ver lib/clientes/servicos-contratados) com o pacote, o
+ * valor e a referência do pagamento — idempotente por `paymentReference`.
  */
 
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { resolveSitePackagePrice } from "./repository";
+import { getActiveSitePackageById, resolveSitePackagePrice } from "./repository";
+import { createContractedService } from "@/lib/clientes/servicos-contratados";
+import { SITE_PACKAGE_CATEGORY_LABELS } from "./types";
+import { isSpaceId, DEFAULT_SPACE } from "@/lib/spaces/config";
 
 const TENANT_ID = "leadforge";
-const REFERENCE_PREFIX = "dealcheckout:";
+const REFERENCE_PREFIX = "sitepkgcheckout:";
 
-export function buildDealCheckoutReference(dealId: string): string {
-  return `${REFERENCE_PREFIX}${dealId}`;
+export function buildSitePackageCheckoutReference(
+  clientId: string,
+  sitePackageId: string,
+): string {
+  return `${REFERENCE_PREFIX}${clientId}:${sitePackageId}`;
 }
 
-const dealWithPackageInclude = {
-  sitePackage: {
-    include: {
-      combo: {
-        select: {
-          id: true,
-          name: true,
-          idealPrice: true,
-          status: true,
-          deletedAt: true,
-        },
-      },
-    },
-  },
-} as const;
+function parseReference(
+  reference: string | null | undefined,
+): { clientId: string; sitePackageId: string } | null {
+  if (!reference?.startsWith(REFERENCE_PREFIX)) return null;
+  const [clientId, sitePackageId] = reference
+    .slice(REFERENCE_PREFIX.length)
+    .split(":");
+  if (!clientId || !sitePackageId) return null;
+  return { clientId, sitePackageId };
+}
 
 export interface SitePackageCheckoutGateResult {
   allowed: boolean;
   reason: string | null;
   /** Valor autoritativo (resolvido no banco) — só preenchido quando `allowed`. */
   amount: number | null;
-  dealId: string | null;
+  clientId: string | null;
+  sitePackageId: string | null;
 }
 
-/** Portão aplicado à `reference` do checkout público (`"dealcheckout:<id>"`).
- *  Referência de outro formato não é bloqueada aqui (mesmo contrato de
- *  checkPaymentReferenceGate) — cada domínio só sabe responder pela sua própria
- *  referência. */
+/** Portão aplicado à `reference` do checkout público
+ *  (`"sitepkgcheckout:<clientId>:<sitePackageId>"`). Referência de outro
+ *  formato não é bloqueada aqui (mesmo contrato de checkPaymentReferenceGate)
+ *  — cada domínio só sabe responder pela sua própria referência. */
 export async function checkSitePackageCheckoutGate(
   reference: string | null | undefined,
 ): Promise<SitePackageCheckoutGateResult> {
-  if (!reference?.startsWith(REFERENCE_PREFIX)) {
-    return { allowed: true, reason: null, amount: null, dealId: null };
+  const parsed = parseReference(reference);
+  if (!parsed) {
+    return { allowed: true, reason: null, amount: null, clientId: null, sitePackageId: null };
   }
-  const dealId = reference.slice(REFERENCE_PREFIX.length);
-  const deal = await prisma.deal.findFirst({
-    where: { id: dealId, tenantId: TENANT_ID },
-    include: dealWithPackageInclude,
+  const { clientId, sitePackageId } = parsed;
+
+  const client = await prisma.client.findFirst({
+    where: { id: clientId, tenantId: TENANT_ID },
+    select: { id: true },
   });
-  if (!deal) {
+  if (!client) {
     return {
       allowed: false,
-      reason: "Negócio não encontrado.",
+      reason: "Cliente não encontrado.",
       amount: null,
-      dealId,
+      clientId,
+      sitePackageId,
     };
   }
-  if (deal.stage === "WON") {
-    return {
-      allowed: false,
-      reason: "Este pagamento já foi confirmado anteriormente.",
-      amount: null,
-      dealId,
-    };
-  }
-  if (
-    !deal.sitePackage ||
-    !deal.sitePackage.active ||
-    deal.sitePackage.deletedAt
-  ) {
+
+  const pkg = await getActiveSitePackageById(sitePackageId);
+  if (!pkg) {
     return {
       allowed: false,
       reason: "Pacote indisponível para pagamento.",
       amount: null,
-      dealId,
+      clientId,
+      sitePackageId,
     };
   }
-  const amount = resolveSitePackagePrice(deal.sitePackage);
+
+  // Já existe uma ativação (ContractedService) pra esta referência exata? Já
+  // foi pago antes — não deixa gerar um segundo pagamento pro mesmo intent.
+  const alreadyPaid = await prisma.contractedService.findFirst({
+    where: { clientId, sitePackageId, deletedAt: null },
+    select: { id: true },
+  });
+  if (alreadyPaid) {
+    return {
+      allowed: false,
+      reason: "Este pacote já foi contratado por este cliente.",
+      amount: null,
+      clientId,
+      sitePackageId,
+    };
+  }
+
+  const amount = resolveSitePackagePrice(pkg);
   if (amount === null || amount <= 0) {
     return {
       allowed: false,
       reason: "Pacote sem preço configurado para checkout.",
       amount: null,
-      dealId,
+      clientId,
+      sitePackageId,
     };
   }
-  return { allowed: true, reason: null, amount, dealId };
+  return { allowed: true, reason: null, amount, clientId, sitePackageId };
 }
 
 /**
- * Chamado pelo webhook do Mercado Pago quando um pagamento é aprovado — move
- * o Deal pra etapa WON do próprio pipeline dele. Idempotente: só age se o
- * negócio ainda não estiver WON (reprocessar o mesmo webhook não duplica
- * efeito). `estimatedValue` do Deal já foi congelado na criação (snapshot do
- * preço no momento do formulário) e não é reescrito aqui — preserva o valor
- * histórico mesmo que o pacote/Combo mude de preço depois (item 32).
+ * Chamado pelo webhook do Mercado Pago quando um pagamento é aprovado —
+ * ativa o cliente (`status=ACTIVE`) e registra o pacote contratado. NÃO cria
+ * Deal/card de CRM (compra confirmada, não lead). Idempotente por
+ * `paymentReference` (Payment.externalId/id) via createContractedService —
+ * reprocessar o mesmo webhook não duplica a ativação nem o registro.
  */
-export async function settleSitePackageDealFromApprovedPayment(
+export async function settleSitePackagePurchaseFromApprovedPayment(
   reference: string | null | undefined,
   paymentId: string | null,
 ): Promise<boolean> {
-  if (!reference?.startsWith(REFERENCE_PREFIX)) return false;
-  const dealId = reference.slice(REFERENCE_PREFIX.length);
+  const parsed = parseReference(reference);
+  if (!parsed) return false;
+  const { clientId, sitePackageId } = parsed;
 
-  const deal = await prisma.deal.findFirst({
-    where: { id: dealId, tenantId: TENANT_ID },
-    select: { id: true, stage: true, pipelineId: true, metadata: true },
+  const client = await prisma.client.findFirst({
+    where: { id: clientId, tenantId: TENANT_ID },
   });
-  if (!deal || deal.stage === "WON") return false;
+  if (!client) return false;
 
-  const wonStage = deal.pipelineId
-    ? await prisma.pipelineStage.findFirst({
-        where: { pipelineId: deal.pipelineId, category: "WON" },
-      })
-    : null;
-
-  // Preserva o metadata já gravado na criação (pageUrl/ip/userAgent) ao
-  // acrescentar o paymentId — evita o update pisar nos dados de origem do lead.
-  const previousMetadata =
-    deal.metadata &&
-    typeof deal.metadata === "object" &&
-    !Array.isArray(deal.metadata)
-      ? (deal.metadata as Record<string, unknown>)
-      : {};
-
-  await prisma.deal.update({
-    where: { id: deal.id },
-    data: {
-      stage: "WON",
-      stageId: wonStage?.id ?? undefined,
-      wonAt: new Date(),
-      nextAction: null,
-      nextActionAt: null,
-      ...(paymentId
-        ? {
-            metadata: {
-              ...previousMetadata,
-              paymentId,
-            } as Prisma.InputJsonValue,
-          }
-        : {}),
+  // Sem SitePackage (apagado entre a criação do pagamento e a aprovação) —
+  // ainda assim ativa o cliente (o pagamento foi real), mas sem dados de
+  // pacote pra registrar em ContractedService.
+  const pkg = await prisma.sitePackage.findFirst({
+    where: { id: sitePackageId, tenantId: TENANT_ID },
+    include: {
+      combo: {
+        select: { id: true, name: true, idealPrice: true, status: true, deletedAt: true },
+      },
     },
   });
+  const amount = pkg ? resolveSitePackagePrice(pkg) : null;
+
+  if (client.status !== "ACTIVE") {
+    await prisma.client.update({
+      where: { id: client.id },
+      data: { status: "ACTIVE" },
+    });
+  }
+
+  if (pkg) {
+    await createContractedService(
+      {
+        clientId: client.id,
+        sitePackageId: pkg.id,
+        serviceId: pkg.id,
+        serviceName: pkg.name,
+        price: amount,
+        pricePeriod: pkg.pricePeriod,
+        paymentReference: paymentId,
+        origin: `Site > ${SITE_PACKAGE_CATEGORY_LABELS[pkg.category]} > ${pkg.name}`,
+      },
+      isSpaceId(pkg.space) ? pkg.space : DEFAULT_SPACE,
+    );
+  }
   return true;
 }
 
-export interface DealCheckoutView {
-  dealId: string;
+export interface SitePackagePurchaseView {
+  clientId: string;
+  sitePackageId: string;
   amount: number;
   description: string;
   packageName: string;
@@ -171,52 +194,49 @@ export interface DealCheckoutView {
 }
 
 /** Dados pra renderizar a página pública de checkout de um pacote
- *  (/pagamento/pacote/[dealId]). `null` quando o Deal não existe, já foi
- *  pago (WON) ou o pacote não tem preço resolvível — a página trata como 404. */
-export async function getDealCheckoutView(
-  dealId: string,
-): Promise<DealCheckoutView | null> {
-  const deal = await prisma.deal.findFirst({
-    where: { id: dealId, tenantId: TENANT_ID },
-    include: {
-      ...dealWithPackageInclude,
-      client: {
-        select: {
-          companyName: true,
-          contactName: true,
-          email: true,
-          whatsapp: true,
-          personType: true,
-          cpfCnpj: true,
-        },
-      },
+ *  (/pagamento/pacote/[sitePackageId]?c=<clientId>). `null` quando o cliente
+ *  ou o pacote não existem, o pacote já foi comprado por este cliente, ou o
+ *  pacote não tem preço resolvível — a página trata como 404. */
+export async function getSitePackagePurchaseView(
+  sitePackageId: string,
+  clientId: string,
+): Promise<SitePackagePurchaseView | null> {
+  const client = await prisma.client.findFirst({
+    where: { id: clientId, tenantId: TENANT_ID },
+    select: {
+      companyName: true,
+      contactName: true,
+      email: true,
+      whatsapp: true,
+      personType: true,
+      cpfCnpj: true,
     },
   });
-  if (!deal || deal.stage === "WON") return null;
-  if (
-    !deal.sitePackage ||
-    !deal.sitePackage.active ||
-    deal.sitePackage.deletedAt
-  ) {
-    return null;
-  }
-  const amount = resolveSitePackagePrice(deal.sitePackage);
+  if (!client) return null;
+
+  const pkg = await getActiveSitePackageById(sitePackageId);
+  if (!pkg) return null;
+
+  const alreadyPaid = await prisma.contractedService.findFirst({
+    where: { clientId, sitePackageId, deletedAt: null },
+    select: { id: true },
+  });
+  if (alreadyPaid) return null;
+
+  const amount = resolveSitePackagePrice(pkg);
   if (amount === null || amount <= 0) return null;
 
   return {
-    dealId: deal.id,
+    clientId,
+    sitePackageId,
     amount,
-    description: `${deal.sitePackage.name} — LeadForge Digital`,
-    packageName: deal.sitePackage.name,
-    payerEmail: deal.client?.email ?? null,
-    payerName: deal.client?.contactName ?? deal.client?.companyName ?? null,
-    payerPhone: deal.client?.whatsapp ?? null,
+    description: `${pkg.name} — LeadForge Digital`,
+    packageName: pkg.name,
+    payerEmail: client.email ?? null,
+    payerName: client.contactName ?? client.companyName ?? null,
+    payerPhone: client.whatsapp ?? null,
     payerDocType:
-      deal.client?.personType === "PJ"
-        ? "CNPJ"
-        : deal.client?.personType === "PF"
-          ? "CPF"
-          : null,
-    payerDocNumber: deal.client?.cpfCnpj ?? null,
+      client.personType === "PJ" ? "CNPJ" : client.personType === "PF" ? "CPF" : null,
+    payerDocNumber: client.cpfCnpj ?? null,
   };
 }

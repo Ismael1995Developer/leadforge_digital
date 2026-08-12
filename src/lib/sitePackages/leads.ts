@@ -1,18 +1,24 @@
 /**
  * Orquestra o formulário de captura de um "Combos Site": encontra/cria o
- * Client (dedupe), cria o Deal na etapa certa do pipeline (Checkout iniciado
- * / Teste 7 dias / etapa inicial padrão, conforme o ctaType do pacote) e
- * devolve o suficiente pro frontend seguir o fluxo (checkout Mercado Pago ou
- * redirect do trial).
+ * Client (dedupe) e, conforme o ctaType do pacote:
+ *  - TRIAL / CUSTOM_URL / PROPOSAL: cria um Deal na etapa certa do pipeline
+ *    (Teste 7 dias / etapa inicial) — é um lead, precisa de acompanhamento
+ *    comercial. Idempotente por (cliente, pacote) numa janela curta: um
+ *    duplo-clique ou retry de rede não gera dois cards.
+ *  - MERCADO_PAGO: NÃO cria Deal — é intenção de compra, não lead; o card de
+ *    CRM só existiria se a compra não se completasse, o que este fluxo não
+ *    modela hoje (ver [[lib/sitePackages/checkout]] para a ativação via
+ *    webhook). Só o Client é preparado (dedupe) pro checkout que vem a seguir.
  *
- * O preço gravado no Deal (`estimatedValue`) é SEMPRE o resolvido aqui no
- * backend (`resolveSitePackagePrice`, a partir do banco) — nunca um valor
- * vindo do payload do formulário (item 28 do briefing Combos Site).
+ * O preço devolvido (`resolvedPrice`) é SEMPRE o resolvido aqui no backend
+ * (`resolveSitePackagePrice`, a partir do banco) — nunca um valor vindo do
+ * payload do formulário (item 28 do briefing Combos Site). No Deal,
+ * `estimatedValue` congela esse valor no momento da criação.
  */
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { BadRequestError, NotFoundError } from "@/lib/api";
+import { NotFoundError } from "@/lib/api";
 import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import { findOrCreatePublicClient } from "@/lib/clientes/repository";
 import {
@@ -23,6 +29,7 @@ import { SITE_PACKAGE_CATEGORY_LABELS } from "./types";
 
 const TENANT_ID = "leadforge";
 const DEFAULT_TRIAL_DAYS = 7;
+const DUPLICATE_WINDOW_MS = 5 * 60_000;
 
 export interface SitePackageLeadInput {
   sitePackageId: string;
@@ -43,10 +50,11 @@ export interface SitePackageLeadInput {
 
 export interface SitePackageLeadResult {
   clientId: string;
-  dealId: string;
+  /** `null` só no fluxo MERCADO_PAGO — não cria Deal/card de CRM. */
+  dealId: string | null;
   ctaType: string;
-  /** Preenchido só no fluxo TRIAL — o frontend segue pro link original do
-   *  botão (fluxo já existente) depois do formulário. */
+  /** Preenchido nos fluxos TRIAL e CUSTOM_URL — o frontend segue pro link
+   *  configurado no pacote depois do formulário. */
   redirectUrl: string | null;
   resolvedPrice: number | null;
 }
@@ -66,9 +74,6 @@ export async function submitSitePackageLead(
 ): Promise<SitePackageLeadResult> {
   const pkg = await getActiveSitePackageById(input.sitePackageId);
   if (!pkg) throw new NotFoundError("Pacote não encontrado ou indisponível.");
-  if (pkg.ctaType === "CUSTOM_URL") {
-    throw new BadRequestError("Este pacote não usa formulário de captura.");
-  }
 
   const resolvedPrice = resolveSitePackagePrice(pkg);
   const space = pkg.space;
@@ -83,14 +88,49 @@ export async function submitSitePackageLead(
     space,
   });
 
+  // Mercado Pago: intenção de compra, não lead — nenhum Deal/card de CRM
+  // aqui. O cliente já está pronto (dedupe acima) pro checkout que vem a
+  // seguir; a ativação de verdade acontece em settleSitePackagePurchase...
+  // (webhook), nunca neste passo de formulário.
+  if (pkg.ctaType === "MERCADO_PAGO") {
+    return {
+      clientId: client.id,
+      dealId: null,
+      ctaType: pkg.ctaType,
+      redirectUrl: null,
+      resolvedPrice,
+    };
+  }
+
+  // Duplo-clique / retry de rede no mesmo formulário: reaproveita o Deal já
+  // criado nos últimos minutos pro mesmo cliente+pacote em vez de duplicar o
+  // card no CRM (§13 do briefing Combos Site).
+  const recentDuplicate = await prisma.deal.findFirst({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      clientId: client.id,
+      sitePackageId: pkg.id,
+      stage: { notIn: ["WON", "LOST"] },
+      createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  if (recentDuplicate) {
+    return {
+      clientId: client.id,
+      dealId: recentDuplicate.id,
+      ctaType: pkg.ctaType,
+      redirectUrl: pkg.destinationUrl,
+      resolvedPrice,
+    };
+  }
+
   const pipeline = await getDefaultPipeline(TENANT_ID, space);
   const isTrial = pkg.ctaType === "TRIAL";
-  const isCheckout = pkg.ctaType === "MERCADO_PAGO";
-  const stage = isCheckout
-    ? await findStageBySlug(pipeline.id, "checkout_iniciado")
-    : isTrial
-      ? await findStageBySlug(pipeline.id, "teste_7_dias")
-      : await findInitialStage(pipeline.id);
+  const stage = isTrial
+    ? await findStageBySlug(pipeline.id, "teste_7_dias")
+    : await findInitialStage(pipeline.id);
 
   const now = new Date();
   const trialDays = pkg.trialDays ?? DEFAULT_TRIAL_DAYS;
@@ -120,8 +160,8 @@ export async function submitSitePackageLead(
         : undefined,
       nextAction: isTrial
         ? `Acompanhar teste grátis de ${trialDays} dias (${pkg.name})`
-        : isCheckout
-          ? "Aguardando confirmação do pagamento (Mercado Pago)"
+        : pkg.ctaType === "CUSTOM_URL"
+          ? `Acompanhar lead redirecionado (${pkg.name})`
           : `Entrar em contato pelo WhatsApp: ${input.whatsapp}`,
       metadata: {
         pageUrl: input.pageUrl ?? null,
@@ -135,7 +175,7 @@ export async function submitSitePackageLead(
     clientId: client.id,
     dealId: deal.id,
     ctaType: pkg.ctaType,
-    redirectUrl: isTrial ? pkg.destinationUrl : null,
+    redirectUrl: isTrial || pkg.ctaType === "CUSTOM_URL" ? pkg.destinationUrl : null,
     resolvedPrice,
   };
 }

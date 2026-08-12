@@ -1518,10 +1518,21 @@ model ContractedService {
   clientId      String
   contractId    String? // soft-FK -> Contract de origem (também usado pra idempotência da ativação)
   proposalId    String? // soft-FK -> Proposal de origem quando avulso (sem contrato); idempotência da ativação por pagamento
-  serviceId     String // soft-FK -> Service (catálogo)
+  // soft-FK -> SitePackage — origem quando veio do checkout público do site
+  // (Combos Site), paralelo a contractId/proposalId acima.
+  sitePackageId String?
+  serviceId     String // soft-FK -> Service (catálogo) ou SitePackage.id quando sitePackageId estiver preenchido
   serviceName   String
   status        ContractedServiceStatus @default(ACTIVE)
   startDate     DateTime                @default(now())
+  // Snapshot do valor/periodicidade no momento da contratação (checkout
+  // público) — não recalcula se o pacote mudar de preço depois.
+  price         Decimal?                @db.Decimal(10, 2)
+  pricePeriod   SitePackageBillingPeriod?
+  // Payment.externalId (Mercado Pago) que originou esta ativação — chave de
+  // idempotência do webhook: reprocessar o mesmo pagamento não duplica.
+  paymentReference String?
+  origin           String? // ex.: "Site > WhatsApp IA > LeadForge Growth"
   // Quantidades mensais contratadas de conteúdo (Planejamento Editorial IA) —
   // { posts?, carousels?, reels?, stories?, storiesMode?: "individual"|"sequence",
   // storiesPerSequence?, postsPerWeek? }. Nenhuma tela escreve aqui ainda
@@ -1535,6 +1546,8 @@ model ContractedService {
   client Client @relation(fields: [clientId], references: [id])
 
   @@index([tenantId, space, clientId])
+  @@index([paymentReference])
+  @@index([sitePackageId])
 }
 
 enum ContractedServiceStatus {

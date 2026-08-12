@@ -164,12 +164,15 @@ export function SitePackageLeadDialog({
         json.eventId ?? eventId,
       );
 
-      if (json.ctaType === "MERCADO_PAGO" && json.dealId) {
+      if (json.ctaType === "MERCADO_PAGO" && json.clientId) {
         setDone("redirecting");
-        router.push(`/pagamento/pacote/${json.dealId}`);
+        router.push(`/pagamento/pacote/${pkg.id}?c=${json.clientId}`);
         return;
       }
-      if (json.ctaType === "TRIAL" && json.redirectUrl) {
+      if (
+        (json.ctaType === "TRIAL" || json.ctaType === "CUSTOM_URL") &&
+        json.redirectUrl
+      ) {
         setDone("redirecting");
         window.location.href = json.redirectUrl;
         return;
@@ -351,7 +354,9 @@ export function SitePackageLeadDialog({
                 ? "Continuar para pagamento"
                 : pkg.ctaType === "TRIAL"
                   ? "Começar teste grátis"
-                  : "Enviar solicitação"}
+                  : pkg.ctaType === "CUSTOM_URL"
+                    ? "Continuar"
+                    : "Enviar solicitação"}
             </button>
 
             <p className="text-center text-[11px] text-gray-400">

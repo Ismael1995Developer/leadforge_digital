@@ -113,11 +113,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Checkout de pacote público (Combos Site, reference "dealcheckout:<id>")
-    // — o valor cobrado é SEMPRE o resolvido aqui no banco (Deal → SitePackage
-    // → Combo), nunca o `amount` que o frontend mandou (evita manipulação via
-    // DevTools/API). Referência de outro formato não é afetada (allowed=true,
-    // amount=null).
+    // Checkout de pacote público (Combos Site, reference
+    // "sitepkgcheckout:<clientId>:<sitePackageId>") — o valor cobrado é
+    // SEMPRE o resolvido aqui no banco (SitePackage → Combo), nunca o
+    // `amount` que o frontend mandou (evita manipulação via DevTools/API).
+    // Referência de outro formato não é afetada (allowed=true, amount=null).
     const packageGate = await checkSitePackageCheckoutGate(input.reference);
     if (!packageGate.allowed) {
       return NextResponse.json(

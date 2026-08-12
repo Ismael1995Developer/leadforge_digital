@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getDealCheckoutView } from "@/lib/sitePackages/checkout";
+import { getSitePackagePurchaseView } from "@/lib/sitePackages/checkout";
 import { PacoteCheckout } from "./PacoteCheckout";
 
 export const dynamic = "force-dynamic";
 
-type Params = { params: Promise<{ dealId: string }> };
+type Params = { params: Promise<{ sitePackageId: string }> };
+type Search = { searchParams: Promise<{ c?: string }> };
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -19,9 +20,15 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function PacoteCheckoutPage({ params }: Params) {
-  const { dealId } = await params;
-  const view = await getDealCheckoutView(dealId);
+export default async function PacoteCheckoutPage({
+  params,
+  searchParams,
+}: Params & Search) {
+  const { sitePackageId } = await params;
+  const { c: clientId } = await searchParams;
+  if (!clientId) notFound();
+
+  const view = await getSitePackagePurchaseView(sitePackageId, clientId);
   if (!view) notFound();
 
   return (

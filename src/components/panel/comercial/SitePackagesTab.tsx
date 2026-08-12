@@ -11,6 +11,7 @@ import {
   ArrowDown,
   ExternalLink,
   Loader2,
+  Trash2,
   X,
 } from "lucide-react";
 import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
@@ -345,6 +346,26 @@ export function SitePackagesTab() {
     await fetch(`/api/painel/site-packages/${p.id}/duplicar`, {
       method: "POST",
     });
+    load();
+  }
+
+  async function remove(p: SitePackageDTO) {
+    if (!window.confirm(`Tem certeza de que deseja excluir "${p.name}"?`)) {
+      return;
+    }
+    const res = await fetch(`/api/painel/site-packages/${p.id}`, {
+      method: "DELETE",
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      window.alert(json.error ?? "Erro ao excluir pacote");
+      return;
+    }
+    if (json.mode === "archived") {
+      window.alert(
+        `"${p.name}" já tem histórico comercial (negócios, clientes ou pagamentos vinculados) — foi arquivado em vez de excluído, pra preservar esse histórico. Ele deixa de aparecer no site.`,
+      );
+    }
     load();
   }
 
@@ -829,6 +850,14 @@ export function SitePackagesTab() {
                         className="rounded-lg p-1.5 text-navy-100/50 hover:bg-white/10"
                       >
                         <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Excluir"
+                        onClick={() => remove(p)}
+                        className="rounded-lg p-1.5 text-red-400/70 hover:bg-red-500/10 hover:text-red-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>

@@ -367,17 +367,48 @@ export async function reorderSitePackages(ids: string[]): Promise<void> {
   );
 }
 
-export async function softDeleteSitePackage(id: string): Promise<void> {
+export interface DeleteSitePackageResult {
+  /** "deleted": removido de vez (nunca teve histórico comercial).
+   *  "archived": tinha Deal/ContractedService/Payment vinculado — o registro
+   *  foi arquivado (deletedAt + active=false) em vez de apagado, pra
+   *  preservar o histórico (item 4 do briefing Combos Site). */
+  mode: "deleted" | "archived";
+}
+
+/** Exclusão do painel: hard delete só quando o pacote nunca foi referenciado
+ *  por dado comercial (Deal, ContractedService ou Payment de checkout) —
+ *  nesses casos, arquiva em vez de apagar. Sempre idempotente pro chamador:
+ *  nunca falha por "já tinha histórico", só muda o efeito. */
+export async function deleteSitePackage(
+  id: string,
+): Promise<DeleteSitePackageResult> {
   const space = await getActiveSpaceId();
   const existing = await prisma.sitePackage.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
     select: { id: true },
   });
   if (!existing) throw new NotFoundError("Pacote não encontrado");
-  await prisma.sitePackage.update({
-    where: { id },
-    data: { deletedAt: new Date(), active: false },
-  });
+
+  const [dealCount, contractedCount, paymentCount] = await Promise.all([
+    prisma.deal.count({ where: { sitePackageId: id } }),
+    prisma.contractedService.count({ where: { sitePackageId: id } }),
+    prisma.payment.count({
+      where: {
+        reference: { startsWith: "sitepkgcheckout:", endsWith: `:${id}` },
+      },
+    }),
+  ]);
+
+  if (dealCount > 0 || contractedCount > 0 || paymentCount > 0) {
+    await prisma.sitePackage.update({
+      where: { id },
+      data: { deletedAt: new Date(), active: false },
+    });
+    return { mode: "archived" };
+  }
+
+  await prisma.sitePackage.delete({ where: { id } });
+  return { mode: "deleted" };
 }
 
 // ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Montserrat } from "next/font/google";
 import "../styles/globals.css";
 import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
+import { SitePackageLeadDialogProvider } from "@/components/shared/SitePackageLeadDialogProvider";
 import { AppProviders } from "@/components/shared/AppProviders";
 import { GoogleAnalytics, MetaPixel, META_VERIFICATIONS } from "@/lib/tracking";
 import {
@@ -121,7 +122,11 @@ export default function RootLayout({
           classes/atributos no <body> antes da hidratação — não é estado da app. */}
       <body className="font-sans antialiased" suppressHydrationWarning>
         <AppProviders>
-          <LeadDialogProvider>{children}</LeadDialogProvider>
+          <LeadDialogProvider>
+            <SitePackageLeadDialogProvider>
+              {children}
+            </SitePackageLeadDialogProvider>
+          </LeadDialogProvider>
         </AppProviders>
         {/* Entidades sitewide (organização + site) com @id estável, para que os
             schemas de página (Service, FAQPage, BreadcrumbList) apontem pra elas

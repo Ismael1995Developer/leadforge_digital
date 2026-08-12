@@ -794,7 +794,9 @@ model Combo {
   updatedAt     DateTime          @updatedAt
   deletedAt     DateTime?
 
-  services ComboService[]
+  services     ComboService[]
+  sitePackages SitePackage[]
+  siteDeals    Deal[]
 
   @@index([tenantId, space, status])
 }
@@ -821,6 +823,92 @@ model ComboService {
   service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
   @@id([comboId, serviceId])
+}
+
+// ---------- SITE: PACOTES PÚBLICOS ADMINISTRÁVEIS (LeadForge OS — Combos Site) ----------
+// Configuração de PUBLICAÇÃO de um pacote no site (LP WhatsApp IA, Pacotes
+// Digitais...). O Combo comercial continua sendo a entidade de produto; este
+// model só decide COMO e SE ele aparece publicamente — por isso `comboId` é
+// opcional (aceita pacote público sem Combo por trás, ex.: planos de SaaS
+// como LeadForge Growth, que não tem contrapartida em Combo/Service).
+model SitePackage {
+  id       String              @id @default(cuid())
+  tenantId String              @default("leadforge")
+  space    String              @default("marketing")
+  category SitePackageCategory
+  // Página pública onde o card aparece (slug livre — ex.: "crm-whatsapp-ia",
+  // "crm-whatsapp-ia-lp", "pacotes"). Texto livre em vez de enum: cada seção
+  // nova do site vira só um valor novo, sem migration.
+  page     String
+
+  name                  String
+  slug                  String
+  shortDescription      String?
+  commercialDescription String?
+
+  comboId String?
+  combo   Combo?  @relation(fields: [comboId], references: [id], onDelete: SetNull)
+  // true: preço público = Combo.idealPrice (sempre em dia com o comercial).
+  // false: usa `priceOverride` — permite preço público diferente do interno
+  // (ex.: preço de lançamento) sem tocar no Combo.
+  useComboPrice Boolean                  @default(false)
+  priceOverride Decimal?                 @db.Decimal(10, 2)
+  pricePeriod   SitePackageBillingPeriod @default(MONTHLY)
+  pricePerUser  Decimal?                 @db.Decimal(10, 2)
+  minUsers      Int?
+  priceNote     String? // texto complementar do preço (ex.: "a partir de, 1 usuário")
+
+  badge       String?
+  highlighted Boolean @default(false)
+
+  ctaLabel       String
+  ctaType        SitePackageCtaType @default(PROPOSAL)
+  // Destino do CTA quando ctaType = CUSTOM_URL (link externo/WhatsApp) — nos
+  // demais tipos o destino é resolvido em runtime (checkout interno, popup
+  // de trial, popup de proposta), nunca hardcoded no frontend (§25 do briefing).
+  destinationUrl String?
+  trialDays      Int?
+
+  // Listas ordenáveis pelo painel — mesmo padrão de Task.checklist (Json
+  // "[{ text, done }]"): não vira N colunas nem N tabelas só pra reordenar.
+  benefits    Json? // string[]
+  tools       Json? // string[] — ferramentas incluídas
+  composition Json? // [{ label, value }] — composição do preço
+
+  additionalText String?
+  promoStartsAt  DateTime?
+  promoEndsAt    DateTime?
+
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  deals Deal[]
+
+  @@unique([tenantId, space, slug])
+  @@index([tenantId, space, page, active, sortOrder])
+  @@index([comboId])
+}
+
+enum SitePackageCategory {
+  WHATSAPP_IA
+  PACOTES_DIGITAIS
+}
+
+enum SitePackageBillingPeriod {
+  MONTHLY
+  YEARLY
+  ONE_TIME
+}
+
+enum SitePackageCtaType {
+  MERCADO_PAGO
+  TRIAL
+  PROPOSAL
+  CUSTOM_URL
 }
 
 // ---------- CRM: FUNIL DE LEADS / OPORTUNIDADES (LeadForge OS — Fase 3) ----------
@@ -882,6 +970,25 @@ model Deal {
   // ---- Precifica Fase 6: qualificação + recomendação por regras (§12) ----
   budgetMonthly  Decimal?  @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
   needsProfile   Json? // [{ areaId, reason }] — sinais de necessidade detectados, regenerável
+  // ---- Combos Site: pacote público de origem, trial e UTMs ----
+  // Pacote/Combo que originou este negócio (checkout do site ou trial do
+  // WhatsApp IA) — SetNull no delete: apagar o pacote/combo depois não pode
+  // apagar o histórico comercial do negócio já criado.
+  sitePackageId  String?
+  comboId        String?
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  utmContent     String?
+  utmTerm        String?
+  // Preenchidos só no fluxo de teste grátis (nunca junto de wonAt/lostAt na
+  // criação) — permitem follow-up futuro sem marcar o negócio como ganho
+  // antes da conversão real (§21-23 do briefing Combos Site).
+  trialStartedAt DateTime?
+  trialEndsAt    DateTime?
+  // Dados contextuais de baixo valor de consulta (IP, user-agent, session id,
+  // URL de origem) — mesmo padrão de Client.data: não vira coluna por campo.
+  metadata       Json?
   position       Int       @default(0)
   createdById    String?
   createdAt      DateTime  @default(now())
@@ -893,12 +1000,16 @@ model Deal {
   assignee      User?          @relation("DealAssignee", fields: [assigneeId], references: [id])
   pipeline      Pipeline?      @relation(fields: [pipelineId], references: [id])
   pipelineStage PipelineStage? @relation(fields: [stageId], references: [id])
+  sitePackage   SitePackage?   @relation(fields: [sitePackageId], references: [id], onDelete: SetNull)
+  combo         Combo?         @relation(fields: [comboId], references: [id], onDelete: SetNull)
   proposals     Proposal[]
 
   @@index([tenantId, space, stage, position])
   @@index([tenantId, space, assigneeId])
   @@index([contactId])
   @@index([pipelineId, stageId, position])
+  @@index([sitePackageId])
+  @@index([trialEndsAt])
   @@index([tagNames], type: Gin)
 }
 

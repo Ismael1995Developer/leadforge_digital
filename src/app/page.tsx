@@ -14,6 +14,14 @@ import { Projects } from "../components/sections/Projects";
 import { FAQ } from "../components/sections/FAQ";
 import { Contact } from "../components/sections/Contact";
 import { WhatsAppFloat } from "../components/shared/WhatsAppFloat";
+import { listPublicSitePackages } from "@/lib/sitePackages/repository";
+
+// <Pacotes /> lê os pacotes (Presença/Crescimento/Operação Digital) do banco
+// (editáveis em Comercial > Combos Site) — a página precisa ser dinâmica pra
+// não congelar esse conteúdo no build (mesmo trade-off já aceito em
+// /crm-whatsapp-ia para ProvaSocialStats/CompanyInfo: consulta única e
+// indexada, sem custo relevante de LCP).
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
@@ -24,7 +32,12 @@ export const metadata: Metadata = {
     "Agência de marketing digital em Caxias do Sul (RS): tráfego pago, criação de sites, CRM e automação para pequenos negócios da Serra Gaúcha que querem gerar leads e organizar o atendimento.",
 };
 
-export default function HomePage() {
+export default async function HomePage() {
+  const sitePackages = await listPublicSitePackages({
+    page: "pacotes",
+    category: "PACOTES_DIGITAIS",
+  });
+
   return (
     <>
       <HeaderHome />
@@ -36,7 +49,7 @@ export default function HomePage() {
         <MarketingSection />
         <DesenvolvimentoSection />
         <BeyondWebsiteSection />
-        <Pacotes />
+        <Pacotes sitePackages={sitePackages} />
         <ProcessSection />
         <Projects />
         <FAQ />

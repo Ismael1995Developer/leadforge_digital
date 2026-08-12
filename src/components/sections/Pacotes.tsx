@@ -3,47 +3,26 @@ import { Section } from "../../components/ui/Section";
 import { Card, CardContent, CardHeader } from "../../components/ui/Card";
 import { Badge } from "../../components/ui/Badge";
 import { Check, ArrowRight, Star } from "lucide-react";
-import { LeadCtaButton } from "../shared/LeadCtaButton";
+import { SitePackageCtaButton } from "../shared/SitePackageCtaButton";
+import type { PublicSitePackageDTO } from "@/lib/sitePackages/types";
 
-const pacotes = [
-  {
-    nome: "Presença Digital",
-    resumo: "Para começar a aparecer e atrair com consistência.",
-    itens: [
-      "Conteúdo e redes sociais",
-      "Tráfego básico",
-      "Relatório simples",
-      "Reunião mensal de acompanhamento",
-    ],
-    destaque: false,
-  },
-  {
-    nome: "Crescimento Digital",
-    resumo: "Para gerar leads e organizar o atendimento.",
-    itens: [
-      "Marketing mensal",
-      "Tráfego com otimização contínua",
-      "Atendimento e CRM básico",
-      "Automações iniciais",
-      "Relatórios de resultado",
-    ],
-    destaque: true,
-  },
-  {
-    nome: "Operação Digital",
-    resumo: "Para escalar com processo e melhoria contínua.",
-    itens: [
-      "Marketing e tráfego completos",
-      "CRM e automação estruturados",
-      "Atendimento organizado",
-      "Relatórios e dados",
-      "Otimização e melhoria contínua",
-    ],
-    destaque: false,
-  },
-];
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
 
-export function Pacotes() {
+/**
+ * Pacotes de serviço da agência (Presença/Crescimento/Operação Digital) —
+ * administráveis via painel (Comercial > Combos Site). Sem preço cadastrado,
+ * o CTA continua "Solicitar proposta" (comportamento original preservado).
+ */
+export function Pacotes({
+  sitePackages,
+}: {
+  sitePackages: PublicSitePackageDTO[];
+}) {
+  if (sitePackages.length === 0) return null;
+
   return (
     <Section id="pacotes" background="default">
       <Container>
@@ -58,55 +37,70 @@ export function Pacotes() {
         </div>
 
         <div className="grid gap-8 lg:grid-cols-3">
-          {pacotes.map((p) => (
+          {sitePackages.map((pkg) => (
             <Card
-              key={p.nome}
+              key={pkg.id}
               hover
               className={`relative flex h-full flex-col ${
-                p.destaque
+                pkg.highlighted
                   ? "border-2 border-orange-400 shadow-xl shadow-orange-500/10 dark:border-orange-500"
                   : "border border-zinc-200 dark:border-zinc-800"
               }`}
             >
-              {p.destaque && (
+              {pkg.highlighted && (
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2">
                   <Badge className="bg-gradient-to-r from-orange-500 to-orange-400 px-3 py-1 text-xs text-white">
                     <Star className="mr-1 inline h-3 w-3" />
-                    Mais escolhido
+                    {pkg.badge || "Mais escolhido"}
                   </Badge>
                 </div>
               )}
               <CardHeader className="pb-4 text-center">
                 <h3 className="text-xl font-bold text-zinc-900 dark:text-white">
-                  {p.nome}
+                  {pkg.name}
                 </h3>
-                <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-                  {p.resumo}
-                </p>
+                {pkg.shortDescription && (
+                  <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+                    {pkg.shortDescription}
+                  </p>
+                )}
+                {pkg.price != null && (
+                  <p className="mt-3 text-2xl font-bold text-zinc-900 dark:text-white">
+                    {brl.format(pkg.price)}
+                    {pkg.priceNote && (
+                      <span className="ml-1 text-sm font-normal text-zinc-500">
+                        {pkg.priceNote}
+                      </span>
+                    )}
+                  </p>
+                )}
               </CardHeader>
               <CardContent className="flex flex-grow flex-col pt-0">
-                <ul className="mb-6 flex-grow space-y-3">
-                  {p.itens.map((item) => (
-                    <li key={item} className="flex items-start space-x-3">
-                      <Check className="mt-0.5 h-5 w-5 flex-shrink-0 text-cyan-500" />
-                      <span className="text-sm text-zinc-600 dark:text-zinc-400">
-                        {item}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                {pkg.benefits.length > 0 && (
+                  <ul className="mb-6 flex-grow space-y-3">
+                    {pkg.benefits.map((item) => (
+                      <li key={item} className="flex items-start space-x-3">
+                        <Check className="mt-0.5 h-5 w-5 flex-shrink-0 text-cyan-500" />
+                        <span className="text-sm text-zinc-600 dark:text-zinc-400">
+                          {item}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <div className="mt-auto">
-                  <LeadCtaButton
-                    origin={`Pacotes:${p.nome ?? "pacote"}`}
+                  <SitePackageCtaButton
+                    pkg={pkg}
+                    origin={`Pacotes:${pkg.name}`}
                     className={`group/btn inline-flex w-full items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition-transform hover:scale-[1.02] ${
-                      p.destaque
+                      pkg.highlighted
                         ? "bg-gradient-to-r from-orange-500 to-orange-400 text-white shadow"
                         : "border-2 border-navy-500 text-navy-700 dark:text-navy-300"
                     }`}
                   >
-                    Solicitar proposta
+                    {pkg.ctaLabel}
                     <ArrowRight className="ml-2 h-4 w-4 transition-transform duration-300 group-hover/btn:translate-x-1" />
-                  </LeadCtaButton>
+                  </SitePackageCtaButton>
                 </div>
               </CardContent>
             </Card>

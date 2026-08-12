@@ -1,7 +1,9 @@
 /**
  * POST /api/public/leads — recebe formulário público "Solicitar diagnóstico"
- * do site da LeadForge Digital. Cria um Client (status=LEAD) e um Deal
- * (stage=NEW_LEAD) no espaço `marketing`, que aparece na aba CRM do painel.
+ * do site da LeadForge Digital. Encontra/cria um Client (dedupe por e-mail →
+ * WhatsApp — este formulário não coleta CPF/CNPJ, só PF/CNPJ como rótulo) e
+ * cria um Deal (stage=NEW_LEAD) no espaço `marketing`, que aparece na aba CRM
+ * do painel.
  *
  * Endpoint público (sem auth). Honeypot + rate limit simples por IP.
  */
@@ -12,6 +14,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handleApiError } from "@/lib/api";
 import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
+import { findOrCreatePublicClient } from "@/lib/clientes/repository";
 import { triggerAutomationsByType } from "@/lib/automacoes/repository";
 import { LEAD_NOVO_AUTOMATION_TYPE } from "@/lib/automacoes/types";
 import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
@@ -74,18 +77,13 @@ export async function POST(req: NextRequest) {
 
     const origem = data.origin?.slice(0, 80) || "Site";
 
-    const client = await prisma.client.create({
-      data: {
-        tenantId: "leadforge",
-        space: "marketing",
-        companyName: data.nome,
-        contactName: data.nome,
-        whatsapp: data.whatsapp,
-        email: data.email,
-        segment: data.personType === "CNPJ" ? "CNPJ" : "Pessoa Física",
-        status: "LEAD",
-        notes: data.description,
-      },
+    const { client } = await findOrCreatePublicClient({
+      nome: data.nome,
+      whatsapp: data.whatsapp,
+      email: data.email,
+      personType: data.personType === "CNPJ" ? "PJ" : "PF",
+      segment: data.personType === "CNPJ" ? "CNPJ" : "Pessoa Física",
+      notes: data.description,
     });
 
     const pipeline = await getDefaultPipeline("leadforge", "marketing");

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { checkPaymentReferenceGate } from "@/lib/cobranca/gate";
+import { checkSitePackageCheckoutGate } from "@/lib/sitePackages/checkout";
 import {
   gateway,
   paymentsConfigured,
@@ -110,6 +111,22 @@ export async function POST(req: NextRequest) {
         { error: gate.reason ?? "Cobrança indisponível." },
         { status: 409 },
       );
+    }
+
+    // Checkout de pacote público (Combos Site, reference "dealcheckout:<id>")
+    // — o valor cobrado é SEMPRE o resolvido aqui no banco (Deal → SitePackage
+    // → Combo), nunca o `amount` que o frontend mandou (evita manipulação via
+    // DevTools/API). Referência de outro formato não é afetada (allowed=true,
+    // amount=null).
+    const packageGate = await checkSitePackageCheckoutGate(input.reference);
+    if (!packageGate.allowed) {
+      return NextResponse.json(
+        { error: packageGate.reason ?? "Checkout indisponível." },
+        { status: 409 },
+      );
+    }
+    if (packageGate.amount !== null) {
+      input.amount = packageGate.amount;
     }
 
     let result;

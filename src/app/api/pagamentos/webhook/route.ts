@@ -20,6 +20,7 @@ import {
   mpWebhookSecret,
 } from "@/lib/pagamentos";
 import { settleInvoiceFromApprovedPayment } from "@/lib/cobranca";
+import { settleSitePackageDealFromApprovedPayment } from "@/lib/sitePackages/checkout";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -83,9 +84,16 @@ export async function POST(req: NextRequest) {
           result,
         );
         // Pagamento aprovado vinculado a uma fatura (reference "invoice:<id>")
-        // → dá baixa na fatura e reavalia o bloqueio do cliente.
+        // → dá baixa na fatura e reavalia o bloqueio do cliente. Vinculado a
+        // um checkout de pacote público (reference "dealcheckout:<id>") →
+        // move o Deal pra Ganho no CRM. Cada função só age na reference que
+        // reconhece (ver comentário em cada uma) — nunca as duas ao mesmo tempo.
         if (payment && result.status === "approved") {
           await settleInvoiceFromApprovedPayment(payment.reference, payment.id);
+          await settleSitePackageDealFromApprovedPayment(
+            payment.reference,
+            payment.id,
+          );
         }
       }
     }

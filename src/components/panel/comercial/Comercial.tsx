@@ -21,6 +21,7 @@ import { Modal } from "@/components/panel/Modal";
 import { ServicoForm } from "./ServicoForm";
 import { ComboForm } from "./ComboForm";
 import { WebsiteConfigForm } from "./WebsiteConfigForm";
+import { SitePackagesTab } from "./SitePackagesTab";
 import { CouponForm } from "./CouponForm";
 import { ContractForm } from "./ContractForm";
 import { ComboIAModal } from "./ComboIAModal";
@@ -55,7 +56,13 @@ function priceLabel(item: {
   return item.priceNote ?? "—";
 }
 
-type Tab = "servicos" | "combos" | "website" | "cupons" | "contratos";
+type Tab =
+  | "servicos"
+  | "combos"
+  | "combos-site"
+  | "website"
+  | "cupons"
+  | "contratos";
 
 // ---------------- Filtros e ordenação da tabela de Serviços ----------------
 type ServiceSortKey = "name" | "category" | "type" | "price";
@@ -369,7 +376,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
               </button>
             </>
           )}
-          {tab !== "website" && (
+          {tab !== "website" && tab !== "combos-site" && (
             <button
               type="button"
               onClick={() => {
@@ -410,6 +417,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
       <div className="mb-4 flex gap-2">
         {tabBtn("servicos", "Serviços")}
         {tabBtn("combos", "Combos")}
+        {tabBtn("combos-site", "Combos Site")}
         {tabBtn("website", "Website")}
         {tabBtn("cupons", "Cupons")}
         {tabBtn("contratos", "Contratos")}
@@ -593,6 +601,8 @@ export function Comercial({ space }: { space: SpaceConfig }) {
             ))
           )}
         </div>
+      ) : tab === "combos-site" ? (
+        <SitePackagesTab />
       ) : tab === "website" ? (
         <WebsiteConfigForm />
       ) : tab === "contratos" ? (

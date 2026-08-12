@@ -8,6 +8,7 @@ import type { Client, Prisma } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { saveUpload, deleteUpload } from "@/lib/uploads/storage";
+import { maskCpfCnpj, maskPhone } from "@/utils/masks";
 import type { ClientDTO, ClientListFilters, ClientListResult } from "./types";
 import type { ClientCreateInput, ClientUpdateInput } from "./validation";
 
@@ -144,6 +145,119 @@ export async function createClient(
     },
   });
   return toClientDTO(c);
+}
+
+export interface PublicClientInput {
+  nome: string;
+  whatsapp: string;
+  email: string;
+  personType?: "PF" | "PJ";
+  /** Aceita com ou sem máscara — normalizado antes de comparar/gravar. */
+  cpfCnpj?: string;
+  space?: string;
+  segment?: string;
+  notes?: string;
+}
+
+/**
+ * Busca um Client já cadastrado pelos formulários públicos do site (leads,
+ * pacotes) por CPF/CNPJ → e-mail → WhatsApp, nessa ordem de prioridade —
+ * evita duplicar cliente quando o mesmo lead preenche o formulário mais de
+ * uma vez. `cpfCnpj`/`whatsapp` são gravados COM máscara (mesmo padrão do
+ * cadastro do painel — ver ClienteForm), então a busca recalcula a máscara
+ * canônica a partir dos dígitos em vez de comparar substring: como
+ * maskCpfCnpj/maskPhone são funções puras, o mesmo número sempre produz a
+ * mesma string gravada, então dá pra comparar por igualdade exata (rápido,
+ * sem varrer a tabela inteira campo a campo).
+ */
+async function findExistingPublicClient(
+  input: PublicClientInput,
+  space: string,
+): Promise<Client | null> {
+  const cpfCnpjDigits = input.cpfCnpj?.replace(/\D/g, "") ?? "";
+  if (cpfCnpjDigits) {
+    const masked = maskCpfCnpj(cpfCnpjDigits, input.personType);
+    const byDoc = await prisma.client.findFirst({
+      where: { tenantId: TENANT_ID, space, deletedAt: null, cpfCnpj: masked },
+    });
+    if (byDoc) return byDoc;
+  }
+
+  const email = input.email?.trim();
+  if (email) {
+    const byEmail = await prisma.client.findFirst({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        email: { equals: email, mode: "insensitive" },
+      },
+    });
+    if (byEmail) return byEmail;
+  }
+
+  const whatsappDigits = input.whatsapp?.replace(/\D/g, "") ?? "";
+  if (whatsappDigits) {
+    const maskedWa = maskPhone(whatsappDigits);
+    const byWhatsapp = await prisma.client.findFirst({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        whatsapp: maskedWa,
+      },
+    });
+    if (byWhatsapp) return byWhatsapp;
+  }
+
+  return null;
+}
+
+/**
+ * Encontra ou cria um Client a partir de um formulário público (sem sessão —
+ * `space` vem explícito do chamador, nunca de `getActiveSpaceId()`, que
+ * depende de contexto de painel autenticado). Em caso de match, só
+ * COMPLEMENTA campos vazios — nunca sobrescreve dado já preenchido (ex.: um
+ * cliente já ACTIVE não regride pra LEAD, um e-mail já cadastrado não é
+ * trocado por um diferente digitado num formulário novo).
+ */
+export async function findOrCreatePublicClient(
+  input: PublicClientInput,
+): Promise<{ client: ClientDTO; created: boolean }> {
+  const space = input.space ?? "marketing";
+  const existing = await findExistingPublicClient(input, space);
+
+  if (existing) {
+    const updated = await prisma.client.update({
+      where: { id: existing.id },
+      data: {
+        contactName: existing.contactName ?? input.nome,
+        email: existing.email ?? input.email,
+        whatsapp: existing.whatsapp ?? input.whatsapp,
+        cpfCnpj: existing.cpfCnpj ?? input.cpfCnpj ?? undefined,
+        personType: existing.personType ?? input.personType ?? undefined,
+        segment: existing.segment ?? input.segment ?? undefined,
+      },
+    });
+    return { client: toClientDTO(updated), created: false };
+  }
+
+  const created = await prisma.client.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      companyName: input.nome,
+      contactName: input.nome,
+      whatsapp: input.whatsapp,
+      email: input.email,
+      cpfCnpj: input.cpfCnpj || null,
+      personType: input.personType ?? null,
+      segment: input.segment ?? null,
+      status: "LEAD",
+      notes: input.notes ?? null,
+    },
+  });
+  return { client: toClientDTO(created), created: true };
 }
 
 export async function updateClient(

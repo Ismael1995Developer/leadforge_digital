@@ -29,13 +29,8 @@ import {
   PlugZap,
   Sparkles,
 } from "lucide-react";
-import {
-  PLATAFORMA,
-  RECURSOS,
-  PLANOS,
-  precoInicial,
-  type Recurso,
-} from "../../content/plataforma";
+import { PLATAFORMA, RECURSOS, type Recurso } from "../../content/plataforma";
+import { listPublicSitePackages } from "@/lib/sitePackages/repository";
 
 /**
  * URL/path canônicos da LP — usados no JSON-LD independentemente da rota que
@@ -92,9 +87,14 @@ interface CrmWhatsappIaBodyProps {
  * — compartilhado entre `/crm-whatsapp-ia` (indexável) e `/crm-whatsapp-ia-lp`
  * (variante noindex para tráfego pago, ver Tarefa 6).
  */
-export function CrmWhatsappIaBody({
+export async function CrmWhatsappIaBody({
   ctaOrigin = "crm-whatsapp-ia",
 }: CrmWhatsappIaBodyProps) {
+  const sitePackages = await listPublicSitePackages({
+    page: "crm-whatsapp-ia",
+    category: "WHATSAPP_IA",
+  });
+
   // JSON-LD: produto de software + ofertas (planos) — SEO/GEO/IAO.
   const softwareSchema = {
     "@context": "https://schema.org",
@@ -110,14 +110,16 @@ export function CrmWhatsappIaBody({
       name: "LeadForge Digital",
       url: BASE_URL,
     },
-    offers: PLANOS.map((plano) => ({
-      "@type": "Offer",
-      name: plano.nome,
-      price: precoInicial(plano).toFixed(2),
-      priceCurrency: "BRL",
-      url: `${BASE_URL}${PAGE_PATH}#planos`,
-      description: plano.tagline,
-    })),
+    offers: sitePackages
+      .filter((pkg) => pkg.price != null)
+      .map((pkg) => ({
+        "@type": "Offer",
+        name: pkg.name,
+        price: (pkg.price as number).toFixed(2),
+        priceCurrency: "BRL",
+        url: `${BASE_URL}${PAGE_PATH}#planos`,
+        description: pkg.shortDescription ?? undefined,
+      })),
   };
 
   const breadcrumbSchema = {
@@ -145,7 +147,7 @@ export function CrmWhatsappIaBody({
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
 
-      <PlataformaPixelEvents />
+      <PlataformaPixelEvents sitePackages={sitePackages} />
       <StickyMobileCta />
       <main>
         {/* HERO */}
@@ -329,7 +331,7 @@ export function CrmWhatsappIaBody({
               </p>
             </div>
 
-            <PlanosPricing />
+            <PlanosPricing sitePackages={sitePackages} />
 
             <p className="mx-auto mt-8 max-w-2xl text-center text-sm text-gray-500">
               Todos os planos partem de R$24 por usuário/mês mais os módulos do

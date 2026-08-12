@@ -10,6 +10,7 @@ import { ArteWhatsApp } from "../../components/plataforma/ArteWhatsApp";
 import { PlataformaPixelEvents } from "../../components/plataforma/PlataformaPixelEvents";
 import { ProvaSocial } from "../../components/plataforma/ProvaSocial";
 import { ComparativoPreco } from "../../components/plataforma/ComparativoPreco";
+import { VideoDemo } from "../../components/plataforma/VideoDemo";
 import { LeadCtaButton } from "../../components/shared/LeadCtaButton";
 import { MetaContactLink } from "../../components/shared/MetaContactLink";
 import {
@@ -212,6 +213,10 @@ export default function CrmWhatsappIaPage() {
                     <MessageCircle className="h-5 w-5" />
                     Falar no WhatsApp
                   </MetaContactLink>
+                </div>
+
+                <div className="mt-6">
+                  <VideoDemo />
                 </div>
 
                 <div className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-sm text-navy-100/70">

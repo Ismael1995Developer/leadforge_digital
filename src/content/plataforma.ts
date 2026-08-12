@@ -33,6 +33,13 @@ export const PLATAFORMA = {
    * Proporção sugerida: 4:5 (ex.: 1080×1350).
    */
   arteUrl: "/imgs/arte-whatsapp-ia.webp" as string,
+  /**
+   * URL de embed do vídeo de demonstração (60-90s), ex.:
+   * "https://www.youtube.com/embed/{ID}" ou "https://player.vimeo.com/video/{ID}".
+   * Enquanto vazio, o botão "Ver demonstração" mostra um espaço reservado
+   * em vez de tentar embutir uma URL inválida.
+   */
+  videoDemoUrl: "" as string,
 } as const;
 
 /** Tipos de ferramenta (chave → ícone resolvido no componente). */

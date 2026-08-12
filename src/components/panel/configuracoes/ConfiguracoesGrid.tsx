@@ -1,0 +1,320 @@
+"use client";
+
+import { useState } from "react";
+import {
+  ArrowLeft,
+  Bell,
+  Building2,
+  CalendarDays,
+  Calculator,
+  FileText,
+  History,
+  Inbox,
+  ListChecks,
+  Plug,
+  Tags,
+  Target,
+  ThumbsDown,
+  TrendingDown,
+  Trophy,
+  Users,
+  Workflow,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
+import type { SpaceConfig } from "@/lib/spaces/config";
+import { PrecificaSettings } from "./precifica/PrecificaSettings";
+import { HistoricoVersoesSettings } from "./HistoricoVersoesSettings";
+import { HistoricoPrecosSettings } from "./HistoricoPrecosSettings";
+import { WhatsAppSettings } from "./WhatsAppSettings";
+import { QuickRepliesSettings } from "./QuickRepliesSettings";
+import { DepartmentsSettings } from "./DepartmentsSettings";
+import { WaFlowsSettings } from "./WaFlowsSettings";
+import { EmpresaSettings } from "./EmpresaSettings";
+import { N8nSettings } from "./N8nSettings";
+import { DatasComemorativasSettings } from "./DatasComemorativasSettings";
+import { LembretesEditorialSettings } from "./LembretesEditorialSettings";
+import { ContractTemplatesSettings } from "./ContractTemplatesSettings";
+import { ContractClausesSettings } from "./ContractClausesSettings";
+import { TeamRolesSettings } from "./TeamRolesSettings";
+import { ActivityTemplatesSettings } from "./ActivityTemplatesSettings";
+import { CrmPipelinesSettings } from "./CrmPipelinesSettings";
+import { CrmCatalogSettings } from "./CrmCatalogSettings";
+import { CrmGoalsSettings } from "./CrmGoalsSettings";
+
+interface Feature {
+  key: string;
+  icon: LucideIcon;
+  iconColor: string;
+  title: string;
+  description: string;
+  visible?: boolean;
+  render: () => React.ReactNode;
+}
+
+/**
+ * Grade de ícones em vez de rolagem única: cada feature só monta seu
+ * componente (fetch incluso) quando o usuário abre ela — evita 20 painéis
+ * buscando dados ao mesmo tempo no load da página, além de resolver o
+ * scroll quase infinito. Ordem preserva a sequência original da página.
+ */
+function buildFeatures(space: SpaceConfig): Feature[] {
+  return [
+    {
+      key: "precificacao",
+      icon: Calculator,
+      iconColor: "text-orange-300",
+      title: "Precificação",
+      description:
+        "Fundação financeira da calculadora de preços: parâmetros do espaço atual (margem, impostos, reserva, horas produtivas) e SLA — cada espaço é independente, um não interfere no outro. Categoria, área técnica e complexidade são selecionadas na criação do serviço; o custo por hora é calculado automaticamente a partir das contas a pagar recorrentes lançadas no Financeiro do espaço.",
+      render: () => <PrecificaSettings />,
+    },
+    {
+      key: "historico-precos",
+      icon: History,
+      iconColor: "text-orange-300",
+      title: "Histórico de preços",
+      description:
+        "Cada mudança real de preço (manual ou pelo recálculo automático) grava uma versão congelada — propostas e contratos já emitidos preservam o preço que valia no momento (§8-10).",
+      render: () => <HistoricoPrecosSettings />,
+    },
+    {
+      key: "historico-versoes",
+      icon: History,
+      iconColor: "text-orange-300",
+      title: "Histórico de propostas",
+      description:
+        "Cada mudança relevante numa proposta (itens, desconto, novo cálculo) grava uma versão congelada — propostas antigas preservam os parâmetros usados no momento (§24).",
+      render: () => <HistoricoVersoesSettings />,
+    },
+    {
+      key: "empresa",
+      icon: Building2,
+      iconColor: "text-orange-300",
+      title: "Dados da empresa",
+      description: "Telefone, e-mail e cidade exibidos na proposta comercial.",
+      render: () => <EmpresaSettings />,
+    },
+    {
+      key: "modelos-contrato",
+      icon: FileText,
+      iconColor: "text-orange-300",
+      title: "Modelos de contrato",
+      description:
+        "Edite o modelo padrão do contrato de prestação de serviços. Use variáveis como {{CONTRATANTE_NOME}} — elas serão substituídas automaticamente pelos dados do cliente e da proposta ao gerar cada contrato.",
+      render: () => <ContractTemplatesSettings />,
+    },
+    {
+      key: "clausulas-contrato",
+      icon: FileText,
+      iconColor: "text-orange-300",
+      title: "Cláusulas contratuais",
+      description:
+        "Cláusulas específicas atribuídas a serviços do catálogo. Quando a proposta aceita inclui um desses serviços (direto ou dentro de um combo), a cláusula entra automaticamente no texto do contrato gerado — sem duplicar se dois serviços da mesma proposta compartilharem a mesma cláusula.",
+      render: () => <ContractClausesSettings />,
+    },
+    {
+      key: "funcoes-equipe",
+      icon: Users,
+      iconColor: "text-orange-300",
+      title: "Funções da equipe",
+      description:
+        "Catálogo de funções (Designer, Gestor de Tráfego...) que resolvem pra uma pessoa por vez. Atividades geradas automaticamente podem apontar pra uma função em vez de uma pessoa — trocar quem exerce a função não exige tocar em nenhuma tarefa já gerada.",
+      render: () => <TeamRolesSettings />,
+    },
+    {
+      key: "crm-pipelines",
+      icon: Target,
+      iconColor: "text-orange-300",
+      title: "CRM · Pipelines",
+      description:
+        "Funis e etapas do Kanban de negócios. Mais de um pipeline pode existir por espaço (ex.: Comercial, Sites, Tráfego) — cada um com suas próprias etapas, cores e ordem.",
+      visible: space.showCrm,
+      render: () => <CrmPipelinesSettings />,
+    },
+    {
+      key: "crm-tags",
+      icon: Tags,
+      iconColor: "text-orange-300",
+      title: "CRM · Tags",
+      description:
+        "Classificação livre de negócios (ex.: Prioridade, Indicação). Usadas no formulário do negócio e exibidas no card do Kanban.",
+      visible: space.showCrm,
+      render: () => (
+        <CrmCatalogSettings
+          kind="TAG"
+          emptyHint="Nenhuma tag cadastrada ainda."
+        />
+      ),
+    },
+    {
+      key: "crm-objecoes",
+      icon: ThumbsDown,
+      iconColor: "text-orange-300",
+      title: "CRM · Objeções",
+      description:
+        'Objeção principal registrada no negócio (ex.: Preço, Sem orçamento). Uma por negócio — o histórico de mudanças fica na timeline (aba "Histórico").',
+      visible: space.showCrm,
+      render: () => (
+        <CrmCatalogSettings
+          kind="OBJECTION"
+          emptyHint="Nenhuma objeção cadastrada ainda."
+        />
+      ),
+    },
+    {
+      key: "crm-motivos-perda",
+      icon: TrendingDown,
+      iconColor: "text-orange-300",
+      title: "CRM · Motivos de perda",
+      description:
+        "Exigido ao marcar um negócio como perdido. Excluir um motivo em uso é bloqueado até os negócios serem atualizados.",
+      visible: space.showCrm,
+      render: () => (
+        <CrmCatalogSettings
+          kind="LOSS_REASON"
+          emptyHint="Nenhum motivo de perda cadastrado ainda."
+        />
+      ),
+    },
+    {
+      key: "crm-metas",
+      icon: Trophy,
+      iconColor: "text-orange-300",
+      title: "CRM · Metas comerciais",
+      description:
+        "Meta de receita e/ou negócios ganhos por mês — do time inteiro ou por vendedor. Acompanhamento em CRM › Visão geral.",
+      visible: space.showCrm,
+      render: () => <CrmGoalsSettings />,
+    },
+    {
+      key: "modelo-execucao",
+      icon: ListChecks,
+      iconColor: "text-orange-300",
+      title: "Modelo de execução",
+      description:
+        "Atividades que são geradas automaticamente como tarefas quando o cliente assina o contrato deste serviço — com prazo relativo ao início do contrato (D+N), função responsável, dependência entre atividades, SLA e tipo de aprovação.",
+      render: () => <ActivityTemplatesSettings />,
+    },
+    {
+      key: "datas-comemorativas",
+      icon: CalendarDays,
+      iconColor: "text-pink-300",
+      title: "Datas comemorativas",
+      description:
+        'Datas extras que aparecem no calendário editorial de todos os clientes (além das 24 padrão do Brasil). Adicione manualmente ou importe uma planilha Excel/CSV com colunas "nome" e "dia" (formato MM-DD).',
+      render: () => <DatasComemorativasSettings />,
+    },
+    {
+      key: "lembretes-editorial",
+      icon: Bell,
+      iconColor: "text-pink-300",
+      title: "Lembretes editoriais",
+      description:
+        "Liga/desliga, horário e antecedência do aviso por e-mail sobre posts e reuniões agendados. Disparado pelo cron /api/cron/lembretes-editorial (ver docs/n8n) — precisa estar configurado no N8N pra funcionar.",
+      render: () => <LembretesEditorialSettings />,
+    },
+    {
+      key: "whatsapp",
+      icon: Plug,
+      iconColor: "text-emerald-300",
+      title: "Integração · WhatsApp",
+      description:
+        "Conecte um número por espaço lendo o QR code. Use números dedicados ao atendimento — a conexão é não-oficial e tem risco de bloqueio. A API oficial (Cloud) entra numa fase seguinte.",
+      render: () => <WhatsAppSettings />,
+    },
+    {
+      key: "n8n",
+      icon: Workflow,
+      iconColor: "text-cyan-300",
+      title: "Integração · n8n",
+      description:
+        "Cadastre a URL e a API key do n8n para listar workflows, acompanhar execuções e diagnosticar a conexão da aba Automações.",
+      render: () => <N8nSettings />,
+    },
+    {
+      key: "quick-replies",
+      icon: Zap,
+      iconColor: "text-amber-300",
+      title: "Mensagens rápidas",
+      description:
+        "Respostas prontas usadas no chat, específicas deste espaço. Para gerenciar outro espaço, troque no seletor de espaço (topo do menu).",
+      render: () => (
+        <QuickRepliesSettings space={space.id} spaceName={space.name} />
+      ),
+    },
+    {
+      key: "departamentos",
+      icon: Inbox,
+      iconColor: "text-cyan-300",
+      title: "Departamentos",
+      description:
+        'As filas de atendimento deste espaço — o mesmo campo usado no filtro "fila" e no seletor de departamento da conversa. Arquivar preserva o histórico das conversas já classificadas nele.',
+      render: () => (
+        <DepartmentsSettings space={space.id} spaceName={space.name} />
+      ),
+    },
+    {
+      key: "fluxos-automaticos",
+      icon: Workflow,
+      iconColor: "text-cyan-300",
+      title: "Fluxos automáticos",
+      description:
+        "Sequência de mensagens enviada automaticamente quando alguém fala pela primeira vez com este número. Só um fluxo pode ficar ativo por vez neste espaço.",
+      render: () => <WaFlowsSettings space={space.id} spaceName={space.name} />,
+    },
+  ].filter((f) => f.visible !== false);
+}
+
+export function ConfiguracoesGrid({ space }: { space: SpaceConfig }) {
+  const features = buildFeatures(space);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const active = features.find((f) => f.key === activeKey) ?? null;
+
+  if (active) {
+    const Icon = active.icon;
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={() => setActiveKey(null)}
+          className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-navy-100/60 hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Voltar
+        </button>
+        <div className="mb-3 flex items-center gap-2">
+          <Icon className={`h-4 w-4 ${active.iconColor}`} />
+          <h2 className="text-sm font-semibold text-white">{active.title}</h2>
+        </div>
+        <p className="mb-4 max-w-2xl text-xs leading-relaxed text-navy-100/50">
+          {active.description}
+        </p>
+        {active.render()}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {features.map((f) => {
+        const Icon = f.icon;
+        return (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => setActiveKey(f.key)}
+            className="flex flex-col items-center gap-2.5 rounded-2xl border border-white/10 bg-white/5 p-5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/10 hover:shadow-lg"
+          >
+            <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/10">
+              <Icon className={`h-5 w-5 ${f.iconColor}`} />
+            </span>
+            <span className="text-xs font-semibold leading-tight text-white">
+              {f.title}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

@@ -226,6 +226,15 @@ export function CrmWhatsappIaBody({
         {/* PROVA SOCIAL */}
         <Section background="default">
           <Container>
+            <div className="mb-12 text-center">
+              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                Resultados que já entregamos
+              </h2>
+              <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                Indicadores da plataforma e prova de execução da LeadForge
+                Digital.
+              </p>
+            </div>
             <ProvaSocial />
           </Container>
         </Section>

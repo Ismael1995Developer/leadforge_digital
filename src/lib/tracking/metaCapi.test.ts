@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { sendMetaCapiLeadEvent } from "./metaCapi";
+import { sendMetaCapiLeadEvent, sendMetaCapiStoredEvent } from "./metaCapi";
 import { sha256Hex } from "./metaCapiHash";
 
 function fakeRequest(): NextRequest {
@@ -218,5 +218,50 @@ describe("sendMetaCapiLeadEvent", () => {
     const userData = JSON.parse(call[1].body as string).data[0].user_data;
     expect(userData.fbc).toMatch(/^fb\.1\.\d+\.click-123$/);
     expect(userData.fbp).toBeUndefined();
+  });
+
+  it("envia Purchase com a atribuição persistida do lead, não a do operador", async () => {
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    });
+
+    const result = await sendMetaCapiStoredEvent({
+      eventName: "Purchase",
+      eventId: "crm_purchase_deal-1",
+      eventTime: 1_755_097_408,
+      eventSourceUrl:
+        "https://leadforgedigital.com.br/crm-whatsapp-ia?utm_source=facebook",
+      fallbackPath: "/crm-whatsapp-ia",
+      email: "cliente@empresa.com",
+      phone: "(54) 99999-0000",
+      fullName: "Cliente Teste",
+      fbc: "fb.1.1755097408.click-123",
+      fbp: "fb.1.1755097408.987654321",
+      clientIpAddress: "203.0.113.10",
+      clientUserAgent: "lead-browser",
+      customData: {
+        currency: "BRL",
+        value: 132,
+        content_name: "LeadForge Presence",
+      },
+    });
+
+    expect(result).toBe("sent");
+    const call = (fetch as unknown as ReturnType<typeof vi.fn>).mock
+      .calls[0] as [string, RequestInit];
+    const event = JSON.parse(call[1].body as string).data[0];
+    expect(event.event_name).toBe("Purchase");
+    expect(event.event_id).toBe("crm_purchase_deal-1");
+    expect(event.event_time).toBe(1_755_097_408);
+    expect(event.user_data.fbc).toBe("fb.1.1755097408.click-123");
+    expect(event.user_data.fbp).toBe("fb.1.1755097408.987654321");
+    expect(event.user_data.client_ip_address).toBe("203.0.113.10");
+    expect(event.user_data.client_user_agent).toBe("lead-browser");
+    expect(event.custom_data).toMatchObject({
+      currency: "BRL",
+      value: 132,
+      content_name: "LeadForge Presence",
+    });
   });
 });

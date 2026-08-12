@@ -5,7 +5,11 @@ import { useRouter } from "next/navigation";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
 import { maskPhone, maskCpfCnpj } from "@/utils/masks";
 import { isValidCpfCnpj } from "@/utils/documento";
-import { trackFbqEvent } from "@/lib/tracking";
+import {
+  buildCheckoutUrl,
+  getMetaAttribution,
+  trackFbqEvent,
+} from "@/lib/tracking";
 import type { PublicSitePackageDTO } from "@/lib/sitePackages/types";
 
 type PersonType = "PF" | "PJ";
@@ -36,15 +40,17 @@ const brl = new Intl.NumberFormat("pt-BR", {
 
 /** Lê os UTMs da URL atual, se houver — capturados uma vez na abertura do
  *  formulário (não muda durante a navegação na mesma sessão de página). */
-function readUtms(): Record<string, string | undefined> {
+function readTrackingAttribution(): Record<string, string | undefined> {
   if (typeof window === "undefined") return {};
-  const p = new URLSearchParams(window.location.search);
+  const attribution = getMetaAttribution();
   return {
-    utmSource: p.get("utm_source") ?? undefined,
-    utmMedium: p.get("utm_medium") ?? undefined,
-    utmCampaign: p.get("utm_campaign") ?? undefined,
-    utmContent: p.get("utm_content") ?? undefined,
-    utmTerm: p.get("utm_term") ?? undefined,
+    fbc: attribution.fbc,
+    fbp: attribution.fbp,
+    utmSource: attribution.utm_source,
+    utmMedium: attribution.utm_medium,
+    utmCampaign: attribution.utm_campaign,
+    utmContent: attribution.utm_content,
+    utmTerm: attribution.utm_term,
   };
 }
 
@@ -148,7 +154,7 @@ export function SitePackageLeadDialog({
           website: data.website,
           eventId,
           pageUrl: window.location.href,
-          ...readUtms(),
+          ...readTrackingAttribution(),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -163,6 +169,19 @@ export function SitePackageLeadDialog({
         { content_name: "site_package_lead", cta_type: json.ctaType, origin },
         json.eventId ?? eventId,
       );
+      if (json.checkoutEventId) {
+        trackFbqEvent(
+          "InitiateCheckout",
+          {
+            content_name: json.contentName ?? pkg.name,
+            content_ids: [json.contentId ?? pkg.id],
+            content_type: "product",
+            value: json.value ?? pkg.price ?? 0,
+            currency: json.currency ?? "BRL",
+          },
+          json.checkoutEventId,
+        );
+      }
 
       if (json.ctaType === "MERCADO_PAGO" && json.clientId) {
         setDone("redirecting");
@@ -174,7 +193,7 @@ export function SitePackageLeadDialog({
         json.redirectUrl
       ) {
         setDone("redirecting");
-        window.location.href = json.redirectUrl;
+        window.location.href = buildCheckoutUrl(json.redirectUrl);
         return;
       }
       setDone("proposal");

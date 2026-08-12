@@ -33,29 +33,19 @@ export function ComparativoPreco() {
           </thead>
           <tbody className="divide-y divide-gray-100">
             <tr>
-              <th
-                scope="row"
-                className="px-5 py-4 font-medium text-navy-900"
-              >
+              <th scope="row" className="px-5 py-4 font-medium text-navy-900">
                 Agente de IA para WhatsApp
               </th>
-              <td className="px-5 py-4 text-gray-600">
-                R$ 500 a R$ 1.400/mês
-              </td>
+              <td className="px-5 py-4 text-gray-600">R$ 500 a R$ 1.400/mês</td>
               <td className="px-5 py-4 font-semibold text-navy-900">
                 Incluído
               </td>
             </tr>
             <tr>
-              <th
-                scope="row"
-                className="px-5 py-4 font-medium text-navy-900"
-              >
+              <th scope="row" className="px-5 py-4 font-medium text-navy-900">
                 CRM com IA integrada
               </th>
-              <td className="px-5 py-4 text-gray-600">
-                R$ 450 a R$ 2.000/mês
-              </td>
+              <td className="px-5 py-4 text-gray-600">R$ 450 a R$ 2.000/mês</td>
               <td className="px-5 py-4 font-semibold text-navy-900">—</td>
             </tr>
             <tr className="bg-orange-50">

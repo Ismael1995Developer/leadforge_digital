@@ -18,7 +18,9 @@ const UTM_KEYS = [
   "utm_term",
 ] as const;
 
-type Attribution = Partial<Record<"fbc" | "fbp" | (typeof UTM_KEYS)[number], string>>;
+type Attribution = Partial<
+  Record<"fbc" | "fbp" | (typeof UTM_KEYS)[number], string>
+>;
 
 function readCookie(name: string): string | null {
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]+)`));

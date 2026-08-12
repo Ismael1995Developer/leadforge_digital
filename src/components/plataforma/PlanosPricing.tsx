@@ -182,8 +182,7 @@ export function PlanosPricing() {
               <ArrowRight className="h-4 w-4" />
             </a>
             <p className="mt-2 text-center text-xs text-gray-400">
-              {PLATAFORMA.trialDias} dias grátis · não pedimos cartão de
-              crédito
+              {PLATAFORMA.trialDias} dias grátis · não pedimos cartão de crédito
             </p>
           </div>
         );

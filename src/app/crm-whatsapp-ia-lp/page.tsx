@@ -24,7 +24,10 @@ export default function CrmWhatsappIaLpPage() {
       {/* Header minimalista: só a marca, sem navegação — nenhuma rota de fuga. */}
       <header className="w-full border-b border-navy-900/10 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center px-4 sm:px-6 lg:px-8">
-          <span className="flex items-center gap-2.5" aria-label="LeadForge Digital">
+          <span
+            className="flex items-center gap-2.5"
+            aria-label="LeadForge Digital"
+          >
             <Image
               src="/logo-leadforge.png"
               alt=""

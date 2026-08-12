@@ -46,7 +46,9 @@ export interface Recurso {
     | "barchart"
     | "messages"
     | "users"
-    | "zap";
+    | "zap"
+    | "shield"
+    | "megaphone";
   titulo: string;
   descricao: string;
 }
@@ -87,6 +89,24 @@ export const RECURSOS: Recurso[] = [
     titulo: "WhatsApp + redes integrados",
     descricao:
       "Centralize o atendimento do WhatsApp e das redes sociais em um só lugar, com histórico e funil de vendas visual.",
+  },
+  {
+    icon: "shield",
+    titulo: "API Oficial do WhatsApp",
+    descricao:
+      "Conexão seguindo a estrutura oficial da Meta para WhatsApp Business, com múltiplos atendentes e histórico centralizado.",
+  },
+  {
+    icon: "users",
+    titulo: "Coexistência com seu WhatsApp",
+    descricao:
+      "Quando disponível, a operação se integra ao WhatsApp Business que sua equipe já usa, sem trocar de número.",
+  },
+  {
+    icon: "megaphone",
+    titulo: "Meta Ads conectado ao CRM",
+    descricao:
+      "A origem de cada lead fica registrada, do anúncio à conversão — mais sinal para otimizar suas campanhas.",
   },
 ];
 

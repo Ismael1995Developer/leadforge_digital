@@ -11,6 +11,11 @@ import { VideoDemo } from "./VideoDemo";
 import { PerguntasQueTravam } from "./PerguntasQueTravam";
 import { StickyMobileCta } from "./StickyMobileCta";
 import { SelosConfianca } from "./SelosConfianca";
+import { WhatsAppOficial } from "./WhatsAppOficial";
+import { WhatsAppCoexistencia } from "./WhatsAppCoexistencia";
+import { EcossistemaMetaAds } from "./EcossistemaMetaAds";
+import { PlataformaEmAcao } from "./PlataformaEmAcao";
+import { AntesDepoisPlataforma } from "./AntesDepoisPlataforma";
 import { LeadCtaButton } from "../shared/LeadCtaButton";
 import { MetaContactLink } from "../shared/MetaContactLink";
 import {
@@ -28,6 +33,7 @@ import {
   Zap,
   PlugZap,
   Sparkles,
+  Megaphone,
 } from "lucide-react";
 import {
   PLATAFORMA,
@@ -94,6 +100,8 @@ const ICONS: Record<Recurso["icon"], React.ElementType> = {
   messages: MessagesSquare,
   users: MessagesSquare,
   zap: Zap,
+  shield: ShieldCheck,
+  megaphone: Megaphone,
 };
 
 const PASSOS = [
@@ -218,19 +226,14 @@ export async function CrmWhatsappIaBody({
                 </span>
 
                 <h1 className="mb-5 text-4xl font-extrabold leading-tight text-white sm:text-5xl">
-                  Venda mais no WhatsApp com{" "}
-                  <span className="text-green-400">
-                    inteligência artificial
-                  </span>{" "}
-                  e CRM
+                  <span className="text-green-400">WhatsApp Oficial</span> + IA
+                  + CRM para vender mais sem perder o controle do atendimento
                 </h1>
 
                 <p className="mb-7 text-lg leading-relaxed text-navy-100/80">
-                  O <strong className="text-white">{PLATAFORMA.nome}</strong>{" "}
-                  une WhatsApp, IA e CRM em uma só plataforma. Um agente de
-                  inteligência artificial atende, responde e qualifica seus
-                  leads 24h por dia — e ainda preenche o CRM automaticamente.
-                  Pare de perder vendas e organize seu negócio.
+                  Centralize o WhatsApp, automatize atendimentos com IA,
+                  organize seus leads no CRM e conecte suas conversões às
+                  campanhas da Meta em uma única operação.
                 </p>
 
                 <div className="flex flex-col gap-3 sm:flex-row">
@@ -241,23 +244,29 @@ export async function CrmWhatsappIaBody({
                     Testar {PLATAFORMA.trialDias} dias grátis
                     <ArrowRight className="h-5 w-5" />
                   </Link>
+                  <Link
+                    href="#ecossistema"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-green-400/40 px-7 py-3.5 text-base font-semibold text-green-300 transition-colors hover:bg-green-500/10"
+                  >
+                    Ver como funciona
+                  </Link>
+                </div>
+
+                <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <VideoDemo
+                    videoDemoUrl={videoDemo.videoDemoUrl}
+                    videoDemoTitle={videoDemo.videoDemoTitle}
+                  />
                   <MetaContactLink
                     source="crm_whatsapp_hero"
                     href={whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-green-400/40 px-7 py-3.5 text-base font-semibold text-green-300 transition-colors hover:bg-green-500/10"
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-navy-100/70 transition-colors hover:text-white"
                   >
-                    <MessageCircle className="h-5 w-5" />
-                    Falar no WhatsApp
+                    <MessageCircle className="h-4 w-4 text-green-400" />
+                    Falar com um especialista
                   </MetaContactLink>
-                </div>
-
-                <div className="mt-6">
-                  <VideoDemo
-                    videoDemoUrl={videoDemo.videoDemoUrl}
-                    videoDemoTitle={videoDemo.videoDemoTitle}
-                  />
                 </div>
 
                 <div className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-sm text-navy-100/70">
@@ -295,6 +304,21 @@ export async function CrmWhatsappIaBody({
               </p>
             </div>
             <ProvaSocial />
+          </Container>
+        </Section>
+
+        {/* WHATSAPP OFICIAL */}
+        <Section background="default">
+          <Container>
+            <WhatsAppOficial />
+          </Container>
+        </Section>
+
+        {/* COEXISTÊNCIA */}
+        <Section background="navy" className="relative overflow-hidden">
+          <div className="pointer-events-none absolute -right-32 top-1/3 h-96 w-96 rounded-full bg-green-500/10 blur-3xl" />
+          <Container className="relative z-10">
+            <WhatsAppCoexistencia />
           </Container>
         </Section>
 
@@ -365,6 +389,41 @@ export async function CrmWhatsappIaBody({
                 );
               })}
             </div>
+          </Container>
+        </Section>
+
+        {/* ANTES E DEPOIS */}
+        <Section background="muted">
+          <Container>
+            <div className="mb-10 text-center">
+              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                O mesmo WhatsApp. Outra operação de vendas.
+              </h2>
+              <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                Nada muda pro seu cliente — tudo muda na sua operação.
+              </p>
+            </div>
+            <AntesDepoisPlataforma />
+          </Container>
+        </Section>
+
+        {/* PLATAFORMA EM AÇÃO — demonstrações reais */}
+        <Section background="default">
+          <Container>
+            <PlataformaEmAcao />
+          </Container>
+        </Section>
+
+        {/* ECOSSISTEMA META ADS -> WHATSAPP -> IA -> CRM -> VENDA */}
+        <Section
+          background="navy"
+          id="ecossistema"
+          className="relative overflow-hidden"
+        >
+          <div className="pointer-events-none absolute -left-32 top-0 h-96 w-96 rounded-full bg-orange-500/10 blur-3xl" />
+          <div className="pointer-events-none absolute -right-32 bottom-0 h-96 w-96 rounded-full bg-cyan-500/10 blur-3xl" />
+          <Container className="relative z-10">
+            <EcossistemaMetaAds />
           </Container>
         </Section>
 

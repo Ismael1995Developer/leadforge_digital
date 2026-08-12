@@ -11,6 +11,8 @@ import {
   MessagesSquare,
   ArrowRight,
   Check,
+  ShieldCheck,
+  Megaphone,
 } from "lucide-react";
 import { PLATAFORMA, RECURSOS, type Recurso } from "../../content/plataforma";
 import { ArteWhatsApp } from "../plataforma/ArteWhatsApp";
@@ -24,6 +26,8 @@ const ICONS: Record<Recurso["icon"], React.ElementType> = {
   messages: MessagesSquare,
   users: MessagesSquare,
   zap: Sparkles,
+  shield: ShieldCheck,
+  megaphone: Megaphone,
 };
 
 /**

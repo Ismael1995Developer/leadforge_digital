@@ -12,6 +12,9 @@ const EMPTY: ProvaSocialStatsDTO = {
   negociosAtendidos: "",
   leadsProcessados: "",
   tempoRespostaMedio: "",
+  videoDemoUrl: "",
+  videoDemoTitle: "",
+  notifyEmailOnContact: true,
 };
 
 /**
@@ -125,6 +128,73 @@ export function WebsiteConfigForm() {
             }
           />
         </div>
+      </div>
+
+      <div className="space-y-3 border-t border-white/10 pt-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+          Vídeo de demonstração (LP WhatsApp IA)
+        </p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <label className={labelCls} htmlFor="pv-video-url">
+              URL de embed
+            </label>
+            <input
+              id="pv-video-url"
+              className={inputCls}
+              placeholder="https://www.youtube.com/embed/{ID}"
+              value={data.videoDemoUrl}
+              onChange={(e) =>
+                setData((prev) => ({ ...prev, videoDemoUrl: e.target.value }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="pv-video-title">
+              Título do player
+            </label>
+            <input
+              id="pv-video-title"
+              className={inputCls}
+              placeholder="Demonstração LeadForge Flow"
+              value={data.videoDemoTitle}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  videoDemoTitle: e.target.value,
+                }))
+              }
+            />
+          </div>
+        </div>
+        <p className="text-[11px] text-navy-100/40">
+          YouTube (&quot;/embed/{"{ID}"}&quot;), Vimeo (player.vimeo.com) ou MP4
+          direto. Vazio mantém o placeholder no site.
+        </p>
+      </div>
+
+      <div className="space-y-2 border-t border-white/10 pt-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+          Notificações do site
+        </p>
+        <label className="flex items-center gap-2 text-sm text-navy-100/70">
+          <input
+            type="checkbox"
+            checked={data.notifyEmailOnContact}
+            onChange={(e) =>
+              setData((prev) => ({
+                ...prev,
+                notifyEmailOnContact: e.target.checked,
+              }))
+            }
+            className="h-4 w-4 rounded border-white/20 bg-navy-950"
+          />
+          Enviar e-mail quando um formulário de contato for recebido
+        </label>
+        <p className="text-[11px] text-navy-100/40">
+          Desligado ou não, todo formulário sempre cria um card no CRM — isto
+          controla só o aviso por e-mail.
+        </p>
       </div>
 
       {error && <p className="text-xs text-red-400">{error}</p>}

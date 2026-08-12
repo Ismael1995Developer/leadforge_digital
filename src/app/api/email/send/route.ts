@@ -1,13 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { sendEmail, emailTemplates, validateEmailConfig } from "@/lib/email";
 import { getEnvFileName } from "@/lib/env";
 import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
+import { findOrCreatePublicClient } from "@/lib/clientes/repository";
+import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
+import { getNotifyEmailOnContact } from "@/lib/provaSocial/repository";
+import { prisma } from "@/lib/prisma";
 
 /**
  * POST /api/email/send
  *
- * Endpoint para envio de e-mails através do servidor SMTP
+ * Endpoint para envio de e-mails através do servidor SMTP. O tipo "contact"
+ * (formulário de contato do site) SEMPRE cria um card no CRM primeiro — o
+ * e-mail de aviso ao admin é só uma notificação adicional, controlada por
+ * Configurações > Notificações do site (ver getNotifyEmailOnContact) e nunca
+ * pode derrubar o registro do lead se o SMTP falhar (§28 do briefing Combos
+ * Site: "salvar formulário → criar CRM → emailEnabled? → enviar e-mail").
  *
  * Body:
  * - type: tipo de e-mail ('contact', 'notification', 'custom')
@@ -21,8 +31,124 @@ import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
 export async function POST(request: NextRequest) {
   try {
     const envFileName = getEnvFileName();
+    const body = await request.json();
+    const { type, to, subject, data, html, replyTo, eventId, pageUrl } = body;
 
-    // Validar configurações de e-mail
+    if (type === "contact") {
+      if (!data || !data.nome || !data.email || !data.mensagem) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Dados incompletos para formulário de contato",
+          },
+          { status: 400 },
+        );
+      }
+
+      // 1) CRM primeiro — isto é o que não pode ser perdido. Client
+      // (dedupe por e-mail/whatsapp) + Deal na etapa inicial do pipeline de
+      // marketing, mesmo padrão de /api/public/leads e /api/public/diagnostico.
+      const { client } = await findOrCreatePublicClient({
+        nome: data.nome,
+        whatsapp: data.telefone || "",
+        email: data.email,
+        space: "marketing",
+        notes: data.mensagem,
+      });
+      const pipeline = await getDefaultPipeline("leadforge", "marketing");
+      const initialStage =
+        pipeline.stages.find((s) => s.isInitial) ?? pipeline.stages[0];
+      const deal = await prisma.deal.create({
+        data: {
+          tenantId: "leadforge",
+          space: "marketing",
+          title: `Contato: ${data.servico || "Sem categoria"} — ${data.nome}`,
+          clientId: client.id,
+          stage: "NEW_LEAD",
+          pipelineId: pipeline.id,
+          stageId: initialStage?.id,
+          source: "Site (Formulário de Contato)",
+          interest: data.servico || null,
+          nextAction: `Responder pedido de orçamento (${data.servico || "sem categoria"})`,
+          metadata: {
+            pageUrl: pageUrl ?? null,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      // 2) E-mail de aviso ao admin — best-effort: controlado pelo toggle e
+      // nunca falha a requisição (o card já está salvo acima).
+      let emailSent = false;
+      const notify = await getNotifyEmailOnContact();
+      const adminEmail = process.env.EMAIL_ADMIN;
+      if (notify && adminEmail && validateEmailConfig().valid) {
+        try {
+          const adminResult = await sendEmail({
+            to: adminEmail,
+            subject: `Nova Mensagem de Contato: ${data.servico || "Sem categoria"}`,
+            html: emailTemplates.contactForm(data),
+            replyTo: data.email,
+          });
+          emailSent = adminResult.success;
+          if (!adminResult.success) {
+            console.error(
+              "[Contato] card criado, e-mail de aviso ao admin falhou:",
+              adminResult.error,
+            );
+          }
+        } catch (err) {
+          console.error(
+            "[Contato] card criado, e-mail de aviso ao admin lançou erro:",
+            err instanceof Error ? err.message : err,
+          );
+        }
+      }
+
+      // Confirmação pro visitante — cortesia de UX, independente do toggle
+      // acima (aquele é só o aviso PRA NÓS). Também best-effort.
+      if (validateEmailConfig().valid) {
+        try {
+          await sendEmail({
+            to: data.email,
+            subject: "Mensagem Recebida - José Ismael Correia",
+            html: emailTemplates.contactConfirmation({ nome: data.nome }),
+          });
+        } catch (err) {
+          console.error(
+            "[Contato] card criado, confirmação ao visitante falhou:",
+            err instanceof Error ? err.message : err,
+          );
+        }
+      }
+
+      // Conversão de negócio real (pedido de orçamento). Nunca lança —
+      // ver src/lib/tracking/metaCapi.ts.
+      const finalEventId =
+        typeof eventId === "string" && eventId ? eventId : randomUUID();
+      await sendMetaCapiLeadEvent(request, {
+        eventId: finalEventId,
+        eventSourceUrl:
+          typeof pageUrl === "string" && pageUrl
+            ? pageUrl
+            : request.headers.get("referer") ||
+              "https://leadforgedigital.com.br/",
+        fallbackPath: "/",
+        email: data.email,
+        phone: data.telefone,
+        fullName: data.nome,
+        customData: { content_name: "orcamento", servico: data.servico },
+      });
+
+      return NextResponse.json({
+        success: true,
+        dealId: deal.id,
+        emailSent,
+        eventId: finalEventId,
+      });
+    }
+
+    // Demais tipos ('notification', 'custom') são puramente envio de
+    // e-mail — aqui sim a configuração de SMTP é um pré-requisito real.
     const configValidation = validateEmailConfig();
     if (!configValidation.valid) {
       return NextResponse.json(
@@ -35,27 +161,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const { type, to, subject, data, html, replyTo, eventId, pageUrl } = body;
-
-    // Validações básicas
-    // Para tipo "contact", o destinatário é definido por EMAIL_ADMIN, então não precisa de "to"
-    if (!to && type !== "contact") {
+    if (!to) {
       return NextResponse.json(
-        {
-          success: false,
-          error: "Destinatário não informado",
-        },
+        { success: false, error: "Destinatário não informado" },
         { status: 400 },
       );
     }
-
-    if (!subject && type !== "contact") {
+    if (!subject) {
       return NextResponse.json(
-        {
-          success: false,
-          error: "Assunto não informado",
-        },
+        { success: false, error: "Assunto não informado" },
         { status: 400 },
       );
     }
@@ -63,92 +177,7 @@ export async function POST(request: NextRequest) {
     let emailHtml: string;
     let emailSubject: string;
 
-    // Determinar template e assunto baseado no tipo
     switch (type) {
-      case "contact": {
-        // E-mail de formulário de contato
-        if (!data || !data.nome || !data.email || !data.mensagem) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: "Dados incompletos para formulário de contato",
-            },
-            { status: 400 },
-          );
-        }
-
-        // Verificar se EMAIL_ADMIN está configurado
-        const adminEmail = process.env.EMAIL_ADMIN;
-        if (!adminEmail) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: `EMAIL_ADMIN não configurado. Configure a variável de ambiente EMAIL_ADMIN no arquivo ${envFileName}.`,
-            },
-            { status: 500 },
-          );
-        }
-
-        emailSubject = `Nova Mensagem de Contato: ${data.servico || "Sem categoria"}`;
-        emailHtml = emailTemplates.contactForm(data);
-
-        // Enviar e-mail para o administrador
-        const adminResult = await sendEmail({
-          to: adminEmail,
-          subject: emailSubject,
-          html: emailHtml,
-          replyTo: data.email,
-        });
-
-        if (!adminResult.success) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: "Erro ao enviar e-mail",
-              details: adminResult.error,
-            },
-            { status: 500 },
-          );
-        }
-
-        // Enviar confirmação para o cliente
-        const confirmationHtml = emailTemplates.contactConfirmation({
-          nome: data.nome,
-        });
-
-        await sendEmail({
-          to: data.email,
-          subject: "Mensagem Recebida - José Ismael Correia",
-          html: confirmationHtml,
-        });
-
-        // Conversão de negócio real (pedido de orçamento) — dispara mesmo
-        // este formulário não gravando Client/Deal no CRM. Nunca lança;
-        // falha aqui não pode derrubar a confirmação já enviada ao usuário.
-        const finalEventId =
-          typeof eventId === "string" && eventId ? eventId : randomUUID();
-        await sendMetaCapiLeadEvent(request, {
-          eventId: finalEventId,
-          eventSourceUrl:
-            typeof pageUrl === "string" && pageUrl
-              ? pageUrl
-              : request.headers.get("referer") ||
-                "https://leadforgedigital.com.br/",
-          fallbackPath: "/",
-          email: data.email,
-          phone: data.telefone,
-          fullName: data.nome,
-          customData: { content_name: "orcamento", servico: data.servico },
-        });
-
-        return NextResponse.json({
-          success: true,
-          messageId: adminResult.messageId,
-          eventId: finalEventId,
-          message: "E-mail enviado com sucesso",
-        });
-      }
-
       case "notification": {
         // E-mail de notificação genérica
         if (!html && !data) {

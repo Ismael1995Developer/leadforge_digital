@@ -2973,13 +2973,25 @@ model EditorialReminderSettings {
 // no painel em vez de hardcoded em src/content/provaSocial.ts — uma única
 // linha por tenant. Campo vazio = mostra o placeholder {{PREENCHER: ...}}
 // correspondente (ver src/lib/provaSocial/repository.ts).
+// Apesar do nome (histórico), este é o singleton de configuração pública do
+// site em geral, editável em Comercial > Website — prova social + vídeo de
+// demonstração + notificações. Uma linha por tenant.
 model ProvaSocialStats {
   id                 String   @id @default(cuid())
   tenantId           String   @unique @default("leadforge")
   negociosAtendidos  String   @default("")
   leadsProcessados   String   @default("")
   tempoRespostaMedio String   @default("")
-  updatedAt          DateTime @updatedAt
+  // Vídeo "Ver demonstração" da LP /crm-whatsapp-ia — URL de embed (YouTube
+  // "/embed/{id}", Vimeo player, ou MP4 direto) + título opcional exibido no
+  // player. Vazio = <VideoDemo> mostra um placeholder (nunca embute URL inválida).
+  videoDemoUrl   String @default("")
+  videoDemoTitle String @default("")
+  // Notificações do site (§26 do briefing Combos Site): controla só o e-mail
+  // de aviso ao admin quando um formulário de contato público é recebido —
+  // a criação do card no CRM nunca depende disto (é sempre obrigatória).
+  notifyEmailOnContact Boolean  @default(true)
+  updatedAt            DateTime @updatedAt
 }
 
 // ============================================================================

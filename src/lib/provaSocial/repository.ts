@@ -1,6 +1,9 @@
 /**
- * Indicadores numéricos da prova social em /crm-whatsapp-ia — uma única
- * linha por tenant, editável em Comercial > Website (admin).
+ * Config pública do site em geral — uma única linha por tenant, editável em
+ * Comercial > Website (admin). Nome do módulo é histórico (começou só com
+ * os indicadores numéricos da prova social); hoje também guarda o vídeo de
+ * demonstração da LP WhatsApp IA e o toggle de notificação por e-mail dos
+ * formulários de contato.
  */
 
 import { prisma } from "@/lib/prisma";
@@ -13,13 +16,19 @@ const EMPTY: ProvaSocialStatsDTO = {
   negociosAtendidos: "",
   leadsProcessados: "",
   tempoRespostaMedio: "",
+  videoDemoUrl: "",
+  videoDemoTitle: "",
+  notifyEmailOnContact: true,
 };
 
 /**
  * Placeholders exibidos na LP pública enquanto o campo correspondente não
  * for preenchido no painel — nunca inventar um número aqui.
  */
-const PLACEHOLDERS: ProvaSocialStatsDTO = {
+const PLACEHOLDERS: Pick<
+  ProvaSocialStatsDTO,
+  "negociosAtendidos" | "leadsProcessados" | "tempoRespostaMedio"
+> = {
   negociosAtendidos: "{{PREENCHER: número de negócios atendidos}}",
   leadsProcessados: "{{PREENCHER: leads processados pela IA}}",
   tempoRespostaMedio: "{{PREENCHER: tempo médio de resposta da IA}}",
@@ -29,11 +38,17 @@ function toDTO(row: {
   negociosAtendidos: string;
   leadsProcessados: string;
   tempoRespostaMedio: string;
+  videoDemoUrl: string;
+  videoDemoTitle: string;
+  notifyEmailOnContact: boolean;
 }): ProvaSocialStatsDTO {
   return {
     negociosAtendidos: row.negociosAtendidos,
     leadsProcessados: row.leadsProcessados,
     tempoRespostaMedio: row.tempoRespostaMedio,
+    videoDemoUrl: row.videoDemoUrl,
+    videoDemoTitle: row.videoDemoTitle,
+    notifyEmailOnContact: row.notifyEmailOnContact,
   };
 }
 
@@ -64,10 +79,32 @@ export async function updateProvaSocialStats(
 export async function getProvaSocialStatsForDisplay(): Promise<ProvaSocialStatsDTO> {
   const stats = await getProvaSocialStats();
   return {
+    ...stats,
     negociosAtendidos:
       stats.negociosAtendidos || PLACEHOLDERS.negociosAtendidos,
     leadsProcessados: stats.leadsProcessados || PLACEHOLDERS.leadsProcessados,
     tempoRespostaMedio:
       stats.tempoRespostaMedio || PLACEHOLDERS.tempoRespostaMedio,
   };
+}
+
+/** Vídeo "Ver demonstração" da LP WhatsApp IA — vazio = <VideoDemo> mostra
+ *  o placeholder "ainda não publicado" em vez de tentar embutir URL inválida. */
+export async function getVideoDemoConfig(): Promise<{
+  videoDemoUrl: string;
+  videoDemoTitle: string;
+}> {
+  const stats = await getProvaSocialStats();
+  return {
+    videoDemoUrl: stats.videoDemoUrl,
+    videoDemoTitle: stats.videoDemoTitle,
+  };
+}
+
+/** Se o e-mail de aviso ao admin deve ser enviado quando um formulário de
+ *  contato público é recebido (Configurações > Notificações do site). A
+ *  criação do card no CRM nunca depende deste valor. */
+export async function getNotifyEmailOnContact(): Promise<boolean> {
+  const stats = await getProvaSocialStats();
+  return stats.notifyEmailOnContact;
 }

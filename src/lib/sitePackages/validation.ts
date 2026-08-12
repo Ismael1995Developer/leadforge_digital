@@ -4,12 +4,33 @@
  */
 
 import { z } from "zod";
+import { isHttpUrl } from "@/utils/url";
 
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
 
 const optStr = (max = 255) =>
   z.preprocess(emptyToUndef, z.string().trim().max(max).optional());
+
+/** URL de destino de um CTA: http(s) absoluta ou caminho relativo do próprio
+ *  site (`/rota`) — nunca `//host` (scheme-relative, redireciona pra fora
+ *  como se fosse externo) nem esquemas como `javascript:`/`data:`. */
+const optUrl = (max = 500) =>
+  z.preprocess(
+    emptyToUndef,
+    z
+      .string()
+      .trim()
+      .max(max)
+      .refine(
+        (v) => isHttpUrl(v) || (v.startsWith("/") && !v.startsWith("//")),
+        {
+          message:
+            "URL inválida — use http://, https:// ou um caminho como /pagina",
+        },
+      )
+      .optional(),
+  );
 
 const stringList = (max = 40, maxItems = 30) =>
   z
@@ -61,7 +82,7 @@ const sitePackageObject = z.object({
     .enum(["MERCADO_PAGO", "TRIAL", "PROPOSAL", "CUSTOM_URL"])
     .optional()
     .default("PROPOSAL"),
-  destinationUrl: optStr(500),
+  destinationUrl: optUrl(500),
   trialDays: z.number().int().positive().max(90).optional(),
   benefits: stringList(160, 30),
   tools: stringList(80, 30),

@@ -3,16 +3,21 @@
 import { useState } from "react";
 import { Play, VideoOff } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../ui/Dialog";
-import { PLATAFORMA } from "../../content/plataforma";
 
 /**
  * Player de demonstração (60-90s) sob demanda: o iframe só monta quando o
  * modal abre, para não custar LCP/JS na carga inicial da LP. Sem autoplay
- * com som. Enquanto `PLATAFORMA.videoDemoUrl` estiver vazio, mostra um
- * espaço reservado em vez de embutir uma URL inválida (mesmo padrão do
- * placeholder em ArteWhatsApp.tsx).
+ * com som. `videoDemoUrl` vem do banco (Comercial > Website, editável sem
+ * deploy) — enquanto vazio, mostra um espaço reservado em vez de embutir uma
+ * URL inválida (mesmo padrão do placeholder em ArteWhatsApp.tsx).
  */
-export function VideoDemo() {
+export function VideoDemo({
+  videoDemoUrl,
+  videoDemoTitle,
+}: {
+  videoDemoUrl: string;
+  videoDemoTitle: string;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -30,13 +35,14 @@ export function VideoDemo() {
 
       <DialogContent className="max-w-3xl border-white/10 bg-navy-950 p-0">
         <DialogTitle className="sr-only">
-          Demonstração: LeadForge Flow atendendo no WhatsApp
+          {videoDemoTitle ||
+            "Demonstração: LeadForge Flow atendendo no WhatsApp"}
         </DialogTitle>
         <div className="aspect-video w-full overflow-hidden rounded-2xl">
-          {open && PLATAFORMA.videoDemoUrl ? (
+          {open && videoDemoUrl ? (
             <iframe
-              src={PLATAFORMA.videoDemoUrl}
-              title="Demonstração LeadForge Flow"
+              src={videoDemoUrl}
+              title={videoDemoTitle || "Demonstração LeadForge Flow"}
               allow="fullscreen"
               className="h-full w-full"
             />

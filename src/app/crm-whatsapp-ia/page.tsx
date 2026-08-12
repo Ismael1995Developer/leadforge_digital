@@ -6,6 +6,11 @@ import { CrmWhatsappIaBody } from "../../components/plataforma/CrmWhatsappIaBody
 const BASE_URL = "https://leadforgedigital.com.br";
 const PAGE_PATH = "/crm-whatsapp-ia";
 
+// <ProvaSocial /> (dentro de CrmWhatsappIaBody) lê os indicadores numéricos
+// do banco (editáveis em Comercial > Website) — a página precisa ser
+// dinâmica para não congelar esse valor no build.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   // Sem a marca no fim: o template do layout raiz já anexa "| LeadForge Digital".
   title: "CRM com IA no WhatsApp: Atenda e Venda 24h",

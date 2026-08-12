@@ -1,12 +1,12 @@
 import Image from "next/image";
 import { Quote, TrendingUp, Building2 } from "lucide-react";
 import {
-  INDICADORES_PROVA_SOCIAL,
   DEPOIMENTOS_FLOW,
   LOGOS_CLIENTES_FLOW,
   CASES_AGENCIA_SLUGS,
 } from "../../content/provaSocial";
 import { projects } from "../../content/projects";
+import { getProvaSocialStatsForDisplay } from "../../lib/provaSocial/repository";
 
 const casesAgencia = projects.filter((p) =>
   (CASES_AGENCIA_SLUGS as readonly string[]).includes(p.slug),
@@ -17,13 +17,23 @@ const casesAgencia = projects.filter((p) =>
  * plataforma Flow quando existirem (DEPOIMENTOS_FLOW); enquanto não
  * existirem, mostra os cases de portfólio da agência com rótulo honesto —
  * nunca finge que são clientes da plataforma.
+ *
+ * Os 3 indicadores numéricos vêm do banco (configuráveis em Comercial >
+ * Website no painel) — por isso este componente é async.
  */
-export function ProvaSocial() {
+export async function ProvaSocial() {
+  const stats = await getProvaSocialStatsForDisplay();
+  const indicadores = [
+    { valor: stats.negociosAtendidos, label: "negócios atendidos" },
+    { valor: stats.leadsProcessados, label: "leads processados pela IA" },
+    { valor: stats.tempoRespostaMedio, label: "tempo médio de resposta" },
+  ];
+
   return (
     <div>
       {/* Indicadores numéricos */}
       <div className="mb-14 grid gap-6 sm:grid-cols-3">
-        {INDICADORES_PROVA_SOCIAL.map((ind) => (
+        {indicadores.map((ind) => (
           <div key={ind.label} className="text-center">
             <p className="text-3xl font-extrabold text-navy-900 sm:text-4xl">
               {ind.valor}

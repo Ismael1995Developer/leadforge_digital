@@ -1,34 +1,17 @@
 /**
  * Prova social da LP /crm-whatsapp-ia.
  *
- * A plataforma (LeadForge Flow) ainda não tem indicadores, depoimentos nem
- * logos de clientes reais coletados — os valores abaixo são placeholders
+ * A plataforma (LeadForge Flow) ainda não tem depoimentos nem logos de
+ * clientes reais coletados — os valores abaixo são placeholders
  * `{{PREENCHER: ...}}` de propósito (ver regra do briefing: nunca inventar
- * número, depoimento ou nome). Substituir cada um antes de publicar a seção
- * como está; enquanto isso, o componente <ProvaSocial /> cai de volta nos
- * cases de portfólio da agência (ver CASES_AGENCIA_SLUGS) para não deixar a
- * seção vazia.
+ * número, depoimento ou nome). Enquanto isso, o componente <ProvaSocial />
+ * cai de volta nos cases de portfólio da agência (ver CASES_AGENCIA_SLUGS)
+ * para não deixar a seção vazia.
+ *
+ * Os 3 indicadores numéricos (negócios atendidos, leads processados, tempo
+ * de resposta) não vivem mais aqui — são configuráveis no painel em
+ * Comercial > Website e lidos de src/lib/provaSocial/repository.ts.
  */
-
-export interface IndicadorProvaSocial {
-  valor: string;
-  label: string;
-}
-
-export const INDICADORES_PROVA_SOCIAL: IndicadorProvaSocial[] = [
-  {
-    valor: "{{PREENCHER: número de negócios atendidos}}",
-    label: "negócios atendidos",
-  },
-  {
-    valor: "{{PREENCHER: leads processados pela IA}}",
-    label: "leads processados pela IA",
-  },
-  {
-    valor: "{{PREENCHER: tempo médio de resposta da IA}}",
-    label: "tempo médio de resposta",
-  },
-];
 
 export interface DepoimentoFlow {
   nome: string;

@@ -2832,6 +2832,20 @@ model EditorialReminderSettings {
   updatedAt   DateTime @updatedAt
 }
 
+// ---------- INDICADORES DA LP /crm-whatsapp-ia (Comercial > Website) ----------
+// Os 3 números da faixa de prova social da landing page pública, editáveis
+// no painel em vez de hardcoded em src/content/provaSocial.ts — uma única
+// linha por tenant. Campo vazio = mostra o placeholder {{PREENCHER: ...}}
+// correspondente (ver src/lib/provaSocial/repository.ts).
+model ProvaSocialStats {
+  id                 String   @id @default(cuid())
+  tenantId           String   @unique @default("leadforge")
+  negociosAtendidos  String   @default("")
+  leadsProcessados   String   @default("")
+  tempoRespostaMedio String   @default("")
+  updatedAt          DateTime @updatedAt
+}
+
 // ============================================================================
 // LEADFORGE PRECIFICA — módulo de precificação (ver memory leadforge-precifica)
 // Motor: custos + tempo + especialização + complexidade + custos diretos +

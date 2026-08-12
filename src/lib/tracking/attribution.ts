@@ -18,7 +18,7 @@ const UTM_KEYS = [
   "utm_term",
 ] as const;
 
-type Attribution = Partial<
+export type MetaAttribution = Partial<
   Record<"fbc" | "fbp" | (typeof UTM_KEYS)[number], string>
 >;
 
@@ -27,11 +27,19 @@ function readCookie(name: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-function readStoredAttribution(): Attribution {
+function readStoredAttribution(): MetaAttribution {
   try {
     return JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "{}");
   } catch {
     return {};
+  }
+}
+
+function writeStoredAttribution(attribution: MetaAttribution): void {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(attribution));
+  } catch {
+    // Navegação e conversão continuam mesmo quando storage está bloqueado.
   }
 }
 
@@ -48,7 +56,7 @@ export function captureAttribution(): void {
     document.cookie = `_fbc=${fbc};max-age=7776000;path=/;domain=.leadforgedigital.com.br`;
   }
 
-  const attribution: Attribution = { ...readStoredAttribution() };
+  const attribution: MetaAttribution = { ...readStoredAttribution() };
   if (fbc) attribution.fbc = fbc;
   const fbp = readCookie("_fbp");
   if (fbp) attribution.fbp = fbp;
@@ -58,18 +66,37 @@ export function captureAttribution(): void {
   }
 
   if (Object.keys(attribution).length === 0) return;
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(attribution));
+  writeStoredAttribution(attribution);
+}
+
+/**
+ * Devolve a atribuição mais recente para persistir no CRM local. Atualiza os
+ * cookies antes da leitura porque `_fbp` pode ser criado depois do primeiro
+ * mount, quando o script do Pixel termina de carregar.
+ */
+export function getMetaAttribution(): MetaAttribution {
+  if (typeof window === "undefined") return {};
+
+  captureAttribution();
+  const attribution: MetaAttribution = { ...readStoredAttribution() };
+  const fbc = readCookie("_fbc");
+  const fbp = readCookie("_fbp");
+  if (fbc) attribution.fbc = fbc;
+  if (fbp) attribution.fbp = fbp;
+  writeStoredAttribution(attribution);
+  return attribution;
 }
 
 /** Anexa a atribuição capturada nesta sessão à URL de checkout informada. */
 export function buildCheckoutUrl(baseUrl: string): string {
   if (typeof window === "undefined") return baseUrl;
 
-  const entries = Object.entries(readStoredAttribution()).filter(([, v]) =>
+  const entries = Object.entries(getMetaAttribution()).filter(([, v]) =>
     Boolean(v),
   ) as [string, string][];
   if (entries.length === 0) return baseUrl;
 
-  const qs = new URLSearchParams(entries).toString();
-  return `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}${qs}`;
+  const url = new URL(baseUrl, window.location.origin);
+  for (const [key, value] of entries) url.searchParams.set(key, value);
+  return url.toString();
 }

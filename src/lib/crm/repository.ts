@@ -38,6 +38,7 @@ import {
   DEAL_WON_AUTOMATION_TYPE,
   DEAL_LOST_AUTOMATION_TYPE,
 } from "@/lib/automacoes/types";
+import { sendMetaPurchaseForWonDeal } from "@/lib/tracking/crmPurchase";
 
 type DealWithRelations = Deal & {
   client?: { companyName: string } | null;
@@ -150,6 +151,9 @@ async function notifyDealAutomation(
     title: deal.title,
     clientName: deal.clientName ?? null,
   });
+  if (type === DEAL_WON_AUTOMATION_TYPE) {
+    await sendMetaPurchaseForWonDeal(deal.id);
+  }
 }
 
 const dealInclude = {

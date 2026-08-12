@@ -21,7 +21,15 @@ import {
   hashNameForCapi,
 } from "./metaCapiHash";
 
-export type MetaCapiEventName = "Lead" | "Contact" | "Schedule";
+export type MetaCapiEventName =
+  | "Lead"
+  | "Contact"
+  | "Schedule"
+  | "InitiateCheckout"
+  | "StartTrial"
+  | "Purchase";
+
+export type MetaCapiSendResult = "sent" | "skipped" | "failed";
 
 export interface CapiEventInput {
   /** Mesmo id usado no `fbq('track', ..., {eventID})` do cliente — permite a
@@ -33,7 +41,23 @@ export interface CapiEventInput {
   email?: string | null;
   phone?: string | null;
   fullName?: string | null;
+  /** Atribuição capturada no primeiro acesso e persistida no CRM. */
+  fbc?: string | null;
+  fbp?: string | null;
+  clientIpAddress?: string | null;
+  clientUserAgent?: string | null;
+  /** Unix timestamp em segundos; omisso usa o instante do envio. */
+  eventTime?: number;
   customData?: Record<string, unknown>;
+}
+
+interface CapiRequestContext {
+  requestUrl: string;
+  referer?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+  fbc?: string | null;
+  fbp?: string | null;
 }
 
 let warnedNotConfigured = false;
@@ -42,6 +66,24 @@ function clientIpFromRequest(req: NextRequest): string | null {
   const fwd = req.headers.get("x-forwarded-for");
   if (fwd) return fwd.split(",")[0]?.trim() || null;
   return req.headers.get("x-real-ip");
+}
+
+function requestContext(req: NextRequest): CapiRequestContext {
+  return {
+    requestUrl: req.url,
+    referer: req.headers.get("referer"),
+    ip: clientIpFromRequest(req),
+    userAgent: req.headers.get("user-agent"),
+    fbc: req.cookies.get("_fbc")?.value,
+    fbp: req.cookies.get("_fbp")?.value,
+  };
+}
+
+function validMetaBrowserId(value: string | null | undefined): string | null {
+  const normalized = value?.trim();
+  return normalized && /^fb\.\d+\.\d+\.[A-Za-z0-9._-]+$/.test(normalized)
+    ? normalized
+    : null;
 }
 
 export async function sendMetaCapiLeadEvent(
@@ -55,11 +97,35 @@ export async function sendMetaCapiEvent(
   req: NextRequest,
   input: CapiEventInput,
 ): Promise<void> {
-  if (!isMetaServerTrackingAllowed(req.url)) {
+  await dispatchMetaCapiEvent(requestContext(req), input);
+}
+
+/**
+ * Envia um evento posterior usando a atribuição salva no CRM, sem reutilizar
+ * cookies/IP do usuário autenticado que moveu o card no Kanban.
+ */
+export async function sendMetaCapiStoredEvent(
+  input: CapiEventInput,
+): Promise<MetaCapiSendResult> {
+  return dispatchMetaCapiEvent(
+    {
+      requestUrl:
+        "https://leadforgedigital.com.br/api/painel/crm/meta-conversion",
+      referer: input.eventSourceUrl,
+    },
+    input,
+  );
+}
+
+async function dispatchMetaCapiEvent(
+  context: CapiRequestContext,
+  input: CapiEventInput,
+): Promise<MetaCapiSendResult> {
+  if (!isMetaServerTrackingAllowed(context.requestUrl)) {
     console.info("[Meta CAPI] Evento ignorado fora dos domínios de produção.", {
       eventName: input.eventName,
     });
-    return;
+    return "skipped";
   }
 
   const token = process.env.META_CAPI_ACCESS_TOKEN;
@@ -70,7 +136,7 @@ export async function sendMetaCapiEvent(
         "[Meta CAPI] META_CAPI_ACCESS_TOKEN não configurado — eventos de servidor desativados.",
       );
     }
-    return;
+    return "skipped";
   }
 
   try {
@@ -89,18 +155,18 @@ export async function sendMetaCapiEvent(
     const externalId = hashExternalIdForCapi(input);
     if (externalId) userData.external_id = [externalId];
 
-    const ip = clientIpFromRequest(req);
+    const ip = input.clientIpAddress ?? context.ip;
     if (ip) userData.client_ip_address = ip;
-    const userAgent = req.headers.get("user-agent");
+    const userAgent = input.clientUserAgent ?? context.userAgent;
     if (userAgent) userData.client_user_agent = userAgent;
-    const fbp = req.cookies.get("_fbp")?.value;
+    const fbp = validMetaBrowserId(input.fbp ?? context.fbp);
     if (fbp) userData.fbp = fbp;
-    const cookieFbc = req.cookies.get("_fbc")?.value;
+    const cookieFbc = validMetaBrowserId(input.fbc ?? context.fbc);
     if (cookieFbc) {
       userData.fbc = cookieFbc;
     } else {
       const referer = canonicalMetaSourceUrl(
-        req.headers.get("referer"),
+        context.referer,
         input.fallbackPath,
       );
       const fbclid = new URL(referer).searchParams.get("fbclid");
@@ -111,7 +177,7 @@ export async function sendMetaCapiEvent(
       data: [
         {
           event_name: input.eventName,
-          event_time: Math.floor(Date.now() / 1000),
+          event_time: input.eventTime ?? Math.floor(Date.now() / 1000),
           event_id: input.eventId,
           action_source: "website",
           event_source_url: canonicalMetaSourceUrl(
@@ -132,7 +198,7 @@ export async function sendMetaCapiEvent(
       console.warn(
         "[Meta CAPI] META_CAPI_API_VERSION não configurada — evento ignorado.",
       );
-      return;
+      return "skipped";
     }
     const url = `https://graph.facebook.com/${version}/${META_PIXEL_ID}/events?access_token=${encodeURIComponent(token)}`;
 
@@ -149,15 +215,18 @@ export async function sendMetaCapiEvent(
         res.status,
         sanitizeMetaResponse(body),
       );
+      return "failed";
     } else {
       console.info("[Meta CAPI] Evento enviado.", {
         eventName: input.eventName,
       });
+      return "sent";
     }
   } catch (err) {
     console.error("[Meta CAPI] Evento não enviado.", {
       eventName: input.eventName,
       reason: err instanceof Error ? err.name : "unknown",
     });
+    return "failed";
   }
 }

@@ -17,5 +17,11 @@ export { MetaVerification } from "./MetaVerification";
 // ./metaCapi — importado direto pelas rotas, nunca por este barrel).
 export { trackFbqEvent, trackMetaContact } from "./fbq";
 
-// Atribuição de campanha (fbc/fbp/UTMs) para anexar ao link de checkout.
-export { captureAttribution, buildCheckoutUrl } from "./attribution";
+// Atribuição de campanha (fbc/fbp/UTMs) para persistir no CRM e anexar ao
+// link de checkout.
+export {
+  captureAttribution,
+  getMetaAttribution,
+  buildCheckoutUrl,
+} from "./attribution";
+export type { MetaAttribution } from "./attribution";

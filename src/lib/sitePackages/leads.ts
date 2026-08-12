@@ -43,6 +43,8 @@ export interface SitePackageLeadInput {
   utmCampaign?: string;
   utmContent?: string;
   utmTerm?: string;
+  fbc?: string;
+  fbp?: string;
   pageUrl?: string;
   ip?: string;
   userAgent?: string;
@@ -57,6 +59,8 @@ export interface SitePackageLeadResult {
    *  configurado no pacote depois do formulário. */
   redirectUrl: string | null;
   resolvedPrice: number | null;
+  contentId: string;
+  contentName: string;
 }
 
 async function findStageBySlug(pipelineId: string, slug: string) {
@@ -99,6 +103,8 @@ export async function submitSitePackageLead(
       ctaType: pkg.ctaType,
       redirectUrl: null,
       resolvedPrice,
+      contentId: pkg.id,
+      contentName: pkg.name,
     };
   }
 
@@ -117,12 +123,32 @@ export async function submitSitePackageLead(
     orderBy: { createdAt: "desc" },
   });
   if (recentDuplicate) {
+    const existingMetadata =
+      recentDuplicate.metadata &&
+      typeof recentDuplicate.metadata === "object" &&
+      !Array.isArray(recentDuplicate.metadata)
+        ? (recentDuplicate.metadata as Record<string, unknown>)
+        : {};
+    const enrichedMetadata = { ...existingMetadata };
+    if (input.fbc && !enrichedMetadata.fbc) enrichedMetadata.fbc = input.fbc;
+    if (input.fbp && !enrichedMetadata.fbp) enrichedMetadata.fbp = input.fbp;
+    if (
+      enrichedMetadata.fbc !== existingMetadata.fbc ||
+      enrichedMetadata.fbp !== existingMetadata.fbp
+    ) {
+      await prisma.deal.update({
+        where: { id: recentDuplicate.id },
+        data: { metadata: enrichedMetadata as Prisma.InputJsonValue },
+      });
+    }
     return {
       clientId: client.id,
       dealId: recentDuplicate.id,
       ctaType: pkg.ctaType,
       redirectUrl: pkg.destinationUrl,
       resolvedPrice,
+      contentId: pkg.id,
+      contentName: pkg.name,
     };
   }
 
@@ -167,6 +193,8 @@ export async function submitSitePackageLead(
         pageUrl: input.pageUrl ?? null,
         ip: input.ip ?? null,
         userAgent: input.userAgent ?? null,
+        fbc: input.fbc ?? null,
+        fbp: input.fbp ?? null,
       } as Prisma.InputJsonValue,
     },
   });
@@ -178,5 +206,7 @@ export async function submitSitePackageLead(
     redirectUrl:
       isTrial || pkg.ctaType === "CUSTOM_URL" ? pkg.destinationUrl : null,
     resolvedPrice,
+    contentId: pkg.id,
+    contentName: pkg.name,
   };
 }

@@ -175,7 +175,8 @@ export async function submitSitePackageLead(
     clientId: client.id,
     dealId: deal.id,
     ctaType: pkg.ctaType,
-    redirectUrl: isTrial || pkg.ctaType === "CUSTOM_URL" ? pkg.destinationUrl : null,
+    redirectUrl:
+      isTrial || pkg.ctaType === "CUSTOM_URL" ? pkg.destinationUrl : null,
     resolvedPrice,
   };
 }

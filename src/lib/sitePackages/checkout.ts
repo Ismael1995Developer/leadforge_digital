@@ -20,7 +20,10 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import { getActiveSitePackageById, resolveSitePackagePrice } from "./repository";
+import {
+  getActiveSitePackageById,
+  resolveSitePackagePrice,
+} from "./repository";
 import { createContractedService } from "@/lib/clientes/servicos-contratados";
 import { SITE_PACKAGE_CATEGORY_LABELS } from "./types";
 import { isSpaceId, DEFAULT_SPACE } from "@/lib/spaces/config";
@@ -64,7 +67,13 @@ export async function checkSitePackageCheckoutGate(
 ): Promise<SitePackageCheckoutGateResult> {
   const parsed = parseReference(reference);
   if (!parsed) {
-    return { allowed: true, reason: null, amount: null, clientId: null, sitePackageId: null };
+    return {
+      allowed: true,
+      reason: null,
+      amount: null,
+      clientId: null,
+      sitePackageId: null,
+    };
   }
   const { clientId, sitePackageId } = parsed;
 
@@ -149,7 +158,13 @@ export async function settleSitePackagePurchaseFromApprovedPayment(
     where: { id: sitePackageId, tenantId: TENANT_ID },
     include: {
       combo: {
-        select: { id: true, name: true, idealPrice: true, status: true, deletedAt: true },
+        select: {
+          id: true,
+          name: true,
+          idealPrice: true,
+          status: true,
+          deletedAt: true,
+        },
       },
     },
   });
@@ -236,7 +251,11 @@ export async function getSitePackagePurchaseView(
     payerName: client.contactName ?? client.companyName ?? null,
     payerPhone: client.whatsapp ?? null,
     payerDocType:
-      client.personType === "PJ" ? "CNPJ" : client.personType === "PF" ? "CPF" : null,
+      client.personType === "PJ"
+        ? "CNPJ"
+        : client.personType === "PF"
+          ? "CPF"
+          : null,
     payerDocNumber: client.cpfCnpj ?? null,
   };
 }

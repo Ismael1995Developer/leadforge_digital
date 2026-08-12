@@ -468,8 +468,7 @@ export function SitePackagesTab() {
           </div>
           {form.placements.length === 0 && (
             <p className="mt-2 text-[11px] text-amber-400/80">
-              Sem página marcada, o pacote não aparece em nenhum lugar do
-              site.
+              Sem página marcada, o pacote não aparece em nenhum lugar do site.
             </p>
           )}
         </div>

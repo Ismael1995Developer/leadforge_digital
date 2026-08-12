@@ -71,6 +71,8 @@ export interface Plano {
   destaque?: boolean;
   /** Selo curto exibido no topo do card (ex.: "Mais completo"). */
   selo?: string;
+  /** Selo secundário de economia/upgrade (ex.: comparação com o plano anterior). */
+  notaEconomia?: string;
   /** Preço base por usuário/mês (comum a todos). */
   precoUsuario: number;
   /** Módulos inclusos no plano, com preço mensal. */
@@ -121,11 +123,38 @@ export const PLANOS: Plano[] = [
       "https://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Operations",
   },
   {
+    id: "growth",
+    nome: "LeadForge Growth",
+    tagline: "Para escalar vendas com IA atendendo no WhatsApp.",
+    precoUsuario: 24,
+    modulos: [
+      { label: "Agente de IA", preco: 72 },
+      { label: "Gestão de conversões", preco: 24 },
+    ],
+    ferramentas: [
+      "whatsapp",
+      "ia",
+      "conversoes",
+      "produtos",
+      "tarefas",
+      "funil",
+      "contatos",
+    ],
+    destaques: [
+      "Agente de IA que responde e qualifica leads sozinho",
+      "Gestão de conversões e funil de vendas",
+      "Ideal para quem recebe muito contato no WhatsApp",
+    ],
+    inscricaoUrl:
+      "https://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Growth",
+  },
+  {
     id: "presence",
     nome: "LeadForge Presence",
     tagline: "A plataforma completa: IA, redes sociais e CRM juntos.",
     destaque: true,
     selo: "Mais completo",
+    notaEconomia: "Tudo incluído por R$ 12 a mais que o Growth",
     precoUsuario: 24,
     modulos: [
       { label: "Agente de IA", preco: 72 },
@@ -149,33 +178,6 @@ export const PLANOS: Plano[] = [
     ],
     inscricaoUrl:
       "https://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Presence",
-  },
-  {
-    id: "growth",
-    nome: "LeadForge Growth",
-    tagline: "Para escalar vendas com IA atendendo no WhatsApp.",
-    selo: "Foco em IA",
-    precoUsuario: 24,
-    modulos: [
-      { label: "Agente de IA", preco: 72 },
-      { label: "Gestão de conversões", preco: 24 },
-    ],
-    ferramentas: [
-      "whatsapp",
-      "ia",
-      "conversoes",
-      "produtos",
-      "tarefas",
-      "funil",
-      "contatos",
-    ],
-    destaques: [
-      "Agente de IA que responde e qualifica leads sozinho",
-      "Gestão de conversões e funil de vendas",
-      "Ideal para quem recebe muito contato no WhatsApp",
-    ],
-    inscricaoUrl:
-      "https://crm.leadforgedigital.com.br/enrollment/new?product=LeadForge+Growth",
   },
 ];
 

@@ -67,7 +67,7 @@ function handlePlanoClick(
 }
 
 /**
- * Grade de planos da plataforma (Operations / Presence / Growth).
+ * Grade de planos da plataforma (Operations / Growth / Presence).
  * Cada card leva ao teste grátis (link de inscrição) — foco em conversão.
  */
 export function PlanosPricing() {
@@ -118,6 +118,11 @@ export function PlanosPricing() {
               <p className="mt-1 text-xs text-gray-400">
                 para 1 usuário · {brl(plano.precoUsuario)}/usuário + módulos
               </p>
+              {plano.notaEconomia && (
+                <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700">
+                  {plano.notaEconomia}
+                </p>
+              )}
             </div>
 
             {/* Módulos inclusos */}
@@ -176,6 +181,10 @@ export function PlanosPricing() {
               Testar {PLATAFORMA.trialDias} dias grátis
               <ArrowRight className="h-4 w-4" />
             </a>
+            <p className="mt-2 text-center text-xs text-gray-400">
+              {PLATAFORMA.trialDias} dias grátis · não pedimos cartão de
+              crédito
+            </p>
           </div>
         );
       })}

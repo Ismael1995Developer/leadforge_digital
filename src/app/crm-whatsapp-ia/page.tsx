@@ -8,6 +8,7 @@ import { PlanosPricing } from "../../components/plataforma/PlanosPricing";
 import { PlataformaFAQ } from "../../components/plataforma/PlataformaFAQ";
 import { ArteWhatsApp } from "../../components/plataforma/ArteWhatsApp";
 import { PlataformaPixelEvents } from "../../components/plataforma/PlataformaPixelEvents";
+import { ProvaSocial } from "../../components/plataforma/ProvaSocial";
 import { LeadCtaButton } from "../../components/shared/LeadCtaButton";
 import { MetaContactLink } from "../../components/shared/MetaContactLink";
 import {
@@ -231,6 +232,13 @@ export default function CrmWhatsappIaPage() {
               {/* Arte da plataforma (placeholder até a arte ser definida) */}
               <ArteWhatsApp />
             </div>
+          </Container>
+        </Section>
+
+        {/* PROVA SOCIAL */}
+        <Section background="default">
+          <Container>
+            <ProvaSocial />
           </Container>
         </Section>
 

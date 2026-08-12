@@ -11,5 +11,7 @@ export interface ProvaSocialStatsDTO {
   tempoRespostaMedio: string;
   videoDemoUrl: string;
   videoDemoTitle: string;
+  videoFunilUrl: string;
+  videoTarefasUrl: string;
   notifyEmailOnContact: boolean;
 }

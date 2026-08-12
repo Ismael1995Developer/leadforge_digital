@@ -2987,6 +2987,12 @@ model ProvaSocialStats {
   // player. Vazio = <VideoDemo> mostra um placeholder (nunca embute URL inválida).
   videoDemoUrl   String @default("")
   videoDemoTitle String @default("")
+  // Vídeos da seção "Plataforma em ação" (/crm-whatsapp-ia) — mesmo formato
+  // de videoDemoUrl (embed YouTube/Vimeo ou MP4 direto). Vazio = usa a
+  // gravação local empacotada no repo (public/imgs/crm-whatsapp-ia); um
+  // link aqui troca a demonstração sem precisar de deploy.
+  videoFunilUrl   String @default("")
+  videoTarefasUrl String @default("")
   // Notificações do site (§26 do briefing Combos Site): controla só o e-mail
   // de aviso ao admin quando um formulário de contato público é recebido —
   // a criação do card no CRM nunca depende disto (é sempre obrigatória).

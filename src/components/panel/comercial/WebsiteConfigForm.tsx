@@ -14,6 +14,8 @@ const EMPTY: ProvaSocialStatsDTO = {
   tempoRespostaMedio: "",
   videoDemoUrl: "",
   videoDemoTitle: "",
+  videoFunilUrl: "",
+  videoTarefasUrl: "",
   notifyEmailOnContact: true,
 };
 
@@ -170,6 +172,49 @@ export function WebsiteConfigForm() {
         <p className="text-[11px] text-navy-100/40">
           YouTube (&quot;/embed/{"{ID}"}&quot;), Vimeo (player.vimeo.com) ou MP4
           direto. Vazio mantém o placeholder no site.
+        </p>
+      </div>
+
+      <div className="space-y-3 border-t border-white/10 pt-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+          Vídeos da seção &quot;Plataforma em ação&quot; (LP WhatsApp IA)
+        </p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={labelCls} htmlFor="pv-video-funil">
+              Funil de vendas
+            </label>
+            <input
+              id="pv-video-funil"
+              className={inputCls}
+              placeholder="https://www.youtube.com/embed/{ID} ou .mp4"
+              value={data.videoFunilUrl}
+              onChange={(e) =>
+                setData((prev) => ({ ...prev, videoFunilUrl: e.target.value }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="pv-video-tarefas">
+              Tarefas e organização
+            </label>
+            <input
+              id="pv-video-tarefas"
+              className={inputCls}
+              placeholder="https://www.youtube.com/embed/{ID} ou .mp4"
+              value={data.videoTarefasUrl}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  videoTarefasUrl: e.target.value,
+                }))
+              }
+            />
+          </div>
+        </div>
+        <p className="text-[11px] text-navy-100/40">
+          Mesmo formato do vídeo de demonstração acima. Vazio mantém a gravação
+          padrão já publicada no site.
         </p>
       </div>
 

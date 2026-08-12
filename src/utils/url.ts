@@ -14,3 +14,23 @@ export function isHttpUrl(value: string): boolean {
     return false;
   }
 }
+
+/** true se a URL for um embed de player externo (YouTube/Vimeo) — precisa de
+ *  `<iframe>`, diferente de um arquivo de vídeo direto (.mp4 etc.), que usa
+ *  `<video src>`. Usado por qualquer player configurável pelo painel (vídeo
+ *  de demonstração, vídeos da seção "Plataforma em ação"). */
+export function isEmbedVideoUrl(value: string): boolean {
+  if (!isHttpUrl(value)) return false;
+  try {
+    const host = new URL(value).hostname.replace(/^www\./, "");
+    return (
+      host === "youtube.com" ||
+      host === "youtube-nocookie.com" ||
+      host.endsWith(".youtube.com") ||
+      host === "player.vimeo.com" ||
+      host === "vimeo.com"
+    );
+  } catch {
+    return false;
+  }
+}

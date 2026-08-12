@@ -18,6 +18,8 @@ const EMPTY: ProvaSocialStatsDTO = {
   tempoRespostaMedio: "",
   videoDemoUrl: "",
   videoDemoTitle: "",
+  videoFunilUrl: "",
+  videoTarefasUrl: "",
   notifyEmailOnContact: true,
 };
 
@@ -40,6 +42,8 @@ function toDTO(row: {
   tempoRespostaMedio: string;
   videoDemoUrl: string;
   videoDemoTitle: string;
+  videoFunilUrl: string;
+  videoTarefasUrl: string;
   notifyEmailOnContact: boolean;
 }): ProvaSocialStatsDTO {
   return {
@@ -48,6 +52,8 @@ function toDTO(row: {
     tempoRespostaMedio: row.tempoRespostaMedio,
     videoDemoUrl: row.videoDemoUrl,
     videoDemoTitle: row.videoDemoTitle,
+    videoFunilUrl: row.videoFunilUrl,
+    videoTarefasUrl: row.videoTarefasUrl,
     notifyEmailOnContact: row.notifyEmailOnContact,
   };
 }
@@ -98,6 +104,19 @@ export async function getVideoDemoConfig(): Promise<{
   return {
     videoDemoUrl: stats.videoDemoUrl,
     videoDemoTitle: stats.videoDemoTitle,
+  };
+}
+
+/** URLs dos vídeos da seção "Plataforma em ação" (funil de vendas, tarefas)
+ *  — vazio = <InlineVideoCard> usa a gravação local empacotada no repo. */
+export async function getPlatformVideosConfig(): Promise<{
+  videoFunilUrl: string;
+  videoTarefasUrl: string;
+}> {
+  const stats = await getProvaSocialStats();
+  return {
+    videoFunilUrl: stats.videoFunilUrl,
+    videoTarefasUrl: stats.videoTarefasUrl,
   };
 }
 

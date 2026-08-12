@@ -43,7 +43,10 @@ import {
 } from "../../content/plataforma";
 import { listPublicSitePackages } from "@/lib/sitePackages/repository";
 import type { PublicSitePackageDTO } from "@/lib/sitePackages/types";
-import { getVideoDemoConfig } from "@/lib/provaSocial/repository";
+import {
+  getVideoDemoConfig,
+  getPlatformVideosConfig,
+} from "@/lib/provaSocial/repository";
 
 /**
  * Substitui a resposta estática de "Quanto custa a plataforma?" por uma
@@ -156,6 +159,7 @@ export async function CrmWhatsappIaBody({
   const lowestPrice = activePrices.length ? Math.min(...activePrices) : null;
   const faqItems = buildPlatformFaq(sitePackages);
   const videoDemo = await getVideoDemoConfig();
+  const platformVideos = await getPlatformVideosConfig();
 
   // JSON-LD: produto de software + ofertas (planos) — SEO/GEO/IAO.
   const softwareSchema = {
@@ -410,7 +414,10 @@ export async function CrmWhatsappIaBody({
         {/* PLATAFORMA EM AÇÃO — demonstrações reais */}
         <Section background="default">
           <Container>
-            <PlataformaEmAcao />
+            <PlataformaEmAcao
+              videoFunilUrl={platformVideos.videoFunilUrl}
+              videoTarefasUrl={platformVideos.videoTarefasUrl}
+            />
           </Container>
         </Section>
 

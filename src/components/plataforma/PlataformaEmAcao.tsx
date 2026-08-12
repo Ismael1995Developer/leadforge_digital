@@ -7,8 +7,18 @@ import { InlineVideoCard } from "./InlineVideoCard";
  * ilustrativos) alternando texto/mídia e mídia/texto — cada bloco mostra uma
  * função específica em vez de uma galeria solta. Vídeos usam <InlineVideoCard
  * /> (clique para carregar, nunca baixa sozinho — ver o componente).
+ *
+ * `videoFunilUrl`/`videoTarefasUrl` vêm de Comercial > Website — vazio usa a
+ * gravação local empacotada no repo, preenchido troca a demonstração sem
+ * precisar de deploy (ex.: quando um vídeo melhor for hospedado externamente).
  */
-export function PlataformaEmAcao() {
+export function PlataformaEmAcao({
+  videoFunilUrl,
+  videoTarefasUrl,
+}: {
+  videoFunilUrl: string;
+  videoTarefasUrl: string;
+}) {
   return (
     <div className="space-y-20">
       <div className="mb-14 text-center">
@@ -52,7 +62,9 @@ export function PlataformaEmAcao() {
           </ul>
         </div>
         <InlineVideoCard
-          videoSrc="/imgs/crm-whatsapp-ia/demo-funil-vendas.mp4"
+          videoSrc={
+            videoFunilUrl || "/imgs/crm-whatsapp-ia/demo-funil-vendas.mp4"
+          }
           posterSrc="/imgs/crm-whatsapp-ia/poster-funil.png"
           alt="Demonstração real do funil de vendas (CRM) da plataforma"
         />
@@ -90,7 +102,9 @@ export function PlataformaEmAcao() {
         </div>
         <div className="lg:order-1">
           <InlineVideoCard
-            videoSrc="/imgs/crm-whatsapp-ia/demo-tarefas.mp4"
+            videoSrc={
+              videoTarefasUrl || "/imgs/crm-whatsapp-ia/demo-tarefas.mp4"
+            }
             posterSrc="/imgs/crm-whatsapp-ia/poster-tarefas.png"
             alt="Demonstração real da gestão de tarefas da plataforma"
           />

@@ -1,15 +1,34 @@
+function brl(value: number): string {
+  return value.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    minimumFractionDigits: 0,
+  });
+}
+
 /**
  * Comparação de preço com o mercado, imediatamente acima da seção de planos.
+ * `lowestPrice` é o menor preço resolvido entre os Combos Site ativos da
+ * página (mesma fonte dos cards em <PlanosPricing />, nunca um valor próprio)
+ * — sem pacote com preço publicado, o componente não renderiza (não dá pra
+ * comparar com o mercado sem um "a partir de" real).
  *
  * Compliance: nunca citar concorrentes pelo nome nem afirmar superioridade
  * técnica — só comparar faixas de preço públicas, com fonte e data.
  */
-export function ComparativoPreco() {
+export function ComparativoPreco({
+  lowestPrice,
+}: {
+  lowestPrice: number | null;
+}) {
+  if (lowestPrice == null) return null;
+  const priceLabel = brl(lowestPrice);
+
   return (
     <div className="mx-auto max-w-3xl">
       <div className="text-center">
         <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
-          O mesmo que o mercado cobra por R$ 500 a R$ 1.400. Por R$ 132.
+          O mesmo que o mercado cobra por R$ 500 a R$ 1.400. Por {priceLabel}.
         </h2>
         <p className="mx-auto max-w-xl text-lg text-gray-600">
           Sem taxa de setup. Sem fidelidade. 7 dias grátis.
@@ -56,7 +75,7 @@ export function ComparativoPreco() {
                 R$ 500 a R$ 2.000
               </td>
               <td className="px-5 py-4 font-bold text-orange-600">
-                a partir de R$ 132
+                a partir de {priceLabel}
               </td>
             </tr>
           </tbody>

@@ -29,8 +29,51 @@ import {
   PlugZap,
   Sparkles,
 } from "lucide-react";
-import { PLATAFORMA, RECURSOS, type Recurso } from "../../content/plataforma";
+import {
+  PLATAFORMA,
+  RECURSOS,
+  FAQ_PLATAFORMA,
+  type Recurso,
+} from "../../content/plataforma";
 import { listPublicSitePackages } from "@/lib/sitePackages/repository";
+import type { PublicSitePackageDTO } from "@/lib/sitePackages/types";
+
+/**
+ * Substitui a resposta estática de "Quanto custa a plataforma?" por uma
+ * calculada a partir dos Combos Site ativos — nunca deixar um preço antigo
+ * (R$60/R$120/R$132) sobreviver no HTML depois de um pacote mudar de valor
+ * no painel. `null` quando não há pacote com preço publicado: mantém a
+ * pergunta na lista, mas com resposta genérica (nunca "R$0" ou omitir a
+ * pergunta do FAQPage Schema.org).
+ */
+function buildPlatformFaq(
+  sitePackages: PublicSitePackageDTO[],
+): { question: string; answer: string }[] {
+  const priced = sitePackages
+    .filter((pkg) => pkg.price != null)
+    .sort((a, b) => (a.price as number) - (b.price as number));
+
+  const priceAnswer =
+    priced.length === 0
+      ? "Entre em contato pelo WhatsApp para receber os valores atualizados dos planos."
+      : (() => {
+          const perUser = priced[0].pricePerUser;
+          const base =
+            perUser != null
+              ? `O valor base é de R$${perUser} por usuário ao mês. `
+              : "";
+          const list = priced
+            .map((pkg) => `o ${pkg.name} começa em R$${pkg.price}/mês`)
+            .join(", ");
+          return `${base}Cada plano adiciona módulos: ${list} — valores para 1 usuário.`;
+        })();
+
+  return FAQ_PLATAFORMA.map((faq) =>
+    faq.question === "Quanto custa a plataforma?"
+      ? { ...faq, answer: priceAnswer }
+      : faq,
+  );
+}
 
 /**
  * URL/path canônicos da LP — usados no JSON-LD independentemente da rota que
@@ -94,6 +137,15 @@ export async function CrmWhatsappIaBody({
     page: "crm-whatsapp-ia",
     category: "WHATSAPP_IA",
   });
+
+  // Menor preço resolvido entre os pacotes ativos desta página — única fonte
+  // do "a partir de R$ X" em <ComparativoPreco />, nunca um valor fixo (ver
+  // comentário no componente).
+  const activePrices = sitePackages
+    .map((pkg) => pkg.price)
+    .filter((price): price is number => price != null);
+  const lowestPrice = activePrices.length ? Math.min(...activePrices) : null;
+  const faqItems = buildPlatformFaq(sitePackages);
 
   // JSON-LD: produto de software + ofertas (planos) — SEO/GEO/IAO.
   const softwareSchema = {
@@ -314,7 +366,7 @@ export async function CrmWhatsappIaBody({
         {/* COMPARAÇÃO DE PREÇO */}
         <Section background="default">
           <Container>
-            <ComparativoPreco />
+            <ComparativoPreco lowestPrice={lowestPrice} />
           </Container>
         </Section>
 
@@ -414,7 +466,7 @@ export async function CrmWhatsappIaBody({
                 IA e CRM.
               </p>
             </div>
-            <PlataformaFAQ />
+            <PlataformaFAQ items={faqItems} />
           </Container>
         </Section>
 

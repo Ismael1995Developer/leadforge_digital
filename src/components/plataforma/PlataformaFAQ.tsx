@@ -8,14 +8,21 @@ import { cn } from "../../utils/utils";
 /**
  * FAQ da plataforma com accordion + FAQPage Schema.org.
  * O markup estruturado alimenta SEO (rich results) e GEO (IA Overviews).
+ * `items` é opcional — por padrão usa o conteúdo estático de FAQ_PLATAFORMA,
+ * mas CrmWhatsappIaBody substitui a resposta de preço por uma calculada a
+ * partir dos Combos Site ativos (ver buildPriceFaqAnswer).
  */
-export function PlataformaFAQ() {
+export function PlataformaFAQ({
+  items = FAQ_PLATAFORMA,
+}: {
+  items?: { question: string; answer: string }[];
+}) {
   const [open, setOpen] = useState<number | null>(0);
 
   const structuredData = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    mainEntity: FAQ_PLATAFORMA.map((faq) => ({
+    mainEntity: items.map((faq) => ({
       "@type": "Question",
       name: faq.question,
       acceptedAnswer: { "@type": "Answer", text: faq.answer },
@@ -29,7 +36,7 @@ export function PlataformaFAQ() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
       <div className="mx-auto max-w-3xl space-y-3">
-        {FAQ_PLATAFORMA.map((faq, i) => {
+        {items.map((faq, i) => {
           const isOpen = open === i;
           return (
             <div

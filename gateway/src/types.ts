@@ -132,6 +132,11 @@ export interface WaMessage {
   longitude?: number;
   locationName?: string;
   locationAddress?: string;
+  /** Preenchidos só em `type: "contact"` (extraídos do vCard). */
+  contactName?: string;
+  contactPhone?: string;
+  /** > 1 quando vieram vários contatos juntos (vCard múltiplo). */
+  contactCount?: number;
   /** Autoria (só em `fromMe: true`) — ausente em mensagens antigas/recebidas. */
   senderUserId?: string;
   senderName?: string;

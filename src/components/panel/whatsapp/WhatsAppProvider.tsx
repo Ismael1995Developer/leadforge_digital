@@ -227,7 +227,16 @@ export function WhatsAppProvider({
 
   const applyAccounts = useCallback(
     (accs: WaAccount[]) => {
-      setAccountIds(accs.map((a) => a.id));
+      // Preserva a referência do array quando o conjunto de ids não mudou —
+      // o polling de fallback (a cada 15s) chama isto o tempo todo, e o efeito
+      // do SSE depende de `accountIds` por identidade: uma referência nova a
+      // cada chamada derrubava e recriava todos os EventSource a cada 15s.
+      setAccountIds((prev) => {
+        const next = accs.map((a) => a.id);
+        const sameSet =
+          prev.length === next.length && prev.every((id, i) => id === next[i]);
+        return sameSet ? prev : next;
+      });
       setLabels(Object.fromEntries(accs.map((a) => [a.id, a.label])));
       setSessions((prev) =>
         Object.fromEntries(

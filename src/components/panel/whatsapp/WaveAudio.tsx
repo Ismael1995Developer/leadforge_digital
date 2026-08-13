@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Pause, Play } from "lucide-react";
+import { Pause, Play, VolumeX } from "lucide-react";
 
 export function WaveAudio({ src, fromMe }: { src: string; fromMe: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -9,9 +9,11 @@ export function WaveAudio({ src, fromMe }: { src: string; fromMe: boolean }) {
   const [playing, setPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
+  const [errored, setErrored] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    setErrored(false);
 
     void import("wavesurfer.js").then(({ default: WaveSurfer }) => {
       if (cancelled || !containerRef.current) return;
@@ -33,6 +35,12 @@ export function WaveAudio({ src, fromMe }: { src: string; fromMe: boolean }) {
       wave.on("play", () => setPlaying(true));
       wave.on("pause", () => setPlaying(false));
       wave.on("finish", () => setPlaying(false));
+      // O áudio pode ter sido evictado do cache do gateway (ou o gateway ter
+      // reiniciado) — sem isto, o player ficava com a onda em branco e o
+      // botão de play sem nenhum feedback do porquê não tocava.
+      wave.on("error", () => {
+        if (!cancelled) setErrored(true);
+      });
     });
 
     return () => {
@@ -41,6 +49,15 @@ export function WaveAudio({ src, fromMe }: { src: string; fromMe: boolean }) {
       waveRef.current = null;
     };
   }, [fromMe, src]);
+
+  if (errored) {
+    return (
+      <div className="flex items-center gap-2 rounded-lg bg-black/15 px-2.5 py-2 text-navy-100/70">
+        <VolumeX className="h-4 w-4 shrink-0" />
+        <span className="text-xs italic">Áudio indisponível</span>
+      </div>
+    );
+  }
 
   return (
     <div className="flex w-64 max-w-full items-center gap-2 py-1">

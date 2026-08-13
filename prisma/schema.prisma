@@ -2466,6 +2466,13 @@ model WaMessage {
   longitude       Float?
   locationName    String?
   locationAddress String?
+  // Contato compartilhado (type: "contact"), extraído do vCard — nulos em
+  // qualquer outra mensagem.
+  contactName     String?
+  contactPhone    String?
+  // > 1 quando vieram vários contatos juntos (vCard múltiplo) — só o primeiro
+  // contato é exibido, este número indica que há mais.
+  contactCount    Int?
 
   // Autoria (só em fromMe: true) — soft reference, mesmo padrão de
   // WaInboxNote.authorId/WaInboxEvent.actorId (sem relação obrigatória, para

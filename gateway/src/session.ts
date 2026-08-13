@@ -410,7 +410,10 @@ export class WaSession {
       this.armWatchdog(generation);
     } catch (err) {
       const message = (err as Error).message;
-      logger.error({ session: this.id, err: message }, "falha ao iniciar sessão");
+      logger.error(
+        { session: this.id, err: message },
+        "falha ao iniciar sessão",
+      );
       this.cleanupSessionRuntime({ reason: "falha ao iniciar" });
       this.setStatus("error", {
         error: {
@@ -603,7 +606,9 @@ export class WaSession {
         clearTimeout(this.watchdogTimer);
         this.watchdogTimer = null;
       }
-      this.setStatus("connected", { phone: jid ? jidToNumber(jid) : undefined });
+      this.setStatus("connected", {
+        phone: jid ? jidToNumber(jid) : undefined,
+      });
       logger.info({ session: this.id, phone: this.phone }, "sessão conectada");
       this.reconcileToSync();
       return;
@@ -622,7 +627,10 @@ export class WaSession {
     }
 
     // Erros definitivos (405 à frente): parar aqui, com o motivo visível.
-    const fatal = statusCode === undefined ? undefined : FATAL_DISCONNECT_CODES.get(statusCode);
+    const fatal =
+      statusCode === undefined
+        ? undefined
+        : FATAL_DISCONNECT_CODES.get(statusCode);
     if (fatal) {
       this.fail(fatal, { statusCode });
       return;
@@ -631,7 +639,10 @@ export class WaSession {
     // 515 é o restart que o WhatsApp pede logo após o pareamento: reconecta na
     // hora e não gasta tentativa.
     if (statusCode === DisconnectReason.restartRequired) {
-      logger.info({ session: this.id }, "restart pedido pelo WhatsApp — reconectando");
+      logger.info(
+        { session: this.id },
+        "restart pedido pelo WhatsApp — reconectando",
+      );
       this.scheduleReconnect(generation, RESTART_REQUIRED_DELAY_MS);
       return;
     }
@@ -657,7 +668,12 @@ export class WaSession {
       RECONNECT_BACKOFF_MAX_MS,
     );
     logger.warn(
-      { session: this.id, statusCode, attempt: this.reconnectAttempts, delayMs: delay },
+      {
+        session: this.id,
+        statusCode,
+        attempt: this.reconnectAttempts,
+        delayMs: delay,
+      },
       "conexão caiu — reconectando",
     );
     this.setStatus("connecting");
@@ -739,7 +755,11 @@ export class WaSession {
       const onEvent = (event: SessionEvent): void => {
         if (event.type !== "status") return;
         const { status } = event.state;
-        if (status === "qr_ready" || status === "connected" || status === "error") {
+        if (
+          status === "qr_ready" ||
+          status === "connected" ||
+          status === "error"
+        ) {
           finish();
         }
       };
@@ -770,7 +790,12 @@ export class WaSession {
     this.cleanupSessionRuntime({ reason: "shutdown" });
   }
 
-  private ingestChatMeta(chat: { id?: string | null; name?: string | null; unreadCount?: number | null; conversationTimestamp?: unknown }): void {
+  private ingestChatMeta(chat: {
+    id?: string | null;
+    name?: string | null;
+    unreadCount?: number | null;
+    conversationTimestamp?: unknown;
+  }): void {
     const jid = chat.id;
     if (!jid || jid === "status@broadcast") return;
     const ts = toNum(chat.conversationTimestamp);
@@ -798,9 +823,27 @@ export class WaSession {
     const jid = msg.key?.remoteJid;
     if (!jid || jid === "status@broadcast") return;
 
+    // Reação entregue como envelope de mensagem comum (acontece no backfill de
+    // `messaging-history.set` e às vezes em `messages.upsert`) — caminho
+    // DISTINTO do evento dedicado `messages.reaction` (handleReactionEvent,
+    // usado só pra reação ao vivo). `extractContent` não tem case pra
+    // `reactionMessage` (não devia — reação não é um tipo de mensagem, é uma
+    // atualização de uma mensagem existente); sem este desvio, o envelope
+    // caía no fallback `{ text: "", type: "other" }` e virava uma linha nova
+    // e permanente em WaMessage, exibida como "Mensagem não suportada" (e às
+    // vezes reabrindo uma conversa do inbox já fechada). Root cause do bug de
+    // reação relatado — nunca criar mensagem aqui, só atualizar a reação da
+    // mensagem alvo, igual ao evento ao vivo.
+    if (msg.message?.reactionMessage) {
+      this.ingestReactionEnvelope(jid, msg);
+      return;
+    }
+
     const fromMe = Boolean(msg.key?.fromMe);
-    const id = msg.key?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const timestamp = toNum(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
+    const id =
+      msg.key?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const timestamp =
+      toNum(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
     const {
       text,
       type,
@@ -811,11 +854,19 @@ export class WaSession {
       longitude,
       locationName,
       locationAddress,
+      contactName,
+      contactPhone,
+      contactCount,
     } = extractContent(msg);
     const pushName = msg.pushName ?? undefined;
     const ctx = extractContextInfo(msg);
     const quotedMeta = ctx?.stanzaId
-      ? this.buildQuotedMeta(jid, ctx.stanzaId, ctx.quotedMessage, ctx.participant)
+      ? this.buildQuotedMeta(
+          jid,
+          ctx.stanzaId,
+          ctx.quotedMessage,
+          ctx.participant,
+        )
       : undefined;
 
     const waMsg: WaMessage = {
@@ -833,13 +884,29 @@ export class WaSession {
       longitude,
       locationName,
       locationAddress,
+      contactName,
+      contactPhone,
+      contactCount,
       ...quotedMeta,
     };
     // Cacheia toda mensagem (não só mídia) — necessário para citar/encaminhar/
     // reagir depois, que exigem o proto bruto original.
     this.cacheRaw(id, msg);
     const isNew = this.store.addMessage(waMsg);
-    if (!isNew) return;
+    if (!isNew) {
+      // Reentrega do WhatsApp (reconexão, backfill sobreposto) — o
+      // `@@unique([chatRowId, waMessageId])`/dedupe do store já barrou, isto é
+      // só visibilidade pra confirmar que não virou duplicata visível.
+      logger.debug(
+        { session: this.id, jid, messageId: id, live },
+        "mensagem duplicada ignorada (já existia no store)",
+      );
+      return;
+    }
+    logger.debug(
+      { session: this.id, jid, messageId: id, type, fromMe, live },
+      "mensagem recebida",
+    );
 
     const existing = this.store.getChat(jid);
     // O histórico chega fora de ordem: só uma mensagem mais nova que a última
@@ -858,7 +925,8 @@ export class WaSession {
       timestamp: isLatest ? timestamp : existing.timestamp,
       lastText: isLatest ? text || placeholderFor(type) : existing.lastText,
       lastFromMe: isLatest ? fromMe : existing.lastFromMe,
-      unread: live && !fromMe ? (existing?.unread ?? 0) + 1 : (existing?.unread ?? 0),
+      unread:
+        live && !fromMe ? (existing?.unread ?? 0) + 1 : (existing?.unread ?? 0),
     };
     const stored = this.store.upsertChat(chat);
 
@@ -882,7 +950,10 @@ export class WaSession {
   }
 
   /** Status de entrega/leitura (✓✓) de uma mensagem que já enviamos. */
-  private handleMessageUpdate(u: { key: { remoteJid?: string | null; id?: string | null }; update: Partial<WAMessage> }): void {
+  private handleMessageUpdate(u: {
+    key: { remoteJid?: string | null; id?: string | null };
+    update: Partial<WAMessage>;
+  }): void {
     const jid = u.key.remoteJid;
     const id = u.key.id;
     const status = (u.update as { status?: number }).status;
@@ -903,10 +974,73 @@ export class WaSession {
     const id = r.key.id;
     if (!jid || !id) return;
     const fromMe = Boolean(r.reaction.key?.fromMe);
-    const participant = r.reaction.key?.participant || (fromMe ? "__me__" : jid);
+    const participant =
+      r.reaction.key?.participant || (fromMe ? "__me__" : jid);
     const emoji = r.reaction.text ?? "";
-    const updated = this.store.setReaction(jid, id, participant, fromMe, emoji);
-    if (updated) this.emit({ type: "message", message: updated });
+    this.applyReaction(jid, id, participant, fromMe, emoji, "live_event");
+  }
+
+  /**
+   * Mesma reação, vinda como envelope de mensagem (`msg.message.reactionMessage`)
+   * em vez do evento `messages.reaction` dedicado — ver comentário em
+   * `ingestMessage`. Aqui quem "enviou a mensagem" é quem reagiu: `msg.key`
+   * descreve o autor da reação, e `reactionMessage.key` aponta pra mensagem
+   * alvo (que já deveria existir no store, ingerida antes dela).
+   */
+  private ingestReactionEnvelope(jid: string, msg: WAMessage): void {
+    const reaction = msg.message?.reactionMessage;
+    const targetId = reaction?.key?.id;
+    if (!targetId) return;
+    const fromMe = Boolean(msg.key?.fromMe);
+    const participant = msg.key?.participant || (fromMe ? "__me__" : jid);
+    const emoji = reaction?.text ?? "";
+    this.applyReaction(
+      jid,
+      targetId,
+      participant,
+      fromMe,
+      emoji,
+      "history_envelope",
+    );
+  }
+
+  private applyReaction(
+    jid: string,
+    targetMessageId: string,
+    participant: string,
+    fromMe: boolean,
+    emoji: string,
+    source: "live_event" | "history_envelope",
+  ): void {
+    const updated = this.store.setReaction(
+      jid,
+      targetMessageId,
+      participant,
+      fromMe,
+      emoji,
+    );
+    if (updated) {
+      logger.info(
+        {
+          jid,
+          targetMessageId,
+          participant,
+          fromMe,
+          hasEmoji: Boolean(emoji),
+          source,
+        },
+        emoji ? "reação recebida" : "reação removida",
+      );
+      this.emit({ type: "message", message: updated });
+    } else {
+      // Mensagem alvo ainda não chegou/foi evictada do store — reação
+      // descartada silenciosamente (mesmo comportamento de antes desta
+      // mudança, só agora logado pra dar pra investigar se virar frequente).
+      logger.debug(
+        { jid, targetMessageId, source },
+        "mensagem alvo da reação não encontrada no store",
+      );
+    }
   }
 
   /** "Digitando…"/"gravando…"/"online" de quem está do outro lado da conversa. */
@@ -939,7 +1073,10 @@ export class WaSession {
       throw new Error("Sessão não conectada");
     }
     const jid = normalizeJid(jidInput);
-    const { raw: quotedRaw, meta: quotedMeta } = this.resolveOutgoingQuote(jid, quotedId);
+    const { raw: quotedRaw, meta: quotedMeta } = this.resolveOutgoingQuote(
+      jid,
+      quotedId,
+    );
     await this.throttle();
     const sent = await this.sock.sendMessage(
       jid,
@@ -964,7 +1101,9 @@ export class WaSession {
     const chat: WaChat = {
       id: jid,
       name:
-        existing?.name || this.store.contactName(jid) || this.lastResortName(jid),
+        existing?.name ||
+        this.store.contactName(jid) ||
+        this.lastResortName(jid),
       isGroup: jid.endsWith("@g.us"),
       timestamp: waMsg.timestamp,
       lastText: text,
@@ -991,7 +1130,11 @@ export class WaSession {
 
   /** Busca o assunto (nome) real do grupo em segundo plano e corrige o chat. */
   private ensureGroupName(jid: string): void {
-    if (this.groupNames.has(jid) || this.groupNameFetching.has(jid) || !this.sock) {
+    if (
+      this.groupNames.has(jid) ||
+      this.groupNameFetching.has(jid) ||
+      !this.sock
+    ) {
       return;
     }
     this.groupNameFetching.add(jid);
@@ -1048,7 +1191,12 @@ export class WaSession {
     fallbackProto?: unknown,
     participant?: string,
   ):
-    | { quotedId: string; quotedText: string; quotedFromMe: boolean; quotedType: WaMessageType }
+    | {
+        quotedId: string;
+        quotedText: string;
+        quotedFromMe: boolean;
+        quotedType: WaMessageType;
+      }
     | undefined {
     const stored = this.store.getMessageById(jid, stanzaId);
     if (stored) {
@@ -1066,7 +1214,12 @@ export class WaSession {
       const quotedFromMe = Boolean(
         participant && this.phone && jidToNumber(participant) === this.phone,
       );
-      return { quotedId: stanzaId, quotedText: text || placeholderFor(type), quotedFromMe, quotedType: type };
+      return {
+        quotedId: stanzaId,
+        quotedText: text || placeholderFor(type),
+        quotedFromMe,
+        quotedType: type,
+      };
     }
     return undefined;
   }
@@ -1077,7 +1230,12 @@ export class WaSession {
     quotedId?: string,
   ): {
     raw?: WAMessage;
-    meta?: { quotedId: string; quotedText: string; quotedFromMe: boolean; quotedType: WaMessageType };
+    meta?: {
+      quotedId: string;
+      quotedText: string;
+      quotedFromMe: boolean;
+      quotedType: WaMessageType;
+    };
   } {
     if (!quotedId) return {};
     return {
@@ -1092,17 +1250,38 @@ export class WaSession {
   ): Promise<{ buffer: Buffer; mimetype: string; fileName?: string } | null> {
     const msg = this.rawMessages.get(id);
     if (!msg || !this.sock) return null;
-    const buffer = (await downloadMediaMessage(
-      msg,
-      "buffer",
-      {},
-      {
-        logger: baileysLogger as never,
-        reuploadRequest: this.sock.updateMediaMessage,
-      },
-    )) as Buffer;
-    const { type, mimetype, fileName } = extractContent(msg);
-    return { buffer, mimetype: mimetype || defaultMime(type), fileName };
+    try {
+      const buffer = (await downloadMediaMessage(
+        msg,
+        "buffer",
+        {},
+        {
+          logger: baileysLogger as never,
+          reuploadRequest: this.sock.updateMediaMessage,
+        },
+      )) as Buffer;
+      const { type, mimetype, fileName } = extractContent(msg);
+      logger.debug(
+        { session: this.id, messageId: id, type, bytes: buffer.length },
+        "mídia baixada sob demanda",
+      );
+      return { buffer, mimetype: mimetype || defaultMime(type), fileName };
+    } catch (err) {
+      // Mídia expirada/evictada do CDN do WhatsApp (comum bastante tempo
+      // depois do recebimento, ou depois de um restart do gateway que perdeu
+      // a chave de decriptação em memória) — mesmo contrato de "mensagem não
+      // está mais em cache" (null), só que agora com o motivo nos logs em vez
+      // de deixar a exceção estourar pra rota HTTP sem contexto nenhum.
+      logger.warn(
+        {
+          session: this.id,
+          messageId: id,
+          err: err instanceof Error ? err.message : String(err),
+        },
+        "falha ao baixar mídia sob demanda",
+      );
+      return null;
+    }
   }
 
   /** Envia um arquivo (imagem/vídeo/áudio/documento). */
@@ -1169,7 +1348,9 @@ export class WaSession {
     const chat: WaChat = {
       id: jid,
       name:
-        existing?.name || this.store.contactName(jid) || this.lastResortName(jid),
+        existing?.name ||
+        this.store.contactName(jid) ||
+        this.lastResortName(jid),
       isGroup: jid.endsWith("@g.us"),
       timestamp: waMsg.timestamp,
       lastText: caption || placeholderFor(kind),
@@ -1254,8 +1435,19 @@ export class WaSession {
     await this.throttle();
     const sent = await this.sock.sendMessage(toJid, { forward: raw });
 
-    const { text, type, mimetype, fileName, latitude, longitude, locationName, locationAddress } =
-      extractContent(raw);
+    const {
+      text,
+      type,
+      mimetype,
+      fileName,
+      latitude,
+      longitude,
+      locationName,
+      locationAddress,
+      contactName,
+      contactPhone,
+      contactCount,
+    } = extractContent(raw);
     const waId = sent?.key?.id ?? `${Date.now()}`;
     if (sent) this.cacheRaw(waId, sent);
 
@@ -1272,6 +1464,9 @@ export class WaSession {
       longitude,
       locationName,
       locationAddress,
+      contactName,
+      contactPhone,
+      contactCount,
     };
     this.store.addMessage(waMsg);
 
@@ -1341,7 +1536,9 @@ export class WaSession {
   }
 
   /** Verifica se um número está no WhatsApp e devolve o JID canônico. */
-  async checkNumber(number: string): Promise<{ exists: boolean; jid?: string }> {
+  async checkNumber(
+    number: string,
+  ): Promise<{ exists: boolean; jid?: string }> {
     if (!this.sock || this.status !== "connected") {
       throw new Error("Sessão não conectada");
     }
@@ -1368,7 +1565,10 @@ export class WaSession {
    * nunca ficava azul. Best-effort: nunca afeta o markRead local, que já
    * zera o contador de qualquer forma.
    */
-  private async sendReadReceipt(jid: string, unreadCount: number): Promise<void> {
+  private async sendReadReceipt(
+    jid: string,
+    unreadCount: number,
+  ): Promise<void> {
     if (!this.sock || this.status !== "connected") return;
     const incoming = this.store.getMessages(jid, unreadCount);
     const keys = resolveReadReceiptKeys(jid, incoming, this.rawMessages);
@@ -1419,7 +1619,10 @@ export class WaSession {
   }
 
   /** Avisa o outro lado que estamos digitando/gravando/pausados. Best-effort. */
-  async sendPresence(jidInput: string, presence: WaPresenceValue): Promise<void> {
+  async sendPresence(
+    jidInput: string,
+    presence: WaPresenceValue,
+  ): Promise<void> {
     if (!this.sock || this.status !== "connected") return;
     try {
       await this.sock.sendPresenceUpdate(presence, normalizeJid(jidInput));
@@ -1451,14 +1654,22 @@ export class WaSession {
     if (!this.config.autoReply || !this.config.autoReplyText) return;
     if (jid.endsWith("@g.us")) return;
     const now = Date.now();
-    if (now - (this.autoRepliedAt.get(jid) ?? 0) < AUTO_REPLY_COOLDOWN_MS) return;
+    if (now - (this.autoRepliedAt.get(jid) ?? 0) < AUTO_REPLY_COOLDOWN_MS)
+      return;
     this.autoRepliedAt.set(jid, now);
     try {
       await this.send(jid, this.config.autoReplyText, undefined, {
         type: "auto_reply",
       });
-    } catch {
-      /* offline/erro — ignora */
+    } catch (err) {
+      logger.debug(
+        {
+          session: this.id,
+          jid,
+          err: err instanceof Error ? err.message : String(err),
+        },
+        "falha ao enviar resposta automática",
+      );
     }
   }
 
@@ -1480,8 +1691,17 @@ export class WaSession {
         body: JSON.stringify({ account: this.id, jid }),
         signal: AbortSignal.timeout(5000),
       });
-    } catch {
-      /* best-effort — nunca trava o recebimento de mensagens */
+    } catch (err) {
+      // best-effort — nunca trava o recebimento de mensagens, só loga pra dar
+      // pra investigar "automação não disparou" sem virar um black box.
+      logger.debug(
+        {
+          session: this.id,
+          jid,
+          err: err instanceof Error ? err.message : String(err),
+        },
+        "falha ao notificar webhook de fluxo",
+      );
     }
   }
 
@@ -1533,7 +1753,12 @@ export function resolveReadReceiptKeys(
   return messages
     .filter((m) => !m.fromMe)
     .map(
-      (m) => rawMessages.get(m.id)?.key ?? { remoteJid: jid, id: m.id, fromMe: false },
+      (m) =>
+        rawMessages.get(m.id)?.key ?? {
+          remoteJid: jid,
+          id: m.id,
+          fromMe: false,
+        },
     );
 }
 
@@ -1556,9 +1781,16 @@ async function step<T>(fn: () => Promise<T>, label: string): Promise<T> {
  * próprio). Sem isso, uma promise presa deixaria `starting` travado em `true`
  * e a sessão nunca mais aceitaria uma nova tentativa de conexão.
  */
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string,
+): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${label} (timeout de ${ms}ms)`)), ms);
+    const timer = setTimeout(
+      () => reject(new Error(`${label} (timeout de ${ms}ms)`)),
+      ms,
+    );
     promise.then(
       (value) => {
         clearTimeout(timer);
@@ -1576,7 +1808,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 function toNum(value: unknown): number {
   if (value == null) return 0;
   if (typeof value === "number") return value;
-  if (typeof value === "object" && typeof (value as { toNumber?: () => number }).toNumber === "function") {
+  if (
+    typeof value === "object" &&
+    typeof (value as { toNumber?: () => number }).toNumber === "function"
+  ) {
     return (value as { toNumber: () => number }).toNumber();
   }
   const n = Number(value);
@@ -1594,6 +1829,13 @@ function normalizeJid(input: string): string {
   return `${digits}@s.whatsapp.net`;
 }
 
+/**
+ * Rótulo de prévia (lista de conversas) para mensagens sem texto. Espelha
+ * `mediaLabel` em `src/lib/whatsapp/ui.ts` do site — o gateway é
+ * intencionalmente standalone (sem pacote compartilhado, ver descrição em
+ * package.json: "Reutilizável em outros projetos"), então os dois mapas
+ * precisam ser mantidos em sincronia manualmente ao adicionar um tipo novo.
+ */
 function placeholderFor(type: WaMessageType): string {
   switch (type) {
     case "image":
@@ -1610,6 +1852,8 @@ function placeholderFor(type: WaMessageType): string {
       return "📍 Localização";
     case "contact":
       return "👤 Contato";
+    case "other":
+      return "Mensagem não suportada";
     default:
       return "Mensagem";
   }
@@ -1638,6 +1882,25 @@ function extractLinkPreview(ext: {
   };
 }
 
+/**
+ * Nome (`FN:`) e telefone (`TEL...:`) de um vCard (RFC 6350) de contato
+ * compartilhado — só os dois campos que a UI mostra, não um parser completo.
+ */
+function parseVcard(vcard: string): { name?: string; phone?: string } {
+  let name: string | undefined;
+  let phone: string | undefined;
+  for (const line of vcard.split(/\r?\n/)) {
+    if (!name && /^FN:/i.test(line)) {
+      name = line.slice(3).trim() || undefined;
+    }
+    if (!phone && /^TEL[;:]/i.test(line)) {
+      const idx = line.indexOf(":");
+      if (idx !== -1) phone = line.slice(idx + 1).trim() || undefined;
+    }
+  }
+  return { name, phone };
+}
+
 export function extractContent(msg: WAMessage): {
   text: string;
   type: WaMessageType;
@@ -1648,6 +1911,9 @@ export function extractContent(msg: WAMessage): {
   longitude?: number;
   locationName?: string;
   locationAddress?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactCount?: number;
 } {
   const m = msg.message;
   if (!m) return { text: "", type: "other" };
@@ -1718,8 +1984,28 @@ export function extractContent(msg: WAMessage): {
       locationAddress: loc.address ?? undefined,
     };
   }
-  if (m.contactMessage || m.contactsArrayMessage)
-    return { text: "", type: "contact" };
+  if (m.contactMessage) {
+    const c = m.contactMessage;
+    const parsed = c.vcard ? parseVcard(c.vcard) : {};
+    return {
+      text: "",
+      type: "contact",
+      contactName: c.displayName ?? parsed.name,
+      contactPhone: parsed.phone,
+    };
+  }
+  if (m.contactsArrayMessage) {
+    const arr = m.contactsArrayMessage;
+    const first = arr.contacts?.[0];
+    const parsed = first?.vcard ? parseVcard(first.vcard) : {};
+    return {
+      text: "",
+      type: "contact",
+      contactName: arr.displayName ?? first?.displayName ?? parsed.name,
+      contactPhone: parsed.phone,
+      contactCount: arr.contacts?.length,
+    };
+  }
   return { text: "", type: "other" };
 }
 
@@ -1728,7 +2014,9 @@ export function extractContent(msg: WAMessage): {
  * o `contextInfo` dentro do campo do tipo de conteúdo concreto (texto citando
  * usa `extendedTextMessage`, mídia citando usa o próprio campo de mídia etc.).
  */
-function extractContextInfo(msg: WAMessage):
+function extractContextInfo(
+  msg: WAMessage,
+):
   | { stanzaId?: string; participant?: string; quotedMessage?: unknown }
   | undefined {
   const m = msg.message;

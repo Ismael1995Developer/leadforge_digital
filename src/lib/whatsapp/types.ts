@@ -235,6 +235,11 @@ export interface WaMessage {
   longitude?: number;
   locationName?: string;
   locationAddress?: string;
+  /** Preenchidos só em `type: "contact"` (extraídos do vCard) — ausentes em mensagens antigas. */
+  contactName?: string;
+  contactPhone?: string;
+  /** > 1 quando vieram vários contatos juntos (vCard múltiplo). */
+  contactCount?: number;
   /** Só existe no cliente enquanto o envio está em voo — nunca vem do servidor. */
   pending?: boolean;
   /** Só existe no cliente quando o envio falhou — nunca vem do servidor. */

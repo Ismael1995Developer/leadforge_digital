@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { WAMessage } from "@whiskeysockets/baileys";
-import { extractContent, resolveReadReceiptKeys, senderFields } from "./session";
+import {
+  extractContent,
+  resolveReadReceiptKeys,
+  senderFields,
+} from "./session";
 import type { WaMessage, WaMessageSender } from "./types";
 
 function makeMessage(overrides: Partial<WaMessage> = {}): WaMessage {
@@ -19,16 +23,31 @@ describe("resolveReadReceiptKeys", () => {
   const jid = "5554999999999@s.whatsapp.net";
 
   it("usa a key do cache bruto quando disponível (correta em grupos)", () => {
-    const raw = { key: { remoteJid: jid, id: "msg-1", fromMe: false, participant: "555@s.whatsapp.net" } } as WAMessage;
+    const raw = {
+      key: {
+        remoteJid: jid,
+        id: "msg-1",
+        fromMe: false,
+        participant: "555@s.whatsapp.net",
+      },
+    } as WAMessage;
     const rawMessages = new Map<string, WAMessage>([["msg-1", raw]]);
 
-    const keys = resolveReadReceiptKeys(jid, [makeMessage({ id: "msg-1" })], rawMessages);
+    const keys = resolveReadReceiptKeys(
+      jid,
+      [makeMessage({ id: "msg-1" })],
+      rawMessages,
+    );
 
     expect(keys).toEqual([raw.key]);
   });
 
   it("reconstrói uma chave mínima quando a mensagem não está mais em cache", () => {
-    const keys = resolveReadReceiptKeys(jid, [makeMessage({ id: "msg-2" })], new Map());
+    const keys = resolveReadReceiptKeys(
+      jid,
+      [makeMessage({ id: "msg-2" })],
+      new Map(),
+    );
 
     expect(keys).toEqual([{ remoteJid: jid, id: "msg-2", fromMe: false }]);
   });
@@ -36,7 +55,10 @@ describe("resolveReadReceiptKeys", () => {
   it("ignora mensagens nossas (fromMe) — só recibo de leitura pro que a gente recebeu", () => {
     const keys = resolveReadReceiptKeys(
       jid,
-      [makeMessage({ id: "msg-1", fromMe: true }), makeMessage({ id: "msg-2", fromMe: false })],
+      [
+        makeMessage({ id: "msg-1", fromMe: true }),
+        makeMessage({ id: "msg-2", fromMe: false }),
+      ],
       new Map(),
     );
 
@@ -51,7 +73,9 @@ describe("resolveReadReceiptKeys", () => {
   });
 
   it("mistura cache-hit e cache-miss corretamente na mesma chamada", () => {
-    const raw = { key: { remoteJid: jid, id: "msg-1", fromMe: false } } as WAMessage;
+    const raw = {
+      key: { remoteJid: jid, id: "msg-1", fromMe: false },
+    } as WAMessage;
     const rawMessages = new Map<string, WAMessage>([["msg-1", raw]]);
 
     const keys = resolveReadReceiptKeys(
@@ -60,7 +84,10 @@ describe("resolveReadReceiptKeys", () => {
       rawMessages,
     );
 
-    expect(keys).toEqual([raw.key, { remoteJid: jid, id: "msg-2", fromMe: false }]);
+    expect(keys).toEqual([
+      raw.key,
+      { remoteJid: jid, id: "msg-2", fromMe: false },
+    ]);
   });
 });
 
@@ -110,11 +137,89 @@ describe("extractContent — localização", () => {
   });
 
   it("mensagem sem locationMessage não popula campos de geo", () => {
-    const result = extractContent({ message: { conversation: "oi" } } as unknown as WAMessage);
+    const result = extractContent({
+      message: { conversation: "oi" },
+    } as unknown as WAMessage);
 
     expect(result.type).toBe("text");
     expect(result.latitude).toBeUndefined();
     expect(result.longitude).toBeUndefined();
+  });
+});
+
+describe("extractContent — contato (vCard)", () => {
+  function vcard(name: string, phone: string): string {
+    return [
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      `N:;${name};;;`,
+      `FN:${name}`,
+      `TEL;type=CELL;type=VOICE;waid=${phone.replace(/\D/g, "")}:${phone}`,
+      "END:VCARD",
+    ].join("\n");
+  }
+
+  it("extrai nome (displayName) e telefone (TEL do vCard) de um contactMessage", () => {
+    const result = extractContent({
+      message: {
+        contactMessage: {
+          displayName: "João Silva",
+          vcard: vcard("João Silva", "+55 11 99999-9999"),
+        },
+      },
+    } as unknown as WAMessage);
+
+    expect(result.type).toBe("contact");
+    expect(result.contactName).toBe("João Silva");
+    expect(result.contactPhone).toBe("+55 11 99999-9999");
+    expect(result.contactCount).toBeUndefined();
+  });
+
+  it("sem displayName, usa o FN do vCard como nome", () => {
+    const result = extractContent({
+      message: {
+        contactMessage: {
+          vcard: vcard("Maria Souza", "+55 21 98888-8888"),
+        },
+      },
+    } as unknown as WAMessage);
+
+    expect(result.contactName).toBe("Maria Souza");
+    expect(result.contactPhone).toBe("+55 21 98888-8888");
+  });
+
+  it("contactsArrayMessage (vários contatos): usa o primeiro + a contagem total", () => {
+    const result = extractContent({
+      message: {
+        contactsArrayMessage: {
+          displayName: "2 contatos",
+          contacts: [
+            { displayName: "Ana", vcard: vcard("Ana", "+55 11 91111-1111") },
+            {
+              displayName: "Bruno",
+              vcard: vcard("Bruno", "+55 11 92222-2222"),
+            },
+          ],
+        },
+      },
+    } as unknown as WAMessage);
+
+    expect(result.type).toBe("contact");
+    expect(result.contactName).toBe("2 contatos");
+    expect(result.contactPhone).toBe("+55 11 91111-1111");
+    expect(result.contactCount).toBe(2);
+  });
+
+  it("vCard sem FN/TEL não quebra — campos ficam undefined", () => {
+    const result = extractContent({
+      message: {
+        contactMessage: { vcard: "BEGIN:VCARD\nVERSION:3.0\nEND:VCARD" },
+      },
+    } as unknown as WAMessage);
+
+    expect(result.type).toBe("contact");
+    expect(result.contactName).toBeUndefined();
+    expect(result.contactPhone).toBeUndefined();
   });
 });
 

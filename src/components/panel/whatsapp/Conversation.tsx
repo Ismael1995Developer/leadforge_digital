@@ -7,11 +7,13 @@ import {
   Check,
   CheckCheck,
   Clock3,
+  Contact,
   FileText,
   Info,
   Loader2,
   MapPin,
   RefreshCcw,
+  VideoOff,
 } from "lucide-react";
 import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -491,10 +493,16 @@ function Bubble({
   const isMedia = MEDIA_TYPES.includes(message.type);
   const url = isMedia ? mediaUrl(account, message.id) : "";
   const reactions = dedupeReactions(message.reactions);
+  const [videoErrored, setVideoErrored] = useState(false);
   const hasLocation =
     message.type === "location" &&
     message.latitude != null &&
     message.longitude != null;
+  // Mensagens antigas (antes deste campo existir) não têm nome/telefone
+  // extraído do vCard — cai no rótulo genérico em vez de um card vazio.
+  const hasContact =
+    message.type === "contact" &&
+    Boolean(message.contactName || message.contactPhone);
   // Enviada: rótulo de autoria (atendente/automação) — mensagens antigas sem
   // dado gravado ficam sem rótulo (fallback explícito, não inventa autor).
   // Recebida: nome do participante, só em grupos (1:1 já identifica no
@@ -610,11 +618,19 @@ function Bubble({
             ) : message.type === "image" || message.type === "sticker" ? (
               <MediaLightbox src={url} alt={message.fileName || "imagem"} />
             ) : message.type === "video" ? (
-              <video
-                src={url}
-                controls
-                className="max-h-72 max-w-full rounded-lg"
-              />
+              videoErrored ? (
+                <div className="flex items-center gap-2 rounded-lg bg-black/15 px-2.5 py-2 text-navy-100/70">
+                  <VideoOff className="h-4 w-4 shrink-0" />
+                  <span className="text-xs italic">Vídeo indisponível</span>
+                </div>
+              ) : (
+                <video
+                  src={url}
+                  controls
+                  onError={() => setVideoErrored(true)}
+                  className="max-h-72 max-w-full rounded-lg"
+                />
+              )
             ) : message.type === "audio" ? (
               <WaveAudio src={url} fromMe={message.fromMe} />
             ) : message.type === "document" ? (
@@ -648,6 +664,26 @@ function Bubble({
                   )}
                 </span>
               </a>
+            ) : hasContact ? (
+              <div className="flex items-center gap-2 rounded-lg bg-black/15 px-2.5 py-2">
+                <Contact className="h-4 w-4 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">
+                    {message.contactName || "Contato compartilhado"}
+                  </span>
+                  {message.contactPhone && (
+                    <span className="block truncate text-[11px] opacity-70">
+                      {message.contactPhone}
+                    </span>
+                  )}
+                  {message.contactCount && message.contactCount > 1 && (
+                    <span className="block text-[10px] opacity-50">
+                      +{message.contactCount - 1} contato
+                      {message.contactCount - 1 > 1 ? "s" : ""}
+                    </span>
+                  )}
+                </span>
+              </div>
             ) : null}
 
             {message.text ? (
@@ -661,7 +697,8 @@ function Bubble({
               </p>
             ) : (
               !isMedia &&
-              !hasLocation && (
+              !hasLocation &&
+              !hasContact && (
                 <span className="italic opacity-70">
                   {mediaLabel(message.type)}
                 </span>

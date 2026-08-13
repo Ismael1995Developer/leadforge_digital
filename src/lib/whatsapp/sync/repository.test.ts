@@ -97,6 +97,9 @@ function makeMessageRow(overrides: Partial<WaMessageRow> = {}): WaMessageRow {
     longitude: null,
     locationName: null,
     locationAddress: null,
+    contactName: null,
+    contactPhone: null,
+    contactCount: null,
     senderUserId: null,
     senderName: null,
     senderType: null,
@@ -205,6 +208,27 @@ describe("messageToWire", () => {
     expect(wire.longitude).toBeUndefined();
     expect(wire.locationName).toBeUndefined();
     expect(wire.locationAddress).toBeUndefined();
+  });
+
+  it("preserva nome/telefone/contagem de uma mensagem de contato (vCard)", () => {
+    const wire = messageToWire(
+      makeMessageRow({
+        type: "contact",
+        contactName: "João Silva",
+        contactPhone: "+55 11 99999-9999",
+        contactCount: 2,
+      }),
+    );
+    expect(wire.contactName).toBe("João Silva");
+    expect(wire.contactPhone).toBe("+55 11 99999-9999");
+    expect(wire.contactCount).toBe(2);
+  });
+
+  it("normaliza campos de contato null para undefined (mensagem que não é contato)", () => {
+    const wire = messageToWire(makeMessageRow({ type: "text" }));
+    expect(wire.contactName).toBeUndefined();
+    expect(wire.contactPhone).toBeUndefined();
+    expect(wire.contactCount).toBeUndefined();
   });
 
   it("preserva os campos de autoria (senderUserId/senderName/senderType/automationId)", () => {

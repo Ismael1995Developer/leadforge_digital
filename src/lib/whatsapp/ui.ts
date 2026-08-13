@@ -191,7 +191,13 @@ export function departmentLabel(value: string): string {
   return labels[value] ?? value.replace(/_/g, " ");
 }
 
-/** Rótulo de prévia para mensagens sem texto (mídia, localização, etc). */
+/**
+ * Rótulo de prévia para mensagens sem texto (mídia, localização, etc).
+ * Espelha `placeholderFor` em `gateway/src/session.ts` — o gateway é
+ * standalone (sem pacote compartilhado, ver descrição em
+ * gateway/package.json: "Reutilizável em outros projetos"), então os dois
+ * mapas precisam ser mantidos em sincronia manualmente ao adicionar um tipo novo.
+ */
 export function mediaLabel(type: WaMessageType): string {
   const map: Record<WaMessageType, string> = {
     text: "Mensagem",

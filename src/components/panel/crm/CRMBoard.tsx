@@ -158,7 +158,15 @@ interface TeamOption {
   name: string;
 }
 
-export function CRMBoard({ space }: { space: SpaceConfig }) {
+export function CRMBoard({
+  space,
+  embedded = false,
+}: {
+  space: SpaceConfig;
+  /** Sem ícone/título/altura de página própria — usado dentro da aba
+   *  Comercial, que já tem seu próprio cabeçalho e espaçamento. */
+  embedded?: boolean;
+}) {
   // Deep-link do Dashboard (funil comercial): ?stage=&pipeline=&assignee=
   // consumidos só na primeira renderização — depois disso os filtros vivem
   // só no estado local (mesmo padrão de antes, sem sincronizar a URL de volta).
@@ -356,11 +364,21 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
   const initialStageId = stages.find((s) => s.isInitial)?.id ?? stages[0]?.id;
 
   return (
-    <div className="flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8">
+    <div
+      className={
+        embedded
+          ? "flex h-[75vh] flex-col"
+          : "flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8"
+      }
+    >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Target className={`h-6 w-6 ${space.accent.text}`} />
-          <h1 className="text-2xl font-bold text-white">CRM — Funil</h1>
+          {!embedded && (
+            <>
+              <Target className={`h-6 w-6 ${space.accent.text}`} />
+              <h1 className="text-2xl font-bold text-white">CRM — Funil</h1>
+            </>
+          )}
           {view === "kanban" && pipelines.length > 1 && (
             <select
               value={pipelineId ?? ""}

@@ -25,6 +25,9 @@ import { SitePackagesTab } from "./SitePackagesTab";
 import { CouponForm } from "./CouponForm";
 import { ContractForm } from "./ContractForm";
 import { ComboIAModal } from "./ComboIAModal";
+import { PropostasList } from "@/components/panel/propostas/PropostasList";
+import { TemplatesList } from "@/components/panel/templates/TemplatesList";
+import { CRMBoard } from "@/components/panel/crm/CRMBoard";
 import {
   SERVICE_TYPE_LABELS,
   COMBO_STATUS_LABELS,
@@ -62,7 +65,10 @@ type Tab =
   | "combos-site"
   | "website"
   | "cupons"
-  | "contratos";
+  | "contratos"
+  | "propostas"
+  | "templates"
+  | "crm";
 
 // ---------------- Filtros e ordenação da tabela de Serviços ----------------
 type ServiceSortKey = "name" | "category" | "type" | "price";
@@ -320,6 +326,12 @@ export function Comercial({ space }: { space: SpaceConfig }) {
     { label: "Combos ativos", value: stats?.activeCombos ?? 0 },
   ];
 
+  // Abas que embutem uma página inteira própria (com seu próprio cabeçalho,
+  // ação de criar e — no caso do CRM — filtros) — a moldura genérica da aba
+  // Comercial (stats de catálogo, botão "+Novo X") não se aplica a elas.
+  const embeddedPageTab =
+    tab === "propostas" || tab === "templates" || tab === "crm";
+
   const tabBtn = (key: Tab, label: string) => (
     <button
       type="button"
@@ -376,7 +388,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
               </button>
             </>
           )}
-          {tab !== "website" && tab !== "combos-site" && (
+          {tab !== "website" && tab !== "combos-site" && !embeddedPageTab && (
             <button
               type="button"
               onClick={() => {
@@ -400,27 +412,33 @@ export function Comercial({ space }: { space: SpaceConfig }) {
         </div>
       </div>
 
-      {/* Stats */}
-      <div className="mb-6 grid grid-cols-3 gap-3">
-        {statCards.map((c) => (
-          <div
-            key={c.label}
-            className="rounded-xl border border-white/10 bg-white/5 px-4 py-3"
-          >
-            <p className="text-2xl font-bold text-white">{c.value}</p>
-            <p className="text-xs text-navy-100/50">{c.label}</p>
-          </div>
-        ))}
-      </div>
+      {/* Stats — só faz sentido pros módulos de catálogo/precificação; as abas
+          de Propostas/Templates/CRM já têm seus próprios números/cabeçalho. */}
+      {!embeddedPageTab && (
+        <div className="mb-6 grid grid-cols-3 gap-3">
+          {statCards.map((c) => (
+            <div
+              key={c.label}
+              className="rounded-xl border border-white/10 bg-white/5 px-4 py-3"
+            >
+              <p className="text-2xl font-bold text-white">{c.value}</p>
+              <p className="text-xs text-navy-100/50">{c.label}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Abas */}
-      <div className="mb-4 flex gap-2">
+      <div className="mb-4 flex flex-wrap gap-2">
         {tabBtn("servicos", "Serviços")}
         {tabBtn("combos", "Combos")}
         {tabBtn("combos-site", "Combos Site")}
         {tabBtn("website", "Website")}
         {tabBtn("cupons", "Cupons")}
         {tabBtn("contratos", "Contratos")}
+        {tabBtn("propostas", "Propostas")}
+        {tabBtn("templates", "Templates")}
+        {space.showCrm && tabBtn("crm", "CRM")}
       </div>
 
       {tab === "servicos" && importFeedback && (
@@ -664,6 +682,12 @@ export function Comercial({ space }: { space: SpaceConfig }) {
             </div>
           )}
         </div>
+      ) : tab === "propostas" ? (
+        <PropostasList space={space} embedded />
+      ) : tab === "templates" ? (
+        <TemplatesList space={space} embedded />
+      ) : tab === "crm" ? (
+        <CRMBoard space={space} embedded />
       ) : (
         <div className="overflow-hidden rounded-xl border border-white/10">
           {coupons.length === 0 ? (

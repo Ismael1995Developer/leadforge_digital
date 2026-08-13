@@ -20,7 +20,15 @@ import {
 } from "@/lib/templates/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
-export function TemplatesList({ space }: { space: SpaceConfig }) {
+export function TemplatesList({
+  space,
+  embedded = false,
+}: {
+  space: SpaceConfig;
+  /** Sem ícone/título/padding de página própria — usado dentro da aba
+   *  Comercial, que já tem seu próprio cabeçalho e espaçamento. */
+  embedded?: boolean;
+}) {
   const [templates, setTemplates] = useState<TemplateDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
@@ -93,13 +101,17 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
   const selectCls =
     "rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none";
 
-  return (
-    <div className="p-4 sm:p-6 lg:p-8">
-      <div className="mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <MessageSquare className={`h-6 w-6 ${space.accent.text}`} />
-          <h1 className="text-2xl font-bold text-white">Templates</h1>
-        </div>
+  const body = (
+    <>
+      <div
+        className={`mb-6 flex items-center ${embedded ? "justify-end" : "justify-between"}`}
+      >
+        {!embedded && (
+          <div className="flex items-center gap-3">
+            <MessageSquare className={`h-6 w-6 ${space.accent.text}`} />
+            <h1 className="text-2xl font-bold text-white">Templates</h1>
+          </div>
+        )}
         <button
           type="button"
           onClick={() => setShowForm(true)}
@@ -291,6 +303,9 @@ export function TemplatesList({ space }: { space: SpaceConfig }) {
           />
         </Modal>
       )}
-    </div>
+    </>
   );
+
+  if (embedded) return body;
+  return <div className="p-4 sm:p-6 lg:p-8">{body}</div>;
 }

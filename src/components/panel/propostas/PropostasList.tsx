@@ -23,7 +23,15 @@ const STATUS_CLS: Record<string, string> = {
   REJECTED: "bg-red-500/15 text-red-300",
 };
 
-export function PropostasList({ space }: { space: SpaceConfig }) {
+export function PropostasList({
+  space,
+  embedded = false,
+}: {
+  space: SpaceConfig;
+  /** Sem ícone/título/padding de página própria — usado dentro da aba
+   *  Comercial, que já tem seu próprio cabeçalho e espaçamento. */
+  embedded?: boolean;
+}) {
   const router = useRouter();
   const [proposals, setProposals] = useState<ProposalDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,13 +58,17 @@ export function PropostasList({ space }: { space: SpaceConfig }) {
     fetchProposals();
   }, [fetchProposals]);
 
-  return (
-    <div className="p-4 sm:p-6 lg:p-8">
-      <div className="mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <FileText className={`h-6 w-6 ${space.accent.text}`} />
-          <h1 className="text-2xl font-bold text-white">Propostas</h1>
-        </div>
+  const body = (
+    <>
+      <div
+        className={`mb-6 flex items-center ${embedded ? "justify-end" : "justify-between"}`}
+      >
+        {!embedded && (
+          <div className="flex items-center gap-3">
+            <FileText className={`h-6 w-6 ${space.accent.text}`} />
+            <h1 className="text-2xl font-bold text-white">Propostas</h1>
+          </div>
+        )}
         <button
           type="button"
           onClick={() => setShowForm(true)}
@@ -132,6 +144,9 @@ export function PropostasList({ space }: { space: SpaceConfig }) {
           />
         </Modal>
       )}
-    </div>
+    </>
   );
+
+  if (embedded) return body;
+  return <div className="p-4 sm:p-6 lg:p-8">{body}</div>;
 }

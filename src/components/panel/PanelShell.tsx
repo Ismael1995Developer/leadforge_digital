@@ -8,9 +8,6 @@ import {
   Users,
   ListTodo,
   Package,
-  Target,
-  FileText,
-  MessageSquare,
   Wallet,
   Wrench,
   CalendarClock,
@@ -189,18 +186,10 @@ export function PanelShell({
       href: "/dashboard/comercial",
       label: "Comercial",
       icon: Package,
-      show: space.showCommercial,
-    },
-    {
-      href: "/dashboard/propostas",
-      label: "Propostas",
-      icon: FileText,
-      show: space.showCommercial,
-    },
-    {
-      href: "/dashboard/templates",
-      label: "Templates",
-      icon: MessageSquare,
+      // Propostas, Templates e CRM viraram abas internas de Comercial (ver
+      // Comercial.tsx) — não são mais itens próprios da sidebar, mas as
+      // rotas /dashboard/propostas, /templates e /crm continuam existindo
+      // (deep-link do funil do Dashboard, favoritos, etc.).
       show: space.showCommercial,
     },
     {
@@ -232,12 +221,6 @@ export function PanelShell({
       label: "Automações",
       icon: Zap,
       show: space.showAutomations,
-    },
-    {
-      href: "/dashboard/crm",
-      label: "CRM",
-      icon: Target,
-      show: Boolean(space.showCrm),
     },
     {
       href: "/dashboard/campanhas",

@@ -31,13 +31,13 @@ export function WhatsAppCoexistencia() {
   return (
     <div className="grid items-center gap-12 lg:grid-cols-2">
       <div className="relative mx-auto w-full max-w-md lg:order-1">
-        <div className="relative aspect-[3/4] overflow-hidden rounded-3xl border border-white/10 shadow-2xl">
+        <div className="relative aspect-[1003/1568] overflow-hidden rounded-3xl border border-white/10 shadow-2xl">
           <Image
             src="/imgs/crm-whatsapp-ia/mockup-whatsapp-clinica.png"
             alt="Atendimento real pelo WhatsApp, com a IA respondendo e o CRM organizando os leads ao lado"
             fill
             sizes="(max-width: 768px) 100vw, 28rem"
-            className="object-cover"
+            className="object-contain"
           />
         </div>
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   DndContext,
@@ -41,8 +41,16 @@ import { OnboardingViewer } from "./OnboardingViewer";
 import { DealRecommendationViewer } from "./DealRecommendationViewer";
 import { ComercialKpisPanel } from "./ComercialKpisPanel";
 import type { DealBoard, DealDTO } from "@/lib/crm/types";
+import { TERMINAL_STAGES } from "@/lib/crm/types";
 import type { PipelineDTO, PipelineStageDTO } from "@/lib/crm/pipelines/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import type { ComercialTabStat } from "@/lib/comercial/types";
+
+const brl = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+  maximumFractionDigits: 0,
+});
 
 function SortableCard({
   deal,
@@ -161,11 +169,14 @@ interface TeamOption {
 export function CRMBoard({
   space,
   embedded = false,
+  onStatsChange,
 }: {
   space: SpaceConfig;
   /** Sem ícone/título/altura de página própria — usado dentro da aba
    *  Comercial, que já tem seu próprio cabeçalho e espaçamento. */
   embedded?: boolean;
+  /** Reporta os números pro cabeçalho da aba Comercial (ver Comercial.tsx). */
+  onStatsChange?: (stats: ComercialTabStat[]) => void;
 }) {
   // Deep-link do Dashboard (funil comercial): ?stage=&pipeline=&assignee=
   // consumidos só na primeira renderização — depois disso os filtros vivem
@@ -258,7 +269,33 @@ export function CRMBoard({
     };
   }, [editing]);
 
-  const stages = board?.pipeline.stages ?? [];
+  const stages = useMemo(() => board?.pipeline.stages ?? [], [board]);
+
+  useEffect(() => {
+    if (!board) return;
+    const openStageIds = new Set(
+      stages
+        .filter((s) => !TERMINAL_STAGES.includes(s.category))
+        .map((s) => s.id),
+    );
+    let openCount = 0;
+    let openValue = 0;
+    let wonCount = 0;
+    for (const [stageId, deals] of Object.entries(board.columns)) {
+      if (!openStageIds.has(stageId)) {
+        const stage = stages.find((s) => s.id === stageId);
+        if (stage?.category === "WON") wonCount += deals.length;
+        continue;
+      }
+      openCount += deals.length;
+      openValue += deals.reduce((sum, d) => sum + (d.estimatedValue ?? 0), 0);
+    }
+    onStatsChange?.([
+      { label: "Negócios em aberto", value: String(openCount) },
+      { label: "Valor em aberto", value: brl.format(openValue) },
+      { label: "Fechados (pipeline atual)", value: String(wonCount) },
+    ]);
+  }, [board, stages, onStatsChange]);
 
   // Rola até a coluna da etapa vinda do deep-link e a destaca por alguns
   // segundos — só uma vez, quando o funil carrega com uma etapa pedida.

@@ -31,6 +31,7 @@ import {
   type SitePackageBillingPeriod,
   type SitePackageCtaType,
 } from "@/lib/sitePackages/types";
+import type { ComercialTabStat } from "@/lib/comercial/types";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -256,7 +257,12 @@ function StringListEditor({
  * entidade de produto; aqui só se decide COMO/SE ele aparece no site (ver
  * comentário no model SitePackage em schema.prisma).
  */
-export function SitePackagesTab() {
+export function SitePackagesTab({
+  onStatsChange,
+}: {
+  /** Reporta os números pro cabeçalho da aba Comercial (ver Comercial.tsx). */
+  onStatsChange?: (stats: ComercialTabStat[]) => void;
+}) {
   const [items, setItems] = useState<SitePackageDTO[]>([]);
   const [combos, setCombos] = useState<ComboOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -292,6 +298,16 @@ export function SitePackagesTab() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (loading) return;
+    const active = items.filter((p) => p.active).length;
+    onStatsChange?.([
+      { label: "Pacotes", value: String(items.length) },
+      { label: "Ativos", value: String(active) },
+      { label: "Inativos", value: String(items.length - active) },
+    ]);
+  }, [items, loading, onStatsChange]);
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
     setForm((f) => ({ ...f, [k]: v }));

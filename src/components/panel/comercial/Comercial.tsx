@@ -33,7 +33,7 @@ import {
   COMBO_STATUS_LABELS,
   type ServiceDTO,
   type ComboDTO,
-  type ComercialStats,
+  type ComercialTabStat,
 } from "@/lib/comercial/types";
 import type { CouponDTO } from "@/lib/cupons/types";
 import { getServiceCategory } from "@/lib/precifica/categorias-servico";
@@ -109,7 +109,12 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const [combos, setCombos] = useState<ComboDTO[]>([]);
   const [coupons, setCoupons] = useState<CouponDTO[]>([]);
   const [contracts, setContracts] = useState<ContractDTO[]>([]);
-  const [stats, setStats] = useState<ComercialStats | null>(null);
+  // Cards de número no topo — reportados pelas abas que gerenciam os próprios
+  // dados (Combos Site, Propostas, Templates, CRM); as demais são derivadas
+  // localmente (ver `localTabStats` abaixo), já que os dados já estão aqui.
+  const [externalTabStats, setExternalTabStats] = useState<ComercialTabStat[]>(
+    [],
+  );
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
 
@@ -222,7 +227,6 @@ export function Comercial({ space }: { space: SpaceConfig }) {
       if (rs.ok) {
         const j = await rs.json();
         setServices(j.services ?? []);
-        setStats(j.stats ?? null);
       }
       if (rc.ok) {
         const j = await rc.json();
@@ -244,6 +248,12 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   useEffect(() => {
     fetchAll();
   }, [fetchAll]);
+
+  // Evita mostrar por um instante os números da aba anterior enquanto a nova
+  // (que gerencia os próprios dados) ainda não reportou os seus.
+  useEffect(() => {
+    setExternalTabStats([]);
+  }, [tab]);
 
   const serviceRefs = services.map((s) => ({
     id: s.id,
@@ -320,17 +330,66 @@ export function Comercial({ space }: { space: SpaceConfig }) {
     URL.revokeObjectURL(url);
   };
 
-  const statCards = [
-    { label: "Serviços", value: stats?.services ?? 0 },
-    { label: "Combos", value: stats?.combos ?? 0 },
-    { label: "Combos ativos", value: stats?.activeCombos ?? 0 },
-  ];
+  // Cards de número contextuais: cada aba mostra os seus próprios (não um
+  // bloco fixo de Serviços/Combos igual pra todo mundo). Servicos/Combos/
+  // Cupons/Contratos já têm os dados aqui — derivados direto. Combos Site/
+  // Propostas/Templates/CRM gerenciam os próprios dados (fica cada um
+  // reportando via onStatsChange, ver `externalTabStats`); Website é só
+  // formulário de config, sem números pra mostrar.
+  const localTabStats = useMemo((): ComercialTabStat[] => {
+    switch (tab) {
+      case "servicos": {
+        const active = services.filter((s) => s.active).length;
+        return [
+          { label: "Serviços", value: String(services.length) },
+          { label: "Ativos", value: String(active) },
+          { label: "Inativos", value: String(services.length - active) },
+        ];
+      }
+      case "combos": {
+        const active = combos.filter((c) => c.status === "ACTIVE").length;
+        const analysis = combos.filter((c) => c.status === "ANALYSIS").length;
+        return [
+          { label: "Combos", value: String(combos.length) },
+          { label: "Ativos", value: String(active) },
+          { label: "Em análise", value: String(analysis) },
+        ];
+      }
+      case "cupons": {
+        const active = coupons.filter(
+          (c) => couponStatus(c).label === "Ativo",
+        ).length;
+        return [
+          { label: "Cupons", value: String(coupons.length) },
+          { label: "Ativos", value: String(active) },
+          {
+            label: "Inativos/expirados",
+            value: String(coupons.length - active),
+          },
+        ];
+      }
+      case "contratos": {
+        const signed = contracts.filter((c) => c.status === "SIGNED").length;
+        const total = contracts.reduce((sum, c) => sum + c.totalValue, 0);
+        return [
+          { label: "Contratos", value: String(contracts.length) },
+          { label: "Assinados", value: String(signed) },
+          { label: "Valor total", value: brl.format(total) },
+        ];
+      }
+      default:
+        return [];
+    }
+  }, [tab, services, combos, coupons, contracts]);
 
-  // Abas que embutem uma página inteira própria (com seu próprio cabeçalho,
-  // ação de criar e — no caso do CRM — filtros) — a moldura genérica da aba
-  // Comercial (stats de catálogo, botão "+Novo X") não se aplica a elas.
-  const embeddedPageTab =
-    tab === "propostas" || tab === "templates" || tab === "crm";
+  // Abas que gerenciam os próprios dados e reportam os stats via callback —
+  // idem pro botão genérico "+Novo X" (cada uma já tem a própria ação).
+  const externallyManagedTab =
+    tab === "combos-site" ||
+    tab === "propostas" ||
+    tab === "templates" ||
+    tab === "crm";
+  const tabStats = externallyManagedTab ? externalTabStats : localTabStats;
 
   const tabBtn = (key: Tab, label: string) => (
     <button
@@ -388,7 +447,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
               </button>
             </>
           )}
-          {tab !== "website" && tab !== "combos-site" && !embeddedPageTab && (
+          {tab !== "website" && !externallyManagedTab && (
             <button
               type="button"
               onClick={() => {
@@ -412,11 +471,11 @@ export function Comercial({ space }: { space: SpaceConfig }) {
         </div>
       </div>
 
-      {/* Stats — só faz sentido pros módulos de catálogo/precificação; as abas
-          de Propostas/Templates/CRM já têm seus próprios números/cabeçalho. */}
-      {!embeddedPageTab && (
-        <div className="mb-6 grid grid-cols-3 gap-3">
-          {statCards.map((c) => (
+      {/* Stats — contextuais por aba (ver tabStats acima); Website não reporta
+          nenhum (é só formulário de config), então o bloco some sozinho. */}
+      {tabStats.length > 0 && (
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {tabStats.map((c) => (
             <div
               key={c.label}
               className="rounded-xl border border-white/10 bg-white/5 px-4 py-3"
@@ -620,7 +679,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
           )}
         </div>
       ) : tab === "combos-site" ? (
-        <SitePackagesTab />
+        <SitePackagesTab onStatsChange={setExternalTabStats} />
       ) : tab === "website" ? (
         <WebsiteConfigForm />
       ) : tab === "contratos" ? (
@@ -683,11 +742,19 @@ export function Comercial({ space }: { space: SpaceConfig }) {
           )}
         </div>
       ) : tab === "propostas" ? (
-        <PropostasList space={space} embedded />
+        <PropostasList
+          space={space}
+          embedded
+          onStatsChange={setExternalTabStats}
+        />
       ) : tab === "templates" ? (
-        <TemplatesList space={space} embedded />
+        <TemplatesList
+          space={space}
+          embedded
+          onStatsChange={setExternalTabStats}
+        />
       ) : tab === "crm" ? (
-        <CRMBoard space={space} embedded />
+        <CRMBoard space={space} embedded onStatsChange={setExternalTabStats} />
       ) : (
         <div className="overflow-hidden rounded-xl border border-white/10">
           {coupons.length === 0 ? (

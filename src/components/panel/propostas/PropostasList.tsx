@@ -10,6 +10,7 @@ import {
   type ProposalDTO,
 } from "@/lib/propostas/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import type { ComercialTabStat } from "@/lib/comercial/types";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -26,11 +27,14 @@ const STATUS_CLS: Record<string, string> = {
 export function PropostasList({
   space,
   embedded = false,
+  onStatsChange,
 }: {
   space: SpaceConfig;
   /** Sem ícone/título/padding de página própria — usado dentro da aba
    *  Comercial, que já tem seu próprio cabeçalho e espaçamento. */
   embedded?: boolean;
+  /** Reporta os números pro cabeçalho da aba Comercial (ver Comercial.tsx). */
+  onStatsChange?: (stats: ComercialTabStat[]) => void;
 }) {
   const router = useRouter();
   const [proposals, setProposals] = useState<ProposalDTO[]>([]);
@@ -57,6 +61,17 @@ export function PropostasList({
   useEffect(() => {
     fetchProposals();
   }, [fetchProposals]);
+
+  useEffect(() => {
+    if (loading) return;
+    const accepted = proposals.filter((p) => p.status === "ACCEPTED").length;
+    const total = proposals.reduce((sum, p) => sum + p.total, 0);
+    onStatsChange?.([
+      { label: "Propostas", value: String(proposals.length) },
+      { label: "Aceitas", value: String(accepted) },
+      { label: "Valor total", value: brl.format(total) },
+    ]);
+  }, [proposals, loading, onStatsChange]);
 
   const body = (
     <>

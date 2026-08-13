@@ -184,3 +184,10 @@ export interface ComercialStats {
   combos: number;
   activeCombos: number;
 }
+
+/** Card de número no topo da aba Comercial — cada aba (Serviços, Propostas,
+ *  CRM...) reporta os seus, em vez de um bloco genérico fixo. */
+export interface ComercialTabStat {
+  label: string;
+  value: string;
+}

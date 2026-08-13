@@ -19,15 +19,19 @@ import {
   type TemplateDTO,
 } from "@/lib/templates/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import type { ComercialTabStat } from "@/lib/comercial/types";
 
 export function TemplatesList({
   space,
   embedded = false,
+  onStatsChange,
 }: {
   space: SpaceConfig;
   /** Sem ícone/título/padding de página própria — usado dentro da aba
    *  Comercial, que já tem seu próprio cabeçalho e espaçamento. */
   embedded?: boolean;
+  /** Reporta os números pro cabeçalho da aba Comercial (ver Comercial.tsx). */
+  onStatsChange?: (stats: ComercialTabStat[]) => void;
 }) {
   const [templates, setTemplates] = useState<TemplateDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,6 +71,15 @@ export function TemplatesList({
     const t = setTimeout(fetchTemplates, 250);
     return () => clearTimeout(t);
   }, [fetchTemplates]);
+
+  useEffect(() => {
+    if (loading) return;
+    const favorites = templates.filter((t) => t.favorite).length;
+    onStatsChange?.([
+      { label: "Templates", value: String(templates.length) },
+      { label: "Favoritos", value: String(favorites) },
+    ]);
+  }, [templates, loading, onStatsChange]);
 
   const copy = async (t: TemplateDTO) => {
     try {

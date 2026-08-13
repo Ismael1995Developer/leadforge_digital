@@ -40,7 +40,7 @@ export function PlanosPricing({
   if (sitePackages.length === 0) return null;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
+    <div className="grid items-stretch gap-6 lg:grid-cols-3">
       {sitePackages.map((pkg) => {
         const trialDays = pkg.trialDays ?? PLATAFORMA.trialDias;
         return (
@@ -100,71 +100,79 @@ export function PlanosPricing({
               )}
             </div>
 
-            {/* Benefícios */}
-            {pkg.benefits.length > 0 && (
-              <ul className="mt-4 space-y-2">
-                {pkg.benefits.map((d) => (
-                  <li key={d} className="flex items-start gap-2 text-sm">
-                    <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-orange-500" />
-                    <span className="text-gray-700">{d}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {/* Conteúdo variável (benefícios, ferramentas, composição) —
+                cresce para empurrar o CTA para o rodapé do card, alinhando
+                os botões entre os planos mesmo com listas de tamanhos
+                diferentes. */}
+            <div className="flex-1">
+              {/* Benefícios */}
+              {pkg.benefits.length > 0 && (
+                <ul className="mt-4 space-y-2">
+                  {pkg.benefits.map((d) => (
+                    <li key={d} className="flex items-start gap-2 text-sm">
+                      <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-orange-500" />
+                      <span className="text-gray-700">{d}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
 
-            {/* Ferramentas */}
-            {pkg.tools.length > 0 && (
-              <div className="mt-5">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
-                  Ferramentas incluídas
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {pkg.tools.map((t) => (
-                    <span
-                      key={t}
-                      className="inline-flex items-center gap-1 rounded-md bg-gray-50 px-2 py-1 text-[11px] font-medium text-gray-600"
-                    >
-                      <Check className="h-3 w-3 text-cyan-600" />
-                      {t}
-                    </span>
+              {/* Ferramentas */}
+              {pkg.tools.length > 0 && (
+                <div className="mt-5">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+                    Ferramentas incluídas
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {pkg.tools.map((t) => (
+                      <span
+                        key={t}
+                        className="inline-flex items-center gap-1 rounded-md bg-gray-50 px-2 py-1 text-[11px] font-medium text-gray-600"
+                      >
+                        <Check className="h-3 w-3 text-cyan-600" />
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Composição do preço */}
+              {pkg.composition.length > 0 && (
+                <div className="mt-5 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
+                  <p className="font-semibold text-gray-600">Composição:</p>
+                  {pkg.pricePerUser != null && (
+                    <p>{brl(pkg.pricePerUser)} por usuário/mês</p>
+                  )}
+                  {pkg.composition.map((c) => (
+                    <p key={c.label}>
+                      + {c.label}: {brl(c.value)}/mês
+                    </p>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            {/* Composição do preço */}
-            {pkg.composition.length > 0 && (
-              <div className="mt-5 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
-                <p className="font-semibold text-gray-600">Composição:</p>
-                {pkg.pricePerUser != null && (
-                  <p>{brl(pkg.pricePerUser)} por usuário/mês</p>
-                )}
-                {pkg.composition.map((c) => (
-                  <p key={c.label}>
-                    + {c.label}: {brl(c.value)}/mês
-                  </p>
-                ))}
-              </div>
-            )}
-
-            <SitePackageCtaButton
-              pkg={pkg}
-              origin="PlanosPricing"
-              onClick={() => trackAddToCart(pkg)}
-              className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold transition-transform hover:scale-[1.02] ${
-                pkg.highlighted
-                  ? "bg-gradient-to-r from-orange-500 to-orange-400 text-white shadow-lg"
-                  : "border-2 border-navy-800 text-navy-800 hover:bg-navy-800 hover:text-white"
-              }`}
-            >
-              {pkg.ctaLabel}
-              <ArrowRight className="h-4 w-4" />
-            </SitePackageCtaButton>
-            {pkg.ctaType === "TRIAL" && (
-              <p className="mt-2 text-center text-xs text-gray-400">
-                {trialDays} dias grátis · não pedimos cartão de crédito
-              </p>
-            )}
+            <div className="mt-6">
+              <SitePackageCtaButton
+                pkg={pkg}
+                origin="PlanosPricing"
+                onClick={() => trackAddToCart(pkg)}
+                className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold transition-transform hover:scale-[1.02] ${
+                  pkg.highlighted
+                    ? "bg-gradient-to-r from-orange-500 to-orange-400 text-white shadow-lg"
+                    : "border-2 border-navy-800 text-navy-800 hover:bg-navy-800 hover:text-white"
+                }`}
+              >
+                {pkg.ctaLabel}
+                <ArrowRight className="h-4 w-4" />
+              </SitePackageCtaButton>
+              {pkg.ctaType === "TRIAL" && (
+                <p className="mt-2 text-center text-xs text-gray-400">
+                  {trialDays} dias grátis · não pedimos cartão de crédito
+                </p>
+              )}
+            </div>
           </div>
         );
       })}

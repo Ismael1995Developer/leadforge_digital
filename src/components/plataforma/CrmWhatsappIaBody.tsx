@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Container } from "../ui/Container";
 import { Section } from "../ui/Section";
+import { ScrollReveal } from "../ui/ScrollReveal";
 import { PlanosPricing } from "./PlanosPricing";
 import { PlataformaFAQ } from "./PlataformaFAQ";
 import { ArteWhatsApp } from "./ArteWhatsApp";
@@ -297,128 +298,142 @@ export async function CrmWhatsappIaBody({
 
         {/* PROVA SOCIAL */}
         <Section background="default">
-          <Container>
-            <div className="mb-12 text-center">
-              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
-                Resultados que já entregamos
-              </h2>
-              <p className="mx-auto max-w-2xl text-lg text-gray-600">
-                Indicadores da plataforma e prova de execução da LeadForge
-                Digital.
-              </p>
-            </div>
-            <ProvaSocial />
-          </Container>
+          <ScrollReveal>
+            <Container>
+              <div className="mb-12 text-center">
+                <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                  Resultados que já entregamos
+                </h2>
+                <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                  Indicadores da plataforma e prova de execução da LeadForge
+                  Digital.
+                </p>
+              </div>
+              <ProvaSocial />
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* WHATSAPP OFICIAL */}
         <Section background="default">
-          <Container>
-            <WhatsAppOficial />
-          </Container>
+          <ScrollReveal>
+            <Container>
+              <WhatsAppOficial />
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* COEXISTÊNCIA */}
         <Section background="navy" className="relative overflow-hidden">
           <div className="pointer-events-none absolute -right-32 top-1/3 h-96 w-96 rounded-full bg-green-500/10 blur-3xl" />
-          <Container className="relative z-10">
-            <WhatsAppCoexistencia />
-          </Container>
+          <ScrollReveal>
+            <Container className="relative z-10">
+              <WhatsAppCoexistencia />
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* RECURSOS / BENEFÍCIOS */}
         <Section background="muted">
-          <Container>
-            <div className="mb-14 text-center">
-              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
-                Tudo integrado para vender mais pelo WhatsApp
-              </h2>
-              <p className="mx-auto max-w-2xl text-lg text-gray-600">
-                WhatsApp, inteligência artificial e CRM trabalhando juntos para
-                otimizar seu atendimento e aumentar suas conversões.
-              </p>
-            </div>
+          <ScrollReveal>
+            <Container>
+              <div className="mb-14 text-center">
+                <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                  Tudo integrado para vender mais pelo WhatsApp
+                </h2>
+                <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                  WhatsApp, inteligência artificial e CRM trabalhando juntos
+                  para otimizar seu atendimento e aumentar suas conversões.
+                </p>
+              </div>
 
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {RECURSOS.map((r) => {
-                const Icon = ICONS[r.icon];
-                return (
-                  <div
-                    key={r.titulo}
-                    className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg"
-                  >
-                    <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-green-500 to-cyan-500">
-                      <Icon className="h-6 w-6 text-white" />
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {RECURSOS.map((r) => {
+                  const Icon = ICONS[r.icon];
+                  return (
+                    <div
+                      key={r.titulo}
+                      className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg"
+                    >
+                      <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-green-500 to-cyan-500">
+                        <Icon className="h-6 w-6 text-white" />
+                      </div>
+                      <h3 className="mb-2 text-lg font-bold text-navy-900">
+                        {r.titulo}
+                      </h3>
+                      <p className="text-sm leading-relaxed text-gray-600">
+                        {r.descricao}
+                      </p>
                     </div>
-                    <h3 className="mb-2 text-lg font-bold text-navy-900">
-                      {r.titulo}
-                    </h3>
-                    <p className="text-sm leading-relaxed text-gray-600">
-                      {r.descricao}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </Container>
+                  );
+                })}
+              </div>
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* COMO FUNCIONA */}
         <Section background="default">
-          <Container>
-            <div className="mb-14 text-center">
-              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
-                Comece a usar em 3 passos
-              </h2>
-              <p className="mx-auto max-w-2xl text-lg text-gray-600">
-                Organize seu negócio em poucos dias — sem complicação técnica.
-              </p>
-            </div>
+          <ScrollReveal>
+            <Container>
+              <div className="mb-14 text-center">
+                <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                  Comece a usar em 3 passos
+                </h2>
+                <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                  Organize seu negócio em poucos dias — sem complicação técnica.
+                </p>
+              </div>
 
-            <div className="grid gap-8 md:grid-cols-3">
-              {PASSOS.map((p) => {
-                const Icon = p.icon;
-                return (
-                  <div key={p.titulo} className="text-center">
-                    <div className="mx-auto mb-5 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-400 shadow-lg">
-                      <Icon className="h-8 w-8 text-white" />
+              <div className="grid gap-8 md:grid-cols-3">
+                {PASSOS.map((p) => {
+                  const Icon = p.icon;
+                  return (
+                    <div key={p.titulo} className="text-center">
+                      <div className="mx-auto mb-5 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-400 shadow-lg">
+                        <Icon className="h-8 w-8 text-white" />
+                      </div>
+                      <h3 className="mb-2 text-xl font-bold text-navy-900">
+                        {p.titulo}
+                      </h3>
+                      <p className="leading-relaxed text-gray-600">
+                        {p.descricao}
+                      </p>
                     </div>
-                    <h3 className="mb-2 text-xl font-bold text-navy-900">
-                      {p.titulo}
-                    </h3>
-                    <p className="leading-relaxed text-gray-600">
-                      {p.descricao}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </Container>
+                  );
+                })}
+              </div>
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* ANTES E DEPOIS */}
         <Section background="muted">
-          <Container>
-            <div className="mb-10 text-center">
-              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
-                O mesmo WhatsApp. Outra operação de vendas.
-              </h2>
-              <p className="mx-auto max-w-2xl text-lg text-gray-600">
-                Nada muda pro seu cliente — tudo muda na sua operação.
-              </p>
-            </div>
-            <AntesDepoisPlataforma />
-          </Container>
+          <ScrollReveal>
+            <Container>
+              <div className="mb-10 text-center">
+                <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                  O mesmo WhatsApp. Outra operação de vendas.
+                </h2>
+                <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                  Nada muda pro seu cliente — tudo muda na sua operação.
+                </p>
+              </div>
+              <AntesDepoisPlataforma />
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* PLATAFORMA EM AÇÃO — demonstrações reais */}
         <Section background="default">
-          <Container>
-            <PlataformaEmAcao
-              videoFunilUrl={platformVideos.videoFunilUrl}
-              videoTarefasUrl={platformVideos.videoTarefasUrl}
-            />
-          </Container>
+          <ScrollReveal>
+            <Container>
+              <PlataformaEmAcao
+                videoFunilUrl={platformVideos.videoFunilUrl}
+                videoTarefasUrl={platformVideos.videoTarefasUrl}
+              />
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* ECOSSISTEMA META ADS -> WHATSAPP -> IA -> CRM -> VENDA */}
@@ -429,147 +444,162 @@ export async function CrmWhatsappIaBody({
         >
           <div className="pointer-events-none absolute -left-32 top-0 h-96 w-96 rounded-full bg-orange-500/10 blur-3xl" />
           <div className="pointer-events-none absolute -right-32 bottom-0 h-96 w-96 rounded-full bg-cyan-500/10 blur-3xl" />
-          <Container className="relative z-10">
-            <EcossistemaMetaAds />
-          </Container>
+          <ScrollReveal>
+            <Container className="relative z-10">
+              <EcossistemaMetaAds />
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* COMPARAÇÃO DE PREÇO */}
         <Section background="default">
-          <Container>
-            <ComparativoPreco lowestPrice={lowestPrice} />
-          </Container>
+          <ScrollReveal>
+            <Container>
+              <ComparativoPreco lowestPrice={lowestPrice} />
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* PLANOS */}
         <Section background="muted" id="planos">
-          <Container>
-            <div className="mb-14 text-center">
-              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
-                Escolha seu plano e teste {PLATAFORMA.trialDias} dias grátis
-              </h2>
-              <p className="mx-auto max-w-2xl text-lg text-gray-600">
-                Planos flexíveis por usuário, com os módulos que o seu negócio
-                precisa. Comece grátis e cancele quando quiser.
+          <ScrollReveal>
+            <Container>
+              <div className="mb-14 text-center">
+                <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                  Escolha seu plano e teste {PLATAFORMA.trialDias} dias grátis
+                </h2>
+                <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                  Planos flexíveis por usuário, com os módulos que o seu negócio
+                  precisa. Comece grátis e cancele quando quiser.
+                </p>
+              </div>
+
+              <PlanosPricing sitePackages={sitePackages} />
+
+              <p className="mx-auto mt-8 max-w-2xl text-center text-sm text-gray-500">
+                Todos os planos partem de R$24 por usuário/mês mais os módulos
+                do plano. Usuários adicionais R$24/mês cada. Sem fidelidade.
               </p>
-            </div>
-
-            <PlanosPricing sitePackages={sitePackages} />
-
-            <p className="mx-auto mt-8 max-w-2xl text-center text-sm text-gray-500">
-              Todos os planos partem de R$24 por usuário/mês mais os módulos do
-              plano. Usuários adicionais R$24/mês cada. Sem fidelidade.
-            </p>
-          </Container>
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* GARANTIAS / DIFERENCIAIS RÁPIDOS */}
         <Section background="navy">
-          <Container>
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                {
-                  icon: Clock,
-                  t: "Atendimento 24h",
-                  d: "IA sempre disponível",
-                },
-                {
-                  icon: Zap,
-                  t: "Processos automáticos",
-                  d: "Menos trabalho manual",
-                },
-                {
-                  icon: BarChart3,
-                  t: "Mais conversões",
-                  d: "Nenhum lead esquecido",
-                },
-                {
-                  icon: ShieldCheck,
-                  t: "Seguro e confiável",
-                  d: "Seus dados protegidos",
-                },
-              ].map((g) => {
-                const Icon = g.icon;
-                return (
-                  <div
-                    key={g.t}
-                    className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-4"
-                  >
-                    <span className="inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-green-500/20 to-cyan-500/20">
-                      <Icon className="h-5 w-5 text-green-300" />
-                    </span>
-                    <div>
-                      <p className="font-semibold text-white">{g.t}</p>
-                      <p className="text-sm text-navy-100/60">{g.d}</p>
+          <ScrollReveal>
+            <Container>
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  {
+                    icon: Clock,
+                    t: "Atendimento 24h",
+                    d: "IA sempre disponível",
+                  },
+                  {
+                    icon: Zap,
+                    t: "Processos automáticos",
+                    d: "Menos trabalho manual",
+                  },
+                  {
+                    icon: BarChart3,
+                    t: "Mais conversões",
+                    d: "Nenhum lead esquecido",
+                  },
+                  {
+                    icon: ShieldCheck,
+                    t: "Seguro e confiável",
+                    d: "Seus dados protegidos",
+                  },
+                ].map((g) => {
+                  const Icon = g.icon;
+                  return (
+                    <div
+                      key={g.t}
+                      className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-4"
+                    >
+                      <span className="inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-green-500/20 to-cyan-500/20">
+                        <Icon className="h-5 w-5 text-green-300" />
+                      </span>
+                      <div>
+                        <p className="font-semibold text-white">{g.t}</p>
+                        <p className="text-sm text-navy-100/60">{g.d}</p>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          </Container>
+                  );
+                })}
+              </div>
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* PERGUNTAS QUE TRAVAM A DECISÃO */}
         <Section background="muted">
-          <Container>
-            <div className="mb-12 text-center">
-              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
-                Perguntas que travam a decisão
-              </h2>
-              <p className="mx-auto max-w-2xl text-lg text-gray-600">
-                As dúvidas mais comuns antes de começar, respondidas direto ao
-                ponto.
-              </p>
-            </div>
-            <PerguntasQueTravam />
-          </Container>
+          <ScrollReveal>
+            <Container>
+              <div className="mb-12 text-center">
+                <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                  Perguntas que travam a decisão
+                </h2>
+                <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                  As dúvidas mais comuns antes de começar, respondidas direto ao
+                  ponto.
+                </p>
+              </div>
+              <PerguntasQueTravam />
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* FAQ */}
         <Section background="default">
-          <Container>
-            <div className="mb-12 text-center">
-              <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
-                Perguntas frequentes
-              </h2>
-              <p className="mx-auto max-w-2xl text-lg text-gray-600">
-                Tudo o que você precisa saber sobre a plataforma de WhatsApp com
-                IA e CRM.
-              </p>
-            </div>
-            <PlataformaFAQ items={faqItems} />
-          </Container>
+          <ScrollReveal>
+            <Container>
+              <div className="mb-12 text-center">
+                <h2 className="mb-4 text-3xl font-bold text-navy-900 sm:text-4xl">
+                  Perguntas frequentes
+                </h2>
+                <p className="mx-auto max-w-2xl text-lg text-gray-600">
+                  Tudo o que você precisa saber sobre a plataforma de WhatsApp
+                  com IA e CRM.
+                </p>
+              </div>
+              <PlataformaFAQ items={faqItems} />
+            </Container>
+          </ScrollReveal>
         </Section>
 
         {/* CTA FINAL */}
         <Section background="muted">
-          <Container>
-            <div className="mx-auto max-w-3xl rounded-3xl bg-gradient-to-br from-navy-900 to-navy-950 p-10 text-center shadow-xl">
-              <h2 className="mb-4 text-3xl font-bold text-white sm:text-4xl">
-                Pronto para parar de perder vendas no WhatsApp?
-              </h2>
-              <p className="mx-auto mb-8 max-w-xl text-lg text-navy-100/80">
-                Teste a plataforma por {PLATAFORMA.trialDias} dias grátis ou
-                fale com a nossa equipe e descubra o poder da automação com IA.
-              </p>
-              <div className="flex flex-col justify-center gap-3 sm:flex-row">
-                <Link
-                  href="#planos"
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
-                >
-                  Começar teste grátis
-                  <ArrowRight className="h-5 w-5" />
-                </Link>
-                <LeadCtaButton
-                  origin={ctaOrigin}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-7 py-3.5 text-base font-semibold text-white transition-colors hover:bg-white/10"
-                >
-                  Tenho dúvidas, quero falar
-                </LeadCtaButton>
+          <ScrollReveal>
+            <Container>
+              <div className="mx-auto max-w-3xl rounded-3xl bg-gradient-to-br from-navy-900 to-navy-950 p-10 text-center shadow-xl">
+                <h2 className="mb-4 text-3xl font-bold text-white sm:text-4xl">
+                  Pronto para parar de perder vendas no WhatsApp?
+                </h2>
+                <p className="mx-auto mb-8 max-w-xl text-lg text-navy-100/80">
+                  Teste a plataforma por {PLATAFORMA.trialDias} dias grátis ou
+                  fale com a nossa equipe e descubra o poder da automação com
+                  IA.
+                </p>
+                <div className="flex flex-col justify-center gap-3 sm:flex-row">
+                  <Link
+                    href="#planos"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
+                  >
+                    Começar teste grátis
+                    <ArrowRight className="h-5 w-5" />
+                  </Link>
+                  <LeadCtaButton
+                    origin={ctaOrigin}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-7 py-3.5 text-base font-semibold text-white transition-colors hover:bg-white/10"
+                  >
+                    Tenho dúvidas, quero falar
+                  </LeadCtaButton>
+                </div>
+                <SelosConfianca />
               </div>
-              <SelosConfianca />
-            </div>
-          </Container>
+            </Container>
+          </ScrollReveal>
         </Section>
       </main>
     </>

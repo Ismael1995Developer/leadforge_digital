@@ -31,6 +31,20 @@ export type MetaCapiEventName =
 
 export type MetaCapiSendResult = "sent" | "skipped" | "failed";
 
+/** Só os campos não sensíveis do erro da Graph API — nunca token/segredo. */
+export interface MetaCapiErrorDetail {
+  code?: number;
+  subcode?: number;
+  message?: string;
+  fbtraceId?: string;
+}
+
+export interface MetaCapiDispatchResult {
+  status: MetaCapiSendResult;
+  /** Presente só quando status === "failed". */
+  error?: MetaCapiErrorDetail;
+}
+
 export interface CapiEventInput {
   /** Mesmo id usado no `fbq('track', ..., {eventID})` do cliente — permite a
    *  Meta deduplicar o evento do Pixel com o da CAPI. */
@@ -102,11 +116,14 @@ export async function sendMetaCapiEvent(
 
 /**
  * Envia um evento posterior usando a atribuição salva no CRM, sem reutilizar
- * cookies/IP do usuário autenticado que moveu o card no Kanban.
+ * cookies/IP do usuário autenticado que moveu o card no Kanban. Ao contrário
+ * de `sendMetaCapiEvent`/`sendMetaCapiLeadEvent`, devolve o detalhe do erro
+ * (código/subcódigo/fbtrace_id, nunca token) — usado por `crmPurchase.ts`
+ * para persistir uma falha acionável em vez de só logar no console.
  */
 export async function sendMetaCapiStoredEvent(
   input: CapiEventInput,
-): Promise<MetaCapiSendResult> {
+): Promise<MetaCapiDispatchResult> {
   return dispatchMetaCapiEvent(
     {
       requestUrl:
@@ -117,15 +134,43 @@ export async function sendMetaCapiStoredEvent(
   );
 }
 
+/**
+ * Versão mínima da Graph API que ainda garantimos suportar — só um piso de
+ * sanidade (loga um aviso, nunca bloqueia o envio nem troca a versão
+ * sozinho): versões da Graph API costumam ficar disponíveis por ~2 anos após
+ * o lançamento, então uma versão abaixo deste piso already teria saído de
+ * suporte pela Meta há tempo. Ajustar aqui é uma decisão humana deliberada,
+ * nunca automática.
+ */
+const MIN_SUPPORTED_GRAPH_API_MAJOR = 18;
+
+function validateGraphApiVersion(version: string): void {
+  const match = /^v(\d+)\.0$/.exec(version.trim());
+  if (!match) {
+    console.warn(
+      '[Meta CAPI] META_CAPI_API_VERSION em formato inesperado (esperado ex.: "v21.0").',
+      { version },
+    );
+    return;
+  }
+  const major = Number(match[1]);
+  if (major < MIN_SUPPORTED_GRAPH_API_MAJOR) {
+    console.warn(
+      "[Meta CAPI] META_CAPI_API_VERSION provavelmente fora de suporte pela Meta — confirme antes de depender dela.",
+      { version, minSupportedMajor: MIN_SUPPORTED_GRAPH_API_MAJOR },
+    );
+  }
+}
+
 async function dispatchMetaCapiEvent(
   context: CapiRequestContext,
   input: CapiEventInput,
-): Promise<MetaCapiSendResult> {
+): Promise<MetaCapiDispatchResult> {
   if (!isMetaServerTrackingAllowed(context.requestUrl)) {
     console.info("[Meta CAPI] Evento ignorado fora dos domínios de produção.", {
       eventName: input.eventName,
     });
-    return "skipped";
+    return { status: "skipped" };
   }
 
   const token = process.env.META_CAPI_ACCESS_TOKEN;
@@ -136,7 +181,7 @@ async function dispatchMetaCapiEvent(
         "[Meta CAPI] META_CAPI_ACCESS_TOKEN não configurado — eventos de servidor desativados.",
       );
     }
-    return "skipped";
+    return { status: "skipped" };
   }
 
   try {
@@ -198,8 +243,9 @@ async function dispatchMetaCapiEvent(
       console.warn(
         "[Meta CAPI] META_CAPI_API_VERSION não configurada — evento ignorado.",
       );
-      return "skipped";
+      return { status: "skipped" };
     }
+    validateGraphApiVersion(version);
     const url = `https://graph.facebook.com/${version}/${META_PIXEL_ID}/events?access_token=${encodeURIComponent(token)}`;
 
     const res = await fetch(url, {
@@ -210,23 +256,42 @@ async function dispatchMetaCapiEvent(
 
     if (!res.ok) {
       const body = await res.json().catch(() => undefined);
+      const sanitized = sanitizeMetaResponse(body) as {
+        error?: {
+          message?: string;
+          code?: number;
+          error_subcode?: number;
+          fbtrace_id?: string;
+        };
+      };
       console.error(
         "[Meta CAPI] Meta respondeu com erro:",
         res.status,
-        sanitizeMetaResponse(body),
+        sanitized,
       );
-      return "failed";
+      return {
+        status: "failed",
+        error: {
+          code: sanitized?.error?.code,
+          subcode: sanitized?.error?.error_subcode,
+          message: sanitized?.error?.message,
+          fbtraceId: sanitized?.error?.fbtrace_id,
+        },
+      };
     } else {
       console.info("[Meta CAPI] Evento enviado.", {
         eventName: input.eventName,
       });
-      return "sent";
+      return { status: "sent" };
     }
   } catch (err) {
     console.error("[Meta CAPI] Evento não enviado.", {
       eventName: input.eventName,
       reason: err instanceof Error ? err.name : "unknown",
     });
-    return "failed";
+    return {
+      status: "failed",
+      error: { message: err instanceof Error ? err.name : "unknown" },
+    };
   }
 }

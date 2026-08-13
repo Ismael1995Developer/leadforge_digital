@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     deal: {
+      updateMany: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
     },
@@ -17,6 +18,9 @@ import { prisma } from "@/lib/prisma";
 import { sendMetaCapiStoredEvent } from "./metaCapi";
 import { sendMetaPurchaseForWonDeal } from "./crmPurchase";
 
+const updateMany = prisma.deal.updateMany as unknown as ReturnType<
+  typeof vi.fn
+>;
 const findUnique = prisma.deal.findUnique as unknown as ReturnType<
   typeof vi.fn
 >;
@@ -25,7 +29,7 @@ const sendStored = sendMetaCapiStoredEvent as unknown as ReturnType<
   typeof vi.fn
 >;
 
-function wonSitePackageDeal() {
+function wonSitePackageDeal(overrides: Record<string, unknown> = {}) {
   return {
     id: "deal-1",
     stage: "WON",
@@ -46,6 +50,7 @@ function wonSitePackageDeal() {
       email: "cliente@empresa.com",
       whatsapp: "(54) 99999-0000",
     },
+    ...overrides,
   };
 }
 
@@ -55,9 +60,10 @@ describe("sendMetaPurchaseForWonDeal", () => {
     update.mockResolvedValue({});
   });
 
-  it("envia Purchase completo e registra o sucesso no Deal", async () => {
+  it("envia Purchase completo com event_id estável e registra o sucesso no Deal", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
     findUnique.mockResolvedValue(wonSitePackageDeal());
-    sendStored.mockResolvedValue("sent");
+    sendStored.mockResolvedValue({ status: "sent" });
 
     await expect(sendMetaPurchaseForWonDeal("deal-1")).resolves.toBe("sent");
 
@@ -81,43 +87,132 @@ describe("sendMetaPurchaseForWonDeal", () => {
         }),
       }),
     );
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "deal-1" },
+      data: expect.objectContaining({
+        metaPurchaseStatus: "SENT",
+        metaPurchaseSentAt: expect.any(Date),
+      }),
+    });
+  });
+
+  it("não envia negócios fora dos pacotes do site", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+    findUnique.mockResolvedValue(
+      wonSitePackageDeal({ sitePackageId: null, sitePackage: null }),
+    );
+
+    await expect(sendMetaPurchaseForWonDeal("deal-1")).resolves.toBe("skipped");
+    expect(sendStored).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "deal-1" },
-        data: {
-          metadata: expect.objectContaining({
-            metaPurchaseEventId: "crm_purchase_deal-1",
-            metaPurchaseStatus: "sent",
-            metaPurchaseSentAt: expect.any(String),
-          }),
-        },
+        data: expect.objectContaining({ metaPurchaseStatus: "SKIPPED" }),
       }),
     );
   });
 
-  it("não envia negócios fora dos pacotes do site", async () => {
-    findUnique.mockResolvedValue({
-      ...wonSitePackageDeal(),
-      sitePackageId: null,
-      sitePackage: null,
-    });
+  it("é idempotente quando o Purchase já foi confirmado — não reivindica, não chama a Meta", async () => {
+    // Simula a UPDATE atômica não afetando linha nenhuma: o WHERE exige
+    // status IN (PENDING, FAILED) [ou SENDING travado], e um Deal SENT não bate.
+    updateMany.mockResolvedValue({ count: 0 });
 
     await expect(sendMetaPurchaseForWonDeal("deal-1")).resolves.toBe("skipped");
+    expect(findUnique).not.toHaveBeenCalled();
     expect(sendStored).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("é idempotente quando o Purchase já foi confirmado", async () => {
-    findUnique.mockResolvedValue({
-      ...wonSitePackageDeal(),
-      metadata: {
-        metaPurchaseEventId: "crm_purchase_deal-1",
-        metaPurchaseSentAt: "2026-08-12T20:01:00.000Z",
+  it("duas requisições concorrentes: só uma reivindica e envia o Purchase", async () => {
+    // A primeira chamada reivindica (count: 1); a segunda, rodando "ao mesmo
+    // tempo", já não bate mais no WHERE (count: 0) — reproduz o comportamento
+    // real de duas UPDATEs concorrentes na mesma linha no Postgres.
+    updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    findUnique.mockResolvedValue(wonSitePackageDeal());
+    sendStored.mockResolvedValue({ status: "sent" });
+
+    const [first, second] = await Promise.all([
+      sendMetaPurchaseForWonDeal("deal-1"),
+      sendMetaPurchaseForWonDeal("deal-1"),
+    ]);
+
+    const results = [first, second].sort();
+    expect(results).toEqual(["sent", "skipped"]);
+    expect(sendStored).toHaveBeenCalledTimes(1);
+  });
+
+  it("falha da Meta não desfaz o WON — só marca FAILED com erro sanitizado, nunca toca stage/wonAt", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+    findUnique.mockResolvedValue(wonSitePackageDeal());
+    sendStored.mockResolvedValue({
+      status: "failed",
+      error: {
+        code: 100,
+        subcode: 33,
+        message: "Invalid parameter",
+        fbtraceId: "Aabc123",
       },
     });
 
+    await expect(sendMetaPurchaseForWonDeal("deal-1")).resolves.toBe("failed");
+
+    const call = update.mock.calls.find(
+      ([args]) => args.data?.metaPurchaseStatus === "FAILED",
+    );
+    expect(call).toBeTruthy();
+    const [{ data }] = call as [{ data: Record<string, unknown> }];
+    expect(data.stage).toBeUndefined();
+    expect(data.wonAt).toBeUndefined();
+    expect(data.metaPurchaseLastError).toContain("code=100");
+    expect(data.metaPurchaseLastError).toContain("fbtrace_id=Aabc123");
+  });
+
+  it("nova tentativa depois de FAILED reivindica de novo e reusa o mesmo event_id", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+    findUnique.mockResolvedValue(wonSitePackageDeal());
+    sendStored.mockResolvedValue({ status: "sent" });
+
+    await sendMetaPurchaseForWonDeal("deal-1");
+
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "deal-1",
+          OR: expect.arrayContaining([
+            expect.objectContaining({
+              metaPurchaseStatus: { in: ["PENDING", "FAILED"] },
+            }),
+          ]),
+        }),
+      }),
+    );
+    expect(sendStored).toHaveBeenCalledWith(
+      expect.objectContaining({ eventId: "crm_purchase_deal-1" }),
+    );
+  });
+
+  it("negócio ganho sem cliente vinculado: tratamento explícito, nunca silencioso", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+    findUnique.mockResolvedValue(wonSitePackageDeal({ client: null }));
+
     await expect(sendMetaPurchaseForWonDeal("deal-1")).resolves.toBe("skipped");
     expect(sendStored).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          metaPurchaseStatus: "SKIPPED",
+          metaPurchaseLastError: expect.stringContaining("cliente"),
+        }),
+      }),
+    );
+  });
+
+  it("valor inválido é tratado explicitamente, não envia Purchase com R$0", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+    findUnique.mockResolvedValue(wonSitePackageDeal({ estimatedValue: 0 }));
+
+    await expect(sendMetaPurchaseForWonDeal("deal-1")).resolves.toBe("skipped");
+    expect(sendStored).not.toHaveBeenCalled();
   });
 });

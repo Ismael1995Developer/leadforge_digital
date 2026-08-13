@@ -31,6 +31,8 @@ export type CommercialEventType =
   | "deal.whatsapp_sent"
   | "deal.proposal_generated"
   | "deal.followup_completed"
+  | "deal.client_activated"
+  | "deal.won_missing_client"
   // Proposta
   | "proposal.sent"
   | "proposal.accepted"

@@ -426,68 +426,68 @@ enum SocialPublicationEventType {
 // ---------- TAREFAS / KANBAN (LeadForge OS — Fase 1) ----------
 // Núcleo do "sair do ClickUp": quadro Kanban + próxima ação obrigatória.
 model Task {
-  id               String       @id @default(cuid())
-  tenantId         String       @default("leadforge")
-  space            String       @default("marketing") // espaço de trabalho: marketing | solar
-  title            String
-  description      String?
-  clientId         String?
-  status           TaskStatus   @default(BACKLOG)
-  priority         Priority     @default(MEDIUM)
-  dueDate          DateTime?
-  nextAction       String? // "próxima ação obrigatória"
-  nextActionAt     DateTime?
-  checklist        Json? // [{ text, done, completedById?, completedByName?, completedAt? }]
-  tags             String[]     @default([]) // etiquetas livres (busca/filtro na Kanban)
-  estimatedMinutes Int? // tempo estimado em minutos
-  trackedSeconds   Int          @default(0) // tempo executado acumulado em segundos
-  position         Int          @default(0) // ordem dentro da coluna (drag-and-drop)
-  assigneeId       String? // colaborador responsável pela tarefa (vínculo de usuário)
+  id                  String          @id @default(cuid())
+  tenantId            String          @default("leadforge")
+  space               String          @default("marketing") // espaço de trabalho: marketing | solar
+  title               String
+  description         String?
+  clientId            String?
+  status              TaskStatus      @default(BACKLOG)
+  priority            Priority        @default(MEDIUM)
+  dueDate             DateTime?
+  nextAction          String? // "próxima ação obrigatória"
+  nextActionAt        DateTime?
+  checklist           Json? // [{ text, done, completedById?, completedByName?, completedAt? }]
+  tags                String[]        @default([]) // etiquetas livres (busca/filtro na Kanban)
+  estimatedMinutes    Int? // tempo estimado em minutos
+  trackedSeconds      Int             @default(0) // tempo executado acumulado em segundos
+  position            Int             @default(0) // ordem dentro da coluna (drag-and-drop)
+  assigneeId          String? // colaborador responsável pela tarefa (vínculo de usuário)
   // Quando a tarefa entrou num status "concluído" do espaço (Kanban) —
   // permite ocultar concluídas antigas (+30 dias) sem apagar nada; limpo se
   // ela voltar para um status ativo. Registros concluídos ANTES desta coluna
   // existir não têm valor aqui — a UI cai para `updatedAt` nesse caso.
-  completedAt      DateTime?
+  completedAt         DateTime?
   // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
-  teamRoleId       String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
-  dependsOnId      String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
-  slaHours         Int? // prazo informativo de atendimento
-  approvalType     ApprovalType @default(NONE)
-  contractId       String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
+  teamRoleId          String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
+  dependsOnId         String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
+  slaHours            Int? // prazo informativo de atendimento
+  approvalType        ApprovalType    @default(NONE)
+  contractId          String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
   // Origem alternativa (2026-07-23): serviço avulso (proposta SEM recorrência)
   // liberado ao pagar a cobrança de 24h — não gera contrato, então a ativação
   // é chaveada por esta proposta (soft-FK + idempotência), igual ao contractId.
-  proposalId       String?
+  proposalId          String?
   // Negócio do CRM ao qual esta atividade pertence (CRM Fase 1 — aba
   // "Tarefas" do detalhe do negócio). Soft-FK, mesmo padrão de
   // proposalId/contractId — uma task de follow-up comercial não precisa
   // travar exclusão do Deal nem o inverso.
-  dealId           String?
+  dealId              String?
   // ---- CRM Fase 4: tipo de atividade, follow-up e recorrência (§9-10) ----
-  type             TaskType         @default(TASK)
+  type                TaskType        @default(TASK)
   // Contato do CRM envolvido (ex.: quem vai ser ligado/visitado). Soft-FK,
   // mesmo padrão de dealId — uma task não trava exclusão de contato.
-  contactId        String?
+  contactId           String?
   // Resultado/observação de fechamento livre (qualquer tipo de atividade).
-  outcome          String?
+  outcome             String?
   // Resultado estruturado — só relevante quando type = FOLLOW_UP (funil de
   // motivos, ver TarefasTab "concluir follow-up"). Enum próprio: os valores
   // do briefing (§10) são vocabulário fixo do funil comercial, não um
   // catálogo configurável como Tag/Objeção/MotivoDePerda.
-  followUpResult   FollowUpResult?
+  followUpResult      FollowUpResult?
   // Recorrência da atividade — enum PRÓPRIO (não o `Recurrence` de
   // faturamento): follow-up comercial pede cadência diária/semanal, que o
   // motor de meses (addMonths/monthsForCadence) não expressa. Ao concluir
   // uma task com `recurrence` setado, uma próxima ocorrência é gerada
   // automaticamente (mesmo padrão de spawnNextOccurrence do Financeiro).
-  recurrence       TaskRecurrence?
+  recurrence          TaskRecurrence?
   // Lembrete antecipado (minutos antes de `dueDate`) — consumido pelo radar
   // do "Meu Dia" (lib/dashboard/radar.ts), não é notificação push.
   remindBeforeMinutes Int?
-  createdById      String?
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
-  deletedAt        DateTime?
+  createdById         String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  deletedAt           DateTime?
 
   client      Client?           @relation(fields: [clientId], references: [id])
   assignee    User?             @relation("TaskAssignee", fields: [assigneeId], references: [id])
@@ -832,10 +832,10 @@ model ComboService {
 // opcional (aceita pacote público sem Combo por trás, ex.: planos de SaaS
 // como LeadForge Growth, que não tem contrapartida em Combo/Service).
 model SitePackage {
-  id       String              @id @default(cuid())
-  tenantId String              @default("leadforge")
-  space    String              @default("marketing")
-  category SitePackageCategory
+  id         String                 @id @default(cuid())
+  tenantId   String                 @default("leadforge")
+  space      String                 @default("marketing")
+  category   SitePackageCategory
   // Onde o card aparece publicamente — independente de `category` (comercial)
   // e multi-valorado: o mesmo pacote pode aparecer em mais de uma página
   // (ex.: destaque também na Home). Substituiu o antigo campo `page`
@@ -847,8 +847,8 @@ model SitePackage {
   shortDescription      String?
   commercialDescription String?
 
-  comboId String?
-  combo   Combo?  @relation(fields: [comboId], references: [id], onDelete: SetNull)
+  comboId       String?
+  combo         Combo?                   @relation(fields: [comboId], references: [id], onDelete: SetNull)
   // true: preço público = Combo.idealPrice (sempre em dia com o comercial).
   // false: usa `priceOverride` — permite preço público diferente do interno
   // (ex.: preço de lançamento) sem tocar no Combo.
@@ -880,11 +880,11 @@ model SitePackage {
   promoStartsAt  DateTime?
   promoEndsAt    DateTime?
 
-  active      Boolean  @default(true)
-  sortOrder   Int      @default(0)
+  active      Boolean   @default(true)
+  sortOrder   Int       @default(0)
   createdById String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
   deals Deal[]
@@ -925,87 +925,100 @@ enum SitePackageCtaType {
 
 // ---------- CRM: FUNIL DE LEADS / OPORTUNIDADES (LeadForge OS — Fase 3) ----------
 model Deal {
-  id             String    @id @default(cuid())
-  tenantId       String    @default("leadforge")
-  space          String    @default("marketing")
-  title          String
-  clientId       String?
+  id                        String             @id @default(cuid())
+  tenantId                  String             @default("leadforge")
+  space                     String             @default("marketing")
+  title                     String
+  clientId                  String?
   // Contato principal do negócio (LeadForge OS — CRM Fase 1: cadastro de
   // contato separado de empresa). Opcional — negócios antigos/sem contato
   // vinculado continuam funcionando só com clientId.
-  contactId      String?
+  contactId                 String?
   // `stage` é mantido como espelho DERIVADO da categoria da PipelineStage
   // atual (CRM Fase 2) — nunca mais setado direto pela UI quando há
   // pipelineId/stageId. Existe pra não quebrar nada que já lê este campo:
   // lib/dashboard/radar.ts (heurística de lead/proposta parada),
   // lib/comercial/follow-up.ts (cancela follow-up em WON/LOST) e o fluxo de
   // aceite público da proposta continuam funcionando sem alteração.
-  stage          DealStage @default(NEW_LEAD)
+  stage                     DealStage          @default(NEW_LEAD)
   // Pipeline/etapa configurável (CRM Fase 2 — Configurações > CRM >
   // Pipelines). Opcional só durante o rollout: todo Deal novo ganha os dois
   // via o pipeline padrão do espaço; a migration desta fase faz o backfill
   // dos negócios existentes.
-  pipelineId     String?
-  stageId        String?
-  estimatedValue Decimal?  @db.Decimal(10, 2)
-  source         String? // origem do lead (form, indicação, prospecção...)
-  interest       String? // combo/serviço de interesse
-  nextAction     String?
-  nextActionAt   DateTime?
-  lossReason     String? // texto livre (legado) — preenchido quando LOST
+  pipelineId                String?
+  stageId                   String?
+  estimatedValue            Decimal?           @db.Decimal(10, 2)
+  source                    String? // origem do lead (form, indicação, prospecção...)
+  interest                  String? // combo/serviço de interesse
+  nextAction                String?
+  nextActionAt              DateTime?
+  lossReason                String? // texto livre (legado) — preenchido quando LOST
   // Motivo de perda estruturado (CRM Fase 2 — Configurações > CRM > Motivos
   // de perda), soft-FK -> CrmCatalogItem (kind=LOSS_REASON). `lossReason`
   // acima continua sendo preenchido em paralelo (nome do item escolhido, ou
   // texto livre) — nenhum consumidor existente do campo de texto quebra.
-  lossReasonId   String?
+  lossReasonId              String?
   // Objeção principal atual (CRM Fase 2), soft-FK -> CrmCatalogItem
   // (kind=OBJECTION). Histórico de objeções já é coberto pela timeline
   // (CommercialFlowEvent, evento "deal.objection_changed") — não duplica tabela.
-  objectionId    String?
+  objectionId               String?
   // Tags livres (CRM Fase 2) — mesmo padrão de WaInboxConversation.tagNames:
   // catálogo configurável (CrmCatalogItem kind=TAG) + nomes denormalizados
   // aqui, sem tabela de junção.
-  tagNames       String[]  @default([])
+  tagNames                  String[]           @default([])
   // ---- CRM Fase 1: responsável + qualificação comercial ----
   // Vendedor responsável pelo negócio — distinto de `createdById` (quem
   // criou o registro). Nulo = sem distribuição ainda (todo mundo enxerga,
   // conforme a mesma regra de visibilidade já aplicada a Client/Task).
-  assigneeId     String?
-  temperature    DealTemperature?
-  probability    Int? // 0-100, manual (percentual de chance de fechar)
+  assigneeId                String?
+  temperature               DealTemperature?
+  probability               Int? // 0-100, manual (percentual de chance de fechar)
   // ---- CRM Fase 5: KPIs comerciais (dashboard/metas) ----
   // Setados só quando a etapa entra na categoria WON/LOST (nunca direto pela
   // UI) — apuram receita/vitórias por período sem depender de `updatedAt`,
   // que muda em qualquer edição do negócio, não só troca de etapa.
-  wonAt          DateTime?
-  lostAt         DateTime?
+  wonAt                     DateTime?
+  lostAt                    DateTime?
   // ---- Precifica Fase 6: qualificação + recomendação por regras (§12) ----
-  budgetMonthly  Decimal?  @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
-  needsProfile   Json? // [{ areaId, reason }] — sinais de necessidade detectados, regenerável
+  budgetMonthly             Decimal?           @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
+  needsProfile              Json? // [{ areaId, reason }] — sinais de necessidade detectados, regenerável
   // ---- Combos Site: pacote público de origem, trial e UTMs ----
   // Pacote/Combo que originou este negócio (checkout do site ou trial do
   // WhatsApp IA) — SetNull no delete: apagar o pacote/combo depois não pode
   // apagar o histórico comercial do negócio já criado.
-  sitePackageId  String?
-  comboId        String?
-  utmSource      String?
-  utmMedium      String?
-  utmCampaign    String?
-  utmContent     String?
-  utmTerm        String?
+  sitePackageId             String?
+  comboId                   String?
+  utmSource                 String?
+  utmMedium                 String?
+  utmCampaign               String?
+  utmContent                String?
+  utmTerm                   String?
   // Preenchidos só no fluxo de teste grátis (nunca junto de wonAt/lostAt na
   // criação) — permitem follow-up futuro sem marcar o negócio como ganho
   // antes da conversão real (§21-23 do briefing Combos Site).
-  trialStartedAt DateTime?
-  trialEndsAt    DateTime?
+  trialStartedAt            DateTime?
+  trialEndsAt               DateTime?
   // Dados contextuais de baixo valor de consulta (IP, user-agent, session id,
   // URL de origem) — mesmo padrão de Client.data: não vira coluna por campo.
-  metadata       Json?
-  position       Int       @default(0)
-  createdById    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  deletedAt      DateTime?
+  metadata                  Json?
+  // ---- Meta CAPI: envio idempotente do Purchase quando o negócio entra em WON ----
+  // Colunas dedicadas (não metadata) porque a reivindicação precisa ser uma
+  // UPDATE atômica condicional (WHERE status IN (PENDING, FAILED)) — a única
+  // forma de garantir que duas transições concorrentes não disparem duas
+  // compras sem depender de lock explícito. event_id nunca é persistido: é
+  // sempre derivado (`crm_purchase_<dealId>`), então não existe risco de
+  // divergência entre o dado salvo e o que foi de fato enviado.
+  metaPurchaseStatus        MetaPurchaseStatus @default(PENDING)
+  metaPurchaseAttempts      Int                @default(0)
+  metaPurchaseLastAttemptAt DateTime?
+  metaPurchaseSentAt        DateTime?
+  // Sempre sanitizado antes de gravar (nunca token/PII) — ver crmPurchase.ts.
+  metaPurchaseLastError     String?
+  position                  Int                @default(0)
+  createdById               String?
+  createdAt                 DateTime           @default(now())
+  updatedAt                 DateTime           @updatedAt
+  deletedAt                 DateTime?
 
   client        Client?        @relation(fields: [clientId], references: [id])
   contact       CrmContact?    @relation(fields: [contactId], references: [id])
@@ -1139,26 +1152,26 @@ model SalesGoal {
 // canal (ChannelAccount/Conversation/Message — contrato omnichannel em
 // migração, ver WaContact/WaChat) — são conceitos diferentes.
 model CrmContact {
-  id              String    @id @default(cuid())
-  tenantId        String    @default("leadforge")
-  space           String    @default("marketing")
-  clientId        String? // empresa vinculada — opcional (contato pode existir sem empresa)
-  name            String
-  email           String?
-  phone           String? // telefone principal
-  phoneSecondary  String?
-  whatsapp        String?
-  role            String? // cargo/função na empresa
-  city            String?
-  state           String?
-  notes           String?
-  source          String? // origem do contato (form, indicação, prospecção...)
-  consentGiven    Boolean   @default(false) // consentimento para contato (LGPD)
-  consentAt       DateTime?
-  createdById     String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  deletedAt       DateTime?
+  id             String    @id @default(cuid())
+  tenantId       String    @default("leadforge")
+  space          String    @default("marketing")
+  clientId       String? // empresa vinculada — opcional (contato pode existir sem empresa)
+  name           String
+  email          String?
+  phone          String? // telefone principal
+  phoneSecondary String?
+  whatsapp       String?
+  role           String? // cargo/função na empresa
+  city           String?
+  state          String?
+  notes          String?
+  source         String? // origem do contato (form, indicação, prospecção...)
+  consentGiven   Boolean   @default(false) // consentimento para contato (LGPD)
+  consentAt      DateTime?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
 
   client Client? @relation(fields: [clientId], references: [id])
   deals  Deal[]
@@ -1177,6 +1190,21 @@ enum DealStage {
   NEGOTIATION
   WON
   LOST
+}
+
+// PENDING: nunca tentado. SENDING: reivindicado por uma tentativa em curso
+// (claim atômico via metaPurchaseLastAttemptAt — ver crmPurchase.ts); só
+// reivindicável de novo depois de uma janela de stale (processo pode ter
+// caído no meio da chamada à Meta). SENT: confirmado pela Meta — terminal,
+// nunca reenviado. FAILED: Meta recusou ou a chamada falhou — retryable.
+// SKIPPED: não se aplica (sem cliente, sem sitePackage, valor inválido) —
+// terminal, não é erro.
+enum MetaPurchaseStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
 }
 
 // ---------- PROPOSTAS (LeadForge OS — Fase 3) ----------
@@ -1512,23 +1540,23 @@ model ActivityTemplate {
 // do catálogo no momento da ativação (histórico, mesmo padrão de outros
 // snapshots do projeto).
 model ContractedService {
-  id            String                  @id @default(cuid())
-  tenantId      String                  @default("leadforge")
-  space         String                  @default("marketing")
-  clientId      String
-  contractId    String? // soft-FK -> Contract de origem (também usado pra idempotência da ativação)
-  proposalId    String? // soft-FK -> Proposal de origem quando avulso (sem contrato); idempotência da ativação por pagamento
+  id               String                    @id @default(cuid())
+  tenantId         String                    @default("leadforge")
+  space            String                    @default("marketing")
+  clientId         String
+  contractId       String? // soft-FK -> Contract de origem (também usado pra idempotência da ativação)
+  proposalId       String? // soft-FK -> Proposal de origem quando avulso (sem contrato); idempotência da ativação por pagamento
   // soft-FK -> SitePackage — origem quando veio do checkout público do site
   // (Combos Site), paralelo a contractId/proposalId acima.
-  sitePackageId String?
-  serviceId     String // soft-FK -> Service (catálogo) ou SitePackage.id quando sitePackageId estiver preenchido
-  serviceName   String
-  status        ContractedServiceStatus @default(ACTIVE)
-  startDate     DateTime                @default(now())
+  sitePackageId    String?
+  serviceId        String // soft-FK -> Service (catálogo) ou SitePackage.id quando sitePackageId estiver preenchido
+  serviceName      String
+  status           ContractedServiceStatus   @default(ACTIVE)
+  startDate        DateTime                  @default(now())
   // Snapshot do valor/periodicidade no momento da contratação (checkout
   // público) — não recalcula se o pacote mudar de preço depois.
-  price         Decimal?                @db.Decimal(10, 2)
-  pricePeriod   SitePackageBillingPeriod?
+  price            Decimal?                  @db.Decimal(10, 2)
+  pricePeriod      SitePackageBillingPeriod?
   // Payment.externalId (Mercado Pago) que originou esta ativação — chave de
   // idempotência do webhook: reprocessar o mesmo pagamento não duplica.
   paymentReference String?
@@ -1538,10 +1566,10 @@ model ContractedService {
   // storiesPerSequence?, postsPerWeek? }. Nenhuma tela escreve aqui ainda
   // (fase futura); null = o wizard cai no preenchimento manual (nunca inventa
   // quantidade). Ver src/lib/planejamento-editorial/quota-resolution.ts.
-  contentQuotas Json?
-  createdAt     DateTime                @default(now())
-  updatedAt     DateTime                @updatedAt
-  deletedAt     DateTime?
+  contentQuotas    Json?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+  deletedAt        DateTime?
 
   client Client @relation(fields: [clientId], references: [id])
 
@@ -2977,22 +3005,22 @@ model EditorialReminderSettings {
 // site em geral, editável em Comercial > Website — prova social + vídeo de
 // demonstração + notificações. Uma linha por tenant.
 model ProvaSocialStats {
-  id                 String   @id @default(cuid())
-  tenantId           String   @unique @default("leadforge")
-  negociosAtendidos  String   @default("")
-  leadsProcessados   String   @default("")
-  tempoRespostaMedio String   @default("")
+  id                   String   @id @default(cuid())
+  tenantId             String   @unique @default("leadforge")
+  negociosAtendidos    String   @default("")
+  leadsProcessados     String   @default("")
+  tempoRespostaMedio   String   @default("")
   // Vídeo "Ver demonstração" da LP /crm-whatsapp-ia — URL de embed (YouTube
   // "/embed/{id}", Vimeo player, ou MP4 direto) + título opcional exibido no
   // player. Vazio = <VideoDemo> mostra um placeholder (nunca embute URL inválida).
-  videoDemoUrl   String @default("")
-  videoDemoTitle String @default("")
+  videoDemoUrl         String   @default("")
+  videoDemoTitle       String   @default("")
   // Vídeos da seção "Plataforma em ação" (/crm-whatsapp-ia) — mesmo formato
   // de videoDemoUrl (embed YouTube/Vimeo ou MP4 direto). Vazio = usa a
   // gravação local empacotada no repo (public/imgs/crm-whatsapp-ia); um
   // link aqui troca a demonstração sem precisar de deploy.
-  videoFunilUrl   String @default("")
-  videoTarefasUrl String @default("")
+  videoFunilUrl        String   @default("")
+  videoTarefasUrl      String   @default("")
   // Notificações do site (§26 do briefing Combos Site): controla só o e-mail
   // de aviso ao admin quando um formulário de contato público é recebido —
   // a criação do card no CRM nunca depende disto (é sempre obrigatória).

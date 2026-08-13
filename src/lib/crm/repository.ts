@@ -39,6 +39,7 @@ import {
   DEAL_LOST_AUTOMATION_TYPE,
 } from "@/lib/automacoes/types";
 import { sendMetaPurchaseForWonDeal } from "@/lib/tracking/crmPurchase";
+import { applyWonTransitionSideEffects } from "./wonTransition";
 
 type DealWithRelations = Deal & {
   client?: { companyName: string } | null;
@@ -426,7 +427,10 @@ export async function updateDeal(
       ? await resolveLossReasonText(input.lossReasonId)
       : undefined;
 
-  const d = await prisma.deal.update({
+  const targetStage = placement?.stage ?? existing.stage;
+  const entersWon = existing.stage !== "WON" && targetStage === "WON";
+
+  const dealUpdate = prisma.deal.update({
     where: { id },
     data: {
       ...(toPrismaData(input) as Prisma.DealUncheckedUpdateInput),
@@ -442,6 +446,21 @@ export async function updateDeal(
     },
     include: dealInclude,
   });
+
+  const d = entersWon
+    ? ((
+        await applyWonTransitionSideEffects({
+          tenantId: existing.tenantId,
+          space: existing.space as SpaceId,
+          dealId: id,
+          dealTitle: existing.title,
+          clientId: existing.clientId,
+          dealOperations: [dealUpdate],
+          userId,
+        })
+      )[0] as DealWithRelations)
+    : await dealUpdate;
+
   const [dto] = await attachCatalogNames([toDealDTO(d)]);
   if (
     existing.stage !== dto.stage &&
@@ -493,7 +512,7 @@ export async function moveDeal(
   const idx = Math.min(Math.max(0, position), ordered.length);
   ordered.splice(idx, 0, id);
 
-  await prisma.$transaction([
+  const dealOperations = [
     prisma.deal.update({
       where: { id },
       data: {
@@ -506,7 +525,21 @@ export async function moveDeal(
     ...ordered.map((dealId, i) =>
       prisma.deal.update({ where: { id: dealId }, data: { position: i } }),
     ),
-  ]);
+  ];
+  const entersWon = moved.stage !== "WON" && targetStage.category === "WON";
+  if (entersWon) {
+    await applyWonTransitionSideEffects({
+      tenantId,
+      space,
+      dealId: id,
+      dealTitle: moved.title,
+      clientId: moved.clientId,
+      dealOperations,
+      userId,
+    });
+  } else {
+    await prisma.$transaction(dealOperations);
+  }
   if (moved.stageId !== stageId) {
     await logCommercialEvent({
       tenantId,
@@ -574,9 +607,19 @@ export async function markDealWon(
   if (!wonStage) {
     // Sem etapa "Ganho" configurada em nenhum pipeline do espaço — não há pra
     // onde mover; só marca o campo legado (mantém o resto do fluxo comercial vivo).
-    await prisma.deal.update({
-      where: { id: dealId },
-      data: { stage: "WON", wonAt: new Date() },
+    await applyWonTransitionSideEffects({
+      tenantId: deal.tenantId,
+      space: deal.space as SpaceId,
+      dealId: deal.id,
+      dealTitle: deal.title,
+      clientId: deal.clientId,
+      dealOperations: [
+        prisma.deal.update({
+          where: { id: dealId },
+          data: { stage: "WON", wonAt: new Date() },
+        }),
+      ],
+      userId,
     });
     await notifyDealAutomation(
       deal.space as SpaceId,
@@ -597,20 +640,28 @@ export async function markDealWon(
   });
 
   const ordered = [...wonColumn.map((d) => d.id), dealId];
-  await prisma.$transaction([
-    prisma.deal.update({
-      where: { id: dealId },
-      data: {
-        stage: "WON",
-        stageId: wonStage.id,
-        pipelineId: wonStage.pipelineId,
-        wonAt: new Date(),
-      },
-    }),
-    ...ordered.map((id, i) =>
-      prisma.deal.update({ where: { id }, data: { position: i } }),
-    ),
-  ]);
+  await applyWonTransitionSideEffects({
+    tenantId: deal.tenantId,
+    space: deal.space as SpaceId,
+    dealId: deal.id,
+    dealTitle: deal.title,
+    clientId: deal.clientId,
+    dealOperations: [
+      prisma.deal.update({
+        where: { id: dealId },
+        data: {
+          stage: "WON",
+          stageId: wonStage.id,
+          pipelineId: wonStage.pipelineId,
+          wonAt: new Date(),
+        },
+      }),
+      ...ordered.map((id, i) =>
+        prisma.deal.update({ where: { id }, data: { position: i } }),
+      ),
+    ],
+    userId,
+  });
   await logCommercialEvent({
     tenantId: deal.tenantId,
     space: deal.space,

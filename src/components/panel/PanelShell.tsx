@@ -23,9 +23,7 @@ import {
   Ticket,
   FolderArchive,
   Palette,
-  UserCog,
   Settings,
-  UserCircle,
   Menu,
   X,
   ChevronsLeft,
@@ -285,22 +283,13 @@ export function PanelShell({
       show: !space.showProjects,
     },
     {
-      href: "/dashboard/conta",
-      label: "Conta",
-      icon: UserCircle,
-      show: true,
-    },
-    {
-      href: "/dashboard/usuarios",
-      label: "Usuários",
-      icon: UserCog,
-      show: isAdmin,
-    },
-    {
       href: "/dashboard/configuracoes",
       label: "Configurações",
       icon: Settings,
-      show: isAdmin,
+      // Aberta a qualquer usuário logado — "Conta" e "Usuários" (antes itens
+      // próprios da sidebar) viraram ícones dentro dela (ver
+      // ConfiguracoesGrid): quem não é admin só enxerga o de Conta.
+      show: true,
     },
   ].filter((i) => i.show);
 

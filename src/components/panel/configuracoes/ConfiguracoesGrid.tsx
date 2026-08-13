@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   ArrowLeft,
   Bell,
@@ -17,6 +18,8 @@ import {
   ThumbsDown,
   TrendingDown,
   Trophy,
+  UserCircle,
+  UserCog,
   Users,
   Workflow,
   Zap,
@@ -49,7 +52,11 @@ interface Feature {
   title: string;
   description: string;
   visible?: boolean;
-  render: () => React.ReactNode;
+  /** Feature com painel próprio (ex.: 2FA, gestão de usuários): navega pra
+   *  rota dedicada em vez de abrir inline — evita duplicar a mesma tela em
+   *  dois lugares. Mutuamente exclusivo com `render`. */
+  href?: string;
+  render?: () => React.ReactNode;
 }
 
 /**
@@ -57,8 +64,12 @@ interface Feature {
  * componente (fetch incluso) quando o usuário abre ela — evita 20 painéis
  * buscando dados ao mesmo tempo no load da página, além de resolver o
  * scroll quase infinito. Ordem preserva a sequência original da página.
+ *
+ * "Conta" e "Usuários" ficam fora desta lista (que é toda exclusiva de
+ * admin) — ver `ConfiguracoesGrid` abaixo, que as acrescenta condicionado a
+ * `isAdmin` pra poderem aparecer pra qualquer usuário logado.
  */
-function buildFeatures(space: SpaceConfig): Feature[] {
+function buildAdminFeatures(space: SpaceConfig): Feature[] {
   return [
     {
       key: "precificacao",
@@ -266,12 +277,49 @@ function buildFeatures(space: SpaceConfig): Feature[] {
   ].filter((f) => f.visible !== false);
 }
 
-export function ConfiguracoesGrid({ space }: { space: SpaceConfig }) {
-  const features = buildFeatures(space);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
-  const active = features.find((f) => f.key === activeKey) ?? null;
+/**
+ * "Conta" e "Usuários" navegam pra rota própria (`href`) em vez de inline —
+ * são páginas com dado sensível (2FA, gestão de usuários) que já existem e
+ * são testadas; duplicar a busca de dados aqui só pra caber no padrão
+ * inline não valeria o risco. "Conta" aparece pra qualquer usuário logado;
+ * "Usuários" só pra admin, mesma regra que já tinha na sidebar.
+ */
+function buildPersonalFeatures(isAdmin: boolean): Feature[] {
+  return [
+    {
+      key: "conta",
+      icon: UserCircle,
+      iconColor: "text-orange-300",
+      title: "Conta",
+      description: "Nome, e-mail e verificação em duas etapas (2FA).",
+      href: "/dashboard/conta",
+    },
+    {
+      key: "usuarios",
+      icon: UserCog,
+      iconColor: "text-orange-300",
+      title: "Usuários",
+      description: "Convide, edite e gerencie o acesso da equipe ao painel.",
+      href: "/dashboard/usuarios",
+      visible: isAdmin,
+    },
+  ].filter((f) => f.visible !== false);
+}
 
-  if (active) {
+export function ConfiguracoesGrid({
+  space,
+  isAdmin,
+}: {
+  space: SpaceConfig;
+  isAdmin: boolean;
+}) {
+  const features = isAdmin
+    ? [...buildPersonalFeatures(isAdmin), ...buildAdminFeatures(space)]
+    : buildPersonalFeatures(isAdmin);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const active = features.find((f) => f.key === activeKey && f.render) ?? null;
+
+  if (active?.render) {
     const Icon = active.icon;
     return (
       <div>
@@ -299,19 +347,30 @@ export function ConfiguracoesGrid({ space }: { space: SpaceConfig }) {
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
       {features.map((f) => {
         const Icon = f.icon;
-        return (
-          <button
-            key={f.key}
-            type="button"
-            onClick={() => setActiveKey(f.key)}
-            className="flex flex-col items-center gap-2.5 rounded-2xl border border-white/10 bg-white/5 p-5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/10 hover:shadow-lg"
-          >
+        const tileClassName =
+          "flex flex-col items-center gap-2.5 rounded-2xl border border-white/10 bg-white/5 p-5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/10 hover:shadow-lg";
+        const tileContent = (
+          <>
             <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/10">
               <Icon className={`h-5 w-5 ${f.iconColor}`} />
             </span>
             <span className="text-xs font-semibold leading-tight text-white">
               {f.title}
             </span>
+          </>
+        );
+        return f.href ? (
+          <Link key={f.key} href={f.href} className={tileClassName}>
+            {tileContent}
+          </Link>
+        ) : (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => setActiveKey(f.key)}
+            className={tileClassName}
+          >
+            {tileContent}
           </button>
         );
       })}

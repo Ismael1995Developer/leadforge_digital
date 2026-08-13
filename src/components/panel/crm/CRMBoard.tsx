@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   DndContext,
   DragOverlay,
@@ -85,16 +86,22 @@ function Column({
   deals,
   onCardClick,
   onWhatsAppClick,
+  columnRef,
+  highlighted,
 }: {
   stage: PipelineStageDTO;
   deals: DealDTO[];
   onCardClick: (d: DealDTO) => void;
   onWhatsAppClick: (d: DealDTO) => void;
+  /** Recebe o elemento raiz da coluna — usado pra rolar até ela num deep-link do Dashboard. */
+  columnRef?: (el: HTMLDivElement | null) => void;
+  /** Breve destaque visual ao chegar via deep-link (?stage= do Dashboard). */
+  highlighted?: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
   const total = deals.reduce((sum, d) => sum + (d.estimatedValue ?? 0), 0);
   return (
-    <div className="flex w-72 shrink-0 flex-col">
+    <div ref={columnRef} className="flex w-72 shrink-0 flex-col">
       <div className="mb-2 flex items-center justify-between px-1">
         <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/50">
           {stage.color && (
@@ -120,8 +127,12 @@ function Column({
       )}
       <div
         ref={setNodeRef}
-        className={`flex min-h-[120px] flex-1 flex-col gap-2 rounded-xl border border-white/5 p-2 transition-colors ${
-          isOver ? "bg-white/5" : "bg-navy-950/40"
+        className={`flex min-h-[120px] flex-1 flex-col gap-2 rounded-xl border p-2 transition-colors ${
+          highlighted
+            ? "border-orange-400/60 bg-orange-400/[0.06] ring-2 ring-orange-400/40"
+            : isOver
+              ? "border-white/5 bg-white/5"
+              : "border-white/5 bg-navy-950/40"
         }`}
       >
         <SortableContext
@@ -148,11 +159,24 @@ interface TeamOption {
 }
 
 export function CRMBoard({ space }: { space: SpaceConfig }) {
+  // Deep-link do Dashboard (funil comercial): ?stage=&pipeline=&assignee=
+  // consumidos só na primeira renderização — depois disso os filtros vivem
+  // só no estado local (mesmo padrão de antes, sem sincronizar a URL de volta).
+  const searchParams = useSearchParams();
   const [view, setView] = useState<"kanban" | "kpis">("kanban");
   const [pipelines, setPipelines] = useState<PipelineDTO[]>([]);
-  const [pipelineId, setPipelineId] = useState<string | null>(null);
+  const [pipelineId, setPipelineId] = useState<string | null>(() =>
+    searchParams.get("pipeline"),
+  );
   const [team, setTeam] = useState<TeamOption[]>([]);
-  const [assigneeId, setAssigneeId] = useState("");
+  const [assigneeId, setAssigneeId] = useState(
+    () => searchParams.get("assignee") ?? "",
+  );
+  const [highlightStageCategory] = useState(() => searchParams.get("stage"));
+  const [highlightedStageId, setHighlightedStageId] = useState<string | null>(
+    null,
+  );
+  const columnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [board, setBoard] = useState<DealBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
@@ -227,6 +251,23 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
   }, [editing]);
 
   const stages = board?.pipeline.stages ?? [];
+
+  // Rola até a coluna da etapa vinda do deep-link e a destaca por alguns
+  // segundos — só uma vez, quando o funil carrega com uma etapa pedida.
+  useEffect(() => {
+    if (!highlightStageCategory || !board || view !== "kanban") return;
+    const target = stages.find((s) => s.category === highlightStageCategory);
+    if (!target) return;
+    columnRefs.current.get(target.id)?.scrollIntoView({
+      behavior: "smooth",
+      inline: "center",
+      block: "nearest",
+    });
+    setHighlightedStageId(target.id);
+    const timer = setTimeout(() => setHighlightedStageId(null), 2500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board, view]);
 
   const findContainer = (id: string): string | undefined => {
     if (board?.columns[id]) return id;
@@ -421,6 +462,11 @@ export function CRMBoard({ space }: { space: SpaceConfig }) {
                 deals={board.columns[s.id] ?? []}
                 onCardClick={(d) => setViewingDealId(d.id)}
                 onWhatsAppClick={(d) => setWhatsAppDealId(d.id)}
+                columnRef={(el) => {
+                  if (el) columnRefs.current.set(s.id, el);
+                  else columnRefs.current.delete(s.id);
+                }}
+                highlighted={highlightedStageId === s.id}
               />
             ))}
           </div>

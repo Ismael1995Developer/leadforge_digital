@@ -10,6 +10,7 @@ import { MeuDia } from "./MeuDia";
 import { Dashboard } from "./Dashboard";
 import { FinanceDashboard } from "./financeiro/FinanceDashboard";
 import { PrecificaDashboard } from "./precifica/PrecificaDashboard";
+import { ComercialDashboardKpis } from "./dashboard/ComercialDashboardKpis";
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -53,6 +54,13 @@ export function UnifiedDashboard({
         <SectionTitle>Resumo do dia</SectionTitle>
         <MeuDia space={space} userName={userName} embedded />
       </section>
+
+      {space.showCrm && (
+        <section>
+          <SectionTitle>Comercial · Funil de leads</SectionTitle>
+          <ComercialDashboardKpis />
+        </section>
+      )}
 
       {hasWhatsApp && (
         <section>

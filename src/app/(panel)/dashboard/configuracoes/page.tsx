@@ -6,12 +6,20 @@ import { ConfiguracoesGrid } from "@/components/panel/configuracoes/Configuracoe
 
 export const dynamic = "force-dynamic";
 
-/** Configurações do sistema (admin) — grade de ícones (ver ConfiguracoesGrid);
- *  clicar num ícone abre só aquela feature, em vez de rolar 20 seções. */
+/**
+ * Configurações do sistema — grade de ícones (ver ConfiguracoesGrid); clicar
+ * num ícone abre só aquela feature, em vez de rolar 20 seções. Aberta a
+ * qualquer usuário logado (não só admin): quem não é admin só enxerga o
+ * ícone "Conta" na grade — as demais features continuam exclusivas de admin,
+ * filtradas dentro do próprio ConfiguracoesGrid. Isso é o que permite tirar
+ * "Conta" e "Usuários" da sidebar principal sem tirar o acesso de ninguém à
+ * própria conta.
+ */
 export default async function ConfiguracoesPage() {
   const session = await auth();
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  if (role !== "admin") redirect("/dashboard");
+  if (!session?.user) redirect("/login");
+  const isAdmin =
+    (session.user as { role?: string } | undefined)?.role === "admin";
 
   const space = await getActiveSpace();
 
@@ -23,11 +31,13 @@ export default async function ConfiguracoesPage() {
           <h1 className="text-2xl font-bold text-white">Configurações</h1>
         </div>
         <p className="ml-9 text-sm text-navy-100/50">
-          Integrações e ajustes do sistema.
+          {isAdmin
+            ? "Integrações e ajustes do sistema."
+            : "Sua conta e preferências de acesso."}
         </p>
       </div>
 
-      <ConfiguracoesGrid space={space} />
+      <ConfiguracoesGrid space={space} isAdmin={isAdmin} />
     </div>
   );
 }

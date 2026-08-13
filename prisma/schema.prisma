@@ -3019,7 +3019,7 @@ model ProvaSocialStats {
   tempoRespostaMedio   String   @default("")
   // Vídeo "Ver demonstração" da LP /crm-whatsapp-ia — URL de embed (YouTube
   // "/embed/{id}", Vimeo player, ou MP4 direto) + título opcional exibido no
-  // player. Vazio = <VideoDemo> mostra um placeholder (nunca embute URL inválida).
+  // player. Vazio = <VideoDemo> usa a gravação local empacotada no repo.
   videoDemoUrl         String   @default("")
   videoDemoTitle       String   @default("")
   // Vídeos da seção "Plataforma em ação" (/crm-whatsapp-ia) — mesmo formato
@@ -3028,6 +3028,14 @@ model ProvaSocialStats {
   // link aqui troca a demonstração sem precisar de deploy.
   videoFunilUrl        String   @default("")
   videoTarefasUrl      String   @default("")
+  // Caminho (relativo a UPLOAD_DIR) do arquivo enviado pelo painel pra cada
+  // vídeo acima, quando o admin optou por enviar um arquivo em vez de colar
+  // uma URL — servido via /api/public/website-videos/[slot]. Tem prioridade
+  // sobre o campo de URL correspondente quando preenchido (ver
+  // lib/provaSocial/repository.ts). Null = usa o campo de URL (ou o vazio).
+  videoDemoUploadPath    String?
+  videoFunilUploadPath   String?
+  videoTarefasUploadPath String?
   // Notificações do site (§26 do briefing Combos Site): controla só o e-mail
   // de aviso ao admin quando um formulário de contato público é recebido —
   // a criação do card no CRM nunca depende disto (é sempre obrigatória).

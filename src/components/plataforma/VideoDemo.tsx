@@ -1,15 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { Play, VideoOff } from "lucide-react";
+import { Play } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "../ui/Dialog";
+import { isEmbedVideoUrl } from "@/utils/url";
+
+/** Gravação local empacotada no repo — mesmo padrão de fallback de
+ *  PlataformaEmAcao.tsx (videoFunilUrl/videoTarefasUrl). */
+const DEFAULT_VIDEO_URL = "/imgs/crm-whatsapp-ia/demo-whatsapp-oficial.mp4";
 
 /**
- * Player de demonstração (60-90s) sob demanda: o iframe só monta quando o
+ * Player de demonstração (60-90s) sob demanda: o player só monta quando o
  * modal abre, para não custar LCP/JS na carga inicial da LP. Sem autoplay
  * com som. `videoDemoUrl` vem do banco (Comercial > Website, editável sem
- * deploy) — enquanto vazio, mostra um espaço reservado em vez de embutir uma
- * URL inválida (mesmo padrão do placeholder em ArteWhatsApp.tsx).
+ * deploy) — vazio usa a gravação local (`DEFAULT_VIDEO_URL`) em vez de um
+ * placeholder "ainda não publicado".
+ *
+ * Aceita tanto um embed do YouTube/Vimeo (`<iframe>`) quanto um MP4 direto
+ * (`<video>`, local ou enviado pelo painel) — mesma distinção de
+ * `InlineVideoCard`, via `isEmbedVideoUrl`. Antes desta correção qualquer MP4
+ * direto ia pro `<iframe>` e o modal ficava em branco.
  */
 export function VideoDemo({
   videoDemoUrl,
@@ -19,6 +29,7 @@ export function VideoDemo({
   videoDemoTitle: string;
 }) {
   const [open, setOpen] = useState(false);
+  const effectiveUrl = videoDemoUrl || DEFAULT_VIDEO_URL;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -39,21 +50,22 @@ export function VideoDemo({
             "Demonstração: LeadForge Flow atendendo no WhatsApp"}
         </DialogTitle>
         <div className="aspect-video w-full overflow-hidden rounded-2xl">
-          {open && videoDemoUrl ? (
+          {open && isEmbedVideoUrl(effectiveUrl) ? (
             <iframe
-              src={videoDemoUrl}
+              src={effectiveUrl}
               title={videoDemoTitle || "Demonstração LeadForge Flow"}
               allow="fullscreen"
               className="h-full w-full"
             />
-          ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-3 border-2 border-dashed border-white/15 p-6 text-center">
-              <VideoOff className="h-8 w-8 text-navy-100/40" />
-              <p className="text-sm font-medium text-navy-100/60">
-                Vídeo de demonstração ainda não publicado
-              </p>
-            </div>
-          )}
+          ) : open ? (
+            <video
+              src={effectiveUrl}
+              controls
+              autoPlay
+              playsInline
+              className="h-full w-full object-cover"
+            />
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

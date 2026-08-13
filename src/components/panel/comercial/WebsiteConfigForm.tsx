@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, Loader2, Globe } from "lucide-react";
-import type { ProvaSocialStatsDTO } from "@/lib/provaSocial/types";
+import { useEffect, useRef, useState } from "react";
+import { Check, Loader2, Globe, Upload, X } from "lucide-react";
+import type {
+  ProvaSocialStatsDTO,
+  VideoUploadSlot,
+} from "@/lib/provaSocial/types";
 import { ClientLogosSettings } from "./ClientLogosSettings";
 
 const inputCls =
-  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
+  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40 disabled:opacity-40";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
 const EMPTY: ProvaSocialStatsDTO = {
@@ -17,8 +20,136 @@ const EMPTY: ProvaSocialStatsDTO = {
   videoDemoTitle: "",
   videoFunilUrl: "",
   videoTarefasUrl: "",
+  videoDemoUploaded: false,
+  videoFunilUploaded: false,
+  videoTarefasUploaded: false,
   notifyEmailOnContact: true,
 };
+
+const VIDEO_MAX_MB = 25;
+
+/**
+ * URL colada (YouTube/Vimeo/MP4 externo) OU um arquivo enviado direto —
+ * enviado tem prioridade (ver lib/provaSocial/repository.ts), então o campo
+ * de URL fica desabilitado enquanto houver upload ativo nesse slot.
+ */
+function VideoUrlField({
+  slot,
+  label,
+  urlValue,
+  uploaded,
+  onUrlChange,
+  onUploadedChange,
+  placeholder,
+}: {
+  slot: VideoUploadSlot;
+  label: string;
+  urlValue: string;
+  uploaded: boolean;
+  onUrlChange: (value: string) => void;
+  onUploadedChange: (uploaded: boolean) => void;
+  placeholder: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const upload = async (file: File) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(`/api/painel/website/videos/${slot}`, {
+        method: "POST",
+        body: form,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Erro ao enviar vídeo");
+      onUploadedChange(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao enviar vídeo");
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/painel/website/videos/${slot}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Erro ao remover vídeo");
+      onUploadedChange(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao remover vídeo");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <label className={labelCls} htmlFor={`pv-video-${slot}`}>
+        {label}
+      </label>
+      <input
+        id={`pv-video-${slot}`}
+        className={inputCls}
+        placeholder={placeholder}
+        value={urlValue}
+        disabled={uploaded}
+        onChange={(e) => onUrlChange(e.target.value)}
+      />
+      <div className="mt-1.5 flex items-center gap-2">
+        {uploaded ? (
+          <>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+              <Check className="h-3 w-3" /> Vídeo enviado
+            </span>
+            <button
+              type="button"
+              onClick={remove}
+              disabled={busy}
+              className="inline-flex items-center gap-1 text-[11px] text-navy-100/50 transition-colors hover:text-red-300 disabled:opacity-50"
+            >
+              {busy ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <X className="h-3 w-3" />
+              )}
+              Remover
+            </button>
+          </>
+        ) : (
+          <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-navy-100/50 transition-colors hover:text-white">
+            {busy ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Upload className="h-3 w-3" />
+            )}
+            Ou enviar um arquivo (máx. {VIDEO_MAX_MB}MB)
+            <input
+              ref={fileRef}
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              className="hidden"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) upload(file);
+              }}
+            />
+          </label>
+        )}
+      </div>
+      {error && <p className="mt-1 text-[11px] text-red-400">{error}</p>}
+    </div>
+  );
+}
 
 /**
  * Indicadores numéricos exibidos na faixa de prova social da landing page
@@ -139,16 +270,17 @@ export function WebsiteConfigForm() {
         </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="sm:col-span-2">
-            <label className={labelCls} htmlFor="pv-video-url">
-              URL de embed
-            </label>
-            <input
-              id="pv-video-url"
-              className={inputCls}
+            <VideoUrlField
+              slot="demo"
+              label="URL de embed"
               placeholder="https://www.youtube.com/embed/{ID}"
-              value={data.videoDemoUrl}
-              onChange={(e) =>
-                setData((prev) => ({ ...prev, videoDemoUrl: e.target.value }))
+              urlValue={data.videoDemoUrl}
+              uploaded={data.videoDemoUploaded}
+              onUrlChange={(value) =>
+                setData((prev) => ({ ...prev, videoDemoUrl: value }))
+              }
+              onUploadedChange={(uploaded) =>
+                setData((prev) => ({ ...prev, videoDemoUploaded: uploaded }))
               }
             />
           </div>
@@ -181,37 +313,35 @@ export function WebsiteConfigForm() {
           Vídeos da seção &quot;Plataforma em ação&quot; (LP WhatsApp IA)
         </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className={labelCls} htmlFor="pv-video-funil">
-              Funil de vendas
-            </label>
-            <input
-              id="pv-video-funil"
-              className={inputCls}
-              placeholder="https://www.youtube.com/embed/{ID} ou .mp4"
-              value={data.videoFunilUrl}
-              onChange={(e) =>
-                setData((prev) => ({ ...prev, videoFunilUrl: e.target.value }))
-              }
-            />
-          </div>
-          <div>
-            <label className={labelCls} htmlFor="pv-video-tarefas">
-              Tarefas e organização
-            </label>
-            <input
-              id="pv-video-tarefas"
-              className={inputCls}
-              placeholder="https://www.youtube.com/embed/{ID} ou .mp4"
-              value={data.videoTarefasUrl}
-              onChange={(e) =>
-                setData((prev) => ({
-                  ...prev,
-                  videoTarefasUrl: e.target.value,
-                }))
-              }
-            />
-          </div>
+          <VideoUrlField
+            slot="funil"
+            label="Funil de vendas"
+            placeholder="https://www.youtube.com/embed/{ID} ou .mp4"
+            urlValue={data.videoFunilUrl}
+            uploaded={data.videoFunilUploaded}
+            onUrlChange={(value) =>
+              setData((prev) => ({ ...prev, videoFunilUrl: value }))
+            }
+            onUploadedChange={(uploaded) =>
+              setData((prev) => ({ ...prev, videoFunilUploaded: uploaded }))
+            }
+          />
+          <VideoUrlField
+            slot="tarefas"
+            label="Tarefas e organização"
+            placeholder="https://www.youtube.com/embed/{ID} ou .mp4"
+            urlValue={data.videoTarefasUrl}
+            uploaded={data.videoTarefasUploaded}
+            onUrlChange={(value) =>
+              setData((prev) => ({ ...prev, videoTarefasUrl: value }))
+            }
+            onUploadedChange={(uploaded) =>
+              setData((prev) => ({
+                ...prev,
+                videoTarefasUploaded: uploaded,
+              }))
+            }
+          />
         </div>
         <p className="text-[11px] text-navy-100/40">
           Mesmo formato do vídeo de demonstração acima. Vazio mantém a gravação

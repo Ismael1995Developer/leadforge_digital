@@ -1,16 +1,15 @@
 /**
  * Prova social da LP /crm-whatsapp-ia.
  *
- * A plataforma (LeadForge Flow) ainda não tem depoimentos nem logos de
- * clientes reais coletados — os valores abaixo são placeholders
- * `{{PREENCHER: ...}}` de propósito (ver regra do briefing: nunca inventar
- * número, depoimento ou nome). Enquanto isso, o componente <ProvaSocial />
- * cai de volta nos cases de portfólio da agência (ver CASES_AGENCIA_SLUGS)
- * para não deixar a seção vazia.
+ * A plataforma (LeadForge Flow) ainda não tem depoimentos reais coletados —
+ * o valor abaixo é um placeholder `{{PREENCHER: ...}}` de propósito (ver
+ * regra do briefing: nunca inventar número, depoimento ou nome). Enquanto
+ * isso, o componente <ProvaSocial /> cai de volta nos cases de portfólio da
+ * agência (ver CASES_AGENCIA_SLUGS) para não deixar a seção vazia.
  *
- * Os 3 indicadores numéricos (negócios atendidos, leads processados, tempo
- * de resposta) não vivem mais aqui — são configuráveis no painel em
- * Comercial > Website e lidos de src/lib/provaSocial/repository.ts.
+ * Os 3 indicadores numéricos e os logos de clientes não vivem mais aqui —
+ * são configuráveis no painel em Comercial > Website (ver
+ * src/lib/provaSocial/repository.ts e src/lib/clientLogos/repository.ts).
  */
 
 export interface DepoimentoFlow {
@@ -26,14 +25,6 @@ export interface DepoimentoFlow {
  * depoimentos reais — nunca preencher com texto fictício.
  */
 export const DEPOIMENTOS_FLOW: DepoimentoFlow[] = [];
-
-export interface LogoCliente {
-  nome: string;
-  logoUrl: string;
-}
-
-/** Logos de clientes da plataforma Flow para a faixa de credibilidade. */
-export const LOGOS_CLIENTES_FLOW: LogoCliente[] = [];
 
 /**
  * Cases da agência (não da plataforma Flow) reaproveitados como prova de

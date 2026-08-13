@@ -3028,6 +3028,24 @@ model ProvaSocialStats {
   updatedAt            DateTime @updatedAt
 }
 
+// Logos de clientes exibidos na faixa de credibilidade de <ProvaSocial />
+// (LP /crm-whatsapp-ia) — editável em Comercial > Website. Enquanto não
+// houver nenhum ativo, o componente mostra o placeholder honesto
+// "{{PREENCHER: logos de clientes}}" (nunca inventa logo).
+model ClientLogo {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  space     String   @default("marketing")
+  nome      String // nome do cliente — usado como alt text da imagem
+  logoPath  String // upload manual (ver lib/uploads/storage), servido em /api/public/logos-clientes/[id]/imagem
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, space, active, sortOrder])
+}
+
 // ============================================================================
 // LEADFORGE PRECIFICA — módulo de precificação (ver memory leadforge-precifica)
 // Motor: custos + tempo + especialização + complexidade + custos diretos +

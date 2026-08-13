@@ -2,11 +2,11 @@ import Image from "next/image";
 import { Quote, TrendingUp, Building2 } from "lucide-react";
 import {
   DEPOIMENTOS_FLOW,
-  LOGOS_CLIENTES_FLOW,
   CASES_AGENCIA_SLUGS,
 } from "../../content/provaSocial";
 import { projects } from "../../content/projects";
 import { getProvaSocialStatsForDisplay } from "../../lib/provaSocial/repository";
+import { listActiveClientLogosForDisplay } from "../../lib/clientLogos/repository";
 
 const casesAgencia = projects.filter((p) =>
   (CASES_AGENCIA_SLUGS as readonly string[]).includes(p.slug),
@@ -18,11 +18,13 @@ const casesAgencia = projects.filter((p) =>
  * existirem, mostra os cases de portfólio da agência com rótulo honesto —
  * nunca finge que são clientes da plataforma.
  *
- * Os 3 indicadores numéricos vêm do banco (configuráveis em Comercial >
- * Website no painel) — por isso este componente é async.
+ * Os 3 indicadores numéricos e os logos de clientes vêm do banco
+ * (configuráveis em Comercial > Website no painel) — por isso este
+ * componente é async.
  */
 export async function ProvaSocial() {
   const stats = await getProvaSocialStatsForDisplay();
+  const logosClientes = await listActiveClientLogosForDisplay();
   const indicadores = [
     { valor: stats.negociosAtendidos, label: "negócios atendidos" },
     { valor: stats.leadsProcessados, label: "leads processados pela IA" },
@@ -113,11 +115,11 @@ export async function ProvaSocial() {
 
       {/* Logos de clientes */}
       <div className="mt-14 border-t border-gray-100 pt-8">
-        {LOGOS_CLIENTES_FLOW.length > 0 ? (
+        {logosClientes.length > 0 ? (
           <div className="flex flex-wrap items-center justify-center gap-x-10 gap-y-6 opacity-70">
-            {LOGOS_CLIENTES_FLOW.map((logo) => (
+            {logosClientes.map((logo) => (
               <Image
-                key={logo.nome}
+                key={logo.id}
                 src={logo.logoUrl}
                 alt={logo.nome}
                 width={120}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, Loader2, Globe } from "lucide-react";
 import type { ProvaSocialStatsDTO } from "@/lib/provaSocial/types";
+import { ClientLogosSettings } from "./ClientLogosSettings";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -241,6 +242,8 @@ export function WebsiteConfigForm() {
           controla só o aviso por e-mail.
         </p>
       </div>
+
+      <ClientLogosSettings />
 
       {error && <p className="text-xs text-red-400">{error}</p>}
 

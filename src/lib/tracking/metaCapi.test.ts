@@ -247,7 +247,7 @@ describe("sendMetaCapiLeadEvent", () => {
       },
     });
 
-    expect(result).toBe("sent");
+    expect(result.status).toBe("sent");
     const call = (fetch as unknown as ReturnType<typeof vi.fn>).mock
       .calls[0] as [string, RequestInit];
     const event = JSON.parse(call[1].body as string).data[0];

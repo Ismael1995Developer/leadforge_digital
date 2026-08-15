@@ -145,6 +145,19 @@ export async function sendMetaPurchaseForWonDeal(
       return "skipped";
     }
 
+    const metadata = metadataObject(deal.metadata);
+    // O Purchase acontece dias depois, sem o cookie do visitante original.
+    // Portanto, só pode usar a atribuição persistida quando aquele lead
+    // autorizou Marketing. Registros antigos sem esta marca são bloqueados.
+    if (metadata.marketingConsent !== true) {
+      await releaseClaim(dealId, {
+        metaPurchaseStatus: "SKIPPED",
+        metaPurchaseLastError:
+          "Consentimento de Marketing ausente ou revogado; Purchase não enviado.",
+      });
+      return "skipped";
+    }
+
     const value = deal.estimatedValue == null ? 0 : Number(deal.estimatedValue);
     if (!Number.isFinite(value) || value <= 0) {
       await releaseClaim(dealId, {
@@ -154,32 +167,34 @@ export async function sendMetaPurchaseForWonDeal(
       return "skipped";
     }
 
-    const metadata = metadataObject(deal.metadata);
     const eventId = `crm_purchase_${deal.id}`;
-    const dispatch = await sendMetaCapiStoredEvent({
-      eventName: "Purchase",
-      eventId,
-      eventTime: Math.floor((deal.wonAt ?? new Date()).getTime() / 1000),
-      eventSourceUrl:
-        metadataText(metadata, "pageUrl") ??
-        "https://leadforgedigital.com.br/crm-whatsapp-ia",
-      fallbackPath: "/crm-whatsapp-ia",
-      email: deal.client.email,
-      phone: deal.client.whatsapp,
-      fullName: deal.client.contactName ?? deal.client.companyName,
-      fbc: metadataText(metadata, "fbc"),
-      fbp: metadataText(metadata, "fbp"),
-      clientIpAddress: metadataText(metadata, "ip"),
-      clientUserAgent: metadataText(metadata, "userAgent"),
-      customData: {
-        currency: "BRL",
-        value,
-        content_name: deal.sitePackage.name,
-        content_ids: [deal.sitePackage.id],
-        content_type: "product",
-        order_id: deal.id,
+    const dispatch = await sendMetaCapiStoredEvent(
+      {
+        eventName: "Purchase",
+        eventId,
+        eventTime: Math.floor((deal.wonAt ?? new Date()).getTime() / 1000),
+        eventSourceUrl:
+          metadataText(metadata, "pageUrl") ??
+          "https://leadforgedigital.com.br/crm-whatsapp-ia",
+        fallbackPath: "/crm-whatsapp-ia",
+        email: deal.client.email,
+        phone: deal.client.whatsapp,
+        fullName: deal.client.contactName ?? deal.client.companyName,
+        fbc: metadataText(metadata, "fbc"),
+        fbp: metadataText(metadata, "fbp"),
+        clientIpAddress: metadataText(metadata, "ip"),
+        clientUserAgent: metadataText(metadata, "userAgent"),
+        customData: {
+          currency: "BRL",
+          value,
+          content_name: deal.sitePackage.name,
+          content_ids: [deal.sitePackage.id],
+          content_type: "product",
+          order_id: deal.id,
+        },
       },
-    });
+      true,
+    );
 
     if (dispatch.status === "sent") {
       await releaseClaim(dealId, {

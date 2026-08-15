@@ -10,18 +10,12 @@ export function CookiePreferences() {
   const { preferences, updatePreferences, hasConsent } = useCookieConsent();
 
   const handleAcceptAll = () => {
-    updatePreferences({
-      necessary: true,
-      analytics: true,
-      marketing: true,
-      functional: true,
-    });
+    updatePreferences({ analytics: true, marketing: true, functional: true });
     setIsOpen(false);
   };
 
   const handleRejectAll = () => {
     updatePreferences({
-      necessary: true,
       analytics: false,
       marketing: false,
       functional: false,
@@ -29,11 +23,11 @@ export function CookiePreferences() {
     setIsOpen(false);
   };
 
-  const togglePreference = (key: keyof typeof preferences) => {
-    if (key === "necessary") return; // Não pode ser desabilitado
-
+  const togglePreference = (key: "analytics" | "marketing" | "functional") => {
     updatePreferences({
-      ...preferences,
+      analytics: preferences.analytics,
+      marketing: preferences.marketing,
+      functional: preferences.functional,
       [key]: !preferences[key],
     });
   };
@@ -49,14 +43,22 @@ export function CookiePreferences() {
         className="flex items-center gap-2 text-xs"
       >
         <Cookie className="h-3 w-3" />
-        Cookies
+        Preferências de Cookies
       </Button>
 
       {isOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-zinc-800 rounded-2xl p-8 max-w-2xl w-full mx-4 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cookie-preferences-title"
+        >
+          <div className="mx-4 max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-8 dark:bg-zinc-800">
             <div className="flex items-center justify-between mb-6">
-              <h3 className="text-xl font-semibold text-zinc-900 dark:text-white flex items-center gap-2">
+              <h3
+                id="cookie-preferences-title"
+                className="text-xl font-semibold text-zinc-900 dark:text-white flex items-center gap-2"
+              >
                 <Settings className="h-5 w-5" />
                 Configurações de Cookies
               </h3>
@@ -64,6 +66,7 @@ export function CookiePreferences() {
                 variant="outline"
                 size="sm"
                 onClick={() => setIsOpen(false)}
+                aria-label="Fechar"
               >
                 ✕
               </Button>
@@ -71,7 +74,7 @@ export function CookiePreferences() {
 
             <div className="space-y-4 mb-6">
               {/* Cookies Necessários */}
-              <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-700 rounded-lg">
+              <div className="flex flex-col items-start justify-between gap-3 rounded-lg bg-zinc-50 p-4 sm:flex-row sm:items-center dark:bg-zinc-700">
                 <div className="flex-1">
                   <h4 className="font-medium text-zinc-900 dark:text-white">
                     Cookies Necessários
@@ -91,7 +94,7 @@ export function CookiePreferences() {
               </div>
 
               {/* Cookies de Analytics */}
-              <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-700 rounded-lg">
+              <div className="flex flex-col items-start justify-between gap-3 rounded-lg bg-zinc-50 p-4 sm:flex-row sm:items-center dark:bg-zinc-700">
                 <div className="flex-1">
                   <h4 className="font-medium text-zinc-900 dark:text-white">
                     Cookies de Analytics
@@ -101,7 +104,10 @@ export function CookiePreferences() {
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => togglePreference("analytics")}
+                  aria-label="Cookies de Analytics"
+                  aria-pressed={preferences.analytics}
                   className={`w-10 h-6 rounded-full flex items-center transition-colors ${
                     preferences.analytics
                       ? "bg-blue-500 justify-end"
@@ -113,7 +119,7 @@ export function CookiePreferences() {
               </div>
 
               {/* Cookies de Marketing */}
-              <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-700 rounded-lg">
+              <div className="flex flex-col items-start justify-between gap-3 rounded-lg bg-zinc-50 p-4 sm:flex-row sm:items-center dark:bg-zinc-700">
                 <div className="flex-1">
                   <h4 className="font-medium text-zinc-900 dark:text-white">
                     Cookies de Marketing
@@ -123,7 +129,10 @@ export function CookiePreferences() {
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => togglePreference("marketing")}
+                  aria-label="Cookies de Marketing"
+                  aria-pressed={preferences.marketing}
                   className={`w-10 h-6 rounded-full flex items-center transition-colors ${
                     preferences.marketing
                       ? "bg-blue-500 justify-end"
@@ -135,7 +144,7 @@ export function CookiePreferences() {
               </div>
 
               {/* Cookies Funcionais */}
-              <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-700 rounded-lg">
+              <div className="flex flex-col items-start justify-between gap-3 rounded-lg bg-zinc-50 p-4 sm:flex-row sm:items-center dark:bg-zinc-700">
                 <div className="flex-1">
                   <h4 className="font-medium text-zinc-900 dark:text-white">
                     Cookies Funcionais
@@ -145,7 +154,10 @@ export function CookiePreferences() {
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => togglePreference("functional")}
+                  aria-label="Cookies Funcionais"
+                  aria-pressed={preferences.functional}
                   className={`w-10 h-6 rounded-full flex items-center transition-colors ${
                     preferences.functional
                       ? "bg-blue-500 justify-end"

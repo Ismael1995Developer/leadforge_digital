@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { isMetaBrowserTrackingAllowed } from "./metaEnvironment";
+import { hasLiveMarketingConsent } from "@/features/cookies/lib/cookieConsent";
 
 /** Registra PageView nas navegações do App Router sem duplicar o carregamento inicial. */
 export function MetaPageView() {
@@ -16,7 +17,11 @@ export function MetaPageView() {
       firstRender.current = false;
       return;
     }
-    if (!isMetaBrowserTrackingAllowed() || typeof window.fbq !== "function") {
+    if (
+      !isMetaBrowserTrackingAllowed() ||
+      !hasLiveMarketingConsent() ||
+      typeof window.fbq !== "function"
+    ) {
       return;
     }
     window.fbq("track", "PageView");

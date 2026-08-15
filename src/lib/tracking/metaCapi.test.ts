@@ -3,11 +3,22 @@ import { NextRequest } from "next/server";
 import { sendMetaCapiLeadEvent, sendMetaCapiStoredEvent } from "./metaCapi";
 import { sha256Hex } from "./metaCapiHash";
 
+const CONSENT_COOKIE = `lfd_cookie_consent=${encodeURIComponent(
+  JSON.stringify({
+    necessary: true,
+    analytics: true,
+    marketing: true,
+    functional: true,
+    version: 1,
+    timestamp: "2026-01-01T00:00:00.000Z",
+  }),
+)}`;
+
 function fakeRequest(): NextRequest {
   return new NextRequest("https://leadforgedigital.com.br/diagnostico", {
     headers: {
       "user-agent": "vitest-agent",
-      cookie: "_fbp=fb.1.111.222; _fbc=fb.1.111.333",
+      cookie: `_fbp=fb.1.111.222; _fbc=fb.1.111.333; ${CONSENT_COOKIE}`,
     },
   });
 }
@@ -33,6 +44,38 @@ describe("sendMetaCapiLeadEvent", () => {
       email: "a@b.com",
     });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("não chama fetch sem consentimento de cookies de Marketing", async () => {
+    const request = new NextRequest(
+      "https://leadforgedigital.com.br/diagnostico",
+      { headers: { "user-agent": "vitest-agent" } }, // sem o cookie de consentimento
+    );
+    await sendMetaCapiLeadEvent(request, {
+      eventId: "no-consent",
+      eventSourceUrl: "https://leadforgedigital.com.br/diagnostico",
+      email: "a@b.com",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("exige o consentimento persistido para sendMetaCapiStoredEvent", async () => {
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    });
+    const input = {
+      eventName: "Purchase" as const,
+      eventId: "stored-consent-check",
+      eventSourceUrl: "https://leadforgedigital.com.br/crm-whatsapp-ia",
+    };
+    const blocked = await sendMetaCapiStoredEvent(input, false);
+    expect(blocked.status).toBe("skipped");
+    expect(fetch).not.toHaveBeenCalled();
+
+    const result = await sendMetaCapiStoredEvent(input, true);
+    expect(result.status).toBe("sent");
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("monta o payload correto e nunca envia PII em texto claro", async () => {
@@ -206,6 +249,7 @@ describe("sendMetaCapiLeadEvent", () => {
       {
         headers: {
           referer: "https://leadforgedigital.com.br/?fbclid=click-123",
+          cookie: CONSENT_COOKIE,
         },
       },
     );
@@ -226,26 +270,29 @@ describe("sendMetaCapiLeadEvent", () => {
       json: async () => ({}),
     });
 
-    const result = await sendMetaCapiStoredEvent({
-      eventName: "Purchase",
-      eventId: "crm_purchase_deal-1",
-      eventTime: 1_755_097_408,
-      eventSourceUrl:
-        "https://leadforgedigital.com.br/crm-whatsapp-ia?utm_source=facebook",
-      fallbackPath: "/crm-whatsapp-ia",
-      email: "cliente@empresa.com",
-      phone: "(54) 99999-0000",
-      fullName: "Cliente Teste",
-      fbc: "fb.1.1755097408.click-123",
-      fbp: "fb.1.1755097408.987654321",
-      clientIpAddress: "203.0.113.10",
-      clientUserAgent: "lead-browser",
-      customData: {
-        currency: "BRL",
-        value: 132,
-        content_name: "LeadForge Presence",
+    const result = await sendMetaCapiStoredEvent(
+      {
+        eventName: "Purchase",
+        eventId: "crm_purchase_deal-1",
+        eventTime: 1_755_097_408,
+        eventSourceUrl:
+          "https://leadforgedigital.com.br/crm-whatsapp-ia?utm_source=facebook",
+        fallbackPath: "/crm-whatsapp-ia",
+        email: "cliente@empresa.com",
+        phone: "(54) 99999-0000",
+        fullName: "Cliente Teste",
+        fbc: "fb.1.1755097408.click-123",
+        fbp: "fb.1.1755097408.987654321",
+        clientIpAddress: "203.0.113.10",
+        clientUserAgent: "lead-browser",
+        customData: {
+          currency: "BRL",
+          value: 132,
+          content_name: "LeadForge Presence",
+        },
       },
-    });
+      true,
+    );
 
     expect(result.status).toBe("sent");
     const call = (fetch as unknown as ReturnType<typeof vi.fn>).mock

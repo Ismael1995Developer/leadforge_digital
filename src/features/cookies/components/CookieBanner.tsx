@@ -3,160 +3,122 @@
 import { useState, useEffect } from "react";
 import { Cookie, X, Settings, Check } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
+import { useCookieConsent } from "../../../hooks/useCookieConsent";
 
-interface CookiePreferences {
-  necessary: boolean;
-  analytics: boolean;
-  marketing: boolean;
-  functional: boolean;
-}
-
+/**
+ * Banner de consentimento (LGPD). Estrutura técnica de referência: projeto
+ * UltraTech Sistemas (banner fixo + painel de categorias inline + persistido
+ * em cookie pra também valer no servidor) — texto e categorias adaptados
+ * para a LeadForge Digital, sem reaproveitar identidade visual/copy da
+ * UltraTech.
+ *
+ * Some sempre que já existir uma decisão salva (`hasConsent`); reaberto
+ * pelo link "Preferências de Cookies" no rodapé (`CookiePreferences`).
+ */
 export function CookieBanner() {
-  const [isVisible, setIsVisible] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [showPreferences, setShowPreferences] = useState(false);
-  const [preferences, setPreferences] = useState<CookiePreferences>({
-    necessary: true, // Sempre true, não pode ser desabilitado
+  const [draft, setDraft] = useState({
     analytics: false,
     marketing: false,
     functional: false,
   });
+  const { hasConsent, updatePreferences } = useCookieConsent();
 
   useEffect(() => {
-    // Marcar como montado no cliente
     setIsMounted(true);
-
-    // Verificar se estamos no cliente antes de acessar localStorage
-    if (typeof window !== "undefined") {
-      // Verificar se o usuário já fez uma escolha
-      const cookieConsent = localStorage.getItem("cookieConsent");
-      if (!cookieConsent) {
-        // Pequeno delay para evitar problemas de hidratação
-        setTimeout(() => {
-          setIsVisible(true);
-        }, 100);
-      }
-    }
   }, []);
 
-  const handleAcceptAll = () => {
-    const allPreferences = {
-      necessary: true,
-      analytics: true,
-      marketing: true,
-      functional: true,
-    };
-
-    setPreferences(allPreferences);
-    savePreferences(allPreferences);
-    setIsVisible(false);
-  };
-
-  const handleRejectAll = () => {
-    const minimalPreferences = {
-      necessary: true,
-      analytics: false,
-      marketing: false,
-      functional: false,
-    };
-
-    setPreferences(minimalPreferences);
-    savePreferences(minimalPreferences);
-    setIsVisible(false);
-  };
-
-  const handleSavePreferences = () => {
-    savePreferences(preferences);
-    setIsVisible(false);
+  const acceptAll = () => {
+    updatePreferences({ analytics: true, marketing: true, functional: true });
     setShowPreferences(false);
   };
 
-  const savePreferences = (prefs: CookiePreferences) => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem("cookieConsent", JSON.stringify(prefs));
-      localStorage.setItem("cookieConsentDate", new Date().toISOString());
-    }
-
-    // Aqui você pode implementar a lógica para ativar/desativar cookies
-    // baseado nas preferências do usuário
-    if (prefs.analytics) {
-      // Ativar Google Analytics
-      console.log("Analytics cookies ativados");
-    }
-
-    if (prefs.marketing) {
-      // Ativar cookies de marketing
-      console.log("Marketing cookies ativados");
-    }
-
-    if (prefs.functional) {
-      // Ativar cookies funcionais
-      console.log("Functional cookies ativados");
-    }
+  const rejectOptional = () => {
+    updatePreferences({
+      analytics: false,
+      marketing: false,
+      functional: false,
+    });
+    setShowPreferences(false);
   };
 
-  const togglePreference = (key: keyof CookiePreferences) => {
-    if (key === "necessary") return; // Não pode ser desabilitado
-
-    setPreferences((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
+  const savePreferences = () => {
+    updatePreferences(draft);
+    setShowPreferences(false);
   };
 
-  // Não renderizar até estar montado no cliente (evita problemas de hidratação)
-  if (!isMounted || !isVisible) return null;
+  const toggleDraft = (key: keyof typeof draft) =>
+    setDraft((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  // Não renderiza até montar no cliente (evita hidratação divergente) nem
+  // quando já existe uma decisão salva.
+  if (!isMounted || hasConsent) return null;
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-[100] p-4">
-      <div className="max-w-6xl mx-auto">
-        <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-700 p-6">
+      <div className="mx-auto max-w-6xl">
+        <div className="max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl sm:p-6 dark:border-zinc-700 dark:bg-zinc-900">
           {!showPreferences ? (
-            // Banner principal
-            <div className="flex flex-col lg:flex-row items-start lg:items-center gap-4">
-              <div className="flex items-center gap-3 flex-1">
-                <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full flex items-center justify-center flex-shrink-0">
+            <div className="flex flex-col items-start gap-4 lg:flex-row lg:items-center">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-orange-500 to-orange-400">
                   <Cookie className="h-6 w-6 text-white" />
                 </div>
-                <div className="flex-1">
-                  <h3 className="text-lg font-semibold text-zinc-900 dark:text-white mb-1">
-                    🍪 Usamos cookies para melhorar sua experiência
+                <div className="min-w-0 flex-1">
+                  <h3 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-white">
+                    Sua privacidade é importante para nós
                   </h3>
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                    Utilizamos cookies essenciais e opcionais para personalizar
-                    conteúdo, analisar tráfego e melhorar nossos serviços. Você
-                    pode escolher quais tipos de cookies aceitar.
+                    Utilizamos cookies e tecnologias semelhantes para melhorar
+                    sua experiência, analisar o desempenho do site e, mediante
+                    sua autorização, personalizar anúncios e mensurar campanhas.
+                    Você pode aceitar todos os cookies, rejeitar os opcionais ou
+                    configurar suas preferências. Consulte também nossa{" "}
+                    <a
+                      href="/politicas/privacidade"
+                      className="font-medium text-orange-600 underline underline-offset-2 hover:text-orange-700"
+                    >
+                      Política de Privacidade
+                    </a>
+                    .
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+              <div className="flex w-full flex-col gap-3 sm:flex-row lg:w-auto">
                 <Button
                   variant="outline"
-                  onClick={() => setShowPreferences(true)}
+                  onClick={() => {
+                    setDraft({
+                      analytics: false,
+                      marketing: false,
+                      functional: false,
+                    });
+                    setShowPreferences(true);
+                  }}
                   className="flex items-center gap-2"
                 >
                   <Settings className="h-4 w-4" />
-                  Personalizar
+                  Configurar preferências
                 </Button>
                 <Button
                   variant="outline"
-                  onClick={handleRejectAll}
+                  onClick={rejectOptional}
                   className="text-zinc-600 dark:text-zinc-400"
                 >
-                  Rejeitar Todos
+                  Rejeitar opcionais
                 </Button>
                 <Button
                   variant="gradient"
-                  onClick={handleAcceptAll}
-                  className="bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600"
+                  onClick={acceptAll}
+                  className="bg-gradient-to-r from-orange-500 to-orange-400 hover:from-orange-600 hover:to-orange-500"
                 >
-                  Aceitar Todos
+                  Aceitar todos
                 </Button>
               </div>
             </div>
           ) : (
-            // Painel de preferências
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <h3 className="text-xl font-semibold text-zinc-900 dark:text-white">
@@ -166,124 +128,108 @@ export function CookieBanner() {
                   variant="outline"
                   size="sm"
                   onClick={() => setShowPreferences(false)}
+                  aria-label="Fechar"
                 >
                   <X className="h-4 w-4" />
                 </Button>
               </div>
 
               <div className="space-y-4">
-                {/* Cookies Necessários */}
-                <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-800 rounded-lg">
-                  <div className="flex-1">
-                    <h4 className="font-medium text-zinc-900 dark:text-white">
-                      Cookies Necessários
-                    </h4>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Essenciais para o funcionamento básico do site. Não podem
-                      ser desabilitados.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-10 h-6 bg-green-500 rounded-full flex items-center justify-end px-1">
-                      <div className="w-4 h-4 bg-white rounded-full"></div>
-                    </div>
-                    <span className="text-sm text-green-600 dark:text-green-400 font-medium">
-                      Sempre Ativo
-                    </span>
-                  </div>
-                </div>
-
-                {/* Cookies de Analytics */}
-                <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-800 rounded-lg">
-                  <div className="flex-1">
-                    <h4 className="font-medium text-zinc-900 dark:text-white">
-                      Cookies de Analytics
-                    </h4>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Nos ajudam a entender como você usa o site para melhorar a
-                      experiência.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => togglePreference("analytics")}
-                    className={`w-10 h-6 rounded-full flex items-center transition-colors ${
-                      preferences.analytics
-                        ? "bg-blue-500 justify-end"
-                        : "bg-zinc-300 dark:bg-zinc-600 justify-start"
-                    }`}
-                  >
-                    <div className="w-4 h-4 bg-white rounded-full mx-1"></div>
-                  </button>
-                </div>
-
-                {/* Cookies de Marketing */}
-                <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-800 rounded-lg">
-                  <div className="flex-1">
-                    <h4 className="font-medium text-zinc-900 dark:text-white">
-                      Cookies de Marketing
-                    </h4>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Usados para personalizar anúncios e medir a eficácia de
-                      campanhas.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => togglePreference("marketing")}
-                    className={`w-10 h-6 rounded-full flex items-center transition-colors ${
-                      preferences.marketing
-                        ? "bg-blue-500 justify-end"
-                        : "bg-zinc-300 dark:bg-zinc-600 justify-start"
-                    }`}
-                  >
-                    <div className="w-4 h-4 bg-white rounded-full mx-1"></div>
-                  </button>
-                </div>
-
-                {/* Cookies Funcionais */}
-                <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-800 rounded-lg">
-                  <div className="flex-1">
-                    <h4 className="font-medium text-zinc-900 dark:text-white">
-                      Cookies Funcionais
-                    </h4>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Permitem funcionalidades avançadas e personalização da
-                      experiência.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => togglePreference("functional")}
-                    className={`w-10 h-6 rounded-full flex items-center transition-colors ${
-                      preferences.functional
-                        ? "bg-blue-500 justify-end"
-                        : "bg-zinc-300 dark:bg-zinc-600 justify-start"
-                    }`}
-                  >
-                    <div className="w-4 h-4 bg-white rounded-full mx-1"></div>
-                  </button>
-                </div>
+                <CategoryRow
+                  title="Cookies Necessários"
+                  description="Essenciais para o funcionamento básico do site (sessão, segurança). Não podem ser desabilitados."
+                  locked
+                />
+                <CategoryRow
+                  title="Análise"
+                  description="Nos ajudam a entender como o site é usado, para melhorar a experiência."
+                  checked={draft.analytics}
+                  onToggle={() => toggleDraft("analytics")}
+                />
+                <CategoryRow
+                  title="Marketing"
+                  description="Meta Pixel e tecnologias de remarketing — personalizam anúncios e medem a eficácia de campanhas."
+                  checked={draft.marketing}
+                  onToggle={() => toggleDraft("marketing")}
+                />
+                <CategoryRow
+                  title="Funcionais"
+                  description="Lembram preferências e personalizações da sua experiência no site."
+                  checked={draft.functional}
+                  onToggle={() => toggleDraft("functional")}
+                />
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-zinc-200 dark:border-zinc-700">
+              <div className="flex flex-col gap-3 border-t border-zinc-200 pt-4 sm:flex-row dark:border-zinc-700">
                 <Button
                   variant="outline"
-                  onClick={handleRejectAll}
+                  onClick={rejectOptional}
                   className="flex-1"
                 >
-                  Rejeitar Todos
+                  Rejeitar opcionais
                 </Button>
                 <Button
                   variant="gradient"
-                  onClick={handleSavePreferences}
-                  className="flex-1 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600"
+                  onClick={savePreferences}
+                  className="flex-1 bg-gradient-to-r from-orange-500 to-orange-400 hover:from-orange-600 hover:to-orange-500"
                 >
-                  <Check className="h-4 w-4 mr-2" />
-                  Salvar Preferências
+                  <Check className="mr-2 h-4 w-4" />
+                  Salvar preferências
                 </Button>
               </div>
             </div>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function CategoryRow({
+  title,
+  description,
+  locked,
+  checked,
+  onToggle,
+}: {
+  title: string;
+  description: string;
+  locked?: boolean;
+  checked?: boolean;
+  onToggle?: () => void;
+}) {
+  return (
+    <div className="flex flex-col items-start justify-between gap-3 rounded-lg bg-zinc-50 p-4 sm:flex-row sm:items-center dark:bg-zinc-800">
+      <div className="flex-1 pr-4">
+        <h4 className="font-medium text-zinc-900 dark:text-white">{title}</h4>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          {description}
+        </p>
+      </div>
+      {locked ? (
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="flex h-6 w-10 items-center justify-end rounded-full bg-green-500 px-1">
+            <div className="h-4 w-4 rounded-full bg-white" />
+          </div>
+          <span className="text-sm font-medium text-green-600 dark:text-green-400">
+            Sempre ativo
+          </span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-pressed={checked}
+          aria-label={title}
+          className={`flex h-6 w-10 items-center rounded-full transition-colors ${
+            checked
+              ? "justify-end bg-orange-500"
+              : "justify-start bg-zinc-300 dark:bg-zinc-600"
+          }`}
+        >
+          <div className="mx-1 h-4 w-4 rounded-full bg-white" />
+        </button>
+      )}
     </div>
   );
 }

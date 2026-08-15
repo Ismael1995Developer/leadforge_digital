@@ -5,6 +5,7 @@ import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
 import { SitePackageLeadDialogProvider } from "@/components/shared/SitePackageLeadDialogProvider";
 import { AppProviders } from "@/components/shared/AppProviders";
 import { GoogleAnalytics, MetaPixel, META_VERIFICATIONS } from "@/lib/tracking";
+import { CookieBanner } from "@/features/cookies/components";
 import {
   EMPRESA,
   SITE_URL,
@@ -139,6 +140,7 @@ export default function RootLayout({
         />
         <GoogleAnalytics />
         <MetaPixel />
+        <CookieBanner />
       </body>
     </html>
   );

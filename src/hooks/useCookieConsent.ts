@@ -1,74 +1,68 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  COOKIE_CONSENT_CHANGE_EVENT,
+  COOKIE_CONSENT_NAME,
+  COOKIE_CONSENT_VERSION,
+  readConsentFromDocumentCookie,
+  writeConsentToDocumentCookie,
+  type CookieConsentCategories,
+  type CookieConsentValue,
+} from "@/features/cookies/lib/cookieConsent";
 
-export interface CookiePreferences {
-  necessary: boolean;
-  analytics: boolean;
-  marketing: boolean;
-  functional: boolean;
-}
+export type { CookieConsentValue as CookiePreferences };
+
+const DEFAULT_PREFERENCES: CookieConsentValue = {
+  necessary: true,
+  analytics: false,
+  marketing: false,
+  functional: false,
+  version: COOKIE_CONSENT_VERSION,
+  timestamp: "",
+};
 
 export function useCookieConsent() {
-  const [preferences, setPreferences] = useState<CookiePreferences>({
-    necessary: true,
-    analytics: false,
-    marketing: false,
-    functional: false,
-  });
+  const [preferences, setPreferences] =
+    useState<CookieConsentValue>(DEFAULT_PREFERENCES);
   const [hasConsent, setHasConsent] = useState(false);
 
-  useEffect(() => {
-    // Verificar se estamos no cliente antes de acessar localStorage
-    if (typeof window !== "undefined") {
-      // Carregar preferências salvas
-      const savedConsent = localStorage.getItem("cookieConsent");
-      if (savedConsent) {
-        try {
-          const parsedPreferences = JSON.parse(savedConsent);
-          setPreferences(parsedPreferences);
-          setHasConsent(true);
-        } catch (error) {
-          console.error("Erro ao carregar preferências de cookies:", error);
-        }
-      }
-    }
+  const sync = useCallback(() => {
+    const saved = readConsentFromDocumentCookie();
+    setPreferences(saved ?? DEFAULT_PREFERENCES);
+    setHasConsent(saved !== null);
   }, []);
 
-  const updatePreferences = (newPreferences: CookiePreferences) => {
-    setPreferences(newPreferences);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("cookieConsent", JSON.stringify(newPreferences));
-      localStorage.setItem("cookieConsentDate", new Date().toISOString());
-    }
+  useEffect(() => {
+    sync();
+    window.addEventListener(COOKIE_CONSENT_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(COOKIE_CONSENT_CHANGE_EVENT, sync);
+  }, [sync]);
+
+  const updatePreferences = (categories: CookieConsentCategories) => {
+    const value = writeConsentToDocumentCookie(categories);
+    setPreferences(value);
     setHasConsent(true);
   };
 
   const clearConsent = () => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("cookieConsent");
-      localStorage.removeItem("cookieConsentDate");
-    }
-    setPreferences({
-      necessary: true,
+    writeConsentToDocumentCookie({
       analytics: false,
       marketing: false,
       functional: false,
     });
+    // Expira o cookie (não basta salvar "tudo falso": o visitante volta a
+    // ver o banner até decidir de novo).
+    if (typeof document !== "undefined") {
+      document.cookie = `${COOKIE_CONSENT_NAME}=;expires=Thu, 01 Jan 1970 00:00:00 UTC;path=/;`;
+    }
+    setPreferences(DEFAULT_PREFERENCES);
     setHasConsent(false);
   };
 
-  const hasAnalyticsConsent = () => {
-    return preferences.analytics;
-  };
-
-  const hasMarketingConsent = () => {
-    return preferences.marketing;
-  };
-
-  const hasFunctionalConsent = () => {
-    return preferences.functional;
-  };
+  const hasAnalyticsConsent = () => preferences.analytics;
+  const hasMarketingConsent = () => preferences.marketing;
+  const hasFunctionalConsent = () => preferences.functional;
 
   return {
     preferences,

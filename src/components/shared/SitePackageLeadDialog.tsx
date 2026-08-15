@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
 import { maskPhone, maskCpfCnpj } from "@/utils/masks";
@@ -18,7 +18,7 @@ interface FormState {
   nome: string;
   whatsapp: string;
   email: string;
-  personType: PersonType;
+  personType: PersonType | "";
   cpfCnpj: string;
   /** Honeypot. */
   website: string;
@@ -28,7 +28,7 @@ const EMPTY: FormState = {
   nome: "",
   whatsapp: "",
   email: "",
-  personType: "PF",
+  personType: "",
   cpfCnpj: "",
   website: "",
 };
@@ -80,7 +80,7 @@ function Field({
 /**
  * Formulário de captura antes do checkout/trial de um pacote público
  * (Combos Site). Mesmo padrão visual/UX do LeadDialog genérico, mas com
- * CPF/CNPJ (exigido pro checkout Mercado Pago) e ramificação pós-envio pelo
+ * CPF/CNPJ opcional e ramificação pós-envio pelo
  * ctaType do pacote: TRIAL redireciona pro link já existente do botão;
  * MERCADO_PAGO leva pro checkout interno; PROPOSAL só confirma o recebimento.
  */
@@ -100,6 +100,7 @@ export function SitePackageLeadDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<"proposal" | "redirecting" | null>(null);
+  const eventIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -118,6 +119,7 @@ export function SitePackageLeadDialog({
         setData(EMPTY);
         setError(null);
         setDone(null);
+        eventIdRef.current = null;
       }, 200);
       return () => clearTimeout(t);
     }
@@ -132,14 +134,24 @@ export function SitePackageLeadDialog({
     e.preventDefault();
     if (submitting || !pkg) return;
 
-    if (!isValidCpfCnpj(data.cpfCnpj, data.personType)) {
+    if (!data.personType) {
+      setError("Selecione Pessoa Física ou Pessoa Jurídica.");
+      return;
+    }
+
+    // CPF/CNPJ é opcional; quando preenchido, o documento ainda precisa ser
+    // válido para o tipo de pessoa escolhido.
+    if (data.cpfCnpj.trim() && !isValidCpfCnpj(data.cpfCnpj, data.personType)) {
       setError(data.personType === "PJ" ? "CNPJ inválido." : "CPF inválido.");
       return;
     }
 
     setSubmitting(true);
     setError(null);
-    const eventId = crypto.randomUUID();
+    // Mantém o mesmo id se a resposta se perder e o visitante tentar de novo:
+    // a Meta consegue deduplicar também o retry do mesmo envio.
+    const eventId = eventIdRef.current ?? crypto.randomUUID();
+    eventIdRef.current = eventId;
     try {
       const res = await fetch("/api/public/site-packages/lead", {
         method: "POST",
@@ -180,6 +192,17 @@ export function SitePackageLeadDialog({
             currency: json.currency ?? "BRL",
           },
           json.checkoutEventId,
+        );
+      }
+      if (json.startTrialEventId) {
+        trackFbqEvent(
+          "StartTrial",
+          {
+            content_name: json.contentName ?? pkg.name,
+            content_ids: [json.contentId ?? pkg.id],
+            content_type: "product",
+          },
+          json.startTrialEventId,
         );
       }
 
@@ -303,12 +326,16 @@ export function SitePackageLeadDialog({
               </Field>
             </div>
 
-            <Field label="Você é" required>
+            <fieldset className="block">
+              <legend className="mb-1 block text-xs font-medium text-gray-600">
+                Você é<span className="ml-0.5 text-orange-500">*</span>
+              </legend>
               <div className="grid grid-cols-2 gap-2">
                 {(["PF", "PJ"] as PersonType[]).map((p) => (
                   <button
                     key={p}
                     type="button"
+                    aria-pressed={data.personType === p}
                     onClick={() => {
                       set("personType", p);
                       set("cpfCnpj", maskCpfCnpj(data.cpfCnpj, p));
@@ -319,29 +346,39 @@ export function SitePackageLeadDialog({
                         : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
                     }`}
                   >
-                    {p === "PF" ? "Pessoa Física" : "CNPJ (empresa)"}
+                    {p === "PF" ? "Pessoa Física" : "Pessoa Jurídica"}
                   </button>
                 ))}
               </div>
-            </Field>
+            </fieldset>
 
-            <Field label={data.personType === "PJ" ? "CNPJ" : "CPF"} required>
-              <input
-                value={data.cpfCnpj}
-                onChange={(e) =>
-                  set("cpfCnpj", maskCpfCnpj(e.target.value, data.personType))
-                }
-                placeholder={
+            {data.personType && (
+              <Field
+                label={
                   data.personType === "PJ"
-                    ? "00.000.000/0000-00"
-                    : "000.000.000-00"
+                    ? "CNPJ (opcional)"
+                    : "CPF (opcional)"
                 }
-                required
-                inputMode="numeric"
-                maxLength={20}
-                className={inputCls}
-              />
-            </Field>
+              >
+                <input
+                  value={data.cpfCnpj}
+                  onChange={(e) =>
+                    set(
+                      "cpfCnpj",
+                      maskCpfCnpj(e.target.value, data.personType || undefined),
+                    )
+                  }
+                  placeholder={
+                    data.personType === "PJ"
+                      ? "00.000.000/0000-00"
+                      : "000.000.000-00"
+                  }
+                  inputMode="numeric"
+                  maxLength={20}
+                  className={inputCls}
+                />
+              </Field>
+            )}
 
             <input
               type="text"

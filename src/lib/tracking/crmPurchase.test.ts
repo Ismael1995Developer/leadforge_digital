@@ -38,6 +38,7 @@ function wonSitePackageDeal(overrides: Record<string, unknown> = {}) {
     estimatedValue: 132,
     wonAt: new Date("2026-08-12T20:00:00.000Z"),
     metadata: {
+      marketingConsent: true,
       pageUrl: "https://leadforgedigital.com.br/crm-whatsapp-ia",
       fbc: "fb.1.1755097408.click-123",
       fbp: "fb.1.1755097408.987654321",
@@ -86,6 +87,7 @@ describe("sendMetaPurchaseForWonDeal", () => {
           order_id: "deal-1",
         }),
       }),
+      true,
     );
     expect(update).toHaveBeenCalledWith({
       where: { id: "deal-1" },
@@ -107,6 +109,31 @@ describe("sendMetaPurchaseForWonDeal", () => {
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ metaPurchaseStatus: "SKIPPED" }),
+      }),
+    );
+  });
+
+  it("não envia Purchase sem consentimento de Marketing persistido", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+    findUnique.mockResolvedValue(
+      wonSitePackageDeal({
+        metadata: {
+          marketingConsent: false,
+          pageUrl: "https://leadforgedigital.com.br/crm-whatsapp-ia",
+        },
+      }),
+    );
+
+    await expect(sendMetaPurchaseForWonDeal("deal-1")).resolves.toBe("skipped");
+    expect(sendStored).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          metaPurchaseStatus: "SKIPPED",
+          metaPurchaseLastError: expect.stringContaining(
+            "Consentimento de Marketing",
+          ),
+        }),
       }),
     );
   });
@@ -189,6 +216,7 @@ describe("sendMetaPurchaseForWonDeal", () => {
     );
     expect(sendStored).toHaveBeenCalledWith(
       expect.objectContaining({ eventId: "crm_purchase_deal-1" }),
+      true,
     );
   });
 

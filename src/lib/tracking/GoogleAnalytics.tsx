@@ -1,5 +1,18 @@
+"use client";
+
 import Script from "next/script";
+import { useEffect, useState } from "react";
 import { GA_TRACKING_ID } from "./config";
+import {
+  COOKIE_CONSENT_CHANGE_EVENT,
+  hasLiveAnalyticsConsent,
+} from "@/features/cookies/lib/cookieConsent";
+
+declare global {
+  interface Window {
+    gtag?: (...args: unknown[]) => void;
+  }
+}
 
 /**
  * Google Analytics Component
@@ -14,10 +27,32 @@ import { GA_TRACKING_ID } from "./config";
  * Com lazyOnload o script só entra depois do load da página, fora do caminho
  * crítico. O rastreamento segue idêntico: o gtag('config') continua disparando
  * o pageview, só que alguns instantes mais tarde.
+ *
+ * Só injeta o script com consentimento da categoria Análise (ver
+ * `src/features/cookies`) — mesmo padrão de gate ao vivo do MetaPixel.tsx.
  */
 export function GoogleAnalytics() {
-  // Não renderiza se não houver ID configurado
-  if (!GA_TRACKING_ID || GA_TRACKING_ID === "G-XXXXXXXXXX") {
+  const [analyticsAllowed, setAnalyticsAllowed] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      const allowed = hasLiveAnalyticsConsent();
+      setAnalyticsAllowed(allowed);
+      window.gtag?.("consent", "update", {
+        analytics_storage: allowed ? "granted" : "denied",
+      });
+    };
+    sync();
+    window.addEventListener(COOKIE_CONSENT_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(COOKIE_CONSENT_CHANGE_EVENT, sync);
+  }, []);
+
+  // Não renderiza se não houver ID configurado nem sem consentimento.
+  if (
+    !GA_TRACKING_ID ||
+    GA_TRACKING_ID === "G-XXXXXXXXXX" ||
+    !analyticsAllowed
+  ) {
     return null;
   }
 

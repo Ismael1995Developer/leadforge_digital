@@ -48,6 +48,7 @@ export interface SitePackageLeadInput {
   pageUrl?: string;
   ip?: string;
   userAgent?: string;
+  marketingConsent: boolean;
 }
 
 export interface SitePackageLeadResult {
@@ -129,10 +130,19 @@ export async function submitSitePackageLead(
       !Array.isArray(recentDuplicate.metadata)
         ? (recentDuplicate.metadata as Record<string, unknown>)
         : {};
-    const enrichedMetadata = { ...existingMetadata };
-    if (input.fbc && !enrichedMetadata.fbc) enrichedMetadata.fbc = input.fbc;
-    if (input.fbp && !enrichedMetadata.fbp) enrichedMetadata.fbp = input.fbp;
+    const enrichedMetadata: Record<string, unknown> = {
+      ...existingMetadata,
+      marketingConsent: input.marketingConsent,
+    };
+    if (input.marketingConsent) {
+      if (input.fbc && !enrichedMetadata.fbc) enrichedMetadata.fbc = input.fbc;
+      if (input.fbp && !enrichedMetadata.fbp) enrichedMetadata.fbp = input.fbp;
+    } else {
+      delete enrichedMetadata.fbc;
+      delete enrichedMetadata.fbp;
+    }
     if (
+      enrichedMetadata.marketingConsent !== existingMetadata.marketingConsent ||
       enrichedMetadata.fbc !== existingMetadata.fbc ||
       enrichedMetadata.fbp !== existingMetadata.fbp
     ) {
@@ -193,8 +203,9 @@ export async function submitSitePackageLead(
         pageUrl: input.pageUrl ?? null,
         ip: input.ip ?? null,
         userAgent: input.userAgent ?? null,
-        fbc: input.fbc ?? null,
-        fbp: input.fbp ?? null,
+        marketingConsent: input.marketingConsent,
+        fbc: input.marketingConsent ? (input.fbc ?? null) : null,
+        fbp: input.marketingConsent ? (input.fbp ?? null) : null,
       } as Prisma.InputJsonValue,
     },
   });

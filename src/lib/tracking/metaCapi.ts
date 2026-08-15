@@ -20,6 +20,7 @@ import {
   hashEmailForCapi,
   hashNameForCapi,
 } from "./metaCapiHash";
+import { hasMarketingConsentFromRequest } from "@/features/cookies/lib/cookieConsent";
 
 export type MetaCapiEventName =
   | "Lead"
@@ -72,6 +73,8 @@ interface CapiRequestContext {
   userAgent?: string | null;
   fbc?: string | null;
   fbp?: string | null;
+  /** Decisão real lida da requisição ou persistida com o lead original. */
+  marketingConsent: boolean;
 }
 
 let warnedNotConfigured = false;
@@ -90,6 +93,7 @@ function requestContext(req: NextRequest): CapiRequestContext {
     userAgent: req.headers.get("user-agent"),
     fbc: req.cookies.get("_fbc")?.value,
     fbp: req.cookies.get("_fbp")?.value,
+    marketingConsent: hasMarketingConsentFromRequest(req),
   };
 }
 
@@ -123,12 +127,14 @@ export async function sendMetaCapiEvent(
  */
 export async function sendMetaCapiStoredEvent(
   input: CapiEventInput,
+  marketingConsent: boolean,
 ): Promise<MetaCapiDispatchResult> {
   return dispatchMetaCapiEvent(
     {
       requestUrl:
         "https://leadforgedigital.com.br/api/painel/crm/meta-conversion",
       referer: input.eventSourceUrl,
+      marketingConsent,
     },
     input,
   );
@@ -170,6 +176,17 @@ async function dispatchMetaCapiEvent(
     console.info("[Meta CAPI] Evento ignorado fora dos domínios de produção.", {
       eventName: input.eventName,
     });
+    return { status: "skipped" };
+  }
+
+  // `false` cobre tanto "recusou" quanto "ainda não decidiu". Eventos
+  // posteriores, como Purchase no CRM, recebem a decisão persistida com o
+  // lead original e passam pelo mesmo gate.
+  if (!context.marketingConsent) {
+    console.info(
+      "[Meta CAPI] Evento ignorado — sem consentimento de cookies de Marketing.",
+      { eventName: input.eventName },
+    );
     return { status: "skipped" };
   }
 

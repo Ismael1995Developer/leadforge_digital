@@ -65,6 +65,7 @@ next-env.d.ts
 /src/app/dev/package.json.lock.lock.lock.lock.lock
 # Claude Code — overrides locais (não commitar)
 .claude/settings.local.json
+.mcp.json
 
 # Uploads locais (volume em produção)
 /uploads/

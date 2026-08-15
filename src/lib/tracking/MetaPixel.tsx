@@ -1,7 +1,13 @@
+"use client";
+
 import Script from "next/script";
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { META_PIXEL_ID } from "./config";
 import { MetaPageView } from "./MetaPageView";
+import {
+  COOKIE_CONSENT_CHANGE_EVENT,
+  hasLiveMarketingConsent,
+} from "@/features/cookies/lib/cookieConsent";
 
 /**
  * Meta Pixel (Facebook/Instagram Ads)
@@ -16,14 +22,32 @@ import { MetaPageView } from "./MetaPageView";
  * atribuição de quem sai muito rápido virar problema, trocar para
  * `afterInteractive` é uma linha — ao custo de LCP.
  *
- * NÃO consulta o consentimento de cookies: decisão explícita do dono do site,
- * mesmo comportamento que o GoogleAnalytics já tinha. Se um dia o banner de
- * consentimento passar a ser exibido de fato (hoje ele só existe em
- * `src/app/_dev/`, fora do build), este é o ponto onde o gate entraria.
+ * Consulta o consentimento de cookies (categoria Marketing, ver
+ * `src/features/cookies`): só injeta o script depois da decisão do
+ * visitante, e reage ao vivo (evento `COOKIE_CONSENT_CHANGE_EVENT`) sem
+ * precisar de reload quando o banner é aceito depois do primeiro paint.
+ * Cliente-side de propósito — checar cookie no servidor forçaria o layout
+ * inteiro a sair da geração estática.
  */
 export function MetaPixel() {
-  // Não renderiza sem ID configurado — evita chamar a Meta com "undefined".
-  if (!META_PIXEL_ID) {
+  const [marketingAllowed, setMarketingAllowed] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      const allowed = hasLiveMarketingConsent();
+      setMarketingAllowed(allowed);
+      if (typeof window.fbq === "function") {
+        window.fbq("consent", allowed ? "grant" : "revoke");
+      }
+    };
+    sync();
+    window.addEventListener(COOKIE_CONSENT_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(COOKIE_CONSENT_CHANGE_EVENT, sync);
+  }, []);
+
+  // Não renderiza sem ID configurado (evita chamar a Meta com "undefined")
+  // nem sem consentimento de Marketing.
+  if (!META_PIXEL_ID || !marketingAllowed) {
     return null;
   }
 

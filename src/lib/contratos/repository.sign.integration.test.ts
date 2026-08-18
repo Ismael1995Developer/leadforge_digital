@@ -1,0 +1,625 @@
+/**
+ * Testes de INTEGRAÇÃO contra o Postgres real de desenvolvimento — mesma
+ * exceção deliberada de src/lib/social-publications/repository.claim.integration.test.ts
+ * e de ../propostas/repository.accept.integration.test.ts (cuja infra de
+ * mocks/helpers este arquivo reaproveita): concorrência de banco real não dá
+ * pra provar com mock de Prisma.
+ *
+ * Cobre o fluxo "Contract SIGNED → Proposal COMPLETED → Invoices"
+ * (signContractByShareToken → releaseBillingForSignedContract →
+ * syncInvoicesForSignedContract → syncProposalInvoice), mapeado pela
+ * auditoria correspondente.
+ *
+ * A idempotência de syncProposalInvoiceUnlocked foi corrigida (era "existe
+ * ALGUMA Invoice da proposta" → agora é por lineType: RECURRING_FEE e SETUP
+ * são checadas e criadas separadamente) — testes 2/3/3b provam a falha
+ * parcial e o reprocessamento seguro nos dois sentidos.
+ *
+ * A concorrência de SENT→SIGNED também foi corrigida: signContractByShareToken
+ * agora usa claimContractSignature (escrita condicional `WHERE id AND status
+ * = <lido>`, mesmo padrão de updateProposal/Fase 4.3B) em vez do
+ * updateContract genérico incondicional — teste 4 endurecido pra exigir
+ * exatamente 1 transição efetiva e 0 duplicação de qualquer efeito posterior
+ * (evento, ativação, cobrança), não mais "documenta o bug atual".
+ * `updateContract` (painel/cancelContract/renovação) continua incondicional
+ * de propósito, fora do escopo desta correção.
+ *
+ * Como rodar localmente:
+ *   docker compose -f docker-compose.dev.yml up -d postgres
+ *   npx prisma migrate deploy
+ *   npm run test -- repository.sign.integration
+ */
+
+import { randomUUID } from "crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Mesma justificativa do arquivo de aceite: contratos/repository.ts importa
+// (via propostas/repository, clientes/repository etc.) spaces/server, que
+// puxa next/headers + @/auth — quebra fora do runtime de requisição do
+// Next.js. auth() nunca é chamado de fato pelos fluxos exercitados aqui
+// (signContractByShareToken resolve `space` a partir de contract.space, nunca
+// via cookie) — o mock só existe pra destravar a importação.
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/spaces/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+  return {
+    ...actual,
+    getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
+    getActiveSpace: vi.fn().mockResolvedValue({ id: "marketing" }),
+  };
+});
+
+import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import type { SpaceId } from "@/lib/spaces/config";
+import { computeFinalTotal } from "../propostas/status";
+import type { ProposalItem } from "../propostas/types";
+
+const TENANT_ID = "leadforge";
+const SPACE: SpaceId = "marketing";
+
+function todayStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+const createdProposalIds: string[] = [];
+const createdClientIds: string[] = [];
+const createdServiceIds: string[] = [];
+
+async function createTestClient(
+  overrides: Partial<Prisma.ClientCreateInput> = {},
+) {
+  const client = await prisma.client.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      companyName: `Teste Assinatura ${randomUUID()}`,
+      email: `cliente-${randomUUID()}@example.com`,
+      personType: "PJ",
+      cpfCnpj: "00000000000191",
+      ...overrides,
+    },
+  });
+  createdClientIds.push(client.id);
+  return client;
+}
+
+async function createTestProposal(params: {
+  clientId: string;
+  price: number;
+  setupPrice?: number;
+  paymentMethod?: string;
+  serviceId?: string;
+}) {
+  const item: ProposalItem = {
+    kind: "service",
+    refId: params.serviceId ?? randomUUID(),
+    name: "Serviço de teste (assinatura)",
+    price: params.price,
+    billingType: "RECURRING",
+    setupPrice: params.setupPrice ?? null,
+  };
+  const proposal = await prisma.proposal.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      clientId: params.clientId,
+      shareToken: randomUUID(),
+      title: `Proposta de teste (assinatura) ${randomUUID()}`,
+      items: [item] as unknown as Prisma.InputJsonValue,
+      total: params.price,
+      status: "ACCEPTED",
+      paymentMethod: params.paymentMethod ?? null,
+    },
+  });
+  createdProposalIds.push(proposal.id);
+  return proposal;
+}
+
+async function createTestService() {
+  const service = await prisma.service.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      name: `Serviço de teste ${randomUUID()}`,
+    },
+  });
+  createdServiceIds.push(service.id);
+  return service;
+}
+
+/** Gera o Contract (DRAFT) e leva pra SENT — mesmo estado em que o cliente
+ *  encontra o link público antes de assinar. Não usa sendContract/e-mail: a
+ *  transição DRAFT→SENT é feita direto por markSentByShareToken (mesma função
+ *  que o clique no link público dispara), sem precisar mockar SMTP aqui. */
+async function createSentContract(proposalId: string) {
+  const { createContract, markSentByShareToken } = await import("./repository");
+  const contract = await createContract(
+    { proposalId, duration: "MONTHLY", startDate: todayStr(), autoRenew: true },
+    undefined,
+    SPACE,
+  );
+  const sent = await markSentByShareToken(contract.shareToken as string);
+  if (!sent) throw new Error("markSentByShareToken não encontrou o contrato");
+  return sent;
+}
+
+async function cleanupSignFlow() {
+  const proposalIds = createdProposalIds.splice(0);
+  const clientIds = createdClientIds.splice(0);
+  const serviceIds = createdServiceIds.splice(0);
+  if (proposalIds.length === 0 && clientIds.length === 0) return;
+
+  const contracts = await prisma.contract.findMany({
+    where: { proposalId: { in: proposalIds } },
+    select: { id: true },
+  });
+  const contractIds = contracts.map((c) => c.id);
+
+  await prisma.commercialFlowEvent.deleteMany({
+    where: { proposalId: { in: proposalIds } },
+  });
+  await prisma.task.deleteMany({ where: { contractId: { in: contractIds } } });
+  // ContractedService.clientId tem @relation (FK dura) — precisa sair antes
+  // do Client, diferente de Task/Invoice (soft-FK).
+  await prisma.contractedService.deleteMany({
+    where: { contractId: { in: contractIds } },
+  });
+  // spawnNextOccurrence (materialização do ano da recorrente, disparada por
+  // createInvoice) NÃO copia proposalId pras ocorrências futuras — só
+  // contractId, recurringGroupId. Sem o OR por contractId aqui, as ~11
+  // ocorrências extras de cada RECURRING_FEE materializada ficam órfãs
+  // (achado deste arquivo: os testes de aceite nunca criam Invoice recorrente
+  // de verdade, então nunca bateram nisso).
+  await prisma.invoice.deleteMany({
+    where: {
+      OR: [
+        { proposalId: { in: proposalIds } },
+        { contractId: { in: contractIds } },
+      ],
+    },
+  });
+  // ContractVersion cascade ao apagar Contract (mesmo padrão do arquivo de aceite).
+  await prisma.contract.deleteMany({
+    where: { proposalId: { in: proposalIds } },
+  });
+  await prisma.proposal.deleteMany({ where: { id: { in: proposalIds } } });
+  for (const clientId of clientIds) {
+    await prisma.client.delete({ where: { id: clientId } }).catch(() => {});
+  }
+  for (const serviceId of serviceIds) {
+    await prisma.service.delete({ where: { id: serviceId } }).catch(() => {});
+  }
+}
+
+afterEach(async () => {
+  await cleanupSignFlow();
+  vi.restoreAllMocks();
+  vi.resetModules();
+});
+
+const signAudit = {
+  ip: "127.0.0.1",
+  userAgent: "vitest-sign",
+  signedByName: "Cliente Teste",
+  signedByDocument: "00000000000191",
+};
+
+describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração Postgres real", () => {
+  it("1. assinatura normal recorrente: Contract SIGNED, Proposal COMPLETED, 1 RECURRING_FEE + 1 SETUP via computeFinalTotal", async () => {
+    const { signContractByShareToken } = await import("./repository");
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 2000,
+      setupPrice: 400,
+      paymentMethod: "pix",
+    });
+    const contract = await createSentContract(proposal.id);
+
+    const signed = await signContractByShareToken(
+      contract.shareToken as string,
+      signAudit,
+    );
+    expect(signed.status).toBe("SIGNED");
+
+    const proposalAfter = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(proposalAfter.status).toBe("COMPLETED");
+
+    const invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    const recurringFeeInvoices = invoices.filter(
+      (i) => i.lineType === "RECURRING_FEE",
+    );
+    const setupInvoices = invoices.filter((i) => i.lineType === "SETUP");
+    // RECURRING_FEE materializa o ano inteiro (createInvoice →
+    // materializeProposalYear), então a linha vira várias ocorrências com a
+    // mesma recurringGroupId — o invariante é 1 SÉRIE (achado da correção de
+    // spawnNextOccurrence: proposalId agora propaga pra todas elas, então a
+    // consulta por proposalId passou a trazer a série inteira, não só a
+    // semente). SETUP nunca materializa (recurring: false) — continua 1 linha.
+    expect(recurringFeeInvoices.length).toBeGreaterThan(0);
+    expect(
+      new Set(recurringFeeInvoices.map((i) => i.recurringGroupId)).size,
+    ).toBe(1);
+    expect(setupInvoices).toHaveLength(1);
+
+    const recurring = recurringFeeInvoices[0];
+    const setup = setupInvoices[0];
+    expect(recurring).toBeDefined();
+    expect(setup).toBeDefined();
+    expect(Number(recurring!.amount)).toBe(computeFinalTotal(2000, "pix"));
+    expect(Number(setup!.amount)).toBe(computeFinalTotal(400, "pix"));
+  });
+
+  it("2. falha parcial (SETUP falha, RECURRING_FEE já criada): Contract permanece SIGNED, SETUP não existe, reassinatura pública é rejeitada", async () => {
+    vi.doMock("@/lib/financeiro/repository", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/financeiro/repository")>();
+      return {
+        ...actual,
+        createInvoice: vi.fn(
+          async (
+            input: Parameters<typeof actual.createInvoice>[0],
+            userId?: string,
+            space?: SpaceId,
+          ) => {
+            if (input.lineType === "SETUP") {
+              throw new Error("falha simulada na criação da SETUP");
+            }
+            return actual.createInvoice(input, userId, space);
+          },
+        ),
+      };
+    });
+    const { signContractByShareToken } = await import("./repository");
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 1800,
+      setupPrice: 300,
+      paymentMethod: "boleto",
+    });
+    const contract = await createSentContract(proposal.id);
+
+    // releaseBillingForSignedContract é chamada dentro de um try/catch em
+    // signContractByShareToken (§ regra "a ação do cliente sempre se
+    // completa") — a falha na SETUP NÃO propaga pra cá. A assinatura em si
+    // sempre "sucede".
+    const signed = await signContractByShareToken(
+      contract.shareToken as string,
+      signAudit,
+    );
+    expect(signed.status).toBe("SIGNED");
+
+    const contractAfter = await prisma.contract.findUniqueOrThrow({
+      where: { id: signed.id },
+    });
+    expect(contractAfter.status).toBe("SIGNED");
+
+    const invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    // RECURRING_FEE materializa o ano inteiro (mesma recurringGroupId) — o
+    // invariante é 1 série, toda ela RECURRING_FEE, nenhuma SETUP ainda.
+    expect(invoices.length).toBeGreaterThan(0);
+    expect(invoices.every((i) => i.lineType === "RECURRING_FEE")).toBe(true);
+    expect(new Set(invoices.map((i) => i.recurringGroupId)).size).toBe(1);
+
+    // Achado da auditoria, confirmado aqui: completeProposalAfterSignature
+    // roda ANTES da criação de Invoice dentro de releaseBillingForSignedContract
+    // e não depende dela — a Proposal completa mesmo com a cobrança incompleta.
+    const proposalAfter = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(proposalAfter.status).toBe("COMPLETED");
+
+    const failureEvent = await prisma.commercialFlowEvent.findFirst({
+      where: { contractId: signed.id, type: "billing.emission_failed" },
+    });
+    expect(failureEvent).not.toBeNull();
+
+    // Não existe (ainda) endpoint de retry: nenhuma rota/cron chama
+    // releaseBillingForSignedContract de novo, e o único caminho público
+    // (reassinar) é bloqueado pela máquina de estados — o contrato já está
+    // SIGNED, então uma segunda tentativa é sempre rejeitada, mesmo com a
+    // cobrança incompleta. A idempotência por linha (ver teste 3) já permite
+    // reprocessar com segurança — falta só o endpoint que chamaria isso,
+    // fora do escopo desta tarefa.
+    await expect(
+      signContractByShareToken(contract.shareToken as string, signAudit),
+    ).rejects.toThrow(/já foi assinado/);
+  });
+
+  it("3. reprocessamento via syncInvoicesForSignedContract (único helper exportado do fluxo): cria SOMENTE a SETUP faltante, sem duplicar a RECURRING_FEE", async () => {
+    // syncProposalInvoice/syncProposalInvoiceUnlocked (a implementação real
+    // da idempotência) NÃO são exportadas por propostas/repository.ts, e não
+    // foram exportadas aqui só para viabilizar este teste — isso alteraria a
+    // arquitetura de produção, fora do escopo desta tarefa. O único ponto de
+    // entrada exportado que uma futura rotina de retry poderia chamar é
+    // syncInvoicesForSignedContract; chamá-lo direto é suficiente pra provar
+    // o comportamento real do sistema hoje. Não existe endpoint de retry
+    // ainda (fora do escopo) — este teste prova só a idempotência por linha.
+    vi.doMock("@/lib/financeiro/repository", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/financeiro/repository")>();
+      return {
+        ...actual,
+        createInvoice: vi.fn(
+          async (
+            input: Parameters<typeof actual.createInvoice>[0],
+            userId?: string,
+            space?: SpaceId,
+          ) => {
+            if (input.lineType === "SETUP") {
+              throw new Error("falha simulada na criação da SETUP");
+            }
+            return actual.createInvoice(input, userId, space);
+          },
+        ),
+      };
+    });
+    const { signContractByShareToken } = await import("./repository");
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 1200,
+      setupPrice: 250,
+      paymentMethod: "credit_card",
+    });
+    const contract = await createSentContract(proposal.id);
+
+    // 1. RECURRING_FEE criada; 2. SETUP falha.
+    const signed = await signContractByShareToken(
+      contract.shareToken as string,
+      signAudit,
+    );
+    expect(signed.status).toBe("SIGNED");
+
+    let invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    // RECURRING_FEE materializa o ano inteiro (mesma recurringGroupId) — o
+    // invariante é 1 série, toda ela RECURRING_FEE.
+    expect(invoices.length).toBeGreaterThan(0);
+    expect(invoices.every((i) => i.lineType === "RECURRING_FEE")).toBe(true);
+    expect(new Set(invoices.map((i) => i.recurringGroupId)).size).toBe(1);
+    const recurringFeeIdsBefore = invoices.map((i) => i.id).sort();
+
+    // 3. Reprocessamento: remove o mock de falha e chama
+    // syncInvoicesForSignedContract de novo, exatamente como uma rotina de
+    // retry hipotética faria hoje.
+    vi.resetModules();
+    vi.doUnmock("@/lib/financeiro/repository");
+    const { syncInvoicesForSignedContract } = await import(
+      "@/lib/propostas/repository"
+    );
+
+    const created = await syncInvoicesForSignedContract(
+      proposal.id,
+      signed.id,
+      SPACE,
+      undefined,
+    );
+
+    // 4. Correção comprovada: cria SOMENTE a linha que faltava.
+    expect(created).toBe(1);
+
+    invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    const setup = invoices.find((i) => i.lineType === "SETUP");
+    expect(setup).toBeDefined();
+    expect(Number(setup!.amount)).toBe(computeFinalTotal(250, "credit_card"));
+
+    // 5. RECURRING_FEE permanece exatamente o MESMO conjunto de antes — não
+    // recriada nem duplicada pelo reprocessamento (compara o conjunto de ids,
+    // não só a contagem, já que a série inteira tem várias linhas).
+    const recurringFeeInvoicesAfter = invoices
+      .filter((i) => i.lineType === "RECURRING_FEE")
+      .map((i) => i.id)
+      .sort();
+    expect(recurringFeeInvoicesAfter).toEqual(recurringFeeIdsBefore);
+    expect(invoices).toHaveLength(recurringFeeIdsBefore.length + 1);
+
+    // 6. Nova execução adicional (tudo já existe) cria 0 linhas.
+    const createdAgain = await syncInvoicesForSignedContract(
+      proposal.id,
+      signed.id,
+      SPACE,
+      undefined,
+    );
+    expect(createdAgain).toBe(0);
+
+    const invoicesAfterSecondRetry = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(invoicesAfterSecondRetry).toHaveLength(
+      recurringFeeIdsBefore.length + 1,
+    );
+  });
+
+  it("3b. inverso: RECURRING_FEE falha primeiro (SETUP nunca é tentada) — reprocessamento cria as duas linhas, nenhuma duplicada", async () => {
+    vi.doMock("@/lib/financeiro/repository", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/financeiro/repository")>();
+      return {
+        ...actual,
+        createInvoice: vi.fn(
+          async (
+            input: Parameters<typeof actual.createInvoice>[0],
+            userId?: string,
+            space?: SpaceId,
+          ) => {
+            if (input.lineType === "RECURRING_FEE") {
+              throw new Error("falha simulada na criação da RECURRING_FEE");
+            }
+            return actual.createInvoice(input, userId, space);
+          },
+        ),
+      };
+    });
+    const { signContractByShareToken } = await import("./repository");
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 900,
+      setupPrice: 150,
+      paymentMethod: "pix",
+    });
+    const contract = await createSentContract(proposal.id);
+
+    const signed = await signContractByShareToken(
+      contract.shareToken as string,
+      signAudit,
+    );
+    expect(signed.status).toBe("SIGNED");
+
+    // RECURRING_FEE é a primeira linha tentada — falha antes de a SETUP ser
+    // sequer tentada (sem try/catch entre as duas dentro da função). Nenhuma
+    // das duas existe ainda.
+    let invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(invoices).toHaveLength(0);
+
+    vi.resetModules();
+    vi.doUnmock("@/lib/financeiro/repository");
+    const { syncInvoicesForSignedContract } = await import(
+      "@/lib/propostas/repository"
+    );
+
+    const created = await syncInvoicesForSignedContract(
+      proposal.id,
+      signed.id,
+      SPACE,
+      undefined,
+    );
+    // As duas faltavam — as duas são criadas de uma vez no reprocessamento.
+    expect(created).toBe(2);
+
+    invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    const recurringFeeInvoices = invoices.filter(
+      (i) => i.lineType === "RECURRING_FEE",
+    );
+    const setupInvoices = invoices.filter((i) => i.lineType === "SETUP");
+    // RECURRING_FEE materializa o ano inteiro — 1 série, não 1 linha.
+    expect(recurringFeeInvoices.length).toBeGreaterThan(0);
+    expect(
+      new Set(recurringFeeInvoices.map((i) => i.recurringGroupId)).size,
+    ).toBe(1);
+    expect(setupInvoices).toHaveLength(1);
+    const totalAfterFirstReprocess = invoices.length;
+
+    const createdAgain = await syncInvoicesForSignedContract(
+      proposal.id,
+      signed.id,
+      SPACE,
+      undefined,
+    );
+    expect(createdAgain).toBe(0);
+
+    const invoicesAfter = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(invoicesAfter).toHaveLength(totalAfterFirstReprocess);
+  });
+
+  it("4. duas assinaturas concorrentes do mesmo contrato → exatamente 1 transição efetiva pra SIGNED, sem duplicar efeito nenhum (corrigido: claimContractSignature)", async () => {
+    const { signContractByShareToken } = await import("./repository");
+
+    const service = await createTestService();
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 1600,
+      setupPrice: 320,
+      paymentMethod: "pix",
+      serviceId: service.id,
+    });
+    const contract = await createSentContract(proposal.id);
+
+    const results = await Promise.allSettled([
+      signContractByShareToken(contract.shareToken as string, signAudit),
+      signContractByShareToken(contract.shareToken as string, signAudit),
+    ]);
+    const fulfilled = results.filter(
+      (
+        r,
+      ): r is PromiseFulfilledResult<
+        Awaited<ReturnType<typeof signContractByShareToken>>
+      > => r.status === "fulfilled",
+    );
+    const rejected = results.filter(
+      (r): r is PromiseRejectedResult => r.status === "rejected",
+    );
+
+    // 1 transição efetiva pra SIGNED: a escrita condicional
+    // (claimContractSignature) garante que só uma das duas chamadas grava —
+    // a outra recebe count 0 e rejeita ANTES de rodar qualquer efeito
+    // posterior (evento, ativação, cobrança). Não é mais um resultado
+    // "documentado, não corrigido" — é o invariante exigido.
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(fulfilled[0].value.status).toBe("SIGNED");
+    // A segunda chamada não retorna sucesso idempotente nesta etapa — é
+    // rejeição de negócio explícita, com a mesma mensagem do caminho serial.
+    expect(String(rejected[0].reason)).toMatch(/já foi assinado/);
+
+    const contractsAfter = await prisma.contract.findMany({
+      where: { proposalId: proposal.id },
+    });
+    // O Contract em si nunca duplica (update por id, uma linha só) — o que
+    // estava em jogo era se a ESCRITA do status era disputada corretamente.
+    expect(contractsAfter).toHaveLength(1);
+    expect(contractsAfter[0].status).toBe("SIGNED");
+
+    const invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    const recurringInvoices = invoices.filter(
+      (i) => i.lineType === "RECURRING_FEE",
+    );
+    const setupInvoices = invoices.filter((i) => i.lineType === "SETUP");
+    // Já protegido pelo advisory lock da Fase 4.3C (withProposalInvoiceLock)
+    // — continua garantido, e agora também nunca é sequer tentado 2x, já que
+    // só a chamada vencedora chega em releaseBillingForSignedContract.
+    // RECURRING_FEE materializa o ano inteiro (1 série, várias linhas);
+    // SETUP nunca materializa — continua exatamente 1 linha.
+    expect(recurringInvoices.length).toBeGreaterThan(0);
+    expect(new Set(recurringInvoices.map((i) => i.recurringGroupId)).size).toBe(
+      1,
+    );
+    expect(setupInvoices).toHaveLength(1);
+
+    // Exatamente 1 conjunto de ContractedService: antes da correção, o gate
+    // de ativação (que checa Task, não ContractedService) nunca barrava
+    // reprocessamento aqui (Service de teste sem ActivityTemplate, nenhuma
+    // Task nasce) — agora activateClientFromContract só roda 1x porque a
+    // segunda chamada nunca chega lá.
+    const contractedServices = await prisma.contractedService.findMany({
+      where: { contractId: contractsAfter[0].id },
+    });
+    expect(contractedServices).toHaveLength(1);
+
+    const signedEvents = await prisma.commercialFlowEvent.findMany({
+      where: { contractId: contractsAfter[0].id, type: "contract.signed" },
+    });
+    expect(signedEvents).toHaveLength(1);
+
+    const completedEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.completed" },
+    });
+    expect(completedEvents).toHaveLength(1);
+  }, 20_000);
+});

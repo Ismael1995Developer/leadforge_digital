@@ -193,7 +193,7 @@ export async function createContract(
 
   await assertClientNotBlocked(proposal.clientId);
 
-  const client = await getClient(proposal.clientId);
+  const client = await getClient(proposal.clientId, space);
   if (!client) throw new NotFoundError("Cliente não encontrado");
   if (!client.personType || !client.cpfCnpj) {
     throw new BadRequestError(
@@ -390,8 +390,9 @@ export async function softDeleteContract(id: string): Promise<void> {
 /** Garante o token persistente necessário para compartilhar contratos antigos. */
 export async function ensureContractShareToken(
   id: string,
+  spaceOverride?: SpaceId,
 ): Promise<ContractDTO> {
-  const existing = await getContract(id);
+  const existing = await getContract(id, spaceOverride);
   if (!existing) throw new NotFoundError("Contrato não encontrado");
   if (existing.shareToken) return existing;
 
@@ -449,14 +450,22 @@ export async function markSentByShareToken(
  */
 export async function sendContract(
   id: string,
-  opts: { resend?: boolean; userId?: string } = {},
+  opts: {
+    resend?: boolean;
+    userId?: string;
+    // Espaço da proposta/contrato já conhecido pelo chamador — sem isso,
+    // getContract cai no getActiveSpaceId() (cookie), que no aceite PÚBLICO
+    // não existe → o contrato recém-criado em outro espaço não é encontrado.
+    // Omitido, comportamento idêntico ao anterior.
+    spaceOverride?: SpaceId;
+  } = {},
 ): Promise<{
   contract: ContractDTO;
   sent: boolean;
   sentTo?: string;
   error?: string;
 }> {
-  const existing = await getContract(id);
+  const existing = await getContract(id, opts.spaceOverride);
   if (!existing) throw new NotFoundError("Contrato não encontrado");
 
   const email = existing.clientEmail;
@@ -468,7 +477,7 @@ export async function sendContract(
     );
   }
 
-  const contract = await ensureContractShareToken(id);
+  const contract = await ensureContractShareToken(id, opts.spaceOverride);
   const link = buildContractLink(contract.shareToken as string);
   const brandName = isSpaceId(contract.space)
     ? getSpace(contract.space).name
@@ -556,11 +565,45 @@ function formatDeadline(iso: string): string {
 }
 
 /**
+ * Reivindica atomicamente a transição SENT → SIGNED — só a assinatura
+ * pública usa isto. Escrita condicional (mesmo padrão de updateProposal, Fase
+ * 4.3B): grava só se o status lido em `contract` ainda for o mesmo no banco
+ * (`WHERE id AND status = <lido>`); Postgres serializa updates concorrentes
+ * na mesma linha, então só uma chamada "vence" — a outra recebe `count: 0` e
+ * sabe, sem re-ler nada, que perdeu a corrida, sem nunca chegar a rodar
+ * evento/ativação/cobrança mais de uma vez. `updateContract` (genérico —
+ * painel, cancelContract, renovação) continua incondicional; esta função
+ * existe justamente pra não estender a escrita condicional a esses outros
+ * usos, que não têm o mesmo risco de duplo-clique/corrida do link público.
+ */
+async function claimContractSignature(
+  contract: ContractDTO,
+  space: SpaceId,
+  auditData: ContractSignAudit,
+): Promise<ContractDTO | null> {
+  const claim = await prisma.contract.updateMany({
+    where: { id: contract.id, status: contract.status },
+    data: {
+      status: "SIGNED",
+      signedAt: auditData.signedAt,
+      signedIp: auditData.signedIp,
+      signedUserAgent: auditData.signedUserAgent,
+      signedVersion: auditData.signedVersion,
+      signedByName: auditData.signedByName,
+      signedByDocument: auditData.signedByDocument,
+    },
+  });
+  if (claim.count === 0) return null;
+  return getContract(contract.id, space);
+}
+
+/**
  * Assinatura/aceite público auditado (§15) — valida a transição de estado
  * antes de aplicar e captura IP/user-agent/versão vigente/identificação
  * autodeclarada do signatário. Sem provedor de assinatura eletrônica real
  * (decisão travada — fica pra sub-fase 8b). Lança BadRequestError quando o
- * contrato não pode mais ser assinado (já assinado ou cancelado).
+ * contrato não pode mais ser assinado (já assinado ou cancelado) — inclusive
+ * quando uma chamada concorrente venceu a corrida pela assinatura primeiro.
  */
 export async function signContractByShareToken(
   shareToken: string,
@@ -594,20 +637,21 @@ export async function signContractByShareToken(
       "O prazo para assinar este contrato expirou. Fale com nossa equipe para receber um novo contrato.",
     );
   }
-  const signed = await updateContract(
-    contract.id,
-    { status: "SIGNED" },
-    undefined,
-    space,
-    {
-      signedAt: new Date(),
-      signedIp: audit.ip,
-      signedUserAgent: audit.userAgent,
-      signedVersion: contract.version,
-      signedByName: audit.signedByName,
-      signedByDocument: audit.signedByDocument,
-    },
-  );
+  const signed = await claimContractSignature(contract, space, {
+    signedAt: new Date(),
+    signedIp: audit.ip,
+    signedUserAgent: audit.userAgent,
+    signedVersion: contract.version,
+    signedByName: audit.signedByName,
+    signedByDocument: audit.signedByDocument,
+  });
+  // count 0: outra chamada concorrente já reivindicou SENT → SIGNED entre a
+  // leitura acima e esta escrita — mesma mensagem do canTransition, porque é
+  // exatamente o mesmo desfecho pro cliente (contrato já assinado). Nenhum
+  // efeito abaixo (evento, ativação, cobrança) roda pra quem perde a corrida.
+  if (!signed) {
+    throw new BadRequestError("Este contrato já foi assinado.");
+  }
 
   await logCommercialEvent({
     space,

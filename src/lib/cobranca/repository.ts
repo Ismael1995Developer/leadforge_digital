@@ -28,6 +28,7 @@ import {
 } from "./gate";
 import { chargeEmail } from "./emails";
 import type { CobrancaView, BillingCycleResult } from "./types";
+import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
 const TENANT_ID = "leadforge";
 
@@ -41,12 +42,6 @@ export const CHARGE_LEAD_DAYS = 3;
 export const BILLING_SPACES: SpaceId[] = SPACE_IDS.filter(
   (s) => getSpace(s).showClients && getSpace(s).showFinance,
 );
-
-function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
 
 function addDays(base: Date, days: number): Date {
   const d = new Date(base);

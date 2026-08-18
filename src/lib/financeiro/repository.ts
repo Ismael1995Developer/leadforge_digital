@@ -15,7 +15,8 @@ import { assertContractBillable } from "@/lib/cobranca/gate";
 import { recalculateAllPrices } from "@/lib/precifica/versioning";
 import type { InvoiceDTO, InvoiceListFilters } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
-import { TENANT_ID, startOfToday } from "./shared";
+import { TENANT_ID } from "./shared";
+import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
 // ---------------------------------------------------------------------------
 // Sincronização com o Precifica: as despesas recorrentes da EMPRESA (PAYABLE,

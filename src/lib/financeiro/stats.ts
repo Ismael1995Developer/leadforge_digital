@@ -5,9 +5,10 @@
  * `repository.ts` reexporta os símbolos públicos abaixo — consumidores atuais
  * de "@/lib/financeiro/repository" não precisam mudar o import.
  *
- * `TENANT_ID`/`startOfToday` vêm de `./shared` (nunca de `./repository`) —
- * Fase 5.3 removeu o ciclo `repository.ts → stats.ts → repository.ts` que a
- * Fase 5.2 tinha introduzido.
+ * `TENANT_ID` vem de `./shared` (nunca de `./repository`) — Fase 5.3 removeu
+ * o ciclo `repository.ts → stats.ts → repository.ts` que a Fase 5.2 tinha
+ * introduzido. `startOfDay` vem de `@/lib/shared/dates` (Fase 6.1) — mesma
+ * função pura reaproveitada por outros módulos, não exclusiva do Financeiro.
  */
 
 import { prisma } from "@/lib/prisma";
@@ -15,7 +16,8 @@ import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import type { FinanceStats } from "./types";
-import { TENANT_ID, startOfToday } from "./shared";
+import { TENANT_ID } from "./shared";
+import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
 function monthRangeUTC(year: number, month: number) {
   return {

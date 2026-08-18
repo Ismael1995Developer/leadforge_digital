@@ -15,14 +15,9 @@ import {
   type TaskStatus,
   type TaskType,
 } from "./types";
+import { startOfDay } from "@/lib/shared/dates";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-function startOfDay(d: Date): Date {
-  const c = new Date(d);
-  c.setHours(0, 0, 0, 0);
-  return c;
-}
 
 /** Data do prazo à meia-noite local (dueDate vem em ISO UTC "data pura"). */
 function dueDateOnly(task: TaskDTO): Date | null {

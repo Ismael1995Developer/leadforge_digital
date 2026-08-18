@@ -1,0 +1,286 @@
+# Processo de desenvolvimento assistido por IA — LeadForge
+
+Este é o processo oficial de trabalho com agentes de IA neste repositório: a
+ordem das etapas, o que cada uma entrega e quando parar.
+
+As **regras permanentes de engenharia** (reuso, escopo, tenant, migrations,
+segurança, testes, Git) estão em `CLAUDE.md`. A **operação das ferramentas
+locais** (Ollama, MCP, limites de cada uma) está em `AGENTS.md`. Aqui não se
+repete nenhuma das duas — este documento trata só do **processo**.
+
+---
+
+## Fluxo obrigatório
+
+### 0. Contexto existente
+
+Antes de auditar qualquer coisa, verifique se **já existe auditoria recente**
+daquela feature ou módulo — nesta conversa, em `docs/`, ou num relatório
+anterior.
+
+Se existir e o código relevante não mudou desde então, **reutilize o
+resultado**. Auditoria repetida sem mudança de código é desperdício de tempo e
+de tokens, e ainda produz respostas ligeiramente diferentes que confundem o
+histórico.
+
+**Como confirmar que o código não mudou** — os dois lados, sempre:
+
+    git log --oneline -5 -- <caminho>    # o que foi commitado desde a auditoria
+    git diff -- <caminho>                # mudanças locais ainda não staged
+    git diff --staged -- <caminho>       # mudanças já staged, ainda não commitadas
+
+Olhar só o `git log` é insuficiente: uma alteração local não commitada invalida
+a auditoria do mesmo jeito que um commit novo, e é justamente a que passa
+despercebida. Se qualquer um dos três mostrar movimento no caminho auditado,
+trate a auditoria anterior como vencida.
+
+Só siga para a etapa 1 quando não houver auditoria aproveitável.
+
+### 1. Auditoria
+
+**Não altera código.** O objetivo é entender antes de decidir.
+
+Ordem das ferramentas:
+
+1. **`local_search`** — sempre primeiro. Custo zero, segundos, devolve
+   `arquivo:linha`. Confie no top-1/top-2.
+2. **`local_ask` / `local_digest`** — só quando a leitura direta sairia mais
+   cara (acima de ~5 k tokens), e com moderação.
+
+**Arquivos muito grandes:** não jogue o arquivo inteiro no agente local.
+Localize a função ou o símbolo primeiro (`local_search`, Grep) e leia só o
+trecho relevante (`Read` com `offset`/`limit`). Arquivos densos estouram o
+timeout do agente local e voltam `fetch failed`. Quando isso acontecer, **não
+insista**: leia direto. Perder duas chamadas de 60 s para receber o mesmo erro é
+pior que ler o trecho.
+
+Entregue, nesta ordem:
+
+- **fluxo atual** — como funciona hoje, ponta a ponta;
+- **arquivos relevantes** — com caminho, agrupados por papel;
+- **código reutilizável** — o que já existe e serve;
+- **duplicações** — mesma regra escrita em mais de um lugar;
+- **lacunas** — o que falta para o objetivo;
+- **riscos** — o que pode quebrar ao mexer ali;
+- **plano mínimo** — a menor sequência de mudanças que resolve.
+
+### 2. Plano
+
+Feature complexa é **dividida em entregas pequenas e independentes**. Cada uma
+precisa poder ser implementada, validada e commitada sozinha.
+
+Cada etapa declara:
+
+| Campo | O que responde |
+| --- | --- |
+| **Objetivo** | o que muda para o usuário ou para o sistema |
+| **Arquivos prováveis** | onde a mudança deve cair (hipótese, não contrato) |
+| **Regra de negócio** | a regra que a etapa implementa ou preserva |
+| **Risco** | o que pode quebrar, e o que observar |
+| **Critério de aceite** | como saber que ficou pronto, de forma verificável |
+
+Não implemente tudo de uma vez. Plano aprovado é pré-requisito da etapa 3.
+
+### 3. Implementação
+
+Aplique a **menor mudança possível** que atende ao critério de aceite.
+
+Ordem obrigatória:
+
+    buscar → entender → reutilizar → alterar → criar somente se necessário
+
+Criar é o último recurso, não o primeiro. Se criar mesmo assim, diga o que foi
+encontrado na busca e por que não serviu.
+
+**Não refatore fora do escopo.** Melhoria que você enxergou mas ninguém pediu
+vira anotação para depois, não linha no diff desta etapa.
+
+### 4. Validação
+
+Sempre em duas camadas, nesta ordem:
+
+**Primeiro, testes direcionados** — rápidos, focados no que você mexeu:
+
+    npx vitest run src/lib/<dominio>/<arquivo>.test.ts
+
+**Depois, o processo oficial via Makefile:**
+
+    make check    # verificação completa, sem commitar
+
+Falha em qualquer etapa grava o relatório em `.make-reports/erros.md` e
+interrompe o processo — nada é commitado. Leia o relatório e corrija a causa,
+não o sintoma.
+
+Valide, conforme se aplicar à mudança:
+
+| Camada | Quando | Como |
+| --- | --- | --- |
+| typecheck | sempre | incluso no `make check` |
+| lint | sempre | incluso no `make check` |
+| testes unitários | sempre | incluso no `make check` |
+| build | sempre | incluso no `make check` |
+| testes de integração | tocou repositório/banco | exigem Postgres real no ar |
+| E2E | tocou fluxo de interface | `npm run test:e2e` |
+
+Os testes de integração precisam do banco de verdade:
+
+    docker compose -f docker-compose.dev.yml up -d postgres
+
+Sem ele, falham por conexão — isso é infraestrutura ausente, não bug. Diga isso
+explicitamente em vez de reportar a suíte como quebrada.
+
+### 5. Segurança
+
+Para mudança relevante — qualquer coisa que toque rota, banco, dinheiro ou dado
+de cliente — revise conscientemente esta lista antes de seguir:
+
+- **autenticação** — a rota tem guard explícito?
+- **autorização** — o papel certo é exigido?
+- **tenant** — a consulta filtra por `tenantId`?
+- **space** — filtra por `space`, e o espaço é explícito onde não há cookie?
+- **validação backend** — a entrada passa por Zod no servidor?
+- **secrets** — nada de segredo em código, log ou commit;
+- **logs** — sem dado pessoal nem payload cru de webhook;
+- **idempotência** — repetir a operação produz o mesmo resultado?
+- **transações** — o que precisa ser tudo-ou-nada está junto?
+- **concorrência** — duas execuções simultâneas se atrapalham?
+- **exposição pública** — o que ficou acessível sem login?
+- **dados financeiros** — o valor é recalculado no servidor?
+
+Não é checklist para preencher no automático: é para percorrer e responder.
+Item que não se aplica, diga que não se aplica.
+
+### 6. Revisão do diff
+
+Execute **`local_git_review`** antes de qualquer commit.
+
+**Diff grande estoura o agente local** (`fetch failed`) — acontece bem antes do
+que parece. Quando acontecer, **não repita a chamada completa indefinidamente**.
+Divida a revisão:
+
+1. por **módulo** — `local_git_review` com o escopo de um domínio por vez;
+2. por **arquivo** — quando o módulo sozinho ainda é grande;
+3. por **grupo de arquivos relacionados** — o que muda pela mesma razão.
+
+Depois das partes, faça a **revisão final com o modelo principal**, olhando o
+conjunto: coerência entre as partes, efeito cruzado, o que só aparece quando se
+vê o diff inteiro. O agente local revisa trechos; a decisão sobre o todo é do
+modelo principal.
+
+Se a revisão local não puder ser feita de jeito nenhum, diga isso no relatório —
+"revisão manual, `local_git_review` indisponível" — em vez de omitir a etapa.
+
+### 7. Descoberta inesperada
+
+Se, durante a feature, aparecer um problema importante **fora do escopo**:
+
+**Não corrija silenciosamente.** Uma correção não pedida dentro de um diff de
+feature esconde as duas coisas: a feature fica confusa de revisar, e a correção
+passa sem a atenção que merecia.
+
+Interrompa a implementação e crie uma **microfase** com identificação própria:
+
+    Feature 2.1B — corrigir inconsistência descoberta
+
+A microfase tem o mesmo rito das outras: objetivo, risco, critério de aceite,
+validação e commit próprios.
+
+**Quando resolver antes de continuar:** se o problema bloqueia a feature ou a
+coloca em risco (dado incorreto, cálculo errado, brecha de segurança), resolva a
+microfase primeiro. Se for independente, registre e siga — a feature em curso
+termina antes.
+
+### 8. Git
+
+Somente **após a validação da etapa 4** e a revisão da etapa 6.
+
+Nunca:
+
+- push direto em `main`/`master`;
+- `--force`;
+- `--no-verify` ou qualquer bypass de hook;
+- commit com teste crítico falhando;
+- commit de secrets.
+
+Trabalhe em branch e use o processo do Makefile:
+
+    make ship     # roda a verificação completa; passando, pede a mensagem e envia
+
+O `ship` recusa rodar em `main`/`master` — é proteção, não obstáculo. Crie a
+branch antes:
+
+    git checkout -b <nome-da-alteracao>
+
+---
+
+## Padrão dos prompts
+
+As regras permanentes já estão em `CLAUDE.md` e `AGENTS.md`, e são carregadas
+automaticamente. **Não as repita no prompt** — repetir gasta contexto e não
+muda o comportamento.
+
+Cada prompt de feature contém somente:
+
+1. **objetivo** — o que se quer alcançar;
+2. **escopo** — o que entra e o que fica de fora;
+3. **regra específica** — a regra de negócio própria desta feature;
+4. **restrições** — o que não pode acontecer;
+5. **critérios de aceite** — como validar.
+
+Meta aproximada: **100–250 palavras**. Prompt maior que isso costuma ser sinal
+de que a feature deveria estar dividida (etapa 2), não de que faltava
+explicação.
+
+Não descreva a arquitetura no prompt: ela está em `docs/architecture.md`.
+
+---
+
+## Regra para código existente
+
+**Arquivo grande não é motivo para quebrar arquivo.** Contagem de linhas não é
+diagnóstico. Um repositório de domínio coeso com 1.200 linhas pode estar
+perfeitamente saudável.
+
+Refatore somente quando houver **evidência** de:
+
+- **responsabilidades misturadas** — o arquivo faz coisas que mudam por razões
+  diferentes;
+- **duplicação** — a mesma regra escrita em mais de um lugar;
+- **alto acoplamento** — mudar aqui obriga a mudar em cadeia lá;
+- **baixa testabilidade** — não dá para testar a regra sem subir meio sistema;
+- **risco recorrente de regressão** — aquele trecho quebra de novo e de novo.
+
+Sem evidência, mantenha. E mesmo com evidência, a refatoração é uma **etapa
+própria** (seção 2), nunca um acréscimo silencioso ao diff de uma feature.
+
+---
+
+## Relatório final de cada etapa
+
+Toda etapa termina com este formato curto — sem narrativa, sem repetir o que já
+foi dito durante o trabalho:
+
+    FEITO
+    REUTILIZADO
+    ALTERADO
+    TESTADO
+    SEGURANÇA
+    PENDÊNCIAS
+
+O que cada campo carrega:
+
+| Campo | Conteúdo |
+| --- | --- |
+| **FEITO** | o que a etapa entregou, em uma linha por item |
+| **REUTILIZADO** | o que já existia e foi aproveitado em vez de recriado |
+| **ALTERADO** | arquivos tocados, com o motivo de cada um |
+| **TESTADO** | o que rodou e o resultado real — inclusive o que falhou |
+| **SEGURANÇA** | itens da seção 5 revisados, e o que não se aplicava |
+| **PENDÊNCIAS** | o que ficou em aberto, microfases criadas, riscos remanescentes |
+
+`TESTADO` relata o que aconteceu de fato. Teste que não rodou não vira "ok"; se
+algo falhou, o relatório mostra a falha.
+
+---
+
+**Princípio: auditar apenas o necessário, reutilizar o existente e entregar uma mudança validável por vez.**

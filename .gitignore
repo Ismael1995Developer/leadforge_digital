@@ -15,6 +15,9 @@
 /playwright-report
 /test-results
 
+# make ship — relatório de erros da checagem local
+/.make-reports
+
 # next.js
 /.next/
 /out/
@@ -26,11 +29,20 @@
 .DS_Store
 *.pem
 
+# certificados e chaves
+*.key
+*.crt
+*.p12
+*.pfx
+
 # debug
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+
+# logs (genérico — cobre artefatos como debug.log que os padrões acima não pegam)
+*.log
 
 # env files (can opt-in for committing if needed)
 .env*

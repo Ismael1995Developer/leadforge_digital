@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Roda o pipeline de qualidade completo (prisma generate, format, typecheck,
+# lint, test, build) e só commita/envia pro GitHub se tudo passar. Em caso de
+# falha, grava um relatório em .make-reports/erros.md em vez de commitar.
+#
+# Uso:
+#   scripts/ship.sh            # roda tudo e, se passar, commita + push
+#   scripts/ship.sh --check    # roda tudo, mas nunca commita/push (dry run)
+
+set -uo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+CHECK_ONLY=0
+if [ "${1:-}" = "--check" ]; then
+  CHECK_ONLY=1
+fi
+
+REPORT_DIR=".make-reports"
+REPORT_FILE="$REPORT_DIR/erros.md"
+
+# Passos na ordem: mais rápido/barato primeiro, build por último.
+# prisma generate vem primeiro: sem ele, o typecheck acusa erro falso sempre
+# que o schema.prisma mudou e o client local ficou desatualizado (o "npm run
+# build" já regenera via "prisma generate && next build", mas isso é tarde
+# demais pro typecheck, que roda antes).
+# format usa --write (auto-fix) de propósito: evita o CI quebrar depois
+# só porque um arquivo ficou desformatado (já aconteceu antes neste projeto).
+STEPS=(
+  "Prisma Client (generate)|npx prisma generate"
+  "Prettier (format)|npm run format"
+  "TypeScript (typecheck)|npm run typecheck"
+  "ESLint (lint)|npm run lint"
+  "Testes (vitest)|npm test"
+  "Build (next build)|npm run build"
+)
+
+mkdir -p "$REPORT_DIR"
+rm -f "$REPORT_FILE"
+
+FAILED=0
+FAILED_STEPS=()
+
+for step in "${STEPS[@]}"; do
+  name="${step%%|*}"
+  cmd="${step#*|}"
+  echo ""
+  echo "==> $name"
+  tmp_out="$(mktemp)"
+  eval "$cmd" 2>&1 | tee "$tmp_out"
+  status=${PIPESTATUS[0]}
+  if [ "$status" -ne 0 ]; then
+    FAILED=1
+    FAILED_STEPS+=("$name")
+    echo "-- FALHOU: $name"
+    {
+      echo "## FALHOU: $name"
+      echo ""
+      echo '```'
+      cat "$tmp_out"
+      echo '```'
+      echo ""
+    } >> "$REPORT_FILE"
+  else
+    echo "-- OK: $name"
+  fi
+  rm -f "$tmp_out"
+done
+
+if [ "$FAILED" -ne 0 ]; then
+  {
+    echo "# Relatório de erros — $(date '+%Y-%m-%d %H:%M:%S')"
+    echo ""
+    echo "Etapas que falharam: ${FAILED_STEPS[*]}"
+    echo ""
+    cat "$REPORT_FILE"
+  } > "${REPORT_FILE}.tmp"
+  mv "${REPORT_FILE}.tmp" "$REPORT_FILE"
+
+  echo ""
+  echo "Falhas encontradas em: ${FAILED_STEPS[*]}"
+  echo "Relatório salvo em: $REPORT_FILE"
+  echo "Nada foi commitado."
+  exit 1
+fi
+
+rm -f "$REPORT_FILE"
+rmdir "$REPORT_DIR" 2>/dev/null || true
+
+echo ""
+echo "Tudo passou: prisma generate, format, typecheck, lint, test e build."
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  echo "Modo --check: não commita nem envia pro GitHub."
+  exit 0
+fi
+
+# Nunca commita/publica direto na branch principal: o fluxo é branch -> PR ->
+# merge, e o CI só roda no push pra main (ver CLAUDE.md). Sem esta trava, um
+# "make ship" rodado sem querer na main empurraria o commit direto pro
+# repositório publicado.
+CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+if [ "$CURRENT_BRANCH" = "main" ] || [ "$CURRENT_BRANCH" = "master" ]; then
+  echo ""
+  echo "Você está na branch '$CURRENT_BRANCH' — o ship não commita direto nela."
+  echo "Crie uma branch antes:  git checkout -b minha-alteracao"
+  echo "As verificações passaram; nada foi commitado."
+  exit 1
+fi
+
+if [ -z "$(git status --porcelain)" ]; then
+  echo "Nada para commitar (working tree limpa)."
+  exit 0
+fi
+
+git add -A
+echo ""
+git status --short
+
+echo ""
+read -r -p "Mensagem do commit: " COMMIT_MSG
+if [ -z "$COMMIT_MSG" ]; then
+  echo "Commit cancelado (mensagem vazia). As alterações continuam staged."
+  exit 0
+fi
+
+git commit -m "$COMMIT_MSG"
+
+if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+  git push
+else
+  git push -u origin "$CURRENT_BRANCH"
+fi

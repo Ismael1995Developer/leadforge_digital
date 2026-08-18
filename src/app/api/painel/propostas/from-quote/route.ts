@@ -7,24 +7,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
-import { z } from "zod";
 import { createProposalFromQuote } from "@/lib/propostas/repository";
-import { simulationSchema } from "@/lib/precifica/simulacao";
+import { createProposalFromQuoteSchema } from "@/lib/propostas/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const bodySchema = z.object({
-  title: z.string().trim().min(2, "Informe um título").max(200),
-  dealId: z.string().max(40).optional(),
-  sim: simulationSchema,
-});
 
 export async function POST(req: NextRequest) {
   try {
     const user = await requireAuth();
     const body = await req.json();
-    const parsed = bodySchema.safeParse(body);
+    const parsed = createProposalFromQuoteSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Dados inválidos.", issues: parsed.error.issues },

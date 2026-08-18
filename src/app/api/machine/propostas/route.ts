@@ -10,18 +10,13 @@ import { requireMachineAuth } from "@/lib/machine-auth";
 import { handleApiError, BadRequestError } from "@/lib/api";
 import { z } from "zod";
 import { createProposalFromQuote } from "@/lib/propostas/repository";
-import { simulationSchema } from "@/lib/precifica/simulacao";
+import { createProposalFromQuoteSchema } from "@/lib/propostas/validation";
 import { isSpaceId } from "@/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const bodySchema = z.object({
-  title: z.string().trim().min(2, "Informe um título").max(200),
-  dealId: z.string().max(40).optional(),
-  sim: simulationSchema,
-  space: z.string(),
-});
+const bodySchema = createProposalFromQuoteSchema.extend({ space: z.string() });
 
 export async function POST(req: NextRequest) {
   try {

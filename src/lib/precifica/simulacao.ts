@@ -5,7 +5,6 @@
  * (areas-tecnicas.ts). Server-only (usa prisma). Ver memory leadforge-precifica.
  */
 
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { BadRequestError } from "@/lib/api";
 import { computeCostPerHour, getPricingSettings } from "./repository";
@@ -21,53 +20,15 @@ import {
   type RoundingMode,
   type TrafficResult,
 } from "./motor";
+import type { SimulationInput } from "./simulacao-schema";
+
+// Reexportado por compatibilidade — o schema puro vive em ./simulacao-schema
+// (sem depender de ./repository/prisma), pra quem só precisa validar o
+// payload poder importar sem herdar a cadeia server-only deste arquivo. Ver
+// comentário daquele arquivo.
+export { simulationSchema, type SimulationInput } from "./simulacao-schema";
 
 const TENANT_ID = "leadforge";
-
-const num = z.preprocess((v) => {
-  if (v === "" || v === null || v === undefined) return undefined;
-  const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
-  return Number.isFinite(n) ? n : undefined;
-}, z.number());
-
-/**
- * Componente informado direto no payload (form ainda sem serviceId salvo).
- * Quando ausente e há serviceId, carrega os componentes já salvos do banco.
- */
-const componentInputSchema = z.object({
-  kind: z.enum(["HOURS", "UNIT", "RECURRING", "YEARLY"]),
-  hours: num.pipe(z.number().nonnegative()).optional(),
-  unitPrice: num.pipe(z.number().nonnegative()).optional(),
-  quantity: num.pipe(z.number().positive()).optional(),
-  technicalAreaId: z.string().optional(),
-});
-
-/** Body da simulação. Pode partir de um serviço (herda defaults) ou manual. */
-export const simulationSchema = z.object({
-  serviceId: z.string().optional(),
-  clientId: z.string().optional(),
-  hours: num.pipe(z.number().nonnegative()).optional(),
-  technicalAreaId: z.string().optional(),
-  complexityId: z.string().optional(),
-  slaId: z.string().optional(),
-  directCosts: num.pipe(z.number().nonnegative()).optional(),
-  thirdPartyCosts: num.pipe(z.number().nonnegative()).optional(),
-  discount: num.pipe(z.number().nonnegative()).optional(),
-  selectedTier: z.enum(["minimo", "recomendado", "premium"]).optional(),
-  requestedDays: num.pipe(z.number().int().nonnegative()).optional(),
-  components: z.array(componentInputSchema).optional(),
-  traffic: z
-    .object({
-      modalidade: z.enum(["fixa", "hibrida"]),
-      mediaInvestment: num.pipe(z.number().nonnegative()).optional(),
-      managementPercent: num.pipe(z.number().min(0).max(1)).optional(),
-      mediaCeiling: num.pipe(z.number().nonnegative()).optional(),
-      performanceBonus: num.pipe(z.number().nonnegative()).optional(),
-    })
-    .optional(),
-});
-
-export type SimulationInput = z.infer<typeof simulationSchema>;
 
 export interface SimulationResult extends QuoteResult {
   clientName: string | null;

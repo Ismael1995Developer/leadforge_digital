@@ -960,15 +960,47 @@ export async function acceptOrDeclineProposal(
   );
 }
 
+/**
+ * Cria um negócio no CRM (estágio Proposta Enviada) a partir de uma proposta
+ * — usado tanto pelo registro manual (registerInCrm) quanto pela criação
+ * automática a partir de uma simulação (createProposalFromQuote). `source` é
+ * a única diferença de regra intencional entre os dois fluxos; os demais
+ * campos só mudam de onde são lidos (proposta já existente vs. dados ainda
+ * em memória durante a criação).
+ */
+async function createDealFromProposal(
+  input: {
+    title: string;
+    clientId?: string;
+    estimatedValue: number;
+    interest?: string;
+    source: string;
+  },
+  userId?: string,
+  spaceOverride?: SpaceId,
+) {
+  return createDeal(
+    {
+      title: input.title,
+      clientId: input.clientId,
+      stage: "PROPOSAL_SENT",
+      estimatedValue: input.estimatedValue,
+      interest: input.interest,
+      source: input.source,
+    },
+    userId,
+    spaceOverride,
+  );
+}
+
 /** Cria um negócio no CRM (estágio Proposta Enviada) a partir da proposta. */
 export async function registerInCrm(id: string): Promise<{ dealId: string }> {
   const proposal = await getProposal(id);
   if (!proposal) throw new NotFoundError("Proposta não encontrada");
 
-  const deal = await createDeal({
+  const deal = await createDealFromProposal({
     title: proposal.title,
     clientId: proposal.clientId ?? undefined,
-    stage: "PROPOSAL_SENT",
     estimatedValue: proposal.total,
     interest: proposal.items.map((i) => i.name).join(", ") || undefined,
     source: "Proposta",
@@ -1101,11 +1133,10 @@ export async function createProposalFromQuote(
   let dealId = input.dealId || null;
   if (!dealId && clientId) {
     try {
-      const deal = await createDeal(
+      const deal = await createDealFromProposal(
         {
           title: input.title,
           clientId,
-          stage: "PROPOSAL_SENT",
           estimatedValue: result.finalPrice,
           interest: result.serviceName ?? undefined,
           source: "Precifica",

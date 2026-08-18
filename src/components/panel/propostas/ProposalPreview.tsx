@@ -19,6 +19,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import Image from "next/image";
+import { computeFinalTotal } from "@/lib/propostas/status";
 import {
   isRecurringProposalItem,
   type ProposalDTO,
@@ -291,7 +292,8 @@ export function ProposalPreview({
                     </p>
                   ) : null}
                   <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-                    Pix: {brl.format(proposal.total * 0.95)} (5% off)
+                    Pix: {brl.format(computeFinalTotal(proposal.total, "pix"))}{" "}
+                    (5% off)
                   </p>
                 </div>
               </div>

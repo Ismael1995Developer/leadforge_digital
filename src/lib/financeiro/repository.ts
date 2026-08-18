@@ -285,6 +285,12 @@ export async function softDeleteInvoice(id: string): Promise<void> {
  * Cria a próxima ocorrência de `inv` (clona os campos, avança `dueDate`
  * conforme `recurrenceCadence` — mensal por padrão) e marca `inv` como já
  * gerada (`recurringSpawned: true`). Retorna a ocorrência recém-criada.
+ *
+ * `proposalId` é copiado igual a `contractId`/`recurringGroupId` — sem isso,
+ * ocorrências futuras de uma recorrente nascida de uma Proposta perdiam o
+ * vínculo a partir da 2ª ocorrência em diante (a semente ficava correta, só
+ * ela). `null` quando a origem não tem Proposta (despesa/receita recorrente
+ * avulsa, ex.: ferramenta, salário) continua propagando `null` normalmente.
  */
 async function spawnNextOccurrence(
   inv: Invoice,
@@ -311,6 +317,7 @@ async function spawnNextOccurrence(
         category: inv.category,
         notes: inv.notes,
         contractId: inv.contractId,
+        proposalId: inv.proposalId,
         lineType: inv.lineType,
         createdById: userId ?? inv.createdById,
       },

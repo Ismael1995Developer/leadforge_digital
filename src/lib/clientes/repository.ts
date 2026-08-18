@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import type { Client, Prisma } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import type { SpaceId } from "@/lib/spaces/config";
 import { saveUpload, deleteUpload } from "@/lib/uploads/storage";
 import { maskCpfCnpj, maskPhone } from "@/utils/masks";
 import type { ClientDTO, ClientListFilters, ClientListResult } from "./types";
@@ -123,8 +124,18 @@ export async function listClients(
   };
 }
 
-export async function getClient(id: string): Promise<ClientDTO | null> {
-  const space = await getActiveSpaceId();
+/**
+ * `spaceOverride` existe pra chamadores que já resolveram o espaço correto
+ * sem cookie de sessão (ex.: aceite público de proposta → geração de
+ * contrato) — sem isso, `getActiveSpaceId()` cai no espaço default e não
+ * encontra o cliente de um espaço diferente de "marketing". Omitido,
+ * comportamento idêntico ao anterior.
+ */
+export async function getClient(
+  id: string,
+  spaceOverride?: SpaceId,
+): Promise<ClientDTO | null> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const c = await prisma.client.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
   });

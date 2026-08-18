@@ -279,8 +279,11 @@ function nextMonthStr(): string {
 /**
  * Sincroniza a proposta aprovada como receita no Financeiro — valor
  * congelado no momento da aprovação (mesmo princípio de `items`, que já é
- * um snapshot; não resincroniza se o total mudar depois). Idempotente (não
- * duplica se já existe QUALQUER Invoice com esse `proposalId`).
+ * um snapshot; não resincroniza se o total mudar depois). Idempotente POR
+ * LINHA: não duplica uma linha (`RECURRING_FEE`/`SETUP`) que já existe pra
+ * essa `proposalId`, mas cria a que ainda falta — reprocessar depois de uma
+ * falha parcial (uma das duas linhas não foi criada) completa só o que
+ * faltou, sem tocar na que já existe.
  *
  * Gera até dois lançamentos:
  * - Recorrente (se o item for recorrente): `proposal.total` já é o valor
@@ -293,6 +296,30 @@ function nextMonthStr(): string {
  *   recorrente abate o setup. Vence só no mês seguinte (nunca no mesmo mês
  *   do aceite).
  */
+/**
+ * Serializa chamadas concorrentes de sincronização de fatura para a MESMA
+ * proposta (Fase 4.3C) — sem isso, duas chamadas simultâneas (aceite
+ * concorrente, ou um aceite concorrendo com o retry de recuperação de falha
+ * parcial) passam pela checagem de idempotência de `syncProposalInvoice`
+ * antes de qualquer uma escrever, e cada uma cria fatura. Lock consultivo do
+ * Postgres (`pg_advisory_xact_lock`): dura só a transação, sem precisar de
+ * coluna nova nem mudar a assinatura de `createInvoice` — a segunda chamada
+ * espera aqui até a primeira terminar (commit ou erro) e só então enxerga a
+ * fatura já criada, saindo pela checagem de idempotência existente.
+ */
+async function withProposalInvoiceLock<T>(
+  proposalId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${proposalId})::bigint)`;
+      return fn();
+    },
+    { timeout: 15_000 },
+  );
+}
+
 async function syncProposalInvoice(
   proposal: ProposalDTO,
   userId?: string,
@@ -303,13 +330,17 @@ async function syncProposalInvoice(
   // garante que a fatura (e a liberação avulsa por ela) fica no espaço certo.
   space?: SpaceId,
 ): Promise<number> {
-  const existing = await prisma.invoice.findFirst({
-    where: { proposalId: proposal.id, deletedAt: null },
-    select: { id: true },
-  });
-  if (existing) return 0;
-  let created = 0;
+  return withProposalInvoiceLock(proposal.id, () =>
+    syncProposalInvoiceUnlocked(proposal, userId, contractId, space),
+  );
+}
 
+async function syncProposalInvoiceUnlocked(
+  proposal: ProposalDTO,
+  userId?: string,
+  contractId?: string,
+  space?: SpaceId,
+): Promise<number> {
   const item = proposal.items[0];
   const recurring = isRecurringProposalItem(item);
   const pct = proposal.discount ?? 0;
@@ -321,8 +352,37 @@ async function syncProposalInvoice(
     proposal.total,
     proposal.paymentMethod,
   );
+  const needsRecurringFee = recurring && recurringAmount > 0;
 
-  if (recurring && recurringAmount > 0) {
+  const setupGross = recurring ? (item?.setupPrice ?? 0) : (item?.price ?? 0);
+  const setupAmount = computeFinalTotal(
+    recurring
+      ? Math.max(0, Math.round(setupGross * factor * 100) / 100)
+      : proposal.total,
+    proposal.paymentMethod,
+  );
+  // Avulso (sem recorrência): esta é a ÚNICA linha exigida — a cobrança
+  // inteira do item, sob lineType SETUP (nunca precisa de RECURRING_FEE,
+  // needsRecurringFee acima já é sempre false nesse caso).
+  const needsSetup = setupAmount > 0;
+
+  // Idempotência por LINHA, não por "existe alguma fatura da proposta": uma
+  // falha isolada na criação de uma das duas linhas (ex.: SETUP falhou depois
+  // da RECURRING_FEE já ter sido criada) não pode bloquear pra sempre a
+  // criação da que falta — reprocessar (ex.: syncInvoicesForSignedContract
+  // chamada de novo) precisa criar só o que ainda não existe.
+  const existingLines = await prisma.invoice.findMany({
+    where: { proposalId: proposal.id, deletedAt: null },
+    select: { lineType: true },
+  });
+  const hasRecurringFee = existingLines.some(
+    (i) => i.lineType === "RECURRING_FEE",
+  );
+  const hasSetup = existingLines.some((i) => i.lineType === "SETUP");
+
+  let created = 0;
+
+  if (needsRecurringFee && !hasRecurringFee) {
     await createInvoice(
       {
         type: "RECEIVABLE",
@@ -342,15 +402,7 @@ async function syncProposalInvoice(
     created++;
   }
 
-  const setupGross = recurring ? (item?.setupPrice ?? 0) : (item?.price ?? 0);
-  const setupAmount = computeFinalTotal(
-    recurring
-      ? Math.max(0, Math.round(setupGross * factor * 100) / 100)
-      : proposal.total,
-    proposal.paymentMethod,
-  );
-
-  if (setupAmount > 0) {
+  if (needsSetup && !hasSetup) {
     await createInvoice(
       {
         type: "RECEIVABLE",
@@ -381,10 +433,10 @@ async function syncProposalInvoice(
  * Gera as faturas de um contrato ASSINADO (implantação + recorrente), a
  * partir da proposta de origem. Devolve quantos lançamentos criou.
  *
- * Idempotente pela mesma checagem de sempre: se já existe QUALQUER fatura
- * dessa proposta, não faz nada. É o que impede cobrança duplicada quando a
- * assinatura é reprocessada (duplo clique, replay de webhook, reprocessamento
- * manual).
+ * Idempotente por linha (`RECURRING_FEE`/`SETUP`): duplo clique, replay de
+ * webhook ou reprocessamento manual não duplicam uma linha já criada — e, se
+ * uma falha anterior deixou só uma das duas linhas gravada, chamar de novo
+ * cria exatamente a que faltou, sem tocar na existente.
  */
 export async function syncInvoicesForSignedContract(
   proposalId: string,
@@ -570,11 +622,36 @@ export async function updateProposal(
       : {}),
   };
 
-  const p = await prisma.proposal.update({
-    where: { id },
-    data,
-    include: includeRelations,
-  });
+  // Escrita condicional quando o status muda (Fase 4.3B — fecha a corrida de
+  // aceites/respostas concorrentes): a atualização só aplica se o status
+  // ainda for o que foi lido em `existing`. Postgres serializa updates
+  // concorrentes na mesma linha — só uma chamada pode "vencer" essa condição;
+  // a outra recebe count 0 e sabe, sem re-ler nada, que perdeu a corrida,
+  // sem nunca chegar a rodar o bloco de efeitos colaterais (fatura/contrato)
+  // abaixo mais de uma vez. Fora do caso de mudança de status, o update
+  // continua incondicional (nenhuma mudança de comportamento).
+  let p: ProposalWithRelations;
+  if (input.status !== undefined) {
+    const claim = await prisma.proposal.updateMany({
+      where: { id, status: existing.status },
+      data,
+    });
+    if (claim.count === 0) {
+      throw new BadRequestError(
+        "Esta proposta já foi respondida ou alterada por outra requisição. Recarregue e tente novamente.",
+      );
+    }
+    p = await prisma.proposal.findUniqueOrThrow({
+      where: { id },
+      include: includeRelations,
+    });
+  } else {
+    p = await prisma.proposal.update({
+      where: { id },
+      data,
+      include: includeRelations,
+    });
+  }
   const dto = toProposalDTO(p);
   if (materialChange) await recordVersion(dto, userId);
 
@@ -698,7 +775,9 @@ async function generateAndSendContractForAccepted(
   // E-mail é pré-requisito: é por ele que o contrato vai. Sem e-mail válido o
   // contrato NÃO é gerado — gerar um documento que ninguém recebe só criaria
   // um contrato órfão contando prazo de 48h contra o cliente.
-  const client = proposal.clientId ? await getClient(proposal.clientId) : null;
+  const client = proposal.clientId
+    ? await getClient(proposal.clientId, space)
+    : null;
   if (!isValidContractEmail(client?.email)) {
     const message =
       "Cliente sem e-mail válido cadastrado: o contrato não foi gerado nem enviado. Cadastre ou corrija o e-mail do cliente e gere o contrato pela aba Contratos.";
@@ -741,7 +820,10 @@ async function generateAndSendContractForAccepted(
     return message;
   }
 
-  const result = await sendContract(contractId, { userId }).catch((err) => ({
+  const result = await sendContract(contractId, {
+    userId,
+    spaceOverride: space,
+  }).catch((err) => ({
     sent: false as const,
     error: (err as Error).message,
   }));
@@ -935,6 +1017,27 @@ export async function acceptOrDeclineProposal(
   const targetStatus: ProposalStatus =
     action === "ACCEPT" ? "ACCEPTED" : "REJECTED";
   if (!canTransition(proposal.status, targetStatus)) {
+    // Retry seguro (Fase 4.3B, item avulso): a proposta já está ACCEPTED,
+    // mas se a criação da fatura falhou na tentativa anterior (ver
+    // syncProposalInvoice, chamada sem proteção contra exceção), o estado
+    // não pode ficar irrecuperável — uma nova tentativa de aceite completa
+    // só o que faltou, sem reprocessar aprovação/CRM/eventos (já rodaram,
+    // ou são idempotentes e não precisam repetir).
+    if (
+      action === "ACCEPT" &&
+      proposal.status === "ACCEPTED" &&
+      !isRecurringProposalItem(proposal.items[0])
+    ) {
+      const hasInvoice = await prisma.invoice.findFirst({
+        where: { proposalId: proposal.id, deletedAt: null },
+        select: { id: true },
+      });
+      if (!hasInvoice) {
+        const space = isSpaceId(proposal.space) ? proposal.space : "marketing";
+        await syncProposalInvoice(proposal, undefined, undefined, space);
+        return proposal;
+      }
+    }
     throw new BadRequestError(
       proposal.status === "EXPIRED"
         ? "Esta proposta expirou e não pode mais ser respondida."

@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Pencil,
   Printer,
+  RefreshCw,
   Send,
   Trash2,
 } from "lucide-react";
@@ -51,6 +52,10 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [sendResult, setSendResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [billingResult, setBillingResult] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
@@ -158,6 +163,51 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
         ok: false,
         message:
           "Falha de rede ao enviar. O contrato continua disponível para copiar o link ou reenviar.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Recuperação administrativa: reprocessa a cobrança de um contrato já
+   * ASSINADO cuja Invoice (RECURRING_FEE/SETUP) ficou faltando por uma falha
+   * anterior. Idempotente — se já está tudo faturado, volta `created: 0` sem
+   * efeito colateral.
+   */
+  const reprocessBilling = async () => {
+    if (
+      !window.confirm(
+        "Reprocessar a cobrança deste contrato? Isso cria apenas as faturas que ainda faltam — nada que já existe é duplicado.",
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setBillingResult(null);
+    try {
+      const res = await fetch(
+        `/api/painel/contratos/${contract.id}/reprocessar-cobranca`,
+        { method: "POST" },
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setBillingResult({
+          ok: false,
+          message: data?.error ?? "Não foi possível reprocessar a cobrança.",
+        });
+        return;
+      }
+      setBillingResult(
+        data?.created > 0
+          ? { ok: true, message: "Cobrança pendente regularizada." }
+          : { ok: true, message: "Nenhuma cobrança pendente encontrada." },
+      );
+      router.refresh();
+    } catch {
+      setBillingResult({
+        ok: false,
+        message: "Não foi possível reprocessar a cobrança.",
       });
     } finally {
       setBusy(false);
@@ -273,6 +323,16 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
               <Send className="h-4 w-4" /> Reenviar contrato
             </button>
           )}
+          {contract.status === "SIGNED" && (
+            <button
+              type="button"
+              onClick={reprocessBilling}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+            >
+              <RefreshCw className="h-4 w-4" /> Reprocessar cobrança
+            </button>
+          )}
           <button
             type="button"
             onClick={copy}
@@ -332,6 +392,18 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
           }`}
         >
           {sendResult.message}
+        </div>
+      )}
+      {billingResult && (
+        <div
+          role="status"
+          className={`print-hide mx-auto mb-5 max-w-[860px] rounded-xl border p-3 text-sm ${
+            billingResult.ok
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-200"
+          }`}
+        >
+          {billingResult.message}
         </div>
       )}
 

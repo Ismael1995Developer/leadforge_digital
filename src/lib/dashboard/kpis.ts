@@ -247,18 +247,100 @@ export interface DashboardCommercialKpis {
   revenueWon: DashboardKpiComparison;
   /** 0–1. */
   conversionRate: DashboardKpiComparison;
-  /** Os campos abaixo são fotografia do funil AGORA — não filtrados pelo
-   *  range (ver comentário do módulo: mede "quanto está parado em cada
-   *  etapa", não "quanto entrou no período"). */
+  /** `inProgress`/`opportunities`/`negotiations` são fotografia do funil de
+   *  Deal AGORA — não filtrados pelo range (mede "quanto está parado em
+   *  cada etapa", não "quanto entrou no período"). */
   inProgress: number; // CONTACTED + DIAGNOSIS
   opportunities: number; // total em aberto (todas as etapas não-terminais)
   negotiations: number; // NEGOTIATION
-  proposalsSent: number; // PROPOSAL_SENT
+  /** Diferente dos três campos acima: vem de `Proposal`/`CommercialFlowEvent`
+   *  (`type: "proposal.sent"`), não de `Deal.stage` — conta proposta pelo
+   *  PRIMEIRO envio dentro do range, uma vez só, mesmo com reenvio
+   *  administrativo depois. Ver `computeProposalsSentInRange`. O card
+   *  "Proposta Enviada" do `funnel` abaixo continua sendo o estágio do Deal
+   *  (fotografia agora), propositalmente diferente deste número. */
+  proposalsSent: number;
   pendingFollowUps: number; // nextActionAt vencido/hoje, em etapa aberta
   /** Origem só dos leads NOVOS no range (senão fica dominado pelo que está
    *  simplesmente parado há mais tempo no funil). */
   byOrigin: DashboardOriginBreakdown[];
   funnel: DashboardFunnelStage[];
+}
+
+/**
+ * "Propostas enviadas" no período — fonte é `CommercialFlowEvent`
+ * (`type: "proposal.sent"`), não `Deal.stage`: o estágio do funil só diz
+ * onde o negócio ESTÁ agora, não quando a proposta foi enviada (ver
+ * auditoria "fonte confiável da data de envio de Proposal"). Cada proposta
+ * conta uma única vez, pela data do seu PRIMEIRO envio — reenvio
+ * administrativo (updateProposal genérico não passa por canTransition, ver
+ * lib/propostas/status.ts) não pode fazer a mesma proposta contar de novo
+ * num período posterior só porque o evento mais recente caiu ali.
+ */
+export async function computeProposalsSentInRange(params: {
+  space: string;
+  range: DashboardKpiRange;
+  filters: DashboardKpiFilters;
+  scopeFilter: Prisma.DealWhereInput;
+}): Promise<number> {
+  const { space, range, filters, scopeFilter } = params;
+
+  // Primeiro envio de cada proposta, sem filtro de período ainda — o filtro
+  // é sobre a data do PRIMEIRO evento, nunca sobre "algum evento no período".
+  const firstSent = await prisma.commercialFlowEvent.groupBy({
+    by: ["proposalId"],
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      type: "proposal.sent",
+      proposalId: { not: null },
+    },
+    _min: { createdAt: true },
+  });
+
+  const proposalIds = firstSent
+    .filter((row) => {
+      const first = row._min.createdAt;
+      return first != null && first >= range.start && first < range.end;
+    })
+    .map((row) => row.proposalId)
+    .filter((id): id is string => Boolean(id));
+
+  if (proposalIds.length === 0) return 0;
+
+  // Soft delete da proposta sempre respeitado. O dealId usado pro filtro de
+  // CRM é o ATUAL (lido da Proposal agora), não o que estava no evento — o
+  // vínculo com o CRM pode ter sido feito depois do primeiro envio.
+  const proposals = await prisma.proposal.findMany({
+    where: {
+      id: { in: proposalIds },
+      tenantId: TENANT_ID,
+      space,
+      deletedAt: null,
+    },
+    select: { id: true, dealId: true },
+  });
+
+  const hasCrmFilter = Boolean(
+    filters.assigneeId || filters.source || filters.pipelineId,
+  );
+  if (!hasCrmFilter) return proposals.length;
+
+  // Filtro de CRM ativo: só conta proposta cujo Deal atual bate no filtro —
+  // sem deal vinculado, não há como atribuir a proposta ao vendedor/origem/
+  // pipeline pedido, então ela não entra (não ignora o filtro em silêncio).
+  const dealIds = proposals
+    .map((p) => p.dealId)
+    .filter((id): id is string => Boolean(id));
+  const matchingDeals = dealIds.length
+    ? await prisma.deal.findMany({
+        where: { id: { in: dealIds }, ...scopeFilter },
+        select: { id: true },
+      })
+    : [];
+  const matchingDealIds = new Set(matchingDeals.map((d) => d.id));
+  return proposals.filter((p) => p.dealId && matchingDealIds.has(p.dealId))
+    .length;
 }
 
 export async function getCommercialDashboardKpis(
@@ -286,6 +368,7 @@ export async function getCommercialDashboardKpis(
     openDeals,
     pendingFollowUps,
     originGroups,
+    proposalsSentCount,
   ] = await Promise.all([
     prisma.deal.count({
       where: { ...scopeFilter, createdAt: { gte: range.start, lt: range.end } },
@@ -344,6 +427,12 @@ export async function getCommercialDashboardKpis(
       where: { ...scopeFilter, createdAt: { gte: range.start, lt: range.end } },
       _count: { _all: true },
     }),
+    computeProposalsSentInRange({
+      space: space.id,
+      range,
+      filters,
+      scopeFilter,
+    }),
   ]);
 
   const funnelCounts = new Map<DealStage, number>();
@@ -386,7 +475,7 @@ export async function getCommercialDashboardKpis(
       (funnelCounts.get("DIAGNOSIS") ?? 0),
     opportunities: openDeals.length,
     negotiations: funnelCounts.get("NEGOTIATION") ?? 0,
-    proposalsSent: funnelCounts.get("PROPOSAL_SENT") ?? 0,
+    proposalsSent: proposalsSentCount,
     pendingFollowUps,
     byOrigin,
     funnel,

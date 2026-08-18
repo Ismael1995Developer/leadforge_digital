@@ -1,56 +1,137 @@
-# CLAUDE.md
+# CLAUDE.md — Regras permanentes de engenharia (LeadForge)
 
-## Delegação ao modelo local (economia de tokens)
+Valem para qualquer agente ou pessoa que altere este repositório. Não são
+sugestões: são o contrato de trabalho no projeto.
 
-Servidor MCP `local-agent` (compartilhado em `~/.claude/local-agent/`, um só
-Ollama para todos os projetos desta máquina) registrado em `.mcp.json` deste
-projeto. As ferramentas leem os arquivos localmente e devolvem só a resposta —
-o conteúdo bruto **não entra no contexto**. É daí que vem a economia.
+## Regra fundamental — busca prévia obrigatória
 
-Hardware: Ryzen 5700G, 15 GB RAM, **sem GPU dedicada** → tudo roda em CPU.
+**Nova tabela, service, helper, endpoint, componente ou dependência exige busca
+prévia por implementação existente.**
 
-### `local_search` — use como PRIMEIRA opção
+Sem exceção. Antes de criar qualquer um dos seis, procure o que já existe
+(`local_search` primeiro, depois Grep/leitura). Se algo parecido existir,
+estenda em vez de criar ao lado. Se criar mesmo assim, diga na resposta o que
+foi encontrado e por que não serviu.
 
-Busca semântica sobre o índice de embeddings (`nomic-embed-text`) **deste**
-projeto. Encontra por significado, não por texto literal.
+O sistema já tem muito mais pronto do que parece: dezenas de módulos em
+`src/lib/`, no padrão `repository.ts` / `types.ts` / `validation.ts` /
+`status.ts`. O briefing quase sempre pede algo que já existe sob outro nome.
+O mapa dos domínios está em `docs/architecture.md`.
 
-- **~4s por busca, custo zero de token**
-- Prefira a Grep e a abrir arquivos quando a pergunta for "onde está X?"
-- Devolve `arquivo:linha` — leia só o trecho que interessa
-- **Confie no top-1/top-2; a cauda é ruído.** Score não serve de corte.
+## Antes de implementar
 
-Se a busca não devolver nada, o índice deste projeto ainda não existe: rode
-`local_index` primeiro (depois disso é incremental, só reprocessa o que mudou).
+- Analise o código existente antes de escrever código novo.
+- Reutilize componentes, services, schemas Zod, hooks e helpers já existentes.
+- Não crie arquitetura paralela nem biblioteca/helper duplicado.
+- Não instale dependência sem justificar por que nada no projeto resolve.
+- Entenda o fluxo inteiro antes de mexer numa ponta dele.
 
-### `local_ask` / `local_digest` / `local_git_review` — use com parcimônia
+## Escopo da mudança
 
-Rodam o `deepseek-coder-v2:16b` (MoE, ~2,4B parâmetros ativos por token) em
-CPU: girando em torno de **~10 tokens/s**, ~60s para uma resposta de tamanho
-médio, mais na primeira chamada (carregar o modelo do disco). Não é
-interativo. Com o modelo carregado a RAM livre da máquina cai bastante — evite
-chamadas nesse grupo em paralelo com outros apps pesados (Docker, muitas abas).
+- Faça a menor alteração que resolve o problema.
+- Não refatore o que está fora do escopo pedido.
+- Não altere funcionalidade que está funcionando sem necessidade.
+- Preserve compatibilidade com os dados já gravados — os módulos usam soft
+  delete (`deletedAt`) e snapshots congelados (itens de proposta, cálculo,
+  versões); não quebre nem "limpe" esses registros.
+- Trabalhe em features e prompts pequenos: uma mudança coerente por vez, que
+  caiba numa revisão. Tarefa grande vira etapas encadeadas, não um commit único.
 
-- `local_git_review` → triagem de diff e mensagem de commit (bom custo-benefício)
-- `local_digest` → reconhecer módulo desconhecido; **avise antes**, `max_files<=8`
-- `local_ask` → só quando a leitura direta custaria mais de ~5k tokens
+## Backend é a autoridade
 
-### Não delegue ao modelo local
+- Nunca confie em valor vindo do frontend. Preço, total, desconto, permissão e
+  status são recalculados/validados no servidor (padrão já usado em
+  `createProposalFromQuote`, que re-executa o motor de preço no backend).
+- Toda regra financeira crítica é validada no backend, sempre.
+- Valide entrada nas bordas com Zod (`validation.ts` do módulo) e trate erro
+  com `handleApiError`; não invente formato de resposta novo.
+- Toda rota passa por um guard explícito: `requireAuth`, `requireAdmin` ou
+  `requireMachineAuth`. Rota pública é decisão consciente, não esquecimento.
 
-- Decisões de arquitetura e trade-offs
-- Edição de código (introduz regressões sutis)
-- Precisão em detalhes finos do framework/bibliotecas deste projeto
+## Tenant e espaço
 
-### Regra prática
+Todo dado é escopado por **tenant e espaço** — os dois, não só um.
 
-`local_search` é quase sempre vantajoso — rápido e grátis. Já as ferramentas de
-geração só compensam quando substituem a leitura de bastante código; abaixo de
-~5k tokens, ler direto é mais rápido _e_ mais confiável.
+- Leitura e escrita filtram por `tenantId` e `space`; use `getCurrentTenantId()`
+  e `getActiveSpaceId()`, ou receba o espaço explicitamente quando não houver
+  sessão/cookie (rotas públicas, de máquina e crons — passe `spaceOverride`).
+- Nunca deixe o espaço cair no padrão por omissão num fluxo público: isso grava
+  o registro no espaço errado silenciosamente.
+- Verifique permissão além do escopo: pertencer ao tenant não é autorização.
 
-## Manutenção do índice
+## Gravação crítica: transação e idempotência
 
-    ollama pull nomic-embed-text          # embeddings (274 MB) — já instalado, compartilhado
-    ollama pull deepseek-coder-v2:16b     # geração (8,9 GB) — já instalado, compartilhado
+Fluxos de dinheiro, contrato, cobrança e webhook precisam suportar repetição —
+duplo clique, replay de webhook e reprocessamento manual acontecem.
 
-Índice em `~/.claude/local-agent/index/`, um par `.meta.json` + `.vec.bin` por
-projeto (não conflita com os outros). Reconstrução total pode levar minutos
-dependendo do tamanho do projeto; incremental depois disso é rápido.
+- Torne a operação idempotente por uma checagem explícita antes de gravar (ex.:
+  "já existe fatura desta proposta?", "já existe contrato ativo desta
+  proposta?").
+- Gravações que precisam ser tudo-ou-nada vão em transação.
+- Efeito colateral que não pode derrubar a ação principal (e-mail, automação,
+  N8N) é engolido e registrado na trilha (`logCommercialEvent`), nunca lançado.
+- A ação do cliente sempre se completa: falha em etapa secundária vira pendência
+  registrada, não rollback do aceite/assinatura.
+
+## Banco e migrations
+
+- Mudança de schema gera arquivo de migration (`prisma migrate dev`). `db push`
+  não é usado contra banco compartilhado ou de produção.
+- Nunca edite uma migration já aplicada — crie outra por cima.
+- Migration destrutiva é feita em etapas: adicionar coluna nova (nullable ou com
+  default) → backfill → só então restringir/remover a antiga.
+- Depois de mexer no `schema.prisma`, rode `prisma generate` antes do typecheck
+  (o `make check` já faz isso; sem ele o TypeScript acusa erro falso).
+
+## Segurança e secrets
+
+- Segredo mora em variável de ambiente. Nunca em código, log, mensagem de
+  commit, arquivo de teste, documentação ou artefato de saída.
+- Nunca commite `.env` / `.env.local`. Ao revisar o que foi staged, confira o
+  conteúdo de qualquer arquivo suspeito antes do push, mesmo com nome inocente.
+- Token, chave ou credencial recebido no chat não é salvo em arquivo.
+- Não logue dado pessoal de cliente nem payload cru de webhook.
+
+## Testes
+
+- Rode a verificação completa antes de considerar a tarefa pronta — via
+  Makefile, nunca só um pedaço dela.
+- Lógica pura (cálculo, máquina de estados, mapeamento) tem teste unitário
+  Vitest ao lado do arquivo (`*.test.ts`).
+- Teste de integração usa Postgres real, não mock: suba
+  `docker compose -f docker-compose.dev.yml up -d postgres` antes de rodar.
+- Ao corrigir bug em fluxo crítico, o teste que reproduz o bug vem junto.
+- Mudança de UI não se dá por concluída sem ver funcionando no navegador; se
+  não deu para testar, diga isso explicitamente em vez de afirmar sucesso.
+
+## Makefile — caminho único de verificação e envio
+
+    make check   # prisma generate + prettier + typecheck + lint + testes + build (não commita)
+    make ship    # o mesmo; passando tudo, pede a mensagem de commit e envia
+
+- Use sempre o Makefile para verificar e para subir ao GitHub.
+- Falha em qualquer etapa grava o relatório em `.make-reports/erros.md` e
+  **nada é commitado**. Leia o relatório e corrija a causa.
+- O CI da `main` roda `format:check` como passo separado: código desformatado
+  quebra o CI mesmo com lint e tsc passando. O `make check` já formata.
+
+## Git seguro
+
+- Trabalhe em branch; não commite direto na `main`.
+- Commit e push só quando pedido.
+- Revise o que está staged antes de commitar (`git status` depois de um `git add`
+  amplo).
+- Nunca use `--no-verify` nem pule hooks/assinatura para "fazer passar".
+- Antes de qualquer comando que descarte trabalho (`checkout`, `restore`,
+  `reset`, `clean`, `rm -rf`), rode `git status` e preserve o que houver.
+- O CI só dispara em push para a `main`: em branch, o `make check` local é a
+  única barreira antes do merge.
+
+## Divisão de trabalho entre modelos
+
+- Modelo local (Ollama): busca, leitura, comparação e análise repetitiva.
+- Modelo principal: arquitetura, regra de negócio, trade-offs e edição de
+  código.
+
+Operação, comandos e limites do modelo local estão no **`AGENTS.md`** — não
+duplique aqui.

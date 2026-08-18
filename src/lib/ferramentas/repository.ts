@@ -10,6 +10,7 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import { createInvoice } from "@/lib/financeiro/repository";
 import type { ToolDTO, ToolListFilters, ToolStats } from "./types";
 import type { ToolCreateInput, ToolUpdateInput } from "./validation";
+import { startOfDay } from "@/lib/shared/dates";
 
 const TENANT_ID = "leadforge";
 
@@ -26,8 +27,7 @@ function pad2(n: number): string {
  *  último dia do mês; sem `dueDay`, usa dia 5 como default). */
 function nextOccurrence(dueDay: number | null): string {
   const day = dueDay ?? 5;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = startOfDay();
 
   const build = (year: number, month: number) => {
     const lastDay = new Date(year, month + 1, 0).getDate();

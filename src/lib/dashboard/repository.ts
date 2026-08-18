@@ -15,6 +15,7 @@ import { getActiveSpace } from "@/lib/spaces/server";
 import { getRadar, type RadarResult } from "./radar";
 import type { TaskDTO, TaskStatus } from "@/lib/tarefas/types";
 import { getCurrentTenantId } from "@/lib/tenant/context";
+import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
 const includeClient = {
   client: { select: { companyName: true } },
@@ -49,12 +50,6 @@ export interface MeuDiaResult {
   nextActions: MeuDiaItem[];
   /** Lembretes inteligentes (CRM + Financeiro). Ausente em espaços sem esses módulos. */
   radar?: RadarResult;
-}
-
-function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
 }
 
 function startOfTomorrow(): Date {

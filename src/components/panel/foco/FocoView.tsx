@@ -19,6 +19,7 @@ import {
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
 import { fmtClock } from "@/lib/tarefas/time";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
 /** Opções de tempo disponível (min). 0 = "qualquer". */
 const TIME_OPTIONS = [15, 30, 60, 90, 0] as const;
@@ -50,12 +51,6 @@ function fmtEstimate(min: number | null): string {
   const h = Math.floor(min / 60);
   const m = min % 60;
   return m ? `~${h}h${String(m).padStart(2, "0")}` : `~${h}h`;
-}
-
-function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
 }
 
 function dueState(iso: string | null): "overdue" | "today" | null {

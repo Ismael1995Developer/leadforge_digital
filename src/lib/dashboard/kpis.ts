@@ -22,6 +22,7 @@ import {
 } from "@/lib/projetos/config";
 import { DEAL_STAGE_LABELS, type DealStage } from "@/lib/crm/types";
 import { endOfToday, type DashboardKpiRange } from "./dateRange";
+import { startOfDay } from "@/lib/shared/dates";
 
 export type { DashboardRangePreset, DashboardKpiRange } from "./dateRange";
 export { resolveDashboardRange } from "./dateRange";
@@ -157,8 +158,7 @@ async function getProjectKpis(spaceId: string, today: Date) {
 export async function getDashboardKpis(): Promise<DashboardKpis> {
   const space = await getActiveSpace();
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = startOfDay();
 
   const clientBase: Prisma.ClientWhereInput = {
     tenantId: TENANT_ID,

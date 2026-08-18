@@ -16,6 +16,7 @@ import {
 } from "@/lib/financeiro/repository";
 import type { UserSpaceRoleDTO } from "./types";
 import type { UserSpaceRolesInput } from "./validation";
+import { startOfDay } from "@/lib/shared/dates";
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -25,8 +26,7 @@ function pad2(n: number): string {
  *  último dia do mês; sem `dueDay`, usa dia 5 como default). */
 function nextOccurrence(dueDay: number | null): string {
   const day = dueDay ?? 5;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = startOfDay();
 
   const build = (year: number, month: number) => {
     const lastDay = new Date(year, month + 1, 0).getDate();

@@ -6,6 +6,8 @@
  * pura de datas ser testável isoladamente.
  */
 
+import { startOfDay } from "@/lib/shared/dates";
+
 export type DashboardRangePreset =
   | "today"
   | "7d"
@@ -20,12 +22,6 @@ export interface DashboardKpiRange {
   /** Janela de mesma duração imediatamente anterior — base da comparação. */
   previousStart: Date;
   previousEnd: Date;
-}
-
-function startOfDay(d: Date): Date {
-  const out = new Date(d);
-  out.setHours(0, 0, 0, 0);
-  return out;
 }
 
 function addDays(base: Date, n: number): Date {

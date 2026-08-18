@@ -569,6 +569,74 @@ export interface ProposalAcceptAudit {
   paymentMethod: string | null;
 }
 
+/**
+ * Cascata disparada quando uma Proposal vira ACCEPTED (extraído de
+ * `updateProposal` — mesmo bloco, mesma ordem, comportamento idêntico):
+ * notifica automação, registra o evento, gera contrato (recorrente/híbrido)
+ * ou sincroniza a fatura avulsa, promove o cliente a Ativo quando o cadastro
+ * já permite cobrança, e marca o Deal como ganho. Devolve a pendência do
+ * contrato (e-mail ausente, falha de envio) a mostrar a quem chamou, ou
+ * `undefined` quando não há nada a avisar.
+ */
+async function handleProposalAccepted(
+  dto: ProposalDTO,
+  space: SpaceId,
+  userId?: string,
+): Promise<string | undefined> {
+  await notifyProposalEvent(PROPOSAL_ACCEPTED_AUTOMATION_TYPE, space, dto);
+  await logCommercialEvent({
+    tenantId: dto.tenantId,
+    space,
+    dealId: dto.dealId,
+    type: "proposal.accepted",
+    message: `Proposta "${dto.title}" aceita pelo cliente.`,
+    proposalId: dto.id,
+    metadata: {
+      acceptedAt: dto.acceptedAt,
+      paymentMethod: dto.paymentMethod,
+    },
+    userId,
+  });
+
+  // Serviço/combo SEM recorrência é AVULSO (decisão 2026-07-23): não gera
+  // contrato — só a cobrança de 24h. O serviço é liberado (e as tarefas de
+  // atividade criadas) quando essa cobrança é paga online no prazo, no
+  // settle do webhook de pagamento. Recorrente/híbrido seguem com contrato.
+  const recurring = isRecurringProposalItem(dto.items[0]);
+
+  let contractWarning: string | undefined;
+  if (recurring) {
+    // Recorrente/híbrido: gera e envia o contrato. NENHUMA fatura nasce
+    // aqui — a cobrança só é liberada na assinatura (ver
+    // contratos/repository.releaseBillingForSignedContract). Antes desta
+    // regra, o aceite já criava as faturas de implantação/mensalidade, e o
+    // cliente podia ser cobrado sem nunca ter assinado nada.
+    contractWarning = await generateAndSendContractForAccepted(
+      dto,
+      space,
+      userId,
+    );
+  } else {
+    await syncProposalInvoice(dto, userId, undefined, space);
+  }
+
+  // Só promove o cliente a "Ativo" se o cadastro estiver completo pra
+  // cobrança (documento válido + WhatsApp + endereço — ver
+  // isClientBillingReady). NÃO bloqueia o aceite em si — essa é uma ação do
+  // PRÓPRIO cliente na página pública; a proposta continua sendo marcada
+  // ACCEPTED normalmente, só a promoção automática fica pendente até a
+  // equipe completar o cadastro (o cliente permanece no status atual).
+  if (dto.clientId && (await isClientBillingReady(dto.clientId))) {
+    await updateClient(dto.clientId, { status: "ACTIVE" });
+  }
+  // Sai do funil ativo do CRM — o negócio que originou a proposta é
+  // considerado fechado assim que o cliente aceita. `markDealWon` renumera a
+  // coluna "Fechado" (não deixa a posição antiga colidir com os de lá).
+  if (dto.dealId) await markDealWon(dto.dealId);
+
+  return contractWarning;
+}
+
 export async function updateProposal(
   id: string,
   input: ProposalUpdateInput,
@@ -697,62 +765,11 @@ export async function updateProposal(
     }
   }
 
-  /** Pendência do contrato (e-mail ausente, falha de envio) a mostrar a quem chamou. */
-  let contractWarning: string | undefined;
-
   const becameAccepted =
     existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
-  if (becameAccepted) {
-    await notifyProposalEvent(PROPOSAL_ACCEPTED_AUTOMATION_TYPE, space, dto);
-    await logCommercialEvent({
-      tenantId: dto.tenantId,
-      space,
-      dealId: dto.dealId,
-      type: "proposal.accepted",
-      message: `Proposta "${dto.title}" aceita pelo cliente.`,
-      proposalId: dto.id,
-      metadata: {
-        acceptedAt: dto.acceptedAt,
-        paymentMethod: dto.paymentMethod,
-      },
-      userId,
-    });
-
-    // Serviço/combo SEM recorrência é AVULSO (decisão 2026-07-23): não gera
-    // contrato — só a cobrança de 24h. O serviço é liberado (e as tarefas de
-    // atividade criadas) quando essa cobrança é paga online no prazo, no
-    // settle do webhook de pagamento. Recorrente/híbrido seguem com contrato.
-    const recurring = isRecurringProposalItem(dto.items[0]);
-
-    if (recurring) {
-      // Recorrente/híbrido: gera e envia o contrato. NENHUMA fatura nasce
-      // aqui — a cobrança só é liberada na assinatura (ver
-      // contratos/repository.releaseBillingForSignedContract). Antes desta
-      // regra, o aceite já criava as faturas de implantação/mensalidade, e o
-      // cliente podia ser cobrado sem nunca ter assinado nada.
-      contractWarning = await generateAndSendContractForAccepted(
-        dto,
-        space,
-        userId,
-      );
-    } else {
-      await syncProposalInvoice(dto, userId, undefined, space);
-    }
-
-    // Só promove o cliente a "Ativo" se o cadastro estiver completo pra
-    // cobrança (documento válido + WhatsApp + endereço — ver
-    // isClientBillingReady). NÃO bloqueia o aceite em si — essa é uma ação do
-    // PRÓPRIO cliente na página pública; a proposta continua sendo marcada
-    // ACCEPTED normalmente, só a promoção automática fica pendente até a
-    // equipe completar o cadastro (o cliente permanece no status atual).
-    if (dto.clientId && (await isClientBillingReady(dto.clientId))) {
-      await updateClient(dto.clientId, { status: "ACTIVE" });
-    }
-    // Sai do funil ativo do CRM — o negócio que originou a proposta é
-    // considerado fechado assim que o cliente aceita. `markDealWon` renumera a
-    // coluna "Fechado" (não deixa a posição antiga colidir com os de lá).
-    if (dto.dealId) await markDealWon(dto.dealId);
-  }
+  const contractWarning = becameAccepted
+    ? await handleProposalAccepted(dto, space, userId)
+    : undefined;
 
   return contractWarning ? { ...dto, contractWarning } : dto;
 }

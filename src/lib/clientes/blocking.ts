@@ -12,6 +12,7 @@
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError } from "@/lib/api";
 import { isValidCpfCnpj } from "@/utils/documento";
+import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
 export async function isClientBlocked(
   clientId: string | null | undefined,
@@ -77,12 +78,6 @@ export async function isClientBillingReady(
     return false;
   }
   return true;
-}
-
-function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
 }
 
 /**

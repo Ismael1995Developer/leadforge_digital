@@ -11,6 +11,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { TERMINAL_STAGES, DEAL_STAGE_LABELS } from "@/lib/crm/types";
+import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
 const TENANT_ID = "leadforge";
 
@@ -52,12 +53,6 @@ export interface RadarReminder {
 export interface RadarResult {
   reminders: RadarReminder[];
   counts: { total: number; danger: number };
-}
-
-function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
 }
 
 function addDays(base: Date, n: number): Date {

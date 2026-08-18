@@ -25,11 +25,18 @@ services:
     env_file:
       - .env
     # URL interna do gateway (rede db_internal). Token vem do .env compartilhado.
+    # LOG_DIR fixo aqui (não no .env): tem que bater exatamente com o mount do
+    # volume `leadforge_logs` logo abaixo — deixar no .env arriscaria os dois
+    # ficarem dessincronizados e o log parar de persistir silenciosamente.
     environment:
       - WPP_GATEWAY_URL=http://wpp-gateway:8080
-    # Uploads persistentes (o container é recriado a cada deploy). UPLOAD_DIR=/app/uploads no .env.
+      - LOG_DIR=/app/logs
+    # Uploads e logs persistentes (o container é recriado a cada deploy).
+    # UPLOAD_DIR=/app/uploads no .env. Volumes SEPARADOS de propósito — log não
+    # é upload de usuário nem dado do Postgres (retenção/tamanho diferentes).
     volumes:
       - leadforge_uploads:/app/uploads
+      - leadforge_logs:/app/logs
     mem_limit: 512m
     cpus: "0.50"
     healthcheck:
@@ -115,5 +122,6 @@ networks:
 
 volumes:
   leadforge_uploads:
+  leadforge_logs:
   wpp_sessions:
   postgres_data:

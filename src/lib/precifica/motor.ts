@@ -27,7 +27,7 @@
  * repository). Ver memory leadforge-precifica.
  */
 
-import { BadRequestError } from "@/lib/api";
+import { BadRequestError } from "@/lib/api-errors";
 
 /**
  * Modo de arredondamento do preço final — opções fixas (sem valor livre, que

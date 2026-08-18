@@ -44,6 +44,9 @@ yarn-error.log*
 # logs (genérico — cobre artefatos como debug.log que os padrões acima não pegam)
 *.log
 
+# observabilidade — sink JSONL local (Fase 7.4), default de LOG_DIR
+/.leadforge-logs/
+
 # env files (can opt-in for committing if needed)
 .env*
 

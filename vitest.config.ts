@@ -15,6 +15,15 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  // tsconfig.json usa "jsx": "preserve" (o SWC do Next faz a transformação
+  // de verdade no build) — o esbuild do vitest não segue essa opção sozinho,
+  // e sem isto qualquer .tsx testado falha em runtime com "React is not
+  // defined". Só afeta a transformação de JSX nos testes; não muda o
+  // `environment` (continua "node" por padrão — arquivos que precisam de DOM
+  // usam a pragma `// @vitest-environment jsdom` por arquivo).
+  esbuild: {
+    jsx: "automatic",
+  },
   test: {
     exclude: [...configDefaults.exclude, "gateway/**", "e2e/**"],
   },

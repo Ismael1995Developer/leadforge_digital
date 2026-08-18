@@ -1,68 +1,50 @@
 /**
  * Helpers compartilhados das rotas de API do painel (LeadForge OS).
- * Centraliza as classes de erro e o mapeamento erro → resposta HTTP, para que
- * cada route handler só precise de `try { ... } catch (e) { return handleApiError(e); }`.
+ * Centraliza o mapeamento erro → resposta HTTP, para que cada route handler
+ * só precise de `try { ... } catch (e) { return handleApiError(e); }`.
+ *
+ * As classes de erro (`NotFoundError` etc.) foram extraídas para
+ * `api-errors.ts` (Fase 7.4) — reexportadas abaixo só para nenhuma das ~244
+ * rotas precisar trocar de import. Motivo da extração: código isomórfico
+ * (`precifica/motor.ts`/`catalogo.ts`, usados também em componente
+ * `"use client"` para pré-visualização) importa só as classes; se elas
+ * continuassem neste arquivo, importar uma classe puxaria `logError`
+ * (Node-only — usa `fs`/Prisma) junto, e quebraria o bundle do client
+ * ("Module not found: Can't resolve 'fs'").
  */
 
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { logError } from "@/lib/observability/logger";
+import {
+  NotFoundError,
+  UnauthorizedError,
+  ForbiddenError,
+  ConflictError,
+  BadRequestError,
+  ServiceUnavailableError,
+} from "@/lib/api-errors";
 
-/** Recurso inexistente → HTTP 404. */
-export class NotFoundError extends Error {
-  status = 404;
-  constructor(message = "Recurso não encontrado") {
-    super(message);
-    this.name = "NotFoundError";
-  }
-}
+export {
+  NotFoundError,
+  UnauthorizedError,
+  ForbiddenError,
+  ConflictError,
+  BadRequestError,
+  ServiceUnavailableError,
+};
 
-/** Sessão ausente/ inválida → HTTP 401. */
-export class UnauthorizedError extends Error {
-  status = 401;
-  constructor(message = "Não autenticado") {
-    super(message);
-    this.name = "UnauthorizedError";
-  }
-}
-
-/** Sem permissão (autenticado, mas sem acesso) → HTTP 403. */
-export class ForbiddenError extends Error {
-  status = 403;
-  constructor(message = "Acesso negado") {
-    super(message);
-    this.name = "ForbiddenError";
-  }
-}
-
-/** Conflito (ex.: e-mail já cadastrado) → HTTP 409. */
-export class ConflictError extends Error {
-  status = 409;
-  constructor(message = "Registro em conflito") {
-    super(message);
-    this.name = "ConflictError";
-  }
-}
-
-/** Requisição inválida → HTTP 400. */
-export class BadRequestError extends Error {
-  status = 400;
-  constructor(message = "Requisição inválida") {
-    super(message);
-    this.name = "BadRequestError";
-  }
-}
-
-/** Integração externa desligada/indisponível (ex.: sem chave de API) → HTTP 503. */
-export class ServiceUnavailableError extends Error {
-  status = 503;
-  constructor(message = "Serviço indisponível") {
-    super(message);
-    this.name = "ServiceUnavailableError";
-  }
-}
-
-/** Mapeia exceções conhecidas para respostas HTTP; o resto vira 500. */
-export function handleApiError(error: unknown): NextResponse {
+/**
+ * Mapeia exceções conhecidas para respostas HTTP; o resto vira 500.
+ *
+ * Erro NÃO mapeado (branch 500) é registrado no log técnico central
+ * (`TechnicalLogEvent`, via `logError`) — erro de negócio esperado (Zod ou
+ * qualquer uma das classes acima) não gera log técnico, só a resposta HTTP
+ * de sempre. `logError` nunca lança (contrato de `src/lib/observability/`);
+ * o `try/catch` aqui é defesa adicional para garantir que a resposta 500
+ * original sai mesmo que essa garantia falhe no futuro.
+ */
+export async function handleApiError(error: unknown): Promise<NextResponse> {
   if (error instanceof ZodError) {
     return NextResponse.json(
       { error: "Dados inválidos.", issues: error.issues },
@@ -84,7 +66,21 @@ export function handleApiError(error: unknown): NextResponse {
     );
   }
 
-  console.error("[api] erro não tratado:", error);
+  const isError = error instanceof Error;
+  try {
+    await logError({
+      scope: "api",
+      action: "unhandled-error",
+      statusCode: 500,
+      error,
+      message: isError ? undefined : "Exceção não padrão lançada.",
+      metadata: isError ? undefined : { thrown: error },
+    });
+  } catch {
+    // logError nunca deveria lançar — se lançar mesmo assim, a resposta de
+    // erro original não pode ser derrubada por causa disso.
+  }
+
   return NextResponse.json(
     { error: "Erro interno do servidor." },
     { status: 500 },

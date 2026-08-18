@@ -21,11 +21,19 @@ import {
 } from "@/lib/pagamentos";
 import { settleInvoiceFromApprovedPayment } from "@/lib/cobranca";
 import { settleSitePackagePurchaseFromApprovedPayment } from "@/lib/sitePackages/checkout";
+import { logCritical } from "@/lib/observability/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  // Contexto financeiro capturado conforme fica disponível, só pro log
+  // técnico do catch abaixo — nunca lido/usado no fluxo normal.
+  let dataIdForLog: string | null = null;
+  let paymentExternalIdForLog: string | undefined;
+  let paymentStatusForLog: string | undefined;
+  let invoiceIdForLog: string | undefined;
+
   try {
     if (!paymentsConfigured()) {
       return NextResponse.json({ ok: true, skipped: "not_configured" });
@@ -41,6 +49,7 @@ export async function POST(req: NextRequest) {
       body?.data?.id ||
       body?.id ||
       null;
+    dataIdForLog = dataId ? String(dataId) : null;
 
     // Só nos interessa evento de pedido/pagamento (API Orders manda
     // "type=order"; a API clássica manda "payment" — aceitamos os dois).
@@ -78,11 +87,16 @@ export async function POST(req: NextRequest) {
 
     if (dataId) {
       const result = await gateway.getPayment(String(dataId));
+      paymentExternalIdForLog = result.externalId || undefined;
+      paymentStatusForLog = result.status;
       if (result.externalId) {
         const payment = await updatePaymentByExternalId(
           result.externalId,
           result,
         );
+        if (payment?.reference?.startsWith("invoice:")) {
+          invoiceIdForLog = payment.reference.slice("invoice:".length);
+        }
         // Pagamento aprovado vinculado a uma fatura (reference "invoice:<id>")
         // → dá baixa na fatura e reavalia o bloqueio do cliente. Vinculado a
         // um checkout de pacote público (reference
@@ -102,8 +116,26 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    // Nunca devolve 5xx pro MP por erro nosso — logamos e seguimos.
+    // Regra preservada: nunca devolve 5xx pro MP por erro nosso — logamos e
+    // seguimos. O log técnico é o que garante que essa falha não fica
+    // invisível só porque deliberadamente não propaga pro provedor externo.
     console.error("[pagamentos/webhook] erro:", err);
+    try {
+      await logCritical({
+        scope: "pagamentos",
+        action: "mercadopago-webhook",
+        error: err,
+        metadata: {
+          paymentIdExterno: paymentExternalIdForLog,
+          invoiceId: invoiceIdForLog,
+          statusPagamento: paymentStatusForLog,
+          dataId: dataIdForLog,
+        },
+      });
+    } catch {
+      // logCritical não deveria lançar (contrato do logger) — se lançar
+      // mesmo assim, a resposta 200 ao MP não pode ser afetada por isso.
+    }
     return NextResponse.json({ ok: true });
   }
 }

@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { Settings } from "lucide-react";
 import { getActiveSpace } from "@/lib/spaces/server";
+import { isMasterAdmin } from "@/lib/auth-guard";
 import { ConfiguracoesGrid } from "@/components/panel/configuracoes/ConfiguracoesGrid";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,11 @@ export default async function ConfiguracoesPage() {
   if (!session?.user) redirect("/login");
   const isAdmin =
     (session.user as { role?: string } | undefined)?.role === "admin";
+  // `isMasterAdmin` não vem do JWT de propósito (Fase 7.3) — sempre relida do
+  // banco. Só decide se o ÍCONE aparece; a rota em si é protegida de novo por
+  // `requireMasterAdmin()` no próprio server component da página dedicada.
+  const isMaster =
+    isAdmin && session.user.id ? await isMasterAdmin(session.user.id) : false;
 
   const space = await getActiveSpace();
 
@@ -37,7 +43,11 @@ export default async function ConfiguracoesPage() {
         </p>
       </div>
 
-      <ConfiguracoesGrid space={space} isAdmin={isAdmin} />
+      <ConfiguracoesGrid
+        space={space}
+        isAdmin={isAdmin}
+        isMasterAdmin={isMaster}
+      />
     </div>
   );
 }

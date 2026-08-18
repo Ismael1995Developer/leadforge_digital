@@ -40,11 +40,25 @@ function brl(n: number): string {
   return `R$ ${n.toFixed(2).replace(".", ",")}`;
 }
 
+/** `crypto.randomUUID()` só existe em contexto seguro (HTTPS ou localhost) —
+ *  acessar o dev server por IP de rede local via HTTP faz `randomUUID` vir
+ *  `undefined` mesmo com `crypto` presente. Fallback só entra nesse caso;
+ *  não é um segredo, só um identificador local pro visitante no localStorage. */
+function generateVisitorId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 function loadVisitorToken(): string {
   if (typeof window === "undefined") return "";
   let v = window.localStorage.getItem(VISITOR_KEY);
   if (!v) {
-    v = crypto.randomUUID();
+    v = generateVisitorId();
     window.localStorage.setItem(VISITOR_KEY, v);
   }
   return v;

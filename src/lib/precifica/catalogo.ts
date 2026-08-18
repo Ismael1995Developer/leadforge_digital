@@ -11,7 +11,7 @@ import type {
   ComponentTemplate,
   Prisma,
 } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import { NotFoundError } from "@/lib/api-errors";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SlaProfileDTO, ComponentTemplateDTO } from "./catalogo-types";
 

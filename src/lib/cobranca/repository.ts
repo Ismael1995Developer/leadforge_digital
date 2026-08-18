@@ -19,6 +19,7 @@ import { sendEmail } from "@/lib/email/sender";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
+import { logCritical } from "@/lib/observability/logger";
 import { getProposal } from "@/lib/propostas/repository";
 import { isRecurringProposalItem } from "@/lib/propostas/types";
 import {
@@ -304,6 +305,29 @@ export async function settleInvoiceFromApprovedPayment(
         `[cobranca] Falha ao liberar serviço avulso da proposta ${inv.proposalId}:`,
         err,
       );
+      // CRITICAL: a fatura JÁ foi liquidada (linha acima) — o cliente pagou e
+      // o sistema já reconhece o pagamento, mas o serviço/tarefas dele não
+      // saíram. Inconsistência financeira silenciosa se não ficar visível
+      // aqui (este catch, de propósito, nunca propaga — reverter a baixa da
+      // fatura por causa disso seria pior que a inconsistência).
+      try {
+        await logCritical({
+          scope: "pagamentos",
+          action: "payment-settlement",
+          error: err,
+          message: `Fatura ${inv.id} liquidada, mas a liberação do serviço da proposta ${inv.proposalId} falhou.`,
+          space: isSpaceId(inv.space) ? inv.space : undefined,
+          metadata: {
+            invoiceId: inv.id,
+            proposalId: inv.proposalId,
+            paymentIdExterno: paymentId,
+          },
+        });
+      } catch {
+        // logCritical não deveria lançar — se lançar, também não pode
+        // propagar (mesma regra do catch acima: a baixa da fatura já
+        // aconteceu e não pode ser desfeita por causa de log).
+      }
     }
   }
   return true;

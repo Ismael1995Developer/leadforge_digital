@@ -22,6 +22,14 @@ model User {
   // Admin ignora esta lista (vê o WhatsApp de todos). Vazio = nenhum.
   whatsappSpaces       String[]  @default([])
   active               Boolean   @default(true) // desligar acesso sem apagar o usuário
+  // Administrador Master (Fase 7 — observabilidade): nível acima de `role`,
+  // não um terceiro valor de role (isso quebraria requireAdmin() e todo guard
+  // que checa role === "admin"). SEMPRE default false; o CRUD de usuários
+  // (createUserSchema/updateUserSchema) não expõe este campo de propósito —
+  // só é ligado por escrita direta no banco. `requireMasterAdmin()` faz
+  // leitura própria deste campo (não confia no JWT da sessão) — ver
+  // src/lib/auth-guard.ts.
+  isMasterAdmin        Boolean   @default(false)
   // Verificação em duas etapas (TOTP). Opt-in: vazio = login só com senha.
   twoFactorEnabled     Boolean   @default(false)
   twoFactorSecret      String? // segredo TOTP CRIPTOGRAFADO (AES-256-GCM)
@@ -1399,6 +1407,47 @@ model CommercialFlowEvent {
   @@index([proposalId])
   @@index([contractId])
   @@index([invoiceId])
+}
+
+// ---------- OBSERVABILIDADE (Fase 7) ----------
+// Log TÉCNICO (erro de sistema, stack, request/response) — deliberadamente
+// separado de CommercialFlowEvent (trilha de NEGÓCIO: proposta→contrato→
+// cobrança). Não reaproveitar um pelo outro: públicos e formatos diferentes.
+// Ver auditoria de observabilidade e src/lib/observability/.
+enum LogLevel {
+  INFO
+  WARN
+  ERROR
+  CRITICAL
+}
+
+// Nunca grava payload bruto — `metadata`/`message`/`sanitizedStack` passam
+// por sanitização (src/lib/observability/sanitize.ts) antes de chegar aqui.
+// tenantId/space/userId são opcionais de propósito: um erro pode acontecer
+// antes desse contexto existir (ex.: falha na própria resolução de sessão).
+model TechnicalLogEvent {
+  id             String   @id @default(cuid())
+  level          LogLevel
+  scope          String // origem lógica: "api", "cron", "webhook.mercadopago", "whatsapp.sync"...
+  action         String? // operação específica dentro do scope, quando fizer sentido
+  message        String
+  errorName      String? // Error.name (ex.: "PrismaClientKnownRequestError")
+  sanitizedStack String? // stack já sanitizada — nunca a bruta
+  requestId      String?
+  path           String?
+  method         String?
+  statusCode     Int?
+  tenantId       String?
+  space          String?
+  userId         String? // soft-FK — o log sobrevive à exclusão do usuário
+  metadata       Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([level, createdAt])
+  @@index([scope, createdAt])
+  @@index([requestId])
 }
 
 // Lembretes comerciais criados quando a proposta é enviada. A linha dedicada
@@ -3012,22 +3061,22 @@ model EditorialReminderSettings {
 // site em geral, editável em Comercial > Website — prova social + vídeo de
 // demonstração + notificações. Uma linha por tenant.
 model ProvaSocialStats {
-  id                   String   @id @default(cuid())
-  tenantId             String   @unique @default("leadforge")
-  negociosAtendidos    String   @default("")
-  leadsProcessados     String   @default("")
-  tempoRespostaMedio   String   @default("")
+  id                     String   @id @default(cuid())
+  tenantId               String   @unique @default("leadforge")
+  negociosAtendidos      String   @default("")
+  leadsProcessados       String   @default("")
+  tempoRespostaMedio     String   @default("")
   // Vídeo "Ver demonstração" da LP /crm-whatsapp-ia — URL de embed (YouTube
   // "/embed/{id}", Vimeo player, ou MP4 direto) + título opcional exibido no
   // player. Vazio = <VideoDemo> usa a gravação local empacotada no repo.
-  videoDemoUrl         String   @default("")
-  videoDemoTitle       String   @default("")
+  videoDemoUrl           String   @default("")
+  videoDemoTitle         String   @default("")
   // Vídeos da seção "Plataforma em ação" (/crm-whatsapp-ia) — mesmo formato
   // de videoDemoUrl (embed YouTube/Vimeo ou MP4 direto). Vazio = usa a
   // gravação local empacotada no repo (public/imgs/crm-whatsapp-ia); um
   // link aqui troca a demonstração sem precisar de deploy.
-  videoFunilUrl        String   @default("")
-  videoTarefasUrl      String   @default("")
+  videoFunilUrl          String   @default("")
+  videoTarefasUrl        String   @default("")
   // Caminho (relativo a UPLOAD_DIR) do arquivo enviado pelo painel pra cada
   // vídeo acima, quando o admin optou por enviar um arquivo em vez de colar
   // uma URL — servido via /api/public/website-videos/[slot]. Tem prioridade
@@ -3039,8 +3088,8 @@ model ProvaSocialStats {
   // Notificações do site (§26 do briefing Combos Site): controla só o e-mail
   // de aviso ao admin quando um formulário de contato público é recebido —
   // a criação do card no CRM nunca depende disto (é sempre obrigatória).
-  notifyEmailOnContact Boolean  @default(true)
-  updatedAt            DateTime @updatedAt
+  notifyEmailOnContact   Boolean  @default(true)
+  updatedAt              DateTime @updatedAt
 }
 
 // Logos de clientes exibidos na faixa de credibilidade de <ProvaSocial />

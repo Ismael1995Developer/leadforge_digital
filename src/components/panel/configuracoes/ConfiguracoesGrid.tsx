@@ -13,6 +13,7 @@ import {
   Inbox,
   ListChecks,
   Plug,
+  ShieldAlert,
   Tags,
   Target,
   ThumbsDown,
@@ -284,7 +285,10 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
  * inline não valeria o risco. "Conta" aparece pra qualquer usuário logado;
  * "Usuários" só pra admin, mesma regra que já tinha na sidebar.
  */
-function buildPersonalFeatures(isAdmin: boolean): Feature[] {
+function buildPersonalFeatures(
+  isAdmin: boolean,
+  isMasterAdmin: boolean,
+): Feature[] {
   return [
     {
       key: "conta",
@@ -303,19 +307,37 @@ function buildPersonalFeatures(isAdmin: boolean): Feature[] {
       href: "/dashboard/usuarios",
       visible: isAdmin,
     },
+    {
+      key: "observabilidade",
+      icon: ShieldAlert,
+      iconColor: "text-red-300",
+      title: "Observabilidade",
+      description:
+        "Logs técnicos de erro do sistema (WARN/ERROR/CRITICAL) — exclusivo de Administrador Master.",
+      href: "/dashboard/configuracoes/observabilidade",
+      // Esconder o ícone não é o controle de acesso — a rota em si exige
+      // requireMasterAdmin() de novo no server component da página. Isso
+      // aqui só evita mostrar um link que vai dar 403 pra quem não é master.
+      visible: isMasterAdmin,
+    },
   ].filter((f) => f.visible !== false);
 }
 
 export function ConfiguracoesGrid({
   space,
   isAdmin,
+  isMasterAdmin,
 }: {
   space: SpaceConfig;
   isAdmin: boolean;
+  isMasterAdmin: boolean;
 }) {
   const features = isAdmin
-    ? [...buildPersonalFeatures(isAdmin), ...buildAdminFeatures(space)]
-    : buildPersonalFeatures(isAdmin);
+    ? [
+        ...buildPersonalFeatures(isAdmin, isMasterAdmin),
+        ...buildAdminFeatures(space),
+      ]
+    : buildPersonalFeatures(isAdmin, isMasterAdmin);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const active = features.find((f) => f.key === activeKey && f.render) ?? null;
 

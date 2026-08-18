@@ -3,6 +3,7 @@
  */
 
 import { z } from "zod";
+import { simulationSchema } from "@/lib/precifica/simulacao-schema";
 
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
@@ -86,3 +87,17 @@ export const updateProposalSchema = proposalObject
 
 export type ProposalCreateInput = z.infer<typeof createProposalSchema>;
 export type ProposalUpdateInput = z.infer<typeof updateProposalSchema>;
+
+/**
+ * Gera proposta a partir de uma simulação (Fase 4) — compartilhado entre
+ * /api/painel/propostas/from-quote e /api/machine/propostas (Fase 11), que só
+ * acrescenta "space" por não ter cookie de sessão pra resolver o espaço ativo.
+ */
+export const createProposalFromQuoteSchema = z.object({
+  title: z.string().trim().min(2, "Informe um título").max(200),
+  dealId: z.string().max(40).optional(),
+  sim: simulationSchema,
+});
+export type ProposalFromQuoteInput = z.infer<
+  typeof createProposalFromQuoteSchema
+>;

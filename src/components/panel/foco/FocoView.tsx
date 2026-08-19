@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import {
   PRIORITY_LABELS,
+  TASK_CATEGORY_LABELS,
   type Priority,
   type TaskDTO,
   type TaskStatus,
@@ -95,6 +96,11 @@ function FocoCard({ task, onOpen }: { task: TaskDTO; onOpen: () => void }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-white">{task.title}</p>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-navy-100/50">
+          {task.category && (
+            <span className="rounded-full bg-white/5 px-1.5 py-0.5">
+              {TASK_CATEGORY_LABELS[task.category]}
+            </span>
+          )}
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3 w-3" />
             {fmtEstimate(task.estimatedMinutes)}

@@ -507,9 +507,44 @@ model Task {
   // uma task com `recurrence` setado, uma próxima ocorrência é gerada
   // automaticamente (mesmo padrão de spawnNextOccurrence do Financeiro).
   recurrence          TaskRecurrence?
+  // Âncora IMUTÁVEL da recorrência (Fase 9 — rotinas operacionais):
+  // dia-da-semana + horário (DAILY/WEEKLY/BIWEEKLY) e dia-do-mês + horário
+  // (MONTHLY) são todos derivados deste único campo, nunca recalculados a
+  // partir da ocorrência anterior — sem isso, um MONTHLY configurado pro dia
+  // 31 ficaria preso no dia 28 pra sempre depois de passar por um fevereiro
+  // (28/29 é clamp de 1 mês só; o mês seguinte precisa "lembrar" que era 31).
+  // Setado quando a recorrência é criada/reconfigurada (dueDate vigente
+  // nesse momento) e copiado sem alteração pra cada ocorrência seguinte —
+  // nunca aceito direto do client (ver addTaskRecurrence/spawnNextTaskOccurrence).
+  recurrenceBaseDate  DateTime?
   // Lembrete antecipado (minutos antes de `dueDate`) — consumido pelo radar
   // do "Meu Dia" (lib/dashboard/radar.ts), não é notificação push.
   remindBeforeMinutes Int?
+  // ---- Fase 8.4: Tarefa como unidade operacional ----
+  // Classificação do TIPO DE TRABALHO (vocabulário fixo, igual TaskType/
+  // Priority) — distinto de `type` (natureza da atividade: ligação, reunião,
+  // follow-up...) e de `departamento` (QUEM/qual time — reaproveita
+  // UserSpaceRole.departamentos, não é enum Prisma porque aquele catálogo já
+  // vive como string[] configurável em lib/vinculos/types.ts).
+  category            TaskCategory?
+  // Valor controlado pelo catálogo DEPARTAMENTOS (lib/vinculos/types.ts —
+  // mesmo usado em UserSpaceRole.departamentos) — String simples porque o
+  // catálogo de origem também é string[], não enum Prisma; validado no Zod.
+  departamento        String?
+  // Agrupamento leve por projeto — NÃO é FK para o model `Project` (esse é
+  // outro domínio: Kanban de engenharia elétrica do espaço solar, com
+  // flow/stage/serviceType próprios, usado SÓ quando showProjects=true).
+  // Não existe hoje um conceito formal de "projeto" pros espaços que usam
+  // Task normalmente — criar um model novo seria over-engineering pra uma
+  // necessidade de agrupamento/rótulo. String simples é a menor representação
+  // segura: se um dia existir uma entidade Project genérica pra esses
+  // espaços, os valores distintos aqui viram o backfill natural.
+  projectName         String?
+  // Quando a tarefa efetivamente entrou em andamento pela 1ª vez (saiu do
+  // status inicial do Kanban do espaço) — nunca sobrescrito depois (mesmo
+  // padrão de won't-overwrite do checklist.completedAt). null = nunca saiu
+  // do status inicial.
+  startedAt           DateTime?
   createdById         String?
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @updatedAt
@@ -538,6 +573,24 @@ enum TaskType {
   VISIT
   REMINDER
   OTHER
+}
+
+// Classificação do TIPO DE TRABALHO de uma tarefa (Fase 8.4) — vocabulário
+// fixo pedido pelo briefing operacional, distinto de TaskType (natureza da
+// atividade) e de `departamento` (time/pessoa, reaproveita
+// UserSpaceRole.departamentos).
+enum TaskCategory {
+  COMERCIAL
+  DESENVOLVIMENTO
+  AUTOMACAO
+  SOCIAL_MEDIA
+  DESIGN
+  TRAFEGO_PAGO
+  ATENDIMENTO
+  FINANCEIRO
+  ADMINISTRATIVO
+  REUNIAO
+  SUPORTE
 }
 
 // Vocabulário fixo de resultado de follow-up comercial (briefing §10).
@@ -569,39 +622,75 @@ enum TimeExecutor {
   MONITORING // tempo de acompanhamento/monitoramento
 }
 
-// Registro atômico de uma sessão de cronômetro. Cada Start→Stop gera uma linha;
-// a base para a análise de Jornada de Trabalho (lib/jornada). O total roláveis
-// continua em Task.trackedSeconds (incremento), esta tabela guarda o detalhe.
+// Origem de uma TaskTimeEntry (Fase 8.6) — TIMER (Start/Stop backend) ou
+// MANUAL (lançamento/correção manual, ver createManualTimeEntry). Nullable
+// no model: histórico anterior a esta fase não tem como saber com certeza
+// (a rota legada /tempo aceitava duração pronta do client, sem distinguir) —
+// nunca rotulamos como TIMER por suposição. Toda entrada NOVA sempre grava
+// um valor explícito.
+enum TimeEntryOrigin {
+  TIMER
+  MANUAL
+}
+
+// Registro atômico de uma sessão de cronômetro. Cada Start→Stop (ou
+// lançamento manual, Fase 8.6) gera uma linha; a base para a análise de
+// Jornada de Trabalho (lib/jornada). O total rolável continua em
+// Task.trackedSeconds (incremento), esta tabela guarda o detalhe.
 model TaskTimeEntry {
-  id              String       @id @default(cuid())
-  tenantId        String       @default("leadforge")
-  space           String       @default("marketing")
-  taskId          String
-  executor        TimeExecutor @default(HUMAN)
-  seconds         Int // duração da sessão em segundos
+  id               String           @id @default(cuid())
+  tenantId         String           @default("leadforge")
+  space            String           @default("marketing")
+  taskId           String
+  executor         TimeExecutor     @default(HUMAN)
+  // Fase 8.6 — TIMER (Start/Stop) ou MANUAL (lançamento/correção manual).
+  // Null = histórico anterior a esta fase, origem incerta (ver enum acima).
+  origin           TimeEntryOrigin?
+  seconds          Int // duração da sessão em segundos
   // Classificação hora normal × hora extra (Fase 8.5) — só sessões HUMAN
-  // encerradas pelo fluxo backend Start/Stop (closeActiveSessionTx), a partir
-  // do scheduleSnapshot gravado no Start. Nullable de propósito: AI/SYSTEM/
+  // encerradas pelo fluxo backend Start/Stop (closeActiveSessionTx) ou pelo
+  // lançamento manual (Fase 8.6), a partir do scheduleSnapshot gravado NESTA
+  // própria linha (ver campo abaixo). Nullable de propósito: AI/SYSTEM/
   // MONITORING nunca são classificados, e sessões HISTÓRICAS/manuais
-  // (addTrackedSeconds, ou qualquer registro anterior a esta fase) ficam null
-  // — nunca inferimos classificação usando a WorkSchedule ATUAL de um
-  // registro do passado (reescreveria o passado incorretamente). getJornada
-  // trata null como "não classificado", nunca soma como 0 nem esconde.
-  regularSeconds  Int?
-  overtimeSeconds Int?
-  startedAt       DateTime
-  endedAt         DateTime
-  note            String?
-  autoStopped     Boolean      @default(false) // fechada pelo sistema no fim do expediente
-  editReason      String? // motivo do ajuste manual (esqueci de fechar, ponto…)
-  editedAt        DateTime? // quando a sessão foi corrigida manualmente
-  createdById     String?
-  createdAt       DateTime     @default(now())
+  // anteriores a esta fase (sem snapshot) ficam null — nunca inferimos
+  // classificação usando a WorkSchedule ATUAL de um registro do passado
+  // (reescreveria o passado incorretamente). getJornada trata null como "não
+  // classificado", nunca soma como 0 nem esconde.
+  regularSeconds   Int?
+  overtimeSeconds  Int?
+  // Fotografia da jornada efetiva usada pra classificar ESTA entrada (Fase
+  // 8.6) — persistida na própria TaskTimeEntry (não só na TaskActiveSession,
+  // que é apagada ao fechar) justamente pra uma correção FUTURA (ver
+  // updateTimeEntry) poder reclassificar sem depender da WorkSchedule atual.
+  // TIMER: copiado do scheduleSnapshot da TaskActiveSession ao fechar.
+  // MANUAL: jornada efetiva do executor naquele Space no momento do
+  // lançamento. Null pra AI/SYSTEM/MONITORING e pra histórico sem snapshot
+  // (mesmo shape de TaskActiveSession.scheduleSnapshot).
+  scheduleSnapshot Json?
+  startedAt        DateTime
+  endedAt          DateTime
+  note             String? // lançamento manual: a justificativa obrigatória (Fase 8.6)
+  autoStopped      Boolean          @default(false) // fechada pelo sistema no fim do expediente
+  editReason       String? // motivo da correção manual (esqueci de fechar, ponto…)
+  editedAt         DateTime? // quando a sessão foi corrigida manualmente
+  editedById       String? // quem corrigiu (Fase 8.6) — soft-FK, mesmo padrão de createdById
+  // Quem EXECUTOU o trabalho (Fase 8.6) — distinto de createdById (quem
+  // REGISTROU o lançamento: pode ser um gestor lançando pra outra pessoa).
+  // Só populado pra HUMAN; null pra AI/SYSTEM/MONITORING (não há "executor
+  // humano" ali) e pra histórico anterior a esta fase sem evidência confiável
+  // (ver backfill na migration — só preenchido onde createdById já garantia
+  // ser o próprio executor, nunca inventado).
+  performedById    String?
+  createdById      String?
+  createdAt        DateTime         @default(now())
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, space, startedAt])
   @@index([taskId])
+  // Consulta de sobreposição (Fase 8.6): "este executor já tem uma entrada
+  // HUMAN nesse intervalo, em qualquer Task/Space do tenant?".
+  @@index([performedById, executor, startedAt])
 }
 
 // Sessão de cronômetro EM ANDAMENTO (Start já persistido, Stop ainda não) —

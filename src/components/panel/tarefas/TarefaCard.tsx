@@ -9,9 +9,11 @@ import {
   Play,
   Pause,
   Tag,
+  FolderKanban,
 } from "lucide-react";
 import {
   PRIORITY_LABELS,
+  TASK_CATEGORY_LABELS,
   type Priority,
   type TaskDTO,
 } from "@/lib/tarefas/types";
@@ -96,6 +98,22 @@ export function TarefaCard({
           {PRIORITY_LABELS[task.priority]}
         </span>
       </div>
+
+      {(task.category || task.projectName) && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-navy-100/50">
+          {task.category && (
+            <span className="rounded-full bg-white/5 px-2 py-0.5">
+              {TASK_CATEGORY_LABELS[task.category]}
+            </span>
+          )}
+          {task.projectName && (
+            <span className="inline-flex items-center gap-1">
+              <FolderKanban className="h-3 w-3" />
+              {task.projectName}
+            </span>
+          )}
+        </div>
+      )}
 
       {task.clientName && (
         <div className="mb-2 flex items-center gap-1.5 text-xs text-navy-100/50">

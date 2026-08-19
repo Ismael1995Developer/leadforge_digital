@@ -18,6 +18,7 @@ import {
   computeFinalTotal,
   defaultValidUntil,
   isExpired,
+  splitProposalAmounts,
 } from "./status";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
@@ -53,8 +54,12 @@ import type {
   ProposalVersionDTO,
   QuoteCalculationSnapshot,
 } from "./types";
-import { isRecurringProposalItem } from "./types";
-import type { ProposalCreateInput, ProposalUpdateInput } from "./validation";
+import { hasAnyRecurringItem } from "./types";
+import type {
+  ProposalCreateInput,
+  ProposalItemLine,
+  ProposalUpdateInput,
+} from "./validation";
 
 const TENANT_ID = "leadforge";
 
@@ -150,68 +155,104 @@ function checklistDeliverables(
   return items.length ? items : [fallback];
 }
 
-/** Monta os itens (snapshot) a partir dos serviços/combos do espaço. */
+/**
+ * Monta os itens (snapshot) a partir das linhas enviadas pelo form — cada
+ * linha referencia um Service/Combo real do catálogo do espaço (`refId`);
+ * nome/descrição/preço/tipo vêm de lá, com override opcional de
+ * price/description/billingType/quantity por linha (preço negociado). Ordem
+ * das linhas é preservada; a MESMA linha (refId repetido) pode aparecer mais
+ * de uma vez — cada uma vira um item independente (Fase 9: várias linhas de
+ * serviço na mesma proposta, não só 1 serviço OU 1 combo).
+ */
 async function snapshot(
-  serviceIds: string[] | undefined,
-  comboIds: string[] | undefined,
+  lines: readonly ProposalItemLine[] | undefined,
   space: string,
 ): Promise<ProposalItem[]> {
-  const items: ProposalItem[] = [];
+  if (!lines || lines.length === 0) return [];
 
-  if (serviceIds && serviceIds.length > 0) {
-    const services = await prisma.service.findMany({
-      where: {
-        id: { in: serviceIds },
-        tenantId: TENANT_ID,
-        space,
-        deletedAt: null,
-      },
-    });
-    for (const s of services) {
+  const serviceIds = [
+    ...new Set(lines.filter((l) => l.kind === "service").map((l) => l.refId)),
+  ];
+  const comboIds = [
+    ...new Set(lines.filter((l) => l.kind === "combo").map((l) => l.refId)),
+  ];
+
+  const services = serviceIds.length
+    ? await prisma.service.findMany({
+        where: {
+          id: { in: serviceIds },
+          tenantId: TENANT_ID,
+          space,
+          deletedAt: null,
+        },
+      })
+    : [];
+  const combos = comboIds.length
+    ? await prisma.combo.findMany({
+        where: {
+          id: { in: comboIds },
+          tenantId: TENANT_ID,
+          space,
+          deletedAt: null,
+        },
+        include: {
+          services: {
+            include: {
+              service: {
+                select: { name: true, description: true, checklist: true },
+              },
+            },
+          },
+        },
+      })
+    : [];
+  const serviceById = new Map(services.map((s) => [s.id, s]));
+  const comboById = new Map(combos.map((c) => [c.id, c]));
+
+  const items: ProposalItem[] = [];
+  for (const line of lines) {
+    if (line.kind === "service") {
+      const s = serviceById.get(line.refId);
+      if (!s) {
+        throw new BadRequestError(
+          "Um dos serviços selecionados não foi encontrado neste espaço.",
+        );
+      }
       items.push({
         kind: "service",
         refId: s.id,
         name: s.name,
-        price: Number(s.idealPrice ?? s.minPrice ?? 0),
-        description: s.description,
+        price: line.price ?? Number(s.idealPrice ?? s.minPrice ?? 0),
+        quantity: line.quantity ?? 1,
+        description: line.description ?? s.description,
         recurrence: s.recurrence,
-        billingType: s.type === "RECURRING" ? "RECURRING" : "ONE_TIME",
+        billingType:
+          line.billingType ??
+          (s.type === "RECURRING" ? "RECURRING" : "ONE_TIME"),
         deliverables: checklistDeliverables(s.checklist, {
           title: s.name,
           description: s.description,
         }),
       });
-    }
-  }
-
-  if (comboIds && comboIds.length > 0) {
-    const combos = await prisma.combo.findMany({
-      where: {
-        id: { in: comboIds },
-        tenantId: TENANT_ID,
-        space,
-        deletedAt: null,
-      },
-      include: {
-        services: {
-          include: {
-            service: {
-              select: { name: true, description: true, checklist: true },
-            },
-          },
-        },
-      },
-    });
-    for (const c of combos) {
+    } else {
+      const c = comboById.get(line.refId);
+      if (!c) {
+        throw new BadRequestError(
+          "Um dos combos selecionados não foi encontrado neste espaço.",
+        );
+      }
       items.push({
         kind: "combo",
         refId: c.id,
         name: c.name,
-        price: Number(c.idealPrice ?? c.minPrice ?? 0),
-        description: c.description,
+        price: line.price ?? Number(c.idealPrice ?? c.minPrice ?? 0),
+        quantity: line.quantity ?? 1,
+        description: line.description ?? c.description,
         audience: c.audience,
         recurrence: c.recurrence,
-        billingType: c.type === "RECURRING" ? "RECURRING" : "ONE_TIME",
+        billingType:
+          line.billingType ??
+          (c.type === "RECURRING" ? "RECURRING" : "ONE_TIME"),
         setupPrice: c.setupPrice == null ? null : Number(c.setupPrice),
         deliverables: c.services.flatMap(({ service }) =>
           checklistDeliverables(service.checklist, {
@@ -222,17 +263,21 @@ async function snapshot(
       });
     }
   }
-
   return items;
 }
 
+/** total = recorrente líquido quando há item recorrente, senão avulso
+ *  líquido — generaliza o mesmo cálculo de 1 item pra N (ver
+ *  splitProposalAmounts em ./status, fonte única do split). */
 function computeTotal(
   items: ProposalItem[],
   discountPercent: number | null,
 ): number {
-  const sum = items.reduce((acc, i) => acc + i.price, 0);
-  if (!discountPercent) return sum;
-  return Math.max(0, sum * (1 - discountPercent / 100));
+  const { recurringNet, setupNet, hasRecurring } = splitProposalAmounts(
+    items,
+    discountPercent,
+  );
+  return hasRecurring ? recurringNet : setupNet;
 }
 
 /** Data de hoje (YYYY-MM-DD) a partir dos componentes locais — evita o
@@ -341,29 +386,28 @@ async function syncProposalInvoiceUnlocked(
   contractId?: string,
   space?: SpaceId,
 ): Promise<number> {
-  const item = proposal.items[0];
-  const recurring = isRecurringProposalItem(item);
-  const pct = proposal.discount ?? 0;
-  const factor = 1 - pct / 100;
+  // Soma TODOS os itens (Fase 9) — recorrentes num balde, avulsos+setup de
+  // combo recorrente no outro (splitProposalAmounts, fonte única também
+  // usada pelo texto do contrato). Antes só o item[0] era somado.
+  const {
+    recurringNet,
+    setupNet,
+    hasRecurring: recurring,
+  } = splitProposalAmounts(proposal.items, proposal.discount ?? 0);
   // Pix (§14) aplica 5% adicional sobre o valor já calculado — desconto real
   // (antes desta fase, o "Pix: total×0.95" era só texto decorativo, sem
   // afetar a fatura gerada).
   const recurringAmount = computeFinalTotal(
-    proposal.total,
+    recurringNet,
     proposal.paymentMethod,
   );
   const needsRecurringFee = recurring && recurringAmount > 0;
 
-  const setupGross = recurring ? (item?.setupPrice ?? 0) : (item?.price ?? 0);
-  const setupAmount = computeFinalTotal(
-    recurring
-      ? Math.max(0, Math.round(setupGross * factor * 100) / 100)
-      : proposal.total,
-    proposal.paymentMethod,
-  );
-  // Avulso (sem recorrência): esta é a ÚNICA linha exigida — a cobrança
-  // inteira do item, sob lineType SETUP (nunca precisa de RECURRING_FEE,
-  // needsRecurringFee acima já é sempre false nesse caso).
+  const setupAmount = computeFinalTotal(setupNet, proposal.paymentMethod);
+  // Avulso (sem NENHUM item recorrente): esta é a ÚNICA linha exigida — a
+  // cobrança de todos os itens avulsos somados, sob lineType SETUP (nunca
+  // precisa de RECURRING_FEE, needsRecurringFee acima já é sempre false
+  // nesse caso).
   const needsSetup = setupAmount > 0;
 
   // Idempotência por LINHA, não por "existe alguma fatura da proposta": uma
@@ -515,7 +559,7 @@ export async function createProposal(
   userId?: string,
 ): Promise<ProposalDTO> {
   const space = await getActiveSpaceId();
-  const items = await snapshot(input.serviceIds, input.comboIds, space);
+  const items = await snapshot(input.items, space);
   const total = computeTotal(items, input.discount ?? null);
   const clientId = (await resolveClientId(input)) ?? null;
   await assertClientNotBlocked(clientId);
@@ -598,11 +642,14 @@ async function handleProposalAccepted(
     userId,
   });
 
-  // Serviço/combo SEM recorrência é AVULSO (decisão 2026-07-23): não gera
-  // contrato — só a cobrança de 24h. O serviço é liberado (e as tarefas de
-  // atividade criadas) quando essa cobrança é paga online no prazo, no
-  // settle do webhook de pagamento. Recorrente/híbrido seguem com contrato.
-  const recurring = isRecurringProposalItem(dto.items[0]);
+  // Proposta SEM NENHUM item recorrente é AVULSA (decisão 2026-07-23): não
+  // gera contrato — só a cobrança de 24h. O serviço é liberado (e as tarefas
+  // de atividade criadas) quando essa cobrança é paga online no prazo, no
+  // settle do webhook de pagamento. Se QUALQUER item for recorrente/híbrido,
+  // a proposta inteira segue com contrato (Fase 9: mistura recorrente +
+  // avulso na mesma proposta — os itens avulsos entram como setup/linha do
+  // contrato, nunca como Invoice avulsa separada; ver splitProposalAmounts).
+  const recurring = hasAnyRecurringItem(dto.items);
 
   let contractWarning: string | undefined;
   if (recurring) {
@@ -649,11 +696,8 @@ export async function updateProposal(
   if (!existing) throw new NotFoundError("Proposta não encontrada");
 
   // Re-snapshot dos itens só quando a seleção é enviada.
-  const reselect =
-    input.serviceIds !== undefined || input.comboIds !== undefined;
-  const items = reselect
-    ? await snapshot(input.serviceIds, input.comboIds, space)
-    : existing.items;
+  const reselect = input.items !== undefined;
+  const items = reselect ? await snapshot(input.items, space) : existing.items;
 
   const discount =
     input.discount !== undefined ? input.discount : existing.discount;
@@ -1043,7 +1087,7 @@ export async function acceptOrDeclineProposal(
     if (
       action === "ACCEPT" &&
       proposal.status === "ACCEPTED" &&
-      !isRecurringProposalItem(proposal.items[0])
+      !hasAnyRecurringItem(proposal.items)
     ) {
       const hasInvoice = await prisma.invoice.findFirst({
         where: { proposalId: proposal.id, deletedAt: null },

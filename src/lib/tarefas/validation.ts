@@ -3,6 +3,7 @@
  */
 
 import { z } from "zod";
+import { DEPARTAMENTOS } from "@/lib/vinculos/types";
 
 /** Universo de status do Kanban (espelha o enum TaskStatus do schema). */
 const TASK_STATUS_VALUES = [
@@ -35,6 +36,25 @@ const optDateTime = z.preprocess(
   z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida")
+    .optional(),
+);
+
+/**
+ * Prazo (`dueDate`) — aceita data pura (YYYY-MM-DD, uso geral, sempre
+ * meia-noite) OU data+hora ISO completa (Fase 9: recorrência precisa do
+ * horário aplicável — o form combina data+hora em uma string só antes de
+ * enviar, mesmo padrão de `toIso` em LancarHorasModal). `dueDate` sozinho
+ * continua funcionando exatamente como antes pra qualquer tarefa não
+ * recorrente — só amplia o formato aceito, não troca o campo.
+ */
+const optDueDate = z.preprocess(
+  emptyToUndef,
+  z
+    .string()
+    .regex(
+      /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z?)?$/,
+      "Data inválida",
+    )
     .optional(),
 );
 
@@ -88,6 +108,21 @@ const TASK_RECURRENCE_VALUES = [
   "MONTHLY",
 ] as const;
 
+/** Vocabulário fixo do tipo de trabalho (Fase 8.4 — espelha o enum TaskCategory). */
+const TASK_CATEGORY_VALUES = [
+  "COMERCIAL",
+  "DESENVOLVIMENTO",
+  "AUTOMACAO",
+  "SOCIAL_MEDIA",
+  "DESIGN",
+  "TRAFEGO_PAGO",
+  "ATENDIMENTO",
+  "FINANCEIRO",
+  "ADMINISTRATIVO",
+  "REUNIAO",
+  "SUPORTE",
+] as const;
+
 const taskObject = z.object({
   title: z.string().trim().min(2, "Informe um título").max(255),
   description: optStr(5000),
@@ -101,7 +136,7 @@ const taskObject = z.object({
     z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
   ),
   type: z.preprocess(emptyToUndef, z.enum(TASK_TYPE_VALUES).optional()),
-  dueDate: optDateTime,
+  dueDate: optDueDate,
   nextAction: optStr(280),
   nextActionAt: optDateTime,
   checklist: z.array(checklistItem).optional(),
@@ -141,6 +176,21 @@ const taskObject = z.object({
     emptyToUndef,
     z.enum(["NONE", "INTERNAL", "CLIENT"]).optional(),
   ),
+  // ---- Fase 8.4: Tarefa como unidade operacional ----
+  category: z.preprocess(
+    emptyToUndef,
+    z.enum(TASK_CATEGORY_VALUES).optional().nullable(),
+  ),
+  // Controlado pelo mesmo catálogo de UserSpaceRole.departamentos — não é
+  // texto livre.
+  departamento: z.preprocess(
+    emptyToUndef,
+    z
+      .enum(DEPARTAMENTOS as unknown as [string, ...string[]])
+      .optional()
+      .nullable(),
+  ),
+  projectName: optStr(120),
 });
 
 export const createTaskSchema = taskObject;
@@ -178,6 +228,33 @@ export const startTimerSchema = z.object({
   executor: z.enum(["HUMAN", "AI", "SYSTEM", "MONITORING"]).optional(),
 });
 
+/**
+ * Lançamento manual de horas HUMAN (Fase 8.6) — endpoint específico
+ * (`POST /tarefas/[id]/tempo/manual`). Client nunca envia seconds/regular/
+ * overtime/space — tudo isso é calculado/resolvido no backend
+ * (`createManualTimeEntry`). `performedById` só tem efeito quando quem chama
+ * tem permissão pra lançar hora de terceiro (checado no repositório, não
+ * aqui — Zod só valida FORMATO, não autorização).
+ */
+export const manualTimeEntrySchema = z
+  .object({
+    performedById: optStr(40),
+    startedAt: z.string().datetime(),
+    endedAt: z.string().datetime(),
+    justification: z.string().trim().min(3, "Informe a justificativa").max(500),
+  })
+  .refine((d) => new Date(d.endedAt) > new Date(d.startedAt), {
+    message: "O fim precisa ser depois do início.",
+    path: ["endedAt"],
+  })
+  .refine(
+    (d) =>
+      (new Date(d.endedAt).getTime() - new Date(d.startedAt).getTime()) /
+        1000 <=
+      86400,
+    { message: "O lançamento não pode passar de 24h.", path: ["endedAt"] },
+  );
+
 /** Reasons pré-definidos para corrigir uma sessão (cronômetro esquecido etc.). */
 export const SESSION_EDIT_REASONS = [
   "Esqueci de fechar o cronômetro",
@@ -210,5 +287,6 @@ export type TaskCreateInput = z.infer<typeof createTaskSchema>;
 export type TaskUpdateInput = z.infer<typeof updateTaskSchema>;
 export type TaskMoveInput = z.infer<typeof moveTaskSchema>;
 export type AddTimeInput = z.infer<typeof addTimeSchema>;
+export type ManualTimeEntryInput = z.infer<typeof manualTimeEntrySchema>;
 export type EditTimeEntryInput = z.infer<typeof editTimeEntrySchema>;
 export type CompleteFollowUpInput = z.infer<typeof completeFollowUpSchema>;

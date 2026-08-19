@@ -91,15 +91,24 @@ async function createTestProposal(params: {
   setupPrice?: number;
   paymentMethod?: string;
   serviceId?: string;
+  /** Fase 9 — sobrepõe o item único acima por uma lista arbitrária (várias
+   *  linhas recorrente/avulsa). `total` some do cálculo automático nesse
+   *  caso: quem chama passa o total já certo (mesma regra de
+   *  computeTotal/splitProposalAmounts). */
+  items?: ProposalItem[];
+  total?: number;
+  status?: "ACCEPTED" | "SENT";
 }) {
-  const item: ProposalItem = {
-    kind: "service",
-    refId: params.serviceId ?? randomUUID(),
-    name: "Serviço de teste (assinatura)",
-    price: params.price,
-    billingType: "RECURRING",
-    setupPrice: params.setupPrice ?? null,
-  };
+  const items: ProposalItem[] = params.items ?? [
+    {
+      kind: "service",
+      refId: params.serviceId ?? randomUUID(),
+      name: "Serviço de teste (assinatura)",
+      price: params.price,
+      billingType: "RECURRING",
+      setupPrice: params.setupPrice ?? null,
+    },
+  ];
   const proposal = await prisma.proposal.create({
     data: {
       tenantId: TENANT_ID,
@@ -107,9 +116,9 @@ async function createTestProposal(params: {
       clientId: params.clientId,
       shareToken: randomUUID(),
       title: `Proposta de teste (assinatura) ${randomUUID()}`,
-      items: [item] as unknown as Prisma.InputJsonValue,
-      total: params.price,
-      status: "ACCEPTED",
+      items: items as unknown as Prisma.InputJsonValue,
+      total: params.total ?? params.price,
+      status: params.status ?? "ACCEPTED",
       paymentMethod: params.paymentMethod ?? null,
     },
   });
@@ -641,4 +650,203 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     });
     expect(completedEvents).toHaveLength(1);
   }, 20_000);
+});
+
+/**
+ * Fase 9 — proposta com VÁRIOS itens (antes só o item[0] entrava na fatura e
+ * no texto do contrato; ver auditoria "seleção de múltiplos serviços em
+ * Propostas"). Reaproveita toda a infra acima (createTestProposal agora
+ * aceita `items`/`total`/`status`, createSentContract, cleanupSignFlow).
+ */
+describe("Proposta com múltiplos itens (recorrente + avulso misturados) — integração Postgres real", () => {
+  it("7. 3 itens (2 recorrentes + 1 avulso): assinatura soma os 2 recorrentes na RECURRING_FEE e o avulso na SETUP", async () => {
+    const { signContractByShareToken } = await import("./repository");
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 0,
+      paymentMethod: "pix",
+      total: 1300, // 700 (Meta Ads) + 600 (Social Media), recorrentes
+      items: [
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Gestão Meta Ads",
+          price: 700,
+          billingType: "RECURRING",
+        },
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Social Media",
+          price: 600,
+          billingType: "RECURRING",
+        },
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Setup",
+          price: 400,
+          billingType: "ONE_TIME",
+        },
+      ],
+    });
+    const contract = await createSentContract(proposal.id);
+
+    const signed = await signContractByShareToken(
+      contract.shareToken as string,
+      signAudit,
+    );
+    expect(signed.status).toBe("SIGNED");
+
+    const invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    const recurringFeeInvoices = invoices.filter(
+      (i) => i.lineType === "RECURRING_FEE",
+    );
+    const setupInvoices = invoices.filter((i) => i.lineType === "SETUP");
+
+    // RECURRING_FEE materializa o ano (1 série) — a SOMA dos 2 itens
+    // recorrentes (700+600=1300) é o valor de CADA ocorrência da série,
+    // com o desconto Pix aplicado; antes da correção só os 700 do
+    // primeiro item apareceriam aqui.
+    expect(recurringFeeInvoices.length).toBeGreaterThan(0);
+    expect(
+      new Set(recurringFeeInvoices.map((i) => i.recurringGroupId)).size,
+    ).toBe(1);
+    expect(Number(recurringFeeInvoices[0].amount)).toBe(
+      computeFinalTotal(1300, "pix"),
+    );
+
+    // SETUP = só o item avulso (400) — nunca os recorrentes.
+    expect(setupInvoices).toHaveLength(1);
+    expect(Number(setupInvoices[0].amount)).toBe(computeFinalTotal(400, "pix"));
+  });
+
+  it("8. faturamento não duplica linhas: reprocessar syncInvoicesForSignedContract depois de uma assinatura normal (sem falha) não cria nada de novo", async () => {
+    const { signContractByShareToken } = await import("./repository");
+    const { syncInvoicesForSignedContract } = await import(
+      "@/lib/propostas/repository"
+    );
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 0,
+      paymentMethod: "boleto",
+      total: 850,
+      items: [
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Automação WhatsApp",
+          price: 250,
+          billingType: "RECURRING",
+        },
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Consultoria avulsa 1",
+          price: 300,
+          billingType: "ONE_TIME",
+        },
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Consultoria avulsa 2",
+          price: 300,
+          billingType: "ONE_TIME",
+        },
+      ],
+    });
+    const contract = await createSentContract(proposal.id);
+
+    const signed = await signContractByShareToken(
+      contract.shareToken as string,
+      signAudit,
+    );
+    expect(signed.status).toBe("SIGNED");
+
+    const invoicesAfterSign = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    const setupBefore = invoicesAfterSign.find((i) => i.lineType === "SETUP");
+    expect(setupBefore).toBeDefined();
+    // Os dois itens avulsos (300+300) somados numa única linha SETUP.
+    expect(Number(setupBefore!.amount)).toBe(600);
+    const idsBefore = invoicesAfterSign.map((i) => i.id).sort();
+
+    // Reprocessa sem nenhuma falha injetada — as duas linhas já existem
+    // (por lineType), então nada deve ser criado de novo.
+    const created = await syncInvoicesForSignedContract(
+      proposal.id,
+      signed.id,
+      SPACE,
+      undefined,
+    );
+    expect(created).toBe(0);
+
+    const invoicesAfterRetry = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(invoicesAfterRetry.map((i) => i.id).sort()).toEqual(idsBefore);
+  });
+
+  it("9. 3 itens 100% avulsos (sem nenhum recorrente): aceite gera 1 única Invoice SETUP com a soma dos 3 — nunca contrato", async () => {
+    const { acceptOrDeclineProposal } = await import(
+      "@/lib/propostas/repository"
+    );
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 0,
+      status: "SENT",
+      total: 900,
+      items: [
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Post avulso 1",
+          price: 300,
+          billingType: "ONE_TIME",
+        },
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Post avulso 2",
+          price: 300,
+          billingType: "ONE_TIME",
+        },
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Post avulso 3",
+          price: 300,
+          billingType: "ONE_TIME",
+        },
+      ],
+    });
+
+    const result = await acceptOrDeclineProposal(
+      proposal.shareToken as string,
+      "ACCEPT",
+      { ip: "127.0.0.1", userAgent: "vitest-multi-item", paymentMethod: null },
+    );
+    expect(result.status).toBe("ACCEPTED");
+
+    const contracts = await prisma.contract.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(contracts).toHaveLength(0);
+
+    const invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0].lineType).toBe("SETUP");
+    expect(Number(invoices[0].amount)).toBe(900);
+  });
 });

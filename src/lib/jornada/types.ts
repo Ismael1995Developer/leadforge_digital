@@ -6,7 +6,11 @@
  * autocontido — fácil de copiar/reutilizar entre espaços do LeadForge OS.
  */
 
-import type { Executor, TaskStatus } from "@/lib/tarefas/types";
+import type {
+  Executor,
+  TaskStatus,
+  TimeEntryOrigin,
+} from "@/lib/tarefas/types";
 
 /** Total acumulado por executor no período. */
 export interface ExecutorTotal {
@@ -42,6 +46,21 @@ export interface JornadaSession {
   /** Corrigida manualmente (com motivo). */
   edited: boolean;
   editReason: string | null;
+  // ---- Fase 8.7 (UI de lançamento/correção manual) ----
+  /** Regular/overtime (Fase 8.5) — ambos null = não classificado (histórico
+   *  sem WorkSchedule na época, nunca recalculado com a atual). */
+  regularSeconds: number | null;
+  overtimeSeconds: number | null;
+  /** Timer (Start/Stop) ou Manual — null = histórico anterior à Fase 8.6. */
+  origin: TimeEntryOrigin | null;
+  /** Quem EXECUTOU (Fase 8.6) — null pra AI/SYSTEM/MONITORING e histórico
+   *  sem essa informação. Usado pra restringir a correção só a HUMAN na UI. */
+  performedById: string | null;
+  performedByName: string | null;
+  /** Quem REGISTROU o lançamento, só quando diferente de quem executou (ex.:
+   *  gestor lançando pra outra pessoa) — null quando irrelevante (o próprio
+   *  executor registrou, ou não há evidência). */
+  createdByName: string | null;
 }
 
 /** Linha por tarefa: estimado × executado e quem executou. */

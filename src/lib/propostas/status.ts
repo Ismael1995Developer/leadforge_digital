@@ -6,6 +6,11 @@
  */
 
 import type { ProposalStatus } from "@prisma/client";
+import {
+  isRecurringProposalItem,
+  proposalItemLineTotal,
+  type ProposalItem,
+} from "./types";
 
 /**
  * Transições permitidas a partir de cada estado. Só se aplica aos fluxos
@@ -78,4 +83,65 @@ export function computeFinalTotal(
     return Math.round(total * (1 - PIX_DISCOUNT) * 100) / 100;
   }
   return total;
+}
+
+function round2(n: number): number {
+  return Math.max(0, Math.round(n * 100) / 100);
+}
+
+/** Retrato dos valores de UMA proposta com N itens (Fase 9 — antes só o
+ *  primeiro item era considerado em toda a cadeia de dinheiro: fatura,
+ *  contrato, total exibido). Bruto = soma sem desconto; líquido = com o
+ *  desconto percentual da proposta já aplicado. */
+export interface ProposalAmountBreakdown {
+  /** Soma de todos os itens recorrentes (price × qty), sem desconto. */
+  recurringGross: number;
+  /** Idem, com o desconto percentual aplicado. */
+  recurringNet: number;
+  /** Soma do setup dos itens recorrentes (combo.setupPrice × qty) + o preço
+   *  cheio de todo item avulso (price × qty) — mesmo balde usado hoje pra
+   *  gerar a linha SETUP da fatura. Sem desconto. */
+  setupGross: number;
+  /** Idem, com o desconto percentual aplicado. */
+  setupNet: number;
+  /** true quando pelo menos 1 item é recorrente — decide se a proposta gera
+   *  contrato (ver isRecurringProposalItem/hasAnyRecurringItem). */
+  hasRecurring: boolean;
+}
+
+/**
+ * Fonte única do split recorrente/avulso — usada por
+ * syncProposalInvoice(propostas/repository.ts), buildContractContent
+ * (contratos/template.ts) e renderTemplate (contratos/template-render.ts).
+ * Antes desta fase cada um desses três lugares reimplementava a mesma conta
+ * lendo só `items[0]` — itens além do primeiro nunca entravam na fatura nem
+ * no valor do contrato. Pura, client-safe (mesmo motivo de computeFinalTotal
+ * acima): o preview usa pra mostrar o resumo antes do round-trip ao servidor.
+ */
+export function splitProposalAmounts(
+  items: ProposalItem[],
+  discountPercent: number | null | undefined,
+): ProposalAmountBreakdown {
+  const factor = 1 - (discountPercent ?? 0) / 100;
+  let recurringGross = 0;
+  let setupGross = 0;
+  let hasRecurring = false;
+  for (const item of items) {
+    const lineTotal = proposalItemLineTotal(item);
+    if (isRecurringProposalItem(item)) {
+      hasRecurring = true;
+      recurringGross += lineTotal;
+      const setupQty = item.quantity && item.quantity > 0 ? item.quantity : 1;
+      setupGross += (item.setupPrice ?? 0) * setupQty;
+    } else {
+      setupGross += lineTotal;
+    }
+  }
+  return {
+    recurringGross,
+    recurringNet: round2(recurringGross * factor),
+    setupGross,
+    setupNet: round2(setupGross * factor),
+    hasRecurring,
+  };
 }

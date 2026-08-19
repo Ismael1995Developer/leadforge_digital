@@ -19,9 +19,13 @@ import {
   UsersRound,
 } from "lucide-react";
 import Image from "next/image";
-import { computeFinalTotal } from "@/lib/propostas/status";
+import {
+  computeFinalTotal,
+  splitProposalAmounts,
+} from "@/lib/propostas/status";
 import {
   isRecurringProposalItem,
+  proposalItemLineTotal,
   type ProposalDTO,
   type ProposalDeliverable,
 } from "@/lib/propostas/types";
@@ -91,25 +95,31 @@ export function ProposalPreview({
   company: CompanyInfoDTO;
   strategicClients?: StrategicClient[];
 }) {
-  const solution = proposal.items[0];
-  const deliverables = solution?.deliverables?.length
-    ? solution.deliverables
+  const items = proposal.items;
+  // Item único (o caso mais comum) mantém a capa/card exatamente como antes;
+  // várias linhas (Fase 9) trocam pro layout de lista + resumo mais abaixo.
+  const singleItem = items.length === 1 ? items[0] : null;
+  const allDeliverables = items.flatMap((i) => i.deliverables ?? []);
+  const deliverables = allDeliverables.length
+    ? allDeliverables
     : defaultDeliverables;
-  const solutionName = solution?.name ?? "Solução recomendada";
+  const solutionName = singleItem?.name ?? proposal.title;
   const description =
-    solution?.description ??
+    singleItem?.description ??
     "Uma solução estruturada para fortalecer a presença digital, organizar processos e criar novas oportunidades para o negócio.";
   const validUntil = proposal.validUntil
     ? dateLabel(proposal.validUntil)
     : "7 dias";
   const issueDate = dateLabel(proposal.createdAt);
   const number = `LF-${proposal.createdAt.slice(0, 4)}-${proposal.id.slice(-4).toUpperCase()}`;
+  const amounts = splitProposalAmounts(items, proposal.discount ?? 0);
+  const initialTotal = amounts.recurringNet + amounts.setupNet;
   const cadence = proposal.billingCadence
     ? (recurrenceLabel[proposal.billingCadence] ?? "personalizada")
-    : solution?.recurrence
-      ? (recurrenceLabel[solution.recurrence] ?? "personalizada")
+    : singleItem?.recurrence
+      ? (recurrenceLabel[singleItem.recurrence] ?? "personalizada")
       : "mensal";
-  const isRecurring = isRecurringProposalItem(solution);
+  const isRecurring = amounts.hasRecurring;
   const clientName = proposal.clientName?.trim() || null;
   const displayedDeliverables = deliverables.slice(0, 6);
   const remainingDeliverables =
@@ -252,55 +262,131 @@ export function ProposalPreview({
 
             <div className="mt-8 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-5 sm:p-6">
               <p className="text-xs font-bold uppercase tracking-wide text-blue-600">
-                Nossa solução recomendada
+                {singleItem ? "Nossa solução recomendada" : "Serviços inclusos"}
               </p>
               <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <h3 className="text-2xl font-bold text-blue-700">
-                    {solutionName}
-                  </h3>
-                  <p className="mt-2 max-w-md text-sm leading-6 text-slate-600">
-                    {description}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-navy-950 px-5 py-4 text-white">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-200">
-                    {isRecurring
-                      ? `Investimento ${cadence}`
-                      : "Investimento único"}
-                  </p>
-                  {proposal.discount && proposal.discount > 0 ? (
+                <div className="min-w-[220px] flex-1">
+                  {singleItem ? (
                     <>
-                      <p className="mt-1 text-sm text-blue-100/50 line-through">
-                        {brl.format(solution?.price ?? 0)}
-                      </p>
-                      <p className="text-2xl font-bold text-white">
-                        {brl.format(proposal.total)}
-                      </p>
-                      <p className="mt-0.5 text-xs font-semibold text-emerald-300">
-                        -{proposal.discount}% de desconto
+                      <h3 className="text-2xl font-bold text-blue-700">
+                        {solutionName}
+                      </h3>
+                      <p className="mt-2 max-w-md text-sm leading-6 text-slate-600">
+                        {description}
                       </p>
                     </>
                   ) : (
-                    <p className="mt-1 text-2xl font-bold text-white">
-                      {brl.format(proposal.total)}
-                    </p>
+                    <>
+                      <h3 className="text-2xl font-bold text-blue-700">
+                        {proposal.title}
+                      </h3>
+                      <ul className="mt-3 space-y-2">
+                        {items.map((item, idx) => (
+                          <li
+                            key={`${item.kind}-${item.refId}-${idx}`}
+                            className="flex items-center justify-between gap-3 text-sm"
+                          >
+                            <span className="text-slate-700">
+                              {item.name}
+                              {(item.quantity ?? 1) > 1
+                                ? ` ×${item.quantity}`
+                                : ""}
+                            </span>
+                            <span className="whitespace-nowrap font-semibold text-slate-900">
+                              {brl.format(proposalItemLineTotal(item))}
+                              <span className="ml-1 text-[10px] font-normal uppercase text-slate-400">
+                                {isRecurringProposalItem(item)
+                                  ? "/mês"
+                                  : "avulso"}
+                              </span>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
                   )}
-                  {solution?.setupPrice ? (
-                    <p className="mt-1 text-xs text-blue-100/70">
-                      Implantação: {brl.format(solution.setupPrice)}
-                    </p>
-                  ) : null}
-                  <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-                    Pix: {brl.format(computeFinalTotal(proposal.total, "pix"))}{" "}
-                    (5% off)
-                  </p>
+                </div>
+                <div className="rounded-xl bg-navy-950 px-5 py-4 text-white">
+                  {singleItem ? (
+                    <>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-200">
+                        {isRecurring
+                          ? `Investimento ${cadence}`
+                          : "Investimento único"}
+                      </p>
+                      {proposal.discount && proposal.discount > 0 ? (
+                        <>
+                          <p className="mt-1 text-sm text-blue-100/50 line-through">
+                            {brl.format(singleItem.price)}
+                          </p>
+                          <p className="text-2xl font-bold text-white">
+                            {brl.format(proposal.total)}
+                          </p>
+                          <p className="mt-0.5 text-xs font-semibold text-emerald-300">
+                            -{proposal.discount}% de desconto
+                          </p>
+                        </>
+                      ) : (
+                        <p className="mt-1 text-2xl font-bold text-white">
+                          {brl.format(proposal.total)}
+                        </p>
+                      )}
+                      {singleItem.setupPrice ? (
+                        <p className="mt-1 text-xs text-blue-100/70">
+                          Implantação: {brl.format(singleItem.setupPrice)}
+                        </p>
+                      ) : null}
+                      <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
+                        Pix:{" "}
+                        {brl.format(computeFinalTotal(proposal.total, "pix"))}{" "}
+                        (5% off)
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-200">
+                        Resumo do investimento
+                      </p>
+                      {amounts.recurringNet > 0 && (
+                        <p className="mt-1.5 text-sm text-blue-50/85">
+                          Recorrente{" "}
+                          <span className="font-bold text-white">
+                            {brl.format(amounts.recurringNet)}/mês
+                          </span>
+                        </p>
+                      )}
+                      {amounts.setupNet > 0 && (
+                        <p className="mt-1 text-sm text-blue-50/85">
+                          Avulso/Setup{" "}
+                          <span className="font-bold text-white">
+                            {brl.format(amounts.setupNet)}
+                          </span>
+                        </p>
+                      )}
+                      <p className="mt-2 border-t border-white/15 pt-2 text-[10px] font-semibold uppercase tracking-wide text-blue-200">
+                        Total inicial
+                      </p>
+                      <p className="text-2xl font-bold text-white">
+                        {brl.format(initialTotal)}
+                      </p>
+                      {proposal.discount && proposal.discount > 0 ? (
+                        <p className="mt-0.5 text-xs font-semibold text-emerald-300">
+                          -{proposal.discount}% de desconto aplicado
+                        </p>
+                      ) : null}
+                      <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
+                        Pix:{" "}
+                        {brl.format(computeFinalTotal(initialTotal, "pix"))} (5%
+                        off)
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
-              {solution?.audience ? (
+              {singleItem?.audience ? (
                 <p className="mt-5 border-t border-blue-100 pt-4 text-xs text-slate-500">
                   <strong className="text-slate-700">Indicado para:</strong>{" "}
-                  {solution.audience}
+                  {singleItem.audience}
                 </p>
               ) : null}
             </div>

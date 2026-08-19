@@ -3,6 +3,7 @@ import {
   createTaskSchema,
   updateTaskSchema,
   moveTaskSchema,
+  manualTimeEntrySchema,
 } from "./validation";
 
 describe("createTaskSchema", () => {
@@ -112,6 +113,66 @@ describe("checklist com auditoria", () => {
   });
 });
 
+describe("Fase 8.4 — categoria, departamento, projeto, tempo previsto", () => {
+  it("aceita categoria válida", () => {
+    const r = createTaskSchema.safeParse({
+      title: "Campanha de tráfego",
+      category: "TRAFEGO_PAGO",
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.category).toBe("TRAFEGO_PAGO");
+  });
+
+  it("rejeita categoria inválida (não é texto livre)", () => {
+    const r = createTaskSchema.safeParse({
+      title: "Tarefa",
+      category: "MARKETING_DIGITAL_XYZ",
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("aceita departamento do catálogo de UserSpaceRole.departamentos", () => {
+    const r = createTaskSchema.safeParse({
+      title: "Tarefa",
+      departamento: "comercial",
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.departamento).toBe("comercial");
+  });
+
+  it("rejeita departamento fora do catálogo controlado", () => {
+    const r = createTaskSchema.safeParse({
+      title: "Tarefa",
+      departamento: "departamento-inventado",
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("projeto é texto livre (rótulo de agrupamento, não FK)", () => {
+    const r = createTaskSchema.safeParse({
+      title: "Tarefa",
+      projectName: "Site institucional v2",
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.projectName).toBe("Site institucional v2");
+  });
+
+  it("tempo previsto (estimatedMinutes) respeita limite plausível", () => {
+    expect(
+      createTaskSchema.safeParse({ title: "Tarefa", estimatedMinutes: 120 })
+        .success,
+    ).toBe(true);
+    expect(
+      createTaskSchema.safeParse({ title: "Tarefa", estimatedMinutes: -5 })
+        .success,
+    ).toBe(false);
+    expect(
+      createTaskSchema.safeParse({ title: "Tarefa", estimatedMinutes: 999999 })
+        .success,
+    ).toBe(false);
+  });
+});
+
 describe("moveTaskSchema", () => {
   it("aceita status + posição válidos", () => {
     expect(
@@ -122,5 +183,86 @@ describe("moveTaskSchema", () => {
     expect(
       moveTaskSchema.safeParse({ status: "TODO", position: -1 }).success,
     ).toBe(false);
+  });
+});
+
+describe("manualTimeEntrySchema — Fase 8.6", () => {
+  const valid = {
+    startedAt: "2026-03-10T10:00:00.000Z",
+    endedAt: "2026-03-10T11:00:00.000Z",
+    justification: "Trabalho executado offline",
+  };
+
+  it("aceita lançamento próprio (sem performedById) com justificativa", () => {
+    expect(manualTimeEntrySchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("exige justificativa não-vazia", () => {
+    expect(
+      manualTimeEntrySchema.safeParse({ ...valid, justification: "" }).success,
+    ).toBe(false);
+    expect(
+      manualTimeEntrySchema.safeParse({ ...valid, justification: "oi" })
+        .success,
+    ).toBe(false); // menor que o mínimo de 3 caracteres
+  });
+
+  it("rejeita fim antes (ou igual) ao início", () => {
+    expect(
+      manualTimeEntrySchema.safeParse({
+        ...valid,
+        endedAt: valid.startedAt,
+      }).success,
+    ).toBe(false);
+    expect(
+      manualTimeEntrySchema.safeParse({
+        ...valid,
+        startedAt: "2026-03-10T12:00:00.000Z",
+        endedAt: "2026-03-10T11:00:00.000Z",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejeita lançamento maior que 24h", () => {
+    expect(
+      manualTimeEntrySchema.safeParse({
+        ...valid,
+        startedAt: "2026-03-10T00:00:00.000Z",
+        endedAt: "2026-03-11T01:00:00.000Z",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("16. ignora seconds/regularSeconds/overtimeSeconds/space/scheduleSnapshot enviados pelo client — não fazem parte do schema aceito", () => {
+    const r = manualTimeEntrySchema.safeParse({
+      ...valid,
+      seconds: 999999,
+      regularSeconds: 999999,
+      overtimeSeconds: 0,
+      space: "solar", // tentativa de forjar o espaço
+      scheduleSnapshot: { workDays: [], workStart: "00:00", workEnd: "00:00" },
+    });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      const data = r.data as Record<string, unknown>;
+      expect(data.seconds).toBeUndefined();
+      expect(data.regularSeconds).toBeUndefined();
+      expect(data.overtimeSeconds).toBeUndefined();
+      expect(data.space).toBeUndefined();
+      expect(data.scheduleSnapshot).toBeUndefined();
+      // Só os 4 campos do schema sobrevivem (performedById é opcional/omitido).
+      expect(Object.keys(r.data).sort()).toEqual(
+        ["endedAt", "justification", "startedAt"].sort(),
+      );
+    }
+  });
+
+  it("aceita performedById quando informado (autorização é responsabilidade do repositório, não do Zod)", () => {
+    const r = manualTimeEntrySchema.safeParse({
+      ...valid,
+      performedById: "user_outro",
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.performedById).toBe("user_outro");
   });
 });

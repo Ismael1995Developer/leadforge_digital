@@ -5,8 +5,10 @@ import {
   isAwaitingAcceptance,
   isExpired,
   computeFinalTotal,
+  splitProposalAmounts,
   PROPOSAL_VALIDITY_DAYS,
 } from "./status";
+import type { ProposalItem } from "./types";
 
 describe("canTransition — máquina de estados da proposta (§13)", () => {
   it("permite as transições esperadas do fluxo público", () => {
@@ -108,5 +110,85 @@ describe("computeFinalTotal — desconto real de Pix (§14)", () => {
 
   it("arredonda para centavos", () => {
     expect(computeFinalTotal(333.33, "pix")).toBeCloseTo(316.66, 2);
+  });
+});
+
+describe("splitProposalAmounts — split recorrente/avulso com N itens (Fase 9)", () => {
+  const recurring = (price: number, setupPrice?: number): ProposalItem => ({
+    kind: setupPrice != null ? "combo" : "service",
+    refId: "r1",
+    name: "Recorrente",
+    price,
+    billingType: "RECURRING",
+    ...(setupPrice != null ? { setupPrice } : {}),
+  });
+  const oneTime = (price: number, quantity?: number): ProposalItem => ({
+    kind: "service",
+    refId: "o1",
+    name: "Avulso",
+    price,
+    billingType: "ONE_TIME",
+    ...(quantity != null ? { quantity } : {}),
+  });
+
+  it("1 item recorrente: recurringNet = price, setupNet = 0", () => {
+    const r = splitProposalAmounts([recurring(700)], null);
+    expect(r.recurringNet).toBe(700);
+    expect(r.setupNet).toBe(0);
+    expect(r.hasRecurring).toBe(true);
+  });
+
+  it("1 item avulso: vai inteiro pro setupNet, recurringNet = 0", () => {
+    const r = splitProposalAmounts([oneTime(400)], null);
+    expect(r.recurringNet).toBe(0);
+    expect(r.setupNet).toBe(400);
+    expect(r.hasRecurring).toBe(false);
+  });
+
+  it("3 itens recorrentes: soma os 3 no recurringNet (exemplo do briefing)", () => {
+    const items = [recurring(700), recurring(600), recurring(250)];
+    const r = splitProposalAmounts(items, null);
+    expect(r.recurringNet).toBe(1550);
+    expect(r.setupNet).toBe(0);
+  });
+
+  it("recorrente + avulso juntos: cada um no seu balde, sem misturar", () => {
+    const items = [
+      recurring(700),
+      recurring(600),
+      recurring(250),
+      oneTime(400),
+    ];
+    const r = splitProposalAmounts(items, null);
+    expect(r.recurringNet).toBe(1550);
+    expect(r.setupNet).toBe(400);
+    expect(r.hasRecurring).toBe(true);
+  });
+
+  it("setupPrice de um combo recorrente soma no mesmo balde do item avulso", () => {
+    const items = [recurring(1000, 300), oneTime(150)];
+    const r = splitProposalAmounts(items, null);
+    expect(r.recurringNet).toBe(1000);
+    expect(r.setupNet).toBe(450); // 300 (setup do combo) + 150 (avulso)
+  });
+
+  it("desconto percentual aplica igual nos dois baldes", () => {
+    const items = [recurring(1000), oneTime(500)];
+    const r = splitProposalAmounts(items, 10);
+    expect(r.recurringNet).toBe(900);
+    expect(r.setupNet).toBe(450);
+  });
+
+  it("quantidade multiplica o preço unitário da linha", () => {
+    const items = [oneTime(100, 3)];
+    const r = splitProposalAmounts(items, null);
+    expect(r.setupNet).toBe(300);
+  });
+
+  it("lista vazia devolve tudo zerado, sem recorrência", () => {
+    const r = splitProposalAmounts([], null);
+    expect(r.recurringNet).toBe(0);
+    expect(r.setupNet).toBe(0);
+    expect(r.hasRecurring).toBe(false);
   });
 });

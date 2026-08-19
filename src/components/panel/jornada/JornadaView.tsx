@@ -89,7 +89,7 @@ function Kpi({
   value: string;
   icon: React.ElementType;
   accent?: string;
-  hint?: string;
+  hint?: React.ReactNode;
 }) {
   return (
     <div className="rounded-xl border border-white/10 bg-white/5 p-4">
@@ -98,7 +98,9 @@ function Kpi({
         <p className="text-xs">{label}</p>
       </div>
       <p className={`text-xl font-bold ${accent}`}>{value}</p>
-      {hint && <p className="mt-0.5 text-[11px] text-navy-100/40">{hint}</p>}
+      {hint && (
+        <div className="mt-0.5 text-[11px] text-navy-100/40">{hint}</div>
+      )}
     </div>
   );
 }
@@ -488,11 +490,26 @@ export function JornadaView({
               icon={Clock3}
               accent="text-emerald-300"
               hint={
-                data.daysWithWork > 0
-                  ? `${fmtDuration(
-                      Math.round(data.humanSeconds / data.daysWithWork),
-                    )}/dia · ${data.daysWithWork} dia(s)`
-                  : "sem dias trabalhados"
+                <div className="flex flex-col gap-0.5">
+                  <span>
+                    Normal {fmtDuration(data.humanRegularSeconds)} · Extra{" "}
+                    {fmtDuration(data.humanOvertimeSeconds)}
+                    {data.humanUnclassifiedSeconds > 0 && (
+                      <>
+                        {" "}
+                        · Não classificado{" "}
+                        {fmtDuration(data.humanUnclassifiedSeconds)}
+                      </>
+                    )}
+                  </span>
+                  <span>
+                    {data.daysWithWork > 0
+                      ? `${fmtDuration(
+                          Math.round(data.humanSeconds / data.daysWithWork),
+                        )}/dia · ${data.daysWithWork} dia(s)`
+                      : "sem dias trabalhados"}
+                  </span>
+                </div>
               }
             />
             <Kpi
@@ -768,6 +785,7 @@ export function JornadaView({
         <HorarioModal
           userId={scheduleTargetId}
           userName={scheduleTargetName}
+          space={space.id}
           onClose={() => setEditingSchedule(false)}
           onSaved={() => setEditingSchedule(false)}
         />

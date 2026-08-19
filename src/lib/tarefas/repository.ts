@@ -4,13 +4,16 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Task, Prisma, TimeExecutor } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { Task, TimeExecutor } from "@prisma/client";
 import { NotFoundError, ForbiddenError } from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import type { SpaceId, SpaceConfig } from "@/lib/spaces/config";
 import {
+  type ActiveTimerSessionDTO,
   type ChecklistItem,
+  type Executor,
   type TaskBoard,
   type TaskDTO,
   type TaskListFilters,
@@ -18,6 +21,13 @@ import {
 import type { TaskCreateInput, TaskUpdateInput } from "./validation";
 import { addTaskRecurrence } from "./recurrence";
 import { getCurrentTenantId } from "@/lib/tenant/context";
+import { getSchedule } from "@/lib/usuarios/repository";
+import {
+  classifyHumanSeconds,
+  isScheduleSnapshot,
+  toScheduleSnapshot,
+  type ScheduleSnapshot,
+} from "@/lib/usuarios/classify-hours";
 
 type TaskWithClient = Task & {
   client?: { companyName: string } | null;
@@ -481,6 +491,350 @@ export async function updateTimeEntry(
       data: { trackedSeconds: { increment: delta } },
     }),
   ]);
+}
+
+// ============================================================================
+// Cronômetro — sessão ativa persistida (Fase 8.2)
+//
+// Start grava TaskActiveSession com o relógio do SERVIDOR; Stop lê essa
+// sessão, também com o relógio do servidor, calcula a duração, grava a
+// TaskTimeEntry (fato histórico) e apaga a sessão ativa — tudo numa única
+// transação. O browser nunca informa startedAt/duração pro fluxo normal;
+// `addTrackedSeconds`/`updateTimeEntry` acima continuam existindo pro
+// lançamento manual/legado (correção de sessão, ajuste de ponto).
+// ============================================================================
+
+type ActiveSessionRow = {
+  id: string;
+  tenantId: string;
+  space: string;
+  taskId: string;
+  userId: string;
+  executor: TimeExecutor;
+  startedAt: Date;
+  scheduleSnapshot: Prisma.JsonValue | null;
+};
+
+/**
+ * Classificação hora normal × hora extra (Fase 8.5) pra uma sessão HUMAN
+ * sendo encerrada. Usa o `scheduleSnapshot` gravado no Start (fotografia da
+ * jornada NAQUELE momento — nunca a WorkSchedule atual, senão editar o
+ * horário no meio do dia reescreveria a sessão em andamento).
+ *
+ * Fallback transitório: sessão HUMAN iniciada ANTES desta migration não tem
+ * snapshot (`null`) — nesse caso, e só nesse caso, usa a WorkSchedule ATUAL
+ * do espaço da sessão (`getSchedule`, mesma resolução/default já usada em
+ * toda a aplicação). É uma leitura fora da transação corrente (WorkSchedule
+ * é uma configuração de baixa frequência de mudança, não faz parte da
+ * consistência de escrita desta transação) — aceitável por ser só um
+ * fallback de transição, que deixa de ocorrer assim que a última sessão
+ * pré-Fase-8.5 for encerrada.
+ */
+async function resolveScheduleSnapshotForClassification(
+  session: Pick<ActiveSessionRow, "userId" | "space" | "scheduleSnapshot">,
+): Promise<ScheduleSnapshot> {
+  if (isScheduleSnapshot(session.scheduleSnapshot)) {
+    return session.scheduleSnapshot;
+  }
+  const schedule = await getSchedule(session.userId, session.space as SpaceId);
+  return toScheduleSnapshot(schedule);
+}
+
+/**
+ * Fecha uma sessão ativa: calcula segundos pelo relógio do servidor, cria a
+ * TaskTimeEntry (só se > 0s — Stop imediato após Start não deixa lixo na
+ * Jornada), incrementa Task.trackedSeconds e apaga a sessão ativa. Chamada
+ * dentro de uma transação já aberta (Stop direto, ou preempção de HUMAN no
+ * Start) — nunca abre a sua própria. Sessões HUMAN também são classificadas
+ * em regular/overtime antes de gravar a TaskTimeEntry (Fase 8.5); AI/SYSTEM/
+ * MONITORING ficam com `regularSeconds`/`overtimeSeconds` null (não fazem
+ * sentido pra jornada humana).
+ */
+async function closeActiveSessionTx(
+  tx: Prisma.TransactionClient,
+  session: ActiveSessionRow,
+  endedAt: Date,
+): Promise<{ taskId: string; seconds: number; trackedSeconds: number }> {
+  const seconds = Math.max(
+    0,
+    Math.floor((endedAt.getTime() - session.startedAt.getTime()) / 1000),
+  );
+
+  await tx.taskActiveSession.delete({ where: { id: session.id } });
+
+  if (seconds <= 0) {
+    const current = await tx.task.findUniqueOrThrow({
+      where: { id: session.taskId },
+      select: { trackedSeconds: true },
+    });
+    return {
+      taskId: session.taskId,
+      seconds: 0,
+      trackedSeconds: current.trackedSeconds,
+    };
+  }
+
+  let regularSeconds: number | null = null;
+  let overtimeSeconds: number | null = null;
+  if (session.executor === "HUMAN") {
+    const snapshot = await resolveScheduleSnapshotForClassification(session);
+    const classified = classifyHumanSeconds(
+      session.startedAt,
+      endedAt,
+      snapshot,
+    );
+    regularSeconds = classified.regularSeconds;
+    overtimeSeconds = classified.overtimeSeconds;
+  }
+
+  const updated = await tx.task.update({
+    where: { id: session.taskId },
+    data: { trackedSeconds: { increment: seconds } },
+    select: { trackedSeconds: true },
+  });
+  await tx.taskTimeEntry.create({
+    data: {
+      tenantId: session.tenantId,
+      space: session.space,
+      taskId: session.taskId,
+      executor: session.executor,
+      seconds,
+      startedAt: session.startedAt,
+      endedAt,
+      createdById: session.userId,
+      regularSeconds,
+      overtimeSeconds,
+    },
+  });
+
+  return {
+    taskId: session.taskId,
+    seconds,
+    trackedSeconds: updated.trackedSeconds,
+  };
+}
+
+export interface StartTimerResult {
+  taskId: string;
+  executor: Executor;
+  startedAt: string;
+  baseSeconds: number;
+  /** Preenchido quando iniciar este HUMAN preemptou outra sessão HUMAN do
+   *  mesmo usuário em outra tarefa (regra: só 1 HUMAN ativo por usuário). */
+  preempted: { taskId: string; trackedSeconds: number; seconds: number } | null;
+}
+
+/**
+ * Lock consultivo do Postgres por (tenant, usuário) — mesmo padrão de
+ * `withProposalInvoiceLock` em `lib/propostas/repository.ts`
+ * (`pg_advisory_xact_lock(hashtext(...)::bigint)`). Dura só a transação
+ * corrente (libera sozinho no commit/rollback), sem coluna nova. Namespace
+ * ("human-timer:") evita colisão com o domínio de lock de propostas, que
+ * hasheia só o `proposalId` cru.
+ *
+ * Chave é tenant+usuário (nunca task/space): a exclusividade HUMAN é por
+ * usuário em TODAS as tarefas/espaços dele, então duas requisições Start
+ * HUMAN concorrentes do mesmo usuário em tarefas diferentes — inclusive em
+ * espaços diferentes — precisam serializar aqui pra uma enxergar a sessão
+ * que a outra acabou de criar/fechar. Colisão de hash entre usuários
+ * diferentes só serializa sem necessidade (aceitável); nunca lock global.
+ */
+async function acquireHumanTimerLock(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  userId: string,
+): Promise<void> {
+  const key = `human-timer:${tenantId}:${userId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+/**
+ * Inicia (ou reencontra) a sessão ativa de `taskId`. `startedAt` é sempre
+ * `new Date()` do servidor — nunca aceita o relógio do client. Idempotente:
+ * se já existe QUALQUER sessão ativa nesta tarefa (mesmo de outro executor),
+ * devolve ela sem alterar nada (mesma regra do timer anterior: 1 sessão ativa
+ * por TAREFA, não por executor).
+ *
+ * Regra HUMAN: no máximo 1 sessão HUMAN ativa por usuário — se este Start é
+ * HUMAN e o usuário já tem outra sessão HUMAN ativa em OUTRA tarefa (mesmo
+ * espaço ou não), ela é fechada (mesmo fluxo do Stop) antes de abrir a nova,
+ * dentro da mesma transação. Antes da checagem, adquire o lock consultivo
+ * por (tenant, usuário) — sem ele, duas requisições HUMAN concorrentes em
+ * tarefas diferentes poderiam rodar a consulta "tenho outra sessão HUMAN?"
+ * em paralelo, nenhuma vendo a da outra, e as duas criarem sessão: exatamente
+ * a sobreposição que esta regra existe pra evitar. AI/SYSTEM/MONITORING nunca
+ * adquirem o lock nem preemptam nada — continuam livres pra rodar em paralelo.
+ */
+export async function startTimerSession(
+  taskId: string,
+  userId: string,
+  executor: Executor = "HUMAN",
+  spaceOverride?: SpaceId,
+): Promise<StartTimerResult> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
+
+  const task = await prisma.task.findFirst({
+    where: { id: taskId, tenantId, space, deletedAt: null },
+    select: { id: true, trackedSeconds: true },
+  });
+  if (!task) throw new NotFoundError("Tarefa não encontrada");
+
+  // Fotografia da jornada efetiva ANTES de abrir a transação (Fase 8.5) — só
+  // pra HUMAN. Gravada na sessão ativa pra o Stop nunca depender da
+  // WorkSchedule vigente naquele momento: se o horário for editado enquanto
+  // o timer roda, a sessão já iniciada continua classificada pela jornada de
+  // quando começou.
+  const scheduleSnapshot =
+    executor === "HUMAN"
+      ? toScheduleSnapshot(await getSchedule(userId, space))
+      : null;
+
+  return prisma.$transaction(
+    async (tx) => {
+      if (executor === "HUMAN") {
+        await acquireHumanTimerLock(tx, tenantId, userId);
+      }
+
+      const existing = await tx.taskActiveSession.findUnique({
+        where: { taskId },
+      });
+      if (existing) {
+        return {
+          taskId,
+          executor: existing.executor,
+          startedAt: existing.startedAt.toISOString(),
+          baseSeconds: task.trackedSeconds,
+          preempted: null,
+        };
+      }
+
+      let preempted: StartTimerResult["preempted"] = null;
+      if (executor === "HUMAN") {
+        const other = await tx.taskActiveSession.findFirst({
+          where: { userId, executor: "HUMAN", taskId: { not: taskId } },
+        });
+        if (other) {
+          const closed = await closeActiveSessionTx(tx, other, new Date());
+          preempted = closed;
+        }
+      }
+
+      const startedAt = new Date();
+      await tx.taskActiveSession.create({
+        data: {
+          tenantId,
+          space,
+          taskId,
+          userId,
+          executor,
+          startedAt,
+          scheduleSnapshot: scheduleSnapshot
+            ? (scheduleSnapshot as unknown as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+        },
+      });
+
+      return {
+        taskId,
+        executor,
+        startedAt: startedAt.toISOString(),
+        baseSeconds: task.trackedSeconds,
+        preempted,
+      };
+    },
+    { timeout: 15_000 },
+  );
+}
+
+export interface StopTimerResult {
+  taskId: string;
+  stopped: boolean;
+  seconds: number;
+  trackedSeconds: number;
+}
+
+/**
+ * Para a sessão ativa de `taskId` (se existir) usando o relógio do servidor.
+ * Idempotente: se não há sessão ativa (já parada por outra chamada, aba ou
+ * dispositivo), devolve `stopped: false` com o total atual, sem lançar erro
+ * nem duplicar segundos.
+ *
+ * Posse — só pra HUMAN: `session.userId` (quem iniciou) precisa ser o MESMO
+ * `userId` autenticado chamando o Stop, senão `ForbiddenError`. É o tempo de
+ * trabalho da própria pessoa; usuário A não pode encerrar o cronômetro de
+ * usuário B por esta rota. Não existe bypass de admin aqui de propósito —
+ * ajuste administrativo/manual de horas de terceiros é um fluxo separado
+ * (fora desta fase), não este Stop normal.
+ *
+ * AI/SYSTEM/MONITORING ficam FORA dessa checagem — `userId` ali marca só
+ * "quem mandou rastrear", não "quem está executando" (é a IA/sistema quem
+ * está); qualquer colaborador do espaço já podia parar essas sessões antes
+ * desta fase (ex.: perceber que a automação terminou e encerrar por outra
+ * pessoa que não a que iniciou), e não há razão técnica pra restringir isso
+ * agora — comportamento preservado deliberadamente.
+ */
+export async function stopTimerSession(
+  taskId: string,
+  userId: string,
+  spaceOverride?: SpaceId,
+): Promise<StopTimerResult> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
+
+  const task = await prisma.task.findFirst({
+    where: { id: taskId, tenantId, space, deletedAt: null },
+    select: { id: true, trackedSeconds: true },
+  });
+  if (!task) throw new NotFoundError("Tarefa não encontrada");
+
+  return prisma.$transaction(async (tx) => {
+    const session = await tx.taskActiveSession.findUnique({
+      where: { taskId },
+    });
+    if (!session) {
+      return {
+        taskId,
+        stopped: false,
+        seconds: 0,
+        trackedSeconds: task.trackedSeconds,
+      };
+    }
+
+    if (session.executor === "HUMAN" && session.userId !== userId) {
+      throw new ForbiddenError("Você só pode parar o seu próprio cronômetro.");
+    }
+
+    const closed = await closeActiveSessionTx(tx, session, new Date());
+    return { ...closed, stopped: true };
+  });
+}
+
+/**
+ * Sessões ativas do usuário no espaço atual — consumida na abertura/reload do
+ * painel pra reconstruir o cronômetro visual sem depender de localStorage
+ * (fechar a aba ou trocar de dispositivo não perde mais o timer).
+ */
+export async function listActiveSessions(
+  userId: string,
+  spaceOverride?: SpaceId,
+): Promise<ActiveTimerSessionDTO[]> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
+
+  const sessions = await prisma.taskActiveSession.findMany({
+    where: { tenantId, space, userId },
+    include: { task: { select: { title: true, trackedSeconds: true } } },
+    orderBy: { startedAt: "asc" },
+  });
+
+  return sessions.map((s) => ({
+    taskId: s.taskId,
+    taskTitle: s.task.title,
+    executor: s.executor,
+    startedAt: s.startedAt.toISOString(),
+    baseSeconds: s.task.trackedSeconds,
+  }));
 }
 
 export async function softDeleteTask(id: string): Promise<void> {

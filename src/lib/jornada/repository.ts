@@ -74,6 +74,9 @@ export async function getJornada(
   const dayMap = new Map<string, JornadaDay>();
   const taskMap = new Map<string, JornadaTaskRow>();
   const humanDays = new Set<string>();
+  let humanRegularSeconds = 0;
+  let humanOvertimeSeconds = 0;
+  let humanUnclassifiedSeconds = 0;
 
   // Pré-preenche os dias do intervalo (zero-fill) para o gráfico não ter buracos.
   for (let d = new Date(start); d < endExclusive; d.setDate(d.getDate() + 1)) {
@@ -102,6 +105,16 @@ export async function getJornada(
       else dp.assistedSeconds += e.seconds;
     }
     if (isHuman && e.seconds > 0) humanDays.add(key);
+    if (isHuman) {
+      // Fase 8.5: null em qualquer um dos dois = "não classificado" (nunca
+      // recalculado com a WorkSchedule atual — ver nota no schema).
+      if (e.regularSeconds != null && e.overtimeSeconds != null) {
+        humanRegularSeconds += e.regularSeconds;
+        humanOvertimeSeconds += e.overtimeSeconds;
+      } else {
+        humanUnclassifiedSeconds += e.seconds;
+      }
+    }
 
     let row = taskMap.get(e.taskId);
     if (!row) {
@@ -168,6 +181,9 @@ export async function getJornada(
     to: toDate,
     totalSeconds,
     humanSeconds,
+    humanRegularSeconds,
+    humanOvertimeSeconds,
+    humanUnclassifiedSeconds,
     assistedSeconds,
     estimatedSeconds,
     byExecutor,

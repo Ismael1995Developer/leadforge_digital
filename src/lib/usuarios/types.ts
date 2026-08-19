@@ -42,9 +42,15 @@ export interface WorkBreak {
   label: string;
 }
 
-/** Horário/jornada de trabalho de um colaborador. */
+/** Horário/jornada de trabalho de um colaborador — uma por usuário+espaço
+ *  (Fase 8.4): o mesmo colaborador pode ter expedientes diferentes em cada
+ *  espaço que acessa. */
 export interface WorkScheduleDTO {
   userId: string;
+  space: SpaceId;
+  /** IANA (ex.: "America/Sao_Paulo") — determinístico por jornada, nunca
+   *  hardcoded no código; usado pela futura classificação hora normal/extra. */
+  timezone: string;
   workDays: number[]; // 0=domingo … 6=sábado
   workStart: string; // HH:MM
   workEnd: string; // HH:MM

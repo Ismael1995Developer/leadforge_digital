@@ -61,8 +61,17 @@ export interface JornadaDTO {
   to: string;
   /** Soma de TODAS as sessões. */
   totalSeconds: number;
-  /** Jornada humana (apenas executor HUMAN). */
+  /** Jornada humana (apenas executor HUMAN) — regular + overtime + unclassified. */
   humanSeconds: number;
+  /** Fase 8.5: parcela de `humanSeconds` dentro da janela efetiva de trabalho. */
+  humanRegularSeconds: number;
+  /** Fase 8.5: parcela de `humanSeconds` fora da janela (antes/depois do
+   *  expediente, dia não trabalhado, durante um break). */
+  humanOvertimeSeconds: number;
+  /** Fase 8.5: sessões HUMAN sem classificação (histórico anterior à Fase
+   *  8.5, ou lançamento manual via addTrackedSeconds) — nunca escondido nem
+   *  recalculado com a WorkSchedule atual. */
+  humanUnclassifiedSeconds: number;
   /** Trabalho assistido (IA + Sistema + Monitoramento). */
   assistedSeconds: number;
   /** Soma do tempo estimado das tarefas com lançamento no período. */

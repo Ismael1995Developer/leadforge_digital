@@ -9,7 +9,7 @@ import type { User, WorkSchedule } from "@prisma/client";
 import { NotFoundError, ConflictError } from "@/lib/api";
 import { isSpaceId, type SpaceId } from "@/lib/spaces/config";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import { defaultSchedule, sanitizeBreaks } from "./schedule";
+import { defaultSchedule, sanitizeBreaks, DEFAULT_TIMEZONE } from "./schedule";
 import type { UserDTO, WorkScheduleDTO, Role, WorkBreak } from "./types";
 import type {
   CreateUserInput,
@@ -154,6 +154,12 @@ export async function countActiveAdmins(exceptId?: string): Promise<number> {
 function toScheduleDTO(s: WorkSchedule): WorkScheduleDTO {
   return {
     userId: s.userId,
+    // `space` só é null em linha órfã de migração (Fase 8.4) — esta função
+    // só recebe linhas achadas por userId+space (chave composta), que por
+    // construção nunca é uma linha órfã (o parâmetro `space` do caller é
+    // sempre um SpaceId concreto).
+    space: s.space as SpaceId,
+    timezone: s.timezone,
     workDays: s.workDays,
     workStart: s.workStart,
     workEnd: s.workEnd,
@@ -163,14 +169,25 @@ function toScheduleDTO(s: WorkSchedule): WorkScheduleDTO {
   };
 }
 
-/** Horário do usuário — devolve o default (não persistido) se ainda não existe. */
-export async function getSchedule(userId: string): Promise<WorkScheduleDTO> {
-  const s = await prisma.workSchedule.findUnique({ where: { userId } });
-  return s ? toScheduleDTO(s) : defaultSchedule(userId);
+/**
+ * Horário do usuário NO ESPAÇO informado (Fase 8.4 — uma jornada por
+ * userId+space) — devolve o default do espaço (não persistido) se o usuário
+ * não configurou nada ali ainda. NUNCA herda a jornada de outro espaço, nem
+ * silenciosa nem explicitamente.
+ */
+export async function getSchedule(
+  userId: string,
+  space: SpaceId,
+): Promise<WorkScheduleDTO> {
+  const s = await prisma.workSchedule.findUnique({
+    where: { userId_space: { userId, space } },
+  });
+  return s ? toScheduleDTO(s) : defaultSchedule(userId, space);
 }
 
 export async function upsertSchedule(
   userId: string,
+  space: SpaceId,
   input: ScheduleInput,
 ): Promise<WorkScheduleDTO> {
   const user = await prisma.user.findUnique({
@@ -179,18 +196,26 @@ export async function upsertSchedule(
   });
   if (!user) throw new NotFoundError("Usuário não encontrado");
 
+  const existing = await prisma.workSchedule.findUnique({
+    where: { userId_space: { userId, space } },
+    select: { timezone: true },
+  });
+
   const breaks = sanitizeBreaks(input.breaks) as unknown as object;
   const data = {
     workDays: input.workDays,
     workStart: input.workStart,
     workEnd: input.workEnd,
     breaks,
+    // Sem UI de fuso ainda: preserva o já salvo (ou o default do espaço numa
+    // jornada nova) em vez de resetar a cada save de outro campo.
+    timezone: input.timezone ?? existing?.timezone ?? DEFAULT_TIMEZONE,
     autoPause: input.autoPause,
     autoCloseAtEnd: input.autoCloseAtEnd,
   };
   const s = await prisma.workSchedule.upsert({
-    where: { userId },
-    create: { userId, ...data },
+    where: { userId_space: { userId, space } },
+    create: { userId, space, ...data },
     update: data,
   });
   return toScheduleDTO(s);

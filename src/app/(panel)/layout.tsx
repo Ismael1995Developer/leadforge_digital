@@ -24,11 +24,13 @@ export default async function PanelLayout({
   };
   const isAdmin = user.role === "admin";
 
-  const [space, allowedIds, schedule] = await Promise.all([
+  // `schedule` depende do espaço ativo (Fase 8.4 — jornada por userId+space),
+  // então só pode ser buscada depois que `space` resolver.
+  const [space, allowedIds] = await Promise.all([
     getActiveSpace(),
     getAllowedSpaceIds(),
-    getSchedule(user.id),
   ]);
+  const schedule = await getSchedule(user.id, space.id);
 
   const spaceOptions = SPACE_OPTIONS.filter((o) => allowedIds.includes(o.id));
 

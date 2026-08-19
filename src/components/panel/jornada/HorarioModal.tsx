@@ -5,10 +5,15 @@ import { Plus, X, Coffee } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { DAY_LABELS, defaultSchedule } from "@/lib/usuarios/schedule";
 import type { WorkScheduleDTO, WorkBreak } from "@/lib/usuarios/types";
+import type { SpaceId } from "@/lib/spaces/config";
 
 interface Props {
   userId: string;
   userName: string;
+  /** Espaço ativo (Fase 8.4 — jornada por userId+space); só usado como
+   *  placeholder inicial enquanto o GET carrega — o servidor resolve o
+   *  espaço real por sessão, este valor nunca é enviado ao PUT. */
+  space: SpaceId;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -17,9 +22,15 @@ const inputCls =
   "rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
-export function HorarioModal({ userId, userName, onClose, onSaved }: Props) {
+export function HorarioModal({
+  userId,
+  userName,
+  space,
+  onClose,
+  onSaved,
+}: Props) {
   const [sched, setSched] = useState<WorkScheduleDTO>(() =>
-    defaultSchedule(userId),
+    defaultSchedule(userId, space),
   );
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

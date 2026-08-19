@@ -172,6 +172,12 @@ export const addTimeSchema = z.object({
   note: optStr(280),
 });
 
+/** Start do cronômetro (Fase 8.2) — só o executor vem do client; startedAt é
+ *  sempre o relógio do servidor, nunca aceito daqui. */
+export const startTimerSchema = z.object({
+  executor: z.enum(["HUMAN", "AI", "SYSTEM", "MONITORING"]).optional(),
+});
+
 /** Reasons pré-definidos para corrigir uma sessão (cronômetro esquecido etc.). */
 export const SESSION_EDIT_REASONS = [
   "Esqueci de fechar o cronômetro",

@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { handleApiError } from "@/lib/api";
+import { logCritical } from "@/lib/observability/logger";
 import { rateLimit } from "@/lib/rate-limit";
 import { checkPaymentReferenceGate } from "@/lib/cobranca/gate";
 import { checkSitePackageCheckoutGate } from "@/lib/sitePackages/checkout";
@@ -193,7 +194,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const saved = await recordPayment(input as CreatePaymentInput, result);
+    let saved;
+    try {
+      saved = await recordPayment(input as CreatePaymentInput, result);
+    } catch (recordErr) {
+      // CRITICAL: o pagamento JÁ foi criado no Mercado Pago (linha acima) —
+      // existe um pedido real no gateway — mas a gravação local do Payment
+      // falhou. Sem este log, essa inconsistência fica indistinguível de
+      // qualquer outro erro genérico da rota (o catch externo/handleApiError
+      // abaixo continua tratando a resposta HTTP exatamente como hoje — este
+      // log só acontece ANTES de repropagar o mesmo erro).
+      try {
+        await logCritical({
+          scope: "pagamentos",
+          action: "gateway-payment",
+          error: recordErr,
+          message: `Pagamento criado no Mercado Pago (${result.externalId}), mas a gravação local falhou.`,
+          metadata: {
+            externalPaymentId: result.externalId,
+            reference: input.reference,
+            statusGateway: result.status,
+          },
+        });
+      } catch {
+        // logCritical não deveria lançar — se lançar, não pode interferir no
+        // fluxo de erro original.
+      }
+      throw recordErr;
+    }
 
     return NextResponse.json({
       ok: true,

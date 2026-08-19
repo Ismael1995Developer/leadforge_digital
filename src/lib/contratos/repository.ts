@@ -18,6 +18,7 @@ import { getSpace, isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
 import { sendEmail } from "@/lib/email/sender";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
+import { logCritical } from "@/lib/observability/logger";
 import { gateway } from "@/lib/pagamentos";
 import { contractEmail } from "./emails";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
@@ -913,6 +914,26 @@ async function cancelGatewayPaymentForInvoice(
       invoiceId,
       userId,
     });
+    // CRITICAL: a Invoice já está CANCELLED internamente, mas a cobrança pode
+    // continuar ATIVA no gateway — complementa o billing.cancel_failed acima
+    // (fato comercial) com stack/contexto técnico, nunca o substitui.
+    try {
+      await logCritical({
+        scope: "pagamentos",
+        action: "gateway-payment",
+        error: err,
+        message: `Fatura ${invoiceId} cancelada localmente, mas o pagamento ${payment.externalId} não pôde ser cancelado no gateway.`,
+        space,
+        metadata: {
+          invoiceId,
+          contractId,
+          externalPaymentId: payment.externalId,
+        },
+      });
+    } catch {
+      // logCritical não deveria lançar — se lançar, não pode propagar (esta
+      // função nunca lança, mesma regra do catch acima).
+    }
   }
 }
 

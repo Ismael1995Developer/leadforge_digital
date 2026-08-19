@@ -10,42 +10,47 @@ import {
   useState,
 } from "react";
 import type { Executor } from "./types";
-import {
-  isWithinWorkWindow,
-  offWindowReason,
-  shiftEndForDay,
-} from "@/lib/usuarios/schedule";
+import { offWindowReason } from "@/lib/usuarios/schedule";
 import type { WorkScheduleDTO } from "@/lib/usuarios/types";
 
 /**
- * Cronômetros de tarefa — agora MÚLTIPLOS e simultâneos.
+ * Cronômetros de tarefa — sessão ativa persistida no BACKEND (Fase 8.2).
  *
- * Várias atividades podem rodar ao mesmo tempo declarando quem executa cada uma
- * (eu/humano, IA, sistema, monitoramento). Cada Start→Stop persiste uma sessão
- * via PATCH /tempo (com executor + intervalo) que alimenta a Jornada de Trabalho.
+ * Start grava `TaskActiveSession` com o relógio do SERVIDOR e só então o
+ * contador visual começa a rodar; Stop lê essa sessão no servidor (relógio do
+ * servidor de novo), calcula a duração, vira `TaskTimeEntry` e incrementa
+ * `Task.trackedSeconds` — tudo numa transação. Fechar a aba, recarregar ou
+ * trocar de dispositivo não apaga mais o timer em andamento: na montagem,
+ * este provider busca as sessões ativas do usuário e reconstrói o estado.
  *
- * Estado mantido em um mapa {taskId → sessão} espelhado no localStorage, então
- * os timers sobrevivem à navegação entre abas e a recargas da página.
+ * Várias atividades ainda podem rodar ao mesmo tempo (você + IA + sistema),
+ * uma por tarefa — só `executor: HUMAN` é exclusivo por usuário (o backend
+ * fecha automaticamente outra sessão HUMAN sua em outra tarefa ao iniciar uma
+ * nova; ver `startTimerSession`). `startSolo` (uso: reunião) continua parando
+ * TUDO antes de iniciar só a própria.
+ *
+ * Nesta fase o cronômetro roda 24h — nenhuma regra de horário comercial mata
+ * ou impede o timer (isso ficou só no aviso informativo `offReason`).
  */
 
-const LS_KEY = "lf_task_timers";
-
-interface StoredTimer {
+interface ActiveTimer {
   taskId: string;
   title: string;
   executor: Executor;
+  /** Epoch ms — sempre convertido do `startedAt` ISO devolvido pelo servidor. */
   startedAt: number;
+  /** `Task.trackedSeconds` confirmado pelo servidor no Start/recuperação. */
   baseSeconds: number;
 }
 
-type TimerMap = Record<string, StoredTimer>;
+type TimerMap = Record<string, ActiveTimer>;
 
 export interface RunningTimer {
   taskId: string;
   title: string;
   executor: Executor;
   startedAt: number;
-  /** Segundos ao vivo: base (total no banco ao iniciar) + decorrido. */
+  /** Segundos ao vivo: base (confirmada pelo servidor) + decorrido. */
   seconds: number;
 }
 
@@ -60,6 +65,10 @@ interface TaskTimerContextValue {
    *  undefined quando não houve cronômetro nesta sessão — o card usa o valor
    *  vindo do banco. Garante que o tempo "soma" na UI sem recarregar o quadro. */
   totalOf: (taskId: string) => number | undefined;
+  /** `dbSeconds` é ignorado (mantido só por compatibilidade de assinatura) —
+   *  o total-base agora vem sempre confirmado pelo servidor na resposta do
+   *  Start. Start é assíncrono internamente; não lança, só não reflete nada
+   *  na tela se a chamada falhar (o usuário pode tentar de novo). */
   start: (
     taskId: string,
     dbSeconds: number,
@@ -72,7 +81,8 @@ interface TaskTimerContextValue {
   stopAll: () => Promise<void>;
   /** Horário de trabalho do usuário logado (null se não definido). */
   schedule: WorkScheduleDTO | null;
-  /** Motivo de estar fora do expediente agora (almoço, etc.) ou null. */
+  /** Motivo de estar fora do expediente agora (almoço, etc.) — informativo
+   *  apenas nesta fase, não impede nem interrompe o cronômetro. */
   offReason: string | null;
 }
 
@@ -90,89 +100,65 @@ const TaskTimerContext = createContext<TaskTimerContextValue>({
   offReason: null,
 });
 
-function readStorage(): TimerMap {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object" ? (parsed as TimerMap) : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeStorage(map: TimerMap): void {
-  try {
-    if (Object.keys(map).length === 0) {
-      localStorage.removeItem(LS_KEY);
-    } else {
-      localStorage.setItem(LS_KEY, JSON.stringify(map));
-    }
-  } catch {}
-}
-
-/** Total acumulado de uma tarefa após persistir uma sessão. */
-interface SessionResult {
+interface ActiveSessionResponse {
   taskId: string;
-  total: number;
+  taskTitle: string;
+  executor: Executor;
+  startedAt: string;
+  baseSeconds: number;
 }
 
-/**
- * Persiste uma sessão concluída do cronômetro (executor + intervalo) e devolve
- * o total acumulado da tarefa, para a UI refletir o tempo somado na hora.
- */
-async function persistSession(
-  t: StoredTimer,
-  endedAtMs: number,
-  schedule: WorkScheduleDTO | null,
-): Promise<SessionResult | null> {
-  let finalEnd = endedAtMs;
-  let autoStopped = false;
-  let note: string | undefined;
+interface StartResponse {
+  taskId: string;
+  executor: Executor;
+  startedAt: string;
+  baseSeconds: number;
+  preempted: { taskId: string; trackedSeconds: number } | null;
+}
 
-  // Auto-fechar no fim do expediente: se o cronômetro humano ficou aberto além
-  // do horário (ex.: esqueceu de fechar e fechou o navegador), limita a sessão
-  // ao fim do expediente do dia em que começou — em vez de contar a madrugada.
-  if (t.executor === "HUMAN" && schedule?.autoCloseAtEnd) {
-    const shiftEnd = shiftEndForDay(new Date(t.startedAt), schedule);
-    if (
-      shiftEnd &&
-      shiftEnd.getTime() > t.startedAt &&
-      endedAtMs > shiftEnd.getTime()
-    ) {
-      finalEnd = shiftEnd.getTime();
-      autoStopped = true;
-      note = "Fechado automaticamente no fim do expediente.";
-    }
-  }
+interface StopResponse {
+  taskId: string;
+  stopped: boolean;
+  seconds: number;
+  trackedSeconds: number;
+}
 
-  const seconds = Math.floor((finalEnd - t.startedAt) / 1000);
-  if (seconds <= 0) return null;
-  // Fallback caso o servidor não devolva o total: base no início + esta sessão.
-  const fallbackTotal = t.baseSeconds + seconds;
+async function fetchActiveSessions(): Promise<ActiveSessionResponse[]> {
+  const res = await fetch("/api/painel/tarefas/timers/ativos");
+  if (!res.ok) return [];
+  const data = (await res.json().catch(() => null)) as {
+    sessions?: ActiveSessionResponse[];
+  } | null;
+  return data?.sessions ?? [];
+}
+
+async function requestStart(
+  taskId: string,
+  executor: Executor,
+): Promise<StartResponse | null> {
   try {
-    const res = await fetch(`/api/painel/tarefas/${t.taskId}/tempo`, {
-      method: "PATCH",
+    const res = await fetch(`/api/painel/tarefas/${taskId}/timer/start`, {
+      method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        addSeconds: seconds,
-        executor: t.executor,
-        startedAt: new Date(t.startedAt).toISOString(),
-        endedAt: new Date(finalEnd).toISOString(),
-        autoStopped,
-        note,
-      }),
+      body: JSON.stringify({ executor }),
     });
-    if (res.ok) {
-      const j = (await res.json().catch(() => null)) as {
-        trackedSeconds?: number;
-      } | null;
-      if (j && typeof j.trackedSeconds === "number") {
-        return { taskId: t.taskId, total: j.trackedSeconds };
-      }
-    }
-  } catch {}
-  return { taskId: t.taskId, total: fallbackTotal };
+    if (!res.ok) return null;
+    return (await res.json()) as StartResponse;
+  } catch {
+    return null;
+  }
+}
+
+async function requestStop(taskId: string): Promise<StopResponse | null> {
+  try {
+    const res = await fetch(`/api/painel/tarefas/${taskId}/timer/stop`, {
+      method: "POST",
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as StopResponse;
+  } catch {
+    return null;
+  }
 }
 
 export function TaskTimerProvider({
@@ -185,12 +171,10 @@ export function TaskTimerProvider({
   const [map, setMap] = useState<TimerMap>({});
   const [now, setNow] = useState(() => Date.now());
   const mapRef = useRef<TimerMap>({});
-  const scheduleRef = useRef<WorkScheduleDTO | null>(schedule);
-  scheduleRef.current = schedule;
 
-  // Total acumulado conhecido por tarefa (segundos no banco). Mantido em memória
-  // para o tempo "somar" na hora ao pausar/retomar, sem recarregar o quadro —
-  // e para a próxima sessão começar da base certa.
+  // Total acumulado conhecido por tarefa (segundos confirmados pelo
+  // servidor). Mantido em memória para o tempo "somar" na hora ao
+  // pausar/retomar, sem recarregar o quadro.
   const [totals, setTotals] = useState<Record<string, number>>({});
   const totalsRef = useRef<Record<string, number>>({});
 
@@ -200,118 +184,139 @@ export function TaskTimerProvider({
     setTotals(next);
   }, []);
 
-  const applyResults = useCallback((results: (SessionResult | null)[]) => {
-    let changed = false;
-    const next = { ...totalsRef.current };
-    for (const r of results) {
-      if (r) {
-        next[r.taskId] = r.total;
-        changed = true;
+  const applyResults = useCallback(
+    (results: ({ taskId: string; total: number } | null)[]) => {
+      let changed = false;
+      const next = { ...totalsRef.current };
+      for (const r of results) {
+        if (r) {
+          next[r.taskId] = r.total;
+          changed = true;
+        }
       }
-    }
-    if (changed) {
-      totalsRef.current = next;
-      setTotals(next);
-    }
-  }, []);
+      if (changed) {
+        totalsRef.current = next;
+        setTotals(next);
+      }
+    },
+    [],
+  );
 
   const sync = useCallback((next: TimerMap) => {
     mapRef.current = next;
-    writeStorage(next);
     setMap(next);
   }, []);
 
+  // Recuperação: busca as sessões ativas do usuário no servidor assim que o
+  // provider monta (abrir/recarregar o painel) — fechar a aba ou trocar de
+  // dispositivo não perde mais o timer, porque a fonte da verdade nunca foi
+  // o browser.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const sessions = await fetchActiveSessions();
+      if (cancelled || sessions.length === 0) return;
+      const next: TimerMap = {};
+      for (const s of sessions) {
+        next[s.taskId] = {
+          taskId: s.taskId,
+          title: s.taskTitle,
+          executor: s.executor,
+          startedAt: new Date(s.startedAt).getTime(),
+          baseSeconds: s.baseSeconds,
+        };
+      }
+      mapRef.current = next;
+      setMap(next);
+      const nextTotals = { ...totalsRef.current };
+      for (const s of sessions) nextTotals[s.taskId] = s.baseSeconds;
+      totalsRef.current = nextTotals;
+      setTotals(nextTotals);
+      setNow(Date.now());
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Tick global (1s) só pro relógio visual enquanto houver timer rodando —
+  // nesta fase não há mais auto-pausa por horário comercial: o cronômetro
+  // roda 24h, o backend é quem decide se algum dia isso vira "hora extra".
+  const hasActive = Object.keys(map).length > 0;
+  useEffect(() => {
+    if (!hasActive) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasActive]);
+
+  const stop = useCallback(
+    async (taskId: string): Promise<void> => {
+      if (!mapRef.current[taskId]) return;
+      const next = { ...mapRef.current };
+      delete next[taskId];
+      sync(next);
+      const res = await requestStop(taskId);
+      if (res) applyResults([{ taskId, total: res.trackedSeconds }]);
+    },
+    [sync, applyResults],
+  );
+
   const stopAll = useCallback(async (): Promise<void> => {
-    const current = Object.values(mapRef.current);
-    if (current.length === 0) return;
-    const endedAt = Date.now();
-    const sched = scheduleRef.current;
+    const taskIds = Object.keys(mapRef.current);
+    if (taskIds.length === 0) return;
     sync({});
     const results = await Promise.all(
-      current.map((t) => persistSession(t, endedAt, sched)),
+      taskIds.map(async (taskId) => {
+        const res = await requestStop(taskId);
+        return res ? { taskId, total: res.trackedSeconds } : null;
+      }),
     );
     applyResults(results);
   }, [sync, applyResults]);
 
-  // Hidrata do localStorage na montagem (client only).
-  useEffect(() => {
-    const stored = readStorage();
-    mapRef.current = stored;
-    setMap(stored);
-    setNow(Date.now());
-  }, []);
-
-  // Tick global enquanto houver ao menos um timer rodando. Aproveita o tick
-  // para a AUTO-PAUSA: ao sair do expediente (almoço/fim), para e salva tudo.
-  const hasActive = Object.keys(map).length > 0;
-  useEffect(() => {
-    if (!hasActive) return;
-    const id = setInterval(() => {
-      setNow(Date.now());
-      const s = scheduleRef.current;
-      if (
-        s?.autoPause &&
-        Object.keys(mapRef.current).length > 0 &&
-        !isWithinWorkWindow(new Date(), s)
-      ) {
-        void stopAll();
-      }
-    }, 1000);
-    return () => clearInterval(id);
-  }, [hasActive, stopAll]);
-
   const start = useCallback(
     (
       taskId: string,
-      dbSeconds: number,
+      _dbSeconds: number,
       executor: Executor = "HUMAN",
       title = "Tarefa",
     ) => {
-      // Não reinicia se já estiver rodando — apenas garante presença.
+      // Não reinicia se já estiver rodando localmente — evita disparo
+      // duplo (double-click) antes da resposta do servidor voltar. O
+      // servidor também é idempotente por conta própria (mesma tarefa já
+      // com sessão ativa devolve ela sem alterar nada).
       if (mapRef.current[taskId]) return;
-      // Base = total acumulado conhecido (se já cronometramos nesta sessão),
-      // senão o valor vindo do banco. Evita perder o tempo da sessão anterior.
-      const base = totalsRef.current[taskId] ?? dbSeconds;
-      const next: TimerMap = {
-        ...mapRef.current,
-        [taskId]: {
+      void (async () => {
+        const res = await requestStart(taskId, executor);
+        if (!res) return;
+        const next = { ...mapRef.current };
+        // Preempção: outra tarefa HUMAN deste usuário foi fechada pelo
+        // servidor pra abrir esta (regra: só 1 HUMAN ativo por usuário).
+        if (res.preempted) delete next[res.preempted.taskId];
+        next[taskId] = {
           taskId,
           title,
-          executor,
-          startedAt: Date.now(),
-          baseSeconds: base,
-        },
-      };
-      sync(next);
-      // Reflete a base imediatamente (card mostra o acumulado ao retomar).
-      setTotal(taskId, base);
-      setNow(Date.now());
+          executor: res.executor,
+          startedAt: new Date(res.startedAt).getTime(),
+          baseSeconds: res.baseSeconds,
+        };
+        sync(next);
+        setTotal(taskId, res.baseSeconds);
+        if (res.preempted)
+          setTotal(res.preempted.taskId, res.preempted.trackedSeconds);
+      })();
     },
     [sync, setTotal],
   );
 
-  // Inicia SÓ este timer: pausa/salva todos os outros antes (uso: reunião, que
-  // deve ser a única atividade cronometrada enquanto acontece).
+  // Inicia SÓ este timer: pausa/salva todos os outros antes (uso: reunião,
+  // que deve ser a única atividade cronometrada enquanto acontece).
   const startSolo = useCallback(
     async (taskId: string, title = "Reunião"): Promise<void> => {
       await stopAll();
       start(taskId, 0, "HUMAN", title);
     },
     [stopAll, start],
-  );
-
-  const stop = useCallback(
-    async (taskId: string): Promise<void> => {
-      const t = mapRef.current[taskId];
-      if (!t) return;
-      const endedAt = Date.now();
-      const next = { ...mapRef.current };
-      delete next[taskId];
-      sync(next);
-      const result = await persistSession(t, endedAt, scheduleRef.current);
-      applyResults([result]);
-    },
-    [sync, applyResults],
   );
 
   const timers = useMemo<RunningTimer[]>(() => {

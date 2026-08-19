@@ -39,11 +39,13 @@ model User {
   updatedAt            DateTime  @updatedAt
 
   passwordResetTokens PasswordResetToken[]
-  schedule            WorkSchedule?
+  // Uma jornada POR ESPAÇO (Fase 8.4) — não é mais 1:1 com o usuário.
+  schedules           WorkSchedule[]
   assignedTasks       Task[]               @relation("TaskAssignee")
   assignedDeals       Deal[]               @relation("DealAssignee")
   roles               UserSpaceRole[]
   tenantMemberships   TenantMembership[]
+  activeTimerSessions TaskActiveSession[]
 }
 
 // ---------- SAAS / MULTI-TENANT ----------
@@ -110,11 +112,25 @@ enum VinculoTipo {
   TERCEIRO
 }
 
-// Jornada/horário de trabalho de um colaborador. Define a janela de expediente,
-// os intervalos (almoço etc.) e se o cronômetro deve pausar sozinho fora dela.
+// Jornada/horário de trabalho de um colaborador, POR ESPAÇO (Fase 8.4) — um
+// colaborador com acesso a marketing+solar pode ter expedientes diferentes em
+// cada um. `space` nasceu nullable de propósito: migração em 2 passos (ver
+// scripts/backfill-workschedule-space-fase1.ts e -fase2.ts) — enquanto o
+// backfill não roda, uma linha antiga (pré-Fase-8.4) tem `space: null` e fica
+// inerte pra aplicação (nenhuma leitura por userId+space bate nela; o usuário
+// cai no default daquele espaço até a linha ser migrada ou corrigida à mão).
+// `@@unique([userId, space])` — não `[tenantId, userId, space]`: o modelo
+// User não carrega tenantId direto (só via TenantMembership) e o precedente
+// mais próximo de "usuário + space = 1 linha" (UserSpaceRole) também não usa
+// tenantId — adicionar aqui seria redundância sem paralelo no schema atual.
 model WorkSchedule {
   id             String   @id @default(cuid())
-  userId         String   @unique
+  userId         String
+  space          String? // marketing | solar | myfamily — null só durante a migração (ver acima)
+  // IANA (ex.: "America/Sao_Paulo") — não hardcoded no código: a próxima fase
+  // (hora normal × hora extra) precisa de um fuso determinístico por jornada,
+  // e nem todo colaborador está necessariamente no mesmo fuso.
+  timezone       String   @default("America/Sao_Paulo")
   workDays       Int[]    @default([1, 2, 3, 4, 5]) // 0=domingo … 6=sábado
   workStart      String   @default("08:00") // HH:MM
   workEnd        String   @default("18:00") // HH:MM
@@ -124,6 +140,8 @@ model WorkSchedule {
   updatedAt      DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, space])
 }
 
 // Token de redefinição de senha (Fase 2 — login seguro).
@@ -497,10 +515,11 @@ model Task {
   updatedAt           DateTime        @updatedAt
   deletedAt           DateTime?
 
-  client      Client?           @relation(fields: [clientId], references: [id])
-  assignee    User?             @relation("TaskAssignee", fields: [assigneeId], references: [id])
-  timeEntries TaskTimeEntry[]
-  followUp    ProposalFollowUp?
+  client        Client?            @relation(fields: [clientId], references: [id])
+  assignee      User?              @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  timeEntries   TaskTimeEntry[]
+  activeSession TaskActiveSession?
+  followUp      ProposalFollowUp?
 
   @@index([tenantId, space, status, position])
   @@index([assigneeId])
@@ -554,25 +573,75 @@ enum TimeExecutor {
 // a base para a análise de Jornada de Trabalho (lib/jornada). O total roláveis
 // continua em Task.trackedSeconds (incremento), esta tabela guarda o detalhe.
 model TaskTimeEntry {
-  id          String       @id @default(cuid())
-  tenantId    String       @default("leadforge")
-  space       String       @default("marketing")
-  taskId      String
-  executor    TimeExecutor @default(HUMAN)
-  seconds     Int // duração da sessão em segundos
-  startedAt   DateTime
-  endedAt     DateTime
-  note        String?
-  autoStopped Boolean      @default(false) // fechada pelo sistema no fim do expediente
-  editReason  String? // motivo do ajuste manual (esqueci de fechar, ponto…)
-  editedAt    DateTime? // quando a sessão foi corrigida manualmente
-  createdById String?
-  createdAt   DateTime     @default(now())
+  id              String       @id @default(cuid())
+  tenantId        String       @default("leadforge")
+  space           String       @default("marketing")
+  taskId          String
+  executor        TimeExecutor @default(HUMAN)
+  seconds         Int // duração da sessão em segundos
+  // Classificação hora normal × hora extra (Fase 8.5) — só sessões HUMAN
+  // encerradas pelo fluxo backend Start/Stop (closeActiveSessionTx), a partir
+  // do scheduleSnapshot gravado no Start. Nullable de propósito: AI/SYSTEM/
+  // MONITORING nunca são classificados, e sessões HISTÓRICAS/manuais
+  // (addTrackedSeconds, ou qualquer registro anterior a esta fase) ficam null
+  // — nunca inferimos classificação usando a WorkSchedule ATUAL de um
+  // registro do passado (reescreveria o passado incorretamente). getJornada
+  // trata null como "não classificado", nunca soma como 0 nem esconde.
+  regularSeconds  Int?
+  overtimeSeconds Int?
+  startedAt       DateTime
+  endedAt         DateTime
+  note            String?
+  autoStopped     Boolean      @default(false) // fechada pelo sistema no fim do expediente
+  editReason      String? // motivo do ajuste manual (esqueci de fechar, ponto…)
+  editedAt        DateTime? // quando a sessão foi corrigida manualmente
+  createdById     String?
+  createdAt       DateTime     @default(now())
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, space, startedAt])
   @@index([taskId])
+}
+
+// Sessão de cronômetro EM ANDAMENTO (Start já persistido, Stop ainda não) —
+// dá ao backend visibilidade de "há um timer rodando agora" sem depender de
+// localStorage/aba aberta (fechar a aba ou trocar de dispositivo não perde
+// mais a sessão). `taskId` é @unique de propósito: no máximo 1 sessão ativa
+// por TAREFA, de qualquer executor — mesma regra que já valia no timer
+// client-side anterior (map indexado só por taskId). A exclusividade "só 1
+// HUMAN ativo por usuário" é aplicada na camada de aplicação (repository),
+// não aqui — permite manter AI/SYSTEM/MONITORING simultâneos em tarefas
+// diferentes sem um índice parcial.
+//
+// Ao parar, esta linha é apagada e vira uma TaskTimeEntry (fato histórico) —
+// nunca convivem sessão ativa e sessão finalizada para o mesmo intervalo, e
+// nenhum leitor existente de TaskTimeEntry (Jornada, correção manual) precisa
+// aprender a ignorar sessões em andamento.
+model TaskActiveSession {
+  id               String       @id @default(cuid())
+  tenantId         String       @default("leadforge")
+  space            String       @default("marketing")
+  taskId           String       @unique
+  userId           String // quem iniciou — sempre da sessão autenticada, nunca do client
+  executor         TimeExecutor @default(HUMAN)
+  // Fotografia mínima da jornada efetiva do Space no momento do Start (Fase
+  // 8.5) — só HUMAN. A WorkSchedule pode mudar enquanto o timer roda; o Stop
+  // usa ESTE snapshot (nunca a WorkSchedule atual) pra classificar hora
+  // normal × extra, senão editar o horário no meio do dia reescreveria a
+  // sessão em andamento. Null pra AI/SYSTEM/MONITORING e pra sessões HUMAN
+  // iniciadas antes desta migration (fallback documentado em
+  // closeActiveSessionTx). Shape: Pick<WorkScheduleDTO, "workDays"|
+  // "workStart"|"workEnd"|"breaks"|"timezone"> — ver lib/usuarios/classify-hours.ts.
+  scheduleSnapshot Json?
+  startedAt        DateTime // relógio do SERVIDOR no Start, nunca o do browser
+  createdAt        DateTime     @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, space])
+  @@index([userId, executor])
 }
 
 // Status do Kanban. As colunas exibidas por espaço são definidas em

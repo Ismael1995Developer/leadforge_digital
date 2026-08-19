@@ -155,6 +155,22 @@ export const EXECUTOR_LABELS: Record<Executor, string> = {
   MONITORING: "Monitoramento",
 };
 
+/**
+ * Sessão de cronômetro ativa (TaskActiveSession), serializada pra UI —
+ * Start/Stop/Recuperação (Fase 8.2). `baseSeconds` é `Task.trackedSeconds`
+ * no momento em que o backend confirmou a sessão (Start ou GET de
+ * recuperação) — a UI soma o tempo decorrido em cima disso pro relógio ao
+ * vivo, sem nunca precisar confiar num valor calculado só no browser.
+ */
+export interface ActiveTimerSessionDTO {
+  taskId: string;
+  taskTitle: string;
+  executor: Executor;
+  /** ISO 8601 — sempre o relógio do servidor no Start. */
+  startedAt: string;
+  baseSeconds: number;
+}
+
 /** Item de checklist (persistido em Task.checklist como JSON). */
 export interface ChecklistItem {
   text: string;

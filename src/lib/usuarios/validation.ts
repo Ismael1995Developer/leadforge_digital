@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { SPACE_IDS } from "@/lib/spaces/config";
+import { isValidIanaTimezone } from "./schedule";
 
 const spaceEnum = z.enum(SPACE_IDS as unknown as [string, ...string[]]);
 
@@ -44,6 +45,19 @@ export const scheduleSchema = z.object({
   workStart: hm,
   workEnd: hm,
   breaks: z.array(breakSchema).max(10).default([]),
+  // Opcional (sem UI própria ainda) — o repositório preserva o valor já
+  // salvo quando omitido, em vez de resetar pro default a cada save de
+  // outro campo.
+  timezone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .refine(
+      isValidIanaTimezone,
+      "Fuso horário inválido (use um IANA, ex.: America/Sao_Paulo)",
+    )
+    .optional(),
   autoPause: z.boolean().default(true),
   autoCloseAtEnd: z.boolean().default(true),
 });

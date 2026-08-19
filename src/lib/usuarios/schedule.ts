@@ -3,22 +3,38 @@
  * do cronômetro) e servidor (defaults). Sem dependências de runtime.
  */
 
+import type { SpaceId } from "@/lib/spaces/config";
 import type { WorkScheduleDTO, WorkBreak } from "./types";
 
 export const DAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
 /**
+ * Valor inicial pros registros de hoje (operação brasileira) — não é regra
+ * fixa de código: cada WorkSchedule tem seu próprio `timezone` configurável
+ * (IANA), este é só o ponto de partida ao criar uma jornada nova/backfill.
+ */
+export const DEFAULT_TIMEZONE = "America/Sao_Paulo";
+
+/**
  * Jornada padrão (seg–sex, 08:00–18:00, almoço 12:00–13:00) — usada como
  * ponto de partida ao abrir o modal de Horário pela 1ª vez E como fallback de
- * `getSchedule()` quando o usuário nunca salvou nada. `autoPause` começa
- * DESLIGADA de propósito: é opt-in (o usuário liga quando de fato configura
- * seu horário) — se viesse ligada por padrão, qualquer um trabalhando fora
- * da janela genérica 8h-18h (ex.: de madrugada) teria o cronômetro
- * interrompido em ~1s sem nunca ter visto/escolhido essa tela.
+ * `getSchedule()` quando o usuário não tem configuração NESTE espaço (Fase
+ * 8.4: jornada é por userId+space — nunca herda silenciosamente a de outro
+ * espaço). `autoPause` começa DESLIGADA de propósito: é opt-in (o usuário
+ * liga quando de fato configura seu horário) — se viesse ligada por padrão,
+ * qualquer um trabalhando fora da janela genérica 8h-18h (ex.: de madrugada)
+ * teria o cronômetro interrompido em ~1s sem nunca ter visto/escolhido essa
+ * tela. Nesta fase isso já não bloqueia mais o cronômetro (só o aviso
+ * informativo `offReason`) — ver timer-context.tsx.
  */
-export function defaultSchedule(userId: string): WorkScheduleDTO {
+export function defaultSchedule(
+  userId: string,
+  space: SpaceId,
+): WorkScheduleDTO {
   return {
     userId,
+    space,
+    timezone: DEFAULT_TIMEZONE,
     workDays: [1, 2, 3, 4, 5],
     workStart: "08:00",
     workEnd: "18:00",
@@ -26,6 +42,16 @@ export function defaultSchedule(userId: string): WorkScheduleDTO {
     autoPause: false,
     autoCloseAtEnd: true,
   };
+}
+
+/** IANA válido? (`Intl.DateTimeFormat` lança `RangeError` pra fuso desconhecido). */
+export function isValidIanaTimezone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** "HH:MM" → minutos desde a meia-noite (NaN se inválido). */

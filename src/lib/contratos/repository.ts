@@ -18,7 +18,7 @@ import { getSpace, isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
 import { sendEmail } from "@/lib/email/sender";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
-import { logCritical } from "@/lib/observability/logger";
+import { logCritical, logError } from "@/lib/observability/logger";
 import { gateway } from "@/lib/pagamentos";
 import { contractEmail } from "./emails";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
@@ -694,6 +694,24 @@ export async function signContractByShareToken(
       proposalId: signed.proposalId,
       contractId: signed.id,
     });
+    // ERROR técnico complementa o evento comercial acima (fato de negócio),
+    // nunca o substitui — mesmo princípio dos CRITICAL de pagamentos (Fase 7.9).
+    try {
+      await logError({
+        scope: "financeiro",
+        action: "billing-reprocess",
+        error: err,
+        message: `Contrato ${signed.id} assinado, mas a cobrança não pôde ser gerada.`,
+        space,
+        metadata: {
+          contractId: signed.id,
+          proposalId: signed.proposalId ?? undefined,
+        },
+      });
+    } catch {
+      // logError não deveria lançar — se lançar, não pode propagar (a
+      // assinatura já está completa e o evento comercial já foi gravado).
+    }
   }
 
   return signed;

@@ -18,6 +18,7 @@ import {
   renewContract,
 } from "@/lib/contratos/repository";
 import { SPACE_IDS } from "@/lib/spaces/config";
+import { logError } from "@/lib/observability/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,8 +51,25 @@ export async function POST(req: NextRequest) {
         try {
           const result = await renewContract(contract.id, space);
           if (result) renewed++;
-        } catch {
+        } catch (err) {
           errors++;
+          try {
+            await logError({
+              scope: "financeiro",
+              action: "billing-reprocess",
+              error: err,
+              message: `Falha ao renovar o contrato ${contract.id}.`,
+              space,
+              metadata: {
+                contractId: contract.id,
+                proposalId: contract.proposalId ?? undefined,
+                renewalDueDate: contract.endDate,
+              },
+            });
+          } catch {
+            // logError não deveria lançar — se lançar, não pode propagar (o
+            // lote já contabilizou o erro em `errors++` e segue pro próximo).
+          }
         }
       }
     }

@@ -19,7 +19,7 @@ import { sendEmail } from "@/lib/email/sender";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
-import { logCritical } from "@/lib/observability/logger";
+import { logCritical, logWarn } from "@/lib/observability/logger";
 import { getProposal } from "@/lib/propostas/repository";
 import { isRecurringProposalItem } from "@/lib/propostas/types";
 import {
@@ -390,6 +390,23 @@ export async function runBillingCycle(
       charged++;
     } catch (err) {
       console.error("[cobranca] falha ao enviar cobrança", id, err);
+      // Complementa (não substitui) o billing.emission_failed que
+      // sendChargeEmail já grava pro caso "e-mail não saiu" — este WARN
+      // também cobre as falhas técnicas anteriores a esse ponto (token,
+      // provedor de e-mail lançando) que hoje não têm nenhum log técnico.
+      try {
+        await logWarn({
+          scope: "financeiro",
+          action: "billing-cycle",
+          error: err,
+          message: `Falha ao enviar cobrança da fatura ${id}.`,
+          space,
+          metadata: { invoiceId: id, contractId: contractId ?? undefined },
+        });
+      } catch {
+        // logWarn não deveria lançar — se lançar, não pode interromper o
+        // lote (o cron continua pras próximas cobranças).
+      }
     }
   }
 
@@ -462,6 +479,24 @@ export async function runBillingCycle(
         charge.id,
         err,
       );
+      // Sem CommercialFlowEvent equivalente hoje (este passo nunca gravou um
+      // evento comercial, sucesso ou falha) — WARN é o único registro.
+      try {
+        await logWarn({
+          scope: "financeiro",
+          action: "billing-cycle",
+          error: err,
+          message: `Falha ao expirar a cobrança avulsa ${charge.id}.`,
+          space,
+          metadata: {
+            invoiceId: charge.id,
+            proposalId: charge.proposalId ?? undefined,
+          },
+        });
+      } catch {
+        // logWarn não deveria lançar — se lançar, não pode interromper o
+        // lote (o cron continua pras próximas cobranças avulsas).
+      }
     }
   }
 

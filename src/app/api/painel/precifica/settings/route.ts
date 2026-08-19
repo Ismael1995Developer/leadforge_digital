@@ -15,6 +15,7 @@ import {
 } from "@/lib/precifica/repository";
 import { recalculateAllPrices } from "@/lib/precifica/versioning";
 import { pricingSettingsSchema } from "@/lib/precifica/validation";
+import { logError } from "@/lib/observability/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,12 +44,28 @@ export async function PUT(req: NextRequest) {
     const settings = await updatePricingSettings(parsed.data, user.id);
     // Sincroniza o catálogo com os novos parâmetros. Falha aqui não desfaz o
     // save (os parâmetros já valem); reporta zerado e o cron/próximo save
-    // cobre.
-    const recalc = await recalculateAllPrices().catch(() => ({
-      checked: 0,
-      changed: 0,
-      errors: 0,
-    }));
+    // cobre. `recalculateAllPrices` já engole falha POR SERVIÇO (soma em
+    // `errors`, resultado normal) — só a falha SISTÊMICA (a chamada inteira
+    // rejeitar, ex.: banco fora do ar) cai aqui, e é ela que precisa ficar
+    // visível na Observabilidade em vez de virar um {checked:0} indistinguível
+    // de "nada pra recalcular".
+    const recalc = await recalculateAllPrices().catch(async (err) => {
+      try {
+        await logError({
+          scope: "financeiro",
+          action: "price-recalculation",
+          error: err,
+          message:
+            "Falha sistêmica ao recalcular preços após salvar parâmetros.",
+          space: settings.space,
+          metadata: { settingsId: settings.id },
+        });
+      } catch {
+        // logError não deveria lançar — se lançar, não pode impedir o
+        // fallback abaixo (os parâmetros já foram salvos com sucesso).
+      }
+      return { checked: 0, changed: 0, errors: 0 };
+    });
     return NextResponse.json({ settings, recalc });
   } catch (error) {
     return handleApiError(error);

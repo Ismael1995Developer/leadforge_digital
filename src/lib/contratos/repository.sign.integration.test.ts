@@ -277,7 +277,15 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
         ),
       };
     });
+    // Fase 7.9D: complementa o billing.emission_failed (evento comercial,
+    // abaixo) com 1 TechnicalLogEvent ERROR — nunca o substitui.
+    vi.doMock("@/lib/observability/logger", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/observability/logger")>();
+      return { ...actual, logError: vi.fn() };
+    });
     const { signContractByShareToken } = await import("./repository");
+    const { logError } = await import("@/lib/observability/logger");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({
@@ -325,6 +333,16 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     });
     expect(failureEvent).not.toBeNull();
 
+    // ERROR técnico complementa o evento comercial acima — não o substitui.
+    expect(logError).toHaveBeenCalledTimes(1);
+    const logInput = vi.mocked(logError).mock.calls[0][0];
+    expect(logInput.scope).toBe("financeiro");
+    expect(logInput.action).toBe("billing-reprocess");
+    expect(logInput.metadata).toMatchObject({
+      contractId: signed.id,
+      proposalId: proposal.id,
+    });
+
     // Não existe (ainda) endpoint de retry: nenhuma rota/cron chama
     // releaseBillingForSignedContract de novo, e o único caminho público
     // (reassinar) é bloqueado pela máquina de estados — o contrato já está
@@ -335,6 +353,7 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     await expect(
       signContractByShareToken(contract.shareToken as string, signAudit),
     ).rejects.toThrow(/já foi assinado/);
+    vi.doUnmock("@/lib/observability/logger");
   });
 
   it("3. reprocessamento via syncInvoicesForSignedContract (único helper exportado do fluxo): cria SOMENTE a SETUP faltante, sem duplicar a RECURRING_FEE", async () => {

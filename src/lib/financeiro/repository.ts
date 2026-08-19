@@ -17,6 +17,7 @@ import type { InvoiceDTO, InvoiceListFilters } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
 import { TENANT_ID } from "./shared";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
+import { logError, logWarn } from "@/lib/observability/logger";
 
 // ---------------------------------------------------------------------------
 // Sincronização com o Precifica: as despesas recorrentes da EMPRESA (PAYABLE,
@@ -49,6 +50,18 @@ async function recalcPricesForSpace(space: string): Promise<void> {
       "[financeiro] Falha ao recalcular preços após mudança de despesa:",
       err,
     );
+    try {
+      await logWarn({
+        scope: "financeiro",
+        action: "price-recalculation",
+        error: err,
+        message: "Falha ao recalcular preços após mudança de despesa.",
+        space,
+      });
+    } catch {
+      // logWarn não deveria lançar — se lançar, não pode propagar (esta
+      // função é best-effort, mesma regra do catch acima).
+    }
   }
 }
 
@@ -181,6 +194,23 @@ export async function createInvoice(
         "[financeiro] Falha ao materializar ano do lançamento recorrente:",
         err,
       );
+      try {
+        await logWarn({
+          scope: "financeiro",
+          action: "recurring-materialization",
+          error: err,
+          message: `Falha ao materializar o restante da série a partir da fatura-semente ${i.id}.`,
+          space: i.space,
+          metadata: {
+            invoiceId: i.id,
+            recurringGroupId: i.recurringGroupId ?? undefined,
+            year: i.dueDate.getUTCFullYear(),
+          },
+        });
+      } catch {
+        // logWarn não deveria lançar — se lançar, não pode propagar (o
+        // retry natural via "Gerar recorrentes"/cron já cobre o resto).
+      }
     }
   }
 
@@ -418,7 +448,31 @@ export async function generateRecurringInvoices(
     // Isso também corrige recorrentes antigas (criadas antes dessa lógica
     // existir) que só tinham a próxima ocorrência gerada mês a mês: no
     // próximo clique/cron elas pulam direto pro fim do ano.
-    created += await materializeThroughYearEnd(inv, userId);
+    let spawned: number;
+    try {
+      spawned = await materializeThroughYearEnd(inv, userId);
+    } catch (err) {
+      // Observabilidade só — o comportamento de hoje (uma falha interrompe o
+      // lote inteiro) é preservado: relança o MESMO erro depois de logar.
+      try {
+        await logError({
+          scope: "financeiro",
+          action: "recurring-invoice-generation",
+          error: err,
+          message: `Falha ao materializar a recorrência da fatura ${inv.id}.`,
+          space,
+          metadata: {
+            invoiceId: inv.id,
+            recurringGroupId: inv.recurringGroupId ?? undefined,
+          },
+        });
+      } catch {
+        // logError não deveria lançar — se lançar, não pode substituir o
+        // erro original relançado abaixo.
+      }
+      throw err;
+    }
+    created += spawned;
     if (affectsOperationalCost(inv)) companyExpenseTouched = true;
   }
   // Virada de ano: as ocorrências novas entram na soma anual do custo — um

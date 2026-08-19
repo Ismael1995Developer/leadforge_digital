@@ -9,7 +9,22 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
-/** PATCH /api/painel/tarefas/[id]/tempo — registra segundos executados (cronômetro). */
+/**
+ * PATCH /api/painel/tarefas/[id]/tempo — LEGADO/DEPRECATED (Fase 8.6).
+ *
+ * Auditoria: nenhum chamador real no app (nem client nem server) usa esta
+ * rota hoje — confirmado por busca no código. Mantida sem apagar (podem
+ * existir integrações externas antigas), mas `addTrackedSeconds` agora
+ * rejeita `executor: "HUMAN"` (ou omitido, que era o default) com 400 — essa
+ * rota não tem NENHUMA das proteções do lançamento manual novo (dono vs.
+ * terceiro, Space do executor, sobreposição, justificativa, classificação
+ * regular/overtime), então virar um atalho pra burlar
+ * `POST /tarefas/[id]/tempo/manual` seria um risco real de segurança.
+ * AI/SYSTEM/MONITORING continuam funcionando por aqui (não têm jornada
+ * humana nem essas regras).
+ *
+ * Novo lançamento manual: `POST /api/painel/tarefas/[id]/tempo/manual`.
+ */
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
     const user = await requireAuth();

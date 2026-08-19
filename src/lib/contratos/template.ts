@@ -8,7 +8,7 @@
 
 import type { ClientPersonType, Recurrence } from "@prisma/client";
 import type { ProposalDTO, ProposalItem } from "@/lib/propostas/types";
-import { isRecurringProposalItem } from "@/lib/propostas/types";
+import { splitProposalAmounts } from "@/lib/propostas/status";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import { CONTRACT_DURATION_LABELS } from "./types";
 import {
@@ -50,17 +50,6 @@ function dateLabel(iso: string): string {
   });
 }
 
-function splitValues(item: ProposalItem, discountPct: number, total: number) {
-  const recurring = isRecurringProposalItem(item);
-  if (!recurring) return { recurringNet: 0, setupNet: total, recurring };
-  const factor = 1 - discountPct / 100;
-  const setupNet = Math.max(
-    0,
-    Math.round((item.setupPrice ?? 0) * factor * 100) / 100,
-  );
-  return { recurringNet: total, setupNet, recurring };
-}
-
 function buildObjectClause(items: ProposalItem[]): string {
   const name = buildObjectServiceNames(items);
   const descriptionText = buildObjectDescription(items);
@@ -75,7 +64,6 @@ function buildObjectClause(items: ProposalItem[]): string {
 }
 
 function buildPaymentClause(
-  item: ProposalItem | undefined,
   duration: Recurrence,
   recurringNet: number,
   setupNet: number,
@@ -90,7 +78,7 @@ function buildPaymentClause(
     );
   } else if (!recurring) {
     parts.push(
-      `Pelo serviço avulso descrito na Cláusula 1ª, a CONTRATANTE pagará à ` +
+      `Pelos serviços avulsos descritos na Cláusula 1ª, a CONTRATANTE pagará à ` +
         `CONTRATADA o valor único de ${brl.format(setupNet || recurringNet)}.`,
     );
   }
@@ -229,16 +217,16 @@ export function buildContractContent(input: BuildContractContentInput): string {
     autoRenew,
     serviceClauses,
   } = input;
-  // Valores/pagamento continuam ancorados no primeiro item — mesma base que
-  // syncProposalInvoice (propostas/repository.ts) usa pra gerar a fatura de
-  // fato; o objeto/escopo abaixo já descreve TODOS os itens da proposta.
-  const item = proposal.items[0];
+  // Valores/pagamento somam TODOS os itens (Fase 9) — mesma fonte
+  // (splitProposalAmounts) que syncProposalInvoice (propostas/repository.ts)
+  // usa pra gerar a fatura de fato; o objeto/escopo abaixo já descreve TODOS
+  // os itens da proposta.
   const discount = proposal.discount ?? 0;
-  const { recurringNet, setupNet, recurring } = splitValues(
-    item,
-    discount,
-    proposal.total,
-  );
+  const {
+    recurringNet,
+    setupNet,
+    hasRecurring: recurring,
+  } = splitProposalAmounts(proposal.items, discount);
 
   const clausesBlock = renderServiceClausesBlock(serviceClauses);
 
@@ -246,7 +234,7 @@ export function buildContractContent(input: BuildContractContentInput): string {
     buildHeader(client, company),
     buildObjectClause(proposal.items),
     ...(clausesBlock ? [clausesBlock] : []),
-    buildPaymentClause(item, duration, recurringNet, setupNet, recurring),
+    buildPaymentClause(duration, recurringNet, setupNet, recurring),
     buildTermClause(duration, startDate, endDate, autoRenew),
     BOILERPLATE_CLAUSES,
     buildFinalClause(company),

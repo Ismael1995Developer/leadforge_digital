@@ -38,3 +38,14 @@ export function fmtDuration(totalSeconds: number): string {
 export function fmtMinutes(minutes: number): string {
   return fmtDuration(minutes * 60);
 }
+
+/** "YYYY-MM-DD" + "HH:MM" (hora local do navegador) → ISO 8601 (UTC). Mesmo
+ *  padrão de `toIso` em LancarHorasModal — usado pelo form de Tarefa pra
+ *  combinar Prazo + Horário da recorrência (Fase 9) numa string só antes de
+ *  enviar. `null` quando falta data ou hora, ou quando o resultado é
+ *  inválido. */
+export function combineDateAndTime(date: string, time: string): string | null {
+  if (!date || !time) return null;
+  const d = new Date(`${date}T${time}:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}

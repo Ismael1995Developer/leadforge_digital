@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import {
   Clock,
@@ -20,7 +20,11 @@ import {
 import { APPROVAL_TYPE_LABELS } from "@/lib/tarefas/types";
 import { createTaskSchema, updateTaskSchema } from "@/lib/tarefas/validation";
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
-import { fmtClock } from "@/lib/tarefas/time";
+import { fmtClock, combineDateAndTime } from "@/lib/tarefas/time";
+import {
+  addTaskRecurrence,
+  describeTaskRecurrence,
+} from "@/lib/tarefas/recurrence";
 import { ChecklistTemplatePicker } from "./ChecklistTemplatePicker";
 import {
   PRIORITIES,
@@ -31,15 +35,20 @@ import {
   TASK_TYPE_LABELS,
   TASK_RECURRENCES,
   TASK_RECURRENCE_LABELS,
+  TASK_CATEGORIES,
+  TASK_CATEGORY_LABELS,
   type TaskStatus,
   type Priority,
   type TaskDTO,
   type ChecklistItem,
   type Executor,
   type TaskType,
+  type TaskCategory,
 } from "@/lib/tarefas/types";
+import { DEPARTAMENTOS, DEPARTAMENTO_LABELS } from "@/lib/vinculos/types";
 import { EXECUTOR_META } from "./executors";
-import type { KanbanColumn, SpaceAccent } from "@/lib/spaces/config";
+import { LancarHorasModal } from "./LancarHorasModal";
+import type { KanbanColumn, SpaceAccent, SpaceId } from "@/lib/spaces/config";
 
 interface ClientOption {
   id: string;
@@ -61,11 +70,18 @@ interface FormValues {
   type: TaskType;
   recurrence: string;
   dueDate: string;
+  /** HH:MM — só relevante quando `recurrence` está ativo (Fase 9). Combinado
+   *  com `dueDate` no submit via combineDateAndTime; o Prazo em si continua
+   *  um <input type="date"> comum pra qualquer tarefa. */
+  recurrenceTime: string;
   nextAction: string;
   nextActionAt: string;
   outcome: string;
   estimatedH: string;
   estimatedM: string;
+  category: TaskCategory | "";
+  departamento: string;
+  projectName: string;
 }
 
 function dtoToForm(t: TaskDTO): FormValues {
@@ -80,11 +96,16 @@ function dtoToForm(t: TaskDTO): FormValues {
     type: t.type,
     recurrence: t.recurrence ?? "",
     dueDate: t.dueDate ? t.dueDate.slice(0, 10) : "",
+    recurrenceTime:
+      t.recurrence && t.dueDate ? t.dueDate.slice(11, 16) : "09:00",
     nextAction: t.nextAction ?? "",
     nextActionAt: t.nextActionAt ? t.nextActionAt.slice(0, 10) : "",
     outcome: t.outcome ?? "",
     estimatedH: em > 0 ? String(Math.floor(em / 60)) : "",
     estimatedM: em > 0 ? String(em % 60) : "",
+    category: t.category ?? "",
+    departamento: t.departamento ?? "",
+    projectName: t.projectName ?? "",
   };
 }
 
@@ -98,11 +119,15 @@ const EMPTY: FormValues = {
   type: "TASK",
   recurrence: "",
   dueDate: "",
+  recurrenceTime: "09:00",
   nextAction: "",
   nextActionAt: "",
   outcome: "",
   estimatedH: "",
   estimatedM: "",
+  category: "",
+  departamento: "",
+  projectName: "",
 };
 
 interface TarefaFormProps {
@@ -116,6 +141,11 @@ interface TarefaFormProps {
   currentUserId?: string;
   /** Nome do usuário logado — carimbado em itens de checklist marcados aqui. */
   currentUserName?: string;
+  /** Espaço ativo — necessário pro botão "Lançar horas" (executor precisa
+   *  pertencer a este Space; mesma regra do backend). */
+  space?: SpaceId;
+  /** Só admin pode lançar hora de terceiro no modal "Lançar horas". */
+  isAdmin?: boolean;
   /** Cor de destaque do espaço (botões do modal de modelo de checklist). */
   accent?: SpaceAccent;
   onSuccess: (task: TaskDTO) => void;
@@ -142,6 +172,8 @@ export function TarefaForm({
   showAssignee = false,
   currentUserId,
   currentUserName,
+  space,
+  isAdmin = false,
   accent = DEFAULT_ACCENT,
   onSuccess,
   onCancel,
@@ -157,6 +189,13 @@ export function TarefaForm({
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
   const [newTag, setNewTag] = useState("");
+  const [showLancarHoras, setShowLancarHoras] = useState(false);
+  // Tempo realizado é sempre backend-driven — após um lançamento manual,
+  // reflete o total recalculado devolvido na resposta (Fase 8.7), sem
+  // recarregar a tarefa inteira nem esperar o board reabrir o modal.
+  const [trackedSecondsOverride, setTrackedSecondsOverride] = useState<
+    number | null
+  >(null);
 
   const timer = useTaskTimer();
   const [executor, setExecutor] = useState<Executor>("HUMAN");
@@ -166,7 +205,7 @@ export function TarefaForm({
   const displaySeconds =
     running && initial?.id
       ? timer.secondsOf(initial.id)
-      : (liveTotal ?? initial?.trackedSeconds ?? 0);
+      : (trackedSecondsOverride ?? liveTotal ?? initial?.trackedSeconds ?? 0);
 
   const {
     register,
@@ -175,6 +214,7 @@ export function TarefaForm({
     setError,
     setValue,
     getValues,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial
@@ -287,6 +327,23 @@ export function TarefaForm({
       (parseInt(values.estimatedH || "0", 10) || 0) * 60 +
       (parseInt(values.estimatedM || "0", 10) || 0);
 
+    // Recorrência ativa exige prazo (Fase 9 — sem ele o backend não tem de
+    // onde ancorar dia da semana/mês + horário). Checagem client-side só
+    // poupa o round-trip; o backend valida de novo (autoridade).
+    if (values.recurrence && !values.dueDate) {
+      setError("dueDate", {
+        message: "Defina o prazo para ativar a recorrência.",
+      });
+      return;
+    }
+    // Recorrência ativa: combina Prazo + Horário numa data+hora só (Fase 9).
+    // Sem recorrência, `dueDate` continua exatamente como antes (data pura,
+    // meia-noite) — nenhuma tarefa não-recorrente muda de comportamento.
+    const dueDate = values.recurrence
+      ? (combineDateAndTime(values.dueDate, values.recurrenceTime) ??
+        values.dueDate)
+      : values.dueDate;
+
     const payload = {
       title: values.title,
       description: values.description,
@@ -296,13 +353,16 @@ export function TarefaForm({
       priority: values.priority,
       type: values.type,
       recurrence: values.recurrence,
-      dueDate: values.dueDate,
+      dueDate,
       nextAction: values.nextAction,
       nextActionAt: values.nextActionAt,
       outcome: values.outcome,
       checklist,
       tags,
       estimatedMinutes: estimatedMinutes > 0 ? estimatedMinutes : null,
+      category: values.category,
+      departamento: values.departamento,
+      projectName: values.projectName,
     };
 
     const schema = isEdit ? updateTaskSchema : createTaskSchema;
@@ -343,6 +403,52 @@ export function TarefaForm({
 
   const doneCount = checklist.filter((i) => i.done).length;
 
+  // Prévia da recorrência (Fase 9) — mesmas funções puras do backend
+  // (addTaskRecurrence/describeTaskRecurrence), então o CÁLCULO mostrado
+  // aqui é exatamente o que o servidor vai fazer ao salvar; o backend
+  // permanece a autoridade (recalcula tudo de novo, nunca confia neste
+  // preview). A âncora da prévia é construída direto dos dígitos digitados
+  // (Date.UTC), não via combineDateAndTime (que interpreta em hora LOCAL do
+  // navegador) — addTaskRecurrence/describeTaskRecurrence leem componentes
+  // UTC, então usar a conversão local aqui faria a prévia mostrar um
+  // horário deslocado do fuso em qualquer navegador fora de UTC (ex.:
+  // digitar 08:30 exibiria 11:30 em UTC-3). O valor realmente ENVIADO ao
+  // salvar continua vindo de combineDateAndTime (conversão local→UTC de
+  // verdade) em onSubmit — só a prévia usa este atalho, puramente de exibição.
+  const watchedRecurrence = watch("recurrence");
+  const watchedDueDate = watch("dueDate");
+  const watchedRecurrenceTime = watch("recurrenceTime");
+  const recurrencePreview = useMemo(() => {
+    if (!watchedRecurrence || !watchedDueDate || !watchedRecurrenceTime) {
+      return null;
+    }
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(watchedDueDate);
+    const timeMatch = /^(\d{2}):(\d{2})$/.exec(watchedRecurrenceTime);
+    if (!dateMatch || !timeMatch) return null;
+    const [, y, m, d] = dateMatch;
+    const [, hh, mm] = timeMatch;
+    const base = new Date(
+      Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm)),
+    );
+    const cadence = watchedRecurrence as
+      | "DAILY"
+      | "WEEKLY"
+      | "BIWEEKLY"
+      | "MONTHLY";
+    const next = addTaskRecurrence(base, cadence, base);
+    return {
+      applicable: describeTaskRecurrence(cadence, base),
+      next: next.toLocaleString("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "UTC",
+      }),
+    };
+  }, [watchedRecurrence, watchedDueDate, watchedRecurrenceTime]);
+
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <div>
@@ -371,6 +477,54 @@ export function TarefaForm({
           placeholder="Detalhes da tarefa..."
           {...register("description")}
         />
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div>
+          <label className={labelCls} htmlFor="category">
+            Categoria
+          </label>
+          <select id="category" className={inputCls} {...register("category")}>
+            <option value="" className="bg-navy-950">
+              Sem categoria
+            </option>
+            {TASK_CATEGORIES.map((c) => (
+              <option key={c} value={c} className="bg-navy-950">
+                {TASK_CATEGORY_LABELS[c]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="departamento">
+            Departamento
+          </label>
+          <select
+            id="departamento"
+            className={inputCls}
+            {...register("departamento")}
+          >
+            <option value="" className="bg-navy-950">
+              Sem departamento
+            </option>
+            {DEPARTAMENTOS.map((d) => (
+              <option key={d} value={d} className="bg-navy-950">
+                {DEPARTAMENTO_LABELS[d]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="projectName">
+            Projeto
+          </label>
+          <input
+            id="projectName"
+            className={inputCls}
+            placeholder="Ex.: Site institucional"
+            {...register("projectName")}
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -409,6 +563,38 @@ export function TarefaForm({
           </p>
         </div>
       </div>
+
+      {watchedRecurrence && (
+        <div className="rounded-xl border border-white/8 bg-navy-950/30 p-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls} htmlFor="recurrenceTime">
+                Horário
+              </label>
+              <input
+                id="recurrenceTime"
+                type="time"
+                className={inputCls}
+                {...register("recurrenceTime")}
+              />
+            </div>
+            <div>
+              <p className={labelCls}>Dia/horário aplicável</p>
+              <p className="mt-1.5 text-sm text-white">
+                {recurrencePreview?.applicable ??
+                  "Defina o prazo para calcular."}
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 border-t border-white/8 pt-3">
+            <p className={labelCls}>Próxima ocorrência</p>
+            <p className="mt-1.5 text-sm font-medium text-emerald-300">
+              {recurrencePreview?.next ??
+                "Defina o prazo e o horário para calcular."}
+            </p>
+          </div>
+        </div>
+      )}
 
       <div
         className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${showClients && showAssignee ? "lg:grid-cols-3" : ""}`}
@@ -545,6 +731,11 @@ export function TarefaForm({
             className={inputCls}
             {...register("dueDate")}
           />
+          {errors.dueDate && (
+            <p className="mt-1 text-xs text-red-400">
+              {errors.dueDate.message}
+            </p>
+          )}
         </div>
       </div>
 
@@ -676,6 +867,16 @@ export function TarefaForm({
                 Disponível após salvar a tarefa
               </p>
             )}
+            {isEdit && space && (
+              <button
+                type="button"
+                onClick={() => setShowLancarHoras(true)}
+                className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 hover:text-cyan-200"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Lançar horas manualmente
+              </button>
+            )}
           </div>
         </div>
 
@@ -722,6 +923,34 @@ export function TarefaForm({
                   );
                 })}
               </div>
+            )}
+          </div>
+        )}
+
+        {/* Início/conclusão — só leitura, derivadas do Kanban (Fase 8.4). */}
+        {isEdit && (initial?.startedAt || initial?.completedAt) && (
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-navy-100/40">
+            {initial?.startedAt && (
+              <span>
+                Iniciada em{" "}
+                {new Date(initial.startedAt).toLocaleString("pt-BR", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            )}
+            {initial?.completedAt && (
+              <span>
+                Concluída em{" "}
+                {new Date(initial.completedAt).toLocaleString("pt-BR", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
             )}
           </div>
         )}
@@ -879,6 +1108,21 @@ export function TarefaForm({
           accent={accent}
           onApply={applyChecklistTemplate}
           onClose={() => setShowTemplatePicker(false)}
+        />
+      )}
+
+      {showLancarHoras && isEdit && space && (
+        <LancarHorasModal
+          taskId={initial!.id}
+          taskTitle={initial!.title}
+          currentUserId={currentUserId ?? ""}
+          currentUserName={currentUserName ?? ""}
+          isAdmin={isAdmin}
+          onClose={() => setShowLancarHoras(false)}
+          onSaved={(result) => {
+            setShowLancarHoras(false);
+            setTrackedSecondsOverride(result.trackedSeconds);
+          }}
         />
       )}
 

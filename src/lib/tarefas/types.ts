@@ -10,6 +10,8 @@ import type {
   TaskType,
   FollowUpResult,
   TaskRecurrence,
+  TaskCategory,
+  TimeEntryOrigin,
 } from "@prisma/client";
 
 export type {
@@ -19,6 +21,44 @@ export type {
   TaskType,
   FollowUpResult,
   TaskRecurrence,
+  TaskCategory,
+  TimeEntryOrigin,
+};
+
+/** Origem de uma TaskTimeEntry (Fase 8.6/8.7) — Timer (Start/Stop) ou
+ *  lançamento/correção Manual. Histórico anterior não tem valor (null). */
+export const TIME_ENTRY_ORIGIN_LABELS: Record<TimeEntryOrigin, string> = {
+  TIMER: "Timer",
+  MANUAL: "Manual",
+};
+
+/** Classificação do tipo de trabalho de uma tarefa (Fase 8.4). */
+export const TASK_CATEGORIES: TaskCategory[] = [
+  "COMERCIAL",
+  "DESENVOLVIMENTO",
+  "AUTOMACAO",
+  "SOCIAL_MEDIA",
+  "DESIGN",
+  "TRAFEGO_PAGO",
+  "ATENDIMENTO",
+  "FINANCEIRO",
+  "ADMINISTRATIVO",
+  "REUNIAO",
+  "SUPORTE",
+];
+
+export const TASK_CATEGORY_LABELS: Record<TaskCategory, string> = {
+  COMERCIAL: "Comercial",
+  DESENVOLVIMENTO: "Desenvolvimento",
+  AUTOMACAO: "Automação",
+  SOCIAL_MEDIA: "Social Media",
+  DESIGN: "Design",
+  TRAFEGO_PAGO: "Tráfego Pago",
+  ATENDIMENTO: "Atendimento",
+  FINANCEIRO: "Financeiro",
+  ADMINISTRATIVO: "Administrativo",
+  REUNIAO: "Reunião",
+  SUPORTE: "Suporte",
 };
 
 /** Tipos de atividade (briefing CRM §9). */
@@ -192,6 +232,8 @@ export interface TaskDTO
     | "deletedAt"
     | "checklist"
     | "completedAt"
+    | "startedAt"
+    | "recurrenceBaseDate"
   > {
   dueDate: string | null;
   nextActionAt: string | null;
@@ -201,6 +243,15 @@ export interface TaskDTO
   /** Quando entrou num status "concluído" do espaço (null = nunca concluída
    *  desde que o campo passou a existir — ver nota no schema). */
   completedAt: string | null;
+  /** Quando saiu pela 1ª vez do status inicial do Kanban do espaço (Fase
+   *  8.4) — null = nunca começou. Nunca sobrescrito depois de setado. */
+  startedAt: string | null;
+  /** Âncora imutável da recorrência (Fase 9) — dia da semana/mês + horário
+   *  originais, nunca recalculada a partir da ocorrência anterior. Só
+   *  presente quando `recurrence` está configurado. Somente leitura pela UI
+   *  (usada só pra exibir "dia/horário aplicável" e a prévia da próxima
+   *  ocorrência) — nunca aceita direto do client. */
+  recurrenceBaseDate: string | null;
   checklist: ChecklistItem[];
   /** Nome do cliente vinculado (quando houver) — para exibir no card. */
   clientName?: string | null;

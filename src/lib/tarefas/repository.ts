@@ -6,7 +6,7 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import type { Task, TimeExecutor } from "@prisma/client";
-import { NotFoundError, ForbiddenError } from "@/lib/api";
+import { NotFoundError, ForbiddenError, BadRequestError } from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import type { SpaceId, SpaceConfig } from "@/lib/spaces/config";
@@ -46,6 +46,10 @@ export function toTaskDTO(t: TaskWithClient): TaskDTO {
     updatedAt: t.updatedAt.toISOString(),
     deletedAt: t.deletedAt ? t.deletedAt.toISOString() : null,
     completedAt: t.completedAt ? t.completedAt.toISOString() : null,
+    startedAt: t.startedAt ? t.startedAt.toISOString() : null,
+    recurrenceBaseDate: t.recurrenceBaseDate
+      ? t.recurrenceBaseDate.toISOString()
+      : null,
     clientName: t.client?.companyName ?? null,
     assigneeName: t.assignee?.name ?? null,
   };
@@ -172,21 +176,69 @@ async function syncFollowUpStatus(
 }
 
 /**
+ * Checklist da próxima ocorrência (Fase 9): copia só os ITENS (o "o que
+ * precisa ser feito" é configuração), mas nunca `done`/`completedById`/
+ * `completedByName`/`completedAt` — isso é execução da ocorrência ANTERIOR
+ * (quem marcou o quê e quando), mesma regra de trackedSeconds/completedAt/
+ * startedAt logo abaixo. Sem isto, a nova ocorrência nasceria com os itens
+ * já marcados como concluídos pela pessoa que fechou a ocorrência passada.
+ */
+function resetChecklistForNextOccurrence(checklist: unknown): ChecklistItem[] {
+  if (!Array.isArray(checklist)) return [];
+  return (checklist as ChecklistItem[])
+    .filter((item) => item && typeof item.text === "string")
+    .map((item) => ({ text: item.text, done: false }));
+}
+
+/**
+ * Lock consultivo do Postgres por task (Fase 9) — mesmo padrão de
+ * `acquireHumanTimerLock`/`withProposalInvoiceLock` (ver lib/propostas/
+ * repository.ts): `pg_advisory_xact_lock`, dura só a transação corrente.
+ * Serializa a decisão "esta chamada É a transição pra concluído" entre
+ * requisições concorrentes na MESMA tarefa (duplo clique, mover 2x rápido) —
+ * sem isso, duas chamadas podem ler `status` ainda não-concluído ao mesmo
+ * tempo, cada uma achar que É a transição, e cada uma gerar sua própria
+ * próxima ocorrência (recorrência duplicada). Namespace ("task-status:")
+ * evita colisão de hash com o domínio de lock de horas.
+ */
+async function acquireTaskStatusLock(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  taskId: string,
+): Promise<void> {
+  const key = `task-status:${tenantId}:${taskId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+/**
  * Ao concluir uma tarefa recorrente, gera a próxima ocorrência (mesmo padrão
  * de `spawnNextOccurrence` do Financeiro — clona os campos de negócio, avança
  * a data pela cadência, volta pro status inicial da coluna). Só roda na
  * transição PARA um status concluído (`completedAt` acabou de ser carimbado)
- * — chamar de novo com a task já concluída não duplica.
+ * — chamar de novo com a task já concluída não duplica. `tx` é sempre o
+ * client de uma transação já protegida por `acquireTaskStatusLock` (ver
+ * updateTask/moveTask) — a criação da próxima ocorrência acontece atômica
+ * com a própria transição de status: ou as duas persistem, ou nenhuma
+ * (nunca fica concluída sem a próxima ocorrência gerada).
+ *
+ * `dueDate`/`recurrenceBaseDate` ausentes (dado legado anterior à validação
+ * que hoje exige os dois quando `recurrence` é setado) pulam a geração em
+ * vez de adivinhar uma data "agora" — melhor não gerar a próxima ocorrência
+ * do que gerar uma com dia da semana/mês errado.
  */
-async function spawnNextTaskOccurrence(task: Task): Promise<void> {
-  if (!task.recurrence) return;
+async function spawnNextTaskOccurrence(
+  task: Task,
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  if (!task.recurrence || !task.dueDate) return;
   const space = getSpace(task.space as SpaceId);
   const status = space.board.defaultStatus;
   const nextDue = addTaskRecurrence(
-    task.dueDate ?? new Date(),
+    task.dueDate,
     task.recurrence,
+    task.recurrenceBaseDate,
   );
-  const count = await prisma.task.count({
+  const count = await tx.task.count({
     where: {
       tenantId: task.tenantId,
       space: task.space,
@@ -194,7 +246,7 @@ async function spawnNextTaskOccurrence(task: Task): Promise<void> {
       deletedAt: null,
     },
   });
-  await prisma.task.create({
+  await tx.task.create({
     data: {
       tenantId: task.tenantId,
       space: task.space,
@@ -207,10 +259,23 @@ async function spawnNextTaskOccurrence(task: Task): Promise<void> {
       assigneeId: task.assigneeId,
       priority: task.priority,
       recurrence: task.recurrence,
+      recurrenceBaseDate: task.recurrenceBaseDate,
       dueDate: nextDue,
       status,
       position: count,
       createdById: task.createdById,
+      // Fase 8.4/9 — configuração da atividade, copiada pra próxima
+      // ocorrência. NUNCA copia trackedSeconds/completedAt/startedAt/sessões
+      // de tempo: são execução da ocorrência ANTERIOR, não configuração — a
+      // nova ocorrência começa zerada (trackedSeconds tem @default(0),
+      // completedAt e startedAt ficam null por omissão aqui).
+      category: task.category,
+      departamento: task.departamento,
+      projectName: task.projectName,
+      estimatedMinutes: task.estimatedMinutes,
+      checklist: resetChecklistForNextOccurrence(
+        task.checklist,
+      ) as unknown as Prisma.InputJsonValue,
     },
   });
 }
@@ -280,6 +345,13 @@ export async function getTask(
  * para outro status → limpa; sem mudança relevante → não mexe (undefined).
  * Usada por `updateTask` e `moveTask` para manter o campo consistente com o
  * Kanban sem exigir ação manual do usuário.
+ *
+ * Auditoria (Fase 8.4): reabrir uma tarefa concluída LIMPA completedAt (em
+ * vez de preservar "1ª conclusão") de propósito — o campo representa "está
+ * concluída desde X", não um histórico de conclusões. O histórico real de
+ * quando/quem trabalhou já existe em TaskTimeEntry (Jornada) e no checklist
+ * (completedById/completedByName/completedAt por item); duplicar isso aqui
+ * numa 2ª tabela de histórico seria escopo maior do que esta fase pede.
  */
 function resolveCompletedAt(
   space: SpaceConfig,
@@ -294,6 +366,197 @@ function resolveCompletedAt(
   return undefined;
 }
 
+/**
+ * Resolve `startedAt` (Fase 8.4) diante de uma transição de status: a
+ * tarefa "começa de verdade" na 1ª vez que sai do status inicial do Kanban
+ * do espaço. Diferente de `completedAt`, uma vez setado NUNCA é sobrescrito
+ * — reabrir/mover de novo (retomada) não reinicia quando o trabalho
+ * realmente começou. `alreadyStarted` vem de fora (string/Date truthy check)
+ * porque os dois call sites têm formas diferentes de Task (DTO serializado
+ * vs. row cru do Prisma).
+ */
+function resolveStartedAt(
+  space: SpaceConfig,
+  alreadyStarted: boolean,
+  toStatus: TaskDTO["status"] | undefined,
+): Date | undefined {
+  if (alreadyStarted) return undefined;
+  if (!toStatus || toStatus === space.board.defaultStatus) return undefined;
+  return new Date();
+}
+
+/**
+ * Mesma regra de `listTeam()`: admin vê tudo (spaces vazio por design),
+ * colaborador só onde está liberado. Usuário inativo nunca tem acesso.
+ * Extraído (Fase 8.6) pra ser reaproveitado tanto por `assertAssigneeInSpace`
+ * quanto pela validação do executor no lançamento manual de horas — mesma
+ * checagem, dois contextos de erro diferentes.
+ */
+async function userHasSpaceAccess(
+  userId: string,
+  space: SpaceId,
+): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { active: true, role: true, spaces: true },
+  });
+  return Boolean(
+    user?.active && (user.role === "admin" || user.spaces.includes(space)),
+  );
+}
+
+/**
+ * Backend é autoridade (Fase 8.4): a UI só lista responsáveis do Space ativo
+ * (`/api/painel/equipe`), mas isso não impede um POST/PATCH forjado direto —
+ * sem esta checagem, dava pra atribuir a tarefa a alguém sem acesso nenhum
+ * ao Space.
+ */
+async function assertAssigneeInSpace(
+  assigneeId: string | null | undefined,
+  space: SpaceId,
+): Promise<void> {
+  if (!assigneeId) return;
+  if (!(await userHasSpaceAccess(assigneeId, space))) {
+    throw new BadRequestError(
+      "Responsável inválido: o usuário não tem acesso a este espaço.",
+    );
+  }
+}
+
+/** Mesma checagem de `assertAssigneeInSpace`, pro executor de um lançamento
+ *  manual de horas (Fase 8.6) — "gestor não pode lançar horas de usuário sem
+ *  acesso ao Space". */
+async function assertExecutorInSpace(
+  executorId: string,
+  space: SpaceId,
+): Promise<void> {
+  if (!(await userHasSpaceAccess(executorId, space))) {
+    throw new BadRequestError(
+      "Executor inválido: o usuário não tem acesso a este espaço.",
+    );
+  }
+}
+
+/** Mesma lógica de `assertAssigneeInSpace`, para o cliente vinculado. */
+async function assertClientInSpace(
+  clientId: string | null | undefined,
+  tenantId: string,
+  space: SpaceId,
+): Promise<void> {
+  if (!clientId) return;
+  const client = await prisma.client.findFirst({
+    where: { id: clientId, tenantId, space },
+    select: { id: true },
+  });
+  if (!client) {
+    throw new BadRequestError("Cliente inválido: não pertence a este espaço.");
+  }
+}
+
+/**
+ * Integridade da jornada HUMANA (Fase 8.6): um mesmo executor não pode ter
+ * duas TaskTimeEntry HUMAN sobrepostas, nem uma entrada sobreposta a uma
+ * TaskActiveSession HUMAN ainda em andamento — em QUALQUER Task/Space do
+ * tenant (a pessoa só tem 24h por dia, não por espaço). Intervalos
+ * adjacentes (fim de um = início do outro) são permitidos — por isso a
+ * comparação usa `<`/`>` estritos, nunca `<=`/`>=`.
+ *
+ * `excludeEntryId`: ao corrigir uma entrada existente, ela não deve colidir
+ * consigo mesma.
+ */
+async function assertNoHumanOverlap(
+  tx: Prisma.TransactionClient,
+  performedById: string,
+  tenantId: string,
+  start: Date,
+  end: Date,
+  excludeEntryId?: string,
+): Promise<void> {
+  const overlappingEntry = await tx.taskTimeEntry.findFirst({
+    where: {
+      tenantId,
+      performedById,
+      executor: "HUMAN",
+      startedAt: { lt: end },
+      endedAt: { gt: start },
+      ...(excludeEntryId ? { id: { not: excludeEntryId } } : {}),
+    },
+    select: { id: true },
+  });
+  if (overlappingEntry) {
+    throw new BadRequestError(
+      "Já existe um lançamento de horas desse executor nesse intervalo.",
+    );
+  }
+
+  const overlappingSession = await tx.taskActiveSession.findFirst({
+    where: {
+      tenantId,
+      userId: performedById,
+      executor: "HUMAN",
+      // Sessão ativa ainda não tem endedAt (segue "aberta" além de agora) —
+      // sobrepõe qualquer intervalo cujo fim seja depois de ela ter começado.
+      startedAt: { lt: end },
+    },
+    select: { id: true },
+  });
+  if (overlappingSession) {
+    throw new BadRequestError(
+      "Existe um cronômetro ativo desse executor nesse período.",
+    );
+  }
+}
+
+/**
+ * Resolve `recurrenceBaseDate` (Fase 9) ao salvar — a âncora imutável nunca
+ * vem do client (ver campo no schema), só é (re)derivada aqui a partir do
+ * `dueDate` vigente. Reancora quando: a recorrência está sendo ligada agora,
+ * a cadência mudou, o prazo mudou enquanto a recorrência já está ativa, ou
+ * ainda não existe âncora nenhuma — fora isso, preserva a existente (editar
+ * um campo qualquer não deve resetar "quando" a rotina se repete). Exige
+ * `dueDate` efetivo sempre que a recorrência (após este save) ficar ativa:
+ * sem uma data configurada, `spawnNextTaskOccurrence` não tem de onde
+ * calcular a próxima ocorrência sem depender de quando a tarefa foi
+ * concluída — exatamente o que este campo existe para evitar.
+ */
+function resolveRecurrenceAnchor(
+  existing: {
+    recurrence: TaskDTO["recurrence"];
+    recurrenceBaseDate: Date | null;
+    dueDate: Date | null;
+  },
+  input: Pick<TaskCreateInput | TaskUpdateInput, "recurrence" | "dueDate">,
+): { recurrenceBaseDate: Date | null | undefined } {
+  const recurrenceProvided = input.recurrence !== undefined;
+  const dueDateProvided = input.dueDate !== undefined;
+  const effectiveRecurrence = recurrenceProvided
+    ? input.recurrence
+    : existing.recurrence;
+  const effectiveDueDate = dueDateProvided
+    ? input.dueDate
+      ? new Date(input.dueDate)
+      : null
+    : existing.dueDate;
+
+  if (!effectiveRecurrence) {
+    // Limpa a âncora só se havia uma (evita gravar `null` à toa em toda task
+    // não-recorrente).
+    return {
+      recurrenceBaseDate: existing.recurrenceBaseDate ? null : undefined,
+    };
+  }
+  if (!effectiveDueDate) {
+    throw new BadRequestError(
+      "Defina o prazo (data e horário) para ativar a recorrência.",
+    );
+  }
+  const cadenceChanged =
+    recurrenceProvided && input.recurrence !== existing.recurrence;
+  const shouldReanchor =
+    cadenceChanged || dueDateProvided || !existing.recurrenceBaseDate;
+  return { recurrenceBaseDate: shouldReanchor ? effectiveDueDate : undefined };
+}
+
 export async function createTask(
   input: TaskCreateInput & Partial<Pick<Task, "contractId" | "proposalId">>,
   userId?: string,
@@ -303,7 +566,13 @@ export async function createTask(
     ? getSpace(spaceOverride)
     : await getActiveSpace();
   const tenantId = await getCurrentTenantId();
+  await assertAssigneeInSpace(input.assigneeId, space.id);
+  await assertClientInSpace(input.clientId, tenantId, space.id);
   const status = input.status ?? space.board.defaultStatus;
+  const { recurrenceBaseDate } = resolveRecurrenceAnchor(
+    { recurrence: null, recurrenceBaseDate: null, dueDate: null },
+    input,
+  );
   // Nova tarefa entra no fim da coluna (dentro do espaço).
   const count = await prisma.task.count({
     where: { tenantId, space: space.id, status, deletedAt: null },
@@ -317,8 +586,12 @@ export async function createTask(
       status,
       position: count,
       createdById: userId ?? null,
+      ...(recurrenceBaseDate !== undefined ? { recurrenceBaseDate } : {}),
       ...(space.board.doneStatuses.includes(status)
         ? { completedAt: new Date() }
+        : {}),
+      ...(status !== space.board.defaultStatus
+        ? { startedAt: new Date() }
         : {}),
     },
     include: includeClient,
@@ -336,21 +609,70 @@ export async function updateTask(
   const space = spaceOverride
     ? getSpace(spaceOverride)
     : await getActiveSpace();
-  const completedAt = resolveCompletedAt(space, existing.status, input.status);
-
-  const t = await prisma.task.update({
-    where: { id },
-    data: {
-      ...(toPrismaData(input) as Prisma.TaskUncheckedUpdateInput),
-      ...(completedAt !== undefined ? { completedAt } : {}),
+  const tenantId = await getCurrentTenantId();
+  // Só valida quando o campo está de fato sendo alterado (updateTaskSchema é
+  // parcial) — não recheca um assigneeId/clientId antigo que não mudou.
+  if (input.assigneeId !== undefined) {
+    await assertAssigneeInSpace(input.assigneeId, space.id);
+  }
+  if (input.clientId !== undefined) {
+    await assertClientInSpace(input.clientId, tenantId, space.id);
+  }
+  const { recurrenceBaseDate } = resolveRecurrenceAnchor(
+    {
+      recurrence: existing.recurrence,
+      recurrenceBaseDate: existing.recurrenceBaseDate
+        ? new Date(existing.recurrenceBaseDate)
+        : null,
+      dueDate: existing.dueDate ? new Date(existing.dueDate) : null,
     },
-    include: includeClient,
+    input,
+  );
+  const statusChanging = input.status !== undefined;
+
+  const t = await prisma.$transaction(async (tx) => {
+    // Lock só quando o status está de fato mudando (Fase 9) — sem ele, duas
+    // requisições concorrentes (duplo clique, mover 2x rápido) podem ler o
+    // status ainda não-concluído ao mesmo tempo e cada uma gerar sua própria
+    // próxima ocorrência. Ver acquireTaskStatusLock.
+    if (statusChanging) await acquireTaskStatusLock(tx, tenantId, id);
+    // Sob lock, relê o status/startedAt ATUAIS (não os de `existing`, lidos
+    // antes da transação — podem já estar obsoletos) para decidir
+    // completedAt/startedAt com segurança.
+    const current = statusChanging
+      ? await tx.task.findUniqueOrThrow({
+          where: { id },
+          select: { status: true, startedAt: true },
+        })
+      : {
+          status: existing.status,
+          startedAt: existing.startedAt ? new Date(existing.startedAt) : null,
+        };
+    const completedAt = resolveCompletedAt(space, current.status, input.status);
+    const startedAt = resolveStartedAt(
+      space,
+      Boolean(current.startedAt),
+      input.status,
+    );
+
+    const updated = await tx.task.update({
+      where: { id },
+      data: {
+        ...(toPrismaData(input) as Prisma.TaskUncheckedUpdateInput),
+        ...(completedAt !== undefined ? { completedAt } : {}),
+        ...(startedAt !== undefined ? { startedAt } : {}),
+        ...(recurrenceBaseDate !== undefined ? { recurrenceBaseDate } : {}),
+      },
+      include: includeClient,
+    });
+    // completedAt truthy = acabou de entrar num status concluído agora mesmo
+    // (resolveCompletedAt só devolve Date novo nessa transição). Dentro da
+    // MESMA transação do lock+update: ou a conclusão e a próxima ocorrência
+    // persistem juntas, ou nenhuma das duas (nunca fica concluída "órfã").
+    if (completedAt) await spawnNextTaskOccurrence(updated, tx);
+    return updated;
   });
   await syncFollowUpStatus(id, t.status);
-  // completedAt truthy = acabou de entrar num status concluído agora mesmo
-  // (resolveCompletedAt só devolve Date novo nessa transição — null/undefined
-  // são as outras duas transições, não geram próxima ocorrência).
-  if (completedAt) await spawnNextTaskOccurrence(t);
   return toTaskDTO(t);
 }
 
@@ -366,7 +688,6 @@ export async function moveTask(
     where: { id, tenantId, space: space.id, deletedAt: null },
   });
   if (!moved) throw new NotFoundError("Tarefa não encontrada");
-  const completedAt = resolveCompletedAt(space, moved.status, status);
 
   const others = await prisma.task.findMany({
     where: { tenantId, space: space.id, status, deletedAt: null, NOT: { id } },
@@ -378,25 +699,51 @@ export async function moveTask(
   const idx = Math.min(Math.max(0, position), ordered.length);
   ordered.splice(idx, 0, id);
 
-  await prisma.$transaction([
-    prisma.task.update({
+  const statusChanging = status !== moved.status;
+  const result = await prisma.$transaction(async (tx) => {
+    // Mesma proteção de updateTask (Fase 9) — ver acquireTaskStatusLock.
+    if (statusChanging) await acquireTaskStatusLock(tx, tenantId, id);
+    const current = statusChanging
+      ? await tx.task.findUniqueOrThrow({
+          where: { id },
+          select: { status: true, startedAt: true },
+        })
+      : { status: moved.status, startedAt: moved.startedAt };
+    const completedAt = resolveCompletedAt(space, current.status, status);
+    const startedAt = resolveStartedAt(
+      space,
+      Boolean(current.startedAt),
+      status,
+    );
+
+    const updated = await tx.task.update({
       where: { id },
       data: {
         status,
         ...(completedAt !== undefined ? { completedAt } : {}),
+        ...(startedAt !== undefined ? { startedAt } : {}),
       },
-    }),
-    ...ordered.map((taskId, i) =>
-      prisma.task.update({ where: { id: taskId }, data: { position: i } }),
-    ),
-  ]);
-  await syncFollowUpStatus(id, status);
-  if (completedAt) await spawnNextTaskOccurrence({ ...moved, status });
+    });
+    for (const [i, taskId] of ordered.entries()) {
+      await tx.task.update({ where: { id: taskId }, data: { position: i } });
+    }
+    // Mesma transação do lock+update (Fase 9) — ver updateTask.
+    if (completedAt) await spawnNextTaskOccurrence(updated, tx);
+    return { completedAt, status: updated.status };
+  });
+  await syncFollowUpStatus(id, result.status);
 }
 
 /**
  * Soma `seconds` ao tempo executado da tarefa (atômico via increment) e grava
  * uma sessão detalhada em TaskTimeEntry (executor + intervalo) para a Jornada.
+ *
+ * LEGADO (Fase 8.6): só AI/SYSTEM/MONITORING a partir daqui. Lançamento
+ * manual HUMAN passa por `createManualTimeEntry` — que valida Space,
+ * permissão (própria hora vs. de terceiro), sobreposição e classifica
+ * regular/overtime; esta função nunca teve nada disso (duração e intervalo
+ * vinham prontos do chamador, sem checagem de dono). Ver
+ * `POST /api/painel/tarefas/[id]/tempo` (rota legada).
  */
 export async function addTrackedSeconds(
   id: string,
@@ -410,6 +757,13 @@ export async function addTrackedSeconds(
     userId?: string;
   } = {},
 ): Promise<number> {
+  const executor = opts.executor ?? "HUMAN";
+  if (executor === "HUMAN") {
+    throw new BadRequestError(
+      "Lançamento de horas HUMAN por esta rota foi descontinuado — use POST /api/painel/tarefas/[id]/tempo/manual.",
+    );
+  }
+
   const space = await getActiveSpaceId();
   const tenantId = await getCurrentTenantId();
   const exists = await prisma.task.findFirst({
@@ -434,7 +788,7 @@ export async function addTrackedSeconds(
         tenantId,
         space,
         taskId: id,
-        executor: opts.executor ?? "HUMAN",
+        executor,
         seconds,
         startedAt,
         endedAt,
@@ -449,10 +803,136 @@ export async function addTrackedSeconds(
   return updated.trackedSeconds;
 }
 
+export interface ManualTimeEntryInput {
+  /** Só aceito quando `opts.isAdmin` — colaborador sem essa permissão nunca
+   *  lança hora de terceiro, mesmo enviando este campo (validado abaixo). */
+  performedById?: string;
+  startedAt: string;
+  endedAt: string;
+  /** Justificativa obrigatória — validada como não-vazia no Zod (schema),
+   *  aqui só persistida em `note`. */
+  justification: string;
+}
+
+export interface ManualTimeEntryResult {
+  entryId: string;
+  seconds: number;
+  regularSeconds: number;
+  overtimeSeconds: number;
+  trackedSeconds: number;
+}
+
 /**
- * Corrige uma sessão de cronômetro (TaskTimeEntry): aplica novo intervalo e
- * ajusta o total da tarefa pelo delta. Exige motivo (registrado em editReason).
- * Escopo: colaborador só edita as próprias sessões; admin, qualquer uma.
+ * Lançamento manual de horas HUMAN (Fase 8.6) — endpoint específico, não uma
+ * reutilização ambígua do cronômetro. Backend calcula seconds/regular/
+ * overtime; client nunca envia duração nem classificação pronta.
+ *
+ * Permissão: colaborador só lança a própria hora (`performedById` omitido ou
+ * igual à própria sessão); só admin pode informar outro executor — mesma
+ * regra já usada em `updateTimeEntry`/`updateTask` (nenhum sistema paralelo).
+ * Executor precisa ter acesso ao Space da Task (`assertExecutorInSpace`).
+ *
+ * Sobreposição e o lock consultivo (`acquireHumanTimerLock`, mesma chave de
+ * Start/Stop) ficam DENTRO da transação: sem o lock, dois lançamentos/Starts
+ * concorrentes do mesmo executor poderiam passar a checagem de sobreposição
+ * ao mesmo tempo, nenhum vendo o outro, e as duas gravarem — exatamente a
+ * corrida que a Fase 8.3 já resolveu pra Start; reaproveitada aqui.
+ */
+export async function createManualTimeEntry(
+  taskId: string,
+  input: ManualTimeEntryInput,
+  opts: { userId: string; isAdmin: boolean },
+  spaceOverride?: SpaceId,
+): Promise<ManualTimeEntryResult> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await getCurrentTenantId();
+
+  const task = await prisma.task.findFirst({
+    where: { id: taskId, tenantId, space, deletedAt: null },
+    select: { id: true },
+  });
+  if (!task) throw new NotFoundError("Tarefa não encontrada");
+
+  const performedById = input.performedById ?? opts.userId;
+  if (performedById !== opts.userId && !opts.isAdmin) {
+    throw new ForbiddenError(
+      "Você não tem permissão para lançar horas de outro usuário.",
+    );
+  }
+  await assertExecutorInSpace(performedById, space);
+
+  const start = new Date(input.startedAt);
+  const end = new Date(input.endedAt);
+  const seconds = Math.floor((end.getTime() - start.getTime()) / 1000);
+  if (seconds <= 0) {
+    throw new BadRequestError("O fim precisa ser depois do início.");
+  }
+
+  const scheduleSnapshot = toScheduleSnapshot(
+    await getSchedule(performedById, space),
+  );
+  const classified = classifyHumanSeconds(start, end, scheduleSnapshot);
+
+  return prisma.$transaction(
+    async (tx) => {
+      await acquireHumanTimerLock(tx, tenantId, performedById);
+      await assertNoHumanOverlap(tx, performedById, tenantId, start, end);
+
+      const updated = await tx.task.update({
+        where: { id: taskId },
+        data: { trackedSeconds: { increment: seconds } },
+        select: { trackedSeconds: true },
+      });
+      const entry = await tx.taskTimeEntry.create({
+        data: {
+          tenantId,
+          space,
+          taskId,
+          executor: "HUMAN",
+          origin: "MANUAL",
+          performedById,
+          seconds,
+          startedAt: start,
+          endedAt: end,
+          note: input.justification,
+          regularSeconds: classified.regularSeconds,
+          overtimeSeconds: classified.overtimeSeconds,
+          scheduleSnapshot:
+            scheduleSnapshot as unknown as Prisma.InputJsonValue,
+          createdById: opts.userId,
+        },
+        select: { id: true },
+      });
+
+      return {
+        entryId: entry.id,
+        seconds,
+        regularSeconds: classified.regularSeconds,
+        overtimeSeconds: classified.overtimeSeconds,
+        trackedSeconds: updated.trackedSeconds,
+      };
+    },
+    { timeout: 15_000 },
+  );
+}
+
+/**
+ * Corrige uma entrada de tempo (TaskTimeEntry): aplica novo intervalo e
+ * ajusta o total da tarefa pelo delta, na mesma transação. Exige motivo
+ * (`editReason`).
+ *
+ * Dono da correção (Fase 8.6): `performedById` (quem EXECUTOU) — não
+ * `createdById` (quem registrou, que pode ter sido um gestor lançando pra
+ * outra pessoa). Histórico anterior à Fase 8.6 não tem `performedById`; cai
+ * no fallback `createdById`, preservando o comportamento de antes pra essas
+ * linhas. Admin continua podendo corrigir qualquer uma.
+ *
+ * Para HUMAN: reclassifica regular/overtime com o `scheduleSnapshot`
+ * PERSISTIDO na própria entrada (nunca a WorkSchedule atual — ver nota no
+ * schema). Sem snapshot (legado pré-Fase-8.5/8.6), mantém
+ * `regularSeconds`/`overtimeSeconds` null — não inventa classificação
+ * histórica. Também reverifica sobreposição (excluindo a própria entrada) —
+ * mesmo lock/checagem do lançamento novo.
  */
 export async function updateTimeEntry(
   entryId: string,
@@ -465,32 +945,65 @@ export async function updateTimeEntry(
     where: { id: entryId, tenantId, space },
   });
   if (!entry) throw new NotFoundError("Sessão não encontrada");
-  if (!opts.isAdmin && entry.createdById !== opts.userId) {
+
+  const owner = entry.performedById ?? entry.createdById;
+  if (!opts.isAdmin && owner !== opts.userId) {
     throw new ForbiddenError("Você só pode corrigir as suas próprias sessões.");
   }
 
   const start = new Date(input.startedAt);
   const end = new Date(input.endedAt);
   const seconds = Math.floor((end.getTime() - start.getTime()) / 1000);
-  if (seconds <= 0) throw new NotFoundError("Intervalo inválido.");
+  if (seconds <= 0) throw new BadRequestError("Intervalo inválido.");
   const delta = seconds - entry.seconds;
 
-  await prisma.$transaction([
-    prisma.taskTimeEntry.update({
-      where: { id: entryId },
-      data: {
-        startedAt: start,
-        endedAt: end,
-        seconds,
-        editReason: input.reason,
-        editedAt: new Date(),
-      },
-    }),
-    prisma.task.update({
-      where: { id: entry.taskId },
-      data: { trackedSeconds: { increment: delta } },
-    }),
-  ]);
+  let regularSeconds = entry.regularSeconds;
+  let overtimeSeconds = entry.overtimeSeconds;
+  if (
+    entry.executor === "HUMAN" &&
+    isScheduleSnapshot(entry.scheduleSnapshot)
+  ) {
+    const classified = classifyHumanSeconds(start, end, entry.scheduleSnapshot);
+    regularSeconds = classified.regularSeconds;
+    overtimeSeconds = classified.overtimeSeconds;
+  }
+  // HUMAN sem snapshot (legado): regularSeconds/overtimeSeconds ficam como já
+  // estavam (null, na prática) — não inventa classificação do passado.
+
+  await prisma.$transaction(
+    async (tx) => {
+      if (entry.executor === "HUMAN" && entry.performedById) {
+        await acquireHumanTimerLock(tx, tenantId, entry.performedById);
+        await assertNoHumanOverlap(
+          tx,
+          entry.performedById,
+          tenantId,
+          start,
+          end,
+          entry.id,
+        );
+      }
+
+      await tx.taskTimeEntry.update({
+        where: { id: entryId },
+        data: {
+          startedAt: start,
+          endedAt: end,
+          seconds,
+          regularSeconds,
+          overtimeSeconds,
+          editReason: input.reason,
+          editedAt: new Date(),
+          editedById: opts.userId,
+        },
+      });
+      await tx.task.update({
+        where: { id: entry.taskId },
+        data: { trackedSeconds: { increment: delta } },
+      });
+    },
+    { timeout: 15_000 },
+  );
 }
 
 // ============================================================================
@@ -576,12 +1089,17 @@ async function closeActiveSessionTx(
 
   let regularSeconds: number | null = null;
   let overtimeSeconds: number | null = null;
+  // Persistida na PRÓPRIA TaskTimeEntry (Fase 8.6) — não só derivada aqui —
+  // pra uma correção futura (updateTimeEntry) poder reclassificar sem
+  // depender da WorkSchedule vigente naquele momento futuro.
+  let scheduleSnapshotForEntry: ScheduleSnapshot | null = null;
   if (session.executor === "HUMAN") {
-    const snapshot = await resolveScheduleSnapshotForClassification(session);
+    scheduleSnapshotForEntry =
+      await resolveScheduleSnapshotForClassification(session);
     const classified = classifyHumanSeconds(
       session.startedAt,
       endedAt,
-      snapshot,
+      scheduleSnapshotForEntry,
     );
     regularSeconds = classified.regularSeconds;
     overtimeSeconds = classified.overtimeSeconds;
@@ -598,12 +1116,21 @@ async function closeActiveSessionTx(
       space: session.space,
       taskId: session.taskId,
       executor: session.executor,
+      origin: "TIMER",
+      // Quem EXECUTOU: só faz sentido pra HUMAN (Start/Stop é sempre da
+      // própria sessão autenticada — ver ownership check em
+      // stopTimerSession). AI/SYSTEM/MONITORING ficam null: userId ali marca
+      // só "quem mandou rastrear", não um executor humano.
+      performedById: session.executor === "HUMAN" ? session.userId : null,
       seconds,
       startedAt: session.startedAt,
       endedAt,
       createdById: session.userId,
       regularSeconds,
       overtimeSeconds,
+      scheduleSnapshot: scheduleSnapshotForEntry
+        ? (scheduleSnapshotForEntry as unknown as Prisma.InputJsonValue)
+        : Prisma.JsonNull,
     },
   });
 

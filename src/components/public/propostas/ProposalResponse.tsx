@@ -14,7 +14,10 @@ import {
   ProposalPreview,
   type StrategicClient,
 } from "@/components/panel/propostas/ProposalPreview";
-import { computeFinalTotal } from "@/lib/propostas/status";
+import {
+  computeFinalTotal,
+  splitProposalAmounts,
+} from "@/lib/propostas/status";
 import type { ProposalDTO } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 
@@ -126,6 +129,13 @@ export function ProposalResponse({
   const showButtons = status === "SENT" || status === "VIEWED";
   const finalTotal = computeFinalTotal(proposal.total, paymentMethod);
   const hasDiscount = finalTotal !== proposal.total;
+  // Proposta com item avulso ADEMAIS do recorrente (Fase 9: mistura na mesma
+  // proposta) — o cliente precisa ver essa cobrança extra ANTES de aceitar,
+  // não só o valor recorrente (proposal.total só cobre a parte recorrente
+  // quando há item recorrente — ver computeTotal/splitProposalAmounts).
+  const amounts = splitProposalAmounts(proposal.items, proposal.discount ?? 0);
+  const extraSetup =
+    amounts.hasRecurring && amounts.setupNet > 0 ? amounts.setupNet : 0;
 
   return (
     <>
@@ -170,6 +180,11 @@ export function ProposalResponse({
                     {hasDiscount && (
                       <span className="ml-1.5 text-xs font-normal text-slate-400 line-through">
                         {brl.format(proposal.total)}
+                      </span>
+                    )}
+                    {extraSetup > 0 && (
+                      <span className="ml-1.5 block text-[11px] font-normal text-slate-500 sm:inline sm:ml-2">
+                        + {brl.format(extraSetup)} de implantação/avulso
                       </span>
                     )}
                   </span>

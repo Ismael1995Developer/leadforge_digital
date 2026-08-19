@@ -159,22 +159,57 @@ export async function getJornada(
     a.date.localeCompare(b.date),
   );
 
+  // Nomes de quem executou/registrou (Fase 8.7 — UI de lançamento/correção
+  // manual) — batch, mesmo padrão de clientName/assigneeName em
+  // lib/tarefas/repository.ts (nunca N+1 por sessão).
+  const entryUserIds = [
+    ...new Set(
+      entries.flatMap((e) => [e.performedById, e.createdById]).filter(Boolean),
+    ),
+  ] as string[];
+  const entryUsers = entryUserIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: entryUserIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const userNameById = new Map(entryUsers.map((u) => [u.id, u.name]));
+
   // Sessões individuais (mais novas primeiro) para revisão/correção na UI.
   const sessions: JornadaSession[] = [...entries]
     .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
     .slice(0, SESSIONS_CAP)
-    .map((e) => ({
-      id: e.id,
-      taskId: e.taskId,
-      taskTitle: e.task?.title ?? "Tarefa",
-      executor: e.executor as Executor,
-      startedAt: e.startedAt.toISOString(),
-      endedAt: e.endedAt.toISOString(),
-      seconds: e.seconds,
-      autoStopped: e.autoStopped,
-      edited: e.editedAt != null,
-      editReason: e.editReason,
-    }));
+    .map((e) => {
+      const performedByName = e.performedById
+        ? (userNameById.get(e.performedById) ?? null)
+        : null;
+      const createdByName = e.createdById
+        ? (userNameById.get(e.createdById) ?? null)
+        : null;
+      return {
+        id: e.id,
+        taskId: e.taskId,
+        taskTitle: e.task?.title ?? "Tarefa",
+        executor: e.executor as Executor,
+        startedAt: e.startedAt.toISOString(),
+        endedAt: e.endedAt.toISOString(),
+        seconds: e.seconds,
+        autoStopped: e.autoStopped,
+        edited: e.editedAt != null,
+        editReason: e.editReason,
+        regularSeconds: e.regularSeconds,
+        overtimeSeconds: e.overtimeSeconds,
+        origin: e.origin,
+        performedById: e.performedById,
+        performedByName,
+        // "Quando relevante" (briefing) = alguém registrou por outra pessoa —
+        // esconde quando é a mesma (o comum: cada um lança/timer a própria hora).
+        createdByName:
+          createdByName && createdByName !== performedByName
+            ? createdByName
+            : null,
+      };
+    });
 
   return {
     from: fromDate,

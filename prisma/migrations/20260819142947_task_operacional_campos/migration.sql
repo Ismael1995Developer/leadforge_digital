@@ -1,0 +1,9 @@
+-- CreateEnum
+CREATE TYPE "TaskCategory" AS ENUM ('COMERCIAL', 'DESENVOLVIMENTO', 'AUTOMACAO', 'SOCIAL_MEDIA', 'DESIGN', 'TRAFEGO_PAGO', 'ATENDIMENTO', 'FINANCEIRO', 'ADMINISTRATIVO', 'REUNIAO', 'SUPORTE');
+
+-- AlterTable
+ALTER TABLE "Task" ADD COLUMN     "category" "TaskCategory",
+ADD COLUMN     "departamento" TEXT,
+ADD COLUMN     "projectName" TEXT,
+ADD COLUMN     "startedAt" TIMESTAMP(3);
+

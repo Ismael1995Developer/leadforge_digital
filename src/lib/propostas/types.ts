@@ -45,6 +45,9 @@ export interface ProposalItem {
   refId: string;
   name: string;
   price: number;
+  /** Multiplicador da linha (default 1 quando ausente — itens antigos, de
+   *  antes da Fase 9, nunca tiveram quantidade). Total da linha = price × qty. */
+  quantity?: number;
   description?: string | null;
   audience?: string | null;
   recurrence?: string | null;
@@ -56,6 +59,19 @@ export interface ProposalItem {
 /** Também aceita propostas antigas que só gravaram a recorrência no snapshot. */
 export function isRecurringProposalItem(item?: ProposalItem): boolean {
   return item?.billingType === "RECURRING" || Boolean(item?.recurrence);
+}
+
+/** true quando PELO MENOS UM item da proposta é recorrente (Fase 9: propostas
+ *  podem misturar recorrente + avulso — o contrato nasce se qualquer item
+ *  exigir, mesmo que outros sejam avulsos). */
+export function hasAnyRecurringItem(items: ProposalItem[]): boolean {
+  return items.some((item) => isRecurringProposalItem(item));
+}
+
+/** Total da linha (preço unitário × quantidade, qty ausente = 1). */
+export function proposalItemLineTotal(item: ProposalItem): number {
+  const qty = item.quantity && item.quantity > 0 ? item.quantity : 1;
+  return item.price * qty;
 }
 
 export interface ProposalDTO

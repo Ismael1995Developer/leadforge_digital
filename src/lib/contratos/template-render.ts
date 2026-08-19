@@ -1,5 +1,5 @@
-import type { ProposalDTO, ProposalItem } from "@/lib/propostas/types";
-import { isRecurringProposalItem } from "@/lib/propostas/types";
+import type { ProposalDTO } from "@/lib/propostas/types";
+import { splitProposalAmounts } from "@/lib/propostas/status";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import type { ClientPersonType, Recurrence } from "@prisma/client";
 import { CONTRACT_DURATION_LABELS } from "./types";
@@ -61,17 +61,6 @@ function clientAddress(client: RenderInput["client"]): string {
   return parts.join(", ") || "[ENDEREÇO NÃO INFORMADO]";
 }
 
-function splitValues(item: ProposalItem, discountPct: number, total: number) {
-  const recurring = isRecurringProposalItem(item);
-  if (!recurring) return { recurringNet: 0, setupNet: total };
-  const factor = 1 - discountPct / 100;
-  const setupNet = Math.max(
-    0,
-    Math.round((item.setupPrice ?? 0) * factor * 100) / 100,
-  );
-  return { recurringNet: total, setupNet };
-}
-
 export function renderTemplate(input: RenderInput): string {
   const {
     templateContent,
@@ -83,15 +72,14 @@ export function renderTemplate(input: RenderInput): string {
     endDate,
     serviceClauses,
   } = input;
-  // Valores/pagamento continuam ancorados no primeiro item — mesma base que
-  // syncProposalInvoice (propostas/repository.ts) usa pra gerar a fatura de
-  // fato; OBJETO_*/ENTREGAVEIS abaixo já descrevem TODOS os itens.
-  const item = proposal.items[0];
+  // Valores/pagamento somam TODOS os itens (Fase 9) — mesma fonte
+  // (splitProposalAmounts) que syncProposalInvoice (propostas/repository.ts)
+  // usa pra gerar a fatura de fato; OBJETO_*/ENTREGAVEIS abaixo já descrevem
+  // TODOS os itens.
   const discount = proposal.discount ?? 0;
-  const { recurringNet, setupNet } = splitValues(
-    item,
+  const { recurringNet, setupNet } = splitProposalAmounts(
+    proposal.items,
     discount,
-    proposal.total,
   );
 
   const replacements: Record<string, string> = {

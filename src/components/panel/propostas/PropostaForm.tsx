@@ -2,21 +2,16 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Check, Layers3, Package, Search } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import {
   createProposalSchema,
   updateProposalSchema,
 } from "@/lib/propostas/validation";
-import type { ProposalDTO } from "@/lib/propostas/types";
+import type { ProposalDTO, ProposalItem } from "@/lib/propostas/types";
+import { splitProposalAmounts } from "@/lib/propostas/status";
 import { TERMINAL_STAGES } from "@/lib/crm/types";
 import type { DealDTO, DealBoard } from "@/lib/crm/types";
-import {
-  RECURRENCE_LABELS,
-  SERVICE_TYPE_LABELS,
-  type ServiceType,
-  type Recurrence,
-} from "@/lib/comercial/types";
-import { getServiceCategory } from "@/lib/precifica/categorias-servico";
+import { RECURRENCE_LABELS, type Recurrence } from "@/lib/comercial/types";
 
 const BILLING_CADENCES: Recurrence[] = [
   "MONTHLY",
@@ -25,16 +20,13 @@ const BILLING_CADENCES: Recurrence[] = [
   "YEARLY",
 ];
 
+/** Serviço/combo do catálogo, como listado pra escolha em cada linha. */
 interface Pickable {
   id: string;
   name: string;
   price: number;
   description?: string | null;
-  audience?: string | null;
-  services?: { id: string; name: string }[];
-  type?: ServiceType;
-  recurrence?: Recurrence | null;
-  category?: string;
+  type?: string;
 }
 interface ClientOption {
   id: string;
@@ -83,6 +75,50 @@ const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
+/** Uma linha do construtor de serviços — "+ Adicionar serviço" empilha N
+ *  destas. `key` é só identidade de UI (o mesmo refId pode aparecer em 2
+ *  linhas diferentes — cada uma vira um item independente da proposta). */
+interface ItemLine {
+  key: string;
+  kind: "service" | "combo";
+  refId: string;
+  description: string;
+  quantity: number;
+  price: number;
+  billingType: "RECURRING" | "ONE_TIME";
+}
+
+let lineSeq = 0;
+function newLineKey(): string {
+  lineSeq += 1;
+  return `line-${lineSeq}`;
+}
+
+function emptyLine(): ItemLine {
+  return {
+    key: newLineKey(),
+    kind: "service",
+    refId: "",
+    description: "",
+    quantity: 1,
+    price: 0,
+    billingType: "ONE_TIME",
+  };
+}
+
+function itemToLine(item: ProposalItem): ItemLine {
+  return {
+    key: newLineKey(),
+    kind: item.kind,
+    refId: item.refId,
+    description: item.description ?? "",
+    quantity: item.quantity && item.quantity > 0 ? item.quantity : 1,
+    price: item.price,
+    billingType:
+      item.billingType ?? (item.recurrence ? "RECURRING" : "ONE_TIME"),
+  };
+}
+
 export function PropostaForm({
   initial,
   prefillDealId,
@@ -101,18 +137,17 @@ export function PropostaForm({
 }) {
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [solutionError, setSolutionError] = useState<string | null>(null);
+  const [itemsError, setItemsError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [deals, setDeals] = useState<DealDTO[]>([]);
   const [services, setServices] = useState<Pickable[]>([]);
   const [combos, setCombos] = useState<Pickable[]>([]);
-  const [solution, setSolution] = useState<{
-    kind: "service" | "combo";
-    id: string;
-  } | null>(() => {
-    const item = initial?.items[0];
-    return item ? { kind: item.kind, id: item.refId } : null;
-  });
+  // Serviços da proposta (Fase 9: repetível — antes só 1 serviço OU 1 combo
+  // no total). Todos os itens existentes entram aqui na edição (antes só o
+  // primeiro item populava o form; os demais eram descartados ao salvar).
+  const [lines, setLines] = useState<ItemLine[]>(() =>
+    initial?.items.length ? initial.items.map(itemToLine) : [emptyLine()],
+  );
   const [linkMode, setLinkModeState] = useState<"deal" | "client">(() =>
     initial?.dealId || prefillDealId
       ? "deal"
@@ -192,17 +227,8 @@ export function PropostaForm({
                 s: Pickable & {
                   idealPrice: number | null;
                   minPrice: number | null;
-                  categoryId?: string | null;
-                  category?: string | null;
                 },
-              ) => ({
-                ...s,
-                price: priceOf(s),
-                category:
-                  (s.categoryId && getServiceCategory(s.categoryId)?.name) ||
-                  s.category ||
-                  undefined,
-              }),
+              ) => ({ ...s, price: priceOf(s) }),
             ),
           ),
       )
@@ -229,88 +255,91 @@ export function PropostaForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const selected = useMemo(() => {
-    if (!solution) return null;
-    return (solution.kind === "combo" ? combos : services).find(
-      (item) => item.id === solution.id,
-    );
-  }, [combos, services, solution]);
+  const findCatalogItem = (
+    kind: "service" | "combo",
+    refId: string,
+  ): Pickable | undefined =>
+    (kind === "combo" ? combos : services).find((x) => x.id === refId);
 
-  // Busca (filtra combos E serviços), + categoria/tipo e ordem só p/ serviços.
-  const [pickSearch, setPickSearch] = useState("");
-  const [pickCategory, setPickCategory] = useState("");
-  const [pickType, setPickType] = useState("");
-  const [pickSort, setPickSort] = useState("name-asc");
-
-  const categoryOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const s of services) if (s.category) set.add(s.category);
-    return [...set].sort((a, b) => a.localeCompare(b, "pt-BR"));
-  }, [services]);
-
-  const sortPickables = (list: Pickable[]) => {
-    const [key, dir] = pickSort.split("-");
-    const mult = dir === "desc" ? -1 : 1;
-    return [...list].sort((a, b) =>
-      key === "price"
-        ? (a.price - b.price) * mult
-        : a.name.localeCompare(b.name, "pt-BR") * mult,
+  const updateLine = (key: string, patch: Partial<ItemLine>) => {
+    setLines((prev) =>
+      prev.map((l) => (l.key === key ? { ...l, ...patch } : l)),
     );
   };
 
-  const visibleCombos = useMemo(() => {
-    const q = pickSearch.trim().toLowerCase();
-    return sortPickables(
-      combos.filter((c) => !q || c.name.toLowerCase().includes(q)),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [combos, pickSearch, pickSort]);
+  const pickCatalogItem = (key: string, value: string) => {
+    if (!value) {
+      updateLine(key, { kind: "service", refId: "" });
+      return;
+    }
+    const [kind, refId] = value.split(":") as ["service" | "combo", string];
+    const found = findCatalogItem(kind, refId);
+    updateLine(key, {
+      kind,
+      refId,
+      price: found?.price ?? 0,
+      description: found?.description ?? "",
+      billingType: found?.type === "RECURRING" ? "RECURRING" : "ONE_TIME",
+    });
+    setItemsError(null);
+  };
 
-  const visibleServices = useMemo(() => {
-    const q = pickSearch.trim().toLowerCase();
-    return sortPickables(
-      services.filter((s) => {
-        if (q && !s.name.toLowerCase().includes(q)) return false;
-        if (pickCategory && s.category !== pickCategory) return false;
-        if (pickType && s.type !== pickType) return false;
-        return true;
-      }),
-    );
+  const addLine = () => setLines((prev) => [...prev, emptyLine()]);
+  const removeLine = (key: string) =>
+    setLines((prev) => prev.filter((l) => l.key !== key));
+
+  // Linhas sem serviço/combo escolhido ainda não valem como item — só
+  // entram no cálculo/payload quando têm um refId de verdade.
+  const validLines = useMemo(() => lines.filter((l) => l.refId), [lines]);
+
+  const previewItems: ProposalItem[] = useMemo(
+    () =>
+      validLines.map((l) => ({
+        kind: l.kind,
+        refId: l.refId,
+        name: findCatalogItem(l.kind, l.refId)?.name ?? "",
+        price: l.price,
+        quantity: l.quantity,
+        billingType: l.billingType,
+        description: l.description,
+      })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [services, pickSearch, pickCategory, pickType, pickSort]);
+    [validLines, services, combos],
+  );
 
   const discountStr = watch("discount");
   const discountPct = useMemo(
     () => Math.min(100, Math.max(0, Number(discountStr) || 0)),
     [discountStr],
   );
-  const previewTotal = useMemo(() => {
-    const gross = selected?.price ?? 0;
-    return Math.max(0, gross * (1 - discountPct / 100));
-  }, [discountPct, selected]);
-
-  const choose = (kind: "service" | "combo", id: string) => {
-    setSolution({ kind, id });
-    setSolutionError(null);
-  };
-
-  const isRecurringSolution = selected?.type === "RECURRING";
+  // Mesmo cálculo usado no backend (splitProposalAmounts) — o servidor
+  // recalcula tudo de novo ao salvar; isto é só a prévia antes do round-trip.
+  const amounts = useMemo(
+    () => splitProposalAmounts(previewItems, discountPct),
+    [previewItems, discountPct],
+  );
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
-    setSolutionError(null);
+    setItemsError(null);
     const payload = {
       ...values,
-      billingCadence: isRecurringSolution ? values.billingCadence : "",
-      serviceIds: solution?.kind === "service" ? [solution.id] : [],
-      comboIds: solution?.kind === "combo" ? [solution.id] : [],
+      billingCadence: amounts.hasRecurring ? values.billingCadence : "",
+      items: validLines.map((l) => ({
+        kind: l.kind,
+        refId: l.refId,
+        quantity: l.quantity,
+        price: l.price,
+        description: l.description,
+        billingType: l.billingType,
+      })),
     };
     const schema = isEdit ? updateProposalSchema : createProposalSchema;
     const parsed = schema.safeParse(payload);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
-        if (key === "serviceIds") setSolutionError(issue.message);
+        if (key === "items") setItemsError(issue.message);
         if (typeof key === "string" && key in EMPTY) {
           setError(key as keyof FormValues, { message: issue.message });
         }
@@ -338,53 +367,6 @@ export function PropostaForm({
     } catch (e) {
       setServerError(e instanceof Error ? e.message : "Erro ao salvar");
     }
-  };
-
-  const solutionCard = (item: Pickable, kind: "service" | "combo") => {
-    const active = solution?.id === item.id && solution.kind === kind;
-    return (
-      <button
-        key={item.id}
-        type="button"
-        onClick={() => choose(kind, item.id)}
-        aria-pressed={active}
-        className={`relative w-full rounded-xl border p-3 text-left transition ${
-          active
-            ? "border-blue-400 bg-blue-500/10 shadow-[0_0_0_1px_rgba(96,165,250,.25)]"
-            : "border-white/10 bg-navy-950/35 hover:border-white/25 hover:bg-white/5"
-        }`}
-      >
-        {active && (
-          <span className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-blue-500 text-white">
-            <Check className="h-3.5 w-3.5" />
-          </span>
-        )}
-        <span className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-300">
-          {kind === "combo" ? (
-            <Layers3 className="h-4 w-4" />
-          ) : (
-            <Package className="h-4 w-4" />
-          )}
-          {kind === "combo" ? "Combo" : "Serviço"}
-        </span>
-        <span className="block pr-7 text-sm font-semibold text-white">
-          {item.name}
-        </span>
-        {item.description && (
-          <span className="mt-1 block line-clamp-2 text-xs leading-5 text-navy-100/50">
-            {item.description}
-          </span>
-        )}
-        {kind === "combo" && item.services?.length ? (
-          <span className="mt-2 block text-xs text-navy-100/40">
-            {item.services.length} serviços incluídos
-          </span>
-        ) : null}
-        <span className="mt-3 block text-sm font-bold text-emerald-300">
-          {item.price > 0 ? brl.format(item.price) : "Sob consulta"}
-        </span>
-      </button>
-    );
   };
 
   return (
@@ -464,109 +446,176 @@ export function PropostaForm({
       </div>
 
       <fieldset>
-        <legend className={labelCls}>Solução recomendada *</legend>
+        <legend className={labelCls}>Serviços da proposta *</legend>
         <p className="mb-3 text-xs leading-5 text-navy-100/45">
-          Selecione apenas um serviço ou combo. A proposta será gerada como uma
-          solução única e personalizada.
+          Adicione um ou mais serviços. Cada linha é cobrada separadamente —
+          recorrente (mensal etc.) ou avulsa (cobrança única).
         </p>
 
-        {/* Filtros: busca (combos+serviços) + ordem; categoria/tipo p/ serviços */}
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[180px] flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-navy-100/40" />
-            <input
-              type="text"
-              value={pickSearch}
-              onChange={(e) => setPickSearch(e.target.value)}
-              placeholder="Buscar combo ou serviço…"
-              className={`${inputCls} py-1.5 pl-8 text-xs`}
-            />
-          </div>
-          {categoryOptions.length > 0 && (
-            <select
-              value={pickCategory}
-              onChange={(e) => setPickCategory(e.target.value)}
-              className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1.5 text-xs text-white focus:border-blue-400/60 focus:outline-none"
-              title="Categoria (serviços)"
+        <div className="space-y-3">
+          {lines.map((line, idx) => (
+            <div
+              key={line.key}
+              className="space-y-2.5 rounded-xl border border-white/10 bg-navy-950/35 p-3"
             >
-              <option value="">Todas as categorias</option>
-              {categoryOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          )}
-          <select
-            value={pickType}
-            onChange={(e) => setPickType(e.target.value)}
-            className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1.5 text-xs text-white focus:border-blue-400/60 focus:outline-none"
-            title="Tipo (serviços)"
-          >
-            <option value="">Todos os tipos</option>
-            {Object.entries(SERVICE_TYPE_LABELS).map(([code, label]) => (
-              <option key={code} value={code}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <select
-            value={pickSort}
-            onChange={(e) => setPickSort(e.target.value)}
-            className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1.5 text-xs text-white focus:border-blue-400/60 focus:outline-none"
-            title="Ordenar"
-          >
-            <option value="name-asc">Nome (A-Z)</option>
-            <option value="name-desc">Nome (Z-A)</option>
-            <option value="price-asc">Menor preço</option>
-            <option value="price-desc">Maior preço</option>
-          </select>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+                  Serviço {idx + 1}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeLine(line.key)}
+                  aria-label={`Remover serviço ${idx + 1}`}
+                  className="rounded-lg p-1 text-navy-100/40 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div>
+                <label
+                  className={labelCls}
+                  htmlFor={`line-service-${line.key}`}
+                >
+                  Serviço
+                </label>
+                <select
+                  id={`line-service-${line.key}`}
+                  className={inputCls}
+                  value={line.refId ? `${line.kind}:${line.refId}` : ""}
+                  onChange={(e) => pickCatalogItem(line.key, e.target.value)}
+                >
+                  <option value="" className="bg-navy-950">
+                    Selecione um serviço ou combo...
+                  </option>
+                  {combos.length > 0 && (
+                    <optgroup label="Combos">
+                      {combos.map((c) => (
+                        <option
+                          key={c.id}
+                          value={`combo:${c.id}`}
+                          className="bg-navy-950"
+                        >
+                          {c.name}
+                          {c.price > 0 ? ` — ${brl.format(c.price)}` : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {services.length > 0 && (
+                    <optgroup label="Serviços">
+                      {services.map((s) => (
+                        <option
+                          key={s.id}
+                          value={`service:${s.id}`}
+                          className="bg-navy-950"
+                        >
+                          {s.name}
+                          {s.price > 0 ? ` — ${brl.format(s.price)}` : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label className={labelCls} htmlFor={`line-desc-${line.key}`}>
+                  Descrição
+                </label>
+                <input
+                  id={`line-desc-${line.key}`}
+                  className={inputCls}
+                  value={line.description}
+                  onChange={(e) =>
+                    updateLine(line.key, { description: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className={labelCls} htmlFor={`line-qty-${line.key}`}>
+                    Quantidade
+                  </label>
+                  <input
+                    id={`line-qty-${line.key}`}
+                    type="number"
+                    min={1}
+                    step={1}
+                    className={inputCls}
+                    value={line.quantity}
+                    onChange={(e) =>
+                      updateLine(line.key, {
+                        quantity: Math.max(
+                          1,
+                          Math.round(Number(e.target.value)) || 1,
+                        ),
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <label
+                    className={labelCls}
+                    htmlFor={`line-price-${line.key}`}
+                  >
+                    Valor (R$)
+                  </label>
+                  <input
+                    id={`line-price-${line.key}`}
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className={inputCls}
+                    value={line.price}
+                    onChange={(e) =>
+                      updateLine(line.key, {
+                        price: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <label
+                    className={labelCls}
+                    htmlFor={`line-billing-${line.key}`}
+                  >
+                    Cobrança
+                  </label>
+                  <select
+                    id={`line-billing-${line.key}`}
+                    className={inputCls}
+                    value={line.billingType}
+                    onChange={(e) =>
+                      updateLine(line.key, {
+                        billingType: e.target.value as "RECURRING" | "ONE_TIME",
+                      })
+                    }
+                  >
+                    <option value="RECURRING" className="bg-navy-950">
+                      Recorrente
+                    </option>
+                    <option value="ONE_TIME" className="bg-navy-950">
+                      Avulso
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
 
-        <div className="grid gap-3 lg:grid-cols-2">
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
-              Combos{" "}
-              <span className="text-navy-100/30">({visibleCombos.length})</span>
-            </p>
-            <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-              {combos.length === 0 ? (
-                <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
-                  Nenhum combo cadastrado.
-                </p>
-              ) : visibleCombos.length ? (
-                visibleCombos.map((item) => solutionCard(item, "combo"))
-              ) : (
-                <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
-                  Nenhum combo com esses filtros.
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-navy-100/50">
-              Serviços{" "}
-              <span className="text-navy-100/30">
-                ({visibleServices.length})
-              </span>
-            </p>
-            <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-              {services.length === 0 ? (
-                <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
-                  Nenhum serviço cadastrado.
-                </p>
-              ) : visibleServices.length ? (
-                visibleServices.map((item) => solutionCard(item, "service"))
-              ) : (
-                <p className="rounded-lg border border-white/10 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/40">
-                  Nenhum serviço com esses filtros.
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-        {solutionError && (
-          <p className="mt-2 text-xs text-red-400">{solutionError}</p>
+        <button
+          type="button"
+          onClick={addLine}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-white/15 px-3 py-2 text-xs font-medium text-navy-100/60 transition-colors hover:border-blue-400/50 hover:text-white"
+        >
+          <Plus className="h-3.5 w-3.5" /> Adicionar serviço
+        </button>
+
+        {itemsError && (
+          <p className="mt-2 text-xs text-red-400">{itemsError}</p>
         )}
       </fieldset>
 
@@ -614,7 +663,7 @@ export function PropostaForm({
         </div>
       </div>
 
-      {isRecurringSolution && (
+      {amounts.hasRecurring && (
         <div>
           <label className={labelCls} htmlFor="billingCadence">
             Cadência de cobrança
@@ -650,13 +699,25 @@ export function PropostaForm({
         />
       </div>
 
-      <div className="flex items-center justify-between rounded-xl border border-blue-400/20 bg-blue-500/10 px-4 py-3">
-        <span className="text-sm text-navy-100/70">
-          Investimento da solução
-        </span>
-        <span className="text-lg font-bold text-emerald-300">
-          {brl.format(previewTotal)}
-        </span>
+      <div className="space-y-1.5 rounded-xl border border-blue-400/20 bg-blue-500/10 px-4 py-3">
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-navy-100/70">Recorrente</span>
+          <span className="font-semibold text-white">
+            {brl.format(amounts.recurringNet)}/mês
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-navy-100/70">Avulso/Setup</span>
+          <span className="font-semibold text-white">
+            {brl.format(amounts.setupNet)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between border-t border-white/10 pt-1.5">
+          <span className="text-sm text-navy-100/70">Total inicial</span>
+          <span className="text-lg font-bold text-emerald-300">
+            {brl.format(amounts.recurringNet + amounts.setupNet)}
+          </span>
+        </div>
       </div>
 
       {serverError && (

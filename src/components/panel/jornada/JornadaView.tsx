@@ -12,6 +12,7 @@ import {
   Users,
   Clock,
   Pencil,
+  Plus,
   Download,
   Mail,
   Send,
@@ -22,10 +23,12 @@ import { fmtDuration } from "@/lib/tarefas/time";
 import {
   TASK_STATUS_LABELS,
   EXECUTOR_LABELS,
+  TIME_ENTRY_ORIGIN_LABELS,
   type Executor,
   type TaskStatus,
 } from "@/lib/tarefas/types";
 import { EXECUTOR_META } from "@/components/panel/tarefas/executors";
+import { LancarHorasModal } from "@/components/panel/tarefas/LancarHorasModal";
 import { HorarioModal } from "./HorarioModal";
 import { EditarSessaoModal } from "./EditarSessaoModal";
 import { renderJornadaReportHtml, inferReportKind } from "@/lib/jornada/report";
@@ -195,6 +198,7 @@ export function JornadaView({
   const [editingSession, setEditingSession] = useState<JornadaSession | null>(
     null,
   );
+  const [showLancarHoras, setShowLancarHoras] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
   const [emailTo, setEmailTo] = useState(currentUserEmail);
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -405,6 +409,15 @@ export function JornadaView({
         >
           <Clock className="h-3.5 w-3.5" />
           Horário de trabalho
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowLancarHoras(true)}
+          className={`inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r ${space.accent.badge} px-3 py-1.5 text-xs font-semibold text-white transition-transform hover:scale-[1.03]`}
+          title="Lançar horas trabalhadas manualmente"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Lançar horas
         </button>
 
         {/* Relatório do período (semanal/mensal): baixar ou enviar por e-mail */}
@@ -719,6 +732,12 @@ export function JornadaView({
                 {data.sessions.map((s) => {
                   const m = EXECUTOR_META[s.executor];
                   const Icon = m.icon;
+                  const isHuman = s.executor === "HUMAN";
+                  // Não classificado = HUMAN sem regular/overtime persistidos
+                  // (histórico anterior à Fase 8.5, nunca inferido agora).
+                  const unclassified =
+                    isHuman &&
+                    (s.regularSeconds == null || s.overtimeSeconds == null);
                   return (
                     <div
                       key={s.id}
@@ -733,9 +752,22 @@ export function JornadaView({
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-white">
                           {s.taskTitle}
+                          {s.performedByName && (
+                            <span className="ml-1.5 font-normal text-navy-100/50">
+                              · {s.performedByName}
+                            </span>
+                          )}
                         </p>
                         <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-navy-100/50">
                           {fmtSessionRange(s.startedAt, s.endedAt)}
+                          {s.origin && (
+                            <span className="rounded bg-white/5 px-1.5 py-0.5 text-navy-100/40">
+                              {TIME_ENTRY_ORIGIN_LABELS[s.origin]}
+                            </span>
+                          )}
+                          {s.createdByName && (
+                            <span>registrado por {s.createdByName}</span>
+                          )}
                           {s.autoStopped && (
                             <span className="inline-flex items-center gap-1 text-amber-300/80">
                               <AlarmClockOff className="h-3 w-3" />
@@ -748,19 +780,42 @@ export function JornadaView({
                             </span>
                           )}
                         </p>
+                        {isHuman && (
+                          <p className="mt-0.5 text-[11px] text-navy-100/40">
+                            {unclassified ? (
+                              "Não classificado"
+                            ) : (
+                              <>
+                                Normal {fmtDuration(s.regularSeconds ?? 0)}
+                                {(s.overtimeSeconds ?? 0) > 0 && (
+                                  <>
+                                    {" "}
+                                    · Extra{" "}
+                                    {fmtDuration(s.overtimeSeconds ?? 0)}
+                                  </>
+                                )}
+                              </>
+                            )}
+                          </p>
+                        )}
                       </div>
                       <span className="shrink-0 text-sm font-semibold text-white">
                         {fmtDuration(s.seconds)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setEditingSession(s)}
-                        className="shrink-0 rounded-lg border border-white/10 p-1.5 text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
-                        title="Corrigir esta sessão"
-                        aria-label="Corrigir sessão"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
+                      {/* Correção só faz sentido pra HUMAN — AI/SYSTEM/
+                          MONITORING não têm jornada humana nem passam pelas
+                          regras de permissão/sobreposição desta interface. */}
+                      {isHuman && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingSession(s)}
+                          className="shrink-0 rounded-lg border border-white/10 p-1.5 text-navy-100/50 transition-colors hover:bg-white/5 hover:text-white"
+                          title="Corrigir esta sessão"
+                          aria-label="Corrigir sessão"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -776,6 +831,19 @@ export function JornadaView({
           onClose={() => setEditingSession(null)}
           onSaved={() => {
             setEditingSession(null);
+            load();
+          }}
+        />
+      )}
+
+      {showLancarHoras && (
+        <LancarHorasModal
+          currentUserId={currentUserId}
+          currentUserName={currentUserName}
+          isAdmin={isAdmin}
+          onClose={() => setShowLancarHoras(false)}
+          onSaved={() => {
+            setShowLancarHoras(false);
             load();
           }}
         />

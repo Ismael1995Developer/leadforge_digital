@@ -21,7 +21,7 @@ import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logCritical, logWarn } from "@/lib/observability/logger";
 import { getProposal } from "@/lib/propostas/repository";
-import { isRecurringProposalItem } from "@/lib/propostas/types";
+import { hasAnyRecurringItem } from "@/lib/propostas/types";
 import {
   assertContractBillable,
   assertInvoiceBillable,
@@ -293,7 +293,7 @@ export async function settleInvoiceFromApprovedPayment(
   if (inv.proposalId && isSpaceId(inv.space) && paidAt <= inv.dueDate) {
     try {
       const proposal = await getProposal(inv.proposalId, inv.space);
-      if (proposal && !isRecurringProposalItem(proposal.items[0])) {
+      if (proposal && !hasAnyRecurringItem(proposal.items)) {
         await activateServicesForPaidProposal(
           inv.proposalId,
           inv.space,
@@ -460,7 +460,7 @@ export async function runBillingCycle(
         charge.proposalId,
         isSpaceId(space) ? space : undefined,
       );
-      if (!proposal || isRecurringProposalItem(proposal.items[0])) continue;
+      if (!proposal || hasAnyRecurringItem(proposal.items)) continue;
       if (proposal.status !== "ACCEPTED") continue;
       await prisma.$transaction([
         prisma.invoice.update({

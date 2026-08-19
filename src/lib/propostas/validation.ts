@@ -27,12 +27,34 @@ const dealIdField = z.preprocess(
   z.string().max(40).optional(),
 );
 
+/**
+ * Uma linha da proposta (Fase 9 — antes só dava pra escolher 1 serviço OU 1
+ * combo por proposta, validateSingleSolution abaixo forçava count === 1).
+ * `refId` sempre aponta pra um Service/Combo real do catálogo do espaço — o
+ * repositório re-resolve nome/descrição/preço de lá (snapshot), então price/
+ * description/billingType aqui são só OVERRIDES opcionais (preço negociado,
+ * texto ajustado); omitidos, o backend usa o valor do catálogo.
+ */
+const proposalItemLineSchema = z.object({
+  kind: z.enum(["service", "combo"]),
+  refId: z.string().trim().min(1).max(40),
+  quantity: z.coerce.number().int().min(1).max(999).optional(),
+  price: z.preprocess(
+    emptyToUndef,
+    z.coerce.number().min(0).max(9_999_999).optional(),
+  ),
+  description: optStr(2000),
+  billingType: z.preprocess(
+    emptyToUndef,
+    z.enum(["RECURRING", "ONE_TIME"]).optional(),
+  ),
+});
+
 const proposalObject = z.object({
   title: z.string().trim().min(2, "Informe um título").max(200),
   clientId: optStr(40),
   dealId: dealIdField,
-  serviceIds: z.array(z.string().min(1)).optional(),
-  comboIds: z.array(z.string().min(1)).optional(),
+  items: z.array(proposalItemLineSchema).max(50).optional(),
   discount: z.preprocess((v) => {
     if (v === "" || v === null || v === undefined) return undefined;
     const n =
@@ -57,36 +79,33 @@ const proposalObject = z.object({
   ),
 });
 
-function validateSingleSolution(
-  value: { serviceIds?: string[]; comboIds?: string[] },
+function requireAtLeastOneItem(
+  items: z.infer<typeof proposalItemLineSchema>[] | undefined,
   ctx: z.RefinementCtx,
-  required: boolean,
 ) {
-  const count = (value.serviceIds?.length ?? 0) + (value.comboIds?.length ?? 0);
-  if ((required && count !== 1) || (!required && count > 1)) {
+  if (!items || items.length === 0) {
     ctx.addIssue({
       code: "custom",
-      path: ["serviceIds"],
-      message: required
-        ? "Selecione um servi\u00e7o ou um combo para esta proposta"
-        : "Cada proposta pode ter apenas uma solu\u00e7\u00e3o principal",
+      path: ["items"],
+      message: "Adicione pelo menos um servi\u00e7o",
     });
   }
 }
 
 export const createProposalSchema = proposalObject.superRefine((value, ctx) =>
-  validateSingleSolution(value, ctx, true),
+  requireAtLeastOneItem(value.items, ctx),
 );
 export const updateProposalSchema = proposalObject
   .partial()
   .superRefine((value, ctx) => {
-    if (value.serviceIds !== undefined || value.comboIds !== undefined) {
-      validateSingleSolution(value, ctx, true);
-    }
+    // Re-sele\u00e7\u00e3o s\u00f3 quando `items` \u00e9 enviado (PATCH parcial) \u2014 mas, se
+    // enviado, n\u00e3o pode esvaziar a proposta (mesma regra do create).
+    if (value.items !== undefined) requireAtLeastOneItem(value.items, ctx);
   });
 
 export type ProposalCreateInput = z.infer<typeof createProposalSchema>;
 export type ProposalUpdateInput = z.infer<typeof updateProposalSchema>;
+export type ProposalItemLine = z.infer<typeof proposalItemLineSchema>;
 
 /**
  * Gera proposta a partir de uma simulação (Fase 4) — compartilhado entre

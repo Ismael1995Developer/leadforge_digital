@@ -33,12 +33,17 @@ function makeTask(overrides: Partial<TaskDTO> = {}): TaskDTO {
     outcome: null,
     followUpResult: null,
     recurrence: null,
+    recurrenceBaseDate: null,
     remindBeforeMinutes: null,
     createdById: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     deletedAt: null,
     completedAt: null,
+    startedAt: null,
+    category: null,
+    departamento: null,
+    projectName: null,
     ...overrides,
   };
 }

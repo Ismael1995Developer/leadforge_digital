@@ -247,10 +247,12 @@ export function TarefasBoard({
   space,
   currentUserId,
   currentUserName,
+  isAdmin = false,
 }: {
   space: SpaceConfig;
   currentUserId?: string;
   currentUserName?: string;
+  isAdmin?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -633,6 +635,8 @@ export function TarefasBoard({
             showAssignee={space.showAssignee}
             currentUserId={currentUserId}
             currentUserName={currentUserName}
+            space={space.id}
+            isAdmin={isAdmin}
             accent={space.accent}
             onCancel={() => setShowCreate(false)}
             onSuccess={() => {
@@ -663,6 +667,8 @@ export function TarefasBoard({
             showAssignee={space.showAssignee}
             currentUserId={currentUserId}
             currentUserName={currentUserName}
+            space={space.id}
+            isAdmin={isAdmin}
             accent={space.accent}
             onCancel={() => setEditing(null)}
             onSuccess={() => {

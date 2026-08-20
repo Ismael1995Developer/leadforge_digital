@@ -87,21 +87,38 @@ async function createTestUser() {
 }
 
 describe("repair de produção — idempotência geral", () => {
-  it("1. segunda execução de --apply é no-op (nenhuma fase afeta linha nenhuma)", async () => {
-    // Garante que a 1ª chamada tem trabalho real a fazer (senão o teste não
-    // provaria nada) — cria um usuário sem TenantMembership.
-    await createTestUser();
+  it("1. segunda execução de --apply não duplica o que este teste criou, e nenhuma fase falha", async () => {
+    // As fases do repair varrem o TENANT INTEIRO (é o próprio propósito do
+    // script) — num CI de suíte completa, OUTROS arquivos de teste criam
+    // Deal/User/etc. no MESMO Postgres compartilhado, em paralelo, entre as
+    // duas chamadas abaixo. Por isso este teste NÃO afirma "affected é
+    // sempre 0 na 2ª chamada" (isso já foi observado quebrar no CI por
+    // atividade concorrente legítima de outro arquivo — não é bug do
+    // repair). Em vez disso prova o que de fato importa: nenhuma fase FALHA
+    // na 2ª chamada, e o fixture criado por ESTE teste (a membership do
+    // usuário abaixo) não duplica. Idempotência por-fase, escopada e sem
+    // depender do estado global do banco, já é coberta pelos testes 2/3/4
+    // abaixo.
+    const user = await createTestUser();
 
     const first = await runRepair("apply");
     expect(first.failedAt).toBeUndefined();
+
+    const membershipCountAfterFirst = await prisma.tenantMembership.count({
+      where: { tenantId: "leadforge", userId: user.id },
+    });
+    expect(membershipCountAfterFirst).toBe(1);
 
     const second = await runRepair("apply");
     expect(second.failedAt).toBeUndefined();
     for (const outcome of second.outcomes) {
       expect(outcome.error).toBeUndefined();
-      expect(outcome.affected).toBe(0);
-      expect(outcome.before).toBe(outcome.after);
     }
+
+    const membershipCountAfterSecond = await prisma.tenantMembership.count({
+      where: { tenantId: "leadforge", userId: user.id },
+    });
+    expect(membershipCountAfterSecond).toBe(1); // não duplicou na 2ª chamada
   });
 
   it("2. Tenant 'leadforge' reparado previamente não duplica", async () => {

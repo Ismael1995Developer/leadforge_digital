@@ -46,6 +46,8 @@ model User {
   roles               UserSpaceRole[]
   tenantMemberships   TenantMembership[]
   activeTimerSessions TaskActiveSession[]
+  activityAlerts      UserActivityAlert[]
+  notifications       Notification[]
 }
 
 // ---------- SAAS / MULTI-TENANT ----------
@@ -142,6 +144,93 @@ model WorkSchedule {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, space])
+}
+
+// Config do monitor de "usuário em jornada sem atividade" (Fase 10),
+// 1 linha por tenant+espaço — mesmo padrão de WaInboxSettings (não é campo
+// da WorkSchedule individual: é um parâmetro OPERACIONAL do Space, igual
+// firstResponseSlaMinutes já é pra atendimento). toleranceMinutes = quanto
+// tempo dentro da jornada, sem timer HUMAN ativo, até considerar ausência.
+model ActivityMonitorSettings {
+  id               String   @id @default(cuid())
+  tenantId         String   @default("leadforge")
+  space            String
+  toleranceMinutes Int      @default(15)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([tenantId, space])
+}
+
+// Estado anti-spam do monitor de atividade (Fase 10) — só existe uma linha
+// enquanto o colaborador está OCIOSO ou já foi LEMBRADO; é apagada assim que
+// ele volta a estar ativo (ACTIVE = ausência de linha — sem enum de status,
+// o estado é 100% inferido da existência da linha + `remindedAt`):
+//   sem linha            → ACTIVE
+//   linha, remindedAt=null → IDLE (detectado, ainda não lembrado)
+//   linha, remindedAt≠null → REMINDED (já lembrado — próxima varredura não
+//                             dispara de novo, só confirma o estado)
+// `idleSince` é carimbada na 1ª detecção e NUNCA sobrescrita enquanto a
+// linha existir (mesmo princípio de Task.startedAt) — é o que ancora
+// `minutesIdle` de forma estável entre execuções do cron.
+model UserActivityAlert {
+  id         String    @id @default(cuid())
+  tenantId   String    @default("leadforge")
+  userId     String
+  space      String
+  idleSince  DateTime
+  remindedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId, space])
+}
+
+// Central de Notificações persistente (Fase 11) — evento já traduzido em algo
+// que o destinatário lê no painel (ver src/lib/notificacoes). Registro
+// append-only: nunca é editado, só marcado como lido (`readAt`) ou apagado
+// via retenção. Mesmo padrão de tabela de evento de CommercialFlowEvent
+// (tenantId + space + type + metadata Json?), mas com destinatário
+// (`userId`) porque é notificação PESSOAL, não trilha compartilhada.
+model Notification {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String
+  userId   String // destinatário — nunca escolhido pelo client, sempre o usuário autenticado
+  // Tipo do evento de origem (ex.: "task.activity_missing") — string livre,
+  // mesmo padrão de CommercialFlowEvent.type, pra não exigir migration a
+  // cada novo tipo de evento (lista de tipos futuros é aberta, ver briefing).
+  type    String
+  title   String // texto puro, nunca HTML (renderizado como texto na UI)
+  message String // idem — texto puro
+
+  // Entidade relacionada, pra navegação ao clicar (ex.: entityType "task",
+  // entityId = Task.id) — ambos opcionais porque nem todo tipo de evento
+  // aponta pra uma entidade (ex.: um aviso genérico de sistema).
+  entityType String?
+  entityId   String?
+  // Contexto estruturado adicional, JÁ sanitizado antes de gravar (nunca PII
+  // desnecessária — mesma disciplina de TechnicalLogEvent.metadata).
+  metadata   Json?
+
+  // Idempotência garantida NO BANCO (não só em código): chave determinística
+  // da ocorrência de origem, ex. "task.activity_missing:userId:space:idleSinceISO".
+  // Nullable porque nem todo tipo de notificação futura precisa de dedup
+  // (Postgres permite múltiplos NULL num índice único — só valores não-nulos
+  // colidem), mas quem tem chave de ocorrência natural DEVE preenchê-la.
+  dedupKey String?
+
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, dedupKey])
+  @@index([userId, readAt, createdAt])
+  @@index([space, createdAt])
+  @@index([type, createdAt])
 }
 
 // Token de redefinição de senha (Fase 2 — login seguro).

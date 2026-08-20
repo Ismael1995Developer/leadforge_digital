@@ -32,6 +32,7 @@ import { SignOutButton } from "@/components/panel/SignOutButton";
 import { CommandPalette } from "@/components/panel/CommandPalette";
 import { PaletteHint } from "@/components/panel/PaletteHint";
 import { SpaceSwitcher } from "@/components/panel/SpaceSwitcher";
+import { NotificationBell } from "@/components/panel/notificacoes/NotificationBell";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useWhatsApp } from "@/components/panel/whatsapp/WhatsAppProvider";
 import {
@@ -287,13 +288,21 @@ export function PanelShell({
    */
   const conteudoSidebar = (compacta: boolean) => (
     <div className="flex h-full flex-col">
-      {/* Produto + seletor de espaço */}
+      {/* Produto + sino de notificações + seletor de espaço */}
       <div className="border-b border-white/5 p-3">
-        {!compacta && (
-          <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-widest text-navy-100/30">
-            LeadForge <span className="text-navy-100/50">OS</span>
-          </p>
-        )}
+        <div
+          className={cn(
+            "mb-2 flex items-center",
+            compacta ? "justify-center" : "justify-between px-1",
+          )}
+        >
+          {!compacta && (
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-navy-100/30">
+              LeadForge <span className="text-navy-100/50">OS</span>
+            </p>
+          )}
+          <NotificationBell compact={compacta} />
+        </div>
         {compacta ? (
           <p
             className="text-center text-sm font-bold text-navy-100/50"

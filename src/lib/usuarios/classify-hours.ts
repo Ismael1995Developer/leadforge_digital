@@ -201,6 +201,83 @@ function subtractIntervals(
   return segments;
 }
 
+/** Motivo de estar fora da janela efetiva de trabalho — usado pelo monitor
+ *  de atividade (Fase 10) pra distinguir "fora do expediente"/"break"/"dia
+ *  não útil" (nenhum dos três conta como ausência) de fato dentro da janela. */
+export type ScheduleWindowReason =
+  | "off-day"
+  | "before-start"
+  | "after-end"
+  | "break";
+
+export interface ScheduleWindowResult {
+  withinWindow: boolean;
+  reason: ScheduleWindowReason | null;
+}
+
+/**
+ * `isWithinWorkWindow` (schedule.ts) lê `now.getDay()/getHours()` — hora
+ * LOCAL DO PROCESSO que roda o código, correta só quando quem chama já está
+ * no fuso do usuário (o cliente, no navegador dele). No servidor (cron), o
+ * processo roda no fuso do host, quase nunca o mesmo da jornada configurada
+ * — por isso esta função IGNORA a hora local do processo e usa `zonedDate`/
+ * `zonedTimeToUtc` acima (mesma técnica de `classifyHumanSeconds`) para
+ * avaliar `instant` no fuso PRÓPRIO de `snapshot.timezone`. Mesma regra de
+ * negócio de `isWithinWorkWindow`/`offWindowReason`, mas timezone-correta
+ * pra uso no backend (ver lib/tarefas/activity-monitor.ts).
+ */
+export function evaluateScheduleWindow(
+  instant: Date,
+  snapshot: ScheduleSnapshot,
+): ScheduleWindowResult {
+  const { year, month, day, weekday } = zonedDate(instant, snapshot.timezone);
+  if (!snapshot.workDays.includes(weekday)) {
+    return { withinWindow: false, reason: "off-day" };
+  }
+
+  const workStartMin = hmToMinutes(snapshot.workStart);
+  const workEndMin = hmToMinutes(snapshot.workEnd);
+  if (
+    !Number.isFinite(workStartMin) ||
+    !Number.isFinite(workEndMin) ||
+    workEndMin <= workStartMin
+  ) {
+    // Sem horário válido → mesma regra de isWithinWorkWindow: não interfere.
+    return { withinWindow: true, reason: null };
+  }
+
+  const winStart = zonedTimeToUtc(
+    year,
+    month,
+    day,
+    workStartMin,
+    snapshot.timezone,
+  );
+  const winEnd = zonedTimeToUtc(
+    year,
+    month,
+    day,
+    workEndMin,
+    snapshot.timezone,
+  );
+  if (instant < winStart)
+    return { withinWindow: false, reason: "before-start" };
+  if (instant >= winEnd) return { withinWindow: false, reason: "after-end" };
+
+  for (const b of snapshot.breaks) {
+    const bs = hmToMinutes(b.start);
+    const be = hmToMinutes(b.end);
+    if (!Number.isFinite(bs) || !Number.isFinite(be) || be <= bs) continue;
+    const bStart = zonedTimeToUtc(year, month, day, bs, snapshot.timezone);
+    const bEnd = zonedTimeToUtc(year, month, day, be, snapshot.timezone);
+    if (instant >= bStart && instant < bEnd) {
+      return { withinWindow: false, reason: "break" };
+    }
+  }
+
+  return { withinWindow: true, reason: null };
+}
+
 /**
  * Classifica um intervalo HUMAN [startedAt, endedAt) contra a jornada
  * efetiva (`snapshot`) vigente NO MOMENTO DO START daquela sessão.

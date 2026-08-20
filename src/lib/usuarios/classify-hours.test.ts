@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { classifyHumanSeconds, type ScheduleSnapshot } from "./classify-hours";
+import {
+  classifyHumanSeconds,
+  evaluateScheduleWindow,
+  type ScheduleSnapshot,
+} from "./classify-hours";
 
 /**
  * Helper: instante UTC correspondente a um horário de parede em
@@ -179,5 +183,94 @@ describe("classifyHumanSeconds — Fase 8.5", () => {
 
     expect(result.regularSeconds).toBe(0);
     expect(result.overtimeSeconds).toBe(3600);
+  });
+});
+
+describe("evaluateScheduleWindow — Fase 10 (monitor de atividade)", () => {
+  it("dentro da janela (segunda 10:00, jornada 08:00-17:30) → withinWindow true", () => {
+    const result = evaluateScheduleWindow(
+      spInstant(...MONDAY, 10, 0),
+      baseSnapshot(),
+    );
+    expect(result).toEqual({ withinWindow: true, reason: null });
+  });
+
+  it("antes do início (segunda 07:00) → before-start", () => {
+    const result = evaluateScheduleWindow(
+      spInstant(...MONDAY, 7, 0),
+      baseSnapshot(),
+    );
+    expect(result).toEqual({ withinWindow: false, reason: "before-start" });
+  });
+
+  it("depois do fim (segunda 18:00, jornada até 17:30) → after-end", () => {
+    const result = evaluateScheduleWindow(
+      spInstant(...MONDAY, 18, 0),
+      baseSnapshot(),
+    );
+    expect(result).toEqual({ withinWindow: false, reason: "after-end" });
+  });
+
+  it("durante o break configurado → break", () => {
+    const snapshot = baseSnapshot({
+      breaks: [{ start: "12:00", end: "13:00", label: "Almoço" }],
+    });
+    const result = evaluateScheduleWindow(
+      spInstant(...MONDAY, 12, 30),
+      snapshot,
+    );
+    expect(result).toEqual({ withinWindow: false, reason: "break" });
+  });
+
+  it("logo no início/fim do break (bordas) — início inclusivo, fim exclusivo", () => {
+    const snapshot = baseSnapshot({
+      breaks: [{ start: "12:00", end: "13:00", label: "Almoço" }],
+    });
+    expect(
+      evaluateScheduleWindow(spInstant(...MONDAY, 12, 0), snapshot).reason,
+    ).toBe("break");
+    expect(
+      evaluateScheduleWindow(spInstant(...MONDAY, 13, 0), snapshot)
+        .withinWindow,
+    ).toBe(true);
+  });
+
+  it("sábado (dia não útil) → off-day, mesmo dentro do range de horário", () => {
+    const result = evaluateScheduleWindow(
+      spInstant(...SATURDAY, 10, 0),
+      baseSnapshot(),
+    );
+    expect(result).toEqual({ withinWindow: false, reason: "off-day" });
+  });
+
+  it("workStart/workEnd inválidos (jornada não configurada de verdade) → withinWindow true (não interfere, mesma regra de isWithinWorkWindow)", () => {
+    const snapshot = baseSnapshot({
+      workStart: "not-a-time",
+      workEnd: "18:00",
+    });
+    const result = evaluateScheduleWindow(spInstant(...MONDAY, 3, 0), snapshot);
+    expect(result).toEqual({ withinWindow: true, reason: null });
+  });
+
+  it("timezone diferente do servidor: mesmo instante avaliado corretamente independente do TZ do processo/container", () => {
+    const snapshot = baseSnapshot(); // America/Sao_Paulo, 08:00-17:30
+    const insideInstant = spInstant(...MONDAY, 10, 0); // 10:00 em SP
+    const outsideInstant = spInstant(...MONDAY, 19, 0); // 19:00 em SP
+
+    const originalTz = process.env.TZ;
+    try {
+      // Fuso oposto extremo (UTC+14) — se a função dependesse do TZ do
+      // processo em vez de `snapshot.timezone` via Intl, o resultado mudaria.
+      process.env.TZ = "Pacific/Kiritimati";
+      expect(evaluateScheduleWindow(insideInstant, snapshot).withinWindow).toBe(
+        true,
+      );
+      expect(evaluateScheduleWindow(outsideInstant, snapshot)).toEqual({
+        withinWindow: false,
+        reason: "after-end",
+      });
+    } finally {
+      process.env.TZ = originalTz;
+    }
   });
 });

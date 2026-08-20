@@ -483,7 +483,12 @@ describe("Central de Notificações — emitActivityMissingEvent (Fase 11)", () 
     expect(n.readAt).toBeNull();
     expect(n.entityType).toBeNull();
     expect(n.entityId).toBeNull();
-    expect(n.metadata).toEqual({ minutesIdle: 16 }); // só o número, nada de nome/e-mail
+    // Só número + timestamp da ausência (pra Fase 13 revalidar antes de
+    // escalar por e-mail) — nada de nome/e-mail/telefone.
+    expect(n.metadata).toEqual({
+      minutesIdle: 16,
+      idleSince: t0.toISOString(),
+    });
     expect(n.dedupKey).toBe(
       `task.activity_missing:${user.id}:${SPACE}:${t0.toISOString()}`,
     );

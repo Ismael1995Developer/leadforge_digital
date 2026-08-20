@@ -152,12 +152,18 @@ model WorkSchedule {
 // firstResponseSlaMinutes já é pra atendimento). toleranceMinutes = quanto
 // tempo dentro da jornada, sem timer HUMAN ativo, até considerar ausência.
 model ActivityMonitorSettings {
-  id               String   @id @default(cuid())
-  tenantId         String   @default("leadforge")
-  space            String
-  toleranceMinutes Int      @default(15)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id                String   @id @default(cuid())
+  tenantId          String   @default("leadforge")
+  space             String
+  toleranceMinutes  Int      @default(15)
+  // Fase 13 — escalada por e-mail: minutos de ausência (contados a partir da
+  // Notification já criada, não do início da ausência) até o canal EMAIL
+  // tentar entregar. Deliberadamente SEPARADO de toleranceMinutes — o e-mail
+  // é mais "caro" socialmente que o alerta interno, por isso tem sua própria
+  // folga antes de escalar.
+  emailAfterMinutes Int      @default(30)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@unique([tenantId, space])
 }
@@ -202,9 +208,9 @@ model Notification {
   // Tipo do evento de origem (ex.: "task.activity_missing") — string livre,
   // mesmo padrão de CommercialFlowEvent.type, pra não exigir migration a
   // cada novo tipo de evento (lista de tipos futuros é aberta, ver briefing).
-  type    String
-  title   String // texto puro, nunca HTML (renderizado como texto na UI)
-  message String // idem — texto puro
+  type     String
+  title    String // texto puro, nunca HTML (renderizado como texto na UI)
+  message  String // idem — texto puro
 
   // Entidade relacionada, pra navegação ao clicar (ex.: entityType "task",
   // entityId = Task.id) — ambos opcionais porque nem todo tipo de evento
@@ -225,12 +231,56 @@ model Notification {
   readAt    DateTime?
   createdAt DateTime  @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
 
   @@unique([tenantId, dedupKey])
   @@index([userId, readAt, createdAt])
   @@index([space, createdAt])
   @@index([type, createdAt])
+}
+
+// Canal de entrega externo de uma Notification (Fase 13) — só EMAIL por
+// enquanto; Telegram/Web Push entram como novos valores do enum quando
+// existirem, sem precisar de outra tabela.
+enum NotificationChannel {
+  EMAIL
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+// Estado de entrega POR CANAL de uma Notification — deliberadamente uma
+// entidade separada (não campos `emailSentAt`/`emailStatus` direto em
+// Notification): a MESMA Notification pode um dia ter Telegram + e-mail,
+// cada um com seu próprio status/tentativas/erro, sem a tabela de eventos
+// virar uma coleção de colunas por canal. Idempotência garantida no banco
+// pelo índice único (notificationId, channel) — no máximo 1 linha de
+// entrega por Notification+canal; "criar/claim" é literalmente tentar criar
+// essa linha e tratar P2002 como "outro processo já está cuidando disso".
+model NotificationDelivery {
+  id             String                     @id @default(cuid())
+  notificationId String
+  channel        NotificationChannel
+  status         NotificationDeliveryStatus @default(PENDING)
+  // Tentativas de envio já feitas — usado pro limite de retry (Fase 13: 3).
+  attempts       Int                        @default(0)
+  attemptedAt    DateTime?
+  deliveredAt    DateTime?
+  // Mensagem de erro CURTA da última tentativa — nunca o payload completo
+  // nem credenciais (mesma disciplina de TechnicalLogEvent.sanitizedStack).
+  error          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, channel])
+  @@index([channel, status])
 }
 
 // Token de redefinição de senha (Fase 2 — login seguro).

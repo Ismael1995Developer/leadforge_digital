@@ -14,7 +14,12 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma, Notification } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type {
+  Notification,
+  NotificationChannel,
+  NotificationDelivery,
+} from "@prisma/client";
 import { NotFoundError } from "@/lib/api-errors";
 import type {
   CreateNotificationInput,
@@ -163,4 +168,126 @@ export async function markAllNotificationsRead(
     data: { readAt: new Date() },
   });
   return { count: result.count };
+}
+
+// ---------------------------------------------------------------------------
+// Entrega por canal (Fase 13) — `NotificationDelivery` é deliberadamente uma
+// entidade separada de `Notification` (não campos `emailSentAt`/`emailStatus`
+// direto nela): cada canal (hoje só EMAIL) tem seu próprio status/tentativas/
+// erro, sem a tabela de notificações virar uma coleção de colunas por canal
+// à medida que novos canais (Telegram, Web Push) forem chegando.
+// ---------------------------------------------------------------------------
+
+/**
+ * Notificações elegíveis pra um canal: mais velhas que `createdBefore`, do
+ * tipo/Space pedidos, e que AINDA NÃO têm uma entrega desse canal concluída
+ * com sucesso nem esgotada (`SENT`, ou `FAILED` com `attempts >= maxAttempts`).
+ * Uma notificação SEM nenhuma linha de entrega ainda (nunca tentada) também é
+ * elegível, por definição de `deliveries: { none: ... } `.
+ */
+export async function findEligibleNotificationsForChannel(params: {
+  space: string;
+  type: string;
+  channel: NotificationChannel;
+  createdBefore: Date;
+  maxAttempts: number;
+}): Promise<Notification[]> {
+  return prisma.notification.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space: params.space,
+      type: params.type,
+      createdAt: { lte: params.createdBefore },
+      deliveries: {
+        none: {
+          channel: params.channel,
+          OR: [
+            { status: "SENT" },
+            { status: "FAILED", attempts: { gte: params.maxAttempts } },
+          ],
+        },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
+/**
+ * Cria (ou recupera, se já existir) a linha de entrega do canal — é o
+ * "claim" idempotente: o índice único `(notificationId, channel)` garante
+ * que só UMA linha existe por Notification+canal, mesmo com duas execuções
+ * concorrentes tentando processar a MESMA notificação ao mesmo tempo (a
+ * perdedora do `create` recebe P2002 e simplesmente lê o que a vencedora já
+ * criou, em vez de tentar de novo por conta própria).
+ */
+export async function claimDelivery(
+  notificationId: string,
+  channel: NotificationChannel,
+): Promise<NotificationDelivery> {
+  try {
+    return await prisma.notificationDelivery.create({
+      data: { notificationId, channel },
+    });
+  } catch (err) {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      const existing = await prisma.notificationDelivery.findUnique({
+        where: { notificationId_channel: { notificationId, channel } },
+      });
+      if (existing) return existing;
+    }
+    throw err;
+  }
+}
+
+export async function markDeliverySent(id: string): Promise<void> {
+  await prisma.notificationDelivery.update({
+    where: { id },
+    data: {
+      status: "SENT",
+      deliveredAt: new Date(),
+      attemptedAt: new Date(),
+      error: null,
+    },
+  });
+}
+
+/** Falha recuperável (ex.: SMTP fora do ar) — soma 1 tentativa, mantém FAILED
+ *  disponível pra retry até `maxAttempts` (a query de elegibilidade decide
+ *  quando parar, não esta função). */
+export async function markDeliveryFailed(
+  id: string,
+  error: string,
+): Promise<void> {
+  await prisma.notificationDelivery.update({
+    where: { id },
+    data: {
+      status: "FAILED",
+      attemptedAt: new Date(),
+      error,
+      attempts: { increment: 1 },
+    },
+  });
+}
+
+/** Falha PERMANENTE e conhecida de antemão (usuário sem e-mail/inativo) —
+ *  já nasce com as tentativas esgotadas: retry não adianta nada até um admin
+ *  corrigir o cadastro, então não vale gastar os próximos ciclos do cron
+ *  tentando de novo (Regra 4 do briefing: não é falha sistêmica). */
+export async function markDeliveryUndeliverable(
+  id: string,
+  error: string,
+  maxAttempts: number,
+): Promise<void> {
+  await prisma.notificationDelivery.update({
+    where: { id },
+    data: {
+      status: "FAILED",
+      attemptedAt: new Date(),
+      error,
+      attempts: maxAttempts,
+    },
+  });
 }

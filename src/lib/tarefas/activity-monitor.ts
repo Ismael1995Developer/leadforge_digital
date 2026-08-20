@@ -46,8 +46,12 @@ export const DEFAULT_TOLERANCE_MINUTES = 15;
 // por tenant+espaço, upsert — ver ActivityMonitorSettings no schema).
 // ---------------------------------------------------------------------------
 
+/** Minutos de escalada por e-mail (Fase 13) quando o Space não configurou o próprio. */
+export const DEFAULT_EMAIL_AFTER_MINUTES = 30;
+
 export interface ActivityMonitorConfig {
   toleranceMinutes: number;
+  emailAfterMinutes: number;
 }
 
 export async function getActivityMonitorSettings(
@@ -58,19 +62,32 @@ export async function getActivityMonitorSettings(
   });
   return {
     toleranceMinutes: row?.toleranceMinutes ?? DEFAULT_TOLERANCE_MINUTES,
+    emailAfterMinutes: row?.emailAfterMinutes ?? DEFAULT_EMAIL_AFTER_MINUTES,
   };
 }
 
 export async function upsertActivityMonitorSettings(
   space: SpaceId,
   toleranceMinutes: number,
+  emailAfterMinutes?: number,
 ): Promise<ActivityMonitorConfig> {
   const row = await prisma.activityMonitorSettings.upsert({
     where: { tenantId_space: { tenantId: TENANT_ID, space } },
-    create: { tenantId: TENANT_ID, space, toleranceMinutes },
-    update: { toleranceMinutes },
+    create: {
+      tenantId: TENANT_ID,
+      space,
+      toleranceMinutes,
+      ...(emailAfterMinutes !== undefined && { emailAfterMinutes }),
+    },
+    update: {
+      toleranceMinutes,
+      ...(emailAfterMinutes !== undefined && { emailAfterMinutes }),
+    },
   });
-  return { toleranceMinutes: row.toleranceMinutes };
+  return {
+    toleranceMinutes: row.toleranceMinutes,
+    emailAfterMinutes: row.emailAfterMinutes,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -147,7 +164,11 @@ export async function emitActivityMissingEvent(
     type: event.type,
     title: "Sem atividade registrada",
     message: `Você está em sua jornada e está há ${event.minutesIdle} minutos sem uma tarefa em andamento.`,
-    metadata: { minutesIdle: event.minutesIdle },
+    // `idleSince` fica em metadata (além do dedupKey) pra Fase 13 (escalada
+    // por e-mail) poder checar, no momento do envio, se o `UserActivityAlert`
+    // ainda é ESTE mesmo episódio de ausência (ver lib/notificacoes/emailDelivery.ts)
+    // sem precisar reinterpretar a string do dedupKey.
+    metadata: { minutesIdle: event.minutesIdle, idleSince: event.idleSince },
     dedupKey: buildActivityMissingDedupKey(event),
   });
 }

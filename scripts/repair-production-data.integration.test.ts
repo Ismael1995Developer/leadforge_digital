@@ -1,0 +1,305 @@
+/**
+ * Teste de INTEGRAÇÃO contra o Postgres real de desenvolvimento — mesma
+ * exceção documentada em `../src/lib/tarefas/repository.timer.integration.test.ts`.
+ *
+ * Cobre o repair de produção (scripts/repair-production-data.ts): idempotência
+ * (rodar duas vezes não duplica nem re-toca dado já reconciliado), guarda de
+ * "não sobrescrever" em campos que outra coisa já preencheu, o caso do
+ * SitePackage desconhecido (placements nunca inventado), interrupção do
+ * `--apply` quando uma fase falha, e que `--check` nunca escreve.
+ *
+ * Como rodar localmente:
+ *   docker compose -f docker-compose.dev.yml up -d postgres
+ *   npx prisma migrate deploy
+ *   npm run test -- repair-production-data.integration
+ */
+import { randomUUID } from "crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { prisma } from "@/lib/prisma";
+import { runRepair, PHASES, type PhaseDef } from "./repair-production-data";
+
+const createdUserIds: string[] = [];
+const createdTenantIds: string[] = [];
+const createdWaInboxConversationIds: string[] = [];
+const createdWaMessageIds: string[] = [];
+const createdSitePackageIds: string[] = [];
+const createdTaskIds: string[] = [];
+
+afterEach(async () => {
+  const sitePackageIds = createdSitePackageIds.splice(0);
+  if (sitePackageIds.length) {
+    await prisma.sitePackage.deleteMany({
+      where: { id: { in: sitePackageIds } },
+    });
+  }
+
+  const waMessageIds = createdWaMessageIds.splice(0);
+  if (waMessageIds.length) {
+    await prisma.waMessage.deleteMany({ where: { id: { in: waMessageIds } } });
+  }
+
+  const waInboxConversationIds = createdWaInboxConversationIds.splice(0);
+  if (waInboxConversationIds.length) {
+    await prisma.waInboxConversation.deleteMany({
+      where: { id: { in: waInboxConversationIds } },
+    });
+  }
+
+  const taskIds = createdTaskIds.splice(0);
+  if (taskIds.length) {
+    await prisma.taskTimeEntry.deleteMany({
+      where: { taskId: { in: taskIds } },
+    });
+    await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
+  }
+
+  const userIds = createdUserIds.splice(0);
+  if (userIds.length) {
+    await prisma.tenantMembership.deleteMany({
+      where: { userId: { in: userIds } },
+    });
+    for (const id of userIds) {
+      await prisma.user.delete({ where: { id } }).catch(() => {});
+    }
+  }
+
+  const tenantIds = createdTenantIds.splice(0);
+  if (tenantIds.length) {
+    await prisma.channelAccount.deleteMany({
+      where: { tenantId: { in: tenantIds } },
+    });
+    await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
+  }
+});
+
+async function createTestUser() {
+  const user = await prisma.user.create({
+    data: {
+      email: `repair-${randomUUID()}@example.com`,
+      password: "hash-de-teste-nao-real",
+      name: "Usuário de teste (repair)",
+      role: "colaborador",
+      spaces: ["marketing"],
+    },
+  });
+  createdUserIds.push(user.id);
+  return user;
+}
+
+describe("repair de produção — idempotência geral", () => {
+  it("1. segunda execução de --apply é no-op (nenhuma fase afeta linha nenhuma)", async () => {
+    // Garante que a 1ª chamada tem trabalho real a fazer (senão o teste não
+    // provaria nada) — cria um usuário sem TenantMembership.
+    await createTestUser();
+
+    const first = await runRepair("apply");
+    expect(first.failedAt).toBeUndefined();
+
+    const second = await runRepair("apply");
+    expect(second.failedAt).toBeUndefined();
+    for (const outcome of second.outcomes) {
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.affected).toBe(0);
+      expect(outcome.before).toBe(outcome.after);
+    }
+  });
+
+  it("2. Tenant 'leadforge' reparado previamente não duplica", async () => {
+    await prisma.tenant.upsert({
+      where: { id: "leadforge" },
+      update: {},
+      create: { id: "leadforge", slug: "leadforge", name: "LeadForge" },
+    });
+
+    await runRepair("apply");
+
+    const count = await prisma.tenant.count({ where: { id: "leadforge" } });
+    expect(count).toBe(1);
+  });
+
+  it("3. dado já reconciliado não é sobrescrito (SLA de WaInboxConversation)", async () => {
+    const tenantId = `repair-test-${randomUUID()}`;
+    const space = `space-${randomUUID()}`;
+    const chatJid = `55999${Date.now()}@s.whatsapp.net`;
+    await prisma.tenant.create({
+      data: { id: tenantId, slug: tenantId, name: "Tenant de teste" },
+    });
+    createdTenantIds.push(tenantId);
+
+    const sentinel = new Date("2020-01-01T00:00:00.000Z");
+    const conversation = await prisma.waInboxConversation.create({
+      data: { tenantId, space, chatJid, firstInboundAt: sentinel },
+    });
+    createdWaInboxConversationIds.push(conversation.id);
+
+    // Mensagem inbound que, se a fase recalculasse, geraria um firstInboundAt
+    // BEM diferente do sentinel gravado acima.
+    const chat = await prisma.waChat.create({
+      data: { tenantId, space, jid: chatJid, name: "Contato de teste" },
+    });
+    const message = await prisma.waMessage.create({
+      data: {
+        tenantId,
+        space,
+        chatRowId: chat.id,
+        chatJid,
+        waMessageId: randomUUID(),
+        fromMe: false,
+        timestamp: new Date(),
+        text: "oi",
+        type: "text",
+      },
+    });
+    createdWaMessageIds.push(message.id);
+
+    await runRepair("apply");
+
+    const reloaded = await prisma.waInboxConversation.findUnique({
+      where: { id: conversation.id },
+    });
+    expect(reloaded?.firstInboundAt?.toISOString()).toBe(
+      sentinel.toISOString(),
+    );
+
+    await prisma.waChat.delete({ where: { id: chat.id } }).catch(() => {});
+  });
+
+  it("4. SitePackage desconhecido nunca recebe placement inventado", async () => {
+    const tenantId = `repair-test-${randomUUID()}`;
+    const space = `space-${randomUUID()}`;
+    await prisma.tenant.create({
+      data: { id: tenantId, slug: tenantId, name: "Tenant de teste" },
+    });
+    createdTenantIds.push(tenantId);
+
+    const unknown = await prisma.sitePackage.create({
+      data: {
+        tenantId,
+        space,
+        category: "PACOTES_DIGITAIS",
+        name: "Pacote desconhecido de teste",
+        slug: `desconhecido-${randomUUID()}`,
+        ctaLabel: "Solicitar proposta",
+        placements: [],
+      },
+    });
+    createdSitePackageIds.push(unknown.id);
+
+    await runRepair("apply");
+
+    const reloaded = await prisma.sitePackage.findUnique({
+      where: { id: unknown.id },
+    });
+    expect(reloaded?.placements).toEqual([]);
+    expect(reloaded?.comboId).toBeNull();
+    expect(reloaded?.updatedAt.getTime()).toBe(unknown.updatedAt.getTime());
+  });
+
+  it("5. falha em uma fase interrompe --apply — fases seguintes não rodam", async () => {
+    const tenantId = `repair-test-${randomUUID()}`;
+    const space = `space-${randomUUID()}`;
+    await prisma.tenant.create({
+      data: { id: tenantId, slug: tenantId, name: "Tenant de teste" },
+    });
+    createdTenantIds.push(tenantId);
+
+    const task = await prisma.task.create({
+      data: { tenantId, space, title: "Tarefa de teste (repair)" },
+    });
+    createdTaskIds.push(task.id);
+    const user = await createTestUser();
+    const entry = await prisma.taskTimeEntry.create({
+      data: {
+        tenantId,
+        space,
+        taskId: task.id,
+        executor: "HUMAN",
+        seconds: 60,
+        startedAt: new Date(),
+        endedAt: new Date(),
+        createdById: user.id,
+      },
+    });
+
+    const brokenPhase: PhaseDef = {
+      id: "broken-phase-de-teste",
+      label: "Fase quebrada (só para este teste)",
+      gap: async () => 1,
+      apply: async () => {
+        throw new Error("falha proposital do teste");
+      },
+    };
+
+    const taskTimeEntryPhase = PHASES.find((p) => p.id === "task-time-entry")!;
+    const wellBehavedPhase = PHASES.find((p) => p.id === "wa-department")!;
+
+    const result = await runRepair("apply", {
+      phases: [wellBehavedPhase, brokenPhase, taskTimeEntryPhase],
+    });
+
+    expect(result.failedAt).toBe("broken-phase-de-teste");
+    expect(result.outcomes).toHaveLength(2); // a 3ª fase (task-time-entry) nunca roda
+    expect(result.outcomes[0].error).toBeUndefined();
+    expect(result.outcomes[1].error).toBe("falha proposital do teste");
+
+    // Prova concreta de que a fase seguinte (task-time-entry) não rodou:
+    // performedById continua null mesmo com createdById preenchido.
+    const reloaded = await prisma.taskTimeEntry.findUnique({
+      where: { id: entry.id },
+    });
+    expect(reloaded?.performedById).toBeNull();
+  });
+
+  it("6. --check nunca escreve — mesmo com gaps reais presentes", async () => {
+    const tenantId = `repair-test-${randomUUID()}`;
+    const space = `space-${randomUUID()}`;
+    await prisma.tenant.create({
+      data: { id: tenantId, slug: tenantId, name: "Tenant de teste" },
+    });
+    createdTenantIds.push(tenantId);
+
+    // Gap real (WaChat sem ChannelAccount correspondente) para garantir que
+    // a fase relevante tem algo a reportar durante o --check.
+    const chat = await prisma.waChat.create({
+      data: {
+        tenantId,
+        space,
+        jid: `check-${randomUUID()}@s.whatsapp.net`,
+        name: "Contato",
+      },
+    });
+
+    const before = {
+      channelAccounts: await prisma.channelAccount.count(),
+      contacts: await prisma.contact.count(),
+      conversations: await prisma.conversation.count(),
+      messages: await prisma.message.count(),
+      tenants: await prisma.tenant.count(),
+      tenantMemberships: await prisma.tenantMembership.count(),
+    };
+
+    const result = await runRepair("check");
+    expect(result.failedAt).toBeUndefined();
+    for (const outcome of result.outcomes) {
+      expect(outcome.affected).toBe(0);
+      expect(outcome.before).toBe(outcome.after);
+    }
+    // Ao menos uma fase deve ter detectado o gap real criado acima.
+    const channelPhase = result.outcomes.find(
+      (o) => o.phase === "channel-legacy",
+    );
+    expect(channelPhase && channelPhase.before).toBeGreaterThan(0);
+
+    const after = {
+      channelAccounts: await prisma.channelAccount.count(),
+      contacts: await prisma.contact.count(),
+      conversations: await prisma.conversation.count(),
+      messages: await prisma.message.count(),
+      tenants: await prisma.tenant.count(),
+      tenantMemberships: await prisma.tenantMembership.count(),
+    };
+    expect(after).toEqual(before);
+
+    await prisma.waChat.delete({ where: { id: chat.id } }).catch(() => {});
+  });
+});

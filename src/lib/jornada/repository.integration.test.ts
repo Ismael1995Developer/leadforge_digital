@@ -15,7 +15,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/spaces/server", async (importOriginal) => {
@@ -27,13 +27,25 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 });
 
 import { prisma } from "@/lib/prisma";
+import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getJornada } from "./repository";
+
+// `afterEach` abaixo chama `vi.restoreAllMocks()` — que também limpa a
+// resolução de um `vi.fn()` puro (não criado via `vi.spyOn`), não só spies.
+// Sem rearmar aqui, o 2º teste em diante (Fase 9.1: qualquer um que dispare
+// `getSchedule` dentro de `getJornada`) recebe `space: undefined` do mock
+// zerado e quebra a chave composta `userId_space` do WorkSchedule.
+beforeEach(() => {
+  vi.mocked(getActiveSpaceId).mockResolvedValue("marketing");
+});
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
 const DAY = "2026-03-10"; // dentro do intervalo consultado em todos os testes
+const NEXT_DAY = "2026-03-11";
 
 const createdTaskIds: string[] = [];
+const createdUserIds: string[] = [];
 
 async function createTestTask() {
   const task = await prisma.task.create({
@@ -45,6 +57,20 @@ async function createTestTask() {
   });
   createdTaskIds.push(task.id);
   return task;
+}
+
+async function createTestUser(name: string) {
+  const user = await prisma.user.create({
+    data: {
+      email: `jornada-${randomUUID()}@example.com`,
+      password: "hash-de-teste-nao-real",
+      name,
+      role: "colaborador",
+      spaces: ["marketing"],
+    },
+  });
+  createdUserIds.push(user.id);
+  return user;
 }
 
 interface EntryOverrides {
@@ -76,6 +102,12 @@ afterEach(async () => {
       where: { taskId: { in: taskIds } },
     });
     await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
+  }
+  const userIds = createdUserIds.splice(0);
+  if (userIds.length) {
+    for (const id of userIds) {
+      await prisma.user.delete({ where: { id } }).catch(() => {});
+    }
   }
   vi.restoreAllMocks();
 });
@@ -172,5 +204,414 @@ describe("getJornada — agregação regular × overtime × não classificado (F
 
     expect(result.humanRegularSeconds).toBe(3599);
     expect(result.humanOvertimeSeconds).toBe(1);
+  });
+});
+
+describe("getJornada — atribuição por performedById, não createdById (Fase 9.1)", () => {
+  it("1. lançamento manual do admin para outro colaborador aparece SÓ no colaborador, nunca no admin", async () => {
+    const task = await createTestTask();
+    const admin = await createTestUser("Admin Gestor");
+    const colaborador = await createTestUser("Colaborador Executor");
+
+    // Exatamente o que createManualTimeEntry grava quando um admin lança
+    // hora em nome de outro colaborador (lib/tarefas/repository.ts:893,902):
+    // createdById = quem registrou, performedById = quem executou.
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { regularSeconds: 3600, overtimeSeconds: 0 }),
+        origin: "MANUAL",
+        performedById: colaborador.id,
+        createdById: admin.id,
+      },
+    });
+
+    const colaboradorReport = await getJornada(DAY, DAY, colaborador.id);
+    expect(colaboradorReport.humanSeconds).toBe(3600);
+    expect(colaboradorReport.byUser.map((p) => p.userId)).toContain(
+      colaborador.id,
+    );
+
+    const adminReport = await getJornada(DAY, DAY, admin.id);
+    expect(adminReport.humanSeconds).toBe(0);
+    expect(adminReport.byUser).toHaveLength(0);
+  });
+
+  it("2. relatório individual traz o nome real do colaborador em byUser", async () => {
+    const task = await createTestTask();
+    const user = await createTestUser("Ismael Correia");
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { regularSeconds: 3600, overtimeSeconds: 0 }),
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+
+    const result = await getJornada(DAY, DAY, user.id);
+    expect(result.byUser).toHaveLength(1);
+    expect(result.byUser[0].userId).toBe(user.id);
+    expect(result.byUser[0].name).toBe("Ismael Correia");
+  });
+
+  it("3+4. 'todos os colaboradores' separa cada pessoa em byUser, e a soma de byUser bate com o total humano", async () => {
+    const task = await createTestTask();
+    const userA = await createTestUser("Maria Silva");
+    const userB = await createTestUser("João Souza");
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { regularSeconds: 7200, overtimeSeconds: 0 }),
+        seconds: 7200,
+        performedById: userA.id,
+        createdById: userA.id,
+      },
+    });
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { regularSeconds: 1800, overtimeSeconds: 0 }),
+        seconds: 1800,
+        performedById: userB.id,
+        createdById: userB.id,
+      },
+    });
+
+    const result = await getJornada(DAY, DAY); // sem userId = todos
+
+    expect(result.byUser).toHaveLength(2);
+    const a = result.byUser.find((p) => p.userId === userA.id);
+    const b = result.byUser.find((p) => p.userId === userB.id);
+    expect(a).toMatchObject({ name: "Maria Silva", totalSeconds: 7200 });
+    expect(b).toMatchObject({ name: "João Souza", totalSeconds: 1800 });
+
+    const sum = result.byUser.reduce((acc, p) => acc + p.totalSeconds, 0);
+    expect(sum).toBe(result.humanSeconds); // item 4 — sem entrada órfã aqui
+  });
+
+  it("5. sessões >150 não alteram agregados nem byUser — sessions[] é só uma vitrine capada", async () => {
+    const task = await createTestTask();
+    const user = await createTestUser("Colaborador Prolífico");
+    const COUNT = 155;
+    const base = new Date(`${DAY}T09:00:00.000Z`).getTime();
+    await prisma.taskTimeEntry.createMany({
+      data: Array.from({ length: COUNT }, (_, i) => ({
+        tenantId: TENANT_ID,
+        space: SPACE,
+        taskId: task.id,
+        executor: "HUMAN" as const,
+        seconds: 60,
+        startedAt: new Date(base + i * 60_000),
+        endedAt: new Date(base + i * 60_000 + 60_000),
+        regularSeconds: 60,
+        overtimeSeconds: 0,
+        performedById: user.id,
+        createdById: user.id,
+      })),
+    });
+
+    const result = await getJornada(DAY, DAY, user.id);
+
+    expect(result.sessionCount).toBe(COUNT); // agregados contam TODAS
+    expect(result.sessions.length).toBe(150); // vitrine capada
+    expect(result.humanSeconds).toBe(COUNT * 60);
+    expect(result.humanRegularSeconds).toBe(COUNT * 60);
+    const person = result.byUser.find((p) => p.userId === user.id);
+    expect(person?.totalSeconds).toBe(COUNT * 60);
+    expect(person?.sessionCount).toBe(COUNT);
+  });
+
+  it("10. IA/Sistema/Monitoramento continuam como categorias próprias, nunca aparecem em byUser", async () => {
+    const task = await createTestTask();
+    const user = await createTestUser("Colaborador Com Automação Ao Lado");
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { regularSeconds: 1000, overtimeSeconds: 0 }),
+        seconds: 1000,
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+    await prisma.taskTimeEntry.create({
+      data: { ...entryData(task.id, { executor: "AI" }), seconds: 2000 },
+    });
+    await prisma.taskTimeEntry.create({
+      data: { ...entryData(task.id, { executor: "SYSTEM" }), seconds: 900 },
+    });
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { executor: "MONITORING" }),
+        seconds: 300,
+      },
+    });
+
+    const result = await getJornada(DAY, DAY);
+
+    expect(result.byExecutor.find((e) => e.executor === "AI")?.seconds).toBe(
+      2000,
+    );
+    expect(
+      result.byExecutor.find((e) => e.executor === "SYSTEM")?.seconds,
+    ).toBe(900);
+    expect(
+      result.byExecutor.find((e) => e.executor === "MONITORING")?.seconds,
+    ).toBe(300);
+    expect(result.byUser).toHaveLength(1); // só o HUMAN atribuível
+    expect(result.assistedSeconds).toBe(2000 + 900 + 300);
+  });
+});
+
+describe("getJornada — timezone da pessoa, não do processo (Fase 9.1)", () => {
+  it("6. entrada perto da meia-noite em America/Sao_Paulo cai no dia LOCAL correto, não no dia UTC seguinte", async () => {
+    const task = await createTestTask();
+    const user = await createTestUser("Colaborador Noturno");
+    // 23:30 em São Paulo (UTC-3) = 02:30 UTC do dia SEGUINTE. Ninguém
+    // configurou WorkSchedule pra este usuário — getSchedule cai no default
+    // (America/Sao_Paulo), exatamente o fuso operacional real.
+    const startedAt = new Date("2026-03-10T23:30:00-03:00");
+    const endedAt = new Date("2026-03-10T23:45:00-03:00");
+    await prisma.taskTimeEntry.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        taskId: task.id,
+        executor: "HUMAN",
+        seconds: 900,
+        startedAt,
+        endedAt,
+        regularSeconds: 0,
+        overtimeSeconds: 900,
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+
+    const result = await getJornada(DAY, NEXT_DAY, user.id);
+    const day10 = result.byDay.find((d) => d.date === DAY);
+    const day11 = result.byDay.find((d) => d.date === NEXT_DAY);
+    expect(day10?.humanSeconds).toBe(900); // dia local (BRT) correto
+    expect(day11?.humanSeconds).toBe(0); // não vaza pro dia UTC seguinte
+  });
+
+  it("7. período de 1 dia não perde a entrada por causa da diferença UTC", async () => {
+    const task = await createTestTask();
+    const user = await createTestUser("Colaborador Noturno 2");
+    const startedAt = new Date("2026-03-10T23:30:00-03:00");
+    const endedAt = new Date("2026-03-10T23:45:00-03:00");
+    await prisma.taskTimeEntry.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        taskId: task.id,
+        executor: "HUMAN",
+        seconds: 900,
+        startedAt,
+        endedAt,
+        regularSeconds: 0,
+        overtimeSeconds: 900,
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+
+    // Pede SÓ o dia 10 (BRT) — uma janela em UTC ingênua ([2026-03-10T00:00Z,
+    // 2026-03-11T00:00Z)) excluiria esta entrada (02:30 UTC do dia 11).
+    const result = await getJornada(DAY, DAY, user.id);
+    expect(result.sessionCount).toBe(1);
+    expect(result.humanSeconds).toBe(900);
+  });
+});
+
+describe("getJornada — isolamento tenant/space (Fase 9.1)", () => {
+  it("8. entrada de outro space e de outro tenant nunca aparecem no relatório", async () => {
+    const task = await createTestTask(); // tenant "leadforge", space "marketing"
+    const user = await createTestUser("Colaborador Multiespaço");
+
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { regularSeconds: 1000, overtimeSeconds: 0 }),
+        seconds: 1000,
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+
+    // Outro SPACE, mesmo tenant.
+    const taskOtherSpace = await prisma.task.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        title: `Tarefa outro space ${randomUUID()}`,
+      },
+    });
+    createdTaskIds.push(taskOtherSpace.id);
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(taskOtherSpace.id, {
+          regularSeconds: 2000,
+          overtimeSeconds: 0,
+        }),
+        space: "solar",
+        seconds: 2000,
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+
+    // Outro TENANT, mesmo space (campo solto, sem FK — só testa o filtro).
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { regularSeconds: 3000, overtimeSeconds: 0 }),
+        tenantId: "outro-tenant",
+        seconds: 3000,
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+
+    const result = await getJornada(DAY, DAY, user.id);
+    expect(result.humanSeconds).toBe(1000); // só a entrada certa
+    expect(result.sessionCount).toBe(1);
+  });
+});
+
+describe("getJornada — meta semanal (Fase 9.2)", () => {
+  // A meta semanal é sempre a SEMANA ATUAL (agora real), independente do
+  // período [from,to] pedido — por isso as entries destes testes usam "agora"
+  // (não a constante DAY, fixa em 2026-03-10) e o período pedido é HOJE, só
+  // pra a mesma entry também aparecer em byUser (que só lista quem tem
+  // trabalho DENTRO do período pedido).
+  function todayStr(): string {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  async function createScheduleWithTarget(
+    userId: string,
+    space: string,
+    weeklyTargetMinutes: number | null,
+  ) {
+    await prisma.workSchedule.create({
+      data: {
+        userId,
+        space,
+        workDays: [0, 1, 2, 3, 4, 5, 6], // todo dia útil — evita flake perto da virada
+        workStart: "00:00",
+        workEnd: "23:59",
+        weeklyTargetMinutes,
+      },
+    });
+  }
+
+  it("relatório individual traz weeklyTargetMinutes/workedWeekMinutes/remainingMinutes/completionPercent/targetStatus corretos", async () => {
+    const task = await createTestTask();
+    const user = await createTestUser("Colaboradora com Meta");
+    await createScheduleWithTarget(user.id, SPACE, 44 * 60);
+
+    const startedAt = new Date(Date.now() - 30 * 60 * 1000);
+    const endedAt = new Date(Date.now() - 29 * 60 * 1000); // 60s
+    await prisma.taskTimeEntry.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        taskId: task.id,
+        executor: "HUMAN",
+        seconds: 60,
+        startedAt,
+        endedAt,
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+
+    const today = todayStr();
+    const result = await getJornada(today, today, user.id);
+
+    expect(result.weeklyTargetMinutes).toBe(2640);
+    expect(result.workedWeekMinutes).toBeGreaterThanOrEqual(1);
+    expect(result.remainingMinutes).toBe(2640 - result.workedWeekMinutes);
+    expect(result.completionPercent).toBe(
+      Math.round((result.workedWeekMinutes / 2640) * 100),
+    );
+    expect(result.targetStatus).not.toBe("NO_TARGET");
+
+    // O mesmo resumo aparece em byUser (usado em "Todos os colaboradores").
+    const person = result.byUser.find((p) => p.userId === user.id);
+    expect(person?.weeklyTargetMinutes).toBe(2640);
+    expect(person?.targetStatus).toBe(result.targetStatus);
+  });
+
+  it("sem WorkSchedule configurada → NO_TARGET, nunca inventa meta", async () => {
+    const task = await createTestTask();
+    const user = await createTestUser("Colaborador Sem Meta");
+    // Sem createScheduleWithTarget — getSchedule cai no default (sem meta).
+    await prisma.taskTimeEntry.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        taskId: task.id,
+        executor: "HUMAN",
+        seconds: 60,
+        startedAt: new Date(Date.now() - 60_000),
+        endedAt: new Date(),
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+
+    const today = todayStr();
+    const result = await getJornada(today, today, user.id);
+
+    expect(result.targetStatus).toBe("NO_TARGET");
+    expect(result.weeklyTargetMinutes).toBeNull();
+    expect(result.remainingMinutes).toBeNull();
+    expect(result.completionPercent).toBeNull();
+  });
+
+  it("8. isolamento por space — meta e horas de um space nunca vazam pro outro", async () => {
+    const taskMarketing = await createTestTask();
+    const taskSolar = await prisma.task.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        title: `Tarefa solar ${randomUUID()}`,
+      },
+    });
+    createdTaskIds.push(taskSolar.id);
+
+    const user = await createTestUser("Colaborador Dois Spaces");
+    await createScheduleWithTarget(user.id, "marketing", 20 * 60);
+    await createScheduleWithTarget(user.id, "solar", 50 * 60);
+
+    await prisma.taskTimeEntry.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "marketing",
+        taskId: taskMarketing.id,
+        executor: "HUMAN",
+        seconds: 60,
+        startedAt: new Date(Date.now() - 60_000),
+        endedAt: new Date(),
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+    // Muito mais tempo no OUTRO space — se vazasse, o teste pegaria.
+    await prisma.taskTimeEntry.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        taskId: taskSolar.id,
+        executor: "HUMAN",
+        seconds: 36_000, // 10h
+        startedAt: new Date(Date.now() - 120_000),
+        endedAt: new Date(Date.now() - 60_000),
+        performedById: user.id,
+        createdById: user.id,
+      },
+    });
+
+    const today = todayStr();
+    const result = await getJornada(today, today, user.id); // getActiveSpaceId mockado = "marketing"
+
+    expect(result.weeklyTargetMinutes).toBe(20 * 60); // meta do marketing, não 50h do solar
+    expect(result.workedWeekMinutes).toBeLessThan(60); // só o minuto do marketing, não as 10h do solar
   });
 });

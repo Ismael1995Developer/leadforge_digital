@@ -41,7 +41,45 @@ export function defaultSchedule(
     breaks: [{ start: "12:00", end: "13:00", label: "Almoço" }],
     autoPause: false,
     autoCloseAtEnd: true,
+    // Sem meta semanal por padrão (Fase 9.2) — só passa a existir quando
+    // alguém configura pelo painel, ou quando o backfill consegue derivar
+    // com segurança da grade diária já configurada.
+    weeklyTargetMinutes: null,
   };
+}
+
+/**
+ * Minutos semanais efetivos da GRADE DIÁRIA atual (workDays × janela menos
+ * breaks) — inteiro, sem float. Só usado para SUGERIR/backfillar
+ * `weeklyTargetMinutes` quando ainda não configurado (Fase 9.2); nunca
+ * recalculado automaticamente depois — grade e meta semanal são editadas
+ * separadamente, por decisão de produto. Retorna null quando a grade não é
+ * válida o suficiente pra derivar sem inventar valor (sem dia de trabalho,
+ * horário inválido/invertido, ou os breaks consomem o expediente inteiro).
+ */
+export function deriveWeeklyTargetMinutesFromGrid(s: {
+  workDays: number[];
+  workStart: string;
+  workEnd: string;
+  breaks: WorkBreak[];
+}): number | null {
+  if (s.workDays.length === 0) return null;
+
+  const start = hmToMinutes(s.workStart);
+  const end = hmToMinutes(s.workEnd);
+  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return null;
+
+  let breakMinutes = 0;
+  for (const b of sanitizeBreaks(s.breaks)) {
+    const bs = Math.max(start, hmToMinutes(b.start));
+    const be = Math.min(end, hmToMinutes(b.end));
+    if (be > bs) breakMinutes += be - bs;
+  }
+
+  const dailyMinutes = end - start - breakMinutes;
+  if (dailyMinutes <= 0) return null; // breaks consomem o expediente inteiro
+
+  return dailyMinutes * s.workDays.length;
 }
 
 /** IANA válido? (`Intl.DateTimeFormat` lança `RangeError` pra fuso desconhecido). */

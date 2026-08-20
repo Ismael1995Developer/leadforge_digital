@@ -16,6 +16,10 @@ const breakSchema = z.object({
   label: z.string().trim().max(40).default("Intervalo"),
 });
 
+/** Faixa segura de meta semanal (Fase 9.2): 1h a 80h — em minutos. */
+const MIN_WEEKLY_TARGET_MINUTES = 60;
+const MAX_WEEKLY_TARGET_MINUTES = 80 * 60;
+
 export const createUserSchema = z.object({
   name: z.string().trim().min(2, "Informe o nome").max(120),
   email: z.string().trim().email("E-mail inválido").max(180),
@@ -60,6 +64,16 @@ export const scheduleSchema = z.object({
     .optional(),
   autoPause: z.boolean().default(true),
   autoCloseAtEnd: z.boolean().default(true),
+  // Fase 9.2 — carga semanal (20h/40h/44h/50h/personalizado). Sempre
+  // presente no payload do HorarioModal: número (inteiro, 1h–80h em
+  // minutos) ou `null` explícito pra "sem meta" (campo vazio na UI limpa a
+  // meta, nunca preserva um valor antigo por omissão).
+  weeklyTargetMinutes: z
+    .number()
+    .int("Meta semanal deve ser um número inteiro de minutos")
+    .min(MIN_WEEKLY_TARGET_MINUTES, "Meta semanal mínima é 1h/semana")
+    .max(MAX_WEEKLY_TARGET_MINUTES, "Meta semanal máxima é 80h/semana")
+    .nullable(),
 });
 
 export type CreateUserInput = z.infer<typeof createUserSchema>;

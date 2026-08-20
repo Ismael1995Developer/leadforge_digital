@@ -18,6 +18,7 @@ import {
   Send,
   History,
   AlarmClockOff,
+  Target,
 } from "lucide-react";
 import { fmtDuration } from "@/lib/tarefas/time";
 import {
@@ -36,9 +37,32 @@ import type {
   JornadaDTO,
   JornadaDay,
   JornadaSession,
+  WeeklyTargetStatus,
 } from "@/lib/jornada/types";
 import type { UserDTO } from "@/lib/usuarios/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+
+/** Fase 9.2 — meta semanal: rótulo/cor por status (mesmo vocabulário do relatório). */
+const WEEKLY_STATUS_META: Record<
+  WeeklyTargetStatus,
+  { label: string; text: string; hex: string }
+> = {
+  NO_TARGET: { label: "Sem meta", text: "text-navy-100/50", hex: "#64748b" },
+  BELOW: { label: "Abaixo do ritmo", text: "text-amber-300", hex: "#fbbf24" },
+  ON_TRACK: { label: "No ritmo", text: "text-orange-300", hex: "#fb923c" },
+  COMPLETED: {
+    label: "Meta concluída",
+    text: "text-emerald-300",
+    hex: "#34d399",
+  },
+  EXCEEDED: { label: "Meta excedida", text: "text-sky-300", hex: "#38bdf8" },
+};
+
+/** "44h" quando exato, "44h 20min" quando não — minutos → texto (fmtDuration
+ *  trabalha em segundos). */
+function fmtMinutes(minutes: number): string {
+  return fmtDuration(minutes * 60);
+}
 
 // ----------------------------------------------------------------------------
 // Helpers de data (período)
@@ -264,6 +288,7 @@ export function JornadaView({
   const reportMeta = {
     personName: reportPersonName,
     kindLabel: inferReportKind(from, to),
+    spaceName: space.name,
   };
 
   const downloadReport = () => {
@@ -557,31 +582,91 @@ export function JornadaView({
             />
           </div>
 
-          {/* Distribuição por executor */}
+          {/* Meta semanal (Fase 9.2) — só quando a pessoa filtrada (própria
+              jornada ou colaborador selecionado pelo admin) tem meta
+              configurada; em "Todos os colaboradores" o resumo vem por
+              pessoa dentro de "Quem executou" logo abaixo. Sempre a semana
+              ATUAL, independente do período [from,to] escolhido acima. */}
+          {data.targetStatus !== "NO_TARGET" && (
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+              <h2 className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-white">
+                <Target className="h-4 w-4 text-orange-300" />
+                Meta semanal
+                <span
+                  className={`text-[11px] font-normal ${WEEKLY_STATUS_META[data.targetStatus].text}`}
+                >
+                  {WEEKLY_STATUS_META[data.targetStatus].label}
+                </span>
+              </h2>
+              <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-navy-100/60">
+                <span>
+                  Meta semanal:{" "}
+                  <span className="font-semibold text-white">
+                    {fmtMinutes(data.weeklyTargetMinutes ?? 0)}
+                  </span>
+                </span>
+                <span>
+                  Executado:{" "}
+                  <span className="font-semibold text-white">
+                    {fmtMinutes(data.workedWeekMinutes)}
+                  </span>
+                </span>
+                <span>
+                  Restante:{" "}
+                  <span className="font-semibold text-white">
+                    {fmtMinutes(data.remainingMinutes ?? 0)}
+                  </span>
+                </span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${Math.min(100, data.completionPercent ?? 0)}%`,
+                    backgroundColor: WEEKLY_STATUS_META[data.targetStatus].hex,
+                  }}
+                />
+              </div>
+              <p className="mt-1.5 text-right text-[11px] text-navy-100/50">
+                {data.completionPercent}% concluído
+              </p>
+            </div>
+          )}
+
+          {/* Distribuição por executor — pessoas reais (Fase 9.1: nunca mais
+              "Eu (humano)" genérico; "Todos os colaboradores" separa cada
+              uma) + IA/Sistema/Monitoramento como categorias próprias. */}
           <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
             <h2 className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-white">
               <ListChecks className="h-4 w-4 text-orange-300" />
               Quem executou
             </h2>
             <div className="space-y-3">
-              {data.byExecutor.map((row) => {
-                const m = EXECUTOR_META[row.executor as Executor];
+              {data.byUser.map((p) => {
+                const m = EXECUTOR_META.HUMAN;
                 const Icon = m.icon;
                 const pct =
                   data.totalSeconds > 0
-                    ? (row.seconds / data.totalSeconds) * 100
+                    ? (p.totalSeconds / data.totalSeconds) * 100
                     : 0;
+                const title = `Normal ${fmtDuration(p.regularSeconds)} · Extra ${fmtDuration(
+                  p.overtimeSeconds,
+                )}${
+                  p.unclassifiedSeconds > 0
+                    ? ` · Não classificado ${fmtDuration(p.unclassifiedSeconds)}`
+                    : ""
+                }`;
                 return (
-                  <div key={row.executor}>
+                  <div key={p.userId} title={title}>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span
                         className={`inline-flex items-center gap-1.5 ${m.text}`}
                       >
                         <Icon className="h-3.5 w-3.5" />
-                        {m.label}
+                        {p.name}
                       </span>
                       <span className="text-navy-100/60">
-                        {fmtDuration(row.seconds)}
+                        {fmtDuration(p.totalSeconds)}
                         <span className="ml-1.5 text-navy-100/30">
                           {Math.round(pct)}%
                         </span>
@@ -596,9 +681,64 @@ export function JornadaView({
                         }}
                       />
                     </div>
+                    {/* Resumo de meta semanal por pessoa (Fase 9.2) — é o
+                        que dá o "resumo por pessoa" em Todos os
+                        colaboradores; some quando a pessoa não tem meta. */}
+                    {p.targetStatus !== "NO_TARGET" && (
+                      <p
+                        className={`mt-0.5 text-[11px] ${WEEKLY_STATUS_META[p.targetStatus].text}`}
+                      >
+                        Meta {fmtMinutes(p.weeklyTargetMinutes ?? 0)} ·{" "}
+                        {p.completionPercent}% ·{" "}
+                        {WEEKLY_STATUS_META[p.targetStatus].label}
+                      </p>
+                    )}
                   </div>
                 );
               })}
+              {data.byExecutor
+                .filter((row) => row.executor !== "HUMAN")
+                .map((row) => {
+                  const m = EXECUTOR_META[row.executor as Executor];
+                  const Icon = m.icon;
+                  const pct =
+                    data.totalSeconds > 0
+                      ? (row.seconds / data.totalSeconds) * 100
+                      : 0;
+                  return (
+                    <div key={row.executor}>
+                      <div className="mb-1 flex items-center justify-between text-xs">
+                        <span
+                          className={`inline-flex items-center gap-1.5 ${m.text}`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {m.label}
+                        </span>
+                        <span className="text-navy-100/60">
+                          {fmtDuration(row.seconds)}
+                          <span className="ml-1.5 text-navy-100/30">
+                            {Math.round(pct)}%
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${pct}%`,
+                            backgroundColor: m.hex,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              {data.byUser.length === 0 &&
+                data.byExecutor.every((row) => row.seconds === 0) && (
+                  <p className="py-2 text-center text-xs text-navy-100/30">
+                    Nenhum tempo registrado neste período.
+                  </p>
+                )}
             </div>
           </div>
 

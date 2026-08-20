@@ -10,6 +10,8 @@ import {
   inferReportKind,
 } from "@/lib/jornada/report";
 import { sendEmail } from "@/lib/email";
+import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getSpace } from "@/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,9 +51,11 @@ export async function POST(req: NextRequest) {
     const targetUserId = me.role === "admin" ? userId || undefined : me.id;
 
     const dto = await getJornada(start, end, targetUserId);
+    const spaceName = getSpace(await getActiveSpaceId()).name;
     const meta = {
       personName: personName || (targetUserId ? "Colaborador" : "Equipe"),
       kindLabel: inferReportKind(start, end),
+      spaceName,
     };
 
     const result = await sendEmail({

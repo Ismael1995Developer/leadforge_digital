@@ -101,6 +101,7 @@ function wideScheduleInput(
     timezone: "America/Sao_Paulo",
     autoPause: true,
     autoCloseAtEnd: true,
+    weeklyTargetMinutes: null,
     ...overrides,
   };
 }

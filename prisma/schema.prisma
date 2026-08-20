@@ -34,11 +34,18 @@ model User {
   twoFactorEnabled     Boolean   @default(false)
   twoFactorSecret      String? // segredo TOTP CRIPTOGRAFADO (AES-256-GCM)
   twoFactorBackupCodes String[]  @default([]) // códigos de recuperação (bcrypt)
+  // Identidade do Telegram vinculada (Fase 14) — SEMPRE gravada pelo fluxo
+  // de vínculo com prova de posse (ver TelegramLinkToken/lib/telegram/link.ts),
+  // nunca aceita direto de um payload externo. Único: um chatId nunca aponta
+  // pra mais de um User. Nome/@username do Telegram NUNCA são a identidade —
+  // só este id numérico da conversa.
+  telegramChatId       String?   @unique
   lastLoginAt          DateTime? // último login bem-sucedido (null = nunca logou)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
   passwordResetTokens PasswordResetToken[]
+  telegramLinkTokens  TelegramLinkToken[]
   // Uma jornada POR ESPAÇO (Fase 8.4) — não é mais 1:1 com o usuário.
   schedules           WorkSchedule[]
   assignedTasks       Task[]               @relation("TaskAssignee")
@@ -139,6 +146,11 @@ model WorkSchedule {
   breaks         Json? // [{ start: "HH:MM", end: "HH:MM", label }]
   autoPause      Boolean  @default(true) // pausar cronômetros fora do expediente/intervalo
   autoCloseAtEnd Boolean  @default(true) // limitar a sessão ao fim do expediente (se esquecer aberto)
+  // Meta semanal de horas, em MINUTOS inteiros (Fase 9.2) — ex.: 44h = 2640.
+  // Null = sem meta configurada (nunca inventado). Independente da grade
+  // diária (workDays/workStart/workEnd/breaks) — editada separadamente, nunca
+  // recalculada automaticamente quando a grade muda.
+  weeklyTargetMinutes Int?
   updatedAt      DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -296,6 +308,42 @@ model PasswordResetToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// Código de vínculo User ↔ Telegram chatId (Fase 14) — mesmo padrão seguro
+// de PasswordResetToken (só o HASH do código fica gravado; o valor cru só
+// existe na resposta HTTP que o dono autenticado recebe uma vez). `attempts`
+// (Fase 15) é só OBSERVABILIDADE agora — quantas vezes este token exato foi
+// consultado — não é mais o que barra força bruta (um código digitado errado
+// nunca bate com nenhum hash, não há linha pra incrementar; ver
+// TelegramChatRateLimit, que é quem protege contra adivinhação).
+model TelegramLinkToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  attempts  Int       @default(0)
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Rate limit por chat do Telegram (Fase 15) — força bruta contra o código de
+// vínculo (tentar adivinhar QUALQUER código válido de QUALQUER usuário).
+// Persistente de propósito (não o limitador em memória de lib/rate-limit.ts):
+// o callback vem do N8N, potencialmente de fora do processo/instância atual,
+// e um restart de container não pode resetar a proteção. Uma linha por
+// chatId; a janela desliza sozinha — reseta na primeira falha registrada
+// depois dela já ter expirado (ver recordChatFailure em lib/telegram/link.ts).
+model TelegramChatRateLimit {
+  id          String   @id @default(cuid())
+  chatId      String   @unique
+  failCount   Int      @default(0)
+  windowStart DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 // ---------- CLIENTES (LeadForge OS — Fase 1) ----------

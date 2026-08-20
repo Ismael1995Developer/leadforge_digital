@@ -4,8 +4,12 @@ import { NextRequest } from "next/server";
 vi.mock("@/lib/tarefas/activity-monitor", () => ({
   runActivityMonitorSweep: vi.fn(),
 }));
+vi.mock("@/lib/jornada/weeklyTargetMonitor", () => ({
+  runWeeklyTargetMonitorSweep: vi.fn(),
+}));
 
 import { runActivityMonitorSweep } from "@/lib/tarefas/activity-monitor";
+import { runWeeklyTargetMonitorSweep } from "@/lib/jornada/weeklyTargetMonitor";
 import { POST } from "./route";
 
 const CRON_SECRET = "segredo-de-teste-nao-real";
@@ -13,6 +17,8 @@ const CRON_SECRET = "segredo-de-teste-nao-real";
 const sweepMock = runActivityMonitorSweep as unknown as ReturnType<
   typeof vi.fn
 >;
+const weeklyTargetSweepMock =
+  runWeeklyTargetMonitorSweep as unknown as ReturnType<typeof vi.fn>;
 
 function req(headers: Record<string, string> = {}): NextRequest {
   return new NextRequest("http://localhost/api/cron/tarefas-atividade", {
@@ -23,6 +29,12 @@ function req(headers: Record<string, string> = {}): NextRequest {
 
 beforeEach(() => {
   sweepMock.mockReset();
+  weeklyTargetSweepMock.mockReset();
+  weeklyTargetSweepMock.mockResolvedValue({
+    checked: 0,
+    notificationsSent: 0,
+    errors: [],
+  });
 });
 
 afterEach(() => {
@@ -39,6 +51,7 @@ describe("POST /api/cron/tarefas-atividade — proteção e resumo (Fase 10)", (
     expect(response.status).toBe(503);
     expect(body.error).toMatch(/CRON_SECRET/);
     expect(sweepMock).not.toHaveBeenCalled();
+    expect(weeklyTargetSweepMock).not.toHaveBeenCalled();
   });
 
   it("header ausente → 401, nunca roda a varredura", async () => {
@@ -50,6 +63,7 @@ describe("POST /api/cron/tarefas-atividade — proteção e resumo (Fase 10)", (
     expect(response.status).toBe(401);
     expect(body.error).toBe("Não autorizado.");
     expect(sweepMock).not.toHaveBeenCalled();
+    expect(weeklyTargetSweepMock).not.toHaveBeenCalled();
   });
 
   it("header errado → 401, nunca roda a varredura", async () => {
@@ -59,15 +73,21 @@ describe("POST /api/cron/tarefas-atividade — proteção e resumo (Fase 10)", (
 
     expect(response.status).toBe(401);
     expect(sweepMock).not.toHaveBeenCalled();
+    expect(weeklyTargetSweepMock).not.toHaveBeenCalled();
   });
 
-  it("header correto → roda a varredura e devolve o resumo (checked/active/idle/reminded/errors)", async () => {
+  it("header correto → roda as DUAS varreduras (atividade + meta semanal, Fase 9.2) e devolve o resumo de cada uma", async () => {
     vi.stubEnv("CRON_SECRET", CRON_SECRET);
     sweepMock.mockResolvedValue({
       checked: 5,
       active: 3,
       idle: 1,
       reminded: 1,
+      errors: [],
+    });
+    weeklyTargetSweepMock.mockResolvedValue({
+      checked: 5,
+      notificationsSent: 2,
       errors: [],
     });
 
@@ -77,13 +97,11 @@ describe("POST /api/cron/tarefas-atividade — proteção e resumo (Fase 10)", (
     expect(response.status).toBe(200);
     expect(body).toEqual({
       ok: true,
-      checked: 5,
-      active: 3,
-      idle: 1,
-      reminded: 1,
-      errors: [],
+      activity: { checked: 5, active: 3, idle: 1, reminded: 1, errors: [] },
+      weeklyTarget: { checked: 5, notificationsSent: 2, errors: [] },
     });
     expect(sweepMock).toHaveBeenCalledTimes(1);
+    expect(weeklyTargetSweepMock).toHaveBeenCalledTimes(1);
   });
 
   it("nunca vaza o CRON_SECRET na resposta", async () => {

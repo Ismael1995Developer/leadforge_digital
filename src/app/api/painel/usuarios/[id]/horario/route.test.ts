@@ -47,6 +47,7 @@ function validBody(overrides: Record<string, unknown> = {}) {
     breaks: [],
     autoPause: true,
     autoCloseAtEnd: true,
+    weeklyTargetMinutes: null,
     ...overrides,
   };
 }
@@ -152,6 +153,67 @@ describe("PUT /api/painel/usuarios/[id]/horario", () => {
       putReq(validBody({ timezone: "Não/Existe" })),
       params,
     );
+
+    expect(res.status).toBe(400);
+    expect(upsertScheduleMock).not.toHaveBeenCalled();
+  });
+
+  // ---- Fase 9.2 — meta semanal (faixa 1h–80h, null = sem meta) ----
+
+  it("meta semanal 44h (2640min) → aceita e repassa ao repositório", async () => {
+    await PUT(putReq(validBody({ weeklyTargetMinutes: 2640 })), params);
+
+    expect(upsertScheduleMock).toHaveBeenCalledWith(
+      "user-1",
+      "marketing",
+      expect.objectContaining({ weeklyTargetMinutes: 2640 }),
+    );
+  });
+
+  it("meta semanal null (Sem meta) → aceita e repassa null (nunca preserva valor antigo por omissão)", async () => {
+    await PUT(putReq(validBody({ weeklyTargetMinutes: null })), params);
+
+    expect(upsertScheduleMock).toHaveBeenCalledWith(
+      "user-1",
+      "marketing",
+      expect.objectContaining({ weeklyTargetMinutes: null }),
+    );
+  });
+
+  it("meta semanal abaixo de 1h (< 60min) → 400", async () => {
+    const res = await PUT(
+      putReq(validBody({ weeklyTargetMinutes: 30 })),
+      params,
+    );
+
+    expect(res.status).toBe(400);
+    expect(upsertScheduleMock).not.toHaveBeenCalled();
+  });
+
+  it("meta semanal acima de 80h (> 4800min) → 400", async () => {
+    const res = await PUT(
+      putReq(validBody({ weeklyTargetMinutes: 4801 })),
+      params,
+    );
+
+    expect(res.status).toBe(400);
+    expect(upsertScheduleMock).not.toHaveBeenCalled();
+  });
+
+  it("meta semanal fracionada (não inteira) → 400 — não usa float", async () => {
+    const res = await PUT(
+      putReq(validBody({ weeklyTargetMinutes: 2640.5 })),
+      params,
+    );
+
+    expect(res.status).toBe(400);
+    expect(upsertScheduleMock).not.toHaveBeenCalled();
+  });
+
+  it("meta semanal ausente do corpo → 400 (campo obrigatório, mesmo que nullable)", async () => {
+    const body = validBody();
+    delete (body as Record<string, unknown>).weeklyTargetMinutes;
+    const res = await PUT(putReq(body), params);
 
     expect(res.status).toBe(400);
     expect(upsertScheduleMock).not.toHaveBeenCalled();

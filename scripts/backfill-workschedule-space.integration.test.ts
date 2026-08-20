@@ -79,6 +79,7 @@ function scheduleInput(overrides: Partial<ScheduleInput> = {}): ScheduleInput {
     breaks: [],
     autoPause: true,
     autoCloseAtEnd: true,
+    weeklyTargetMinutes: null,
     ...overrides,
   };
 }

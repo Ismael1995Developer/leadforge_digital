@@ -22,6 +22,11 @@ const inputCls =
   "rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
 const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 
+/** Presets de carga semanal (Fase 9.2) — em horas, convertidos pra minutos ao salvar. */
+const WEEKLY_TARGET_PRESET_HOURS = [20, 40, 44, 50];
+const MIN_WEEKLY_TARGET_HOURS = 1;
+const MAX_WEEKLY_TARGET_HOURS = 80;
+
 export function HorarioModal({
   userId,
   userName,
@@ -82,6 +87,7 @@ export function HorarioModal({
           breaks: sched.breaks,
           autoPause: sched.autoPause,
           autoCloseAtEnd: sched.autoCloseAtEnd,
+          weeklyTargetMinutes: sched.weeklyTargetMinutes,
         }),
       });
       const json = await res.json();
@@ -157,6 +163,86 @@ export function HorarioModal({
                 className={`${inputCls} w-full`}
               />
             </div>
+          </div>
+
+          {/* Carga semanal (meta) — Fase 9.2. Independente da grade diária
+              acima: mudar dias/horário aqui NUNCA recalcula a meta sozinha. */}
+          <div>
+            <label className={labelCls}>Carga horária semanal (meta)</label>
+            <div className="flex flex-wrap gap-1.5">
+              {WEEKLY_TARGET_PRESET_HOURS.map((h) => {
+                const on = sched.weeklyTargetMinutes === h * 60;
+                return (
+                  <button
+                    key={h}
+                    type="button"
+                    onClick={() =>
+                      setSched((s) => ({ ...s, weeklyTargetMinutes: h * 60 }))
+                    }
+                    className={`h-9 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                      on
+                        ? "border-orange-400/50 bg-orange-500/15 text-orange-200"
+                        : "border-white/10 text-navy-100/50 hover:bg-white/5"
+                    }`}
+                  >
+                    {h}h
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() =>
+                  setSched((s) => ({ ...s, weeklyTargetMinutes: null }))
+                }
+                className={`h-9 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                  sched.weeklyTargetMinutes == null
+                    ? "border-orange-400/50 bg-orange-500/15 text-orange-200"
+                    : "border-white/10 text-navy-100/50 hover:bg-white/5"
+                }`}
+              >
+                Sem meta
+              </button>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-xs text-navy-100/50">Personalizado:</span>
+              <input
+                type="number"
+                min={MIN_WEEKLY_TARGET_HOURS}
+                max={MAX_WEEKLY_TARGET_HOURS}
+                step={1}
+                value={
+                  sched.weeklyTargetMinutes != null &&
+                  !WEEKLY_TARGET_PRESET_HOURS.includes(
+                    sched.weeklyTargetMinutes / 60,
+                  )
+                    ? Math.round(sched.weeklyTargetMinutes / 60)
+                    : ""
+                }
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setSched((s) => ({
+                    ...s,
+                    weeklyTargetMinutes:
+                      raw === ""
+                        ? null
+                        : Math.min(
+                            MAX_WEEKLY_TARGET_HOURS,
+                            Math.max(
+                              MIN_WEEKLY_TARGET_HOURS,
+                              Math.round(Number(raw)),
+                            ),
+                          ) * 60,
+                  }));
+                }}
+                placeholder="h/semana"
+                className={`${inputCls} w-24 px-2 py-1.5`}
+              />
+              <span className="text-xs text-navy-100/40">horas/semana</span>
+            </div>
+            <p className="mt-1.5 text-[11px] text-navy-100/30">
+              Campo vazio ou o botão &ldquo;Sem meta&rdquo; desligam o
+              acompanhamento de meta semanal pra este colaborador.
+            </p>
           </div>
 
           {/* Intervalos */}

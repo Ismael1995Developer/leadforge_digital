@@ -3,6 +3,8 @@ import { UserCircle } from "lucide-react";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { SegurancaCard } from "@/components/panel/conta/SegurancaCard";
+import { TelegramCard } from "@/components/panel/conta/TelegramCard";
+import { getTelegramLinkStatus } from "@/lib/telegram/link";
 
 export const dynamic = "force-dynamic";
 
@@ -11,15 +13,18 @@ export default async function ContaPage() {
   const userId = session?.user?.id;
   if (!userId) redirect("/login");
 
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      name: true,
-      email: true,
-      twoFactorEnabled: true,
-      twoFactorBackupCodes: true,
-    },
-  });
+  const [user, telegramStatus] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        name: true,
+        email: true,
+        twoFactorEnabled: true,
+        twoFactorBackupCodes: true,
+      },
+    }),
+    getTelegramLinkStatus(userId),
+  ]);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
@@ -34,11 +39,18 @@ export default async function ContaPage() {
         <p className="text-sm text-navy-100/60">{user?.email}</p>
       </div>
 
-      <SegurancaCard
-        email={user?.email ?? ""}
-        enabled={user?.twoFactorEnabled ?? false}
-        backupCount={user?.twoFactorBackupCodes.length ?? 0}
-      />
+      <div className="space-y-6">
+        <SegurancaCard
+          email={user?.email ?? ""}
+          enabled={user?.twoFactorEnabled ?? false}
+          backupCount={user?.twoFactorBackupCodes.length ?? 0}
+        />
+
+        <TelegramCard
+          initialStatus={telegramStatus.status}
+          initialExpiresAt={telegramStatus.expiresAt}
+        />
+      </div>
     </div>
   );
 }

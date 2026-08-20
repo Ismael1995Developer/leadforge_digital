@@ -104,7 +104,7 @@ function getTimeZoneOffsetMs(instant: Date, timeZone: string): number {
  * (poucas horas, 1-2x/ano em fusos que ainda usam DST) — o Brasil não usa DST
  * desde 2019, então é exato pro fuso padrão da operação.
  */
-function zonedTimeToUtc(
+export function zonedTimeToUtc(
   year: number,
   month: number,
   day: number,
@@ -119,7 +119,7 @@ function zonedTimeToUtc(
 }
 
 /** Data (ano/mês/dia) + dia da semana que `instant` representa em `timeZone`. */
-function zonedDate(
+export function zonedDate(
   instant: Date,
   timeZone: string,
 ): { year: number; month: number; day: number; weekday: number } {
@@ -139,6 +139,18 @@ function zonedDate(
   // tratar como meia-noite UTC pra derivar isso é seguro.
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
   return { year, month, day, weekday };
+}
+
+/**
+ * Chave de dia local (YYYY-MM-DD) de `instant` no fuso `timeZone` — mesma
+ * técnica de `zonedDate`, formatada pro agrupamento por dia da Jornada de
+ * Trabalho (Fase 9.1: substitui o antigo bucketing por hora local do
+ * PROCESSO em `lib/jornada/repository.ts`, incorreto porque o container roda
+ * em UTC enquanto a operação é America/Sao_Paulo).
+ */
+export function dayKeyInZone(instant: Date, timeZone: string): string {
+  const { year, month, day } = zonedDate(instant, timeZone);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 /** Todo dia local (calendário de `timeZone`) tocado pelo intervalo [start, end). */

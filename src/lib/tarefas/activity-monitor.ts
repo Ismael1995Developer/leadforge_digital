@@ -308,8 +308,13 @@ export async function evaluateUserActivity(
 
 /** Colaboradores ativos com acesso ao Space — mesmo critério de listTeam()/
  *  userHasSpaceAccess (lib/tarefas/repository.ts), sem depender de cookie
- *  (cron não tem sessão). Admin acessa todo Space por design. */
-async function usersWithSpaceAccess(space: SpaceId): Promise<{ id: string }[]> {
+ *  (cron não tem sessão). Admin acessa todo Space por design. Exportada
+ *  (Fase 9.2) pra ser reaproveitada pelo monitor de meta semanal
+ *  (lib/jornada/weeklyTargetMonitor.ts) — mesmo critério de "quem é
+ *  colaborador do Space", sem duplicar a query. */
+export async function usersWithSpaceAccess(
+  space: SpaceId,
+): Promise<{ id: string }[]> {
   return prisma.user.findMany({
     where: {
       active: true,

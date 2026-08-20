@@ -11,6 +11,26 @@ import type {
   TaskStatus,
   TimeEntryOrigin,
 } from "@/lib/tarefas/types";
+import type { WeeklyTargetStatus } from "./weeklyTarget";
+
+export type { WeeklyTargetStatus };
+
+/**
+ * Progresso de meta semanal (Fase 9.2) — sempre por `performedById + space`.
+ * Compartilhado entre `JornadaDTO` (a pessoa filtrada, quando há uma) e
+ * `JornadaPersonTotal` (cada pessoa em "Todos os colaboradores").
+ */
+export interface WeeklyTargetFields {
+  /** Minutos/semana configurados em WorkSchedule — null = sem meta. */
+  weeklyTargetMinutes: number | null;
+  /** Minutos HUMAN já trabalhados na semana ATUAL (segunda–domingo, fuso da
+   *  pessoa) — independente do período [from,to] filtrado no restante do DTO. */
+  workedWeekMinutes: number;
+  remainingMinutes: number | null;
+  completionPercent: number | null;
+  overtimeAgainstWeeklyTargetMinutes: number | null;
+  targetStatus: WeeklyTargetStatus;
+}
 
 /** Total acumulado por executor no período. */
 export interface ExecutorTotal {
@@ -63,6 +83,25 @@ export interface JornadaSession {
   createdByName: string | null;
 }
 
+/**
+ * Total acumulado por PESSOA no período (Fase 9.1) — só quem de fato
+ * EXECUTOU (HUMAN com `performedById` resolvido). Entrada histórica HUMAN
+ * sem `performedById` (anterior à Fase 8.6) entra nos totais gerais do
+ * `JornadaDTO` mas não é atribuível a ninguém aqui — não inventamos executor.
+ */
+export interface JornadaPersonTotal extends WeeklyTargetFields {
+  userId: string;
+  name: string;
+  totalSeconds: number;
+  regularSeconds: number;
+  overtimeSeconds: number;
+  unclassifiedSeconds: number;
+  /** Nº de tarefas distintas com tempo desta pessoa no período. */
+  taskCount: number;
+  /** Nº de sessões/lançamentos desta pessoa no período. */
+  sessionCount: number;
+}
+
 /** Linha por tarefa: estimado × executado e quem executou. */
 export interface JornadaTaskRow {
   taskId: string;
@@ -74,7 +113,12 @@ export interface JornadaTaskRow {
   byExecutor: Record<Executor, number>;
 }
 
-export interface JornadaDTO {
+export interface JornadaDTO extends WeeklyTargetFields {
+  // Os campos de WeeklyTargetFields aqui no topo (Fase 9.2) valem pra pessoa
+  // filtrada (`userId` passado a getJornada) — em "Todos os colaboradores"
+  // (sem userId) não há UMA pessoa pra reportar, então ficam no default
+  // NO_TARGET; o resumo por pessoa vive em `byUser[].weeklyTargetMinutes`
+  // etc. abaixo.
   /** Intervalo analisado (YYYY-MM-DD, inclusivo). */
   from: string;
   to: string;
@@ -96,6 +140,10 @@ export interface JornadaDTO {
   /** Soma do tempo estimado das tarefas com lançamento no período. */
   estimatedSeconds: number;
   byExecutor: ExecutorTotal[];
+  /** Fase 9.1 — totais por pessoa (HUMAN atribuível), pra "Todos os
+   *  colaboradores" separar cada um em vez de somar tudo num "Eu (humano)"
+   *  genérico. Só quem executou no período (ver `JornadaPersonTotal`). */
+  byUser: JornadaPersonTotal[];
   byDay: JornadaDay[];
   byTask: JornadaTaskRow[];
   /** Sessões individuais recentes (para revisão/correção), mais novas primeiro. */

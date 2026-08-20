@@ -58,4 +58,8 @@ export interface WorkScheduleDTO {
   autoPause: boolean;
   /** Limita a sessão ao fim do expediente se o cronômetro ficar aberto. */
   autoCloseAtEnd: boolean;
+  /** Meta semanal de horas, em MINUTOS inteiros (Fase 9.2) — ex.: 44h = 2640.
+   *  Null = sem meta configurada. Independente da grade diária acima; nunca
+   *  recalculada automaticamente quando ela muda. */
+  weeklyTargetMinutes: number | null;
 }

@@ -1,42 +1,98 @@
 /**
  * Repositório da Jornada de Trabalho — agrega TaskTimeEntry do espaço ativo.
- * Toda a matemática (humano × assistido, por dia, por tarefa) vive aqui; a UI
- * apenas exibe o DTO pronto.
+ * Toda a matemática (humano × assistido, por dia, por pessoa, por tarefa)
+ * vive aqui; a UI apenas exibe o DTO pronto.
  */
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getSchedule } from "@/lib/usuarios/repository";
+import { DEFAULT_TIMEZONE, defaultSchedule } from "@/lib/usuarios/schedule";
+import { zonedTimeToUtc, dayKeyInZone } from "@/lib/usuarios/classify-hours";
+import type { WorkScheduleDTO } from "@/lib/usuarios/types";
 import { EXECUTORS, type Executor } from "@/lib/tarefas/types";
+import {
+  getWeeklyTargetProgress,
+  type WeeklyTargetProgress,
+} from "./weeklyTarget";
 import type {
   JornadaDTO,
   JornadaDay,
   JornadaTaskRow,
   JornadaSession,
+  JornadaPersonTotal,
   ExecutorTotal,
 } from "./types";
 
+/** DTO top-level (Fase 9.2) quando não há UMA pessoa filtrada ("Todos os
+ *  colaboradores") — ver nota em JornadaDTO. */
+const NO_TARGET_PROGRESS: WeeklyTargetProgress = {
+  weeklyTargetMinutes: null,
+  workedWeekMinutes: 0,
+  remainingMinutes: null,
+  completionPercent: null,
+  overtimeAgainstWeeklyTargetMinutes: null,
+  targetStatus: "NO_TARGET",
+};
+
 const TENANT_ID = "leadforge";
 
-/** Limite de sessões individuais devolvidas para revisão/correção. */
+/** Limite de sessões individuais devolvidas para revisão/correção — nunca
+ *  usado para calcular totais/byUser/byDay (esses somam TODAS as entries do
+ *  período, ver `inRangeEntries` abaixo). */
 const SESSIONS_CAP = 150;
 
 const HUMAN: Executor = "HUMAN";
 
-/** Chave de dia local YYYY-MM-DD (alinha com a forma como o usuário enxerga o dia). */
-function dayKey(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+/**
+ * Cobre qualquer diferença de fuso IANA real (UTC-12 a UTC+14) entre o fuso
+ * de referência usado pra montar a janela de busca e o fuso de QUALQUER
+ * executor cuja entry caia nela. A query busca essa janela ALARGADA; o corte
+ * exato em [fromDate,toDate] acontece depois, em memória, por pessoa (Fase
+ * 9.1) — nunca a hora local do processo, que roda em UTC no container
+ * enquanto a operação é America/Sao_Paulo (ver auditoria Fase 9.1).
+ */
+const TIMEZONE_WIDEN_MS = 26 * 60 * 60 * 1000;
+
+function parseDateParts(dateStr: string): {
+  year: number;
+  month: number;
+  day: number;
+} {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  return { year, month, day };
+}
+
+/** Dia seguinte a `dateStr` (YYYY-MM-DD) — aritmética pura de calendário em
+ *  UTC, nunca a hora local do processo (mesmo problema que motivou trocar
+ *  `dayKey`). */
+function nextDateStr(dateStr: string): string {
+  const { year, month, day } = parseDateParts(dateStr);
+  const d = new Date(Date.UTC(year, month - 1, day + 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    d.getUTCDate(),
+  ).padStart(2, "0")}`;
 }
 
 function zeroByExecutor(): Record<Executor, number> {
   return { HUMAN: 0, AI: 0, SYSTEM: 0, MONITORING: 0 };
 }
 
+type TimeEntryWithTask = Prisma.TaskTimeEntryGetPayload<{
+  include: {
+    task: { select: { title: true; status: true; estimatedMinutes: true } };
+  };
+}>;
+
 /**
- * Análise do intervalo [from, to] (datas YYYY-MM-DD, inclusivas no dia inteiro).
+ * Análise do intervalo [from, to] (datas YYYY-MM-DD, inclusivas no dia
+ * inteiro — no fuso da PESSOA, não do processo).
+ *
+ * `userId` agora filtra por `performedById` (quem EXECUTOU) — não mais
+ * `createdById` (quem REGISTROU o lançamento, que num lançamento manual de
+ * admin pode ser outra pessoa; Fase 9.1). `createdById` continua existindo
+ * só como informação de auditoria em `sessions[].createdByName`.
  */
 export async function getJornada(
   fromDate: string,
@@ -45,15 +101,34 @@ export async function getJornada(
 ): Promise<JornadaDTO> {
   const space = await getActiveSpaceId();
 
-  const start = new Date(`${fromDate}T00:00:00`);
-  const endExclusive = new Date(`${toDate}T00:00:00`);
-  endExclusive.setDate(endExclusive.getDate() + 1); // inclui o dia "to" inteiro
+  // Schedule da pessoa filtrada (relatório individual) — usado pro fuso de
+  // referência da busca E pra meta semanal (Fase 9.2) dela no topo do DTO.
+  // Em "Todos os colaboradores" (sem userId) não há UMA pessoa: o fuso de
+  // referência cai no default do sistema (cada entry é reclassificada pelo
+  // fuso do PRÓPRIO executor mais abaixo) e a meta semanal do topo fica
+  // NO_TARGET — o resumo por pessoa vem de `byUser` mais adiante.
+  const individualSchedule = userId ? await getSchedule(userId, space) : null;
+  const referenceTimezone = individualSchedule?.timezone ?? DEFAULT_TIMEZONE;
+
+  const { year: fy, month: fm, day: fd } = parseDateParts(fromDate);
+  const { year: ty, month: tm, day: td } = parseDateParts(nextDateStr(toDate));
+  const referenceStart = zonedTimeToUtc(fy, fm, fd, 0, referenceTimezone);
+  const referenceEndExclusive = zonedTimeToUtc(
+    ty,
+    tm,
+    td,
+    0,
+    referenceTimezone,
+  );
 
   const where: Prisma.TaskTimeEntryWhereInput = {
     tenantId: TENANT_ID,
     space,
-    startedAt: { gte: start, lt: endExclusive },
-    ...(userId ? { createdById: userId } : {}),
+    startedAt: {
+      gte: new Date(referenceStart.getTime() - TIMEZONE_WIDEN_MS),
+      lt: new Date(referenceEndExclusive.getTime() + TIMEZONE_WIDEN_MS),
+    },
+    ...(userId ? { performedById: userId } : {}),
   };
 
   const entries = await prisma.taskTimeEntry.findMany({
@@ -63,6 +138,53 @@ export async function getJornada(
       task: { select: { title: true, status: true, estimatedMinutes: true } },
     },
   });
+
+  // Schedule por executor HUMAN (Fase 9.1 fuso + Fase 9.2 meta semanal) — 1
+  // lookup por PESSOA DISTINTA, nunca por entry (sem N+1). AI/SYSTEM/
+  // MONITORING (performedById nulo) e histórico HUMAN sem performedById
+  // usam o fuso default: não têm WorkSchedule própria identificável.
+  const distinctPerformerIds = [
+    ...new Set(
+      entries
+        .map((e) => e.performedById)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const performerSchedules = new Map<string, WorkScheduleDTO>();
+  if (individualSchedule && userId)
+    performerSchedules.set(userId, individualSchedule);
+  const missingScheduleIds = distinctPerformerIds.filter(
+    (id) => !performerSchedules.has(id),
+  );
+  if (missingScheduleIds.length) {
+    const schedules = await Promise.all(
+      missingScheduleIds.map((id) => getSchedule(id, space)),
+    );
+    missingScheduleIds.forEach((id, i) =>
+      performerSchedules.set(id, schedules[i]),
+    );
+  }
+  function timezoneFor(e: TimeEntryWithTask): string {
+    if (e.performedById) {
+      return (
+        performerSchedules.get(e.performedById)?.timezone ?? DEFAULT_TIMEZONE
+      );
+    }
+    return DEFAULT_TIMEZONE;
+  }
+
+  // Corte exato [fromDate,toDate] no fuso de QUEM executou cada entry — a
+  // janela ampla da query só evitou perder linha por causa da diferença de
+  // fuso; aqui cada uma é classificada (e pode ser descartada) pelo dia
+  // local de verdade. Base de TODOS os agregados abaixo (totais/byUser/
+  // byDay/byTask) — a lista `sessions` exibida (capada em 150) é derivada
+  // DESTE mesmo conjunto filtrado, nunca o contrário.
+  const inRangeEntries = entries
+    .map((e) => ({
+      entry: e,
+      dayKey: dayKeyInZone(e.startedAt, timezoneFor(e)),
+    }))
+    .filter(({ dayKey }) => dayKey >= fromDate && dayKey <= toDate);
 
   // ---- Acumuladores ----
   const execTotals: Record<Executor, { seconds: number; sessions: number }> = {
@@ -74,30 +196,40 @@ export async function getJornada(
   const dayMap = new Map<string, JornadaDay>();
   const taskMap = new Map<string, JornadaTaskRow>();
   const humanDays = new Set<string>();
+  interface PersonAcc {
+    totalSeconds: number;
+    regularSeconds: number;
+    overtimeSeconds: number;
+    unclassifiedSeconds: number;
+    taskIds: Set<string>;
+    sessionCount: number;
+  }
+  const personMap = new Map<string, PersonAcc>();
   let humanRegularSeconds = 0;
   let humanOvertimeSeconds = 0;
   let humanUnclassifiedSeconds = 0;
 
-  // Pré-preenche os dias do intervalo (zero-fill) para o gráfico não ter buracos.
-  for (let d = new Date(start); d < endExclusive; d.setDate(d.getDate() + 1)) {
-    const key = dayKey(d);
-    dayMap.set(key, {
-      date: key,
-      day: d.getDate(),
+  // Zero-fill dos dias do intervalo pedido — aritmética pura de calendário
+  // (YYYY-MM-DD → próximo dia), nunca depende de fuso: é só "todo dia entre
+  // from e to", independente de quem trabalhou nele.
+  for (let cursor = fromDate; cursor <= toDate; cursor = nextDateStr(cursor)) {
+    const { day } = parseDateParts(cursor);
+    dayMap.set(cursor, {
+      date: cursor,
+      day,
       humanSeconds: 0,
       assistedSeconds: 0,
       totalSeconds: 0,
     });
   }
 
-  for (const e of entries) {
+  for (const { entry: e, dayKey: key } of inRangeEntries) {
     const ex = e.executor as Executor;
     const isHuman = ex === HUMAN;
 
     execTotals[ex].seconds += e.seconds;
     execTotals[ex].sessions += 1;
 
-    const key = dayKey(new Date(e.startedAt));
     const dp = dayMap.get(key);
     if (dp) {
       dp.totalSeconds += e.seconds;
@@ -114,6 +246,33 @@ export async function getJornada(
       } else {
         humanUnclassifiedSeconds += e.seconds;
       }
+    }
+
+    // byUser (Fase 9.1) — só quem de fato EXECUTOU (HUMAN com performedById
+    // resolvido). Histórico HUMAN sem performedById entra nos totais gerais
+    // acima mas não é atribuível a ninguém aqui (não existe herói a inventar).
+    if (isHuman && e.performedById) {
+      let person = personMap.get(e.performedById);
+      if (!person) {
+        person = {
+          totalSeconds: 0,
+          regularSeconds: 0,
+          overtimeSeconds: 0,
+          unclassifiedSeconds: 0,
+          taskIds: new Set(),
+          sessionCount: 0,
+        };
+        personMap.set(e.performedById, person);
+      }
+      person.totalSeconds += e.seconds;
+      if (e.regularSeconds != null && e.overtimeSeconds != null) {
+        person.regularSeconds += e.regularSeconds;
+        person.overtimeSeconds += e.overtimeSeconds;
+      } else {
+        person.unclassifiedSeconds += e.seconds;
+      }
+      person.taskIds.add(e.taskId);
+      person.sessionCount += 1;
     }
 
     let row = taskMap.get(e.taskId);
@@ -159,12 +318,15 @@ export async function getJornada(
     a.date.localeCompare(b.date),
   );
 
-  // Nomes de quem executou/registrou (Fase 8.7 — UI de lançamento/correção
-  // manual) — batch, mesmo padrão de clientName/assigneeName em
-  // lib/tarefas/repository.ts (nunca N+1 por sessão).
+  // Nomes de quem executou/registrou (Fase 8.7/9.1 — UI/relatório) — batch,
+  // mesmo padrão de clientName/assigneeName em lib/tarefas/repository.ts
+  // (nunca N+1 por sessão). Cobre tanto `sessions[].performedByName` quanto
+  // `byUser[].name` (mesmo mapa, uma query só).
   const entryUserIds = [
     ...new Set(
-      entries.flatMap((e) => [e.performedById, e.createdById]).filter(Boolean),
+      inRangeEntries
+        .flatMap(({ entry: e }) => [e.performedById, e.createdById])
+        .filter(Boolean),
     ),
   ] as string[];
   const entryUsers = entryUserIds.length
@@ -175,8 +337,61 @@ export async function getJornada(
     : [];
   const userNameById = new Map(entryUsers.map((u) => [u.id, u.name]));
 
-  // Sessões individuais (mais novas primeiro) para revisão/correção na UI.
-  const sessions: JornadaSession[] = [...entries]
+  // Meta semanal por pessoa (Fase 9.2) — 1 query agregada por PESSOA de
+  // byUser (sem N+1 por entry), sempre pela WorkSchedule DELA (sempre
+  // performedById + space, nunca a de quem filtrou o relatório).
+  const personIds = Array.from(personMap.keys());
+  const personProgress = new Map<string, WeeklyTargetProgress>(
+    await Promise.all(
+      personIds.map(async (uid): Promise<[string, WeeklyTargetProgress]> => {
+        const schedule =
+          performerSchedules.get(uid) ?? defaultSchedule(uid, space);
+        const progress = await getWeeklyTargetProgress(prisma, {
+          tenantId: TENANT_ID,
+          space,
+          userId: uid,
+          schedule,
+        });
+        return [uid, progress];
+      }),
+    ),
+  );
+
+  const byUser: JornadaPersonTotal[] = Array.from(personMap.entries())
+    .map(([uid, p]) => ({
+      userId: uid,
+      name: userNameById.get(uid) ?? "Usuário",
+      totalSeconds: p.totalSeconds,
+      regularSeconds: p.regularSeconds,
+      overtimeSeconds: p.overtimeSeconds,
+      unclassifiedSeconds: p.unclassifiedSeconds,
+      taskCount: p.taskIds.size,
+      sessionCount: p.sessionCount,
+      ...(personProgress.get(uid) ?? NO_TARGET_PROGRESS),
+    }))
+    .sort((a, b) => b.totalSeconds - a.totalSeconds);
+
+  // Meta semanal do topo do DTO (Fase 9.2) — só existe UMA pessoa quando
+  // `userId` foi passado (relatório individual); em "Todos os colaboradores"
+  // fica NO_TARGET (ver doc de JornadaDTO). Reaproveita `personProgress`
+  // quando a pessoa já teve o cálculo feito ali (evita repetir a mesma query).
+  let weeklyTargetProgress = NO_TARGET_PROGRESS;
+  if (userId && individualSchedule) {
+    weeklyTargetProgress =
+      personProgress.get(userId) ??
+      (await getWeeklyTargetProgress(prisma, {
+        tenantId: TENANT_ID,
+        space,
+        userId,
+        schedule: individualSchedule,
+      }));
+  }
+
+  // Sessões individuais (mais novas primeiro) para revisão/correção na UI —
+  // SEMPRE derivadas de `inRangeEntries` (já cortado por dia local), nunca
+  // da busca ampla bruta.
+  const sessions: JornadaSession[] = inRangeEntries
+    .map(({ entry: e }) => e)
     .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
     .slice(0, SESSIONS_CAP)
     .map((e) => {
@@ -212,6 +427,7 @@ export async function getJornada(
     });
 
   return {
+    ...weeklyTargetProgress,
     from: fromDate,
     to: toDate,
     totalSeconds,
@@ -222,11 +438,12 @@ export async function getJornada(
     assistedSeconds,
     estimatedSeconds,
     byExecutor,
+    byUser,
     byDay,
     byTask,
     sessions,
     taskCount: byTask.length,
-    sessionCount: entries.length,
+    sessionCount: inRangeEntries.length,
     daysWithWork: humanDays.size,
   };
 }

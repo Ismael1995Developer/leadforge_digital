@@ -65,9 +65,22 @@ function mockFetchImplementation() {
 }
 
 async function waitForCatalogLoaded() {
-  await waitFor(() =>
-    expect(fetchMock).toHaveBeenCalledWith("/api/painel/servicos"),
-  );
+  // Esperar só a CHAMADA do fetch não basta: `fetchMock` registra a chamada
+  // de forma síncrona, antes da promise (fetch → .json() → setServices)
+  // terminar de resolver — em máquinas/CI mais lentos, `waitFor` podia
+  // "passar" no 1º poll com o catálogo ainda vazio, fazendo `pickCatalogItem`
+  // não achar o serviço e cair no fallback (price: 0). Esperar a opção de
+  // verdade aparecer no <select> garante que o estado já comitou.
+  await waitFor(() => {
+    expect(fetchMock).toHaveBeenCalledWith("/api/painel/servicos");
+    // getAllBy (não getBy): testes com várias linhas repetem o mesmo
+    // <select> de catálogo, então a opção "Gestão Meta Ads" pode aparecer
+    // mais de uma vez — só precisamos confirmar que existe PELO MENOS uma
+    // (ou seja, que o catálogo já comitou no estado). Regex, não string
+    // exata: a opção real inclui o preço formatado como sufixo
+    // ("Gestão Meta Ads — R$ 700,00").
+    expect(screen.getAllByText(/Gestão Meta Ads/).length).toBeGreaterThan(0);
+  });
 }
 
 beforeEach(() => {

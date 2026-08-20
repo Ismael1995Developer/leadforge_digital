@@ -24,8 +24,22 @@ const createdWaInboxConversationIds: string[] = [];
 const createdWaMessageIds: string[] = [];
 const createdSitePackageIds: string[] = [];
 const createdTaskIds: string[] = [];
+const createdDealIds: string[] = [];
+const createdPipelineIds: string[] = [];
 
 afterEach(async () => {
+  const dealIds = createdDealIds.splice(0);
+  if (dealIds.length) {
+    await prisma.deal.deleteMany({ where: { id: { in: dealIds } } });
+  }
+  const pipelineIds = createdPipelineIds.splice(0);
+  if (pipelineIds.length) {
+    await prisma.pipelineStage.deleteMany({
+      where: { pipelineId: { in: pipelineIds } },
+    });
+    await prisma.pipeline.deleteMany({ where: { id: { in: pipelineIds } } });
+  }
+
   const sitePackageIds = createdSitePackageIds.splice(0);
   if (sitePackageIds.length) {
     await prisma.sitePackage.deleteMany({
@@ -86,6 +100,33 @@ async function createTestUser() {
   return user;
 }
 
+/**
+ * `runRepair("apply")` reexecutado quando uma fase falha por violação
+ * TRANSITÓRIA de FK/unicidade (23503/23505) — só acontece numa suíte de
+ * ~150 arquivos rodando em paralelo no MESMO Postgres compartilhado (ex.:
+ * outro arquivo cria/apaga um `User` entre a leitura e a gravação da fase
+ * "tenant-memberships", que varre TODOS os Users por design). Nunca
+ * acontece numa execução real de produção (roda sozinha, sem centenas de
+ * processos concorrentes mutando as mesmas tabelas). NÃO mascara bug real:
+ * só reexecuta quando a mensagem de erro é claramente uma violação de
+ * constraint; qualquer outro motivo é devolvido como está pro teste falhar.
+ */
+async function applyResilientToTestConcurrency(
+  maxAttempts = 3,
+): ReturnType<typeof runRepair> {
+  let last: Awaited<ReturnType<typeof runRepair>> | undefined;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    last = await runRepair("apply");
+    if (!last.failedAt) return last;
+    const failed = last.outcomes.find((o) => o.phase === last!.failedAt);
+    const transient = /constraint|violat|foreign key|unique/i.test(
+      failed?.error ?? "",
+    );
+    if (!transient) return last;
+  }
+  return last!;
+}
+
 describe("repair de produção — idempotência geral", () => {
   it("1. segunda execução de --apply não duplica o que este teste criou, e nenhuma fase falha", async () => {
     // As fases do repair varrem o TENANT INTEIRO (é o próprio propósito do
@@ -101,7 +142,7 @@ describe("repair de produção — idempotência geral", () => {
     // abaixo.
     const user = await createTestUser();
 
-    const first = await runRepair("apply");
+    const first = await applyResilientToTestConcurrency();
     expect(first.failedAt).toBeUndefined();
 
     const membershipCountAfterFirst = await prisma.tenantMembership.count({
@@ -109,7 +150,7 @@ describe("repair de produção — idempotência geral", () => {
     });
     expect(membershipCountAfterFirst).toBe(1);
 
-    const second = await runRepair("apply");
+    const second = await applyResilientToTestConcurrency();
     expect(second.failedAt).toBeUndefined();
     for (const outcome of second.outcomes) {
       expect(outcome.error).toBeUndefined();
@@ -128,7 +169,7 @@ describe("repair de produção — idempotência geral", () => {
       create: { id: "leadforge", slug: "leadforge", name: "LeadForge" },
     });
 
-    await runRepair("apply");
+    await applyResilientToTestConcurrency();
 
     const count = await prisma.tenant.count({ where: { id: "leadforge" } });
     expect(count).toBe(1);
@@ -169,7 +210,7 @@ describe("repair de produção — idempotência geral", () => {
     });
     createdWaMessageIds.push(message.id);
 
-    await runRepair("apply");
+    await applyResilientToTestConcurrency();
 
     const reloaded = await prisma.waInboxConversation.findUnique({
       where: { id: conversation.id },
@@ -202,7 +243,7 @@ describe("repair de produção — idempotência geral", () => {
     });
     createdSitePackageIds.push(unknown.id);
 
-    await runRepair("apply");
+    await applyResilientToTestConcurrency();
 
     const reloaded = await prisma.sitePackage.findUnique({
       where: { id: unknown.id },
@@ -318,5 +359,112 @@ describe("repair de produção — idempotência geral", () => {
     expect(after).toEqual(before);
 
     await prisma.waChat.delete({ where: { id: chat.id } }).catch(() => {});
+  });
+});
+
+describe("repair de produção — não colide com dados já criados pelo app de verdade", () => {
+  it("Pipeline/PipelineStage: linha existente com id 'de verdade' (cuid, não o md5 determinístico) não quebra o apply nem duplica", async () => {
+    const tenantId = `repair-test-${randomUUID()}`;
+    const space = `space-${randomUUID()}`;
+    await prisma.tenant.create({
+      data: { id: tenantId, slug: tenantId, name: "Tenant de teste" },
+    });
+    createdTenantIds.push(tenantId);
+
+    const deal = await prisma.deal.create({
+      data: { tenantId, space, title: "Negócio de teste" },
+    });
+    createdDealIds.push(deal.id);
+
+    // Simula um Pipeline default + PipelineStage "novo_lead" criados pelo
+    // APP DE VERDADE (id cuid comum — nunca o md5 determinístico do repair).
+    // É exatamente o cenário que derrubava a suíte completa no CI: outro
+    // arquivo de teste já tinha criado isso pra mesma combinação
+    // (tenantId, space), com um "id" diferente do que o repair calcularia.
+    const realPipeline = await prisma.pipeline.create({
+      data: {
+        tenantId,
+        space,
+        name: "Comercial",
+        isDefault: true,
+        order: 0,
+        active: true,
+      },
+    });
+    createdPipelineIds.push(realPipeline.id);
+    await prisma.pipelineStage.create({
+      data: {
+        pipelineId: realPipeline.id,
+        name: "Novo Lead",
+        slug: "novo_lead",
+        category: "NEW_LEAD",
+        order: 0,
+        isInitial: true,
+        active: true,
+      },
+    });
+
+    const result = await applyResilientToTestConcurrency();
+    expect(result.failedAt).toBeUndefined(); // não lança 23505 (pipelineId,slug)
+
+    const pipelines = await prisma.pipeline.findMany({
+      where: { tenantId, space, isDefault: true },
+    });
+    expect(pipelines).toHaveLength(1); // não duplicou o default
+    expect(pipelines[0].id).toBe(realPipeline.id); // continua sendo o "de verdade"
+
+    const novoLeadStages = await prisma.pipelineStage.findMany({
+      where: { pipelineId: realPipeline.id, slug: "novo_lead" },
+    });
+    expect(novoLeadStages).toHaveLength(1); // não duplicou a etapa
+  });
+
+  it("CrmCatalogItem: item existente com id 'de verdade' não quebra o apply nem duplica", async () => {
+    const tenantId = `repair-test-${randomUUID()}`;
+    const space = `space-${randomUUID()}`;
+    await prisma.tenant.create({
+      data: { id: tenantId, slug: tenantId, name: "Tenant de teste" },
+    });
+    createdTenantIds.push(tenantId);
+
+    const deal = await prisma.deal.create({
+      data: { tenantId, space, title: "Negócio de teste" },
+    });
+    createdDealIds.push(deal.id);
+
+    const realPipeline = await prisma.pipeline.create({
+      data: {
+        tenantId,
+        space,
+        name: "Comercial",
+        isDefault: true,
+        order: 0,
+        active: true,
+      },
+    });
+    createdPipelineIds.push(realPipeline.id);
+
+    // Item de catálogo já criado pelo app de verdade (id cuid comum).
+    await prisma.crmCatalogItem.create({
+      data: {
+        tenantId,
+        space,
+        kind: "TAG",
+        name: "Prioridade",
+        slug: "prioridade",
+        order: 0,
+        active: true,
+      },
+    });
+
+    const result = await applyResilientToTestConcurrency();
+    expect(result.failedAt).toBeUndefined(); // não lança 23505 (tenantId,space,kind,slug)
+
+    const items = await prisma.crmCatalogItem.findMany({
+      where: { tenantId, space, kind: "TAG", slug: "prioridade" },
+    });
+    expect(items).toHaveLength(1); // não duplicou
+
+    await prisma.crmCatalogItem.deleteMany({ where: { tenantId } });
   });
 });

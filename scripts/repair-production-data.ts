@@ -374,14 +374,29 @@ async function gapPipelines(db: Prisma.TransactionClient): Promise<number> {
 
 async function applyPipelines(db: Prisma.TransactionClient): Promise<number> {
   let affected = 0;
+  // Guarda ADICIONADA (não existia na migration original): além do
+  // ON CONFLICT("id"), exige que NENHUM default já exista pro (tenantId,
+  // space) — sem isso, um Pipeline default criado pelo app de verdade (id
+  // cuid comum, não o md5 determinístico daqui) não colide no "id" e este
+  // INSERT criaria um 2º default silenciosamente (sem erro, mas duplicado).
   affected += await db.$executeRaw`
     INSERT INTO "Pipeline" ("id", "tenantId", "space", "name", "isDefault", "order", "active", "createdAt", "updatedAt")
     SELECT DISTINCT
       'pipe_' || substr(md5(d."tenantId" || ':' || d."space" || ':default'), 1, 24),
       d."tenantId", d."space", 'Comercial', true, 0, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
     FROM "Deal" d
+    WHERE NOT EXISTS (
+      SELECT 1 FROM "Pipeline" existing
+      WHERE existing."tenantId" = d."tenantId" AND existing."space" = d."space" AND existing."isDefault" = true
+    )
     ON CONFLICT ("id") DO NOTHING
   `;
+  // ON CONFLICT na chave REAL do schema (pipelineId, slug) — não só "id":
+  // um PipelineStage pro mesmo (pipelineId, slug) já pode existir com um id
+  // comum (cuid, criado pelo app de verdade), que nunca colide com o "id"
+  // md5 determinístico daqui — sem isso, o INSERT falha com 23505 em vez de
+  // ser ignorado (é o que quebrava a suíte completa em CI: outro arquivo de
+  // teste já tinha criado o Pipeline/PipelineStage "de verdade").
   for (const [name, slug, color, category, ord] of SEVEN_STAGES) {
     affected += await db.$executeRaw`
       INSERT INTO "PipelineStage" ("id", "pipelineId", "name", "slug", "color", "category", "order", "isInitial", "active", "createdAt", "updatedAt")
@@ -390,7 +405,7 @@ async function applyPipelines(db: Prisma.TransactionClient): Promise<number> {
         p."id", ${name}, ${slug}, ${color}, ${category}::"DealStage", ${ord}, ${ord === 0}, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
       FROM "Pipeline" p
       WHERE p."isDefault" = true
-      ON CONFLICT ("id") DO NOTHING
+      ON CONFLICT ("pipelineId", "slug") DO NOTHING
     `;
   }
   for (const [name, slug, color, category, ord] of TWO_EXTRA_STAGES) {
@@ -401,7 +416,7 @@ async function applyPipelines(db: Prisma.TransactionClient): Promise<number> {
         p."id", ${name}, ${slug}, ${color}, ${category}::"DealStage", ${ord}, false, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
       FROM "Pipeline" p
       WHERE p."isDefault" = true
-      ON CONFLICT ("id") DO NOTHING
+      ON CONFLICT ("pipelineId", "slug") DO NOTHING
     `;
   }
   return affected;
@@ -481,6 +496,9 @@ async function gapCrmCatalog(db: Prisma.TransactionClient): Promise<number> {
 
 async function applyCrmCatalog(db: Prisma.TransactionClient): Promise<number> {
   let affected = 0;
+  // Mesmo motivo do ON CONFLICT em applyPipelines: a chave REAL do schema é
+  // (tenantId, space, kind, slug), não "id" — um item já criado pelo app de
+  // verdade (id cuid comum) não colide no "id" md5 determinístico daqui.
   for (const [kind, name, slug, ord] of CATALOG_SEED) {
     affected += await db.$executeRaw`
       INSERT INTO "CrmCatalogItem" ("id", "tenantId", "space", "kind", "name", "slug", "order", "active", "createdAt", "updatedAt")
@@ -488,7 +506,7 @@ async function applyCrmCatalog(db: Prisma.TransactionClient): Promise<number> {
         'cat_' || substr(md5(p."tenantId" || ':' || p."space" || ':' || ${kind} || ':' || ${slug}), 1, 24),
         p."tenantId", p."space", ${kind}::"CrmCatalogKind", ${name}, ${slug}, ${ord}, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
       FROM (SELECT DISTINCT "tenantId", "space" FROM "Pipeline" WHERE "isDefault" = true) p
-      ON CONFLICT ("id") DO NOTHING
+      ON CONFLICT ("tenantId", "space", "kind", "slug") DO NOTHING
     `;
   }
   return affected;

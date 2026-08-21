@@ -92,9 +92,11 @@ interface WhatsAppContextValue {
   totalUnread: number;
   /** Presença ao vivo (digitando/gravando/online) de uma conversa específica. */
   presenceOf: (id: SpaceId, jid: string) => WaPresenceValue | undefined;
-  /** Conta ativa (aba selecionada) e conversa aberta. */
+  /** Conta ativa — SEMPRE o Space ATIVO global do sistema (nunca escolhida
+   *  pelo usuário dentro do Atendimento; ver `activeSpace` no Provider). Null
+   *  quando o usuário não tem permissão de WhatsApp (`whatsappSpaces`) para o
+   *  Space ativo — nesse caso não há conta nenhuma pra mostrar aqui. */
   activeAccountId: SpaceId | null;
-  selectAccount: (id: SpaceId) => void;
   activeJid: string | null;
   openChat: (jid: string | null) => void;
   /** Modo "nova conversa" (formulário de número/contatos). */
@@ -167,10 +169,19 @@ export function WhatsAppProvider({
   children,
   isAdmin,
   currentUserId,
+  activeSpace,
 }: {
   children: React.ReactNode;
   isAdmin: boolean;
   currentUserId: string;
+  /** Space ATIVO global do sistema (`getActiveSpaceId()`, resolvido no layout
+   *  do painel) — a conta do Atendimento é SEMPRE esta, nunca escolhida
+   *  livremente aqui dentro. Continua buscando as contas de TODOS os espaços
+   *  com permissão de WhatsApp (`whatsappSpaces`) do usuário — isso alimenta
+   *  o badge global de não-lidas (sidebar) e o card de status, que
+   *  deliberadamente continuam agregando todos os espaços; só a conta
+   *  EXIBIDA no Atendimento (`activeAccountId`) fica presa a `activeSpace`. */
+  activeSpace: SpaceId | null;
 }) {
   const [accountIds, setAccountIds] = useState<SpaceId[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>({});
@@ -180,7 +191,9 @@ export function WhatsAppProvider({
     {},
   );
   const [viewing, setViewing] = useState(false);
-  const [activeAccountId, setActiveAccountId] = useState<SpaceId | null>(null);
+  const [activeAccountId, setActiveAccountId] = useState<SpaceId | null>(
+    activeSpace,
+  );
   const [activeJid, setActiveJid] = useState<string | null>(null);
   const [newChat, setNewChat] = useState(false);
   const [accountsError, setAccountsError] = useState(false);
@@ -256,7 +269,6 @@ export function WhatsAppProvider({
           ]),
         ),
       );
-      setActiveAccountId((prev) => prev ?? accs[0]?.id ?? null);
       for (const a of accs) if (a.status === "connected") void loadChats(a.id);
     },
     [loadChats],
@@ -551,15 +563,22 @@ export function WhatsAppProvider({
     return () => clearInterval(interval);
   }, [viewing, activeAccountId, loadChats]);
 
-  const selectAccount = useCallback(
-    (id: SpaceId) => {
-      setActiveAccountId(id);
-      setActiveJid(null);
-      setNewChat(false);
-      if (sessionsRef.current[id]?.status === "connected") void loadChats(id);
-    },
-    [loadChats],
-  );
+  // A conta ativa SEMPRE acompanha o Space ativo global — nunca escolhida
+  // pelo usuário aqui dentro (era isso que `selectAccount`/`WhatsAppTabs`
+  // faziam antes). Troca de Space em qualquer outra parte do painel (o
+  // seletor global) propaga pra cá via `activeSpace` mudando de valor.
+  useEffect(() => {
+    setActiveAccountId(activeSpace);
+    setActiveJid(null);
+    setNewChat(false);
+    if (
+      activeSpace &&
+      sessionsRef.current[activeSpace]?.status === "connected"
+    ) {
+      void loadChats(activeSpace);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSpace]);
 
   const openChat = useCallback((jid: string | null) => {
     setActiveJid(jid);
@@ -786,7 +805,6 @@ export function WhatsAppProvider({
       totalUnread,
       presenceOf: (id, jid) => presences[`${id}:${jid}`],
       activeAccountId,
-      selectAccount,
       activeJid,
       openChat,
       newChat,
@@ -823,7 +841,6 @@ export function WhatsAppProvider({
       activeAccountId,
       activeJid,
       newChat,
-      selectAccount,
       openChat,
       startNewChat,
       connect,

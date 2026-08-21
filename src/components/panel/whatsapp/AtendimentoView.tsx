@@ -22,7 +22,7 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/Resizable";
 import { useWhatsApp } from "./WhatsAppProvider";
-import { WhatsAppTabs } from "./WhatsAppTabs";
+import { ChannelSelector } from "./ChannelSelector";
 import { ChatList } from "./ChatList";
 import { Conversation } from "./Conversation";
 import { NewChat } from "./NewChat";
@@ -37,6 +37,8 @@ export function AtendimentoView() {
     accountsError,
     retryAccounts,
     openChat,
+    chatsOf,
+    archivedChatsOf,
   } = useWhatsApp();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const searchParams = useSearchParams();
@@ -51,23 +53,35 @@ export function AtendimentoView() {
 
   // Deep-link "Abrir conversa" vindo do botão de WhatsApp do CRM
   // (?jid=5511...@s.whatsapp.net) — abre a conversa assim que a conta ativa
-  // conectar. Não limpa a URL: reabrir a página com o mesmo link continua
-  // levando pra mesma conversa.
+  // (SEMPRE o Space ativo global, nunca mais escolhível aqui) conectar e a
+  // lista de conversas já tiver carregado. Isolamento por Space: só abre se o
+  // jid REALMENTE pertence à conta ativa — um link vindo de outro espaço
+  // (Space diferente do ativo no momento) nunca abre a conversa de lá; o
+  // usuário só vê "conversa não encontrada" (a mesma proteção existe no
+  // backend — ver ensureInboxConversation em lib/whatsapp/inbox/repository.ts).
+  //
+  // `belongsToActiveAccount` é recalculado a cada render (barato — só
+  // `.some()` na lista já em memória) em vez de lido só uma vez dentro do
+  // efeito: a lista de chats carrega de forma assíncrona, então o efeito
+  // precisa reagir de novo quando ela terminar de chegar, não só na 1ª
+  // passagem (que ainda vê a lista vazia). Não limpa a URL: reabrir a página
+  // com o mesmo link continua tentando.
+  const jid = searchParams.get("jid");
+  const belongsToActiveAccount = Boolean(
+    jid &&
+      activeAccountId &&
+      (chatsOf(activeAccountId).some((c) => c.id === jid) ||
+        archivedChatsOf(activeAccountId).some((c) => c.id === jid)),
+  );
   useEffect(() => {
-    const jid = searchParams.get("jid");
-    if (jid && connected) openChat(jid);
+    if (jid && connected && belongsToActiveAccount) openChat(jid);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, connected]);
+  }, [jid, connected, belongsToActiveAccount]);
 
   return (
     <div className="flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8">
-      <div className="mb-4 flex items-center gap-3 sm:mb-6">
-        <FaWhatsapp className="h-6 w-6 text-emerald-400" />
-        <h1 className="text-2xl font-bold text-white">Atendimento</h1>
-      </div>
-
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/10 bg-navy-900/60">
-        <WhatsAppTabs />
+        <ChannelSelector />
         {activeAccountId && connected && (
           <ConnectionBanner account={activeAccountId} />
         )}

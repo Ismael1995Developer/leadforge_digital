@@ -58,12 +58,12 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/prisma ./prisma
 
-# Entrypoint sincroniza o schema (prisma db push) antes de subir o Next.
-# sed remove CR caso o arquivo venha com CRLF (editado no Windows).
+# Entrypoint aplica as migrations (prisma migrate deploy) antes de subir o
+# Next. sed remove CR caso o arquivo venha com CRLF (editado no Windows).
 COPY docker/entrypoint.sh ./entrypoint.sh
 RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh
 
 EXPOSE 3000
 
-# Sincroniza schema + sobe o Next (ver docker/entrypoint.sh)
+# Aplica migrations + sobe o Next (ver docker/entrypoint.sh)
 CMD ["./entrypoint.sh"]

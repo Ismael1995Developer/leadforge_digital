@@ -209,3 +209,108 @@ describe("valuateEntry — não classificado nunca vira custo/faturável inventa
     expect(v.billableAmountCents).toBe(0);
   });
 });
+
+describe("valuateEntry — BigInt hardening: valores grandes permanecem exatos (Fase 9.3B hardening)", () => {
+  it("seconds * centsPerHour ultrapassa Number.MAX_SAFE_INTEGER no meio do cálculo, mas o resultado final (seguro) sai EXATO", () => {
+    // TaskTimeEntry.seconds é Int32 (até ~2^31 ≈ 2,15 bi) — 1.999.999.999s é
+    // um valor real e válido (~63 anos). centsPerHour não tem teto no Zod —
+    // 4.999.999 centavos/h (~R$50.000/h) é um erro de digitação plausível
+    // (um zero a mais), não um valor inventado pro teste.
+    const seconds = 1_999_999_999;
+    const centsPerHour = 4_999_999;
+
+    const rawProduct = BigInt(seconds) * BigInt(centsPerHour);
+    // Confirma que o produto intermediário REALMENTE estoura — é isso que
+    // faria uma multiplicação em `number` puro perder precisão.
+    expect(rawProduct > BigInt(Number.MAX_SAFE_INTEGER)).toBe(true);
+
+    const v = valuateEntry({
+      seconds,
+      regularSeconds: seconds,
+      overtimeSeconds: 0,
+      laborRateCents: centsPerHour,
+      overtimeMultiplierBasisPoints: null,
+      billableRateCents: null,
+    });
+
+    // Mesma fórmula de arredondamento (round half up), calculada em BigInt
+    // puro AQUI no teste, independente da implementação — se `valuateEntry`
+    // usasse `number` puro internamente, o resultado divergiria deste valor.
+    const denom = BigInt(3600);
+    const q = rawProduct / denom;
+    const r = rawProduct % denom;
+    const expected = r * BigInt(2) >= denom ? q + BigInt(1) : q;
+
+    expect(v.laborCostCents).not.toBeNull();
+    expect(BigInt(v.laborCostCents as number)).toBe(expected);
+    expect(Number.isSafeInteger(v.laborCostCents)).toBe(true);
+  });
+
+  it("multiplicador de hora extra também passa por BigInt — resultado exato mesmo com taxa e segundos grandes", () => {
+    const seconds = 1_800_000_000; // ~57 anos, metade regular metade overtime
+    const centsPerHour = 3_333_333;
+    const basisPoints = 15000; // 1,5x
+
+    const v = valuateEntry({
+      seconds,
+      regularSeconds: seconds / 2,
+      overtimeSeconds: seconds / 2,
+      laborRateCents: centsPerHour,
+      overtimeMultiplierBasisPoints: basisPoints,
+      billableRateCents: null,
+    });
+
+    // regular: round(seconds/2 * rate / 3600); overtime: round(seconds/2 *
+    // round(rate*1.5) / 3600) — replica em BigInt, célula por célula.
+    const half = BigInt(seconds / 2);
+    const rateBig = BigInt(centsPerHour);
+    const regularExpected = half * rateBig;
+    const regQ = regularExpected / BigInt(3600);
+    const regR = regularExpected % BigInt(3600);
+    const regularCost =
+      regR * BigInt(2) >= BigInt(3600) ? regQ + BigInt(1) : regQ;
+
+    const otRateNum = rateBig * BigInt(basisPoints);
+    const otRateQ = otRateNum / BigInt(10000);
+    const otRateR = otRateNum % BigInt(10000);
+    const otRate =
+      otRateR * BigInt(2) >= BigInt(10000) ? otRateQ + BigInt(1) : otRateQ;
+
+    const otNum = half * otRate;
+    const otQ = otNum / BigInt(3600);
+    const otR = otNum % BigInt(3600);
+    const overtimeCost =
+      otR * BigInt(2) >= BigInt(3600) ? otQ + BigInt(1) : otQ;
+
+    const expected = regularCost + overtimeCost;
+
+    expect(v.laborCostCents).not.toBeNull();
+    expect(BigInt(v.laborCostCents as number)).toBe(expected);
+  });
+
+  it("resultado final que ultrapassaria Number.MAX_SAFE_INTEGER lança RangeError em vez de corromper o valor silenciosamente", () => {
+    expect(() =>
+      valuateEntry({
+        seconds: 2_000_000_000,
+        regularSeconds: 2_000_000_000,
+        overtimeSeconds: 0,
+        laborRateCents: 999_999_999_999, // absurdo de propósito — testa o teto
+        overtimeMultiplierBasisPoints: null,
+        billableRateCents: null,
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it("faturável também lança quando o total ultrapassaria o teto seguro", () => {
+    expect(() =>
+      valuateEntry({
+        seconds: 2_000_000_000,
+        regularSeconds: 2_000_000_000,
+        overtimeSeconds: 0,
+        laborRateCents: null,
+        overtimeMultiplierBasisPoints: null,
+        billableRateCents: 999_999_999_999,
+      }),
+    ).toThrow(RangeError);
+  });
+});

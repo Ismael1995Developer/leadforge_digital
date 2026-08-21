@@ -8,6 +8,11 @@
  * Contract > Client > UserSpace), 6 (ausência de taxa → null) e 12 (vigência
  * histórica encerrada não pode ser "editada").
  *
+ * Hardening (2ª rodada) — testes adicionais: sobreposição com intervalo
+ * FECHADO (não só vigências abertas), concorrência real sob advisory lock, e
+ * onDelete: Restrict bloqueando delete de User/Task/Contract/Client
+ * referenciado.
+ *
  * Como rodar localmente:
  *   docker compose -f docker-compose.dev.yml up -d postgres
  *   npx prisma migrate deploy
@@ -459,5 +464,244 @@ describe("BillableRate — hierarquia Task > Contract > Client > User+Space (Fas
 
     expect(resolved?.resolvedScope).toBe("USER_SPACE");
     expect(resolved?.rate.billableCentsPerHour).toBe(8000);
+  });
+});
+
+describe("Sobreposição com intervalo FECHADO, não só vigências abertas (Fase 9.3B hardening)", () => {
+  it("histórico com 3 vigências (2 fechadas + 1 aberta) — inserir dentro da vigência FECHADA do MEIO (não a mais recente) ainda é rejeitado", async () => {
+    const user = await createTestUser("Colaborador Histórico Profundo");
+    const day1 = new Date("2026-10-01T00:00:00.000Z");
+    const day10 = new Date("2026-10-10T00:00:00.000Z");
+    const day20 = new Date("2026-10-20T00:00:00.000Z");
+    const day15 = new Date("2026-10-15T00:00:00.000Z"); // dentro de [day10,day20)
+
+    await setLaborCostRate({
+      space: SPACE,
+      userId: user.id,
+      costCentsPerHour: 1000,
+      overtimeMultiplierBasisPoints: null,
+      effectiveFrom: day1,
+    }); // vira [day1, day10) — FECHADA pela próxima
+    await setLaborCostRate({
+      space: SPACE,
+      userId: user.id,
+      costCentsPerHour: 2000,
+      overtimeMultiplierBasisPoints: null,
+      effectiveFrom: day10,
+    }); // vira [day10, day20) — FECHADA pela próxima
+    await setLaborCostRate({
+      space: SPACE,
+      userId: user.id,
+      costCentsPerHour: 3000,
+      overtimeMultiplierBasisPoints: null,
+      effectiveFrom: day20,
+    }); // [day20, null) — aberta
+
+    // day15 cai dentro da vigência FECHADA do MEIO ([day10,day20)) — não é
+    // "a mais recente" nem a aberta; testa que o hardening enxerga TODO o
+    // histórico, não só a última linha.
+    await expect(
+      setLaborCostRate({
+        space: SPACE,
+        userId: user.id,
+        costCentsPerHour: 1,
+        overtimeMultiplierBasisPoints: null,
+        effectiveFrom: day15,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    // Histórico intacto: day15 continua resolvendo pro valor original (2000).
+    const stillHistorical = await resolveLaborCostRate({
+      space: SPACE,
+      userId: user.id,
+      at: day15,
+    });
+    expect(stillHistorical?.costCentsPerHour).toBe(2000);
+
+    // E a vigência ABERTA continua aberta e correta.
+    const current = await resolveLaborCostRate({
+      space: SPACE,
+      userId: user.id,
+      at: new Date("2026-11-01T00:00:00.000Z"),
+    });
+    expect(current?.costCentsPerHour).toBe(3000);
+  });
+
+  it("BillableRate: mesma proteção contra sobreposição de intervalo fechado (não só vigências abertas)", async () => {
+    const client = await createTestClient();
+    const day1 = new Date("2026-11-01T00:00:00.000Z");
+    const day10 = new Date("2026-11-10T00:00:00.000Z");
+    const day5 = new Date("2026-11-05T00:00:00.000Z"); // dentro de [day1,day10)
+
+    await setBillableRate({
+      scope: "CLIENT",
+      clientId: client.id,
+      billableCentsPerHour: 5000,
+      effectiveFrom: day1,
+      space: SPACE,
+    });
+    await setBillableRate({
+      scope: "CLIENT",
+      clientId: client.id,
+      billableCentsPerHour: 6000,
+      effectiveFrom: day10,
+      space: SPACE,
+    });
+
+    await expect(
+      setBillableRate({
+        scope: "CLIENT",
+        clientId: client.id,
+        billableCentsPerHour: 1,
+        effectiveFrom: day5,
+        space: SPACE,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
+});
+
+describe("Concorrência sob advisory lock (Fase 9.3B hardening)", () => {
+  it("duas chamadas SIMULTÂNEAS pro mesmo escopo e mesma data — só uma vence, a outra é rejeitada, nunca 2 vigências abertas", async () => {
+    const user = await createTestUser("Colaborador Concorrência");
+    const at = new Date("2026-12-01T00:00:00.000Z");
+
+    const results = await Promise.allSettled([
+      setLaborCostRate({
+        space: SPACE,
+        userId: user.id,
+        costCentsPerHour: 1000,
+        overtimeMultiplierBasisPoints: null,
+        effectiveFrom: at,
+      }),
+      setLaborCostRate({
+        space: SPACE,
+        userId: user.id,
+        costCentsPerHour: 2000,
+        overtimeMultiplierBasisPoints: null,
+        effectiveFrom: at,
+      }),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+
+    const openRows = await prisma.laborCostRate.findMany({
+      where: {
+        tenantId: "leadforge",
+        space: SPACE,
+        userId: user.id,
+        effectiveTo: null,
+      },
+    });
+    expect(openRows).toHaveLength(1); // nunca 2 vigências abertas ao mesmo tempo
+  });
+
+  it("duas chamadas simultâneas com datas DIFERENTES e sequenciais — o lock serializa, resultado final é consistente (0 sobreposição)", async () => {
+    const client = await createTestClient();
+    const day1 = new Date("2027-01-01T00:00:00.000Z");
+    const day10 = new Date("2027-01-10T00:00:00.000Z");
+
+    await Promise.allSettled([
+      setBillableRate({
+        scope: "CLIENT",
+        clientId: client.id,
+        billableCentsPerHour: 5000,
+        effectiveFrom: day1,
+        space: SPACE,
+      }),
+      setBillableRate({
+        scope: "CLIENT",
+        clientId: client.id,
+        billableCentsPerHour: 7000,
+        effectiveFrom: day10,
+        space: SPACE,
+      }),
+    ]);
+
+    // Não importa qual "ganhou" a corrida — o que importa é que o resultado
+    // final nunca tem 2 vigências abertas nem intervalos sobrepostos.
+    const rows = await prisma.billableRate.findMany({
+      where: { tenantId: "leadforge", space: SPACE, clientId: client.id },
+      orderBy: { effectiveFrom: "asc" },
+    });
+    const openRows = rows.filter((r) => r.effectiveTo == null);
+    expect(openRows.length).toBeLessThanOrEqual(1);
+    for (let i = 1; i < rows.length; i++) {
+      const prev = rows[i - 1];
+      const curr = rows[i];
+      if (prev.effectiveTo != null) {
+        expect(prev.effectiveTo.getTime()).toBeLessThanOrEqual(
+          curr.effectiveFrom.getTime(),
+        );
+      }
+    }
+  });
+});
+
+describe("onDelete: Restrict — delete de referência bloqueado (Fase 9.3B hardening)", () => {
+  it("delete de User referenciado por LaborCostRate é bloqueado", async () => {
+    const user = await createTestUser("Colaborador Restrict");
+    await setLaborCostRate({
+      space: SPACE,
+      userId: user.id,
+      costCentsPerHour: 1000,
+      overtimeMultiplierBasisPoints: null,
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+    });
+
+    await expect(
+      prisma.user.delete({ where: { id: user.id } }),
+    ).rejects.toThrow();
+  });
+
+  it("delete de Task referenciado por BillableRate (escopo TASK) é bloqueado", async () => {
+    const task = await createTestTask();
+    await setBillableRate({
+      scope: "TASK",
+      taskId: task.id,
+      billableCentsPerHour: 5000,
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+      space: SPACE,
+    });
+
+    await expect(
+      prisma.task.delete({ where: { id: task.id } }),
+    ).rejects.toThrow();
+  });
+
+  it("delete de Contract referenciado por BillableRate (escopo CONTRACT) é bloqueado", async () => {
+    const client = await createTestClient();
+    const contract = await createTestContract(client.id);
+    await setBillableRate({
+      scope: "CONTRACT",
+      contractId: contract.id,
+      billableCentsPerHour: 6000,
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+      space: SPACE,
+    });
+
+    await expect(
+      prisma.contract.delete({ where: { id: contract.id } }),
+    ).rejects.toThrow();
+  });
+
+  it("delete de Client referenciado por BillableRate (escopo CLIENT) é bloqueado", async () => {
+    // Cliente "solto" — sem Task/Contract apontando pra ele, pra isolar
+    // especificamente a FK de BillableRate (Client já tem outras FKs
+    // Restrict/NoAction no schema, ex.: Contract.clientId).
+    const client = await createTestClient();
+    await setBillableRate({
+      scope: "CLIENT",
+      clientId: client.id,
+      billableCentsPerHour: 7000,
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+      space: SPACE,
+    });
+
+    await expect(
+      prisma.client.delete({ where: { id: client.id } }),
+    ).rejects.toThrow();
   });
 });

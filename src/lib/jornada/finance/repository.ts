@@ -13,6 +13,19 @@
  * 20260821100000_jornada_finance_base) é a segunda camada de defesa: garante
  * que nunca existe mais de 1 vigência aberta por escopo mesmo se o lock for
  * pulado por engano no futuro.
+ *
+ * Hardening (2ª rodada): a checagem de sobreposição busca TODAS as vigências
+ * (abertas ou já encerradas) do escopo que intersectam o novo intervalo — não
+ * só "a mais recente" — e classifica explicitamente qual é a única
+ * intersecção LEGÍTIMA (a vigência aberta atual, sendo fechada pela troca
+ * normal); qualquer outra é sobreposição real e é rejeitada. Não depende de
+ * o histórico já estar contíguo/sem gaps pra estar correta.
+ *
+ * Auditoria: mudança de taxa NORMAL vira `logInfo` (console/arquivo, nunca
+ * persistida em `TechnicalLogEvent` — não é uma anomalia que peça
+ * investigação, é operação autorizada de rotina). O histórico financeiro de
+ * verdade são as próprias linhas versionadas (`createdById`/`createdAt`/
+ * `effectiveFrom`/`effectiveTo`), nunca o log técnico.
  */
 
 import { prisma } from "@/lib/prisma";
@@ -23,7 +36,7 @@ import type {
   BillableRate,
 } from "@prisma/client";
 import { ConflictError } from "@/lib/api";
-import { logWarn } from "@/lib/observability/logger";
+import { logInfo } from "@/lib/observability/logger";
 import type {
   LaborCostRateDTO,
   BillableRateDTO,
@@ -120,29 +133,36 @@ export async function setLaborCostRate(
   return prisma.$transaction(async (tx) => {
     await acquireLaborRateLock(tx, space, userId);
 
-    const overlapping = await tx.laborCostRate.findFirst({
+    // Sob lock: TODAS as vigências (abertas ou já encerradas) que
+    // intersectam [effectiveFrom, +∞) — a nova nasce sempre aberta.
+    const candidates = await tx.laborCostRate.findMany({
       where: {
         tenantId: TENANT_ID,
         space,
         userId,
         OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveFrom } }],
       },
-      orderBy: { effectiveFrom: "desc" },
     });
 
-    if (overlapping) {
-      if (effectiveFrom <= overlapping.effectiveFrom) {
-        throw new ConflictError(
-          "Já existe uma vigência de custo/hora que cobre essa data — a nova precisa começar depois da vigência existente.",
-        );
-      }
-      if (overlapping.effectiveTo != null) {
-        throw new ConflictError(
-          "A nova vigência sobrepõe um período de custo/hora já encerrado.",
-        );
-      }
+    // A ÚNICA intersecção legítima é a vigência ABERTA atual, quando a nova
+    // data vem estritamente depois do início dela — é o fluxo normal de
+    // "mudar a taxa" (fecha a antiga, abre a nova). Qualquer outra candidata
+    // — encerrada cujo effectiveTo cai depois de effectiveFrom, ou aberta
+    // com effectiveFrom >= a da nova — é sobreposição real.
+    const legitimatePredecessor = candidates.find(
+      (r) => r.effectiveTo == null && r.effectiveFrom < effectiveFrom,
+    );
+    const genuineOverlaps = candidates.filter(
+      (r) => r.id !== legitimatePredecessor?.id,
+    );
+    if (genuineOverlaps.length > 0) {
+      throw new ConflictError(
+        "Nova vigência de custo/hora sobrepõe um período já existente (aberto ou histórico) — ajuste a data de início.",
+      );
+    }
+    if (legitimatePredecessor) {
       await tx.laborCostRate.update({
-        where: { id: overlapping.id },
+        where: { id: legitimatePredecessor.id },
         data: { effectiveTo: effectiveFrom },
       });
     }
@@ -159,9 +179,10 @@ export async function setLaborCostRate(
       },
     });
 
-    // Auditoria SEM valor monetário em texto livre — ver política no
-    // header deste arquivo e na instrução da Fase 9.3B.
-    await logWarn({
+    // Mudança NORMAL de taxa — logInfo (não persiste em TechnicalLogEvent).
+    // Histórico de verdade é a própria linha versionada acima. Sem valor
+    // monetário em texto livre — ver header deste arquivo.
+    await logInfo({
       scope: "jornada-finance",
       action: "labor-cost-rate-changed",
       message: "Custo/hora interno de um colaborador foi alterado.",
@@ -172,7 +193,7 @@ export async function setLaborCostRate(
         rateId: created.id,
         targetUserId: userId,
         effectiveFrom: effectiveFrom.toISOString(),
-        closedPreviousRateId: overlapping?.id ?? null,
+        closedPreviousRateId: legitimatePredecessor?.id ?? null,
       },
     });
 
@@ -252,27 +273,29 @@ export async function setBillableRate(
   return prisma.$transaction(async (tx) => {
     await acquireBillableRateLock(tx, space, scope, scopeId);
 
-    const overlapping = await tx.billableRate.findFirst({
+    // Sob lock: TODAS as vigências (abertas ou já encerradas) do escopo que
+    // intersectam [effectiveFrom, +∞) — mesma lógica de setLaborCostRate.
+    const candidates = await tx.billableRate.findMany({
       where: {
         ...billableScopeWhere(space, scope, scopeId),
         OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveFrom } }],
       },
-      orderBy: { effectiveFrom: "desc" },
     });
 
-    if (overlapping) {
-      if (effectiveFrom <= overlapping.effectiveFrom) {
-        throw new ConflictError(
-          "Já existe uma vigência de valor faturável que cobre essa data — a nova precisa começar depois da vigência existente.",
-        );
-      }
-      if (overlapping.effectiveTo != null) {
-        throw new ConflictError(
-          "A nova vigência sobrepõe um período de valor faturável já encerrado.",
-        );
-      }
+    const legitimatePredecessor = candidates.find(
+      (r) => r.effectiveTo == null && r.effectiveFrom < effectiveFrom,
+    );
+    const genuineOverlaps = candidates.filter(
+      (r) => r.id !== legitimatePredecessor?.id,
+    );
+    if (genuineOverlaps.length > 0) {
+      throw new ConflictError(
+        "Nova vigência de valor faturável sobrepõe um período já existente (aberto ou histórico) — ajuste a data de início.",
+      );
+    }
+    if (legitimatePredecessor) {
       await tx.billableRate.update({
-        where: { id: overlapping.id },
+        where: { id: legitimatePredecessor.id },
         data: { effectiveTo: effectiveFrom },
       });
     }
@@ -292,7 +315,8 @@ export async function setBillableRate(
       },
     });
 
-    await logWarn({
+    // Mudança NORMAL de taxa — logInfo (não persiste em TechnicalLogEvent).
+    await logInfo({
       scope: "jornada-finance",
       action: "billable-rate-changed",
       message: "Valor faturável/hora foi alterado.",
@@ -304,7 +328,7 @@ export async function setBillableRate(
         billableScope: scope,
         scopeId,
         effectiveFrom: effectiveFrom.toISOString(),
-        closedPreviousRateId: overlapping?.id ?? null,
+        closedPreviousRateId: legitimatePredecessor?.id ?? null,
       },
     });
 

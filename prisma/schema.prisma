@@ -962,7 +962,11 @@ model LaborCostRate {
   createdById String?
   createdAt   DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Restrict (Fase 9.3B hardening) — nunca Cascade: apagar um User não pode
+  // apagar silenciosamente o histórico de custo/hora dele. Bloqueia o delete
+  // até a rate ser removida explicitamente (não é o fluxo normal — User hoje
+  // não é hard-deletado na aplicação).
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, space, userId, effectiveFrom])
 }
@@ -1002,10 +1006,13 @@ model BillableRate {
   createdById String?
   createdAt   DateTime @default(now())
 
-  task     Task?     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  contract Contract? @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  client   Client?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  user     User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Restrict (Fase 9.3B hardening) — nunca Cascade: apagar a Task/Contract/
+  // Client/User de origem não pode apagar silenciosamente uma taxa faturável
+  // configurada. Bloqueia o delete até a rate ser removida explicitamente.
+  task     Task?     @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  contract Contract? @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  client   Client?   @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  user     User?     @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, space, scope, taskId, effectiveFrom])
   @@index([tenantId, space, scope, contractId, effectiveFrom])

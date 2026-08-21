@@ -1,24 +1,29 @@
 /**
- * Teste de permissão do relatório financeiro da Jornada (Fase 9.3B) —
- * item de teste obrigatório #11: usuário comum não acessa custo/faturável.
- * `requireAdmin` e `getJornadaFinanceReport` mockados — não precisa de
+ * Teste de permissão do relatório financeiro da Jornada (Fase 9.3B, com o
+ * hardening que subiu a barra pra Administrador Master) — item de teste
+ * obrigatório #11: usuário comum não acessa custo. O relatório sempre traz
+ * custo/hora INDIVIDUAL (byUser/totals), por isso exige `requireMasterAdmin`
+ * — nem colaborador nem admin comum (não-master) passam.
+ * `requireMasterAdmin`/`getJornadaFinanceReport` mockados — não precisa de
  * Postgres (a apuração em si é coberta em report.integration.test.ts /
  * repository.integration.test.ts).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth-guard", () => ({ requireAdmin: vi.fn() }));
+vi.mock("@/lib/auth-guard", () => ({ requireMasterAdmin: vi.fn() }));
 vi.mock("@/lib/jornada/finance/report", () => ({
   getJornadaFinanceReport: vi.fn(),
 }));
 
-import { requireAdmin } from "@/lib/auth-guard";
+import { requireMasterAdmin } from "@/lib/auth-guard";
 import { getJornadaFinanceReport } from "@/lib/jornada/finance/report";
 import { ForbiddenError } from "@/lib/api";
 import { GET } from "./route";
 
-const requireAdminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;
+const requireMasterAdminMock = requireMasterAdmin as unknown as ReturnType<
+  typeof vi.fn
+>;
 const reportMock = getJornadaFinanceReport as unknown as ReturnType<
   typeof vi.fn
 >;
@@ -28,13 +33,13 @@ function req(qs: string): NextRequest {
 }
 
 beforeEach(() => {
-  requireAdminMock.mockReset();
+  requireMasterAdminMock.mockReset();
   reportMock.mockReset();
 });
 
-describe("GET /api/painel/jornada/financeiro — permissões (Fase 9.3B)", () => {
-  it("11. colaborador comum (não-admin) recebe 403 e nunca chega a calcular o relatório financeiro", async () => {
-    requireAdminMock.mockRejectedValue(new ForbiddenError());
+describe("GET /api/painel/jornada/financeiro — permissões (Fase 9.3B hardening)", () => {
+  it("11. colaborador comum recebe 403 e nunca chega a calcular o relatório financeiro", async () => {
+    requireMasterAdminMock.mockRejectedValue(new ForbiddenError());
 
     const res = await GET(req("?from=2026-01-01&to=2026-01-31"));
 
@@ -42,8 +47,22 @@ describe("GET /api/painel/jornada/financeiro — permissões (Fase 9.3B)", () =>
     expect(reportMock).not.toHaveBeenCalled();
   });
 
-  it("admin autenticado recebe o relatório calculado", async () => {
-    requireAdminMock.mockResolvedValue({ id: "admin-1", role: "admin" });
+  it("admin comum (não-master) TAMBÉM recebe 403 — custo individual exige master admin", async () => {
+    // requireMasterAdmin() lança ForbiddenError pra qualquer sessão sem a
+    // flag isMasterAdmin — inclusive um admin "normal" (role === 'admin').
+    requireMasterAdminMock.mockRejectedValue(new ForbiddenError());
+
+    const res = await GET(req("?from=2026-01-01&to=2026-01-31"));
+
+    expect(res.status).toBe(403);
+    expect(reportMock).not.toHaveBeenCalled();
+  });
+
+  it("master admin autenticado recebe o relatório calculado", async () => {
+    requireMasterAdminMock.mockResolvedValue({
+      id: "master-1",
+      role: "admin",
+    });
     reportMock.mockResolvedValue({
       from: "2026-01-01",
       to: "2026-01-31",
@@ -73,8 +92,8 @@ describe("GET /api/painel/jornada/financeiro — permissões (Fase 9.3B)", () =>
     );
   });
 
-  it("from/to ausentes → 400 antes de exigir admin ou calcular", async () => {
-    requireAdminMock.mockResolvedValue({ id: "admin-1", role: "admin" });
+  it("from/to ausentes → 400 antes de exigir master admin ou calcular", async () => {
+    requireMasterAdminMock.mockResolvedValue({ id: "master-1", role: "admin" });
 
     const res = await GET(req(""));
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
+import { requireMasterAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { setLaborCostRate } from "@/lib/jornada/finance/repository";
@@ -11,12 +11,14 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/painel/jornada/financeiro/custo-hora — define o custo/hora
  * interno vigente de um colaborador a partir de hoje/de uma data futura.
- * Admin apenas. Nunca edita uma vigência encerrada — sempre fecha a atual e
- * abre uma nova (ver lib/jornada/finance/repository.ts:setLaborCostRate).
+ * Administrador Master apenas (Fase 9.3B hardening) — custo/hora é o dado
+ * mais sensível do módulo (remuneração real do colaborador), um admin comum
+ * (não-master) recebe 403. Nunca edita uma vigência encerrada — sempre fecha
+ * a atual e abre uma nova (ver lib/jornada/finance/repository.ts:setLaborCostRate).
  */
 export async function POST(req: NextRequest) {
   try {
-    const me = await requireAdmin();
+    const me = await requireMasterAdmin();
     const body = await req.json();
     const parsed = setLaborCostRateSchema.safeParse(body);
     if (!parsed.success) {

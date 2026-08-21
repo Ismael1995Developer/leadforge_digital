@@ -55,6 +55,8 @@ model User {
   activeTimerSessions TaskActiveSession[]
   activityAlerts      UserActivityAlert[]
   notifications       Notification[]
+  laborCostRates      LaborCostRate[]
+  billableRates       BillableRate[]
 }
 
 // ---------- SAAS / MULTI-TENANT ----------
@@ -133,25 +135,25 @@ enum VinculoTipo {
 // mais próximo de "usuário + space = 1 linha" (UserSpaceRole) também não usa
 // tenantId — adicionar aqui seria redundância sem paralelo no schema atual.
 model WorkSchedule {
-  id             String   @id @default(cuid())
-  userId         String
-  space          String? // marketing | solar | myfamily — null só durante a migração (ver acima)
+  id                  String   @id @default(cuid())
+  userId              String
+  space               String? // marketing | solar | myfamily — null só durante a migração (ver acima)
   // IANA (ex.: "America/Sao_Paulo") — não hardcoded no código: a próxima fase
   // (hora normal × hora extra) precisa de um fuso determinístico por jornada,
   // e nem todo colaborador está necessariamente no mesmo fuso.
-  timezone       String   @default("America/Sao_Paulo")
-  workDays       Int[]    @default([1, 2, 3, 4, 5]) // 0=domingo … 6=sábado
-  workStart      String   @default("08:00") // HH:MM
-  workEnd        String   @default("18:00") // HH:MM
-  breaks         Json? // [{ start: "HH:MM", end: "HH:MM", label }]
-  autoPause      Boolean  @default(true) // pausar cronômetros fora do expediente/intervalo
-  autoCloseAtEnd Boolean  @default(true) // limitar a sessão ao fim do expediente (se esquecer aberto)
+  timezone            String   @default("America/Sao_Paulo")
+  workDays            Int[]    @default([1, 2, 3, 4, 5]) // 0=domingo … 6=sábado
+  workStart           String   @default("08:00") // HH:MM
+  workEnd             String   @default("18:00") // HH:MM
+  breaks              Json? // [{ start: "HH:MM", end: "HH:MM", label }]
+  autoPause           Boolean  @default(true) // pausar cronômetros fora do expediente/intervalo
+  autoCloseAtEnd      Boolean  @default(true) // limitar a sessão ao fim do expediente (se esquecer aberto)
   // Meta semanal de horas, em MINUTOS inteiros (Fase 9.2) — ex.: 44h = 2640.
   // Null = sem meta configurada (nunca inventado). Independente da grade
   // diária (workDays/workStart/workEnd/breaks) — editada separadamente, nunca
   // recalculada automaticamente quando a grade muda.
   weeklyTargetMinutes Int?
-  updatedAt      DateTime @updatedAt
+  updatedAt           DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -417,6 +419,7 @@ model Client {
   editorialPlans        EditorialPlan[]
   editorialPlanItems    EditorialPlanItem[]    @relation("EditorialPlanItemClient")
   clientDocuments       ClientDocument[]
+  billableRates         BillableRate[]
 
   @@index([tenantId, space, status])
 }
@@ -742,6 +745,7 @@ model Task {
   timeEntries   TaskTimeEntry[]
   activeSession TaskActiveSession?
   followUp      ProposalFollowUp?
+  billableRates BillableRate[]
 
   @@index([tenantId, space, status, position])
   @@index([assigneeId])
@@ -918,6 +922,95 @@ model TaskActiveSession {
 
   @@index([tenantId, space])
   @@index([userId, executor])
+}
+
+// ---------- JORNADA: BASE FINANCEIRA (Fase 9.3B) ----------
+// Custo/hora interno e valor faturável/hora, VERSIONADOS por vigência —
+// nunca um valor único mutável. UserSpaceRole.salary e Service.minPrice já
+// existem, mas nenhum dos dois tem histórico (editar sobrescreve) nem
+// representa a mesma coisa: salary é remuneração mensal fixa, não custo/hora;
+// Service é preço de CATÁLOGO pra proposta, não taxa aplicada a tempo real
+// trabalhado. precifica.computeCostPerHour também não serve: é custo
+// operacional AGREGADO do espaço inteiro, não de UM colaborador. Dinheiro
+// aqui é sempre Int em CENTAVOS — desvio deliberado do padrão Decimal-reais
+// do resto do schema, só pra esta base financeira nova (não migração do que
+// já existe). Nunca gera Invoice nem calcula remuneração/faturamento sozinho
+// — só guarda a taxa e apura contra TaskTimeEntry (ver lib/jornada/finance).
+
+// Custo/hora REAL de UM colaborador, por tenant+space, com histórico. Nunca
+// derivado automaticamente de UserSpaceRole.salary — configurado à mão.
+model LaborCostRate {
+  id       String @id @default(cuid())
+  tenantId String
+  space    String
+  userId   String
+
+  costCentsPerHour              Int
+  // null = sem adicional de hora extra (nunca inventa regra trabalhista
+  // automaticamente); 15000 = 1,5x; 20000 = 2x. Aplicado SÓ na parcela
+  // overtimeSeconds da apuração (lib/jornada/finance/valuation.ts).
+  overtimeMultiplierBasisPoints Int?
+
+  effectiveFrom DateTime
+  // null = vigência aberta (a taxa atual). Fechada pela PRÓXIMA vigência via
+  // transação com advisory lock — nunca editada in-place (ver
+  // lib/jornada/finance/repository.ts:setLaborCostRate). Um índice único
+  // parcial (WHERE "effectiveTo" IS NULL, na migration) garante no banco que
+  // nunca existe mais de 1 vigência aberta por escopo.
+  effectiveTo   DateTime?
+
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, space, userId, effectiveFrom])
+}
+
+enum BillableRateScope {
+  TASK
+  CONTRACT
+  CLIENT
+  USER_SPACE
+}
+
+// Valor faturável/hora, com histórico — hierarquia de resolução Task >
+// Contract > Client > User+Space (lib/jornada/finance/repository.ts:
+// resolveBillableRate). FK explícita por escopo — exceção deliberada ao
+// padrão soft-FK do resto do schema (ex.: Invoice.contractId): uma taxa
+// faturável órfã não tem sentido nenhum, diferente de um snapshot histórico
+// que precisa sobreviver à exclusão da origem. Exatamente um dos 4 campos de
+// escopo é preenchido, batendo com `scope` — validado no Zod
+// (validation.ts), nunca confiado do client. `projectName` (Task) nunca é
+// usado como chave financeira: é rótulo livre, não FK.
+model BillableRate {
+  id       String            @id @default(cuid())
+  tenantId String
+  space    String
+  scope    BillableRateScope
+
+  taskId     String?
+  contractId String?
+  clientId   String?
+  userId     String? // só quando scope = USER_SPACE
+
+  billableCentsPerHour Int
+
+  effectiveFrom DateTime
+  effectiveTo   DateTime? // null = vigência aberta — mesma regra de LaborCostRate acima.
+
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  task     Task?     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  contract Contract? @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  client   Client?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user     User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, space, scope, taskId, effectiveFrom])
+  @@index([tenantId, space, scope, contractId, effectiveFrom])
+  @@index([tenantId, space, scope, clientId, effectiveFrom])
+  @@index([tenantId, space, scope, userId, effectiveFrom])
 }
 
 // Status do Kanban. As colunas exibidas por espaço são definidas em
@@ -1705,8 +1798,9 @@ model Contract {
   updatedAt            DateTime       @updatedAt
   deletedAt            DateTime?
 
-  client   Client            @relation(fields: [clientId], references: [id])
-  versions ContractVersion[]
+  client        Client            @relation(fields: [clientId], references: [id])
+  versions      ContractVersion[]
+  billableRates BillableRate[]
 
   @@index([tenantId, space, status])
 }

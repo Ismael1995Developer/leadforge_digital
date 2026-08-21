@@ -62,6 +62,16 @@ describe("classifyHumanSeconds — Fase 8.5", () => {
     expect(result.regularSeconds + result.overtimeSeconds).toBe(2 * 3600); // total 2h
   });
 
+  it("2b. início manual às 07:30 com jornada 08:00–17:30 → trecho antes do início é hora extra, resto é normal", () => {
+    const start = spInstant(...MONDAY, 7, 30);
+    const end = spInstant(...MONDAY, 8, 10);
+    const result = classifyHumanSeconds(start, end, baseSnapshot());
+
+    expect(result.overtimeSeconds).toBe(30 * 60); // 07:30–08:00
+    expect(result.regularSeconds).toBe(10 * 60); // 08:00–08:10
+    expect(result.regularSeconds + result.overtimeSeconds).toBe(40 * 60);
+  });
+
   it("3. sessão antes do expediente → 100% overtime", () => {
     const start = spInstant(...MONDAY, 6, 0);
     const end = spInstant(...MONDAY, 7, 30);

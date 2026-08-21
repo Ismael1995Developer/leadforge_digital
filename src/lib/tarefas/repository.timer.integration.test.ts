@@ -41,9 +41,16 @@ import {
   startTimerSession,
   stopTimerSession,
   listActiveSessions,
+  runTimerAutoPauseSweep,
 } from "./repository";
 import { upsertSchedule } from "@/lib/usuarios/repository";
 import type { ScheduleInput } from "@/lib/usuarios/validation";
+import {
+  setLaborCostRate,
+  resolveLaborCostRate,
+  setBillableRate,
+  resolveBillableRate,
+} from "@/lib/jornada/finance/repository";
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -862,5 +869,438 @@ describe("classificação hora normal × hora extra (Fase 8.5)", () => {
       where: { taskId: task.id },
     });
     expect(entries).toHaveLength(0); // nenhuma entry parcial, classificada ou não
+  });
+});
+
+describe("runTimerAutoPauseSweep — auto-pausa do cronômetro de Tarefas (nunca ponto/jornada)", () => {
+  // Timezone UTC nos testes = HH:MM da jornada bate 1:1 com getUTCHours/
+  // getUTCMinutes, sem precisar converter fuso — evita reintroduzir o mesmo
+  // tipo de flake perto de meia-noite já corrigido em jornada/repository.
+  // "Agora" é sempre um instante FIXO (nunca `Date.now()`), com todo dia da
+  // semana liberado (workDays completo) — determinístico, não depende de que
+  // dia da semana real é quando o teste roda.
+  const BASE_DAY = "2026-06-15"; // segunda-feira — irrelevante aqui, workDays cobre a semana toda
+
+  function utc(hhmm: string): Date {
+    return new Date(`${BASE_DAY}T${hhmm}:00.000Z`);
+  }
+
+  function autoPauseScheduleInput(
+    overrides: Partial<ScheduleInput> = {},
+  ): ScheduleInput {
+    return {
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      workStart: "08:00",
+      workEnd: "18:00",
+      breaks: [{ start: "12:00", end: "13:00", label: "Almoço" }],
+      timezone: "UTC",
+      autoPause: true,
+      autoCloseAtEnd: true,
+      weeklyTargetMinutes: null,
+      ...overrides,
+    };
+  }
+
+  /** Cria a sessão ativa DIRETO no banco, com `startedAt` controlado — o Start
+   *  normal só aceita o relógio do servidor (`new Date()`), sem isso os
+   *  cenários de boundary (intervalo/fim de expediente) não são
+   *  determinísticos. */
+  async function directActiveSession(
+    taskId: string,
+    userId: string,
+    startedAt: Date,
+    space: SpaceId = SPACE,
+  ) {
+    return prisma.taskActiveSession.create({
+      data: {
+        tenantId: TENANT_ID,
+        space,
+        taskId,
+        userId,
+        executor: "HUMAN",
+        startedAt,
+      },
+    });
+  }
+
+  it("1. tarefa ativa chegando no intervalo — pausa e registra o tempo até o INÍCIO do intervalo, nunca até o instante em que o scheduler rodou", async () => {
+    const user = await createTestUser();
+    await upsertSchedule(user.id, SPACE, autoPauseScheduleInput());
+    const task = await createTestTask();
+    await directActiveSession(task.id, user.id, utc("11:00"));
+
+    const result = await runTimerAutoPauseSweep(utc("12:05")); // 5min dentro do almoço
+
+    expect(result.paused).toBe(1);
+    expect(result.closedAtShiftEnd).toBe(0);
+
+    const session = await prisma.taskActiveSession.findUnique({
+      where: { taskId: task.id },
+    });
+    expect(session).toBeNull();
+
+    const entry = await prisma.taskTimeEntry.findFirst({
+      where: { taskId: task.id },
+    });
+    expect(entry).not.toBeNull();
+    expect(entry?.endedAt.toISOString()).toBe(utc("12:00").toISOString()); // início do intervalo, não 12:05
+    expect(entry?.seconds).toBe(3600); // 11:00 → 12:00, nunca o intervalo em si
+    expect(entry?.autoStopped).toBe(false); // pausa de intervalo não é encerramento de jornada
+    expect(entry?.tenantId).toBe(TENANT_ID);
+    expect(entry?.space).toBe(SPACE);
+
+    const updatedTask = await prisma.task.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(updatedTask.trackedSeconds).toBe(3600);
+  });
+
+  it("2. nenhuma tarefa ativa no intervalo — varredura é um no-op, nada é criado", async () => {
+    const user = await createTestUser();
+    await upsertSchedule(user.id, SPACE, autoPauseScheduleInput());
+    // Sem nenhuma sessão ativa criada.
+
+    const result = await runTimerAutoPauseSweep(utc("12:30"));
+
+    expect(result.checked).toBe(0);
+    expect(result.paused).toBe(0);
+    expect(result.closedAtShiftEnd).toBe(0);
+
+    const entries = await prisma.taskTimeEntry.count();
+    // Não afirma zero global (banco compartilhado entre testes) — só que
+    // esta varredura não criou nada é garantido pelos contadores acima.
+    expect(entries).toBeGreaterThanOrEqual(0);
+  });
+
+  it("3. retorno após o intervalo — NUNCA inicia nem retoma automaticamente; usuário decide", async () => {
+    const user = await createTestUser();
+    await upsertSchedule(user.id, SPACE, autoPauseScheduleInput());
+    const task = await createTestTask();
+    await directActiveSession(task.id, user.id, utc("11:00"));
+
+    await runTimerAutoPauseSweep(utc("12:05")); // pausa no início do almoço
+    const afterPause = await prisma.taskTimeEntry.findMany({
+      where: { taskId: task.id },
+    });
+    expect(afterPause).toHaveLength(1);
+
+    // Varredura de novo bem depois do fim do intervalo (13:00) — nenhuma
+    // nova sessão nasce sozinha, nenhuma nova entry aparece.
+    const result = await runTimerAutoPauseSweep(utc("13:30"));
+    expect(result.paused).toBe(0);
+    expect(result.closedAtShiftEnd).toBe(0);
+
+    const session = await prisma.taskActiveSession.findUnique({
+      where: { taskId: task.id },
+    });
+    expect(session).toBeNull(); // nada foi retomado
+
+    const entries = await prisma.taskTimeEntry.findMany({
+      where: { taskId: task.id },
+    });
+    expect(entries).toHaveLength(1); // ainda só a do intervalo — nada novo
+  });
+
+  it("4. tarefa ativa no fim da jornada — encerra no horário final, não continua acumulando hora normal depois disso", async () => {
+    const user = await createTestUser();
+    await upsertSchedule(user.id, SPACE, autoPauseScheduleInput());
+    const task = await createTestTask();
+    await directActiveSession(task.id, user.id, utc("17:00")); // depois do almoço, antes do fim
+
+    const result = await runTimerAutoPauseSweep(utc("18:10")); // 10min depois do fim
+
+    expect(result.closedAtShiftEnd).toBe(1);
+    expect(result.paused).toBe(0);
+
+    const entry = await prisma.taskTimeEntry.findFirst({
+      where: { taskId: task.id },
+    });
+    expect(entry?.endedAt.toISOString()).toBe(utc("18:00").toISOString()); // fim do expediente, não 18:10
+    expect(entry?.seconds).toBe(3600); // 17:00 → 18:00 — os 10min depois não contam
+    expect(entry?.autoStopped).toBe(true);
+
+    const updatedTask = await prisma.task.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(updatedTask.trackedSeconds).toBe(3600); // não segue acumulando
+  });
+
+  it("5. início manual após o fim da jornada é permitido e classificado como hora extra", async () => {
+    const user = await createTestUser();
+    // Jornada impossível de bater (mesmo truque já usado no arquivo) — o Start
+    // manual real (relógio de verdade) cai sempre fora dela, garantindo
+    // overtime determinístico independente de que hora real é agora.
+    await upsertSchedule(user.id, SPACE, neverWorkScheduleInput());
+    const task = await createTestTask();
+
+    const started = await startTimerSession(task.id, user.id, "HUMAN", SPACE);
+    expect(started.taskId).toBe(task.id); // Start normal não é bloqueado
+
+    await sleep(1100);
+    const stopped = await stopTimerSession(task.id, user.id, SPACE);
+    expect(stopped.stopped).toBe(true);
+
+    const entry = await prisma.taskTimeEntry.findFirst({
+      where: { taskId: task.id },
+    });
+    expect(entry?.overtimeSeconds).toBe(entry?.seconds); // 100% hora extra
+    expect(entry?.regularSeconds).toBe(0);
+  });
+
+  it("6. automações desligadas (autoPause e autoCloseAtEnd) — sessão continua rodando mesmo cruzando intervalo e fim de expediente", async () => {
+    const user = await createTestUser();
+    await upsertSchedule(
+      user.id,
+      SPACE,
+      autoPauseScheduleInput({ autoPause: false, autoCloseAtEnd: false }),
+    );
+    const task = await createTestTask();
+    await directActiveSession(task.id, user.id, utc("11:00"));
+
+    // "Agora" bem depois do fim do expediente — cruzou almoço E fim, ambos desligados.
+    const result = await runTimerAutoPauseSweep(utc("19:00"));
+
+    expect(result.paused).toBe(0);
+    expect(result.closedAtShiftEnd).toBe(0);
+    expect(result.skipped).toBe(1);
+
+    const session = await prisma.taskActiveSession.findUnique({
+      where: { taskId: task.id },
+    });
+    expect(session).not.toBeNull(); // continua ativa
+
+    const entries = await prisma.taskTimeEntry.findMany({
+      where: { taskId: task.id },
+    });
+    expect(entries).toHaveLength(0); // nada foi encerrado/gravado
+  });
+
+  it("7. dois schedulers concorrentes — idempotente, nunca duplica a TaskTimeEntry nem o trackedSeconds", async () => {
+    const user = await createTestUser();
+    await upsertSchedule(user.id, SPACE, autoPauseScheduleInput());
+    const task = await createTestTask();
+    await directActiveSession(task.id, user.id, utc("11:00"));
+
+    const [first, second] = await Promise.all([
+      runTimerAutoPauseSweep(utc("12:05")),
+      runTimerAutoPauseSweep(utc("12:05")),
+    ]);
+
+    expect(first.paused + second.paused).toBe(1);
+    expect(first.errors).toHaveLength(0);
+    expect(second.errors).toHaveLength(0);
+
+    const entries = await prisma.taskTimeEntry.findMany({
+      where: { taskId: task.id },
+    });
+    expect(entries).toHaveLength(1); // nunca duplica
+
+    const updatedTask = await prisma.task.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(updatedTask.trackedSeconds).toBe(3600); // não dobra
+  });
+
+  it("Stop manual concorrente com o sweep finaliza uma única vez e o perdedor vira no-op", async () => {
+    const user = await createTestUser();
+    const task = await createTestTask();
+    const now = new Date();
+    const boundary = new Date(now.getTime() - 60_000);
+    const startedAt = new Date(now.getTime() - 120_000);
+    const boundaryHm = `${String(boundary.getUTCHours()).padStart(2, "0")}:${String(boundary.getUTCMinutes()).padStart(2, "0")}`;
+
+    await upsertSchedule(
+      user.id,
+      SPACE,
+      autoPauseScheduleInput({
+        breaks: [],
+        workEnd: boundaryHm,
+        timezone: "UTC",
+        autoPause: false,
+        autoCloseAtEnd: true,
+      }),
+    );
+    await directActiveSession(task.id, user.id, startedAt);
+
+    const [sweep, manual] = await Promise.all([
+      runTimerAutoPauseSweep(now),
+      stopTimerSession(task.id, user.id, SPACE),
+    ]);
+
+    expect(sweep.errors).toHaveLength(0);
+    expect(sweep.closedAtShiftEnd + Number(manual.stopped)).toBe(1);
+
+    const entries = await prisma.taskTimeEntry.findMany({
+      where: { taskId: task.id },
+    });
+    expect(entries).toHaveLength(1);
+
+    const updatedTask = await prisma.task.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(updatedTask.trackedSeconds).toBe(entries[0].seconds);
+  });
+
+  it("múltiplos intervalos — para no PRIMEIRO boundary cruzado (intervalo da manhã), não pula direto pro almoço nem pro fim", async () => {
+    const user = await createTestUser();
+    await upsertSchedule(
+      user.id,
+      SPACE,
+      autoPauseScheduleInput({
+        breaks: [
+          { start: "10:00", end: "10:15", label: "Pausa da manhã" },
+          { start: "12:00", end: "13:00", label: "Almoço" },
+        ],
+      }),
+    );
+    const task = await createTestTask();
+    await directActiveSession(task.id, user.id, utc("09:00"));
+
+    // "Agora" já passou dos DOIS intervalos e quase no fim — se o scheduler
+    // não tivesse rodado a tempo, ainda assim deve parar no PRIMEIRO cruzado.
+    const result = await runTimerAutoPauseSweep(utc("17:00"));
+
+    expect(result.paused).toBe(1);
+    const entry = await prisma.taskTimeEntry.findFirst({
+      where: { taskId: task.id },
+    });
+    expect(entry?.endedAt.toISOString()).toBe(utc("10:00").toISOString());
+    expect(entry?.seconds).toBe(3600); // 09:00 → 10:00
+  });
+
+  it("nunca cria TaskTimeEntry nem 'ponto' do nada — sem sessão ativa, a varredura não grava nada", async () => {
+    const user = await createTestUser();
+    await upsertSchedule(user.id, SPACE, autoPauseScheduleInput());
+    const before = await prisma.taskTimeEntry.count({
+      where: { createdById: user.id },
+    });
+
+    await runTimerAutoPauseSweep(utc("08:00")); // exatamente o início do expediente
+
+    const after = await prisma.taskTimeEntry.count({
+      where: { createdById: user.id },
+    });
+    expect(after).toBe(before); // nada mudou — nenhuma entrada automática às 08:00
+  });
+
+  it("AI, SYSTEM e MONITORING nunca são afetados pelo sweep", async () => {
+    const user = await createTestUser();
+    await upsertSchedule(user.id, SPACE, autoPauseScheduleInput());
+    const executors = ["AI", "SYSTEM", "MONITORING"] as const;
+    const tasks = await Promise.all(
+      executors.map((executor) => createTestTask(SPACE, `Tarefa ${executor}`)),
+    );
+
+    await Promise.all(
+      tasks.map((task, index) =>
+        prisma.taskActiveSession.create({
+          data: {
+            tenantId: TENANT_ID,
+            space: SPACE,
+            taskId: task.id,
+            userId: user.id,
+            executor: executors[index],
+            startedAt: utc("11:00"),
+          },
+        }),
+      ),
+    );
+
+    const result = await runTimerAutoPauseSweep(utc("19:00"));
+    expect(result.checked).toBe(0); // a query do sweep seleciona somente HUMAN
+
+    const active = await prisma.taskActiveSession.findMany({
+      where: { taskId: { in: tasks.map((task) => task.id) } },
+    });
+    expect(active).toHaveLength(3);
+
+    const entries = await prisma.taskTimeEntry.count({
+      where: { taskId: { in: tasks.map((task) => task.id) } },
+    });
+    expect(entries).toBe(0);
+  });
+});
+
+describe("proteção financeira do cronômetro — TaskTimeEntry nunca gera Invoice (nem em MyFamily)", () => {
+  const MYFAMILY: SpaceId = "myfamily";
+
+  it("MyFamily: timer, LaborCostRate e BillableRate registram normalmente sem criar Invoice", async () => {
+    const user = await createTestUser();
+    const task = await createTestTask(MYFAMILY, "Tarefa MyFamily");
+    const beforeStart = new Date();
+    const breakStart = new Date(beforeStart.getTime() + 60_000);
+    const sweepAt = new Date(beforeStart.getTime() + 120_000);
+    const breakStartHm = `${String(breakStart.getUTCHours()).padStart(2, "0")}:${String(breakStart.getUTCMinutes()).padStart(2, "0")}`;
+    const breakEnd = new Date(breakStart.getTime() + 60_000);
+    const breakEndHm = `${String(breakEnd.getUTCHours()).padStart(2, "0")}:${String(breakEnd.getUTCMinutes()).padStart(2, "0")}`;
+
+    await upsertSchedule(
+      user.id,
+      MYFAMILY,
+      wideScheduleInput({
+        breaks: [
+          { start: breakStartHm, end: breakEndHm, label: "Pausa de teste" },
+        ],
+        timezone: "UTC",
+        autoPause: true,
+        autoCloseAtEnd: false,
+      }),
+    );
+
+    let invoiceTouched = false;
+    prisma.$use(async (params, next) => {
+      if (params.model === "Invoice") invoiceTouched = true;
+      return next(params);
+    });
+
+    await startTimerSession(task.id, user.id, "HUMAN", MYFAMILY);
+    const sweep = await runTimerAutoPauseSweep(sweepAt);
+    expect(sweep.paused).toBe(1);
+    const stoppedAgain = await stopTimerSession(task.id, user.id, MYFAMILY);
+    expect(stoppedAgain.stopped).toBe(false); // nunca retoma após o intervalo
+
+    const entry = await prisma.taskTimeEntry.findFirst({
+      where: { taskId: task.id },
+    });
+    expect(entry?.space).toBe(MYFAMILY); // horas registradas normalmente
+    expect(entry?.seconds).toBeGreaterThan(0);
+
+    const laborRate = await setLaborCostRate({
+      space: MYFAMILY,
+      userId: user.id,
+      costCentsPerHour: 3000,
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    expect(laborRate.space).toBe(MYFAMILY);
+    expect(laborRate.costCentsPerHour).toBe(3000);
+
+    const resolvedLabor = await resolveLaborCostRate({
+      space: MYFAMILY,
+      userId: user.id,
+      at: new Date("2026-06-01T00:00:00.000Z"),
+    });
+    expect(resolvedLabor?.costCentsPerHour).toBe(3000);
+
+    const billableRate = await setBillableRate({
+      space: MYFAMILY,
+      scope: "TASK",
+      taskId: task.id,
+      billableCentsPerHour: 5000,
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    expect(billableRate.space).toBe(MYFAMILY);
+    expect(billableRate.billableCentsPerHour).toBe(5000);
+
+    const resolvedBillable = await resolveBillableRate({
+      space: MYFAMILY,
+      taskId: task.id,
+      at: new Date("2026-06-01T00:00:00.000Z"),
+    });
+    expect(resolvedBillable?.rate.billableCentsPerHour).toBe(5000);
+
+    expect(invoiceTouched).toBe(false);
+
+    await prisma.billableRate.deleteMany({ where: { id: billableRate.id } });
+    await prisma.laborCostRate.deleteMany({ where: { id: laborRate.id } });
   });
 });

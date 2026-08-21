@@ -22,12 +22,16 @@ import type { TaskCreateInput, TaskUpdateInput } from "./validation";
 import { addTaskRecurrence } from "./recurrence";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getSchedule } from "@/lib/usuarios/repository";
+import { hmToMinutes } from "@/lib/usuarios/schedule";
 import {
   classifyHumanSeconds,
   isScheduleSnapshot,
+  localDaysInRange,
   toScheduleSnapshot,
+  zonedTimeToUtc,
   type ScheduleSnapshot,
 } from "@/lib/usuarios/classify-hours";
+import { logWarn } from "@/lib/observability/logger";
 
 type TaskWithClient = Task & {
   client?: { companyName: string } | null;
@@ -1067,6 +1071,7 @@ async function closeActiveSessionTx(
   tx: Prisma.TransactionClient,
   session: ActiveSessionRow,
   endedAt: Date,
+  options: { autoStopped?: boolean } = {},
 ): Promise<{ taskId: string; seconds: number; trackedSeconds: number }> {
   const seconds = Math.max(
     0,
@@ -1125,6 +1130,7 @@ async function closeActiveSessionTx(
       seconds,
       startedAt: session.startedAt,
       endedAt,
+      autoStopped: options.autoStopped ?? false,
       createdById: session.userId,
       regularSeconds,
       overtimeSeconds,
@@ -1315,26 +1321,62 @@ export async function stopTimerSession(
   });
   if (!task) throw new NotFoundError("Tarefa não encontrada");
 
-  return prisma.$transaction(async (tx) => {
-    const session = await tx.taskActiveSession.findUnique({
-      where: { taskId },
-    });
-    if (!session) {
-      return {
-        taskId,
-        stopped: false,
-        seconds: 0,
-        trackedSeconds: task.trackedSeconds,
-      };
-    }
+  return prisma.$transaction(
+    async (tx) => {
+      const initialSession = await tx.taskActiveSession.findUnique({
+        where: { taskId },
+      });
+      if (!initialSession) {
+        return {
+          taskId,
+          stopped: false,
+          seconds: 0,
+          trackedSeconds: task.trackedSeconds,
+        };
+      }
 
-    if (session.executor === "HUMAN" && session.userId !== userId) {
-      throw new ForbiddenError("Você só pode parar o seu próprio cronômetro.");
-    }
+      if (
+        initialSession.executor === "HUMAN" &&
+        initialSession.userId !== userId
+      ) {
+        throw new ForbiddenError(
+          "Você só pode parar o seu próprio cronômetro.",
+        );
+      }
 
-    const closed = await closeActiveSessionTx(tx, session, new Date());
-    return { ...closed, stopped: true };
-  });
+      let session = initialSession;
+      if (initialSession.executor === "HUMAN") {
+        await acquireHumanTimerLock(
+          tx,
+          initialSession.tenantId,
+          initialSession.userId,
+        );
+        // O sweep (ou outro Stop) pode ter encerrado a sessão enquanto este Stop
+        // aguardava o lock. Releia pelo ID original: uma sessão nova da mesma
+        // tarefa não pode ser encerrada por uma requisição destinada à anterior.
+        const fresh = await tx.taskActiveSession.findUnique({
+          where: { id: initialSession.id },
+        });
+        if (!fresh) {
+          const current = await tx.task.findUniqueOrThrow({
+            where: { id: taskId },
+            select: { trackedSeconds: true },
+          });
+          return {
+            taskId,
+            stopped: false,
+            seconds: 0,
+            trackedSeconds: current.trackedSeconds,
+          };
+        }
+        session = fresh;
+      }
+
+      const closed = await closeActiveSessionTx(tx, session, new Date());
+      return { ...closed, stopped: true };
+    },
+    { timeout: 15_000 },
+  );
 }
 
 /**
@@ -1362,6 +1404,188 @@ export async function listActiveSessions(
     startedAt: s.startedAt.toISOString(),
     baseSeconds: s.task.trackedSeconds,
   }));
+}
+
+interface AutoStopBoundary {
+  at: Date;
+  reason: "break" | "shift-end";
+}
+
+/**
+ * Primeiro instante (break ou fim de expediente) que a sessão cruzou entre
+ * `startedAt` e `now`, respeitando timezone/múltiplos dias (mesma técnica de
+ * `classifyHumanSeconds`) — nunca "agora" (o scheduler pode rodar minutos
+ * depois do instante de verdade; contar até "agora" incluiria pedaço do
+ * intervalo/pós-expediente como trabalhado). `autoPause`/`autoCloseAtEnd`
+ * desligados excluem o respectivo tipo de boundary da busca — nunca os dois
+ * juntos por padrão, cada flag é independente.
+ */
+function findEarliestAutoStopInstant(
+  startedAt: Date,
+  now: Date,
+  snapshot: ScheduleSnapshot,
+  autoPause: boolean,
+  autoCloseAtEnd: boolean,
+): AutoStopBoundary | null {
+  if (!autoPause && !autoCloseAtEnd) return null;
+  if (now <= startedAt) return null;
+
+  const workEndMin = hmToMinutes(snapshot.workEnd);
+  const candidates: AutoStopBoundary[] = [];
+
+  for (const day of localDaysInRange(startedAt, now, snapshot.timezone)) {
+    if (!snapshot.workDays.includes(day.weekday)) continue;
+
+    if (autoCloseAtEnd && Number.isFinite(workEndMin)) {
+      const at = zonedTimeToUtc(
+        day.year,
+        day.month,
+        day.day,
+        workEndMin,
+        snapshot.timezone,
+      );
+      if (at > startedAt && at <= now) {
+        candidates.push({ at, reason: "shift-end" });
+      }
+    }
+
+    if (autoPause) {
+      for (const b of snapshot.breaks) {
+        const bs = hmToMinutes(b.start);
+        if (!Number.isFinite(bs)) continue;
+        const at = zonedTimeToUtc(
+          day.year,
+          day.month,
+          day.day,
+          bs,
+          snapshot.timezone,
+        );
+        if (at > startedAt && at <= now) {
+          candidates.push({ at, reason: "break" });
+        }
+      }
+    }
+  }
+
+  if (candidates.length === 0) return null;
+  return candidates.reduce((earliest, c) =>
+    c.at < earliest.at ? c : earliest,
+  );
+}
+
+export interface TimerAutoPauseResult {
+  checked: number;
+  paused: number;
+  closedAtShiftEnd: number;
+  skipped: number;
+  errors: string[];
+}
+
+/**
+ * Varredura do cronômetro de Tarefas — encerra automaticamente sessões HUMAN
+ * ativas que já cruzaram um break (`autoPause`) ou o fim do expediente
+ * (`autoCloseAtEnd`) da WorkSchedule ATUAL do usuário (nunca a fotografada no
+ * Start: o toggle e a grade valem o AGORA — se o usuário desligar autoPause
+ * ou editar o intervalo no meio do dia, a varredura seguinte já respeita
+ * isso). A classificação regular/overtime da TaskTimeEntry resultante
+ * continua vindo do `scheduleSnapshot` do Start, via `closeActiveSessionTx`
+ * (intocado) — só o instante em que a sessão é fechada muda aqui.
+ *
+ * NUNCA inicia nem retoma cronômetro — só fecha o que já estava rodando.
+ * Sem sessão ativa, não há o que fazer: nenhuma `TaskTimeEntry` nasce do
+ * nada, nenhum "ponto eletrônico" às 08:00. Fecha exatamente no instante do
+ * break/fim de expediente cruzado (nunca no instante em que o scheduler
+ * rodou), então o intervalo/pós-expediente nunca é contado como trabalhado.
+ * Se o usuário iniciar manualmente outra tarefa depois, o Start normal
+ * (`startTimerSession`) cuida disso — o período fora da jornada é
+ * classificado overtime pelo `classifyHumanSeconds` de sempre, sem nenhuma
+ * regra nova aqui.
+ *
+ * Idempotente: revalida a sessão DENTRO da transação antes de fechar — rodar
+ * o scheduler duas vezes, ou o usuário ter parado manualmente entre a
+ * leitura e o fechamento, é um no-op silencioso na 2ª tentativa (mesma
+ * sessão já não existe mais, `closeActiveSessionTx` nunca roda de novo).
+ * AI/SYSTEM/MONITORING nunca entram aqui (mesma regra do resto do módulo —
+ * este cronômetro não é jornada/ponto delas).
+ */
+export async function runTimerAutoPauseSweep(
+  now: Date = new Date(),
+): Promise<TimerAutoPauseResult> {
+  const result: TimerAutoPauseResult = {
+    checked: 0,
+    paused: 0,
+    closedAtShiftEnd: 0,
+    skipped: 0,
+    errors: [],
+  };
+
+  const sessions = await prisma.taskActiveSession.findMany({
+    where: { executor: "HUMAN" },
+  });
+
+  for (const session of sessions) {
+    result.checked++;
+    try {
+      const schedule = await getSchedule(
+        session.userId,
+        session.space as SpaceId,
+      );
+      if (!schedule.autoPause && !schedule.autoCloseAtEnd) {
+        result.skipped++;
+        continue;
+      }
+
+      const snapshot = toScheduleSnapshot(schedule);
+      const stop = findEarliestAutoStopInstant(
+        session.startedAt,
+        now,
+        snapshot,
+        schedule.autoPause,
+        schedule.autoCloseAtEnd,
+      );
+      if (!stop) {
+        result.skipped++;
+        continue;
+      }
+
+      const closed = await prisma.$transaction(
+        async (tx) => {
+          await acquireHumanTimerLock(tx, session.tenantId, session.userId);
+          const fresh = await tx.taskActiveSession.findUnique({
+            where: { id: session.id },
+          });
+          if (!fresh) return null;
+          return closeActiveSessionTx(tx, fresh, stop.at, {
+            autoStopped: stop.reason === "shift-end",
+          });
+        },
+        { timeout: 15_000 },
+      );
+
+      if (!closed) {
+        result.skipped++;
+      } else if (stop.reason === "break") {
+        result.paused++;
+      } else {
+        result.closedAtShiftEnd++;
+      }
+    } catch (err) {
+      result.errors.push(
+        `sessão ${session.id} (task ${session.taskId}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      await logWarn({
+        scope: "tarefas",
+        action: "timer-auto-pause",
+        message:
+          "Falha ao auto-pausar/encerrar um cronômetro — os demais continuam.",
+        space: session.space,
+        userId: session.userId,
+        error: err,
+      });
+    }
+  }
+
+  return result;
 }
 
 export async function softDeleteTask(id: string): Promise<void> {

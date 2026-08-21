@@ -154,7 +154,7 @@ export function dayKeyInZone(instant: Date, timeZone: string): string {
 }
 
 /** Todo dia local (calendário de `timeZone`) tocado pelo intervalo [start, end). */
-function localDaysInRange(
+export function localDaysInRange(
   start: Date,
   end: Date,
   timeZone: string,

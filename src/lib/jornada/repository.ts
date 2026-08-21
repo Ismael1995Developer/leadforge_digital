@@ -7,13 +7,13 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getSchedule } from "@/lib/usuarios/repository";
+import { getSchedule, getSchedules } from "@/lib/usuarios/repository";
 import { DEFAULT_TIMEZONE, defaultSchedule } from "@/lib/usuarios/schedule";
 import { zonedTimeToUtc, dayKeyInZone } from "@/lib/usuarios/classify-hours";
 import type { WorkScheduleDTO } from "@/lib/usuarios/types";
 import { EXECUTORS, type Executor } from "@/lib/tarefas/types";
 import {
-  getWeeklyTargetProgress,
+  getWeeklyTargetProgressBatch,
   type WeeklyTargetProgress,
 } from "./weeklyTarget";
 import type {
@@ -42,6 +42,20 @@ const TENANT_ID = "leadforge";
  *  usado para calcular totais/byUser/byDay (esses somam TODAS as entries do
  *  período, ver `inRangeEntries` abaixo). */
 const SESSIONS_CAP = 150;
+
+/**
+ * Instrumentação de performance — só console, nunca persistida, nunca com
+ * nome/e-mail/título de tarefa (só contagens e durações em ms). Sempre ativa
+ * fora de produção; em produção só liga com `JORNADA_PERF_DEBUG=1` (opt-in
+ * explícito, pra investigar a lentidão relatada sem virar log permanente).
+ */
+const PERF_DEBUG_ENABLED =
+  process.env.NODE_ENV !== "production" ||
+  process.env.JORNADA_PERF_DEBUG === "1";
+
+function perfNow(): number {
+  return PERF_DEBUG_ENABLED ? performance.now() : 0;
+}
 
 const HUMAN: Executor = "HUMAN";
 
@@ -99,6 +113,7 @@ export async function getJornada(
   toDate: string,
   userId?: string,
 ): Promise<JornadaDTO> {
+  const perfStart = perfNow();
   const space = await getActiveSpaceId();
 
   // Schedule da pessoa filtrada (relatório individual) — usado pro fuso de
@@ -138,6 +153,7 @@ export async function getJornada(
       task: { select: { title: true, status: true, estimatedMinutes: true } },
     },
   });
+  const perfAfterMainQuery = perfNow();
 
   // Schedule por executor HUMAN (Fase 9.1 fuso + Fase 9.2 meta semanal) — 1
   // lookup por PESSOA DISTINTA, nunca por entry (sem N+1). AI/SYSTEM/
@@ -157,13 +173,11 @@ export async function getJornada(
     (id) => !performerSchedules.has(id),
   );
   if (missingScheduleIds.length) {
-    const schedules = await Promise.all(
-      missingScheduleIds.map((id) => getSchedule(id, space)),
-    );
-    missingScheduleIds.forEach((id, i) =>
-      performerSchedules.set(id, schedules[i]),
-    );
+    // Perf: 1 `findMany` para todo mundo (era 1 `getSchedule` por pessoa).
+    const batch = await getSchedules(missingScheduleIds, space);
+    for (const [id, schedule] of batch) performerSchedules.set(id, schedule);
   }
+  const perfAfterScheduleBatch = perfNow();
   function timezoneFor(e: TimeEntryWithTask): string {
     if (e.performedById) {
       return (
@@ -337,25 +351,32 @@ export async function getJornada(
     : [];
   const userNameById = new Map(entryUsers.map((u) => [u.id, u.name]));
 
-  // Meta semanal por pessoa (Fase 9.2) — 1 query agregada por PESSOA de
-  // byUser (sem N+1 por entry), sempre pela WorkSchedule DELA (sempre
-  // performedById + space, nunca a de quem filtrou o relatório).
+  // Meta semanal por pessoa (Fase 9.2) — 1 (ou poucas, se houver fusos
+  // diferentes) query(s) agregada(s) para TODAS as pessoas de byUser de uma
+  // vez (perf: antes, 1 `aggregate` isolado por pessoa), sempre pela
+  // WorkSchedule DELA (sempre performedById + space, nunca a de quem filtrou
+  // o relatório). Inclui também `userId` (relatório individual) quando ele
+  // não tem entries no período — evita uma 2ª chamada isolada logo abaixo.
   const personIds = Array.from(personMap.keys());
-  const personProgress = new Map<string, WeeklyTargetProgress>(
-    await Promise.all(
-      personIds.map(async (uid): Promise<[string, WeeklyTargetProgress]> => {
-        const schedule =
-          performerSchedules.get(uid) ?? defaultSchedule(uid, space);
-        const progress = await getWeeklyTargetProgress(prisma, {
-          tenantId: TENANT_ID,
-          space,
-          userId: uid,
-          schedule,
-        });
-        return [uid, progress];
-      }),
-    ),
-  );
+  const progressTargets = new Map<string, WorkScheduleDTO>();
+  for (const uid of personIds) {
+    progressTargets.set(
+      uid,
+      performerSchedules.get(uid) ?? defaultSchedule(uid, space),
+    );
+  }
+  if (userId && individualSchedule && !progressTargets.has(userId)) {
+    progressTargets.set(userId, individualSchedule);
+  }
+  const personProgress = await getWeeklyTargetProgressBatch(prisma, {
+    tenantId: TENANT_ID,
+    space,
+    people: Array.from(progressTargets, ([uid, schedule]) => ({
+      userId: uid,
+      schedule,
+    })),
+  });
+  const perfAfterWeeklyProgress = perfNow();
 
   const byUser: JornadaPersonTotal[] = Array.from(personMap.entries())
     .map(([uid, p]) => ({
@@ -373,18 +394,12 @@ export async function getJornada(
 
   // Meta semanal do topo do DTO (Fase 9.2) — só existe UMA pessoa quando
   // `userId` foi passado (relatório individual); em "Todos os colaboradores"
-  // fica NO_TARGET (ver doc de JornadaDTO). Reaproveita `personProgress`
-  // quando a pessoa já teve o cálculo feito ali (evita repetir a mesma query).
+  // fica NO_TARGET (ver doc de JornadaDTO). `progressTargets` sempre incluiu
+  // `userId` neste caso (ver acima), então `personProgress` já tem o
+  // resultado — nunca dispara uma query extra aqui.
   let weeklyTargetProgress = NO_TARGET_PROGRESS;
   if (userId && individualSchedule) {
-    weeklyTargetProgress =
-      personProgress.get(userId) ??
-      (await getWeeklyTargetProgress(prisma, {
-        tenantId: TENANT_ID,
-        space,
-        userId,
-        schedule: individualSchedule,
-      }));
+    weeklyTargetProgress = personProgress.get(userId) ?? NO_TARGET_PROGRESS;
   }
 
   // Sessões individuais (mais novas primeiro) para revisão/correção na UI —
@@ -425,6 +440,27 @@ export async function getJornada(
             : null,
       };
     });
+
+  if (PERF_DEBUG_ENABLED) {
+    const perfEnd = perfNow();
+    // Só contagens e durações — nunca nome, e-mail, título de tarefa ou id.
+    console.debug("[jornada:perf]", {
+      totalMs: Math.round(perfEnd - perfStart),
+      // Inclui getActiveSpaceId()+getSchedule() da pessoa filtrada (quando
+      // houver) além do findMany principal — separar isso exigiria mais um
+      // marcador só pra um custo desprezível perto do resto.
+      dbMainQueryMs: Math.round(perfAfterMainQuery - perfStart),
+      scheduleBatchMs: Math.round(perfAfterScheduleBatch - perfAfterMainQuery),
+      weeklyProgressMs: Math.round(
+        perfAfterWeeklyProgress - perfAfterScheduleBatch,
+      ),
+      dtoAssemblyMs: Math.round(perfEnd - perfAfterWeeklyProgress),
+      entryCount: entries.length,
+      distinctPerformers: distinctPerformerIds.length,
+      scheduleBatchSize: missingScheduleIds.length,
+      weeklyProgressPeople: progressTargets.size,
+    });
+  }
 
   return {
     ...weeklyTargetProgress,

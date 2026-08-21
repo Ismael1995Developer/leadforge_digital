@@ -3,13 +3,22 @@
  * itens de teste obrigatórios #1–7 e #9 (classificação e virada de semana
  * por fuso). A parte async (`getWeeklyTargetProgress`, integrada com
  * `getJornada`) é coberta em repository.integration.test.ts.
+ *
+ * `getWeeklyTargetProgressBatch` também é testada AQUI (não só na
+ * integração): ela recebe `db` por parâmetro exatamente pra permitir um
+ * dublê — testar o CONTRATO de "1 query por janela de semana, não 1 por
+ * pessoa" com um `db` fake é determinístico; espionar o client real do
+ * Prisma na integração se mostrou frágil (delegate methods não são
+ * propriedades simples espionáveis).
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   classifyWeeklyProgress,
   computeWeekBoundsInZone,
   lastWorkWeekday,
+  getWeeklyTargetProgressBatch,
 } from "./weeklyTarget";
+import type { WorkScheduleDTO } from "@/lib/usuarios/types";
 
 const MON_FRI = [1, 2, 3, 4, 5];
 
@@ -180,5 +189,102 @@ describe("lastWorkWeekday", () => {
 
   it("sem dia de trabalho → null", () => {
     expect(lastWorkWeekday([])).toBeNull();
+  });
+});
+
+function fakeSchedule(
+  overrides: Partial<WorkScheduleDTO> = {},
+): WorkScheduleDTO {
+  return {
+    userId: "u",
+    space: "marketing",
+    timezone: "America/Sao_Paulo",
+    workDays: MON_FRI,
+    workStart: "08:00",
+    workEnd: "18:00",
+    breaks: [],
+    autoPause: false,
+    autoCloseAtEnd: true,
+    weeklyTargetMinutes: null,
+    ...overrides,
+  };
+}
+
+type FakeDb = Parameters<typeof getWeeklyTargetProgressBatch>[0];
+
+describe("getWeeklyTargetProgressBatch — perf da Jornada: 1 query por janela de semana, não por pessoa", () => {
+  it("N pessoas no MESMO fuso → 1 única chamada a groupBy cobrindo todo mundo, cada uma com o próprio total", async () => {
+    const groupBy = vi.fn().mockResolvedValue([
+      { performedById: "u1", _sum: { seconds: 3600 } },
+      { performedById: "u2", _sum: { seconds: 1800 } },
+    ]);
+    const fakeDb = { taskTimeEntry: { groupBy } } as unknown as FakeDb;
+
+    const people = ["u1", "u2", "u3"].map((userId) => ({
+      userId,
+      schedule: fakeSchedule({ userId, weeklyTargetMinutes: 2400 }),
+    }));
+
+    const result = await getWeeklyTargetProgressBatch(fakeDb, {
+      tenantId: "leadforge",
+      space: "marketing",
+      people,
+    });
+
+    expect(groupBy).toHaveBeenCalledTimes(1);
+    expect(result.get("u1")?.workedWeekMinutes).toBe(60);
+    expect(result.get("u2")?.workedWeekMinutes).toBe(30);
+    // u3 não apareceu no groupBy (0 segundos na semana) — 0, nunca undefined.
+    expect(result.get("u3")?.workedWeekMinutes).toBe(0);
+  });
+
+  it("pessoas em fusos DIFERENTES → 1 chamada por janela de semana distinta, nunca 1 por pessoa", async () => {
+    const groupBy = vi.fn().mockResolvedValue([]);
+    const fakeDb = { taskTimeEntry: { groupBy } } as unknown as FakeDb;
+
+    const people = [
+      {
+        userId: "sp1",
+        schedule: fakeSchedule({
+          userId: "sp1",
+          timezone: "America/Sao_Paulo",
+        }),
+      },
+      {
+        userId: "sp2",
+        schedule: fakeSchedule({
+          userId: "sp2",
+          timezone: "America/Sao_Paulo",
+        }),
+      },
+      {
+        userId: "tokyo",
+        schedule: fakeSchedule({ userId: "tokyo", timezone: "Asia/Tokyo" }),
+      },
+    ];
+
+    await getWeeklyTargetProgressBatch(fakeDb, {
+      tenantId: "leadforge",
+      space: "marketing",
+      people,
+    });
+
+    // sp1+sp2 dividem 1 chamada (mesmo fuso → mesma janela); tokyo gera a 2ª
+    // — nunca 3 (1 por pessoa).
+    expect(groupBy).toHaveBeenCalledTimes(2);
+  });
+
+  it("sem pessoas → não chama o banco", async () => {
+    const groupBy = vi.fn();
+    const fakeDb = { taskTimeEntry: { groupBy } } as unknown as FakeDb;
+
+    const result = await getWeeklyTargetProgressBatch(fakeDb, {
+      tenantId: "leadforge",
+      space: "marketing",
+      people: [],
+    });
+
+    expect(groupBy).not.toHaveBeenCalled();
+    expect(result.size).toBe(0);
   });
 });

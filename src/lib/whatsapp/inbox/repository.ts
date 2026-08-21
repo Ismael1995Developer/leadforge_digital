@@ -455,6 +455,20 @@ export async function ensureInboxConversation(
   });
   if (existing) return toConversation(existing);
 
+  // Isolamento por Space (Atendimento) — só cria o registro de acompanhamento
+  // pra um `chatJid` que É uma conversa de WhatsApp real desta conta
+  // (tenantId+space). Sem isto, ler/editar detalhes de um jid arbitrário (ex.:
+  // deep-link `?jid=` de outro espaço, ou string qualquer) criaria uma
+  // conversa nova silenciosamente. 404 é a resposta segura — nunca revela se
+  // o jid existe em OUTRO espaço, só que não existe NESTE.
+  const chat = await prisma.waChat.findUnique({
+    where: { tenantId_space_jid: { tenantId, space, jid: chatJid } },
+    select: { id: true },
+  });
+  if (!chat) {
+    throw new NotFoundError("Conversa não encontrada.");
+  }
+
   const settings = await getInboxSettings(space);
   const agent = settings.autoAssign
     ? await leastLoadedAgent(space, tenantId)

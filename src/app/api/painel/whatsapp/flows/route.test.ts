@@ -1,0 +1,133 @@
+/**
+ * GET/POST de fluxos automáticos do WhatsApp — mesma permissão do resto do
+ * módulo (`spaces ∩ whatsappSpaces`), nunca só acesso geral ao espaço.
+ * Sem Postgres: `requireAdmin` e o repositório são mockados.
+ */
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { NextRequest } from "next/server";
+
+vi.mock("@/lib/auth-guard", () => ({
+  requireAdmin: vi.fn(),
+}));
+vi.mock("@/lib/spaces/server", () => ({
+  getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
+}));
+vi.mock("@/lib/whatsapp/flows/repository", () => ({
+  listFlows: vi.fn().mockResolvedValue([]),
+  createFlow: vi.fn().mockResolvedValue({ id: "flow-1" }),
+}));
+
+import { requireAdmin, type AuthUser } from "@/lib/auth-guard";
+import { getActiveSpaceId } from "@/lib/spaces/server";
+import { listFlows, createFlow } from "@/lib/whatsapp/flows/repository";
+import { GET, POST } from "./route";
+
+const requireAdminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;
+const listFlowsMock = listFlows as unknown as ReturnType<typeof vi.fn>;
+const createFlowMock = createFlow as unknown as ReturnType<typeof vi.fn>;
+const getActiveSpaceIdMock = getActiveSpaceId as unknown as ReturnType<
+  typeof vi.fn
+>;
+
+function adminScopedTo(spaces: string[]): AuthUser {
+  // Só existe pra provar a checagem em si — admin de verdade sempre vê tudo
+  // (role: "admin" ignora spaces/whatsappSpaces em getAllowedWhatsAppSpaceIds).
+  // Aqui simulamos um role NÃO-admin só pra exercitar o branch de interseção;
+  // a rota em si continua exigindo requireAdmin() pra passar.
+  return { id: "u1", role: "colaborador", spaces, whatsappSpaces: spaces };
+}
+
+function req(url: string): NextRequest {
+  return new NextRequest(`http://localhost${url}`);
+}
+
+beforeEach(() => {
+  requireAdminMock.mockReset();
+  listFlowsMock.mockReset().mockResolvedValue([]);
+  createFlowMock.mockReset().mockResolvedValue({ id: "flow-1" });
+  getActiveSpaceIdMock.mockReset().mockResolvedValue("marketing");
+});
+
+describe("GET /api/painel/whatsapp/flows", () => {
+  it("admin de verdade vê qualquer espaço, mesmo sem whatsappSpaces explícito", async () => {
+    requireAdminMock.mockResolvedValue({
+      id: "u1",
+      role: "admin",
+      spaces: [],
+      whatsappSpaces: [],
+    });
+
+    const response = await GET(
+      req("/api/painel/whatsapp/flows?space=myfamily"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(listFlowsMock).toHaveBeenCalledWith("myfamily");
+  });
+
+  it("espaço fora da interseção spaces∩whatsappSpaces do usuário autenticado → 403, nunca chama o repositório", async () => {
+    requireAdminMock.mockResolvedValue(adminScopedTo(["marketing"]));
+
+    const response = await GET(
+      req("/api/painel/whatsapp/flows?space=myfamily"),
+    );
+
+    expect(response.status).toBe(403);
+    expect(listFlowsMock).not.toHaveBeenCalled();
+  });
+
+  it("sem ?space=, cai no ativo — mas só se estiver na interseção permitida", async () => {
+    requireAdminMock.mockResolvedValue(adminScopedTo(["marketing"]));
+    getActiveSpaceIdMock.mockResolvedValue("myfamily");
+
+    const response = await GET(req("/api/painel/whatsapp/flows"));
+
+    expect(response.status).toBe(403);
+    expect(listFlowsMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/painel/whatsapp/flows", () => {
+  it("espaço do payload fora da permissão → 403, nunca chama o repositório", async () => {
+    requireAdminMock.mockResolvedValue(adminScopedTo(["marketing"]));
+
+    const response = await POST(
+      new NextRequest("http://localhost/api/painel/whatsapp/flows", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          space: "myfamily",
+          name: "Boas-vindas",
+          steps: [{ text: "Olá!", waitMinutes: 0 }],
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(createFlowMock).not.toHaveBeenCalled();
+  });
+
+  it("admin de verdade cria fluxo em qualquer espaço", async () => {
+    requireAdminMock.mockResolvedValue({
+      id: "u1",
+      role: "admin",
+      spaces: [],
+      whatsappSpaces: [],
+    });
+
+    const response = await POST(
+      new NextRequest("http://localhost/api/painel/whatsapp/flows", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          space: "particular",
+          name: "Boas-vindas",
+          steps: [{ text: "Olá!", waitMinutes: 0 }],
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(201);
+    expect(createFlowMock).toHaveBeenCalled();
+  });
+});

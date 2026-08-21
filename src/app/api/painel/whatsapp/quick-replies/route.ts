@@ -1,15 +1,19 @@
 /**
  * Atalhos de mensagem rápida do WhatsApp (por espaço).
- * GET  — lista os atalhos do espaço (?space= ou o espaço ativo). Qualquer usuário
- *        com acesso ao espaço (colaboradores usam no chat).
+ * GET  — lista os atalhos do espaço (?space= ou o espaço ativo). Mesma
+ *        permissão do resto do WhatsApp: `spaces ∩ whatsappSpaces` (ver
+ *        lib/whatsapp/guard.ts) — acesso geral ao espaço sozinho não basta,
+ *        senão um colaborador sem WhatsApp liberado veria os atalhos usados
+ *        no chat de um espaço que ele nem consegue abrir.
  * POST — cria um atalho (admin).
  */
 
 import { type NextRequest, NextResponse } from "next/server";
 import { requireAuth, requireAdmin } from "@/lib/auth-guard";
 import { ForbiddenError, handleApiError } from "@/lib/api";
-import { getActiveSpaceId, getAllowedSpaceIds } from "@/lib/spaces/server";
+import { getActiveSpaceId } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
+import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
 import {
   createQuickReply,
   listQuickReplies,
@@ -21,8 +25,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth();
-    const allowed = await getAllowedSpaceIds();
+    const user = await requireAuth();
+    const allowed = getAllowedWhatsAppSpaceIds(user);
     const requested = req.nextUrl.searchParams.get("space");
 
     let space: string;
@@ -32,7 +36,11 @@ export async function GET(req: NextRequest) {
       }
       space = requested;
     } else {
-      space = await getActiveSpaceId();
+      const active = await getActiveSpaceId();
+      if (!allowed.includes(active)) {
+        throw new ForbiddenError("Sem acesso a este espaço.");
+      }
+      space = active;
     }
 
     return NextResponse.json({ quickReplies: await listQuickReplies(space) });
@@ -43,7 +51,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    const user = await requireAdmin();
     const parsed = createQuickReplySchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json(
@@ -51,7 +59,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const allowed = await getAllowedSpaceIds();
+    const allowed = getAllowedWhatsAppSpaceIds(user);
     if (!isSpaceId(parsed.data.space) || !allowed.includes(parsed.data.space)) {
       throw new ForbiddenError("Sem acesso a este espaço.");
     }

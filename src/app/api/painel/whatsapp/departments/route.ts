@@ -1,16 +1,18 @@
 /**
  * Departamentos/filas do WhatsApp (por espaço).
  * GET  — lista os departamentos do espaço (?space= ou o espaço ativo).
- *        Só ativos, salvo `?includeInactive=1` (tela de gestão). Qualquer
- *        usuário com acesso ao espaço.
+ *        Só ativos, salvo `?includeInactive=1` (tela de gestão). Mesma
+ *        permissão do resto do WhatsApp: `spaces ∩ whatsappSpaces`, nunca só
+ *        acesso geral ao espaço (ver lib/whatsapp/guard.ts).
  * POST — cria um departamento (admin).
  */
 
 import { type NextRequest, NextResponse } from "next/server";
 import { requireAuth, requireAdmin } from "@/lib/auth-guard";
 import { ForbiddenError, handleApiError } from "@/lib/api";
-import { getActiveSpaceId, getAllowedSpaceIds } from "@/lib/spaces/server";
+import { getActiveSpaceId } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
+import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
 import {
   createDepartment,
   listDepartments,
@@ -22,8 +24,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth();
-    const allowed = await getAllowedSpaceIds();
+    const user = await requireAuth();
+    const allowed = getAllowedWhatsAppSpaceIds(user);
     const requested = req.nextUrl.searchParams.get("space");
 
     let space: string;
@@ -33,7 +35,11 @@ export async function GET(req: NextRequest) {
       }
       space = requested;
     } else {
-      space = await getActiveSpaceId();
+      const active = await getActiveSpaceId();
+      if (!allowed.includes(active)) {
+        throw new ForbiddenError("Sem acesso a este espaço.");
+      }
+      space = active;
     }
 
     const includeInactive =
@@ -48,7 +54,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    const user = await requireAdmin();
     const parsed = createDepartmentSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json(
@@ -56,7 +62,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const allowed = await getAllowedSpaceIds();
+    const allowed = getAllowedWhatsAppSpaceIds(user);
     if (!isSpaceId(parsed.data.space) || !allowed.includes(parsed.data.space)) {
       throw new ForbiddenError("Sem acesso a este espaço.");
     }

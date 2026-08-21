@@ -5,10 +5,10 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
+import { requireAdmin, type AuthUser } from "@/lib/auth-guard";
 import { BadRequestError, ForbiddenError, handleApiError } from "@/lib/api";
-import { getAllowedSpaceIds } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
+import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
 import {
   archiveDepartment,
   updateDepartment,
@@ -20,9 +20,9 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
-async function resolveSpace(req: NextRequest): Promise<string> {
+function resolveSpace(req: NextRequest, user: AuthUser): string {
   const requested = req.nextUrl.searchParams.get("space");
-  const allowed = await getAllowedSpaceIds();
+  const allowed = getAllowedWhatsAppSpaceIds(user);
   if (!isSpaceId(requested) || !allowed.includes(requested)) {
     if (!requested) throw new BadRequestError("Informe o espaço (?space=).");
     throw new ForbiddenError("Sem acesso a este espaço.");
@@ -32,8 +32,8 @@ async function resolveSpace(req: NextRequest): Promise<string> {
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
-    const space = await resolveSpace(req);
+    const user = await requireAdmin();
+    const space = resolveSpace(req, user);
     const { id } = await params;
     const parsed = updateDepartmentSchema.safeParse(await req.json());
     if (!parsed.success) {
@@ -52,8 +52,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
 export async function DELETE(req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
-    const space = await resolveSpace(req);
+    const user = await requireAdmin();
+    const space = resolveSpace(req, user);
     const { id } = await params;
     return NextResponse.json({
       department: await archiveDepartment(space, id),

@@ -3,7 +3,7 @@
  * O DTO espelha o model Ticket com datas em ISO (seguro para serializar à UI).
  */
 
-import type { Priority, TicketStatus } from "@prisma/client";
+import type { Priority, TicketStatus, TaskStatus } from "@prisma/client";
 
 export type { Priority, TicketStatus };
 
@@ -73,8 +73,29 @@ export interface TicketDTO {
   status: TicketStatus;
   internalNotes: string | null;
   source: string;
+  /** Task 1:1 criada automaticamente (ou via "Criar tarefa" pro legado) —
+   *  null = chamado legado ainda sem tarefa vinculada. */
+  taskId: string | null;
   createdAt: string; // ISO
   updatedAt: string; // ISO
+}
+
+/** Resumo leve da Task vinculada — só o que a "Tarefa vinculada" do detalhe
+ *  do chamado mostra. Nunca reaproveita o TaskDTO inteiro (checklist,
+ *  dependências, papéis…) — overkill pra esse cartão. */
+export interface TicketTaskSummaryDTO {
+  id: string;
+  title: string;
+  status: TaskStatus;
+  assigneeName: string | null;
+  trackedSeconds: number;
+}
+
+/** Detalhe completo do chamado — só `getTicket` (1 registro) monta o
+ *  resumo da tarefa vinculada; `listTickets` fica só com `taskId` (barato,
+ *  sem N+1 pra até 300 linhas). */
+export interface TicketDetailDTO extends TicketDTO {
+  task: TicketTaskSummaryDTO | null;
 }
 
 export interface TicketListFilters {

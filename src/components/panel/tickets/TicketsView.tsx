@@ -8,6 +8,7 @@ import {
   Copy,
   Check,
   ExternalLink,
+  ListChecks,
 } from "lucide-react";
 import { PRIORITY_LABELS } from "@/lib/tarefas/types";
 import {
@@ -32,10 +33,17 @@ function fmtDate(iso: string): string {
 
 export function TicketsView({
   space,
+  isAdmin,
   publicPath,
+  customPublicUrl,
 }: {
   space: SpaceConfig;
+  isAdmin: boolean;
   publicPath: string | null;
+  /** URL absoluta do domínio white-label (chamados.myfamilybrasil.com.br,
+   *  por ex.) quando o espaço tem um configurado — sempre preferida sobre a
+   *  rota interna do LeadForge, que continua como fallback. */
+  customPublicUrl: string | null;
 }) {
   const cfg = getTicketForm(space.id);
   const [tickets, setTickets] = useState<TicketDTO[]>([]);
@@ -51,8 +59,12 @@ export function TicketsView({
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (publicPath) setPublicUrl(`${window.location.origin}${publicPath}`);
-  }, [publicPath]);
+    if (customPublicUrl) {
+      setPublicUrl(customPublicUrl);
+    } else if (publicPath) {
+      setPublicUrl(`${window.location.origin}${publicPath}`);
+    }
+  }, [customPublicUrl, publicPath]);
 
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
@@ -113,12 +125,18 @@ export function TicketsView({
         </div>
       </div>
 
-      {/* Link público de abertura */}
+      {/* Link público de abertura — domínio próprio (white-label) quando
+          configurado, senão a rota interna do LeadForge. */}
       {publicPath && (
         <div className="mb-5 rounded-xl border border-white/10 bg-white/5 p-3">
           <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
             <Link2 className="h-3.5 w-3.5" />
             Link público de abertura
+            {customPublicUrl && (
+              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-emerald-300">
+                domínio próprio
+              </span>
+            )}
           </p>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input
@@ -141,7 +159,7 @@ export function TicketsView({
                 {copied ? "Copiado" : "Copiar"}
               </button>
               <a
-                href={publicPath}
+                href={publicUrl || publicPath}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5"
@@ -227,6 +245,7 @@ export function TicketsView({
                   <th className="px-4 py-3 font-medium">Tipo</th>
                   <th className="px-4 py-3 font-medium">Prioridade</th>
                   <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Tarefa</th>
                   <th className="px-4 py-3 font-medium">Aberto</th>
                 </tr>
               </thead>
@@ -270,6 +289,19 @@ export function TicketsView({
                         {TICKET_STATUS_LABELS[t.status]}
                       </span>
                     </td>
+                    <td className="px-4 py-3">
+                      {t.taskId ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-[11px] text-emerald-300"
+                          title="Tem tarefa vinculada"
+                        >
+                          <ListChecks className="h-3.5 w-3.5" />
+                          vinculada
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-navy-100/30">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-navy-100/50">
                       {fmtDate(t.createdAt)}
                     </td>
@@ -284,6 +316,7 @@ export function TicketsView({
       {selected && (
         <TicketDetailModal
           ticket={selected}
+          isAdmin={isAdmin}
           onClose={() => setSelected(null)}
           onChanged={fetchData}
         />

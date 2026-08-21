@@ -28,6 +28,7 @@ function makeTask(overrides: Partial<TaskDTO> = {}): TaskDTO {
     contractId: null,
     proposalId: null,
     dealId: null,
+    ticketId: null,
     type: "TASK",
     contactId: null,
     outcome: null,

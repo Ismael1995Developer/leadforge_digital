@@ -679,6 +679,12 @@ model Task {
   // proposalId/contractId — uma task de follow-up comercial não precisa
   // travar exclusão do Deal nem o inverso.
   dealId              String?
+  // Chamado (Ticket) que gerou esta task automaticamente — soft-FK, mesmo
+  // padrão de contractId/proposalId/dealId, mas TAMBÉM único: defesa em
+  // profundidade pro 1:1 (junto de Ticket.taskId @unique e do advisory lock
+  // em ensureTicketTask) — nunca 2 Tasks conseguem apontar pro mesmo Ticket,
+  // mesmo que um bug futuro pule o lock.
+  ticketId            String?         @unique
   // ---- CRM Fase 4: tipo de atividade, follow-up e recorrência (§9-10) ----
   type                TaskType        @default(TASK)
   // Contato do CRM envolvido (ex.: quem vai ser ligado/visitado). Soft-FK,
@@ -2749,6 +2755,14 @@ model Ticket {
   internalNotes String? // anotações da triagem (não vão ao solicitante)
   source        String       @default("public") // public | panel
   createdById   String? // preenchido quando aberto de dentro do painel
+
+  // Task 1:1 criada automaticamente na abertura do chamado (soft-FK -> Task,
+  // mesmo padrão de Task.contractId/proposalId — sem @relation). `@unique`
+  // garante no BANCO que nunca 2 tickets apontam pra mesma task; a
+  // idempotência de "nunca criar 2 tasks pro mesmo ticket" é responsabilidade
+  // de quem ESCREVE aqui (ver lib/tickets/repository.ts:ensureTicketTask —
+  // sempre sob advisory lock, sempre checando este campo antes de criar).
+  taskId String? @unique
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

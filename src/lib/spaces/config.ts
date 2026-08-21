@@ -75,6 +75,15 @@ export interface SpaceConfig {
    *  pública /abrir-chamado/[espaço]). A config do formulário fica em
    *  src/lib/tickets/form-config.ts. */
   showTickets?: boolean;
+  /** Domínio white-label PÚBLICO do formulário de chamado deste espaço (só
+   *  hostname, sem protocolo — ex.: "chamados.myfamilybrasil.com.br").
+   *  Quando presente, o middleware (src/middleware.ts) reescreve esse host
+   *  internamente pra /abrir-chamado/[espaço] (sem redirect, sem mudar a URL
+   *  do navegador) e a aba Tickets mostra/copia essa URL em vez da rota
+   *  interna do LeadForge. `undefined` = sem domínio próprio; a rota interna
+   *  (/abrir-chamado/[espaço] no domínio do LeadForge) continua sendo o
+   *  fallback SEMPRE, mesmo quando um domínio próprio está configurado. */
+  ticketsCustomDomain?: string;
   /** Exibe a aba Arquivos (histórico de relatórios de arquivamento gerados pela
    *  retenção de 30 dias). */
   showFiles?: boolean;
@@ -249,6 +258,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showJourney: true,
     showAssignee: true,
     showTickets: true,
+    ticketsCustomDomain: "chamados.myfamilybrasil.com.br",
     showFiles: true,
     showMeetings: true,
     segments: [],
@@ -359,3 +369,35 @@ export const SPACE_OPTIONS: SpaceOption[] = SPACE_IDS.map((id) => {
     accent: s.accent,
   };
 });
+
+// ---------- DOMÍNIO WHITE-LABEL DE TICKETS ----------
+// Allowlist EXPLÍCITA hostname → espaço, derivada só de `ticketsCustomDomain`
+// (config estática acima, nunca de input do usuário/request). O middleware
+// (src/middleware.ts) usa isso pra decidir se reescreve um host pra
+// /abrir-chamado/[espaço] — um hostname que não está aqui NUNCA escolhe
+// espaço nenhum, seja lá o que o header Host da requisição disser.
+export const TICKETS_WHITE_LABEL_HOSTS: Readonly<Record<string, SpaceId>> =
+  Object.freeze(
+    Object.fromEntries(
+      SPACE_IDS.filter((id) => SPACES[id].ticketsCustomDomain).map((id) => [
+        SPACES[id].ticketsCustomDomain as string,
+        id,
+      ]),
+    ),
+  );
+
+/** Espaço dono deste hostname white-label de tickets, ou `null` — nunca
+ *  inventa/infere, só consulta a allowlist explícita acima. */
+export function spaceForTicketsHost(hostname: string): SpaceId | null {
+  return TICKETS_WHITE_LABEL_HOSTS[hostname.toLowerCase()] ?? null;
+}
+
+/** URL pública ABSOLUTA do formulário de chamado deste espaço — domínio
+ *  próprio quando configurado, senão `null` (o caller usa a rota interna
+ *  `/abrir-chamado/[espaço]` no domínio do LeadForge como fallback, sempre
+ *  disponível independente do domínio próprio existir ou não). */
+export function ticketsCustomUrl(space: SpaceConfig): string | null {
+  return space.ticketsCustomDomain
+    ? `https://${space.ticketsCustomDomain}`
+    : null;
+}

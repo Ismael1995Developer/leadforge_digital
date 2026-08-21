@@ -17,7 +17,8 @@
 - Não alterar páginas/módulos não relacionados à fase em andamento.
 - Mudanças incrementais, compatíveis e reversíveis.
 - Não remover tabelas/campos/dados existentes sem justificativa + estratégia de migração.
-- Não executar migrations em produção (projeto usa `prisma db push`, sem pasta de migrations).
+- Mudança de schema gera migration (`prisma migrate dev`); produção aplica via `prisma migrate deploy`
+  no boot do container (P0 Prisma, 2026-08-23 — banco baselinado, não usa mais `db push`).
 - Não fazer deploy ou merge sem autorização explícita.
 - Uma fase por vez: inspecionar o código atual, apresentar o plano, implementar só o escopo
   autorizado, validar (format/lint/typecheck/test/build), parar e aguardar autorização.

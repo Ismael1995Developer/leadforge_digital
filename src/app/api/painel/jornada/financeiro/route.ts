@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
+import { requireMasterAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getJornadaFinanceReport } from "@/lib/jornada/finance/report";
 
@@ -10,13 +10,15 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * GET /api/painel/jornada/financeiro?from=YYYY-MM-DD&to=YYYY-MM-DD&userId=...
- * Relatório financeiro (custo/faturável/margem) do período — admin/master
- * admin apenas (custo/hora e valor faturável são dado financeiro sensível,
- * nunca exposto ao colaborador comum; ver auditoria Fase 9.3B "PERMISSÕES").
+ * Relatório financeiro (custo/faturável/margem) do período — Administrador
+ * Master apenas (Fase 9.3B hardening): o relatório sempre traz custo/hora
+ * INDIVIDUAL em `byUser`/`totals`, o dado mais sensível do módulo — mesmo
+ * nível de `requireMasterAdmin()` já usado pra observabilidade. Um admin
+ * comum (não-master) recebe 403, nunca vê custo de ninguém.
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireMasterAdmin();
     const { searchParams } = new URL(req.url);
     const from = searchParams.get("from") ?? "";
     const to = searchParams.get("to") ?? "";

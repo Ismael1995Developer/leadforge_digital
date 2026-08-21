@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Loader2,
   Trash2,
@@ -9,13 +9,22 @@ import {
   MapPin,
   Calendar,
   User,
+  ListChecks,
+  ArrowUpRight,
+  Plus,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
-import { PRIORITIES, PRIORITY_LABELS } from "@/lib/tarefas/types";
+import {
+  PRIORITIES,
+  PRIORITY_LABELS,
+  TASK_STATUS_LABELS,
+} from "@/lib/tarefas/types";
 import type { Priority } from "@/lib/tarefas/types";
+import { fmtDuration } from "@/lib/tarefas/time";
 import {
   TICKET_STATUSES,
   TICKET_STATUS_LABELS,
+  type TicketDetailDTO,
   type TicketDTO,
   type TicketStatus,
 } from "@/lib/tickets/types";
@@ -39,10 +48,12 @@ function fmtDate(iso: string | null): string {
 
 export function TicketDetailModal({
   ticket,
+  isAdmin,
   onClose,
   onChanged,
 }: {
   ticket: TicketDTO;
+  isAdmin: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -55,6 +66,60 @@ export function TicketDetailModal({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Tarefa vinculada — detalhe rico (nome/status/responsável/horas), buscado
+  // à parte (a lista não traz isso, só `taskId`, pra não fazer N+1 até 300
+  // linhas — ver getTicket em lib/tickets/repository.ts).
+  const [detail, setDetail] = useState<TicketDetailDTO | null>(null);
+  const [loadingTask, setLoadingTask] = useState(true);
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [taskError, setTaskError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingTask(true);
+    fetch(`/api/painel/tickets/${ticket.id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (active) setDetail(j?.ticket ?? null);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingTask(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [ticket.id]);
+
+  async function createTask() {
+    setCreatingTask(true);
+    setTaskError(null);
+    try {
+      const res = await fetch(`/api/painel/tickets/${ticket.id}/tarefa`, {
+        method: "POST",
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTaskError(j?.error || "Não foi possível criar a tarefa.");
+        return;
+      }
+      setDetail((prev) =>
+        prev ? { ...prev, taskId: j.ticket?.taskId ?? prev.taskId } : prev,
+      );
+      // Recarrega o detalhe completo pra trazer o resumo da tarefa recém-criada.
+      const full = await fetch(`/api/painel/tickets/${ticket.id}`);
+      if (full.ok) {
+        const fj = await full.json();
+        setDetail(fj.ticket ?? null);
+      }
+      onChanged();
+    } catch {
+      setTaskError("Falha de conexão.");
+    } finally {
+      setCreatingTask(false);
+    }
+  }
 
   const fieldCls =
     "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40";
@@ -163,6 +228,61 @@ export function TicketDetailModal({
               <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-navy-100/40" />
               {addr}
             </p>
+          )}
+        </div>
+
+        {/* Tarefa vinculada */}
+        <div className="rounded-lg border border-white/10 bg-white/5 p-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
+            <ListChecks className="h-3.5 w-3.5" />
+            Tarefa vinculada
+          </p>
+          {loadingTask ? (
+            <p className="text-sm text-navy-100/40">Carregando…</p>
+          ) : detail?.task ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-white">
+                  {detail.task.title}
+                </p>
+                <p className="text-xs text-navy-100/50">
+                  {TASK_STATUS_LABELS[detail.task.status]} ·{" "}
+                  {detail.task.assigneeName ?? "sem responsável"} ·{" "}
+                  {fmtDuration(detail.task.trackedSeconds)} executadas
+                </p>
+              </div>
+              <a
+                href={`/dashboard/tarefas?taskId=${detail.task.id}`}
+                className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 sm:self-auto"
+              >
+                <ArrowUpRight className="h-3.5 w-3.5" />
+                Abrir tarefa
+              </a>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-navy-100/50">
+                Chamado legado, sem tarefa vinculada ainda.
+              </p>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={createTask}
+                  disabled={creatingTask}
+                  className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 disabled:opacity-50 sm:self-auto"
+                >
+                  {creatingTask ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  Criar tarefa
+                </button>
+              )}
+            </div>
+          )}
+          {taskError && (
+            <p className="mt-2 text-xs text-red-300">{taskError}</p>
           )}
         </div>
 

@@ -28,7 +28,21 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 
 import { prisma } from "@/lib/prisma";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { dayKeyInZone } from "@/lib/usuarios/classify-hours";
+import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
 import { getJornada } from "./repository";
+
+/**
+ * "Hoje" no fuso PADRÃO usado pelos testes (America/Sao_Paulo — o default de
+ * WorkSchedule quando nenhuma é configurada), NUNCA o fuso do HOST rodando o
+ * teste. CI roda em UTC; usar `new Date().getFullYear()/...` (hora local do
+ * processo) faz "hoje" divergir do dia BRT das 21h a 23h59 BRT (00h-02h59
+ * UTC) — a entry cai num dia, a janela pedida é o outro, e o teste falha por
+ * pura coincidência de horário (foi o que quebrou o CI: ver commit de fix).
+ */
+function todayStrIn(timezone: string): string {
+  return dayKeyInZone(new Date(), timezone);
+}
 
 // `afterEach` abaixo chama `vi.restoreAllMocks()` — que também limpa a
 // resolução de um `vi.fn()` puro (não criado via `vi.spyOn`), não só spies.
@@ -478,9 +492,11 @@ describe("getJornada — meta semanal (Fase 9.2)", () => {
   // (não a constante DAY, fixa em 2026-03-10) e o período pedido é HOJE, só
   // pra a mesma entry também aparecer em byUser (que só lista quem tem
   // trabalho DENTRO do período pedido).
+  // Fuso PADRÃO (America/Sao_Paulo — ver `todayStrIn` no topo do arquivo),
+  // não o do host: os usuários deste describe ou não configuram WorkSchedule
+  // (default) ou configuram sem `timezone` explícito (mesmo default).
   function todayStr(): string {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return todayStrIn(DEFAULT_TIMEZONE);
   }
 
   async function createScheduleWithTarget(
@@ -522,7 +538,16 @@ describe("getJornada — meta semanal (Fase 9.2)", () => {
     });
 
     const today = todayStr();
-    const result = await getJornada(today, today, user.id);
+    // `startedAt` é "agora - 30min": perto da virada BRT (00h-00h29), isso é
+    // ONTEM local, não hoje — pedir só [hoje,hoje] faria o corte por dia de
+    // `inRangeEntries` descartar a entry (ela não sumiria de
+    // `weeklyTargetMinutes`/`workedWeekMinutes`, que somam a SEMANA inteira
+    // via `getWeeklyTargetProgressBatch`, mas sumiria de `byUser`, que só
+    // lista quem tem entry DENTRO do período pedido). Âncora o `from` no dia
+    // real da entry (== hoje, exceto nesses ~30min após meia-noite) — mesma
+    // lógica de `todayStrIn` no topo do arquivo, aplicada aqui.
+    const entryDay = dayKeyInZone(startedAt, DEFAULT_TIMEZONE);
+    const result = await getJornada(entryDay, today, user.id);
 
     expect(result.weeklyTargetMinutes).toBe(2640);
     expect(result.workedWeekMinutes).toBeGreaterThanOrEqual(1);
@@ -635,11 +660,6 @@ describe("getJornada — performance: menos round-trips (auditoria de lentidão 
     });
   }
 
-  function todayStr(): string {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  }
-
   function toYmd(d: Date): string {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
@@ -673,8 +693,13 @@ describe("getJornada — performance: menos round-trips (auditoria de lentidão 
     );
     for (const u of users) await createEntryNow(u.id, task.id, 120);
 
-    const today = todayStr();
-    const result = await getJornada(today, today); // "todos os colaboradores"
+    // Janela larga (±2 dias, não "hoje" do host) — mesmo motivo do teste de
+    // fusos abaixo: "hoje" em UTC (CI) diverge de "hoje" em America/Sao_Paulo
+    // (fuso default destes usuários, sem WorkSchedule própria) por até 3h
+    // todo dia (00h-03h UTC = 21h-23h59 BRT do dia anterior) — foi exatamente
+    // isso que quebrou o CI usando só `todayStr()` aqui.
+    const { from, to } = wideRangeAroundNow();
+    const result = await getJornada(from, to); // "todos os colaboradores"
 
     expect(result.byUser).toHaveLength(5);
     for (const u of users) {

@@ -5,22 +5,74 @@
  * espaço explicitamente — gera o número sequencial por espaço de forma atômica.
  * As demais operações (lista/triagem) rodam no painel e usam o espaço ativo do
  * cookie (getActiveSpaceId), com soft delete.
+ *
+ * Ticket → Task (evolução): todo chamado ganha UMA Task automaticamente, na
+ * MESMA transação da criação do Ticket — se a Task falhar, o Ticket inteiro
+ * não é persistido (rollback), nunca fica "parcialmente vinculado". Chamados
+ * legados (criados antes desta evolução) ficam com `taskId: null` até
+ * `ensureTicketTask` ser chamada (botão "Criar tarefa", admin) — essa função
+ * é idempotente e segura sob concorrência (advisory lock + `Ticket.taskId`/
+ * `Task.ticketId` únicos no banco, defesa em profundidade).
+ *
+ * A Task NUNCA reaproveita `createTask` (lib/tarefas/repository.ts): aquela
+ * função lê tenant/space do cookie/sessão ativa (`getActiveSpace()`/
+ * `getCurrentTenantId()`) e usa o client global do Prisma — incompatível com
+ * este contexto (rota pública sem sessão, e precisa rodar DENTRO da mesma
+ * transação do Ticket). O que É reaproveitado: `getSpace()` (config pura,
+ * sem I/O) pro status/coluna inicial corretos por espaço.
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma, Ticket } from "@prisma/client";
+import type { Prisma, Ticket, TaskStatus } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getSpace } from "@/lib/spaces/config";
 import { getTicketForm } from "./form-config";
 import type {
   TicketCreatedDTO,
+  TicketDetailDTO,
   TicketDTO,
   TicketListFilters,
   TicketStats,
+  TicketTaskSummaryDTO,
 } from "./types";
 import type { PublicTicketInput, UpdateTicketInput } from "./validation";
 
 const TENANT_ID = "leadforge";
+
+/** Título padrão da Task gerada por um chamado: "[TICKET MF-0001] Assunto". */
+function ticketTaskTitle(ticket: Pick<Ticket, "code" | "subject">): string {
+  return `[TICKET ${ticket.code}] ${ticket.subject ?? "Chamado"}`;
+}
+
+/**
+ * Dado de criação da Task 1:1 de um chamado — reaproveita tenant/space/
+ * prioridade do próprio Ticket; `desiredDate` vira `dueDate` quando
+ * informado. NUNCA copia PII do solicitante (nome/e-mail/telefone/endereço)
+ * — quem precisar desses dados abre o chamado original (link via
+ * `Task.ticketId`). NUNCA atribui responsável: não existe hoje um
+ * "responsável padrão por Space" configurado de forma genérica (só o
+ * `TeamRole` do fluxo comercial, amarrado a `ActivityTemplate` — reusar
+ * aqui seria inventar uma convenção nova) — fica sem assignee até alguém
+ * pegar a tarefa manualmente, exatamente como pedido.
+ */
+function ticketTaskCreateData(
+  ticket: Ticket,
+  status: TaskStatus,
+  position: number,
+): Prisma.TaskUncheckedCreateInput {
+  return {
+    tenantId: ticket.tenantId,
+    space: ticket.space,
+    title: ticketTaskTitle(ticket),
+    priority: ticket.priority,
+    dueDate: ticket.desiredDate,
+    category: "SUPORTE",
+    status,
+    position,
+    ticketId: ticket.id,
+  };
+}
 
 export function toTicketDTO(t: Ticket): TicketDTO {
   return {
@@ -50,6 +102,7 @@ export function toTicketDTO(t: Ticket): TicketDTO {
     status: t.status,
     internalNotes: t.internalNotes,
     source: t.source,
+    taskId: t.taskId,
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),
   };
@@ -92,7 +145,7 @@ export async function createTicket(
     });
     const number = (last?.number ?? 0) + 1;
 
-    return tx.ticket.create({
+    const created = await tx.ticket.create({
       data: {
         tenantId: TENANT_ID,
         space: input.space,
@@ -123,12 +176,97 @@ export async function createTicket(
         createdById: opts.createdById ?? null,
       },
     });
+
+    // Task 1:1 automática — MESMA transação: se a criação da Task falhar,
+    // o Ticket inteiro também não é persistido (rollback), nunca sobra um
+    // Ticket sem Task por causa de uma falha aqui. Ticket recém-criado
+    // dentro desta transação não pode ser referenciado por outra chamada
+    // concorrente ainda (nem existe fora daqui até o commit) — sem risco de
+    // corrida, então nenhum advisory lock é necessário neste caminho
+    // (diferente de `ensureTicketTask`, que opera sobre um Ticket já
+    // existente e pode ser chamada concorrentemente).
+    const status = getSpace(created.space).board.defaultStatus;
+    const position = await tx.task.count({
+      where: {
+        tenantId: created.tenantId,
+        space: created.space,
+        status,
+        deletedAt: null,
+      },
+    });
+    const task = await tx.task.create({
+      data: ticketTaskCreateData(created, status, position),
+      select: { id: true },
+    });
+
+    return tx.ticket.update({
+      where: { id: created.id },
+      data: { taskId: task.id },
+    });
   });
 
   return {
     ticket,
     created: { id: ticket.id, code: ticket.code, number: ticket.number },
   };
+}
+
+/**
+ * Garante que um chamado tem uma Task vinculada — idempotente e seguro sob
+ * concorrência real (advisory lock, mesmo idioma de `acquireTaskStatusLock`
+ * em lib/tarefas/repository.ts e `consumeTelegramLinkCode` em
+ * lib/telegram/link.ts): chamadas concorrentes ou repetidas (retry, duplo
+ * clique no botão "Criar tarefa") NUNCA criam 2 Tasks pro mesmo chamado.
+ * Se o chamado já tem `taskId`, é um no-op (devolve o estado atual, sem
+ * criar nada) — é isso que torna "Criar tarefa" seguro pra chamar de novo
+ * num chamado que já tem tarefa.
+ *
+ * Escopado pelo espaço ATIVO (mesmo padrão de getTicket/updateTicket) —
+ * um admin no espaço A não consegue disparar isso pra um chamado do espaço B
+ * mesmo sabendo o id.
+ */
+export async function ensureTicketTask(
+  id: string,
+  actorId?: string,
+): Promise<TicketDTO> {
+  const space = await getActiveSpaceId();
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-task:${id}`})::bigint)`;
+
+    const ticket = await tx.ticket.findFirst({
+      where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    });
+    if (!ticket) throw new NotFoundError("Chamado não encontrado");
+
+    if (ticket.taskId) {
+      // Já tem tarefa — idempotente, devolve como está sem criar nada.
+      return toTicketDTO(ticket);
+    }
+
+    const status = getSpace(ticket.space).board.defaultStatus;
+    const position = await tx.task.count({
+      where: {
+        tenantId: ticket.tenantId,
+        space: ticket.space,
+        status,
+        deletedAt: null,
+      },
+    });
+    const task = await tx.task.create({
+      data: {
+        ...ticketTaskCreateData(ticket, status, position),
+        createdById: actorId ?? null,
+      },
+      select: { id: true },
+    });
+
+    const updated = await tx.ticket.update({
+      where: { id: ticket.id },
+      data: { taskId: task.id },
+    });
+    return toTicketDTO(updated);
+  });
 }
 
 export async function listTickets(
@@ -159,12 +297,39 @@ export async function listTickets(
   return rows.map(toTicketDTO);
 }
 
-export async function getTicket(id: string): Promise<TicketDTO | null> {
+/** Detalhe do chamado + resumo da Task vinculada (se houver) — 1 registro,
+ *  então o join/segunda query aqui não é N+1 (ver nota em TicketDetailDTO). */
+export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
   const space = await getActiveSpaceId();
   const t = await prisma.ticket.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
   });
-  return t ? toTicketDTO(t) : null;
+  if (!t) return null;
+
+  let task: TicketTaskSummaryDTO | null = null;
+  if (t.taskId) {
+    const row = await prisma.task.findUnique({
+      where: { id: t.taskId },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        trackedSeconds: true,
+        assignee: { select: { name: true } },
+      },
+    });
+    task = row
+      ? {
+          id: row.id,
+          title: row.title,
+          status: row.status,
+          assigneeName: row.assignee?.name ?? null,
+          trackedSeconds: row.trackedSeconds,
+        }
+      : null;
+  }
+
+  return { ...toTicketDTO(t), task };
 }
 
 export async function updateTicket(

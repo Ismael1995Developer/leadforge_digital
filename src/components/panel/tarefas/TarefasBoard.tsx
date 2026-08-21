@@ -377,6 +377,32 @@ export function TarefasBoard({
     fetchBoard();
   }, [fetchBoard]);
 
+  // ---- Deep-link: abrir uma tarefa específica ao carregar (?taskId=...) —
+  // usado pelo botão "Abrir tarefa" do chamado vinculado (Tickets). Captura
+  // só o valor INICIAL (lazy state): o efeito de sync de URL acima preserva
+  // params desconhecidos (encodeBoardStateToParams clona o que já existe),
+  // então `taskId` some da URL só quando ESTE efeito remove explicitamente,
+  // depois de consumido — nunca reabre ao navegar de volta pro board depois.
+  const [deepLinkTaskId] = useState(() => searchParams.get("taskId"));
+  useEffect(() => {
+    if (!deepLinkTaskId) return;
+    fetch(`/api/painel/tarefas/${deepLinkTaskId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.task) setEditing(j.task);
+      })
+      .catch(() => {})
+      .finally(() => {
+        const next = new URLSearchParams(searchParams);
+        next.delete("taskId");
+        const nextStr = next.toString();
+        router.replace(nextStr ? `${pathname}?${nextStr}` : pathname, {
+          scroll: false,
+        });
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLinkTaskId]);
+
   useEffect(() => {
     if (!space.showAssignee) return;
     fetch("/api/painel/equipe")

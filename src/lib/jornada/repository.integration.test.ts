@@ -615,3 +615,153 @@ describe("getJornada — meta semanal (Fase 9.2)", () => {
     expect(result.workedWeekMinutes).toBeLessThan(60); // só o minuto do marketing, não as 10h do solar
   });
 });
+
+describe("getJornada — performance: menos round-trips (auditoria de lentidão em produção)", () => {
+  async function createEntryNow(userId: string, taskId: string, seconds = 60) {
+    const endedAt = new Date();
+    const startedAt = new Date(endedAt.getTime() - seconds * 1000);
+    await prisma.taskTimeEntry.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        taskId,
+        executor: "HUMAN",
+        seconds,
+        startedAt,
+        endedAt,
+        performedById: userId,
+        createdById: userId,
+      },
+    });
+  }
+
+  function todayStr(): string {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function toYmd(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  /** ±2 dias em torno de agora (fuso do HOST, não de ninguém em particular) —
+   *  janela larga o bastante pra conter o dia LOCAL de uma entry recém-criada
+   *  não importa o fuso da pessoa (até UTC±14), sem depender de "hoje" do
+   *  host coincidir com "hoje" de alguém em Tóquio perto da virada. */
+  function wideRangeAroundNow(): { from: string; to: string } {
+    const from = new Date();
+    from.setDate(from.getDate() - 2);
+    const to = new Date();
+    to.setDate(to.getDate() + 2);
+    return { from: toYmd(from), to: toYmd(to) };
+  }
+
+  // O CONTRATO de "1 query em vez de N" é testado em isolamento, sem
+  // Postgres, em `weeklyTarget.test.ts` (`getWeeklyTargetProgressBatch`
+  // recebe `db` por parâmetro exatamente pra permitir substituir por um
+  // dublê e contar chamadas de forma determinística — espionar o client
+  // real do Prisma aqui se mostrou frágil: os métodos do delegate não são
+  // propriedades simples espionáveis). Este bloco cobre o resultado
+  // END-TO-END continua correto com múltiplos colaboradores e fusos
+  // diferentes depois do batching.
+  it("N colaboradores no mesmo fuso (default, sem WorkSchedule própria) → cada um aparece certo em byUser", async () => {
+    const task = await createTestTask();
+    const users = await Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        createTestUser(`Colaborador Perf ${i}`),
+      ),
+    );
+    for (const u of users) await createEntryNow(u.id, task.id, 120);
+
+    const today = todayStr();
+    const result = await getJornada(today, today); // "todos os colaboradores"
+
+    expect(result.byUser).toHaveLength(5);
+    for (const u of users) {
+      const p = result.byUser.find((row) => row.userId === u.id);
+      expect(p?.totalSeconds).toBe(120);
+    }
+  });
+
+  it("colaboradores em fusos DIFERENTES preservam a própria meta/fuso depois do batching", async () => {
+    const task = await createTestTask();
+    const userSP = await createTestUser("Colaboradora São Paulo");
+    const userTokyo = await createTestUser("Colaborador Tóquio");
+
+    await prisma.workSchedule.create({
+      data: {
+        userId: userSP.id,
+        space: SPACE,
+        timezone: "America/Sao_Paulo",
+        workDays: [0, 1, 2, 3, 4, 5, 6],
+        workStart: "00:00",
+        workEnd: "23:59",
+        weeklyTargetMinutes: 20 * 60,
+      },
+    });
+    await prisma.workSchedule.create({
+      data: {
+        userId: userTokyo.id,
+        space: SPACE,
+        timezone: "Asia/Tokyo",
+        workDays: [0, 1, 2, 3, 4, 5, 6],
+        workStart: "00:00",
+        workEnd: "23:59",
+        weeklyTargetMinutes: 30 * 60,
+      },
+    });
+    await createEntryNow(userSP.id, task.id, 120);
+    await createEntryNow(userTokyo.id, task.id, 180);
+
+    // ±2 dias (não "hoje" do host) — a entry de Tóquio pode cair no dia LOCAL
+    // seguinte/anterior ao "hoje" do host perto da virada de qualquer um dos
+    // fusos; a janela larga garante que nenhuma das duas fique de fora.
+    const { from, to } = wideRangeAroundNow();
+    const result = await getJornada(from, to);
+
+    const sp = result.byUser.find((p) => p.userId === userSP.id);
+    const tokyo = result.byUser.find((p) => p.userId === userTokyo.id);
+    expect(sp?.weeklyTargetMinutes).toBe(20 * 60);
+    expect(tokyo?.weeklyTargetMinutes).toBe(30 * 60);
+    expect(sp?.totalSeconds).toBe(120);
+    expect(tokyo?.totalSeconds).toBe(180);
+  });
+
+  it("resultado idêntico ao esperado num período grande (90 dias) com múltiplos colaboradores", async () => {
+    const task = await createTestTask();
+    const userA = await createTestUser("Colaboradora Período Longo A");
+    const userB = await createTestUser("Colaborador Período Longo B");
+
+    const from = new Date(`${DAY}T00:00:00.000Z`);
+    from.setUTCDate(from.getUTCDate() - 45);
+    const to = new Date(`${DAY}T00:00:00.000Z`);
+    to.setUTCDate(to.getUTCDate() + 45);
+    const fromStr = from.toISOString().slice(0, 10);
+    const toStr = to.toISOString().slice(0, 10);
+
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { regularSeconds: 3600, overtimeSeconds: 0 }),
+        performedById: userA.id,
+        createdById: userA.id,
+      },
+    });
+    await prisma.taskTimeEntry.create({
+      data: {
+        ...entryData(task.id, { regularSeconds: 1800, overtimeSeconds: 0 }),
+        seconds: 1800,
+        performedById: userB.id,
+        createdById: userB.id,
+      },
+    });
+
+    const result = await getJornada(fromStr, toStr);
+
+    expect(result.byUser).toHaveLength(2);
+    const a = result.byUser.find((p) => p.userId === userA.id);
+    const b = result.byUser.find((p) => p.userId === userB.id);
+    expect(a?.totalSeconds).toBe(3600);
+    expect(b?.totalSeconds).toBe(1800);
+    expect(result.humanSeconds).toBe(5400);
+  });
+});

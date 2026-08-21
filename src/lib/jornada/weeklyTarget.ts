@@ -190,3 +190,92 @@ export async function getWeeklyTargetProgress(
     daysSinceMonday,
   });
 }
+
+/**
+ * Mesmo cálculo de `getWeeklyTargetProgress`, para VÁRIAS pessoas de uma vez
+ * — perf da Jornada de Trabalho: `getJornada` chamava esta função 1x por
+ * colaborador distinto do período (N `aggregate` isolados). Aqui, as pessoas
+ * são agrupadas pela janela de semana [weekStart, weekEndExclusive) que o
+ * PRÓPRIO fuso de cada uma produz (`computeWeekBoundsInZone`) — quase sempre
+ * todo mundo cai na MESMA janela (fuso operacional padrão), então isso vira
+ * 1 `groupBy` só; times com fusos diferentes ainda ganham 1 query por janela
+ * distinta, nunca 1 por pessoa. O resultado por pessoa é idêntico ao de
+ * chamar `getWeeklyTargetProgress` isoladamente para cada uma.
+ */
+export async function getWeeklyTargetProgressBatch(
+  db: typeof prisma | Prisma.TransactionClient,
+  params: {
+    tenantId: string;
+    space: string;
+    people: Array<{ userId: string; schedule: WorkScheduleDTO }>;
+    now?: Date;
+  },
+): Promise<Map<string, WeeklyTargetProgress>> {
+  const now = params.now ?? new Date();
+  const result = new Map<string, WeeklyTargetProgress>();
+  if (params.people.length === 0) return result;
+
+  interface WeekBucket {
+    weekStart: Date;
+    weekEndExclusive: Date;
+    userIds: string[];
+  }
+  const buckets = new Map<string, WeekBucket>();
+  const boundsByUser = new Map<
+    string,
+    ReturnType<typeof computeWeekBoundsInZone>
+  >();
+
+  for (const { userId, schedule } of params.people) {
+    const bounds = computeWeekBoundsInZone(now, schedule.timezone);
+    boundsByUser.set(userId, bounds);
+    const key = `${bounds.weekStart.toISOString()}|${bounds.weekEndExclusive.toISOString()}`;
+    const bucket = buckets.get(key) ?? {
+      weekStart: bounds.weekStart,
+      weekEndExclusive: bounds.weekEndExclusive,
+      userIds: [],
+    };
+    bucket.userIds.push(userId);
+    buckets.set(key, bucket);
+  }
+
+  const workedSecondsByUser = new Map<string, number>();
+  await Promise.all(
+    Array.from(buckets.values()).map(async (bucket) => {
+      const rows = await db.taskTimeEntry.groupBy({
+        by: ["performedById"],
+        where: {
+          tenantId: params.tenantId,
+          space: params.space,
+          executor: "HUMAN",
+          performedById: { in: bucket.userIds },
+          startedAt: { gte: bucket.weekStart, lt: bucket.weekEndExclusive },
+        },
+        _sum: { seconds: true },
+      });
+      for (const row of rows) {
+        if (row.performedById) {
+          workedSecondsByUser.set(row.performedById, row._sum.seconds ?? 0);
+        }
+      }
+    }),
+  );
+
+  for (const { userId, schedule } of params.people) {
+    const bounds = boundsByUser.get(userId)!;
+    const workedWeekMinutes = Math.round(
+      (workedSecondsByUser.get(userId) ?? 0) / 60,
+    );
+    result.set(
+      userId,
+      classifyWeeklyProgress({
+        weeklyTargetMinutes: schedule.weeklyTargetMinutes,
+        workedWeekMinutes,
+        workDays: schedule.workDays,
+        daysSinceMonday: bounds.daysSinceMonday,
+      }),
+    );
+  }
+
+  return result;
+}

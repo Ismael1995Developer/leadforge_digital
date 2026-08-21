@@ -186,6 +186,30 @@ export async function getSchedule(
   return s ? toScheduleDTO(s) : defaultSchedule(userId, space);
 }
 
+/**
+ * Mesma resolução de `getSchedule`, em lote — 1 `findMany` para várias
+ * pessoas em vez de N `findUnique` (perf da Jornada de Trabalho: antes,
+ * `getJornada` chamava `getSchedule` uma vez por colaborador distinto do
+ * período). Quem não tem WorkSchedule NESTE espaço cai no mesmo default —
+ * nunca herda a jornada de outro espaço, igual à versão singular.
+ */
+export async function getSchedules(
+  userIds: string[],
+  space: SpaceId,
+): Promise<Map<string, WorkScheduleDTO>> {
+  const result = new Map<string, WorkScheduleDTO>();
+  if (userIds.length === 0) return result;
+
+  const rows = await prisma.workSchedule.findMany({
+    where: { userId: { in: userIds }, space },
+  });
+  for (const row of rows) result.set(row.userId, toScheduleDTO(row));
+  for (const id of userIds) {
+    if (!result.has(id)) result.set(id, defaultSchedule(id, space));
+  }
+  return result;
+}
+
 export async function upsertSchedule(
   userId: string,
   space: SpaceId,

@@ -154,4 +154,52 @@ describe("ProposalPreview — múltiplos itens (Fase 9)", () => {
     ).toBeInTheDocument();
     expect(within(summary).getByText(/R\$\s?450,00/)).toBeInTheDocument();
   });
+
+  it("Proposal v2 mostra vigência, cadência independente, M1/M2/M3 e só métodos habilitados", () => {
+    const proposal: ProposalDTO = {
+      ...baseProposal(
+        [
+          {
+            kind: "service",
+            refId: "recurring",
+            name: "Recorrente",
+            price: 330,
+            billingType: "RECURRING",
+          },
+          {
+            kind: "service",
+            refId: "setup",
+            name: "Setup",
+            price: 900,
+            billingType: "ONE_TIME",
+          },
+        ],
+        330,
+      ),
+      billingPlanVersion: 2,
+      contractTermMonths: 3,
+      recurringCadenceMonths: 1,
+      setupInstallmentCount: 3,
+      setupInstallmentCadenceMonths: 1,
+      commercialTermsSnapshot: {
+        version: 2,
+        paymentMethods: {
+          pix: { enabled: true, discountBps: 500 },
+          creditCard: { enabled: true, maxInstallments: 6 },
+          boleto: { enabled: false },
+        },
+      },
+    };
+    render(<ProposalPreview proposal={proposal} company={COMPANY} />);
+
+    expect(screen.getByText("Plano previsto do contrato")).toBeInTheDocument();
+    expect(screen.getByText("3 meses")).toBeInTheDocument();
+    expect(screen.getByText("Mensal")).toBeInTheDocument();
+    expect(screen.getAllByText("R$ 630,00")).toHaveLength(3);
+    expect(screen.getByText("R$ 1.890,00")).toBeInTheDocument();
+    expect(screen.getByText("Pix (5% de desconto)")).toBeInTheDocument();
+    expect(screen.getByText("Cartão de crédito (até 6x)")).toBeInTheDocument();
+    expect(screen.queryByText("Boleto")).not.toBeInTheDocument();
+    expect(screen.queryByText(/5% off/)).not.toBeInTheDocument();
+  });
 });

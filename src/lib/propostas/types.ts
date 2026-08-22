@@ -4,6 +4,7 @@
 
 import type { Proposal, ProposalStatus } from "@prisma/client";
 import type { CommercialTermsV2 } from "./commercial-terms";
+import type { BillingPlanV2 } from "./billing-plan";
 
 export type { ProposalStatus };
 
@@ -176,6 +177,7 @@ export interface ProposalVersionDTO {
     setupInstallmentCount?: number | null;
     setupInstallmentCadenceMonths?: number | null;
     commercialTermsSnapshot?: CommercialTermsV2 | null;
+    billingPlan?: BillingPlanV2 | null;
   };
   createdAt: string;
   proposalTitle?: string;

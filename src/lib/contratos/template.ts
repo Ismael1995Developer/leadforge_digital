@@ -18,6 +18,12 @@ import {
   renderServiceClausesBlock,
   normalizeBlankLines,
 } from "./composicao";
+import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
+import {
+  contractTermLabel,
+  enabledPaymentMethodLabels,
+  RECURRING_CADENCE_LABELS,
+} from "@/lib/propostas/commercial-display";
 
 interface ContractParty {
   companyName: string;
@@ -98,6 +104,40 @@ function buildPaymentClause(
   return parts.join("\n");
 }
 
+function buildPaymentClauseV2(proposal: ProposalDTO): string {
+  const plan = validateProposalBillingPlanState({
+    billingPlanVersion: proposal.billingPlanVersion,
+    contractTermMonths: proposal.contractTermMonths,
+    recurringCadenceMonths: proposal.recurringCadenceMonths,
+    setupInstallmentCount: proposal.setupInstallmentCount,
+    setupInstallmentCadenceMonths: proposal.setupInstallmentCadenceMonths,
+    commercialTermsSnapshot: proposal.commercialTermsSnapshot,
+    items: proposal.items,
+    discountPercent: proposal.discount,
+  });
+  if (
+    !plan ||
+    !proposal.recurringCadenceMonths ||
+    !proposal.commercialTermsSnapshot
+  ) {
+    throw new Error("Condições comerciais v2 incompletas");
+  }
+  const recurringPerCharge =
+    plan.cycles.find((cycle) => cycle.recurringCents > 0)?.recurringCents ?? 0;
+  const setupCondition =
+    (proposal.setupInstallmentCount ?? 1) === 1
+      ? "à vista"
+      : `em ${proposal.setupInstallmentCount} cobranças comerciais, com intervalo de ${proposal.setupInstallmentCadenceMonths} mês(es)`;
+  return [
+    "CLÁUSULA 2ª — VALOR E FORMA DE PAGAMENTO\n",
+    `O valor recorrente é de ${brl.format(recurringPerCharge / 100)} por cobrança, na periodicidade ${RECURRING_CADENCE_LABELS[proposal.recurringCadenceMonths]?.toLowerCase()}.`,
+    `Os serviços avulsos/setup totalizam ${brl.format(plan.setupTotalCents / 100)}, pagos ${setupCondition}.`,
+    `As formas de pagamento negociadas são: ${enabledPaymentMethodLabels(proposal.commercialTermsSnapshot).join(", ")}.`,
+    `O valor total previsto para a vigência inicial é ${brl.format(plan.contractTotalCents / 100)}.`,
+    "\nEm caso de atraso, poderão incidir multa de 2% sobre o valor vencido e juros de 1% ao mês, calculados proporcionalmente aos dias de atraso.",
+  ].join("\n");
+}
+
 function buildTermClause(
   duration: Recurrence,
   startDate: string,
@@ -115,6 +155,24 @@ function buildTermClause(
     `CLÁUSULA 3ª — VIGÊNCIA E RENOVAÇÃO\n\n` +
     `Este contrato tem vigência de ${durationLabel.toLowerCase()}, iniciando-se ` +
     `em ${dateLabel(startDate)} e encerrando-se em ${dateLabel(endDate)}. ${renewText}`
+  );
+}
+
+function buildTermClauseV2(
+  proposal: ProposalDTO,
+  startDate: string,
+  endDate: string,
+  autoRenew: boolean,
+): string {
+  if (!proposal.contractTermMonths) {
+    throw new Error("Vigência contratual v2 não informada");
+  }
+  const renewText = autoRenew
+    ? "Encerrado esse prazo, o contrato será renovado automaticamente por igual período, salvo manifestação em contrário de qualquer das partes com 30 (trinta) dias corridos de antecedência."
+    : "Encerrado esse prazo, o contrato não se renova automaticamente, cabendo às partes formalizar eventual continuidade por meio de novo instrumento.";
+  return (
+    "CLÁUSULA 3ª — VIGÊNCIA E RENOVAÇÃO\n\n" +
+    `Este contrato tem vigência de ${contractTermLabel(proposal.contractTermMonths)}, iniciando-se em ${dateLabel(startDate)} e encerrando-se em ${dateLabel(endDate)}. ${renewText}`
   );
 }
 
@@ -234,8 +292,12 @@ export function buildContractContent(input: BuildContractContentInput): string {
     buildHeader(client, company),
     buildObjectClause(proposal.items),
     ...(clausesBlock ? [clausesBlock] : []),
-    buildPaymentClause(duration, recurringNet, setupNet, recurring),
-    buildTermClause(duration, startDate, endDate, autoRenew),
+    proposal.billingPlanVersion === 2
+      ? buildPaymentClauseV2(proposal)
+      : buildPaymentClause(duration, recurringNet, setupNet, recurring),
+    proposal.billingPlanVersion === 2
+      ? buildTermClauseV2(proposal, startDate, endDate, autoRenew)
+      : buildTermClause(duration, startDate, endDate, autoRenew),
     BOILERPLATE_CLAUSES,
     buildFinalClause(company),
     buildSignatureBlock(client, company),

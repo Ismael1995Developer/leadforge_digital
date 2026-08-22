@@ -19,6 +19,9 @@ interface ProposalOption {
   clientId: string | null;
   clientName?: string | null;
   total: number;
+  billingPlanVersion?: number | null;
+  contractTermMonths?: number | null;
+  recurringCadenceMonths?: number | null;
 }
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -64,6 +67,17 @@ export function ContractForm({
   }, []);
 
   const selected = proposals.find((p) => p.id === proposalId);
+
+  useEffect(() => {
+    if (selected?.billingPlanVersion !== 2) return;
+    const recurrenceByMonths: Record<number, string> = {
+      1: "MONTHLY",
+      3: "QUARTERLY",
+      6: "SEMIANNUAL",
+      12: "YEARLY",
+    };
+    setDuration(recurrenceByMonths[selected.recurringCadenceMonths ?? 1]);
+  }, [selected?.billingPlanVersion, selected?.recurringCadenceMonths]);
 
   useEffect(() => {
     if (!selected?.clientId) {
@@ -243,18 +257,30 @@ export function ContractForm({
           <label className={labelCls} htmlFor="duration">
             Vigência
           </label>
-          <select
-            id="duration"
-            className={inputCls}
-            value={duration}
-            onChange={(e) => setDuration(e.target.value)}
-          >
-            {CONTRACT_DURATIONS.map((d) => (
-              <option key={d} value={d} className="bg-navy-950">
-                {CONTRACT_DURATION_LABELS[d]}
-              </option>
-            ))}
-          </select>
+          {selected?.billingPlanVersion === 2 ? (
+            <div
+              id="duration"
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white"
+            >
+              {selected.contractTermMonths} meses
+              <span className="ml-2 text-xs text-navy-100/45">
+                (definida na proposta v2)
+              </span>
+            </div>
+          ) : (
+            <select
+              id="duration"
+              className={inputCls}
+              value={duration}
+              onChange={(e) => setDuration(e.target.value)}
+            >
+              {CONTRACT_DURATIONS.map((d) => (
+                <option key={d} value={d} className="bg-navy-950">
+                  {CONTRACT_DURATION_LABELS[d]}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <div>
           <label className={labelCls} htmlFor="startDate">

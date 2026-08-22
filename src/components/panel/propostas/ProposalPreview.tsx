@@ -31,6 +31,8 @@ import {
 } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import { projects } from "@/content/projects";
+import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
+import { CommercialPlan } from "@/components/propostas/CommercialPlan";
 
 export interface StrategicClient {
   id: string;
@@ -113,6 +115,19 @@ export function ProposalPreview({
   const issueDate = dateLabel(proposal.createdAt);
   const number = `LF-${proposal.createdAt.slice(0, 4)}-${proposal.id.slice(-4).toUpperCase()}`;
   const amounts = splitProposalAmounts(items, proposal.discount ?? 0);
+  const billingPlan =
+    proposal.billingPlanVersion === 2
+      ? validateProposalBillingPlanState({
+          billingPlanVersion: proposal.billingPlanVersion,
+          contractTermMonths: proposal.contractTermMonths,
+          recurringCadenceMonths: proposal.recurringCadenceMonths,
+          setupInstallmentCount: proposal.setupInstallmentCount,
+          setupInstallmentCadenceMonths: proposal.setupInstallmentCadenceMonths,
+          commercialTermsSnapshot: proposal.commercialTermsSnapshot,
+          items: proposal.items,
+          discountPercent: proposal.discount,
+        })
+      : null;
   const initialTotal = amounts.recurringNet + amounts.setupNet;
   const cadence = proposal.billingCadence
     ? (recurrenceLabel[proposal.billingCadence] ?? "personalizada")
@@ -336,11 +351,13 @@ export function ProposalPreview({
                           Implantação: {brl.format(singleItem.setupPrice)}
                         </p>
                       ) : null}
-                      <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-                        Pix:{" "}
-                        {brl.format(computeFinalTotal(proposal.total, "pix"))}{" "}
-                        (5% off)
-                      </p>
+                      {proposal.billingPlanVersion !== 2 ? (
+                        <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
+                          Pix:{" "}
+                          {brl.format(computeFinalTotal(proposal.total, "pix"))}{" "}
+                          (5% off)
+                        </p>
+                      ) : null}
                     </>
                   ) : (
                     <>
@@ -374,11 +391,13 @@ export function ProposalPreview({
                           -{proposal.discount}% de desconto aplicado
                         </p>
                       ) : null}
-                      <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-                        Pix:{" "}
-                        {brl.format(computeFinalTotal(initialTotal, "pix"))} (5%
-                        off)
-                      </p>
+                      {proposal.billingPlanVersion !== 2 ? (
+                        <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
+                          Pix:{" "}
+                          {brl.format(computeFinalTotal(initialTotal, "pix"))}{" "}
+                          (5% off)
+                        </p>
+                      ) : null}
                     </>
                   )}
                 </div>
@@ -505,6 +524,31 @@ export function ProposalPreview({
           </aside>
         </div>
       </section>
+
+      {billingPlan &&
+      proposal.recurringCadenceMonths &&
+      proposal.commercialTermsSnapshot ? (
+        <section className="proposal-page overflow-hidden rounded-[28px] bg-white p-7 text-navy-950 shadow-2xl shadow-black/15 print:rounded-none print:shadow-none sm:p-10 lg:p-12">
+          <p className="text-xs font-bold uppercase tracking-wide text-blue-600">
+            Condições comerciais
+          </p>
+          <h2 className="mt-2 text-2xl font-bold text-navy-950 sm:text-3xl">
+            Plano previsto do contrato
+          </h2>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
+            A vigência contratual e a periodicidade das cobranças são condições
+            independentes. Os valores abaixo representam o plano comercial
+            negociado nesta proposta.
+          </p>
+          <div className="mt-6">
+            <CommercialPlan
+              plan={billingPlan}
+              recurringCadenceMonths={proposal.recurringCadenceMonths}
+              terms={proposal.commercialTermsSnapshot}
+            />
+          </div>
+        </section>
+      ) : null}
 
       {/* ─── CASES + CLIENTES ESTRATÉGICOS ─── */}
       {(showCases || showStrategic) && (

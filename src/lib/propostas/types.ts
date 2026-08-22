@@ -3,6 +3,7 @@
  */
 
 import type { Proposal, ProposalStatus } from "@prisma/client";
+import type { CommercialTermsV2 } from "./commercial-terms";
 
 export type { ProposalStatus };
 
@@ -82,6 +83,12 @@ export interface ProposalDTO
     | "items"
     | "validUntil"
     | "calculationSnapshot"
+    | "commercialTermsSnapshot"
+    | "billingPlanVersion"
+    | "contractTermMonths"
+    | "recurringCadenceMonths"
+    | "setupInstallmentCount"
+    | "setupInstallmentCadenceMonths"
     | "approvedAt"
     | "realizedHours"
     | "realizedCost"
@@ -96,6 +103,12 @@ export interface ProposalDTO
   validUntil: string | null;
   // Precifica Fase 4: retrato do cálculo (null = proposta manual).
   calculationSnapshot: QuoteCalculationSnapshot | null;
+  billingPlanVersion?: number | null;
+  contractTermMonths?: number | null;
+  recurringCadenceMonths?: number | null;
+  setupInstallmentCount?: number | null;
+  setupInstallmentCadenceMonths?: number | null;
+  commercialTermsSnapshot?: CommercialTermsV2 | null;
   approvedAt: string | null;
   // Precifica Fase 5: horas/custos realizados (null = não apurado).
   realizedHours: number | null;
@@ -157,6 +170,12 @@ export interface ProposalVersionDTO {
     status: ProposalStatus;
     items: ProposalItem[];
     calculationSnapshot: QuoteCalculationSnapshot | null;
+    billingPlanVersion?: number | null;
+    contractTermMonths?: number | null;
+    recurringCadenceMonths?: number | null;
+    setupInstallmentCount?: number | null;
+    setupInstallmentCadenceMonths?: number | null;
+    commercialTermsSnapshot?: CommercialTermsV2 | null;
   };
   createdAt: string;
   proposalTitle?: string;

@@ -5,12 +5,12 @@
 
 import { prisma } from "@/lib/prisma";
 import { randomUUID } from "crypto";
-import type {
-  Proposal,
-  ProposalVersion,
-  ProposalStatus,
+import {
   Prisma,
-  Recurrence,
+  type Proposal,
+  type ProposalVersion,
+  type ProposalStatus,
+  type Recurrence,
 } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
 import {
@@ -60,11 +60,29 @@ import type {
   ProposalItemLine,
   ProposalUpdateInput,
 } from "./validation";
+import {
+  BillingPlanValidationError,
+  validateProposalBillingPlanState,
+} from "./billing-plan";
+import { parseCommercialTermsV2 } from "./commercial-terms";
 
 const TENANT_ID = "leadforge";
 
 function dec(d: Prisma.Decimal | null): number | null {
   return d == null ? null : Number(d);
+}
+
+function assertBillingPlanState(
+  input: Parameters<typeof validateProposalBillingPlanState>[0],
+): void {
+  try {
+    validateProposalBillingPlanState(input);
+  } catch (error) {
+    if (error instanceof BillingPlanValidationError) {
+      throw new BadRequestError(error.message);
+    }
+    throw error;
+  }
 }
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -88,6 +106,7 @@ export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
     realizedHours,
     realizedCost,
     acceptedAt,
+    commercialTermsSnapshot,
     ...rest
   } = p;
   return {
@@ -98,6 +117,10 @@ export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
     validUntil: p.validUntil ? p.validUntil.toISOString() : null,
     calculationSnapshot:
       (calculationSnapshot as ProposalDTO["calculationSnapshot"]) ?? null,
+    commercialTermsSnapshot:
+      commercialTermsSnapshot == null
+        ? null
+        : parseCommercialTermsV2(commercialTermsSnapshot),
     approvedAt: approvedAt ? approvedAt.toISOString() : null,
     realizedHours: dec(realizedHours),
     realizedCost: dec(realizedCost),
@@ -563,6 +586,16 @@ export async function createProposal(
   const total = computeTotal(items, input.discount ?? null);
   const clientId = (await resolveClientId(input)) ?? null;
   await assertClientNotBlocked(clientId);
+  assertBillingPlanState({
+    billingPlanVersion: input.billingPlanVersion,
+    contractTermMonths: input.contractTermMonths,
+    recurringCadenceMonths: input.recurringCadenceMonths,
+    setupInstallmentCount: input.setupInstallmentCount,
+    setupInstallmentCadenceMonths: input.setupInstallmentCadenceMonths,
+    commercialTermsSnapshot: input.commercialTermsSnapshot,
+    items,
+    discountPercent: input.discount,
+  });
 
   const p = await prisma.proposal.create({
     data: {
@@ -575,6 +608,18 @@ export async function createProposal(
       items: items as unknown as Prisma.InputJsonValue,
       discount: input.discount ?? null,
       billingCadence: input.billingCadence ?? null,
+      billingPlanVersion: input.billingPlanVersion ?? null,
+      contractTermMonths: input.contractTermMonths ?? null,
+      recurringCadenceMonths: input.recurringCadenceMonths ?? null,
+      setupInstallmentCount: input.setupInstallmentCount ?? null,
+      setupInstallmentCadenceMonths:
+        input.setupInstallmentCadenceMonths ?? null,
+      ...(input.commercialTermsSnapshot != null
+        ? {
+            commercialTermsSnapshot:
+              input.commercialTermsSnapshot as Prisma.InputJsonValue,
+          }
+        : {}),
       total,
       status: input.status ?? "DRAFT",
       // Validade padrão de 7 dias, já preenchida — e editável antes do envio
@@ -704,8 +749,51 @@ export async function updateProposal(
   const total = computeTotal(items, discount ?? null);
   const clientId = await resolveClientId(input);
 
+  const billingPlanVersion =
+    input.billingPlanVersion !== undefined
+      ? input.billingPlanVersion
+      : existing.billingPlanVersion;
+  const contractTermMonths =
+    input.contractTermMonths !== undefined
+      ? input.contractTermMonths
+      : existing.contractTermMonths;
+  const recurringCadenceMonths =
+    input.recurringCadenceMonths !== undefined
+      ? input.recurringCadenceMonths
+      : existing.recurringCadenceMonths;
+  const setupInstallmentCount =
+    input.setupInstallmentCount !== undefined
+      ? input.setupInstallmentCount
+      : existing.setupInstallmentCount;
+  const setupInstallmentCadenceMonths =
+    input.setupInstallmentCadenceMonths !== undefined
+      ? input.setupInstallmentCadenceMonths
+      : existing.setupInstallmentCadenceMonths;
+  const commercialTermsSnapshot =
+    input.commercialTermsSnapshot !== undefined
+      ? input.commercialTermsSnapshot
+      : existing.commercialTermsSnapshot;
+  assertBillingPlanState({
+    billingPlanVersion,
+    contractTermMonths,
+    recurringCadenceMonths,
+    setupInstallmentCount,
+    setupInstallmentCadenceMonths,
+    commercialTermsSnapshot,
+    items,
+    discountPercent: discount,
+  });
+
   // Mudança relevante (itens ou desconto) cria uma nova versão (§24).
-  const materialChange = reselect || input.discount !== undefined;
+  const billingPlanChange =
+    input.billingPlanVersion !== undefined ||
+    input.contractTermMonths !== undefined ||
+    input.recurringCadenceMonths !== undefined ||
+    input.setupInstallmentCount !== undefined ||
+    input.setupInstallmentCadenceMonths !== undefined ||
+    input.commercialTermsSnapshot !== undefined;
+  const materialChange =
+    reselect || input.discount !== undefined || billingPlanChange;
 
   const data: Prisma.ProposalUncheckedUpdateInput = {
     total,
@@ -717,6 +805,31 @@ export async function updateProposal(
     ...(input.discount !== undefined ? { discount: input.discount } : {}),
     ...(input.billingCadence !== undefined
       ? { billingCadence: input.billingCadence ?? null }
+      : {}),
+    ...(input.billingPlanVersion !== undefined
+      ? { billingPlanVersion: input.billingPlanVersion }
+      : {}),
+    ...(input.contractTermMonths !== undefined
+      ? { contractTermMonths: input.contractTermMonths }
+      : {}),
+    ...(input.recurringCadenceMonths !== undefined
+      ? { recurringCadenceMonths: input.recurringCadenceMonths }
+      : {}),
+    ...(input.setupInstallmentCount !== undefined
+      ? { setupInstallmentCount: input.setupInstallmentCount }
+      : {}),
+    ...(input.setupInstallmentCadenceMonths !== undefined
+      ? {
+          setupInstallmentCadenceMonths: input.setupInstallmentCadenceMonths,
+        }
+      : {}),
+    ...(input.commercialTermsSnapshot !== undefined
+      ? {
+          commercialTermsSnapshot:
+            input.commercialTermsSnapshot === null
+              ? Prisma.DbNull
+              : (input.commercialTermsSnapshot as Prisma.InputJsonValue),
+        }
       : {}),
     ...(input.notes !== undefined ? { notes: input.notes } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
@@ -1259,6 +1372,12 @@ async function recordVersion(p: ProposalDTO, userId?: string): Promise<void> {
         status: p.status,
         items: p.items,
         calculationSnapshot: p.calculationSnapshot,
+        billingPlanVersion: p.billingPlanVersion,
+        contractTermMonths: p.contractTermMonths,
+        recurringCadenceMonths: p.recurringCadenceMonths,
+        setupInstallmentCount: p.setupInstallmentCount,
+        setupInstallmentCadenceMonths: p.setupInstallmentCadenceMonths,
+        commercialTermsSnapshot: p.commercialTermsSnapshot,
       } as unknown as Prisma.InputJsonValue,
       createdById: userId ?? null,
     },

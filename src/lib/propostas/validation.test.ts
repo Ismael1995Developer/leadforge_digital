@@ -13,6 +13,15 @@ const line = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const commercialTerms = {
+  version: 2 as const,
+  paymentMethods: {
+    pix: { enabled: true, discountBps: 0 },
+    creditCard: { enabled: true, maxInstallments: 6 },
+    boleto: { enabled: false },
+  },
+};
+
 describe("createProposalSchema/updateProposalSchema — itens (Fase 9)", () => {
   it("1 item passa", () => {
     const result = createProposalSchema.safeParse({
@@ -96,6 +105,55 @@ describe("createProposalSchema/updateProposalSchema — itens (Fase 9)", () => {
       items: [line({ refId: "a" }), line({ refId: "b" }), line({ refId: "c" })],
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe("Proposal billing plan v2 — compatibilidade e coerência", () => {
+  it("Proposal v1 antiga continua parseando sem nenhum campo novo", () => {
+    expect(
+      createProposalSchema.safeParse({ ...BASE, items: [line()] }).success,
+    ).toBe(true);
+  });
+
+  it("aceita Proposal v2 somente com o conjunto completo", () => {
+    const result = createProposalSchema.safeParse({
+      ...BASE,
+      items: [line()],
+      billingPlanVersion: 2,
+      contractTermMonths: 3,
+      recurringCadenceMonths: 1,
+      setupInstallmentCount: 3,
+      setupInstallmentCadenceMonths: 1,
+      commercialTermsSnapshot: commercialTerms,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejeita Proposal v2 incompleta", () => {
+    expect(
+      createProposalSchema.safeParse({
+        ...BASE,
+        items: [line()],
+        billingPlanVersion: 2,
+        contractTermMonths: 3,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejeita campos v2 sem billingPlanVersion = 2", () => {
+    expect(
+      createProposalSchema.safeParse({
+        ...BASE,
+        items: [line()],
+        contractTermMonths: 3,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("PATCH parcial permite alterar um campo de uma v2 existente", () => {
+    expect(
+      updateProposalSchema.safeParse({ contractTermMonths: 6 }).success,
+    ).toBe(true);
   });
 });
 

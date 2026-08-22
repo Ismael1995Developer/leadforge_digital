@@ -38,6 +38,22 @@ const SERVICES = [
     description: "Implantação inicial",
     type: "ONE_OFF",
   },
+  {
+    id: "recurring-330",
+    name: "Recorrente 330",
+    idealPrice: 330,
+    minPrice: null,
+    description: "Serviço mensal",
+    type: "RECURRING",
+  },
+  {
+    id: "setup-900",
+    name: "Setup 900",
+    idealPrice: 900,
+    minPrice: null,
+    description: "Implantação",
+    type: "ONE_OFF",
+  },
 ];
 
 function mockFetchImplementation() {
@@ -295,5 +311,172 @@ describe("PropostaForm — construtor de serviços (Fase 9)", () => {
     expect(
       fetchMock.mock.calls.find(([url]) => url === "/api/painel/propostas"),
     ).toBeUndefined();
+  });
+
+  it("cria proposta v2 com R$330 + R$900/3, mostra M1/M2/M3 de R$630 e persiste bps", async () => {
+    const onSuccess = vi.fn();
+    render(<PropostaForm onSuccess={onSuccess} onCancel={vi.fn()} />);
+    await waitForCatalogLoaded();
+
+    fireEvent.change(screen.getByLabelText("Título da proposta *"), {
+      target: { value: "Plano comercial v2" },
+    });
+    pickServiceInLine(
+      screen.getByLabelText("Serviço") as HTMLSelectElement,
+      "service:recurring-330",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar serviço" }));
+    pickServiceInLine(
+      screen.getAllByLabelText("Serviço")[1],
+      "service:setup-900",
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Usar condições comerciais v2" }),
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Distribuir durante o contrato" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Conceder desconto no Pix" }),
+    );
+    fireEvent.change(screen.getByLabelText("Desconto Pix (%)"), {
+      target: { value: "7.5" },
+    });
+
+    expect(screen.getAllByText("R$ 630,00")).toHaveLength(3);
+    expect(screen.getByText("R$ 1.890,00")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Gerar proposta" }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    const call = fetchMock.mock.calls.find(
+      ([url]) => url === "/api/painel/propostas",
+    );
+    const body = JSON.parse(call![1].body);
+    expect(body).toMatchObject({
+      billingPlanVersion: 2,
+      contractTermMonths: 3,
+      recurringCadenceMonths: 1,
+      setupInstallmentCount: 3,
+      setupInstallmentCadenceMonths: 1,
+      commercialTermsSnapshot: {
+        paymentMethods: { pix: { enabled: true, discountBps: 750 } },
+      },
+    });
+    expect(body).not.toHaveProperty("billingPlan");
+  });
+
+  it("v2 rejeita nenhum método e parcelamento além da vigência", async () => {
+    render(<PropostaForm onSuccess={vi.fn()} onCancel={vi.fn()} />);
+    await waitForCatalogLoaded();
+    fireEvent.change(screen.getByLabelText("Título da proposta *"), {
+      target: { value: "Plano inválido" },
+    });
+    pickServiceInLine(
+      screen.getByLabelText("Serviço") as HTMLSelectElement,
+      "service:setup-900",
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Usar condições comerciais v2" }),
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Distribuir durante o contrato" }),
+    );
+    fireEvent.change(screen.getByLabelText("Intervalo entre cobranças"), {
+      target: { value: "2" },
+    });
+    expect(
+      screen.getByText(
+        "O parcelamento do setup ultrapassa o prazo do contrato",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Intervalo entre cobranças"), {
+      target: { value: "1" },
+    });
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pix" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Cartão" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Boleto" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerar proposta" }));
+
+    expect(
+      await screen.findByText("Habilite pelo menos um método de pagamento"),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.find(([url]) => url === "/api/painel/propostas"),
+    ).toBeUndefined();
+  });
+
+  it("edição v2 preserva prazo, cadência, setup e métodos negociados", async () => {
+    const initial = {
+      id: "proposal-v2",
+      title: "Proposta v2 existente",
+      dealId: null,
+      clientId: null,
+      items: [
+        {
+          kind: "service",
+          refId: "setup-900",
+          name: "Setup 900",
+          price: 900,
+          billingType: "ONE_TIME",
+        },
+      ],
+      discount: null,
+      billingCadence: null,
+      validUntil: null,
+      notes: null,
+      billingPlanVersion: 2,
+      contractTermMonths: 12,
+      recurringCadenceMonths: 3,
+      setupInstallmentCount: 4,
+      setupInstallmentCadenceMonths: 2,
+      commercialTermsSnapshot: {
+        version: 2,
+        paymentMethods: {
+          pix: { enabled: false, discountBps: 0 },
+          creditCard: { enabled: true, maxInstallments: 4 },
+          boleto: { enabled: false },
+        },
+      },
+    } as ProposalDTO;
+    const onSuccess = vi.fn();
+    render(
+      <PropostaForm
+        initial={initial}
+        onSuccess={onSuccess}
+        onCancel={vi.fn()}
+      />,
+    );
+    await waitForCatalogLoaded();
+
+    expect(screen.getByLabelText("Prazo do contrato")).toHaveValue(12);
+    expect(screen.getByLabelText("Cadência recorrente")).toHaveValue("3");
+    expect(screen.getByLabelText("Quantidade de cobranças")).toHaveValue(4);
+    expect(screen.getByLabelText("Intervalo entre cobranças")).toHaveValue("2");
+    expect(screen.getByRole("checkbox", { name: "Pix" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Cartão" })).toBeChecked();
+    expect(screen.getByLabelText("Máximo de parcelas do cartão")).toHaveValue(
+      "4",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    const call = fetchMock.mock.calls.find(
+      ([url]) => url === "/api/painel/propostas/proposal-v2",
+    );
+    expect(JSON.parse(call![1].body)).toMatchObject({
+      billingPlanVersion: 2,
+      contractTermMonths: 12,
+      recurringCadenceMonths: 3,
+      setupInstallmentCount: 4,
+      setupInstallmentCadenceMonths: 2,
+      commercialTermsSnapshot: {
+        paymentMethods: {
+          pix: { enabled: false, discountBps: 0 },
+          creditCard: { enabled: true, maxInstallments: 4 },
+          boleto: { enabled: false },
+        },
+      },
+    });
   });
 });

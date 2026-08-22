@@ -20,6 +20,8 @@ import {
 } from "@/lib/propostas/status";
 import type { ProposalDTO } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
+import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
+import { formatBps } from "@/lib/propostas/commercial-display";
 
 type Action = "ACCEPT" | "DECLINE";
 
@@ -28,7 +30,7 @@ const brl = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
-const PAYMENT_METHODS: { id: string; label: string; hint?: string }[] = [
+const V1_PAYMENT_METHODS: { id: string; label: string; hint?: string }[] = [
   { id: "pix", label: "Pix", hint: "5% de desconto" },
   { id: "credit_card", label: "Cartão de crédito" },
   { id: "boleto", label: "Boleto" },
@@ -45,10 +47,51 @@ export function ProposalResponse({
   token: string;
   strategicClients?: StrategicClient[];
 }) {
+  const v2Plan =
+    proposal.billingPlanVersion === 2
+      ? validateProposalBillingPlanState({
+          billingPlanVersion: proposal.billingPlanVersion,
+          contractTermMonths: proposal.contractTermMonths,
+          recurringCadenceMonths: proposal.recurringCadenceMonths,
+          setupInstallmentCount: proposal.setupInstallmentCount,
+          setupInstallmentCadenceMonths: proposal.setupInstallmentCadenceMonths,
+          commercialTermsSnapshot: proposal.commercialTermsSnapshot,
+          items: proposal.items,
+          discountPercent: proposal.discount,
+        })
+      : null;
+  const v2Methods = proposal.commercialTermsSnapshot?.paymentMethods;
+  const paymentMethods = v2Methods
+    ? [
+        v2Methods.pix.enabled
+          ? {
+              id: "pix",
+              label: "Pix",
+              hint:
+                v2Methods.pix.discountBps > 0
+                  ? `${formatBps(v2Methods.pix.discountBps)} de desconto`
+                  : undefined,
+            }
+          : null,
+        v2Methods.creditCard.enabled
+          ? {
+              id: "credit_card",
+              label: "Cartão de crédito",
+              hint: `até ${v2Methods.creditCard.maxInstallments}x`,
+            }
+          : null,
+        v2Methods.boleto.enabled ? { id: "boleto", label: "Boleto" } : null,
+      ].filter(
+        (method): method is { id: string; label: string; hint?: string } =>
+          method !== null,
+      )
+    : V1_PAYMENT_METHODS;
   const [status, setStatus] = useState(proposal.status);
   const [pending, setPending] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState("pix");
+  const [paymentMethod, setPaymentMethod] = useState(
+    paymentMethods[0]?.id ?? "pix",
+  );
 
   async function respond(action: Action) {
     if (
@@ -127,8 +170,15 @@ export function ProposalResponse({
   }
 
   const showButtons = status === "SENT" || status === "VIEWED";
-  const finalTotal = computeFinalTotal(proposal.total, paymentMethod);
-  const hasDiscount = finalTotal !== proposal.total;
+  const basePaymentTotal = v2Plan
+    ? (v2Plan.cycles[0]?.totalCents ?? 0) / 100
+    : proposal.total;
+  const pixDiscountBps =
+    v2Methods && paymentMethod === "pix" ? v2Methods.pix.discountBps : 0;
+  const finalTotal = v2Plan
+    ? basePaymentTotal * (1 - pixDiscountBps / 10_000)
+    : computeFinalTotal(basePaymentTotal, paymentMethod);
+  const hasDiscount = finalTotal !== basePaymentTotal;
   // Proposta com item avulso ADEMAIS do recorrente (Fase 9: mistura na mesma
   // proposta) — o cliente precisa ver essa cobrança extra ANTES de aceitar,
   // não só o valor recorrente (proposal.total só cobre a parte recorrente
@@ -156,7 +206,7 @@ export function ProposalResponse({
                   Forma de pagamento
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  {PAYMENT_METHODS.map((m) => (
+                  {paymentMethods.map((m) => (
                     <button
                       key={m.id}
                       type="button"
@@ -179,10 +229,10 @@ export function ProposalResponse({
                     {brl.format(finalTotal)}
                     {hasDiscount && (
                       <span className="ml-1.5 text-xs font-normal text-slate-400 line-through">
-                        {brl.format(proposal.total)}
+                        {brl.format(basePaymentTotal)}
                       </span>
                     )}
-                    {extraSetup > 0 && (
+                    {!v2Plan && extraSetup > 0 && (
                       <span className="ml-1.5 block text-[11px] font-normal text-slate-500 sm:inline sm:ml-2">
                         + {brl.format(extraSetup)} de implantação/avulso
                       </span>

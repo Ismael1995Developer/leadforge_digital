@@ -17,6 +17,7 @@ import {
   createProposal,
   getProposal,
   listProposalVersions,
+  sendProposal,
   updateProposal,
 } from "./repository";
 
@@ -101,12 +102,54 @@ describe("Proposal v2 — persistência e ProposalVersion", () => {
       billingPlanVersion: 2,
       contractTermMonths: 6,
       commercialTermsSnapshot: changedTerms,
+      billingPlan: {
+        version: 2,
+        termMonths: 6,
+        recurringTotalCents: 198_000,
+        contractTotalCents: 198_000,
+      },
     });
     expect(versions[1]?.snapshot).toMatchObject({
       billingPlanVersion: 2,
       contractTermMonths: 3,
       commercialTermsSnapshot: initialTerms,
     });
+  });
+
+  it("congela o plano no envio e uma edição posterior volta a DRAFT com novo token", async () => {
+    const service = await createCatalogService();
+    const created = await createProposal({
+      title: "Proposta v2 para envio",
+      items: [{ kind: "service", refId: service.id }],
+      billingPlanVersion: 2,
+      contractTermMonths: 3,
+      recurringCadenceMonths: 1,
+      setupInstallmentCount: 1,
+      setupInstallmentCadenceMonths: 1,
+      commercialTermsSnapshot: initialTerms,
+    });
+    proposalIds.push(created.id);
+
+    const sent = await sendProposal(created.id);
+    const sentVersions = await listProposalVersions(created.id);
+    expect(sentVersions[0]?.snapshot).toMatchObject({
+      status: "SENT",
+      billingPlan: {
+        cycles: [
+          { monthOffset: 0, totalCents: 33_000 },
+          { monthOffset: 1, totalCents: 33_000 },
+          { monthOffset: 2, totalCents: 33_000 },
+        ],
+        contractTotalCents: 99_000,
+      },
+    });
+
+    const edited = await updateProposal(created.id, {
+      contractTermMonths: 6,
+    });
+    expect(edited.status).toBe("DRAFT");
+    expect(edited.shareToken).not.toBe(sent.shareToken);
+    expect(edited.version).toBe(2);
   });
 
   it("Proposal v1 persistida com campos null continua legível", async () => {

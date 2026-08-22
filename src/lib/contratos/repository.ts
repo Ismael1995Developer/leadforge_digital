@@ -28,6 +28,7 @@ import {
   syncInvoicesForSignedContract,
 } from "@/lib/propostas/repository";
 import type { ProposalItem } from "@/lib/propostas/types";
+import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
 import { getClient } from "@/lib/clientes/repository";
 import { assertClientNotBlocked } from "@/lib/clientes/blocking";
 import { getCompanyInfo } from "@/lib/empresa/repository";
@@ -47,6 +48,10 @@ import type { ContractDTO, ContractListFilters } from "./types";
 import type { ContractCreateInput, ContractUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
+
+function centsToDecimalString(cents: number): string {
+  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
 
 type ContractWithClient = Contract & {
   client?: {
@@ -175,6 +180,19 @@ export async function createContract(
   if (!proposal.clientId) {
     throw new BadRequestError("Essa proposta não tem cliente vinculado");
   }
+  const billingPlan =
+    proposal.billingPlanVersion === 2
+      ? validateProposalBillingPlanState({
+          billingPlanVersion: proposal.billingPlanVersion,
+          contractTermMonths: proposal.contractTermMonths,
+          recurringCadenceMonths: proposal.recurringCadenceMonths,
+          setupInstallmentCount: proposal.setupInstallmentCount,
+          setupInstallmentCadenceMonths: proposal.setupInstallmentCadenceMonths,
+          commercialTermsSnapshot: proposal.commercialTermsSnapshot,
+          items: proposal.items,
+          discountPercent: proposal.discount,
+        })
+      : null;
 
   // Idempotência: a geração é disparada pelo aceite (link público, possivelmente
   // repetido), pelo painel e por retentativa — sem isto, um duplo clique ou um
@@ -204,7 +222,10 @@ export async function createContract(
 
   const company = await getCompanyInfo();
   const startDate = new Date(`${input.startDate}T00:00:00`);
-  const endDate = addMonths(startDate, monthsForCadence(input.duration));
+  const endDate = addMonths(
+    startDate,
+    billingPlan ? billingPlan.termMonths : monthsForCadence(input.duration),
+  );
   const endDateStr = endDate.toISOString().slice(0, 10);
   const serviceClauses = await serviceClausesForProposal(proposal.items);
 
@@ -253,7 +274,9 @@ export async function createContract(
       startDate,
       endDate,
       autoRenew: input.autoRenew ?? true,
-      totalValue: proposal.total,
+      totalValue: billingPlan
+        ? centsToDecimalString(billingPlan.contractTotalCents)
+        : proposal.total,
       content,
       renewalAdjustmentPct: input.renewalAdjustmentPct ?? null,
       // Prazo de assinatura conta da geração (§ fluxo comercial): o contrato

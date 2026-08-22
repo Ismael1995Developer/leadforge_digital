@@ -8,12 +8,20 @@ import {
 
 export const BILLING_PLAN_V2_VERSION = 2 as const;
 
-export const billingPlanMonthSchema = z.number().int().min(1).max(120);
+export const contractTermMonthsSchema = z.number().int().min(1).max(60);
+export const recurringCadenceMonthsSchema = z
+  .number()
+  .int()
+  .refine((value) => [1, 3, 6, 12].includes(value), {
+    message:
+      "Cadência recorrente deve ser mensal, trimestral, semestral ou anual",
+  });
+export const billingPlanMonthSchema = z.number().int().min(1).max(60);
 
 export const billingPlanTermsV2Schema = z
   .object({
-    contractTermMonths: billingPlanMonthSchema,
-    recurringCadenceMonths: billingPlanMonthSchema,
+    contractTermMonths: contractTermMonthsSchema,
+    recurringCadenceMonths: recurringCadenceMonthsSchema,
     setupInstallmentCount: billingPlanMonthSchema,
     setupInstallmentCadenceMonths: billingPlanMonthSchema,
   })

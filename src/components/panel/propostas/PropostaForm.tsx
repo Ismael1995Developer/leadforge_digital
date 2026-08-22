@@ -9,6 +9,12 @@ import {
 } from "@/lib/propostas/validation";
 import type { ProposalDTO, ProposalItem } from "@/lib/propostas/types";
 import { splitProposalAmounts } from "@/lib/propostas/status";
+import { planProposalBilling } from "@/lib/propostas/billing-plan";
+import {
+  RECURRING_CADENCE_LABELS,
+  RECURRING_CADENCE_MONTHS,
+} from "@/lib/propostas/commercial-display";
+import { CommercialPlan } from "@/components/propostas/CommercialPlan";
 import { TERMINAL_STAGES } from "@/lib/crm/types";
 import type { DealDTO, DealBoard } from "@/lib/crm/types";
 import { RECURRENCE_LABELS, type Recurrence } from "@/lib/comercial/types";
@@ -40,6 +46,18 @@ interface FormValues {
   billingCadence: string;
   validUntil: string;
   notes: string;
+  billingPlanVersion: boolean;
+  contractTermMonths: string;
+  recurringCadenceMonths: string;
+  setupMode: "UPFRONT" | "DISTRIBUTED";
+  setupInstallmentCount: string;
+  setupInstallmentCadenceMonths: string;
+  pixEnabled: boolean;
+  pixDiscountEnabled: boolean;
+  pixDiscountPercent: string;
+  creditCardEnabled: boolean;
+  creditCardMaxInstallments: string;
+  boletoEnabled: boolean;
 }
 
 const EMPTY: FormValues = {
@@ -50,6 +68,18 @@ const EMPTY: FormValues = {
   billingCadence: "",
   validUntil: "",
   notes: "",
+  billingPlanVersion: false,
+  contractTermMonths: "3",
+  recurringCadenceMonths: "1",
+  setupMode: "UPFRONT",
+  setupInstallmentCount: "3",
+  setupInstallmentCadenceMonths: "1",
+  pixEnabled: true,
+  pixDiscountEnabled: false,
+  pixDiscountPercent: "5",
+  creditCardEnabled: true,
+  creditCardMaxInstallments: "12",
+  boletoEnabled: true,
 };
 
 function dtoToForm(p: ProposalDTO): FormValues {
@@ -61,6 +91,26 @@ function dtoToForm(p: ProposalDTO): FormValues {
     billingCadence: p.billingCadence ?? "",
     validUntil: p.validUntil ? p.validUntil.slice(0, 10) : "",
     notes: p.notes ?? "",
+    billingPlanVersion: p.billingPlanVersion === 2,
+    contractTermMonths: String(p.contractTermMonths ?? 3),
+    recurringCadenceMonths: String(p.recurringCadenceMonths ?? 1),
+    setupMode: (p.setupInstallmentCount ?? 1) > 1 ? "DISTRIBUTED" : "UPFRONT",
+    setupInstallmentCount: String(p.setupInstallmentCount ?? 3),
+    setupInstallmentCadenceMonths: String(p.setupInstallmentCadenceMonths ?? 1),
+    pixEnabled: p.commercialTermsSnapshot?.paymentMethods.pix.enabled ?? true,
+    pixDiscountEnabled:
+      (p.commercialTermsSnapshot?.paymentMethods.pix.discountBps ?? 0) > 0,
+    pixDiscountPercent: String(
+      (p.commercialTermsSnapshot?.paymentMethods.pix.discountBps ?? 500) / 100,
+    ),
+    creditCardEnabled:
+      p.commercialTermsSnapshot?.paymentMethods.creditCard.enabled ?? true,
+    creditCardMaxInstallments: String(
+      p.commercialTermsSnapshot?.paymentMethods.creditCard.maxInstallments ??
+        12,
+    ),
+    boletoEnabled:
+      p.commercialTermsSnapshot?.paymentMethods.boleto.enabled ?? true,
   };
 }
 
@@ -319,12 +369,120 @@ export function PropostaForm({
     [previewItems, discountPct],
   );
 
+  const isV2 = watch("billingPlanVersion");
+  const contractTermMonths = Number(watch("contractTermMonths"));
+  const recurringCadenceMonths = Number(watch("recurringCadenceMonths"));
+  const setupMode = watch("setupMode");
+  const setupInstallmentCount = Number(watch("setupInstallmentCount"));
+  const setupInstallmentCadenceMonths = Number(
+    watch("setupInstallmentCadenceMonths"),
+  );
+  const pixEnabled = watch("pixEnabled");
+  const pixDiscountEnabled = watch("pixDiscountEnabled");
+  const pixDiscountPercent = Number(watch("pixDiscountPercent"));
+  const creditCardEnabled = watch("creditCardEnabled");
+  const creditCardMaxInstallments = Number(watch("creditCardMaxInstallments"));
+  const boletoEnabled = watch("boletoEnabled");
+
+  const commercialTerms = useMemo(
+    () => ({
+      version: 2 as const,
+      paymentMethods: {
+        pix: {
+          enabled: pixEnabled,
+          discountBps:
+            pixEnabled &&
+            pixDiscountEnabled &&
+            Number.isFinite(pixDiscountPercent)
+              ? Math.round(pixDiscountPercent * 100)
+              : 0,
+        },
+        creditCard: {
+          enabled: creditCardEnabled,
+          maxInstallments: creditCardMaxInstallments,
+        },
+        boleto: { enabled: boletoEnabled },
+      },
+    }),
+    [
+      boletoEnabled,
+      creditCardEnabled,
+      creditCardMaxInstallments,
+      pixDiscountEnabled,
+      pixDiscountPercent,
+      pixEnabled,
+    ],
+  );
+
+  const planPreview = useMemo(() => {
+    if (!isV2) return { plan: null, error: null };
+    try {
+      return {
+        plan: planProposalBilling({
+          items: previewItems,
+          discountPercent: discountPct,
+          contractTermMonths,
+          recurringCadenceMonths,
+          setupInstallmentCount:
+            setupMode === "UPFRONT" || amounts.setupNet === 0
+              ? 1
+              : setupInstallmentCount,
+          setupInstallmentCadenceMonths:
+            setupMode === "UPFRONT" || amounts.setupNet === 0
+              ? 1
+              : setupInstallmentCadenceMonths,
+        }),
+        error: null,
+      };
+    } catch (error) {
+      return {
+        plan: null,
+        error:
+          error instanceof Error
+            ? error.message
+            : "Condições comerciais inválidas",
+      };
+    }
+  }, [
+    amounts.setupNet,
+    contractTermMonths,
+    discountPct,
+    isV2,
+    previewItems,
+    recurringCadenceMonths,
+    setupInstallmentCadenceMonths,
+    setupInstallmentCount,
+    setupMode,
+  ]);
+
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
     setItemsError(null);
+    if (values.billingPlanVersion && planPreview.error) {
+      setServerError(planPreview.error);
+      return;
+    }
+    const {
+      billingPlanVersion: useV2,
+      contractTermMonths: contractTerm,
+      recurringCadenceMonths: recurringCadence,
+      setupMode: selectedSetupMode,
+      setupInstallmentCount: setupCount,
+      setupInstallmentCadenceMonths: setupCadence,
+      pixEnabled: allowPix,
+      pixDiscountEnabled: allowPixDiscount,
+      pixDiscountPercent: pixDiscount,
+      creditCardEnabled: allowCreditCard,
+      creditCardMaxInstallments: cardInstallments,
+      boletoEnabled: allowBoleto,
+      ...baseValues
+    } = values;
+    const setupUpfront =
+      selectedSetupMode === "UPFRONT" || amounts.setupNet === 0;
     const payload = {
-      ...values,
-      billingCadence: amounts.hasRecurring ? values.billingCadence : "",
+      ...baseValues,
+      billingCadence:
+        !useV2 && amounts.hasRecurring ? values.billingCadence : "",
       items: validLines.map((l) => ({
         kind: l.kind,
         refId: l.refId,
@@ -333,6 +491,34 @@ export function PropostaForm({
         description: l.description,
         billingType: l.billingType,
       })),
+      ...(useV2
+        ? {
+            billingPlanVersion: 2 as const,
+            contractTermMonths: Number(contractTerm),
+            recurringCadenceMonths: Number(recurringCadence),
+            setupInstallmentCount: setupUpfront ? 1 : Number(setupCount),
+            setupInstallmentCadenceMonths: setupUpfront
+              ? 1
+              : Number(setupCadence),
+            commercialTermsSnapshot: {
+              version: 2 as const,
+              paymentMethods: {
+                pix: {
+                  enabled: allowPix,
+                  discountBps:
+                    allowPix && allowPixDiscount
+                      ? Math.round(Number(pixDiscount) * 100)
+                      : 0,
+                },
+                creditCard: {
+                  enabled: allowCreditCard,
+                  maxInstallments: Number(cardInstallments),
+                },
+                boleto: { enabled: allowBoleto },
+              },
+            },
+          }
+        : {}),
     };
     const schema = isEdit ? updateProposalSchema : createProposalSchema;
     const parsed = schema.safeParse(payload);
@@ -344,6 +530,17 @@ export function PropostaForm({
           setError(key as keyof FormValues, { message: issue.message });
         }
       }
+      const commercialIssue = parsed.error.issues.find((issue) =>
+        [
+          "billingPlanVersion",
+          "contractTermMonths",
+          "recurringCadenceMonths",
+          "setupInstallmentCount",
+          "setupInstallmentCadenceMonths",
+          "commercialTermsSnapshot",
+        ].includes(String(issue.path[0])),
+      );
+      if (commercialIssue) setServerError(commercialIssue.message);
       return;
     }
     try {
@@ -663,7 +860,255 @@ export function PropostaForm({
         </div>
       </div>
 
-      {amounts.hasRecurring && (
+      <label className="flex items-start gap-3 rounded-xl border border-white/10 bg-navy-950/35 p-3">
+        <input
+          type="checkbox"
+          aria-label="Usar condições comerciais v2"
+          checked={isV2}
+          disabled={initial?.billingPlanVersion === 2}
+          onChange={(event) =>
+            setValue("billingPlanVersion", event.target.checked, {
+              shouldDirty: true,
+            })
+          }
+          className="mt-0.5 h-4 w-4 rounded border-white/20 bg-navy-950"
+        />
+        <span>
+          <span className="block text-sm font-semibold text-white">
+            Usar condições comerciais v2
+          </span>
+          <span className="mt-0.5 block text-xs leading-5 text-navy-100/50">
+            Separa a vigência do contrato da cadência de cobrança e permite
+            distribuir os serviços avulsos.
+          </span>
+        </span>
+      </label>
+
+      {isV2 ? (
+        <fieldset className="space-y-5 rounded-2xl border border-orange-400/20 bg-orange-500/5 p-4">
+          <legend className="px-2 text-sm font-bold text-orange-300">
+            Condições comerciais
+          </legend>
+
+          <div>
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+              Vigência
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={labelCls} htmlFor="contractTermMonths">
+                  Prazo do contrato
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="contractTermMonths"
+                    type="number"
+                    min={1}
+                    max={60}
+                    step={1}
+                    className={inputCls}
+                    {...register("contractTermMonths")}
+                  />
+                  <span className="text-xs text-navy-100/50">meses</span>
+                </div>
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="recurringCadenceMonths">
+                  Cadência recorrente
+                </label>
+                <select
+                  id="recurringCadenceMonths"
+                  className={inputCls}
+                  {...register("recurringCadenceMonths")}
+                >
+                  {RECURRING_CADENCE_MONTHS.map((months) => (
+                    <option key={months} value={months} className="bg-navy-950">
+                      {RECURRING_CADENCE_LABELS[months]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <p className="mt-2 text-[11px] text-navy-100/45">
+              O prazo define a duração do contrato; a cadência define quando o
+              valor recorrente é cobrado.
+            </p>
+          </div>
+
+          <div className="border-t border-white/10 pt-4">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+              Serviços avulsos / setup
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="flex items-center gap-2 rounded-lg border border-white/10 p-3 text-sm text-white">
+                <input
+                  type="radio"
+                  value="UPFRONT"
+                  {...register("setupMode")}
+                />
+                À vista
+              </label>
+              <label className="flex items-center gap-2 rounded-lg border border-white/10 p-3 text-sm text-white">
+                <input
+                  type="radio"
+                  value="DISTRIBUTED"
+                  disabled={amounts.setupNet === 0}
+                  {...register("setupMode")}
+                />
+                Distribuir durante o contrato
+              </label>
+            </div>
+            {setupMode === "DISTRIBUTED" && amounts.setupNet > 0 ? (
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={labelCls} htmlFor="setupInstallmentCount">
+                    Quantidade de cobranças
+                  </label>
+                  <input
+                    id="setupInstallmentCount"
+                    type="number"
+                    min={1}
+                    max={60}
+                    step={1}
+                    className={inputCls}
+                    {...register("setupInstallmentCount")}
+                  />
+                </div>
+                <div>
+                  <label
+                    className={labelCls}
+                    htmlFor="setupInstallmentCadenceMonths"
+                  >
+                    Intervalo entre cobranças
+                  </label>
+                  <select
+                    id="setupInstallmentCadenceMonths"
+                    className={inputCls}
+                    {...register("setupInstallmentCadenceMonths")}
+                  >
+                    {Array.from(
+                      {
+                        length: Math.max(
+                          1,
+                          Math.min(60, contractTermMonths || 1),
+                        ),
+                      },
+                      (_, index) => index + 1,
+                    ).map((months) => (
+                      <option
+                        key={months}
+                        value={months}
+                        className="bg-navy-950"
+                      >
+                        {months} {months === 1 ? "mês" : "meses"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="border-t border-white/10 pt-4">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-navy-100/50">
+              Formas de pagamento
+            </p>
+            <div className="space-y-3">
+              <div className="rounded-xl border border-white/10 p-3">
+                <label className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <input type="checkbox" {...register("pixEnabled")} /> Pix
+                </label>
+                {pixEnabled ? (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <label className="flex items-center gap-2 text-xs text-navy-100/70">
+                      <input
+                        type="checkbox"
+                        {...register("pixDiscountEnabled")}
+                      />
+                      Conceder desconto no Pix
+                    </label>
+                    {pixDiscountEnabled ? (
+                      <div>
+                        <label
+                          className={labelCls}
+                          htmlFor="pixDiscountPercent"
+                        >
+                          Desconto Pix (%)
+                        </label>
+                        <input
+                          id="pixDiscountPercent"
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.01"
+                          className={inputCls}
+                          {...register("pixDiscountPercent")}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="rounded-xl border border-white/10 p-3">
+                <label className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <input type="checkbox" {...register("creditCardEnabled")} />
+                  Cartão
+                </label>
+                {creditCardEnabled ? (
+                  <div className="mt-3 max-w-xs">
+                    <label
+                      className={labelCls}
+                      htmlFor="creditCardMaxInstallments"
+                    >
+                      Máximo de parcelas do cartão
+                    </label>
+                    <select
+                      id="creditCardMaxInstallments"
+                      className={inputCls}
+                      {...register("creditCardMaxInstallments")}
+                    >
+                      {Array.from({ length: 12 }, (_, index) => index + 1).map(
+                        (count) => (
+                          <option
+                            key={count}
+                            value={count}
+                            className="bg-navy-950"
+                          >
+                            {count}x
+                          </option>
+                        ),
+                      )}
+                    </select>
+                    <p className="mt-1 text-[11px] text-navy-100/40">
+                      Parcelamento do cartão; não altera as cobranças do setup.
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+
+              <label className="flex items-center gap-2 rounded-xl border border-white/10 p-3 text-sm font-semibold text-white">
+                <input type="checkbox" {...register("boletoEnabled")} /> Boleto
+              </label>
+            </div>
+          </div>
+
+          {planPreview.plan ? (
+            <CommercialPlan
+              plan={planPreview.plan}
+              recurringCadenceMonths={recurringCadenceMonths}
+              terms={commercialTerms}
+              tone="dark"
+            />
+          ) : (
+            <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              {planPreview.error}
+            </p>
+          )}
+        </fieldset>
+      ) : null}
+
+      {amounts.hasRecurring && !isV2 && (
         <div>
           <label className={labelCls} htmlFor="billingCadence">
             Cadência de cobrança
@@ -699,26 +1144,28 @@ export function PropostaForm({
         />
       </div>
 
-      <div className="space-y-1.5 rounded-xl border border-blue-400/20 bg-blue-500/10 px-4 py-3">
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-navy-100/70">Recorrente</span>
-          <span className="font-semibold text-white">
-            {brl.format(amounts.recurringNet)}/mês
-          </span>
+      {!isV2 ? (
+        <div className="space-y-1.5 rounded-xl border border-blue-400/20 bg-blue-500/10 px-4 py-3">
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-navy-100/70">Recorrente</span>
+            <span className="font-semibold text-white">
+              {brl.format(amounts.recurringNet)}/mês
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-navy-100/70">Avulso/Setup</span>
+            <span className="font-semibold text-white">
+              {brl.format(amounts.setupNet)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between border-t border-white/10 pt-1.5">
+            <span className="text-sm text-navy-100/70">Total inicial</span>
+            <span className="text-lg font-bold text-emerald-300">
+              {brl.format(amounts.recurringNet + amounts.setupNet)}
+            </span>
+          </div>
         </div>
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-navy-100/70">Avulso/Setup</span>
-          <span className="font-semibold text-white">
-            {brl.format(amounts.setupNet)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between border-t border-white/10 pt-1.5">
-          <span className="text-sm text-navy-100/70">Total inicial</span>
-          <span className="text-lg font-bold text-emerald-300">
-            {brl.format(amounts.recurringNet + amounts.setupNet)}
-          </span>
-        </div>
-      </div>
+      ) : null}
 
       {serverError && (
         <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">

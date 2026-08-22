@@ -85,6 +85,26 @@ function assertBillingPlanState(
   }
 }
 
+function validatedBillingPlanForProposal(proposal: ProposalDTO) {
+  try {
+    return validateProposalBillingPlanState({
+      billingPlanVersion: proposal.billingPlanVersion,
+      contractTermMonths: proposal.contractTermMonths,
+      recurringCadenceMonths: proposal.recurringCadenceMonths,
+      setupInstallmentCount: proposal.setupInstallmentCount,
+      setupInstallmentCadenceMonths: proposal.setupInstallmentCadenceMonths,
+      commercialTermsSnapshot: proposal.commercialTermsSnapshot,
+      items: proposal.items,
+      discountPercent: proposal.discount,
+    });
+  } catch (error) {
+    if (error instanceof BillingPlanValidationError) {
+      throw new BadRequestError(error.message);
+    }
+    throw error;
+  }
+}
+
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -794,11 +814,17 @@ export async function updateProposal(
     input.commercialTermsSnapshot !== undefined;
   const materialChange =
     reselect || input.discount !== undefined || billingPlanChange;
+  const reopenSentV2 =
+    materialChange &&
+    billingPlanVersion === 2 &&
+    input.status === undefined &&
+    ["SENT", "VIEWED"].includes(existing.status);
 
   const data: Prisma.ProposalUncheckedUpdateInput = {
     total,
     items: items as unknown as Prisma.InputJsonValue,
     ...(materialChange ? { version: existing.version + 1 } : {}),
+    ...(reopenSentV2 ? { status: "DRAFT", shareToken: randomUUID() } : {}),
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(clientId !== undefined ? { clientId } : {}),
     ...(input.dealId !== undefined ? { dealId: input.dealId || null } : {}),
@@ -1058,12 +1084,16 @@ export async function markSentByShareToken(
     },
   });
   if (!p) return null;
+  const existing = await getProposal(p.id, p.space as SpaceId);
+  if (!existing) return null;
+  validatedBillingPlanForProposal(existing);
   const updated = await prisma.proposal.update({
     where: { id: p.id },
     data: { status: "SENT" },
     include: includeRelations,
   });
   const dto = toProposalDTO(updated);
+  await freezeSentVersion(dto);
   await createProposalFollowUps(dto.id);
   await logCommercialEvent({
     tenantId: dto.tenantId,
@@ -1087,6 +1117,7 @@ export async function sendProposal(
   const existing = await getProposal(id, spaceOverride);
   if (!existing) throw new NotFoundError("Proposta não encontrada");
   if (!canTransition(existing.status, "SENT")) return existing;
+  validatedBillingPlanForProposal(existing);
 
   const p = await prisma.proposal.update({
     where: { id },
@@ -1094,6 +1125,7 @@ export async function sendProposal(
     include: includeRelations,
   });
   const dto = toProposalDTO(p);
+  await freezeSentVersion(dto, userId);
   await createProposalFollowUps(dto.id, { userId });
   await logCommercialEvent({
     tenantId: dto.tenantId,
@@ -1359,29 +1391,50 @@ function toCalcSnapshot(r: SimulationResult): QuoteCalculationSnapshot {
 
 /** Grava uma versão congelada da proposta (§24). Idempotência por (proposal,
  *  version) fica a cargo de quem chama — cada bump de versão grava uma vez. */
+function proposalVersionSnapshot(
+  p: ProposalDTO,
+): ProposalVersionDTO["snapshot"] {
+  const billingPlan = validatedBillingPlanForProposal(p);
+  return {
+    title: p.title,
+    total: p.total,
+    discount: p.discount,
+    status: p.status,
+    items: p.items,
+    calculationSnapshot: p.calculationSnapshot,
+    billingPlanVersion: p.billingPlanVersion,
+    contractTermMonths: p.contractTermMonths,
+    recurringCadenceMonths: p.recurringCadenceMonths,
+    setupInstallmentCount: p.setupInstallmentCount,
+    setupInstallmentCadenceMonths: p.setupInstallmentCadenceMonths,
+    commercialTermsSnapshot: p.commercialTermsSnapshot,
+    ...(billingPlan ? { billingPlan } : {}),
+  };
+}
+
 async function recordVersion(p: ProposalDTO, userId?: string): Promise<void> {
   await prisma.proposalVersion.create({
     data: {
       tenantId: TENANT_ID,
       proposalId: p.id,
       version: p.version,
-      snapshot: {
-        title: p.title,
-        total: p.total,
-        discount: p.discount,
-        status: p.status,
-        items: p.items,
-        calculationSnapshot: p.calculationSnapshot,
-        billingPlanVersion: p.billingPlanVersion,
-        contractTermMonths: p.contractTermMonths,
-        recurringCadenceMonths: p.recurringCadenceMonths,
-        setupInstallmentCount: p.setupInstallmentCount,
-        setupInstallmentCadenceMonths: p.setupInstallmentCadenceMonths,
-        commercialTermsSnapshot: p.commercialTermsSnapshot,
-      } as unknown as Prisma.InputJsonValue,
+      snapshot: proposalVersionSnapshot(p) as unknown as Prisma.InputJsonValue,
       createdById: userId ?? null,
     },
   });
+}
+
+async function freezeSentVersion(
+  p: ProposalDTO,
+  userId?: string,
+): Promise<void> {
+  const result = await prisma.proposalVersion.updateMany({
+    where: { proposalId: p.id, version: p.version },
+    data: {
+      snapshot: proposalVersionSnapshot(p) as unknown as Prisma.InputJsonValue,
+    },
+  });
+  if (result.count === 0) await recordVersion(p, userId);
 }
 
 /**

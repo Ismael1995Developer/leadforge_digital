@@ -44,4 +44,16 @@ describe("CommercialTerms v2", () => {
       expect(result.error.issues[0]?.path).toEqual(["paymentMethods"]);
     }
   });
+
+  it.each([
+    ["somente cartão", false, true, false],
+    ["somente boleto", false, false, true],
+    ["somente Pix sem desconto", true, false, false],
+  ])("aceita %s", (_label, pix, creditCard, boleto) => {
+    const input = validTerms();
+    input.paymentMethods.pix = { enabled: pix, discountBps: 0 };
+    input.paymentMethods.creditCard.enabled = creditCard;
+    input.paymentMethods.boleto.enabled = boleto;
+    expect(commercialTermsV2Schema.safeParse(input).success).toBe(true);
+  });
 });

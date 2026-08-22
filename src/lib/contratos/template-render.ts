@@ -10,6 +10,12 @@ import {
   renderServiceClausesBlock,
   normalizeBlankLines,
 } from "./composicao";
+import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
+import {
+  contractTermLabel,
+  enabledPaymentMethodLabels,
+  RECURRING_CADENCE_LABELS,
+} from "@/lib/propostas/commercial-display";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -81,6 +87,33 @@ export function renderTemplate(input: RenderInput): string {
     proposal.items,
     discount,
   );
+  const billingPlan =
+    proposal.billingPlanVersion === 2
+      ? validateProposalBillingPlanState({
+          billingPlanVersion: proposal.billingPlanVersion,
+          contractTermMonths: proposal.contractTermMonths,
+          recurringCadenceMonths: proposal.recurringCadenceMonths,
+          setupInstallmentCount: proposal.setupInstallmentCount,
+          setupInstallmentCadenceMonths: proposal.setupInstallmentCadenceMonths,
+          commercialTermsSnapshot: proposal.commercialTermsSnapshot,
+          items: proposal.items,
+          discountPercent: proposal.discount,
+        })
+      : null;
+  const commercialConditions =
+    billingPlan &&
+    proposal.recurringCadenceMonths &&
+    proposal.commercialTermsSnapshot
+      ? [
+          "CONDIÇÕES COMERCIAIS DA PROPOSTA V2",
+          `Vigência contratual: ${contractTermLabel(billingPlan.termMonths)}.`,
+          `Periodicidade da cobrança recorrente: ${RECURRING_CADENCE_LABELS[proposal.recurringCadenceMonths]?.toLowerCase() ?? `a cada ${proposal.recurringCadenceMonths} meses`}.`,
+          `Valor recorrente por cobrança: ${brl.format((billingPlan.cycles.find((cycle) => cycle.recurringCents > 0)?.recurringCents ?? 0) / 100)}.`,
+          `Valor total dos serviços avulsos/setup: ${brl.format(billingPlan.setupTotalCents / 100)}, distribuído em ${proposal.setupInstallmentCount} cobrança(s) comercial(is).`,
+          `Condições de pagamento: ${enabledPaymentMethodLabels(proposal.commercialTermsSnapshot).join(", ")}.`,
+          `Valor total previsto do contrato: ${brl.format(billingPlan.contractTotalCents / 100)}.`,
+        ].join("\n")
+      : "";
 
   const replacements: Record<string, string> = {
     "{{CONTRATANTE_NOME}}": client.companyName,
@@ -98,8 +131,13 @@ export function renderTemplate(input: RenderInput): string {
     "{{CLAUSULAS_SERVICOS}}": renderServiceClausesBlock(serviceClauses),
     "{{VALOR_RECORRENTE}}": brl.format(recurringNet),
     "{{VALOR_IMPLANTACAO}}": brl.format(setupNet),
-    "{{VALOR_TOTAL}}": brl.format(proposal.total),
-    "{{VIGENCIA}}": CONTRACT_DURATION_LABELS[duration].toLowerCase(),
+    "{{VALOR_TOTAL}}": brl.format(
+      billingPlan ? billingPlan.contractTotalCents / 100 : proposal.total,
+    ),
+    "{{VIGENCIA}}": billingPlan
+      ? contractTermLabel(billingPlan.termMonths)
+      : CONTRACT_DURATION_LABELS[duration].toLowerCase(),
+    "{{CONDICOES_COMERCIAIS}}": commercialConditions,
     "{{DATA_INICIO}}": dateLabel(startDate),
     "{{DATA_FIM}}": dateLabel(endDate),
     "{{CIDADE_FORO}}": company.location || "[CIDADE/UF]",
@@ -107,8 +145,27 @@ export function renderTemplate(input: RenderInput): string {
   };
 
   let result = templateContent;
+  const hasCommercialPlaceholder = result.includes("{{CONDICOES_COMERCIAIS}}");
+  if (billingPlan) {
+    // O modelo padrão antigo descrevia setup obrigatoriamente à vista e todos
+    // os métodos. Quando reconhecido, substituímos somente esse trecho; em
+    // modelos customizados, o resumo v2 é anexado e declarado prevalente.
+    result = result.replace(
+      /6\.1\.[\s\S]*?(?=6\.5\.)/,
+      `6.1. {{CONDICOES_COMERCIAIS}}\n\n`,
+    );
+  }
   for (const [placeholder, value] of Object.entries(replacements)) {
     result = result.replaceAll(placeholder, value);
+  }
+  if (
+    billingPlan &&
+    !hasCommercialPlaceholder &&
+    !result.includes(commercialConditions)
+  ) {
+    result +=
+      "\n\nAs condições comerciais abaixo prevalecem sobre descrições genéricas de valor, periodicidade ou forma de pagamento deste modelo:\n\n" +
+      commercialConditions;
   }
   return normalizeBlankLines(result);
 }

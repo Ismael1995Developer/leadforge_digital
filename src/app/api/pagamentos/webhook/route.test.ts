@@ -115,7 +115,13 @@ describe("POST /api/pagamentos/webhook — regra HTTP preservada", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
-    expect(settleInvoiceMock).toHaveBeenCalledWith("invoice:inv-1", "pay-1");
+    expect(settleInvoiceMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "pay-1",
+        reference: "invoice:inv-1",
+      }),
+      expect.objectContaining({ externalId: "mp-123", status: "approved" }),
+    );
     expect(logCriticalMock).not.toHaveBeenCalled();
   });
 

@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
         // não é lead). Cada função só age na reference que reconhece (ver
         // comentário em cada uma) — nunca as duas ao mesmo tempo.
         if (payment && result.status === "approved") {
-          await settleInvoiceFromApprovedPayment(payment.reference, payment.id);
+          await settleInvoiceFromApprovedPayment(payment, result);
           await settleSitePackagePurchaseFromApprovedPayment(
             payment.reference,
             payment.id,
@@ -115,16 +115,19 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true });
-  } catch (err) {
+  } catch {
     // Regra preservada: nunca devolve 5xx pro MP por erro nosso — logamos e
     // seguimos. O log técnico é o que garante que essa falha não fica
     // invisível só porque deliberadamente não propaga pro provedor externo.
-    console.error("[pagamentos/webhook] erro:", err);
+    console.error("[pagamentos/webhook] falha no processamento", {
+      dataId: dataIdForLog,
+      paymentExternalId: paymentExternalIdForLog,
+    });
     try {
       await logCritical({
         scope: "pagamentos",
         action: "mercadopago-webhook",
-        error: err,
+        message: "Falha ao processar reconsulta autenticada do Mercado Pago.",
         metadata: {
           paymentIdExterno: paymentExternalIdForLog,
           invoiceId: invoiceIdForLog,

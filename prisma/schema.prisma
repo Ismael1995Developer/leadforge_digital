@@ -2357,7 +2357,7 @@ model Invoice {
   // ERRO na visão de cobrança; limpo assim que uma emissão dá certo. Sem isso
   // uma cobrança que nunca saiu ficava indistinguível de uma ainda não emitida.
   chargeError       String?
-  paymentId         String? // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
+  paymentId         String?          @unique // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
   notes             String?
   createdById       String?
   createdAt         DateTime         @default(now())

@@ -6,12 +6,13 @@
  * Sem MERCADOPAGO_ACCESS_TOKEN configurado, responde 503 (gateway desligado).
  */
 
+import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { handleApiError } from "@/lib/api";
 import { logCritical } from "@/lib/observability/logger";
 import { rateLimit } from "@/lib/rate-limit";
-import { checkPaymentReferenceGate } from "@/lib/cobranca/gate";
+import { resolveInvoiceCheckout } from "@/lib/cobranca/gate";
 import { checkSitePackageCheckoutGate } from "@/lib/sitePackages/checkout";
 import {
   gateway,
@@ -57,6 +58,8 @@ const schema = z.object({
   payerPhone: z.string().trim().max(30).optional(),
   reference: z.string().trim().max(120).optional(),
   space: z.string().trim().max(40).optional(),
+  chargeToken: z.string().trim().max(200).optional(),
+  attemptId: z.string().uuid().optional(),
   // honeypot — se vier preenchido, descarta silenciosamente.
   website: z.string().max(0).optional().or(z.literal("")),
 });
@@ -99,19 +102,38 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, status: "pending" });
     }
 
-    const { website, ...input } = parsed.data;
+    const { website, chargeToken, attemptId, ...clientInput } = parsed.data;
     void website;
+    const input: CreatePaymentInput = { ...clientInput };
 
-    // Última linha de defesa do portão de cobrança: esta rota é pública e só
-    // precisa do link da fatura, então esconder o botão no painel não protege
-    // nada. Se a referência aponta pra uma fatura de contrato não assinado, o
-    // pagamento não chega a ser criado no gateway.
-    const gate = await checkPaymentReferenceGate(input.reference);
-    if (!gate.allowed) {
+    // Invoice: o token do link público é a credencial e o banco é a única
+    // fonte de verdade para valor, descrição, tenant, espaço e moeda.
+    const invoiceCheckout = await resolveInvoiceCheckout(
+      input.reference,
+      chargeToken,
+    );
+    if (!invoiceCheckout.allowed) {
       return NextResponse.json(
-        { error: gate.reason ?? "Cobrança indisponível." },
+        { error: invoiceCheckout.reason ?? "Cobrança indisponível." },
         { status: 409 },
       );
+    }
+    if (invoiceCheckout.recognized) {
+      if (!invoiceCheckout.invoice || !attemptId) {
+        return NextResponse.json(
+          { error: "Tentativa de pagamento inválida." },
+          { status: 400 },
+        );
+      }
+      const invoice = invoiceCheckout.invoice;
+      input.amount = invoice.amount;
+      input.description = invoice.description;
+      input.tenantId = invoice.tenantId;
+      input.space = invoice.space;
+      input.currency = invoice.currency;
+      input.idempotencyKey = createHash("sha256")
+        .update(`invoice:${invoice.id}:${attemptId}`)
+        .digest("hex");
     }
 
     // Checkout de pacote público (Combos Site, reference
@@ -132,7 +154,7 @@ export async function POST(req: NextRequest) {
 
     let result;
     try {
-      result = await gateway.createPayment(input as CreatePaymentInput);
+      result = await gateway.createPayment(input);
     } catch (gatewayErr) {
       // Erro vindo do Mercado Pago (credencial, validação, recusa). Surface a
       // mensagem/status do provedor em vez de um 500 genérico — ajuda a
@@ -169,14 +191,7 @@ export async function POST(req: NextRequest) {
         "Falha no gateway.";
       console.error("[pagamentos/criar] erro do Mercado Pago:", {
         status: mp?.status,
-        detail,
-        raw: (() => {
-          try {
-            return JSON.stringify(mp)?.slice(0, 600);
-          } catch {
-            return String(mp);
-          }
-        })(),
+        code: first?.code,
       });
       // Erro do provedor COM corpo de erro (validação/negócio) é 4xx → devolve
       // 422 pra o front receber o JSON com o motivo, em vez de o proxy trocar um
@@ -196,7 +211,7 @@ export async function POST(req: NextRequest) {
 
     let saved;
     try {
-      saved = await recordPayment(input as CreatePaymentInput, result);
+      saved = await recordPayment(input, result);
     } catch (recordErr) {
       // CRITICAL: o pagamento JÁ foi criado no Mercado Pago (linha acima) —
       // existe um pedido real no gateway — mas a gravação local do Payment
@@ -208,7 +223,6 @@ export async function POST(req: NextRequest) {
         await logCritical({
           scope: "pagamentos",
           action: "gateway-payment",
-          error: recordErr,
           message: `Pagamento criado no Mercado Pago (${result.externalId}), mas a gravação local falhou.`,
           metadata: {
             externalPaymentId: result.externalId,

@@ -16,6 +16,7 @@ const brl = new Intl.NumberFormat("pt-BR", {
 
 export function CobrancaCheckout({
   invoiceId,
+  chargeToken,
   amount,
   description,
   space,
@@ -27,6 +28,7 @@ export function CobrancaCheckout({
   payerAddress,
 }: {
   invoiceId: string;
+  chargeToken: string;
   amount: number;
   description: string;
   space: string;
@@ -166,6 +168,7 @@ export function CobrancaCheckout({
           amount={amount}
           description={description}
           reference={`invoice:${invoiceId}`}
+          chargeToken={chargeToken}
           space={space}
           payerEmail={payerEmail ?? undefined}
           payerDocType={payerDocType ?? undefined}

@@ -18,9 +18,12 @@ vi.mock("@/lib/observability/logger", () => ({
 // next-auth, que quebra fora do runtime de requisição do Next.js (mesma
 // causa raiz documentada nos testes de integração de contratos/propostas).
 vi.mock("@/lib/cobranca/gate", () => ({
-  checkPaymentReferenceGate: vi
-    .fn()
-    .mockResolvedValue({ allowed: true, reason: null, contractId: null }),
+  resolveInvoiceCheckout: vi.fn().mockResolvedValue({
+    recognized: false,
+    allowed: true,
+    reason: null,
+    invoice: null,
+  }),
 }));
 vi.mock("@/lib/sitePackages/checkout", () => ({
   checkSitePackageCheckoutGate: vi.fn().mockResolvedValue({
@@ -33,6 +36,8 @@ vi.mock("@/lib/sitePackages/checkout", () => ({
 }));
 
 import { gateway, paymentsConfigured, recordPayment } from "@/lib/pagamentos";
+import { resolveInvoiceCheckout } from "@/lib/cobranca/gate";
+import { checkSitePackageCheckoutGate } from "@/lib/sitePackages/checkout";
 import { logCritical } from "@/lib/observability/logger";
 import { POST } from "./route";
 
@@ -44,6 +49,10 @@ const paymentsConfiguredMock = paymentsConfigured as unknown as ReturnType<
 >;
 const recordPaymentMock = recordPayment as unknown as ReturnType<typeof vi.fn>;
 const logCriticalMock = logCritical as unknown as ReturnType<typeof vi.fn>;
+const resolveInvoiceCheckoutMock =
+  resolveInvoiceCheckout as unknown as ReturnType<typeof vi.fn>;
+const sitePackageGateMock =
+  checkSitePackageCheckoutGate as unknown as ReturnType<typeof vi.fn>;
 
 function validBody(overrides: Record<string, unknown> = {}) {
   return {
@@ -69,9 +78,24 @@ beforeEach(() => {
   paymentsConfiguredMock.mockReset();
   recordPaymentMock.mockReset();
   logCriticalMock.mockReset();
+  resolveInvoiceCheckoutMock.mockReset();
+  sitePackageGateMock.mockReset();
 
   paymentsConfiguredMock.mockReturnValue(true);
   logCriticalMock.mockResolvedValue(undefined);
+  resolveInvoiceCheckoutMock.mockResolvedValue({
+    recognized: false,
+    allowed: true,
+    reason: null,
+    invoice: null,
+  });
+  sitePackageGateMock.mockResolvedValue({
+    allowed: true,
+    reason: null,
+    amount: null,
+    clientId: null,
+    sitePackageId: null,
+  });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -89,6 +113,12 @@ describe("POST /api/pagamentos/criar — createPayment → recordPayment", () =>
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body.externalId).toBe("mp-ok-1");
+    expect(createPaymentMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 100,
+        description: "Pagamento de teste",
+      }),
+    );
     expect(logCriticalMock).not.toHaveBeenCalled();
   });
 
@@ -165,5 +195,135 @@ describe("POST /api/pagamentos/criar — createPayment → recordPayment", () =>
     expect(serialized).not.toContain("12345678901");
     expect(serialized).not.toContain("card-token-secreto");
     expect(serialized).not.toContain("raw-provider-body");
+  });
+});
+
+describe("POST /api/pagamentos/criar — autoridade financeira do servidor", () => {
+  const attemptId = "9ec8f38a-8570-4ab0-b49a-ecce3de61337";
+
+  function invoiceCheckout() {
+    resolveInvoiceCheckoutMock.mockResolvedValue({
+      recognized: true,
+      allowed: true,
+      reason: null,
+      invoice: {
+        id: "inv-100",
+        tenantId: "leadforge",
+        space: "myfamily",
+        amount: 100,
+        description: "Invoice canônica",
+        currency: "BRL",
+      },
+    });
+    createPaymentMock.mockResolvedValue({
+      externalId: "mp-invoice-100",
+      status: "pending",
+    });
+    recordPaymentMock.mockResolvedValue({ id: "payment-invoice-100" });
+  }
+
+  it("Invoice R$100 + client envia R$1 → cobra e grava somente R$100 canônico", async () => {
+    invoiceCheckout();
+
+    const res = await POST(
+      req(
+        validBody({
+          amount: 1,
+          description: "descrição manipulada",
+          reference: "invoice:inv-100",
+          chargeToken: "token-publico-valido",
+          attemptId,
+          space: "marketing",
+        }),
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    expect(createPaymentMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 100,
+        description: "Invoice canônica",
+        tenantId: "leadforge",
+        space: "myfamily",
+        currency: "BRL",
+        reference: "invoice:inv-100",
+        idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/),
+      }),
+    );
+    expect(recordPaymentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 100, space: "myfamily" }),
+      expect.anything(),
+    );
+    const sent = createPaymentMock.mock.calls[0][0];
+    expect(sent).not.toHaveProperty("chargeToken");
+  });
+
+  it("retry da mesma tentativa de Invoice reutiliza a mesma chave MP", async () => {
+    invoiceCheckout();
+
+    const body = validBody({
+      reference: "invoice:inv-100",
+      chargeToken: "token-publico-valido",
+      attemptId,
+    });
+    await POST(req(body));
+    await POST(req(body));
+
+    expect(createPaymentMock).toHaveBeenCalledTimes(2);
+    expect(createPaymentMock.mock.calls[0][0].idempotencyKey).toBe(
+      createPaymentMock.mock.calls[1][0].idempotencyKey,
+    );
+  });
+
+  it("referência/token inválido ou Invoice já paga não chega ao gateway", async () => {
+    resolveInvoiceCheckoutMock.mockResolvedValue({
+      recognized: true,
+      allowed: false,
+      reason: "Esta cobrança já foi paga.",
+      invoice: null,
+    });
+
+    const res = await POST(
+      req(
+        validBody({
+          reference: "invoice:invalida",
+          chargeToken: "token-invalido",
+          attemptId,
+        }),
+      ),
+    );
+
+    expect(res.status).toBe(409);
+    expect(createPaymentMock).not.toHaveBeenCalled();
+    expect(recordPaymentMock).not.toHaveBeenCalled();
+  });
+
+  it("SitePackage continua substituindo o valor do client pelo preço canônico", async () => {
+    sitePackageGateMock.mockResolvedValue({
+      allowed: true,
+      reason: null,
+      amount: 450,
+      clientId: "client-1",
+      sitePackageId: "pkg-1",
+    });
+    createPaymentMock.mockResolvedValue({
+      externalId: "mp-site-package",
+      status: "pending",
+    });
+    recordPaymentMock.mockResolvedValue({ id: "payment-site-package" });
+
+    const res = await POST(
+      req(
+        validBody({
+          amount: 1,
+          reference: "sitepkgcheckout:client-1:pkg-1",
+        }),
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    expect(createPaymentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 450 }),
+    );
   });
 });

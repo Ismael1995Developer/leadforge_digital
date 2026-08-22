@@ -1,6 +1,6 @@
 /**
- * POST /api/cron/tarefas-atividade — duas varreduras no mesmo cron (Fase 9.2:
- * reaproveita o endpoint existente em vez de um cron paralelo):
+ * POST /api/cron/tarefas-atividade — três varreduras no mesmo cron (reaproveita
+ * o endpoint existente em vez de um cron paralelo pra cada uma):
  *
  * 1. Colaboradores em jornada sem atividade (Fase 10): dentro do horário
  *    configurado, fora de break, sem sessão HUMAN de cronômetro ativa há mais
@@ -9,12 +9,19 @@
  *    registrada, fim da semana de trabalho com saldo, meta concluída/
  *    excedida. Só se aplica a quem tem `weeklyTargetMinutes` configurado. Ver
  *    src/lib/jornada/weeklyTargetMonitor.ts.
+ * 3. Auto-pausa do cronômetro de Tarefas: encerra sessão HUMAN ativa que
+ *    cruzou um break (`autoPause`) ou o fim do expediente (`autoCloseAtEnd`)
+ *    — nunca inicia nem retoma cronômetro, isso continua 100% manual. Não é
+ *    ponto/jornada do usuário. Ver src/lib/tarefas/repository.ts
+ *    (runTimerAutoPauseSweep).
  *
  * Mesmo padrão de proteção dos demais crons (`x-cron-secret` = CRON_SECRET;
  * 503 sem o segredo configurado, 401 com o segredo errado/ausente). Acionar
- * periodicamente (ex.: a cada 5-15min) — a própria tolerância por Space (1) e
- * o dedupKey por período (2) evitam alarme repetido numa varredura mais
- * frequente.
+ * periodicamente (ex.: a cada 1-5min — a auto-pausa fecha exatamente no
+ * instante do break/fim de expediente cruzado, não no instante em que o
+ * cron rodou, então uma frequência menor só atrasa a detecção, nunca conta
+ * intervalo/pós-expediente como trabalhado). A tolerância por Space (1) e o
+ * dedupKey por período (2) evitam alarme repetido numa varredura frequente.
  *
  * Nesta fase, "reminded"/"notificationsSent" só significam que a notificação
  * interna foi criada (Central de Notificações) — nenhum canal externo real
@@ -25,6 +32,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { runActivityMonitorSweep } from "@/lib/tarefas/activity-monitor";
 import { runWeeklyTargetMonitorSweep } from "@/lib/jornada/weeklyTargetMonitor";
+import { runTimerAutoPauseSweep } from "@/lib/tarefas/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,7 +54,13 @@ export async function POST(req: NextRequest) {
 
     const activity = await runActivityMonitorSweep();
     const weeklyTarget = await runWeeklyTargetMonitorSweep();
-    return NextResponse.json({ ok: true, activity, weeklyTarget });
+    const timerAutoPause = await runTimerAutoPauseSweep();
+    return NextResponse.json({
+      ok: true,
+      activity,
+      weeklyTarget,
+      timerAutoPause,
+    });
   } catch (error) {
     return handleApiError(error);
   }

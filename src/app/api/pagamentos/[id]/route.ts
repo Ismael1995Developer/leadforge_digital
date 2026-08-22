@@ -15,6 +15,8 @@ import {
   gateway,
   updatePaymentByExternalId,
 } from "@/lib/pagamentos";
+import { settleInvoiceFromApprovedPayment } from "@/lib/cobranca";
+import { settleSitePackagePurchaseFromApprovedPayment } from "@/lib/sitePackages/checkout";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,14 +33,41 @@ export async function GET(_req: NextRequest, { params }: Params) {
         { status: 404 },
       );
     }
+    const paymentView = {
+      id: payment.id,
+      externalId: payment.externalId,
+      status: payment.status,
+      statusDetail: payment.statusDetail,
+      amount: payment.amount,
+      method: payment.method,
+      description: payment.description,
+      createdAt: payment.createdAt,
+    };
 
-    if (payment.status === "pending" && payment.externalId) {
+    const settlementMayNeedRetry =
+      payment.status === "approved" &&
+      (payment.reference?.startsWith("invoice:") ||
+        payment.reference?.startsWith("sitepkgcheckout:"));
+    if (
+      (payment.status === "pending" || settlementMayNeedRetry) &&
+      payment.externalId
+    ) {
       try {
         const fresh = await gateway.getPayment(payment.externalId);
-        await updatePaymentByExternalId(payment.externalId, fresh);
+        const updated = await updatePaymentByExternalId(
+          payment.externalId,
+          fresh,
+        );
+        if (updated && fresh.status === "approved") {
+          await settleInvoiceFromApprovedPayment(updated, fresh);
+          await settleSitePackagePurchaseFromApprovedPayment(
+            updated.reference,
+            updated.id,
+          );
+        }
         return NextResponse.json({
           payment: {
-            ...payment,
+            ...paymentView,
             status: fresh.status,
             statusDetail: fresh.statusDetail,
             method: fresh.method ?? payment.method,
@@ -47,14 +76,16 @@ export async function GET(_req: NextRequest, { params }: Params) {
           boleto: fresh.boleto ?? null,
           threeDs: fresh.threeDs ?? null,
         });
-      } catch (err) {
+      } catch {
         // Falha ao re-consultar o MP não pode quebrar o polling — devolve o
         // que já tínhamos localmente.
-        console.error("[pagamentos/[id]] falha ao re-consultar MP:", err);
+        console.error("[pagamentos/[id]] falha ao re-consultar MP", {
+          paymentId: payment.id,
+        });
       }
     }
 
-    return NextResponse.json({ payment });
+    return NextResponse.json({ payment: paymentView });
   } catch (error) {
     return handleApiError(error);
   }

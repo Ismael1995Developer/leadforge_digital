@@ -16,23 +16,29 @@ export async function recordPayment(
   input: CreatePaymentInput,
   result: PaymentResult,
 ): Promise<{ id: string }> {
-  const row = await prisma.payment.create({
-    data: {
-      tenantId: TENANT_ID,
-      space: input.space ?? null,
-      provider: "mercadopago",
-      externalId: result.externalId || null,
-      status: result.status,
-      statusDetail: result.statusDetail ?? null,
-      amount: input.amount,
-      currency: "BRL",
-      description: input.description,
-      method: result.method ?? input.paymentMethodId ?? null,
-      payerEmail: input.payerEmail ?? null,
-      reference: input.reference ?? null,
-      metadata: (input.metadata as Prisma.InputJsonValue) ?? undefined,
-      rawPayload: (result.raw as Prisma.InputJsonValue) ?? undefined,
-    },
+  if (!result.externalId) {
+    throw new Error("Gateway retornou pagamento sem identificador.");
+  }
+  const data = {
+    tenantId: input.tenantId ?? TENANT_ID,
+    space: input.space ?? null,
+    provider: "mercadopago",
+    externalId: result.externalId,
+    status: result.status,
+    statusDetail: result.statusDetail ?? null,
+    amount: input.amount,
+    currency: input.currency ?? "BRL",
+    description: input.description,
+    method: result.method ?? input.paymentMethodId ?? null,
+    payerEmail: input.payerEmail ?? null,
+    reference: input.reference ?? null,
+    metadata: (input.metadata as Prisma.InputJsonValue) ?? undefined,
+    rawPayload: (result.raw as Prisma.InputJsonValue) ?? undefined,
+  } satisfies Prisma.PaymentCreateInput;
+  const row = await prisma.payment.upsert({
+    where: { externalId: result.externalId },
+    update: {},
+    create: data,
     select: { id: true },
   });
   return row;
@@ -46,7 +52,7 @@ export async function recordPayment(
 export async function updatePaymentByExternalId(
   externalId: string,
   result: PaymentResult,
-): Promise<{ id: string; reference: string | null; status: string } | null> {
+) {
   await prisma.payment.updateMany({
     where: { externalId, provider: "mercadopago" },
     data: {
@@ -58,9 +64,20 @@ export async function updatePaymentByExternalId(
   });
   const row = await prisma.payment.findFirst({
     where: { externalId, provider: "mercadopago" },
-    select: { id: true, reference: true, status: true },
+    select: {
+      id: true,
+      tenantId: true,
+      space: true,
+      provider: true,
+      externalId: true,
+      reference: true,
+      status: true,
+      amount: true,
+      currency: true,
+      method: true,
+    },
   });
-  return row;
+  return row ? { ...row, amount: Number(row.amount) } : null;
 }
 
 /** Busca um pagamento pelo id interno (pro checkout consultar o status). */
@@ -73,6 +90,11 @@ export async function getPaymentById(id: string) {
       status: true,
       statusDetail: true,
       amount: true,
+      tenantId: true,
+      space: true,
+      provider: true,
+      currency: true,
+      reference: true,
       method: true,
       description: true,
       createdAt: true,

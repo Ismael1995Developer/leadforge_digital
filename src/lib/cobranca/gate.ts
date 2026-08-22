@@ -29,6 +29,20 @@ export interface BillingGateResult {
   contractId: string | null;
 }
 
+export interface InvoiceCheckoutResolution {
+  recognized: boolean;
+  allowed: boolean;
+  reason: string | null;
+  invoice: {
+    id: string;
+    tenantId: string;
+    space: string;
+    amount: number;
+    description: string;
+    currency: "BRL";
+  } | null;
+}
+
 /**
  * Avalia se a cobrança vinculada a `contractId` pode andar. Fatura sem
  * contrato é sempre liberada (ver nota sobre avulso no topo do arquivo).
@@ -108,6 +122,110 @@ export async function checkPaymentReferenceGate(
     };
   }
   return checkContractBillingGate(invoice.contractId);
+}
+
+/**
+ * Resolve o contexto financeiro de uma Invoice no checkout público. O token do
+ * link é a credencial pública; nenhum campo financeiro enviado pelo navegador
+ * participa do resultado.
+ */
+export async function resolveInvoiceCheckout(
+  reference: string | null | undefined,
+  chargeToken: string | null | undefined,
+): Promise<InvoiceCheckoutResolution> {
+  if (!reference?.startsWith("invoice:")) {
+    return { recognized: false, allowed: true, reason: null, invoice: null };
+  }
+
+  const invoiceId = reference.slice("invoice:".length);
+  if (!invoiceId || !chargeToken) {
+    return {
+      recognized: true,
+      allowed: false,
+      reason: "Referência de cobrança inválida.",
+      invoice: null,
+    };
+  }
+
+  const invoice = await prisma.invoice.findFirst({
+    where: {
+      id: invoiceId,
+      shareToken: chargeToken,
+      tenantId: "leadforge",
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      space: true,
+      amount: true,
+      description: true,
+      type: true,
+      status: true,
+      contractId: true,
+    },
+  });
+
+  if (!invoice) {
+    return {
+      recognized: true,
+      allowed: false,
+      reason: "Referência de cobrança inválida.",
+      invoice: null,
+    };
+  }
+  if (invoice.type !== "RECEIVABLE") {
+    return {
+      recognized: true,
+      allowed: false,
+      reason: "Esta fatura não pode ser recebida.",
+      invoice: null,
+    };
+  }
+  if (invoice.status !== "PENDING") {
+    return {
+      recognized: true,
+      allowed: false,
+      reason:
+        invoice.status === "PAID"
+          ? "Esta cobrança já foi paga."
+          : "Esta cobrança foi cancelada.",
+      invoice: null,
+    };
+  }
+  const amount = Number(invoice.amount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return {
+      recognized: true,
+      allowed: false,
+      reason: "Esta cobrança possui valor inválido.",
+      invoice: null,
+    };
+  }
+
+  const contractGate = await checkContractBillingGate(invoice.contractId);
+  if (!contractGate.allowed) {
+    return {
+      recognized: true,
+      allowed: false,
+      reason: contractGate.reason ?? "Cobrança indisponível.",
+      invoice: null,
+    };
+  }
+
+  return {
+    recognized: true,
+    allowed: true,
+    reason: null,
+    invoice: {
+      id: invoice.id,
+      tenantId: invoice.tenantId,
+      space: invoice.space,
+      amount,
+      description: invoice.description,
+      currency: "BRL",
+    },
+  };
 }
 
 /**

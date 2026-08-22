@@ -58,7 +58,12 @@ import type { SpaceId } from "@/lib/spaces/config";
 import type { ProposalItem } from "@/lib/propostas/types";
 import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
 import { logCritical } from "@/lib/observability/logger";
-import { settleInvoiceFromApprovedPayment } from "./repository";
+import type { PaymentResult } from "@/lib/pagamentos/types";
+import {
+  settleInvoiceFromApprovedPayment,
+  type InvoiceSettlementPayment,
+} from "./repository";
+import { resolveInvoiceCheckout } from "./gate";
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -69,6 +74,7 @@ const activateMock = activateServicesForPaidProposal as unknown as ReturnType<
 const logCriticalMock = logCritical as unknown as ReturnType<typeof vi.fn>;
 
 const createdInvoiceIds: string[] = [];
+const createdPaymentIds: string[] = [];
 const createdProposalIds: string[] = [];
 const createdClientIds: string[] = [];
 
@@ -120,6 +126,7 @@ function tomorrow(): Date {
 async function createTestInvoice(params: {
   clientId: string;
   proposalId: string;
+  amount?: number;
 }) {
   const invoice = await prisma.invoice.create({
     data: {
@@ -129,22 +136,76 @@ async function createTestInvoice(params: {
       proposalId: params.proposalId,
       type: "RECEIVABLE",
       description: "Fatura de teste (settlement)",
-      amount: 500,
+      amount: params.amount ?? 500,
       dueDate: tomorrow(), // no prazo — entra no ramo de liberação de serviço
       status: "PENDING",
+      shareToken: randomUUID(),
     },
   });
   createdInvoiceIds.push(invoice.id);
   return invoice;
 }
 
+async function createTestPayment(
+  invoiceId: string,
+  amount = 500,
+): Promise<InvoiceSettlementPayment> {
+  const row = await prisma.payment.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      provider: "mercadopago",
+      externalId: `ORD${randomUUID().replace(/-/g, "")}`,
+      status: "approved",
+      amount,
+      currency: "BRL",
+      description: "Fatura de teste (settlement)",
+      method: "pix",
+      reference: `invoice:${invoiceId}`,
+    },
+  });
+  createdPaymentIds.push(row.id);
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    space: row.space,
+    provider: row.provider,
+    externalId: row.externalId,
+    reference: row.reference,
+    status: row.status,
+    amount: Number(row.amount),
+    currency: row.currency,
+    method: row.method,
+  };
+}
+
+function verifiedPayment(
+  payment: InvoiceSettlementPayment,
+  overrides: Partial<PaymentResult> = {},
+): PaymentResult {
+  return {
+    externalId: payment.externalId!,
+    status: "approved",
+    amount: payment.amount,
+    paidAmount: payment.amount,
+    currency: payment.currency,
+    reference: payment.reference?.replace(/[^A-Za-z0-9_-]/g, ""),
+    method: payment.method ?? undefined,
+    ...overrides,
+  };
+}
+
 async function cleanup() {
   const invoiceIds = createdInvoiceIds.splice(0);
+  const paymentIds = createdPaymentIds.splice(0);
   const proposalIds = createdProposalIds.splice(0);
   const clientIds = createdClientIds.splice(0);
 
   if (invoiceIds.length) {
     await prisma.invoice.deleteMany({ where: { id: { in: invoiceIds } } });
+  }
+  if (paymentIds.length) {
+    await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
   }
   if (proposalIds.length) {
     await prisma.commercialFlowEvent
@@ -162,88 +223,295 @@ afterEach(async () => {
   await cleanup();
 });
 
-describe("settleInvoiceFromApprovedPayment — observabilidade (Fase 7.9)", () => {
-  it("1. pagamento aprovado + liberação de serviço com sucesso → fatura PAID, nenhum CRITICAL", async () => {
+describe("settleInvoiceFromApprovedPayment — validação e concorrência", () => {
+  it("pagamento aprovado correto baixa a Invoice uma única vez", async () => {
     const client = await createTestClient();
     const proposal = await createTestProposal(client.id);
     const invoice = await createTestInvoice({
       clientId: client.id,
       proposalId: proposal.id,
     });
-    activateMock.mockResolvedValueOnce(undefined);
-
-    const result = await settleInvoiceFromApprovedPayment(
-      `invoice:${invoice.id}`,
-      "mp-payment-ok-1",
-    );
-
-    expect(result).toBe(true);
-    const updated = await prisma.invoice.findUniqueOrThrow({
-      where: { id: invoice.id },
-    });
-    expect(updated.status).toBe("PAID");
-    expect(updated.paymentId).toBe("mp-payment-ok-1");
-    expect(logCriticalMock).not.toHaveBeenCalled();
-  });
-
-  it("2. pagamento aprovado + liberação de serviço falha → fatura AINDA fica PAID, exatamente 1 CRITICAL", async () => {
-    const client = await createTestClient();
-    const proposal = await createTestProposal(client.id);
-    const invoice = await createTestInvoice({
-      clientId: client.id,
-      proposalId: proposal.id,
-    });
-    activateMock.mockRejectedValueOnce(
-      new Error("falha simulada na ativação do serviço"),
-    );
-
-    const result = await settleInvoiceFromApprovedPayment(
-      `invoice:${invoice.id}`,
-      "mp-payment-fail-1",
-    );
-
-    // A baixa da fatura NUNCA é revertida por essa falha — regra preservada.
-    expect(result).toBe(true);
-    const updated = await prisma.invoice.findUniqueOrThrow({
-      where: { id: invoice.id },
-    });
-    expect(updated.status).toBe("PAID");
-
-    expect(logCriticalMock).toHaveBeenCalledTimes(1);
-    const input = logCriticalMock.mock.calls[0][0];
-    expect(input.scope).toBe("pagamentos");
-    expect(input.action).toBe("payment-settlement");
-    expect(input.space).toBe("marketing");
-    expect(input.metadata).toMatchObject({
-      invoiceId: invoice.id,
-      proposalId: proposal.id,
-      paymentIdExterno: "mp-payment-fail-1",
-    });
-  });
-
-  it("3. fatura já paga (idempotência) não é erro de negócio — não gera CRITICAL mesmo chamando de novo", async () => {
-    const client = await createTestClient();
-    const proposal = await createTestProposal(client.id);
-    const invoice = await createTestInvoice({
-      clientId: client.id,
-      proposalId: proposal.id,
-    });
+    const payment = await createTestPayment(invoice.id);
     activateMock.mockResolvedValue(undefined);
 
-    await settleInvoiceFromApprovedPayment(
-      `invoice:${invoice.id}`,
-      "mp-payment-idem-1",
-    );
-    logCriticalMock.mockClear();
-
-    // Reenvio do mesmo webhook (MP reenvia em timeout/retry) — idempotente,
-    // não deveria gerar log nenhum, muito menos CRITICAL.
-    const second = await settleInvoiceFromApprovedPayment(
-      `invoice:${invoice.id}`,
-      "mp-payment-idem-1",
+    const result = await settleInvoiceFromApprovedPayment(
+      payment,
+      verifiedPayment(payment),
     );
 
-    expect(second).toBe(true);
+    expect(result).toBe(true);
+    const updated = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(updated.status).toBe("PAID");
+    expect(updated.paymentId).toBe(payment.id);
+    expect(activateMock).toHaveBeenCalledTimes(1);
     expect(logCriticalMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["menor", 99.99],
+    ["maior", 100.01],
+  ])("pagamento aprovado %s que o esperado não baixa", async (_label, paid) => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      amount: 100,
+    });
+    const payment = await createTestPayment(invoice.id, 100);
+
+    const result = await settleInvoiceFromApprovedPayment(
+      payment,
+      verifiedPayment(payment, { paidAmount: paid }),
+    );
+
+    expect(result).toBe(false);
+    const unchanged = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(unchanged.status).toBe("PENDING");
+    expect(unchanged.paymentId).toBeNull();
+    expect(logCriticalMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "payment-settlement-validation",
+        metadata: expect.objectContaining({
+          reason: "payment_amount_mismatch",
+        }),
+      }),
+    );
+  });
+
+  it("Payment criado por fluxo antigo com R$1 não liquida Invoice de R$100", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      amount: 100,
+    });
+    const payment = await createTestPayment(invoice.id, 1);
+
+    expect(
+      await settleInvoiceFromApprovedPayment(payment, verifiedPayment(payment)),
+    ).toBe(false);
+    expect(
+      (await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } }))
+        .status,
+    ).toBe("PENDING");
+  });
+
+  it("pagamento approved sem total_paid_amount falha fechado", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      amount: 100,
+    });
+    const payment = await createTestPayment(invoice.id, 100);
+
+    expect(
+      await settleInvoiceFromApprovedPayment(
+        payment,
+        verifiedPayment(payment, { paidAmount: undefined }),
+      ),
+    ).toBe(false);
+    expect(
+      (await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } }))
+        .status,
+    ).toBe("PENDING");
+    expect(logCriticalMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          reason: "payment_amount_mismatch",
+        }),
+      }),
+    );
+  });
+
+  it("pagamento approved em moeda diferente de BRL não baixa", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      amount: 100,
+    });
+    const payment = await createTestPayment(invoice.id, 100);
+
+    expect(
+      await settleInvoiceFromApprovedPayment(
+        payment,
+        verifiedPayment(payment, { currency: "USD" }),
+      ),
+    ).toBe(false);
+    expect(
+      (await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } }))
+        .status,
+    ).toBe("PENDING");
+    expect(logCriticalMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          reason: "payment_currency_mismatch",
+        }),
+      }),
+    );
+  });
+
+  it("referência do provedor divergente não baixa", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+    });
+    const payment = await createTestPayment(invoice.id);
+
+    const result = await settleInvoiceFromApprovedPayment(
+      payment,
+      verifiedPayment(payment, { reference: "invoiceerrada" }),
+    );
+
+    expect(result).toBe(false);
+    expect(
+      (await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } }))
+        .status,
+    ).toBe("PENDING");
+  });
+
+  it("webhook duplicado e polling concorrente não duplicam a baixa nem os efeitos", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+    });
+    const payment = await createTestPayment(invoice.id);
+    const verified = verifiedPayment(payment);
+    activateMock.mockResolvedValue(undefined);
+
+    const results = await Promise.all([
+      settleInvoiceFromApprovedPayment(payment, verified),
+      settleInvoiceFromApprovedPayment(payment, verified),
+    ]);
+    const replay = await settleInvoiceFromApprovedPayment(payment, verified);
+
+    expect(results).toEqual([true, true]);
+    expect(replay).toBe(true);
+    expect(activateMock).toHaveBeenCalledTimes(1);
+    expect(logCriticalMock).not.toHaveBeenCalled();
+  });
+
+  it("um Payment não pode liquidar outra Invoice", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const first = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+    });
+    const second = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+    });
+    const payment = await createTestPayment(first.id);
+
+    expect(
+      await settleInvoiceFromApprovedPayment(payment, verifiedPayment(payment)),
+    ).toBe(true);
+    const forged = {
+      ...payment,
+      reference: `invoice:${second.id}`,
+    };
+    expect(
+      await settleInvoiceFromApprovedPayment(forged, verifiedPayment(forged)),
+    ).toBe(false);
+    expect(
+      (await prisma.invoice.findUniqueOrThrow({ where: { id: second.id } }))
+        .status,
+    ).toBe("PENDING");
+  });
+
+  it("falha ao liberar serviço não reverte a baixa e gera CRITICAL seguro", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+    });
+    const payment = await createTestPayment(invoice.id);
+    activateMock.mockRejectedValueOnce(new Error("falha simulada"));
+
+    expect(
+      await settleInvoiceFromApprovedPayment(payment, verifiedPayment(payment)),
+    ).toBe(true);
+    expect(
+      (await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } }))
+        .status,
+    ).toBe("PAID");
+    expect(logCriticalMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "payment-settlement",
+        metadata: expect.objectContaining({
+          invoiceId: invoice.id,
+          paymentIdExterno: payment.externalId,
+        }),
+      }),
+    );
+  });
+});
+
+describe("resolveInvoiceCheckout — fonte canônica", () => {
+  it("resolve valor/tenant/espaço pelo token e rejeita token inválido ou Invoice paga", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      amount: 100,
+    });
+
+    const resolved = await resolveInvoiceCheckout(
+      `invoice:${invoice.id}`,
+      invoice.shareToken,
+    );
+    expect(resolved).toMatchObject({
+      recognized: true,
+      allowed: true,
+      invoice: {
+        id: invoice.id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        amount: 100,
+        currency: "BRL",
+      },
+    });
+    expect(
+      await resolveInvoiceCheckout(`invoice:${invoice.id}`, "token-errado"),
+    ).toMatchObject({ recognized: true, allowed: false, invoice: null });
+    expect(
+      await resolveInvoiceCheckout(`invoice:${invoice.id}`, undefined),
+    ).toMatchObject({ recognized: true, allowed: false, invoice: null });
+
+    const otherInvoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      amount: 100,
+    });
+    expect(
+      await resolveInvoiceCheckout(
+        `invoice:${invoice.id}`,
+        otherInvoice.shareToken,
+      ),
+    ).toMatchObject({ recognized: true, allowed: false, invoice: null });
+
+    await prisma.invoice.update({
+      where: { id: invoice.id },
+      data: { status: "PAID", paidAt: new Date() },
+    });
+    expect(
+      await resolveInvoiceCheckout(`invoice:${invoice.id}`, invoice.shareToken),
+    ).toMatchObject({ recognized: true, allowed: false, invoice: null });
   });
 });

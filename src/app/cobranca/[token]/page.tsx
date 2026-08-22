@@ -104,6 +104,7 @@ export default async function CobrancaPage({ params }: Params) {
             ) : (
               <CobrancaCheckout
                 invoiceId={invoice.id}
+                chargeToken={token}
                 amount={invoice.amount}
                 description={invoice.description}
                 space={invoice.space}

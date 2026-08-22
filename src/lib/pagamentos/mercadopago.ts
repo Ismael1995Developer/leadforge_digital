@@ -85,7 +85,16 @@ interface MpOrderResponse {
   status?: string;
   status_detail?: string;
   external_reference?: string;
+  total_amount?: string;
+  total_paid_amount?: string;
+  currency?: string;
   transactions?: { payments?: MpOrderPayment[] };
+}
+
+function monetaryValue(value?: string): number | undefined {
+  if (value == null || value.trim() === "") return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function toResult(res: MpOrderResponse, paymentType?: string): PaymentResult {
@@ -99,6 +108,10 @@ function toResult(res: MpOrderResponse, paymentType?: string): PaymentResult {
     status: normalizeStatus(status, statusDetail),
     statusDetail,
     method: normalizeMethod(paymentType),
+    amount: monetaryValue(res.total_amount),
+    paidAmount: monetaryValue(res.total_paid_amount),
+    currency: res.currency,
+    reference: res.external_reference,
     pix: pm?.qr_code
       ? {
           qrCode: pm.qr_code,
@@ -211,9 +224,24 @@ export function parsePhone(
 // isso permite recuperar essa referência de volta em qualquer order.get(),
 // sem precisar de banco (é como o Ultratech, sem Prisma, sabe a qual projeto
 // um webhook pertence). Cai pra um id opaco quando não há referência.
-function orderExternalReference(reference?: string): string {
+export function mercadoPagoExternalReference(
+  reference?: string,
+): string | null {
   const sanitized = reference?.replace(/[^A-Za-z0-9_-]/g, "");
-  return sanitized || crypto.randomUUID().replace(/-/g, "");
+  return sanitized || null;
+}
+
+function orderExternalReference(reference?: string): string {
+  return (
+    mercadoPagoExternalReference(reference) ||
+    crypto.randomUUID().replace(/-/g, "")
+  );
+}
+
+export function mercadoPagoIdempotencyKey(
+  input: Pick<CreatePaymentInput, "idempotencyKey">,
+): string {
+  return input.idempotencyKey ?? crypto.randomUUID();
 }
 
 export const mercadoPagoGateway: PaymentGateway = {
@@ -238,6 +266,7 @@ export const mercadoPagoGateway: PaymentGateway = {
       type: "online",
       processing_mode: "automatic",
       total_amount: amount,
+      currency: input.currency ?? "BRL",
       external_reference: orderExternalReference(input.reference),
       payer: {
         email: input.payerEmail,
@@ -357,7 +386,7 @@ export const mercadoPagoGateway: PaymentGateway = {
       body: body as Parameters<typeof order.create>[0]["body"],
       requestOptions: {
         // Idempotência: evita cobrança duplicada em retry de rede.
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: mercadoPagoIdempotencyKey(input),
         // Device fingerprint (X-Meli-Session-Id) quando o front conseguiu obter —
         // melhora a análise de risco/aprovação do MP.
         ...(input.deviceId ? { meliSessionId: input.deviceId } : {}),

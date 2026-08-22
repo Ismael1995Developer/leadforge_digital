@@ -1,10 +1,28 @@
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import {
+  mercadoPagoExternalReference,
+  mercadoPagoIdempotencyKey,
   normalizedIdentification,
   parsePhone,
   verifyMercadoPagoWebhook,
 } from "./mercadopago";
+
+describe("mercadoPagoExternalReference", () => {
+  it("normaliza a referência da Invoice exatamente como a Orders API recebe", () => {
+    expect(mercadoPagoExternalReference("invoice:inv-123")).toBe(
+      "invoiceinv-123",
+    );
+  });
+});
+
+describe("mercadoPagoIdempotencyKey", () => {
+  it("reutiliza a chave determinada pelo backend para a mesma tentativa", () => {
+    expect(
+      mercadoPagoIdempotencyKey({ idempotencyKey: "attempt-stable-key" }),
+    ).toBe("attempt-stable-key");
+  });
+});
 
 // Assina um manifesto como o Mercado Pago faz (data.id em minúsculas quando
 // alfanumérico), pra montar um x-signature válido nos testes.

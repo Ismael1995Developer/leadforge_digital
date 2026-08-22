@@ -63,6 +63,13 @@ export interface CreatePaymentInput {
   space?: string;
   /** Metadados livres pra guardar junto do Payment. */
   metadata?: Record<string, unknown>;
+  /** Contexto financeiro resolvido no servidor. Nunca vem do checkout público
+   *  quando o pagamento está vinculado a uma Invoice. */
+  tenantId?: string;
+  currency?: string;
+  /** Chave estável da tentativa de negócio. O gateway só gera uma chave
+   *  aleatória para checkouts legados que não fornecem este campo. */
+  idempotencyKey?: string;
 }
 
 /** Resultado normalizado de um pagamento. */
@@ -73,6 +80,11 @@ export interface PaymentResult {
   statusDetail?: string;
   /** Método efetivo (pix | credit_card | debit_card | boleto | account_money). */
   method?: string;
+  /** Valores e vínculo devolvidos pela reconsulta autenticada ao provedor. */
+  amount?: number;
+  paidAmount?: number;
+  currency?: string;
+  reference?: string;
   /** Dados do Pix quando aplicável (QR code + copia-e-cola). */
   pix?: {
     qrCode?: string; // copia-e-cola

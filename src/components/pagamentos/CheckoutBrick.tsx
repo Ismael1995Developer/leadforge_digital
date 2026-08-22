@@ -41,6 +41,7 @@ interface CheckoutBrickProps {
   amount: number;
   description: string;
   reference?: string;
+  chargeToken?: string;
   payerEmail?: string;
   space?: string;
   /** Pré-preenche o CPF/CNPJ do cliente (quando já cadastrado) no formulário
@@ -116,6 +117,8 @@ interface CreatePaymentBody {
   amount: number;
   description: string;
   reference?: string;
+  chargeToken?: string;
+  attemptId?: string;
   space?: string;
   token?: string;
   paymentMethodId: string;
@@ -192,6 +195,7 @@ export function CheckoutBrick({
   amount,
   description,
   reference,
+  chargeToken,
   payerEmail,
   space,
   payerDocType,
@@ -205,9 +209,14 @@ export function CheckoutBrick({
   const [pixEmail, setPixEmail] = useState("");
   const [pixLoading, setPixLoading] = useState(false);
   const [pixError, setPixError] = useState<string | null>(null);
+  const attemptId = useRef<string | null>(null);
+  const paymentAttemptId = () => {
+    attemptId.current ??= globalThis.crypto.randomUUID();
+    return attemptId.current;
+  };
   // Mantém os props atuais acessíveis dentro do onSubmit sem recriar o Brick.
-  const ctx = useRef({ amount, description, reference, space });
-  ctx.current = { amount, description, reference, space };
+  const ctx = useRef({ amount, description, reference, chargeToken, space });
+  ctx.current = { amount, description, reference, chargeToken, space };
 
   useEffect(() => {
     if (!mpInitialized && PUBLIC_KEY) {
@@ -233,6 +242,8 @@ export function CheckoutBrick({
         amount: ctx.current.amount,
         description: ctx.current.description,
         reference: ctx.current.reference,
+        chargeToken: ctx.current.chargeToken,
+        attemptId: paymentAttemptId(),
         space: ctx.current.space,
         paymentMethodId: "pix",
         paymentType: "bank_transfer",
@@ -267,6 +278,8 @@ export function CheckoutBrick({
         amount: ctx.current.amount,
         description: ctx.current.description,
         reference: ctx.current.reference,
+        chargeToken: ctx.current.chargeToken,
+        attemptId: paymentAttemptId(),
         space: ctx.current.space,
         token: formData.token,
         paymentMethodId: formData.payment_method_id,
@@ -391,8 +404,8 @@ export function CheckoutBrick({
             },
           }}
           onSubmit={handleSubmit}
-          onError={(err: unknown) => {
-            console.error("[CheckoutBrick] erro do brick:", err);
+          onError={() => {
+            console.error("[CheckoutBrick] erro no formulário do Mercado Pago");
             onResult?.({ ok: false, error: "Erro ao carregar o formulário." });
           }}
         />

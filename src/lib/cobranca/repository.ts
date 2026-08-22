@@ -22,6 +22,8 @@ import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logCritical, logWarn } from "@/lib/observability/logger";
 import { getProposal } from "@/lib/propostas/repository";
 import { hasAnyRecurringItem } from "@/lib/propostas/types";
+import { mercadoPagoExternalReference } from "@/lib/pagamentos/mercadopago";
+import type { PaymentResult } from "@/lib/pagamentos/types";
 import {
   assertContractBillable,
   assertInvoiceBillable,
@@ -250,37 +252,215 @@ export async function getOrCreateChargeLink(
   return buildChargeLink(token);
 }
 
+export interface InvoiceSettlementPayment {
+  id: string;
+  tenantId: string;
+  space: string | null;
+  provider: string;
+  externalId: string | null;
+  reference: string | null;
+  status: string;
+  amount: number;
+  currency: string;
+  method: string | null;
+}
+
+const moneyCents = (value: number): number | null =>
+  Number.isFinite(value) ? Math.round(value * 100) : null;
+
+async function logRejectedInvoiceSettlement(input: {
+  reason: string;
+  invoiceId?: string;
+  payment: InvoiceSettlementPayment;
+  providerResult: PaymentResult;
+  expectedAmount?: number;
+}): Promise<void> {
+  await logCritical({
+    scope: "pagamentos",
+    action: "payment-settlement-validation",
+    message: `Baixa automática de Invoice recusada: ${input.reason}.`,
+    tenantId: input.payment.tenantId,
+    space: isSpaceId(input.payment.space) ? input.payment.space : undefined,
+    metadata: {
+      reason: input.reason,
+      invoiceId: input.invoiceId,
+      paymentId: input.payment.id,
+      externalPaymentId: input.payment.externalId,
+      paymentStatus: input.providerResult.status,
+      expectedAmountCents:
+        input.expectedAmount == null
+          ? undefined
+          : moneyCents(input.expectedAmount),
+      approvedAmountCents:
+        input.providerResult.paidAmount == null
+          ? undefined
+          : moneyCents(input.providerResult.paidAmount),
+      orderAmountCents:
+        input.providerResult.amount == null
+          ? undefined
+          : moneyCents(input.providerResult.amount),
+      currency: input.providerResult.currency,
+      method: input.providerResult.method,
+    },
+  });
+}
+
 /**
- * Dá baixa numa fatura a partir de um pagamento aprovado do Mercado Pago
- * (chamado pelo webhook). `reference` vem no formato "invoice:<id>". Idempotente
- * (não faz nada se a fatura já está paga). Após quitar, reavalia o bloqueio do
- * cliente e o desbloqueia se ele não tiver mais nenhuma fatura vencida.
+ * Dá baixa somente com um Payment local e uma reconsulta autenticada do
+ * Mercado Pago. A atualização PENDING → PAID é condicional e, portanto,
+ * idempotente mesmo com webhook e polling concorrentes.
  */
 export async function settleInvoiceFromApprovedPayment(
-  reference: string | null | undefined,
-  paymentId: string | null,
+  payment: InvoiceSettlementPayment,
+  providerResult: PaymentResult,
 ): Promise<boolean> {
-  if (!reference || !reference.startsWith("invoice:")) return false;
+  const reference = payment.reference;
+  if (!reference?.startsWith("invoice:")) return false;
   const invoiceId = reference.slice("invoice:".length);
   const inv = await prisma.invoice.findUnique({
     where: { id: invoiceId },
     select: {
       id: true,
+      tenantId: true,
       status: true,
+      type: true,
+      amount: true,
+      paymentId: true,
+      deletedAt: true,
       clientId: true,
       proposalId: true,
       dueDate: true,
       space: true,
     },
   });
-  if (!inv) return false;
-  const paidAt = new Date();
-  if (inv.status !== "PAID") {
-    await prisma.invoice.update({
-      where: { id: inv.id },
-      data: { status: "PAID", paidAt, paymentId },
+  if (!inv) {
+    await logRejectedInvoiceSettlement({
+      reason: "invoice_not_found",
+      invoiceId,
+      payment,
+      providerResult,
     });
+    return false;
   }
+
+  const expectedAmount = Number(inv.amount);
+  const expectedProviderReference = mercadoPagoExternalReference(reference);
+  const invalidReason =
+    inv.deletedAt || inv.type !== "RECEIVABLE"
+      ? "invoice_not_payable"
+      : providerResult.status !== "approved" || payment.status !== "approved"
+        ? "payment_not_approved"
+        : payment.provider !== "mercadopago" ||
+            !payment.externalId ||
+            providerResult.externalId !== payment.externalId
+          ? "payment_identity_mismatch"
+          : !expectedProviderReference ||
+              providerResult.reference !== expectedProviderReference
+            ? "provider_reference_mismatch"
+            : payment.tenantId !== inv.tenantId || payment.space !== inv.space
+              ? "invoice_scope_mismatch"
+              : moneyCents(payment.amount) !== moneyCents(expectedAmount) ||
+                  providerResult.amount == null ||
+                  providerResult.paidAmount == null ||
+                  moneyCents(providerResult.amount) !==
+                    moneyCents(expectedAmount) ||
+                  moneyCents(providerResult.paidAmount) !==
+                    moneyCents(expectedAmount)
+                ? "payment_amount_mismatch"
+                : payment.currency !== "BRL" ||
+                    providerResult.currency !== "BRL"
+                  ? "payment_currency_mismatch"
+                  : payment.method &&
+                      providerResult.method &&
+                      payment.method !== providerResult.method
+                    ? "payment_method_mismatch"
+                    : null;
+
+  if (invalidReason) {
+    await logRejectedInvoiceSettlement({
+      reason: invalidReason,
+      invoiceId,
+      payment,
+      providerResult,
+      expectedAmount,
+    });
+    return false;
+  }
+
+  if (inv.status === "PAID") {
+    if (inv.paymentId === payment.id) return true;
+    await logRejectedInvoiceSettlement({
+      reason: "invoice_already_paid_by_another_payment",
+      invoiceId,
+      payment,
+      providerResult,
+      expectedAmount,
+    });
+    return false;
+  }
+  if (inv.status !== "PENDING") {
+    await logRejectedInvoiceSettlement({
+      reason: "invoice_not_pending",
+      invoiceId,
+      payment,
+      providerResult,
+      expectedAmount,
+    });
+    return false;
+  }
+
+  const paymentAlreadyUsed = await prisma.invoice.findFirst({
+    where: { paymentId: payment.id, id: { not: inv.id } },
+    select: { id: true },
+  });
+  if (paymentAlreadyUsed) {
+    await logRejectedInvoiceSettlement({
+      reason: "payment_already_used",
+      invoiceId,
+      payment,
+      providerResult,
+      expectedAmount,
+    });
+    return false;
+  }
+
+  const paidAt = new Date();
+  let claimed = false;
+  try {
+    const update = await prisma.invoice.updateMany({
+      where: { id: inv.id, status: "PENDING", paymentId: null },
+      data: { status: "PAID", paidAt, paymentId: payment.id },
+    });
+    claimed = update.count === 1;
+  } catch {
+    await logRejectedInvoiceSettlement({
+      reason: "payment_claim_conflict",
+      invoiceId,
+      payment,
+      providerResult,
+      expectedAmount,
+    });
+    return false;
+  }
+
+  if (!claimed) {
+    const current = await prisma.invoice.findUnique({
+      where: { id: inv.id },
+      select: { status: true, paymentId: true },
+    });
+    if (current?.status === "PAID" && current.paymentId === payment.id) {
+      return true;
+    }
+    await logRejectedInvoiceSettlement({
+      reason: "invoice_claim_conflict",
+      invoiceId,
+      payment,
+      providerResult,
+      expectedAmount,
+    });
+    return false;
+  }
+
   await reevaluateClientBillingBlock(inv.clientId);
 
   // Liberação do serviço avulso: a fatura veio de uma proposta SEM
@@ -320,7 +500,7 @@ export async function settleInvoiceFromApprovedPayment(
           metadata: {
             invoiceId: inv.id,
             proposalId: inv.proposalId,
-            paymentIdExterno: paymentId,
+            paymentIdExterno: payment.externalId,
           },
         });
       } catch {

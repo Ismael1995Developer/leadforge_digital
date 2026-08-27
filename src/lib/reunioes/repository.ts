@@ -7,9 +7,11 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Meeting, Prisma } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import type { Meeting, ProjectPlan, Prisma } from "@prisma/client";
+import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
+import { getSpace } from "@/lib/spaces/config";
+import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
 import { createTask } from "@/lib/tarefas/repository";
 import type { ChecklistItem } from "@/lib/tarefas/types";
 import { BUILTIN_TEMPLATES, getBuiltin } from "./templates";
@@ -20,6 +22,7 @@ import type {
   MeetingStatus,
   MeetingTemplateDTO,
   EndMeetingPayload,
+  ProjectPlanDTO,
 } from "./types";
 import type {
   StartMeetingInput,
@@ -47,6 +50,31 @@ export function toMeetingDTO(m: Meeting): MeetingDTO {
     updatedAt: m.updatedAt.toISOString(),
     deletedAt: m.deletedAt ? m.deletedAt.toISOString() : null,
   };
+}
+
+export function toProjectPlanDTO(p: ProjectPlan): ProjectPlanDTO {
+  return {
+    ...p,
+    startDate: p.startDate.toISOString().slice(0, 10),
+    endDate: p.endDate.toISOString().slice(0, 10),
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+    deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
+  };
+}
+
+/** Carimbo de origem — igual pra toda tarefa gerada por esta reunião, vira
+ *  parte da `description`. Data no fuso da operação (DEFAULT_TIMEZONE), não
+ *  no fuso do processo (mesma técnica de classify-hours.ts, aqui só pra
+ *  formatação de exibição, sem matemática de data). */
+function meetingOriginStamp(meetingTitle: string, startedAt: Date): string {
+  const formatted = startedAt.toLocaleDateString("pt-BR", {
+    timeZone: DEFAULT_TIMEZONE,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+  return `— Gerado a partir da reunião "${meetingTitle}" em ${formatted}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -253,34 +281,153 @@ export async function updateMeeting(
 }
 
 /**
- * Encerra a reunião: grava a duração (do total da tarefa-âncora), gera as tarefas
- * a partir dos itens e marca ENDED. Retorna quantas tarefas foram criadas.
+ * Encerra a reunião: grava a duração (do total da tarefa-âncora), gera as
+ * tarefas a partir dos itens (e, na Evolução MyFamily, opcionalmente um
+ * `ProjectPlan` vinculado) e marca ENDED. Retorna quantas tarefas foram
+ * criadas e o plano de projeto, se houver.
+ *
+ * Idempotência sob concorrência real (duplo clique, retry): igual à técnica
+ * de `ensureTicketTask` (lib/tickets/repository.ts) — advisory lock +
+ * releitura do status DENTRO do lock. Diferença: `createTask` não pode
+ * participar de uma `$transaction` (ela mesma resolve tenant/space via
+ * sessão e usa o client global do Prisma — mesmo motivo documentado em
+ * tickets/repository.ts pra não reaproveitá-la ali). Por isso o "claim" é
+ * separado da criação: uma transação pequena e rápida marca a reunião como
+ * ENDED sob o lock ANTES de criar qualquer tarefa — nenhuma chamada
+ * concorrente consegue passar dessa marcação 2x, mesmo que a criação das
+ * tarefas em si (fora da transação) demore ou falhe no meio.
  */
 export async function endMeeting(
   id: string,
   payload: EndMeetingPayload,
   userId?: string,
-): Promise<{ meeting: MeetingDTO; createdTasks: number }> {
+): Promise<{
+  meeting: MeetingDTO;
+  createdTasks: number;
+  projectPlan: ProjectPlanDTO | null;
+}> {
   const meeting = await getMeeting(id);
   if (!meeting) throw new NotFoundError("Reunião não encontrada");
+
+  const actionMode = payload.actionMode ?? "tasks";
+  const wantsProjectPlan = actionMode === "project" || actionMode === "both";
+
+  if (wantsProjectPlan) {
+    const space = getSpace(meeting.space);
+    if (!space.showMeetingProjectPlanning) {
+      throw new BadRequestError(
+        "Planejamento de projeto não está disponível neste espaço.",
+      );
+    }
+    if (!payload.projectPlan) {
+      throw new BadRequestError("Informe nome e período do plano de projeto.");
+    }
+  }
+
   if (meeting.status === "ENDED") {
-    return { meeting, createdTasks: 0 };
+    const existingPlan = await prisma.projectPlan.findUnique({
+      where: { meetingId: id },
+    });
+    return {
+      meeting,
+      createdTasks: 0,
+      projectPlan: existingPlan ? toProjectPlanDTO(existingPlan) : null,
+    };
+  }
+
+  // Lido ANTES do claim — o cronômetro já foi parado pelo client
+  // (timer.stop) antes desta chamada, então o valor já é o final.
+  let durationSeconds = 0;
+  if (meeting.taskId) {
+    const anchor = await prisma.task.findUnique({
+      where: { id: meeting.taskId },
+      select: { trackedSeconds: true },
+    });
+    durationSeconds = anchor?.trackedSeconds ?? 0;
+  }
+
+  // "Claim": sob advisory lock, releitura do status + marcação ENDED numa
+  // transação curta. Só quem ganha o claim (fresh.status !== "ENDED")
+  // prossegue pra criar plano/tarefas — uma 2ª chamada concorrente vê ENDED
+  // e retorna sem duplicar nada, mesmo que chegue no meio da criação das
+  // tarefas da 1ª chamada.
+  const claim = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`meeting-end:${id}`})::bigint)`;
+    const fresh = await tx.meeting.findFirst({
+      where: { id, tenantId: TENANT_ID, deletedAt: null },
+    });
+    if (!fresh) throw new NotFoundError("Reunião não encontrada");
+    if (fresh.status === "ENDED") {
+      return { alreadyEnded: true as const, meeting: fresh };
+    }
+    const updated = await tx.meeting.update({
+      where: { id },
+      data: { status: "ENDED", endedAt: new Date(), durationSeconds },
+    });
+    return { alreadyEnded: false as const, meeting: updated };
+  });
+
+  if (claim.alreadyEnded) {
+    const existingPlan = await prisma.projectPlan.findUnique({
+      where: { meetingId: id },
+    });
+    return {
+      meeting: toMeetingDTO(claim.meeting),
+      createdTasks: 0,
+      projectPlan: existingPlan ? toProjectPlanDTO(existingPlan) : null,
+    };
   }
 
   const itemById = new Map(meeting.items.map((it) => [it.id, it]));
+  const originStamp = meetingOriginStamp(
+    meeting.title,
+    new Date(meeting.startedAt),
+  );
   let createdTasks = 0;
 
-  // Itens em modo "own": cada um vira uma tarefa própria (prazo/prioridade).
+  // Plano de projeto — no máximo 1 por reunião (ProjectPlan.meetingId
+  // @unique é a defesa em profundidade no banco, mesmo padrão de
+  // Ticket.taskId/Task.ticketId: mesmo que o claim acima falhasse por algum
+  // motivo, o banco rejeitaria um 2º plano pra mesma reunião).
+  let projectPlan: ProjectPlanDTO | null = null;
+  if (wantsProjectPlan && payload.projectPlan) {
+    const created = await prisma.projectPlan.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: meeting.space,
+        meetingId: id,
+        name: payload.projectPlan.name,
+        startDate: new Date(payload.projectPlan.startDate),
+        endDate: new Date(payload.projectPlan.endDate),
+        createdById: userId ?? null,
+      },
+    });
+    projectPlan = toProjectPlanDTO(created);
+  }
+
+  // Itens em modo "own": cada um vira uma tarefa própria (título, prazo,
+  // responsável e prioridade — todos sobrescrevíveis por item na Evolução
+  // MyFamily; sem eles, comportamento idêntico ao anterior).
   for (const spec of payload.specs) {
     if (spec.mode !== "own") continue;
     const item = itemById.get(spec.itemId);
     if (!item) continue;
+    const includeInPlan =
+      Boolean(projectPlan) && (spec.includeInProjectPlan ?? true);
+    const description =
+      [spec.note || item.note, originStamp].filter(Boolean).join("\n\n") ||
+      undefined;
     await createTask(
       {
-        title: item.text,
-        description: item.note || undefined,
+        title: spec.title?.trim() || item.text,
+        description,
         priority: spec.priority ?? "MEDIUM",
         ...(spec.dueDate ? { dueDate: spec.dueDate } : {}),
+        ...(spec.assigneeId ? { assigneeId: spec.assigneeId } : {}),
+        ...(includeInPlan && projectPlan
+          ? { projectPlanId: projectPlan.id, projectName: projectPlan.name }
+          : {}),
+        meetingId: id,
       },
       userId,
     );
@@ -302,35 +449,28 @@ export async function endMeeting(
       {
         title:
           payload.groupTitle?.trim() || `Ações da reunião: ${meeting.title}`,
+        description: originStamp,
         priority: payload.groupPriority ?? "MEDIUM",
         ...(payload.groupDueDate ? { dueDate: payload.groupDueDate } : {}),
+        ...(payload.groupAssigneeId
+          ? { assigneeId: payload.groupAssigneeId }
+          : {}),
+        ...(projectPlan
+          ? { projectPlanId: projectPlan.id, projectName: projectPlan.name }
+          : {}),
         checklist,
+        meetingId: id,
       },
       userId,
     );
     createdTasks++;
   }
 
-  // Duração final = tempo acumulado na tarefa-âncora.
-  let durationSeconds = 0;
-  if (meeting.taskId) {
-    const anchor = await prisma.task.findUnique({
-      where: { id: meeting.taskId },
-      select: { trackedSeconds: true },
-    });
-    durationSeconds = anchor?.trackedSeconds ?? 0;
-  }
-
-  const updated = await prisma.meeting.update({
-    where: { id },
-    data: {
-      status: "ENDED",
-      endedAt: new Date(),
-      durationSeconds,
-    },
-  });
-
-  return { meeting: toMeetingDTO(updated), createdTasks };
+  return {
+    meeting: toMeetingDTO(claim.meeting),
+    createdTasks,
+    projectPlan,
+  };
 }
 
 export async function softDeleteMeeting(id: string): Promise<void> {

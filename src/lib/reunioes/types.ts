@@ -8,7 +8,12 @@
  * Seguro para client e server (sem dependências de runtime).
  */
 
-import type { Meeting, MeetingTemplate, Priority } from "@prisma/client";
+import type {
+  Meeting,
+  MeetingTemplate,
+  Priority,
+  ProjectPlan,
+} from "@prisma/client";
 
 export type { Priority };
 
@@ -104,6 +109,34 @@ export interface GeneratedTaskSpec {
   dueDate?: string;
   /** Prioridade — apenas modo "own". */
   priority?: Priority;
+  /** Evolução MyFamily (space.showMeetingProjectPlanning) — sobrescreve o
+   *  título da tarefa (default: texto do item). Só modo "own". */
+  title?: string;
+  /** Responsável pela tarefa gerada. Só modo "own". */
+  assigneeId?: string;
+  /** Observação livre, além do texto/nota do item — vira parte da
+   *  descrição da tarefa, junto do carimbo de origem da reunião. */
+  note?: string;
+  /** Quando `actionMode` do payload é "project"/"both": inclui esta tarefa
+   *  no plano de projeto (Task.projectPlanId). Default `true` quando o
+   *  payload tem `projectPlan`. */
+  includeInProjectPlan?: boolean;
+}
+
+/** Como a reunião gera trabalho ao encerrar — "Gerar ações da reunião"
+ *  (Evolução MyFamily). Default "tasks": comportamento idêntico ao anterior
+ *  à evolução (só tarefas, sem plano de projeto). */
+export type MeetingActionMode = "tasks" | "project" | "both";
+
+/** Especificação do plano de projeto — obrigatória quando `actionMode` é
+ *  "project" ou "both". */
+export interface ProjectPlanSpec {
+  name: string;
+  /** YYYY-MM-DD */
+  startDate: string;
+  /** YYYY-MM-DD — calculado no client a partir do atalho de duração
+   *  escolhido (7/15 dias, 1/2 meses) ou informado direto em "Personalizado". */
+  endDate: string;
 }
 
 /** Payload de encerramento. */
@@ -111,9 +144,27 @@ export interface EndMeetingPayload {
   specs: GeneratedTaskSpec[];
   /** Título da tarefa única que agrupa os itens "group" (opcional). */
   groupTitle?: string;
-  /** Prazo/prioridade da tarefa agrupada. */
+  /** Prazo/prioridade/responsável da tarefa agrupada. */
   groupDueDate?: string;
   groupPriority?: Priority;
+  groupAssigneeId?: string;
+  /** Evolução MyFamily. Ausente/"tasks" = comportamento anterior. */
+  actionMode?: MeetingActionMode;
+  /** Obrigatório quando `actionMode` é "project" ou "both". */
+  projectPlan?: ProjectPlanSpec;
+}
+
+/** Plano de projeto serializado para a UI (datas em ISO). */
+export interface ProjectPlanDTO
+  extends Omit<
+    ProjectPlan,
+    "startDate" | "endDate" | "createdAt" | "updatedAt" | "deletedAt"
+  > {
+  startDate: string;
+  endDate: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
 }
 
 export type MeetingTemplateRow = MeetingTemplate;

@@ -11,6 +11,19 @@ import {
 
 const ORIGINAL_TZ = process.env.TZ;
 
+/** Meio-dia em America/Sao_Paulo (UTC-3) pro `year/month/day` dado, como
+ *  instante UTC explícito — mesma técnica de `spInstant` em
+ *  activity-monitor.integration.test.ts. Nunca usar `new Date(y, m, d)`
+ *  (meia-noite LOCAL) como "hoje" de um teste: o CI não roda em
+ *  America/Sao_Paulo (GitHub Actions = UTC), e meia-noite local vira o dia
+ *  ANTERIOR em SP sempre que o fuso do processo está à frente de SP — foi
+ *  exatamente isso que quebrou os testes 3/4/5 no CI (passavam só no
+ *  sandbox de dev, que por coincidência já roda em America/Sao_Paulo).
+ *  `month` é 1-indexado (janeiro = 1), ao contrário do construtor nativo. */
+function spNoon(year: number, month: number, day: number): Date {
+  return new Date(Date.UTC(year, month - 1, day, 15, 0, 0));
+}
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -39,7 +52,7 @@ describe("DateShortcuts — presets de Tarefa (Hoje/Amanhã/3/5/7/15 dias)", () 
   });
 
   it("2. 'Hoje' chama onPick com a data de hoje (YYYY-MM-DD)", () => {
-    vi.setSystemTime(new Date(2026, 7, 18, 15, 0)); // 18/ago/2026 15:00 local
+    vi.setSystemTime(spNoon(2026, 8, 18));
     const onPick = vi.fn();
     render(<DateShortcuts presets={TASK_DATE_PRESETS} onPick={onPick} />);
 
@@ -48,7 +61,7 @@ describe("DateShortcuts — presets de Tarefa (Hoje/Amanhã/3/5/7/15 dias)", () 
   });
 
   it("3. 'Amanhã' soma 1 dia", () => {
-    vi.setSystemTime(new Date(2026, 7, 18));
+    vi.setSystemTime(spNoon(2026, 8, 18));
     const onPick = vi.fn();
     render(<DateShortcuts presets={TASK_DATE_PRESETS} onPick={onPick} />);
 
@@ -57,7 +70,7 @@ describe("DateShortcuts — presets de Tarefa (Hoje/Amanhã/3/5/7/15 dias)", () 
   });
 
   it("4. '15 dias' atravessa virada de mês corretamente", () => {
-    vi.setSystemTime(new Date(2026, 7, 25)); // 25/ago + 15 = 9/set
+    vi.setSystemTime(spNoon(2026, 8, 25)); // 25/ago + 15 = 9/set
     const onPick = vi.fn();
     render(<DateShortcuts presets={TASK_DATE_PRESETS} onPick={onPick} />);
 
@@ -66,7 +79,7 @@ describe("DateShortcuts — presets de Tarefa (Hoje/Amanhã/3/5/7/15 dias)", () 
   });
 
   it("5. atravessa virada de ANO corretamente", () => {
-    vi.setSystemTime(new Date(2026, 11, 28)); // 28/dez + 7 = 4/jan/2027
+    vi.setSystemTime(spNoon(2026, 12, 28)); // 28/dez + 7 = 4/jan/2027
     const onPick = vi.fn();
     render(<DateShortcuts presets={TASK_DATE_PRESETS} onPick={onPick} />);
 
@@ -118,7 +131,7 @@ describe("DateShortcuts — presets de Tarefa (Hoje/Amanhã/3/5/7/15 dias)", () 
 
 describe("DateShortcuts — presets de Projeto (7/15 dias, 1/2 meses)", () => {
   it("1. '1 mês' soma via addCalendarMonths, clampando overflow (31/jan + 1 mês = 28/fev)", () => {
-    vi.setSystemTime(new Date(2026, 0, 31)); // 31/jan/2026
+    vi.setSystemTime(spNoon(2026, 1, 31));
     const onPick = vi.fn();
     render(
       <DateShortcuts presets={PROJECT_DURATION_PRESETS} onPick={onPick} />,

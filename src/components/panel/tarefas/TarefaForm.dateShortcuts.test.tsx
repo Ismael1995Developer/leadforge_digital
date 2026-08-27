@@ -19,13 +19,24 @@ const STATUS_OPTIONS: KanbanColumn[] = [
   { status: "DONE", label: "Concluído" },
 ];
 
+/** Meio-dia em America/Sao_Paulo (UTC-3), como instante UTC explícito — o
+ *  atalho de prazo resolve "hoje" pelo fuso da operação
+ *  (DateShortcuts/todayInDefaultTimezone), não pelo fuso do processo que
+ *  roda o teste. `new Date(y, m, d)` (meia-noite LOCAL) quebra no CI, que
+ *  roda em UTC, não em America/Sao_Paulo (só o sandbox de dev roda em SP
+ *  por coincidência) — mesma técnica de `spInstant` em
+ *  activity-monitor.integration.test.ts. `month` é 1-indexado. */
+function spNoon(year: number, month: number, day: number): Date {
+  return new Date(Date.UTC(year, month - 1, day, 15, 0, 0));
+}
+
 beforeEach(() => {
   fetchMock = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({ task: { id: "task-1" } }),
   });
   vi.stubGlobal("fetch", fetchMock);
-  vi.setSystemTime(new Date(2026, 7, 18)); // 18/ago/2026, terça
+  vi.setSystemTime(spNoon(2026, 8, 18)); // 18/ago/2026, terça
 });
 
 afterEach(() => {
@@ -204,7 +215,7 @@ describe("TarefaForm — atalhos de prazo (comportamento)", () => {
     unmount();
 
     // Simula refresh: avança o relógio um dia e remonta o form do zero.
-    vi.setSystemTime(new Date(2026, 7, 19));
+    vi.setSystemTime(spNoon(2026, 8, 19));
     render(
       <TarefaForm
         statusOptions={STATUS_OPTIONS}

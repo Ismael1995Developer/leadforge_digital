@@ -162,13 +162,14 @@ resposta HTTP, e o resto para 500 com log. Todo route handler termina em
 
 ## Cron e jobs
 
-As rotinas de `api/cron/*` (dez na observação) são todas POST protegidas por `x-cron-secret`
+As rotinas de `api/cron/*` (doze na observação) são todas POST protegidas por `x-cron-secret`
 (`CRON_SECRET`; sem a variável, respondem 503 — desligado, não quebrado), e
 todas iterando espaços explicitamente por não terem sessão:
 
 `cobrancas`, `comercial-expiracao`, `contratos-renovacao`, `crm-inatividade`,
 `distribuicao-socios`, `financeiro-recorrentes`, `lembretes-editorial`,
-`precos-recalculo`, `retencao`, `wa-flows`.
+`notificacoes-email`, `precos-recalculo`, `retencao`, `tarefas-atividade`,
+`wa-flows`.
 
 O agendamento é externo (workflows do n8n em `docs/n8n/workflows/`). Publicação
 em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em

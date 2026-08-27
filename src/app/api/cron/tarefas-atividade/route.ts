@@ -1,6 +1,6 @@
 /**
- * POST /api/cron/tarefas-atividade — três varreduras no mesmo cron (reaproveita
- * o endpoint existente em vez de um cron paralelo pra cada uma):
+ * POST /api/cron/tarefas-atividade — quatro varreduras no mesmo cron
+ * (reaproveita o endpoint existente em vez de um cron paralelo pra cada uma):
  *
  * 1. Colaboradores em jornada sem atividade (Fase 10): dentro do horário
  *    configurado, fora de break, sem sessão HUMAN de cronômetro ativa há mais
@@ -14,6 +14,9 @@
  *    — nunca inicia nem retoma cronômetro, isso continua 100% manual. Não é
  *    ponto/jornada do usuário. Ver src/lib/tarefas/repository.ts
  *    (runTimerAutoPauseSweep).
+ * 4. Lembrete de tarefas atrasadas (Space MyFamily): tarefa com `dueDate`
+ *    vencido e status ainda ativo gera 1 notificação por dia (dedupKey por
+ *    tarefa+dia). Ver src/lib/tarefas/overdue-reminder.ts.
  *
  * Mesmo padrão de proteção dos demais crons (`x-cron-secret` = CRON_SECRET;
  * 503 sem o segredo configurado, 401 com o segredo errado/ausente). Acionar
@@ -33,6 +36,7 @@ import { handleApiError } from "@/lib/api";
 import { runActivityMonitorSweep } from "@/lib/tarefas/activity-monitor";
 import { runWeeklyTargetMonitorSweep } from "@/lib/jornada/weeklyTargetMonitor";
 import { runTimerAutoPauseSweep } from "@/lib/tarefas/repository";
+import { runOverdueTaskReminderSweep } from "@/lib/tarefas/overdue-reminder";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,11 +59,13 @@ export async function POST(req: NextRequest) {
     const activity = await runActivityMonitorSweep();
     const weeklyTarget = await runWeeklyTargetMonitorSweep();
     const timerAutoPause = await runTimerAutoPauseSweep();
+    const overdueReminder = await runOverdueTaskReminderSweep();
     return NextResponse.json({
       ok: true,
       activity,
       weeklyTarget,
       timerAutoPause,
+      overdueReminder,
     });
   } catch (error) {
     return handleApiError(error);

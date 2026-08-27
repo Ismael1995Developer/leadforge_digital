@@ -17,7 +17,7 @@ pro N8N). Os eventos que o sistema dispara pra automações (`triggerAutomations
 uma notificação DEPOIS que o estado interno já mudou — nunca a causa da mudança, nunca bloqueante,
 nunca lança erro se o N8N estiver fora do ar.
 
-## As 8 rotinas
+## As rotinas
 
 | Rotina | Endpoint | O que faz | Cadência | Cron (America/Sao_Paulo) | Workflow pronta |
 |---|---|---|---|---|---|
@@ -27,14 +27,22 @@ nunca lança erro se o N8N estiver fora do ar.
 | Retenção | `POST /api/cron/retencao` | Arquiva cards concluídos há mais de 30 dias (relatório + e-mail + apaga do banco) | Diária, madrugada | `0 2 * * *` | [`workflows/retencao.json`](workflows/retencao.json) |
 | Fluxos de WhatsApp | `POST /api/cron/wa-flows` | Avança as instâncias de fluxo automático cujo próximo passo já venceu | A cada 5 minutos | `*/5 * * * *` | [`workflows/wa-flows.json`](workflows/wa-flows.json) |
 | Lembretes do Calendário Editorial | `POST /api/cron/lembretes-editorial` | Avisa por e-mail sobre posts/reuniões próximos + datas comemorativas do dia | A cada hora (só envia na hora configurada em Configurações) | `0 * * * *` | [`workflows/lembretes-editorial.json`](workflows/lembretes-editorial.json) |
+| Atividade de Tarefas | `POST /api/cron/tarefas-atividade` | 4 varreduras: colaborador em jornada sem atividade, meta semanal, auto-pausa do cronômetro pela jornada, e lembrete diário de tarefas atrasadas (Space MyFamily) | A cada 5 minutos | `*/5 * * * *` | [`workflows/tarefas-atividade.json`](workflows/tarefas-atividade.json) |
 | Recálculo de Preços | `POST /api/cron/precos-recalculo` | Recalcula os 3 preços de todos os serviços ativos e grava nova versão quando mudar — nunca afeta proposta/contrato já emitido (snapshot próprio) | Mensal (ou quando o custo/hora variar) | *a definir* | *ainda não criada* |
 | Renovação de Contratos | `POST /api/cron/contratos-renovacao` | Renova contratos com `autoRenew` ligado cujo vencimento entrou na janela de aviso, em todos os espaços | Diária | *a definir* | *ainda não criada* |
 
-Todas usam o mesmo header `x-cron-secret`/`CRON_SECRET`. As 6 primeiras já têm workflow `.json`
+Todas usam o mesmo header `x-cron-secret`/`CRON_SECRET`. As 7 primeiras já têm workflow `.json`
 pronta pra importar (domínio de produção `https://leadforgedigital.com.br` embutido); as 2 últimas
 (Fases 4 e 9) foram adicionadas depois da leva original e ainda não foram empacotadas — a rota já
 funciona hoje (chame com `curl`/Postman ou monte o node HTTP Request manualmente no N8N seguindo o
-padrão dos outros 6, enquanto o arquivo não existe).
+padrão dos outros 7, enquanto o arquivo não existe).
+
+**Nota de auditoria (2026-08-27):** além das 2 acima, os crons `comercial-expiracao`,
+`crm-inatividade` e `notificacoes-email` também existem em código
+(`src/app/api/cron/`) e não estão nesta lista nem têm workflow — gap pré-existente,
+fora do escopo desta rodada (que só endereçou `tarefas-atividade`, cuja ausência de
+agendamento era a causa raiz do cronômetro não auto-pausar). Vale uma auditoria à
+parte pra fechar os outros 3.
 
 **A rotina de Lembretes é diferente das outras 7:** o cron dispara **de hora em hora**, mas a rota
 só efetivamente envia e-mail quando a hora atual (America/Sao_Paulo) bate com o horário escolhido em

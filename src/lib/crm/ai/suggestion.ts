@@ -8,11 +8,23 @@
  * Sob demanda (botão no painel), nunca automático: latência de dezenas de
  * segundos em CPU. Sem fallback simulado — se o Ollama não responder, o
  * erro sobe pra UI mostrar exatamente isso, nunca uma sugestão inventada.
+ *
+ * Timeout configurável por `OLLAMA_TIMEOUT_MS` (default 90s — requisição
+ * interativa, o usuário está esperando na tela). Cada chamada mede a
+ * duração total e registra em `logInfo`/`logWarn`
+ * (src/lib/observability/logger.ts) para diagnosticar lentidão (modelo,
+ * tamanho do prompt, timeout vs. erro) sem precisar reproduzir o problema.
  */
+
+import { logInfo, logWarn } from "@/lib/observability/logger";
 
 const HOST_PADRAO = "http://localhost:11434";
 const MODELO_PADRAO = "qwen2.5-coder:7b";
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS_PADRAO = 90_000;
+/** Teto de caracteres do prompt final — defesa contra timeline/objeção
+ *  anormalmente grandes inflando o contexto enviado ao modelo (o chamador já
+ *  limita a 5 eventos; isto é o limite físico de tamanho, não de itens). */
+const MAX_PROMPT_CHARS = 6_000;
 
 function host(): string {
   return (process.env.OLLAMA_HOST ?? HOST_PADRAO).replace(/\/$/, "");
@@ -20,6 +32,12 @@ function host(): string {
 
 function modelo(): string {
   return process.env.OLLAMA_MODEL ?? MODELO_PADRAO;
+}
+
+function timeoutMs(): number {
+  const raw = process.env.OLLAMA_TIMEOUT_MS;
+  const parsed = raw ? Number(raw) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : TIMEOUT_MS_PADRAO;
 }
 
 export interface DealSuggestionInput {
@@ -69,8 +87,25 @@ interface RespostaOllama {
 export async function suggestNextAction(
   input: DealSuggestionInput,
 ): Promise<DealSuggestion> {
+  const timeout = timeoutMs();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeout);
+
+  let prompt = montarPrompt(input);
+  const truncated = prompt.length > MAX_PROMPT_CHARS;
+  if (truncated) prompt = prompt.slice(0, MAX_PROMPT_CHARS);
+
+  const startedAt = Date.now();
+  const logContext = {
+    scope: "crm" as const,
+    action: "ollama-suggestion",
+    metadata: {
+      model: modelo(),
+      promptChars: prompt.length,
+      truncated,
+      timeoutMs: timeout,
+    },
+  };
 
   try {
     const resposta = await fetch(`${host()}/api/generate`, {
@@ -79,7 +114,7 @@ export async function suggestNextAction(
       signal: controller.signal,
       body: JSON.stringify({
         model: modelo(),
-        prompt: montarPrompt(input),
+        prompt,
         stream: false,
         options: { temperature: 0 },
       }),
@@ -96,11 +131,37 @@ export async function suggestNextAction(
       throw new Error("Ollama devolveu resposta vazia.");
     }
 
+    const durationMs = Date.now() - startedAt;
+    // INFO só loga em console/arquivo (não polui o banco); ainda dá pra
+    // correlacionar tamanho do prompt x latência sem precisar reproduzir.
+    void logInfo({
+      ...logContext,
+      message: "Sugestão de próxima ação gerada.",
+      metadata: { ...logContext.metadata, durationMs, outcome: "ok" },
+    });
+
     return { suggestion: dados.response.trim() };
   } catch (erro) {
-    if (erro instanceof Error && erro.name === "AbortError") {
+    const durationMs = Date.now() - startedAt;
+    const isTimeout = erro instanceof Error && erro.name === "AbortError";
+    // WARN persiste no TechnicalLogEvent — lentidão/erro de IA merece ficar
+    // consultável (Fase 7), não só no console do processo.
+    void logWarn({
+      ...logContext,
+      message: isTimeout
+        ? "Sugestão de próxima ação excedeu o timeout no Ollama."
+        : "Sugestão de próxima ação falhou.",
+      metadata: {
+        ...logContext.metadata,
+        durationMs,
+        outcome: isTimeout ? "timeout" : "error",
+      },
+      error: erro,
+    });
+
+    if (isTimeout) {
       throw new Error(
-        `Sugestão excedeu ${Math.round(TIMEOUT_MS / 1000)}s no Ollama. Tente novamente ou use um modelo menor.`,
+        `Sugestão excedeu ${Math.round(timeout / 1000)}s no Ollama. Tente novamente ou use um modelo menor.`,
       );
     }
     throw erro;

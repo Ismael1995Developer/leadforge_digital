@@ -10,10 +10,14 @@ vi.mock("@/lib/jornada/weeklyTargetMonitor", () => ({
 vi.mock("@/lib/tarefas/repository", () => ({
   runTimerAutoPauseSweep: vi.fn(),
 }));
+vi.mock("@/lib/tarefas/overdue-reminder", () => ({
+  runOverdueTaskReminderSweep: vi.fn(),
+}));
 
 import { runActivityMonitorSweep } from "@/lib/tarefas/activity-monitor";
 import { runWeeklyTargetMonitorSweep } from "@/lib/jornada/weeklyTargetMonitor";
 import { runTimerAutoPauseSweep } from "@/lib/tarefas/repository";
+import { runOverdueTaskReminderSweep } from "@/lib/tarefas/overdue-reminder";
 import { POST } from "./route";
 
 const CRON_SECRET = "segredo-de-teste-nao-real";
@@ -26,6 +30,8 @@ const weeklyTargetSweepMock =
 const timerAutoPauseSweepMock = runTimerAutoPauseSweep as unknown as ReturnType<
   typeof vi.fn
 >;
+const overdueReminderSweepMock =
+  runOverdueTaskReminderSweep as unknown as ReturnType<typeof vi.fn>;
 
 function req(headers: Record<string, string> = {}): NextRequest {
   return new NextRequest("http://localhost/api/cron/tarefas-atividade", {
@@ -50,6 +56,14 @@ beforeEach(() => {
     skipped: 0,
     errors: [],
   });
+  overdueReminderSweepMock.mockReset();
+  overdueReminderSweepMock.mockResolvedValue({
+    checked: 0,
+    notified: 0,
+    alreadyNotifiedToday: 0,
+    skippedNoAssignee: 0,
+    errors: [],
+  });
 });
 
 afterEach(() => {
@@ -68,6 +82,7 @@ describe("POST /api/cron/tarefas-atividade — proteção e resumo (Fase 10)", (
     expect(sweepMock).not.toHaveBeenCalled();
     expect(weeklyTargetSweepMock).not.toHaveBeenCalled();
     expect(timerAutoPauseSweepMock).not.toHaveBeenCalled();
+    expect(overdueReminderSweepMock).not.toHaveBeenCalled();
   });
 
   it("header ausente → 401, nunca roda a varredura", async () => {
@@ -81,6 +96,7 @@ describe("POST /api/cron/tarefas-atividade — proteção e resumo (Fase 10)", (
     expect(sweepMock).not.toHaveBeenCalled();
     expect(weeklyTargetSweepMock).not.toHaveBeenCalled();
     expect(timerAutoPauseSweepMock).not.toHaveBeenCalled();
+    expect(overdueReminderSweepMock).not.toHaveBeenCalled();
   });
 
   it("header errado → 401, nunca roda a varredura", async () => {
@@ -92,9 +108,10 @@ describe("POST /api/cron/tarefas-atividade — proteção e resumo (Fase 10)", (
     expect(sweepMock).not.toHaveBeenCalled();
     expect(weeklyTargetSweepMock).not.toHaveBeenCalled();
     expect(timerAutoPauseSweepMock).not.toHaveBeenCalled();
+    expect(overdueReminderSweepMock).not.toHaveBeenCalled();
   });
 
-  it("header correto → roda as TRÊS varreduras (atividade + meta semanal + auto-pausa do cronômetro) e devolve o resumo de cada uma", async () => {
+  it("header correto → roda as QUATRO varreduras (atividade + meta semanal + auto-pausa do cronômetro + lembrete de tarefas atrasadas) e devolve o resumo de cada uma", async () => {
     vi.stubEnv("CRON_SECRET", CRON_SECRET);
     sweepMock.mockResolvedValue({
       checked: 5,
@@ -115,6 +132,13 @@ describe("POST /api/cron/tarefas-atividade — proteção e resumo (Fase 10)", (
       skipped: 1,
       errors: [],
     });
+    overdueReminderSweepMock.mockResolvedValue({
+      checked: 6,
+      notified: 2,
+      alreadyNotifiedToday: 3,
+      skippedNoAssignee: 1,
+      errors: [],
+    });
 
     const response = await POST(req({ "x-cron-secret": CRON_SECRET }));
     const body = await response.json();
@@ -131,10 +155,18 @@ describe("POST /api/cron/tarefas-atividade — proteção e resumo (Fase 10)", (
         skipped: 1,
         errors: [],
       },
+      overdueReminder: {
+        checked: 6,
+        notified: 2,
+        alreadyNotifiedToday: 3,
+        skippedNoAssignee: 1,
+        errors: [],
+      },
     });
     expect(sweepMock).toHaveBeenCalledTimes(1);
     expect(weeklyTargetSweepMock).toHaveBeenCalledTimes(1);
     expect(timerAutoPauseSweepMock).toHaveBeenCalledTimes(1);
+    expect(overdueReminderSweepMock).toHaveBeenCalledTimes(1);
   });
 
   it("nunca vaza o CRON_SECRET na resposta", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   X,
   Building2,
@@ -525,14 +525,22 @@ function AiSuggestionBox({ dealId }: { dealId: string }) {
   const [loading, setLoading] = useState(false);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Guarda o AbortController da chamada em andamento — permite ao usuário
+  // cancelar uma requisição travada em vez de ficar preso esperando o
+  // timeout do servidor (até 90s por padrão, ver OLLAMA_TIMEOUT_MS).
+  const controllerRef = useRef<AbortController | null>(null);
 
   const generate = async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setLoading(true);
     setError(null);
     setSuggestion(null);
     try {
       const res = await fetch(`/api/painel/crm/${dealId}/sugestao`, {
         method: "POST",
+        signal: controller.signal,
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -540,33 +548,55 @@ function AiSuggestionBox({ dealId }: { dealId: string }) {
         return;
       }
       setSuggestion(j.suggestion as string);
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        // Cancelado pelo próprio usuário — não é erro, não mostra mensagem.
+        return;
+      }
       setError("Não foi possível gerar a sugestão.");
     } finally {
+      if (controllerRef.current === controller) controllerRef.current = null;
       setLoading(false);
     }
+  };
+
+  const cancel = () => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setLoading(false);
   };
 
   return (
     <div className={`${fieldCls} sm:col-span-2`}>
       <div className="flex items-center justify-between gap-3">
         <p className={fieldLabelCls}>Sugestão de próxima ação (IA local)</p>
-        <button
-          type="button"
-          onClick={generate}
-          disabled={loading}
-          className="shrink-0 rounded-lg border border-white/10 px-3 py-1 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
-        >
-          {loading
-            ? "Gerando..."
-            : suggestion
-              ? "Gerar de novo"
-              : "Gerar sugestão"}
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {loading && (
+            <button
+              type="button"
+              onClick={cancel}
+              className="rounded-lg border border-white/10 px-3 py-1 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+            >
+              Cancelar
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={generate}
+            disabled={loading}
+            className="rounded-lg border border-white/10 px-3 py-1 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+          >
+            {loading
+              ? "Gerando..."
+              : suggestion
+                ? "Gerar de novo"
+                : "Gerar sugestão"}
+          </button>
+        </div>
       </div>
       {loading && (
         <p className="mt-2 text-xs text-navy-100/40">
-          Pode levar até 1 minuto (roda localmente, sem custo).
+          Pode levar até 90s (roda localmente, sem custo).
         </p>
       )}
       {error && <p className="mt-2 text-xs text-red-300">{error}</p>}

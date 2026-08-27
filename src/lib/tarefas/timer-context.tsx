@@ -123,13 +123,37 @@ interface StopResponse {
   trackedSeconds: number;
 }
 
-async function fetchActiveSessions(): Promise<ActiveSessionResponse[]> {
-  const res = await fetch("/api/painel/tarefas/timers/ativos");
-  if (!res.ok) return [];
-  const data = (await res.json().catch(() => null)) as {
-    sessions?: ActiveSessionResponse[];
-  } | null;
-  return data?.sessions ?? [];
+/** `null` = falha ao buscar (rede ou HTTP não-2xx) — distinto de "lista
+ *  vazia de verdade" (`[]`), pra quem reconcilia saber se pode confiar no
+ *  resultado ou deve preservar o estado local e tentar de novo depois. */
+async function fetchActiveSessions(): Promise<ActiveSessionResponse[] | null> {
+  try {
+    const res = await fetch("/api/painel/tarefas/timers/ativos");
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      sessions?: ActiveSessionResponse[];
+    } | null;
+    if (!data) return null;
+    return data.sessions ?? [];
+  } catch {
+    return null;
+  }
+}
+
+/** Busca o `trackedSeconds` atual da tarefa no servidor — usado na
+ *  reconciliação periódica quando uma sessão some da lista de ativas (ex.:
+ *  auto-pausa) pra saber o novo total sem esperar um reload da página. */
+async function fetchTaskTrackedSeconds(taskId: string): Promise<number | null> {
+  try {
+    const res = await fetch(`/api/painel/tarefas/${taskId}`);
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      task?: { trackedSeconds?: number };
+    } | null;
+    return data?.task?.trackedSeconds ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function requestStart(
@@ -215,7 +239,7 @@ export function TaskTimerProvider({
     let cancelled = false;
     void (async () => {
       const sessions = await fetchActiveSessions();
-      if (cancelled || sessions.length === 0) return;
+      if (cancelled || !sessions || sessions.length === 0) return;
       const next: TimerMap = {};
       for (const s of sessions) {
         next[s.taskId] = {
@@ -248,6 +272,79 @@ export function TaskTimerProvider({
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [hasActive]);
+
+  // Re-sincronização periódica com o servidor: o backend pode fechar uma
+  // sessão sozinho (auto-pausa por jornada — cruzou um break ou o fim do
+  // expediente, ver runTimerAutoPauseSweep) sem avisar este cliente. Sem
+  // isso, o relógio visual continuaria contando uma sessão que já não existe
+  // mais no servidor até um F5 manual. Só roda enquanto há timer local
+  // ativo; o servidor é sempre a fonte da verdade (mesmo padrão da busca
+  // inicial acima), inclusive quando a lista vier vazia — aí é a própria
+  // reconciliação parando o relógio.
+  //
+  // `sessions === null` (falha de rede/HTTP) preserva o estado local e
+  // tenta de novo no próximo ciclo — nunca trata uma falha transitória como
+  // "nenhuma sessão ativa" (isso apagaria timers de verdade da tela mesmo
+  // rodando no servidor). Uma tarefa que estava no mapa e sumiu da resposta
+  // (auto-pausa) teve sua sessão fechada — busca o `trackedSeconds` atualizado
+  // dela pra `totalOf` não continuar mostrando o total de antes da pausa.
+  useEffect(() => {
+    if (!hasActive) return;
+    let cancelled = false;
+    const id = setInterval(() => {
+      void (async () => {
+        const sessions = await fetchActiveSessions();
+        if (cancelled || !sessions) return;
+
+        const previousTaskIds = Object.keys(mapRef.current);
+        const next: TimerMap = {};
+        for (const s of sessions) {
+          next[s.taskId] = {
+            taskId: s.taskId,
+            title: s.taskTitle,
+            executor: s.executor,
+            startedAt: new Date(s.startedAt).getTime(),
+            baseSeconds: s.baseSeconds,
+          };
+        }
+        sync(next);
+
+        const nextTotals = { ...totalsRef.current };
+        let totalsChanged = false;
+        for (const s of sessions) {
+          nextTotals[s.taskId] = s.baseSeconds;
+          totalsChanged = true;
+        }
+
+        const closedElsewhere = previousTaskIds.filter((id) => !next[id]);
+        if (closedElsewhere.length > 0) {
+          const updated = await Promise.all(
+            closedElsewhere.map(async (taskId) => ({
+              taskId,
+              total: await fetchTaskTrackedSeconds(taskId),
+            })),
+          );
+          if (!cancelled) {
+            for (const u of updated) {
+              if (u.total != null) {
+                nextTotals[u.taskId] = u.total;
+                totalsChanged = true;
+              }
+            }
+          }
+        }
+
+        if (totalsChanged && !cancelled) {
+          totalsRef.current = nextTotals;
+          setTotals(nextTotals);
+        }
+      })();
+    }, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [hasActive, sync]);
 
   const stop = useCallback(
     async (taskId: string): Promise<void> => {

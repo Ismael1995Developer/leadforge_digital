@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import {
   Clock,
@@ -26,6 +26,10 @@ import {
   describeTaskRecurrence,
 } from "@/lib/tarefas/recurrence";
 import { ChecklistTemplatePicker } from "./ChecklistTemplatePicker";
+import {
+  DateShortcuts,
+  TASK_DATE_PRESETS,
+} from "@/components/ui/DateShortcuts";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
@@ -139,6 +143,10 @@ interface TarefaFormProps {
   /** Exibe os campos "Categoria" e "Departamento". Default `true`; desligado
    *  em espaços operacionais sem essa classificação (ex.: MyFamily). */
   showTaskCategoryFields?: boolean;
+  /** Exibe atalhos de prazo (Hoje/Amanhã/3/5/7/15 dias/Personalizado) perto
+   *  do campo "Prazo". Default `false` — o campo continua só o date picker
+   *  nos demais espaços. */
+  showTaskDateShortcuts?: boolean;
   /** Usuário logado — vira o responsável padrão ao criar (ex.: MyFamily, onde
    *  o responsável é sempre quem está operando). */
   currentUserId?: string;
@@ -174,6 +182,7 @@ export function TarefaForm({
   showClients = true,
   showAssignee = false,
   showTaskCategoryFields = true,
+  showTaskDateShortcuts = false,
   currentUserId,
   currentUserName,
   space,
@@ -228,6 +237,13 @@ export function TarefaForm({
           status: defaultStatus ?? statusOptions[0]?.status ?? "BACKLOG",
         },
   });
+
+  // Registro do campo de prazo extraído (em vez do spread inline
+  // `{...register("dueDate")}`) pra poder mesclar o `ref` do react-hook-form
+  // com uma ref própria — usada pelo botão "Personalizado" dos atalhos de
+  // prazo pra focar o date picker nativo.
+  const dueDateRegister = register("dueDate");
+  const dueDateInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!showClients) return;
@@ -743,8 +759,25 @@ export function TarefaForm({
             id="dueDate"
             type="date"
             className={inputCls}
-            {...register("dueDate")}
+            name={dueDateRegister.name}
+            onChange={dueDateRegister.onChange}
+            onBlur={dueDateRegister.onBlur}
+            ref={(el) => {
+              dueDateRegister.ref(el);
+              dueDateInputRef.current = el;
+            }}
           />
+          {showTaskDateShortcuts && (
+            <div className="mt-1.5">
+              <DateShortcuts
+                presets={TASK_DATE_PRESETS}
+                onPick={(iso) =>
+                  setValue("dueDate", iso, { shouldValidate: true })
+                }
+                customInputRef={dueDateInputRef}
+              />
+            </div>
+          )}
           {errors.dueDate && (
             <p className="mt-1 text-xs text-red-400">
               {errors.dueDate.message}

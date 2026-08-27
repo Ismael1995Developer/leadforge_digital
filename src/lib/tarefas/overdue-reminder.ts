@@ -15,12 +15,25 @@
  * status por Space (mesmo padrão de lib/dashboard/repository.ts), então
  * estender para outros Spaces no futuro é só adicionar o id em
  * `TARGET_SPACES`.
+ *
+ * Fronteira do dia calculada no fuso da operação (`DEFAULT_TIMEZONE`,
+ * America/Sao_Paulo — lib/usuarios/schedule.ts), nunca no fuso do processo:
+ * o container roda em UTC (docker/Dockerfile não define TZ), então usar
+ * meia-noite do SERVIDOR marcaria tarefa como atrasada até 3h mais cedo do
+ * que o esperado em SP, e a dedupKey por dia viraria no horário errado.
+ * Mesma técnica já usada por classify-hours.ts (zonedTimeToUtc/dayKeyInZone)
+ * pra jornada/cronômetro — reaproveitada aqui em vez de recalculada.
  */
 
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
-import { startOfDay } from "@/lib/shared/dates";
+import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
+import {
+  dayKeyInZone,
+  zonedDate,
+  zonedTimeToUtc,
+} from "@/lib/usuarios/classify-hours";
 import { logWarn, logError, logInfo } from "@/lib/observability/logger";
 import { createNotification } from "@/lib/notificacoes/repository";
 
@@ -31,14 +44,18 @@ const TARGET_SPACES: SpaceId[] = ["myfamily"];
 
 export const TASK_OVERDUE_EVENT = "task.overdue" as const;
 
-function dayKey(date: Date): string {
-  return date.toISOString().slice(0, 10); // YYYY-MM-DD
+/** Meia-noite (00:00) do dia local de `now` em `DEFAULT_TIMEZONE`, como
+ *  instante UTC — a fronteira de "atrasada" e a âncora da dedupKey do dia. */
+function operationalStartOfDay(now: Date): Date {
+  const { year, month, day } = zonedDate(now, DEFAULT_TIMEZONE);
+  return zonedTimeToUtc(year, month, day, 0, DEFAULT_TIMEZONE);
 }
 
-/** Chave de idempotência: mesma tarefa, mesmo dia, nunca 2 notificações —
- *  garantido pelo índice único `tenantId+dedupKey` no banco, não só aqui. */
+/** Chave de idempotência: mesma tarefa, mesmo dia LOCAL (SP), nunca 2
+ *  notificações — garantido pelo índice único `tenantId+dedupKey` no banco,
+ *  não só aqui. */
 function buildOverdueDedupKey(taskId: string, today: Date): string {
-  return `${TASK_OVERDUE_EVENT}:${taskId}:${dayKey(today)}`;
+  return `${TASK_OVERDUE_EVENT}:${taskId}:${dayKeyInZone(today, DEFAULT_TIMEZONE)}`;
 }
 
 function daysLate(dueDate: Date, today: Date): number {
@@ -123,7 +140,7 @@ export async function evaluateOverdueTask(
 export async function runOverdueTaskReminderSweep(
   now: Date = new Date(),
 ): Promise<OverdueReminderResult> {
-  const today = startOfDay(now);
+  const today = operationalStartOfDay(now);
   const result: OverdueReminderResult = {
     checked: 0,
     notified: 0,

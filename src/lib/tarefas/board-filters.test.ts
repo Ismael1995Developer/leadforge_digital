@@ -58,6 +58,8 @@ function makeTask(overrides: Partial<TaskDTO> = {}): TaskDTO {
     category: null,
     departamento: null,
     projectName: null,
+    projectPlanId: null,
+    meetingId: null,
     ...overrides,
   };
 }

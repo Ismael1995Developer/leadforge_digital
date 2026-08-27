@@ -1,0 +1,363 @@
+/**
+ * Teste de INTEGRAÇÃO contra o Postgres real de desenvolvimento — mesma
+ * exceção documentada em tarefas/repository.crud.integration.test.ts.
+ *
+ * Cobre a Evolução Reuniões MyFamily: "Gerar ações da reunião" (tarefas /
+ * planejamento de projeto / ambos), idempotência sob concorrência real
+ * (advisory lock + claim, mesma técnica de ensureTicketTask), vínculo
+ * Task.meetingId/projectPlanId, e isolamento por Space (showMeetingProjectPlanning
+ * só existe no MyFamily hoje).
+ *
+ * Como rodar localmente:
+ *   docker compose -f docker-compose.dev.yml up -d postgres
+ *   npx prisma migrate deploy
+ *   npm run test -- reunioes/repository.integration
+ */
+
+import { randomUUID } from "crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/tenant/context", () => ({
+  getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
+}));
+
+import { prisma } from "@/lib/prisma";
+import { getSpace, type SpaceId } from "@/lib/spaces/config";
+import * as spacesServer from "@/lib/spaces/server";
+import { endMeeting } from "./repository";
+import type { EndMeetingPayload, MeetingItem } from "./types";
+
+const TENANT_ID = "leadforge";
+const SPACE: SpaceId = "myfamily";
+const OTHER_SPACE: SpaceId = "marketing";
+
+const activeSpaceIdSpy = vi
+  .spyOn(spacesServer, "getActiveSpaceId")
+  .mockResolvedValue(SPACE);
+vi.spyOn(spacesServer, "getActiveSpace").mockResolvedValue(getSpace(SPACE));
+
+const createdUserIds: string[] = [];
+const createdTaskIds: string[] = [];
+const createdMeetingIds: string[] = [];
+
+async function createTestUser(spaces: SpaceId[] = [SPACE]) {
+  const user = await prisma.user.create({
+    data: {
+      email: `reuniao-${randomUUID()}@example.com`,
+      password: "hash-de-teste-nao-real",
+      name: "Colaborador de teste (Evolução Reuniões)",
+      role: "colaborador",
+      spaces,
+      active: true,
+    },
+  });
+  createdUserIds.push(user.id);
+  return user;
+}
+
+async function createAnchorTask(space: SpaceId = SPACE) {
+  const task = await prisma.task.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      title: "Reunião: teste",
+      trackedSeconds: 120,
+    },
+  });
+  createdTaskIds.push(task.id);
+  return task;
+}
+
+/** Cria o Meeting direto no banco (sem passar por startMeeting, que depende
+ *  de cookie/sessão) já IN_PROGRESS com os itens informados. */
+async function createMeeting(items: MeetingItem[], space: SpaceId = SPACE) {
+  const anchor = await createAnchorTask(space);
+  const meeting = await prisma.meeting.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      taskId: anchor.id,
+      title: `Reunião de teste ${randomUUID()}`,
+      status: "IN_PROGRESS",
+      items: items as unknown as object,
+    },
+  });
+  createdMeetingIds.push(meeting.id);
+  return meeting;
+}
+
+afterEach(async () => {
+  const meetingIds = createdMeetingIds.splice(0);
+  const taskIds = createdTaskIds.splice(0);
+  const userIds = createdUserIds.splice(0);
+  if (meetingIds.length) {
+    await prisma.projectPlan.deleteMany({
+      where: { meetingId: { in: meetingIds } },
+    });
+    await prisma.task.deleteMany({ where: { meetingId: { in: meetingIds } } });
+    await prisma.meeting.deleteMany({ where: { id: { in: meetingIds } } });
+  }
+  if (taskIds.length) {
+    await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
+  }
+  if (userIds.length) {
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  }
+});
+
+describe("endMeeting — 'Gerar ações da reunião' (Evolução MyFamily)", () => {
+  it("1. modo 'own' sem projeto: cria a tarefa com meetingId, carimbo de origem, sem projectPlanId", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Revisar orçamento", done: false },
+    ]);
+
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own", priority: "HIGH" }],
+    };
+    const result = await endMeeting(meeting.id, payload);
+
+    expect(result.createdTasks).toBe(1);
+    expect(result.projectPlan).toBeNull();
+
+    const task = await prisma.task.findFirst({
+      where: { meetingId: meeting.id },
+    });
+    expect(task).not.toBeNull();
+    expect(task!.title).toBe("Revisar orçamento");
+    expect(task!.priority).toBe("HIGH");
+    expect(task!.projectPlanId).toBeNull();
+    expect(task!.description).toContain("Gerado a partir da reunião");
+  });
+
+  it("2. modo 'own' com título/responsável/observação/prazo sobrescritos (Evolução MyFamily)", async () => {
+    const user = await createTestUser();
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Texto original", note: "nota do item", done: false },
+    ]);
+
+    const payload: EndMeetingPayload = {
+      specs: [
+        {
+          itemId: "it_1",
+          mode: "own",
+          title: "Título customizado",
+          assigneeId: user.id,
+          note: "observação extra",
+          dueDate: "2026-09-01",
+          priority: "URGENT",
+        },
+      ],
+    };
+    const result = await endMeeting(meeting.id, payload, user.id);
+
+    expect(result.createdTasks).toBe(1);
+    const task = await prisma.task.findFirst({
+      where: { meetingId: meeting.id },
+    });
+    expect(task!.title).toBe("Título customizado");
+    expect(task!.assigneeId).toBe(user.id);
+    expect(task!.description).toContain("observação extra");
+    expect(task!.dueDate?.toISOString().slice(0, 10)).toBe("2026-09-01");
+  });
+
+  it("3. reunião já ENDED: 2ª chamada não cria nova tarefa nem novo plano", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Item único", done: false },
+    ]);
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own" }],
+    };
+
+    const first = await endMeeting(meeting.id, payload);
+    expect(first.createdTasks).toBe(1);
+
+    const second = await endMeeting(meeting.id, payload);
+    expect(second.createdTasks).toBe(0);
+
+    const tasks = await prisma.task.findMany({
+      where: { meetingId: meeting.id },
+    });
+    expect(tasks).toHaveLength(1);
+  });
+
+  it("4. concorrência real — Promise.all com 3 chamadas simultâneas gera as tarefas 1x só", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Item A", done: false },
+      { id: "it_2", text: "Item B", done: false },
+    ]);
+    const payload: EndMeetingPayload = {
+      specs: [
+        { itemId: "it_1", mode: "own" },
+        { itemId: "it_2", mode: "own" },
+      ],
+    };
+
+    const results = await Promise.all([
+      endMeeting(meeting.id, payload),
+      endMeeting(meeting.id, payload),
+      endMeeting(meeting.id, payload),
+    ]);
+
+    const totalCreated = results.reduce((sum, r) => sum + r.createdTasks, 0);
+    expect(totalCreated).toBe(2); // só UMA das 3 chamadas de fato processou
+
+    const tasks = await prisma.task.findMany({
+      where: { meetingId: meeting.id },
+    });
+    expect(tasks).toHaveLength(2); // nunca duplicado
+
+    const meetingRow = await prisma.meeting.findUnique({
+      where: { id: meeting.id },
+    });
+    expect(meetingRow!.status).toBe("ENDED");
+  });
+
+  it("5. actionMode 'project': cria o ProjectPlan e vincula as tarefas (projectPlanId + projectName)", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Etapa 1", done: false },
+      { id: "it_2", text: "Etapa 2", done: false },
+    ]);
+
+    const payload: EndMeetingPayload = {
+      specs: [
+        { itemId: "it_1", mode: "own" },
+        { itemId: "it_2", mode: "own" },
+      ],
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto Mudança de Casa",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+      },
+    };
+    const result = await endMeeting(meeting.id, payload);
+
+    expect(result.projectPlan).not.toBeNull();
+    expect(result.projectPlan!.name).toBe("Projeto Mudança de Casa");
+    expect(result.projectPlan!.startDate).toBe("2026-09-01");
+    expect(result.projectPlan!.endDate).toBe("2026-09-15");
+
+    const plans = await prisma.projectPlan.findMany({
+      where: { meetingId: meeting.id },
+    });
+    expect(plans).toHaveLength(1);
+
+    const tasks = await prisma.task.findMany({
+      where: { meetingId: meeting.id },
+    });
+    expect(tasks).toHaveLength(2);
+    for (const t of tasks) {
+      expect(t.projectPlanId).toBe(plans[0].id);
+      expect(t.projectName).toBe("Projeto Mudança de Casa");
+    }
+  });
+
+  it("6. actionMode 'both' com includeInProjectPlan=false num item: essa tarefa fica de fora do plano", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Dentro do plano", done: false },
+      { id: "it_2", text: "Fora do plano", done: false },
+    ]);
+
+    const payload: EndMeetingPayload = {
+      specs: [
+        { itemId: "it_1", mode: "own", includeInProjectPlan: true },
+        { itemId: "it_2", mode: "own", includeInProjectPlan: false },
+      ],
+      actionMode: "both",
+      projectPlan: {
+        name: "Plano parcial",
+        startDate: "2026-09-01",
+        endDate: "2026-09-08",
+      },
+    };
+    const result = await endMeeting(meeting.id, payload);
+    expect(result.projectPlan).not.toBeNull();
+
+    const inPlan = await prisma.task.findFirst({
+      where: { meetingId: meeting.id, title: "Dentro do plano" },
+    });
+    const outPlan = await prisma.task.findFirst({
+      where: { meetingId: meeting.id, title: "Fora do plano" },
+    });
+    expect(inPlan!.projectPlanId).toBe(result.projectPlan!.id);
+    expect(outPlan!.projectPlanId).toBeNull();
+  });
+
+  it("7. modo 'group' com plano: a tarefa agrupada também é vinculada", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Sub-item 1", done: false },
+      { id: "it_2", text: "Sub-item 2", done: false },
+    ]);
+
+    const payload: EndMeetingPayload = {
+      specs: [
+        { itemId: "it_1", mode: "group" },
+        { itemId: "it_2", mode: "group" },
+      ],
+      groupTitle: "Checklist agrupado",
+      actionMode: "project",
+      projectPlan: {
+        name: "Plano com grupo",
+        startDate: "2026-09-01",
+        endDate: "2026-09-08",
+      },
+    };
+    const result = await endMeeting(meeting.id, payload);
+
+    const grouped = await prisma.task.findFirst({
+      where: { meetingId: meeting.id, title: "Checklist agrupado" },
+    });
+    expect(grouped).not.toBeNull();
+    expect(grouped!.projectPlanId).toBe(result.projectPlan!.id);
+    expect(Array.isArray(grouped!.checklist)).toBe(true);
+    expect((grouped!.checklist as unknown[]).length).toBe(2);
+  });
+
+  it("8. Space sem showMeetingProjectPlanning (ex.: marketing) rejeita actionMode 'project'", async () => {
+    const meeting = await createMeeting(
+      [{ id: "it_1", text: "Item", done: false }],
+      OTHER_SPACE,
+    );
+    // Esta chamada específica de endMeeting deve "ver" marketing como
+    // espaço ativo (getMeeting() filtra por ele) — as demais chamadas do
+    // arquivo continuam em SPACE (myfamily), fixado no spy do topo.
+    activeSpaceIdSpy.mockResolvedValueOnce(OTHER_SPACE);
+
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own" }],
+      actionMode: "project",
+      projectPlan: {
+        name: "Não deveria existir",
+        startDate: "2026-09-01",
+        endDate: "2026-09-08",
+      },
+    };
+
+    await expect(endMeeting(meeting.id, payload)).rejects.toThrow(
+      /não está disponível neste espaço/,
+    );
+
+    const plans = await prisma.projectPlan.count({
+      where: { meetingId: meeting.id },
+    });
+    expect(plans).toBe(0);
+    const meetingRow = await prisma.meeting.findUnique({
+      where: { id: meeting.id },
+    });
+    expect(meetingRow!.status).toBe("IN_PROGRESS"); // rejeitado antes do claim
+  });
+
+  it("9. actionMode 'project' sem payload.projectPlan é rejeitado", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Item", done: false },
+    ]);
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own" }],
+      actionMode: "project",
+    };
+    await expect(endMeeting(meeting.id, payload)).rejects.toThrow(
+      /Informe nome e período/,
+    );
+  });
+});

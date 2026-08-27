@@ -562,7 +562,10 @@ function resolveRecurrenceAnchor(
 }
 
 export async function createTask(
-  input: TaskCreateInput & Partial<Pick<Task, "contractId" | "proposalId">>,
+  input: TaskCreateInput &
+    Partial<
+      Pick<Task, "contractId" | "proposalId" | "projectPlanId" | "meetingId">
+    >,
   userId?: string,
   spaceOverride?: SpaceId,
 ): Promise<TaskDTO> {

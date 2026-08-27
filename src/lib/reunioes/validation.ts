@@ -51,15 +51,53 @@ const specSchema = z.object({
   mode: z.enum(["own", "group", "ignore"]),
   dueDate: optDate,
   priority: z.preprocess(emptyToUndef, priorityEnum.optional()),
+  title: z.preprocess(emptyToUndef, z.string().trim().max(200).optional()),
+  assigneeId: z.preprocess(emptyToUndef, z.string().trim().max(80).optional()),
+  note: z.preprocess(emptyToUndef, z.string().trim().max(1000).optional()),
+  includeInProjectPlan: z.boolean().optional(),
 });
 
-/** Encerrar a reunião: o que fazer com cada item + tarefa agrupada opcional. */
-export const endMeetingSchema = z.object({
-  specs: z.array(specSchema).max(200),
-  groupTitle: z.preprocess(emptyToUndef, z.string().trim().max(200).optional()),
-  groupDueDate: optDate,
-  groupPriority: z.preprocess(emptyToUndef, priorityEnum.optional()),
+const projectPlanSpecSchema = z.object({
+  name: z.string().trim().min(2, "Informe um nome").max(200),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
 });
+
+/** Encerrar a reunião: o que fazer com cada item + tarefa agrupada opcional +
+ *  plano de projeto opcional (Evolução MyFamily). */
+export const endMeetingSchema = z
+  .object({
+    specs: z.array(specSchema).max(200),
+    groupTitle: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(200).optional(),
+    ),
+    groupDueDate: optDate,
+    groupPriority: z.preprocess(emptyToUndef, priorityEnum.optional()),
+    groupAssigneeId: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(80).optional(),
+    ),
+    actionMode: z.enum(["tasks", "project", "both"]).optional(),
+    projectPlan: projectPlanSpecSchema.optional(),
+  })
+  .refine(
+    (v) =>
+      v.actionMode !== "project" && v.actionMode !== "both"
+        ? true
+        : Boolean(v.projectPlan),
+    {
+      message: "Informe nome e período do plano de projeto.",
+      path: ["projectPlan"],
+    },
+  )
+  .refine(
+    (v) => !v.projectPlan || v.projectPlan.endDate >= v.projectPlan.startDate,
+    {
+      message: "O término não pode ser antes do início.",
+      path: ["projectPlan", "endDate"],
+    },
+  );
 
 const questionSchema = z.object({
   id: z.string().trim().min(1).max(80),

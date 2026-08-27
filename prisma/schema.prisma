@@ -736,6 +736,17 @@ model Task {
   // segura: se um dia existir uma entidade Project genérica pra esses
   // espaços, os valores distintos aqui viram o backfill natural.
   projectName         String?
+  // Plano de projeto gerado a partir de uma Reunião (Evolução Reuniões
+  // MyFamily) — soft-FK pro novo model `ProjectPlan` abaixo, mesmo padrão de
+  // contractId/proposalId/dealId (sem @relation Prisma, não único: N
+  // tarefas por plano). Quando presente, `projectName` também é preenchido
+  // com `ProjectPlan.name` pra manter o agrupamento visível nos lugares que
+  // já leem `projectName` (card do Kanban, filtros), sem exigir UI nova.
+  projectPlanId       String?
+  // Reunião de origem desta tarefa ("Gerar ações da reunião" — Evolução
+  // MyFamily), soft-FK igual às demais origens automáticas acima. Não
+  // único: uma reunião pode gerar N tarefas (itens "own"/"group").
+  meetingId           String?
   // Quando a tarefa efetivamente entrou em andamento pela 1ª vez (saiu do
   // status inicial do Kanban do espaço) — nunca sobrescrito depois (mesmo
   // padrão de won't-overwrite do checklist.completedAt). null = nunca saiu
@@ -758,6 +769,8 @@ model Task {
   @@index([proposalId])
   @@index([dealId])
   @@index([tenantId, space, type, status])
+  @@index([projectPlanId])
+  @@index([meetingId])
 }
 
 enum TaskType {
@@ -3298,6 +3311,31 @@ enum MeetingStatus {
   IN_PROGRESS // reunião em andamento (sala aberta)
   ENDED // encerrada (tarefas geradas)
   CANCELLED // descartada
+}
+
+// Plano de projeto gerado ao encerrar uma Reunião ("Gerar ações da reunião"
+// → Criar planejamento de projeto/Ambos). Deliberadamente PEQUENO: só
+// nome+período. Não é o Kanban de Projetos de engenharia solar (model
+// `Project`, flow/stage/serviceType/concessionária — outro domínio,
+// showProjects=true) nem o duplica; as tarefas do plano continuam sendo
+// `Task` normais (Task.projectPlanId), aparecendo no board de Tarefas de
+// sempre. `meetingId @unique` é a mesma técnica de defesa em profundidade de
+// Ticket.taskId/Task.ticketId: garante no banco que uma reunião nunca gera 2
+// planos, mesmo se o advisory lock em endMeeting falhar por algum motivo.
+model ProjectPlan {
+  id          String    @id @default(cuid())
+  tenantId    String    @default("leadforge")
+  space       String
+  meetingId   String    @unique
+  name        String
+  startDate   DateTime
+  endDate     DateTime
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([tenantId, space])
 }
 
 // Template de reunião: perguntas e itens de checklist pré-carregados. Há 3

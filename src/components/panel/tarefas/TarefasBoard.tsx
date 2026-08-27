@@ -660,6 +660,7 @@ export function TarefasBoard({
             showClients={space.showClients}
             showAssignee={space.showAssignee}
             showTaskCategoryFields={space.showTaskCategoryFields}
+            showTaskDateShortcuts={space.showTaskDateShortcuts}
             currentUserId={currentUserId}
             currentUserName={currentUserName}
             space={space.id}
@@ -693,6 +694,7 @@ export function TarefasBoard({
             showClients={space.showClients}
             showAssignee={space.showAssignee}
             showTaskCategoryFields={space.showTaskCategoryFields}
+            showTaskDateShortcuts={space.showTaskDateShortcuts}
             currentUserId={currentUserId}
             currentUserName={currentUserName}
             space={space.id}

@@ -99,6 +99,18 @@ export interface SpaceConfig {
    *  Default `true` quando ausente — os dois campos já são opcionais no
    *  schema, então omitir aqui não afeta nenhum outro espaço. */
   showTaskCategoryFields?: boolean;
+  /** Exibe atalhos de prazo (Hoje/Amanhã/3/5/7/15 dias/Personalizado) perto
+   *  do campo "Prazo" do formulário de tarefa — mesmo componente
+   *  (DateShortcuts) e presets usados no encerramento de reunião e no
+   *  planejamento de projeto. Default `false`/ausente — o campo continua só
+   *  o `<input type="date">` de sempre nos demais espaços. */
+  showTaskDateShortcuts?: boolean;
+  /** Exibe, na tela de encerrar reunião, a ação "Gerar ações da reunião"
+   *  (criar tarefas / planejamento de projeto / ambos — com atalhos de
+   *  prazo, responsável e observação por item). Default `false`/ausente —
+   *  os demais espaços continuam com a tela de encerramento atual, sem
+   *  nenhuma mudança de comportamento. */
+  showMeetingProjectPlanning?: boolean;
   /** Exibe a aba "Planejamento" (contas a pagar agrupadas por mês). */
   showBillPlanning?: boolean;
   /** Troca o Dashboard (visão geral) padrão de Tarefas/Projetos por uma visão
@@ -263,6 +275,8 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showJourney: true,
     showAssignee: true,
     showTaskCategoryFields: false,
+    showTaskDateShortcuts: true,
+    showMeetingProjectPlanning: true,
     showTickets: true,
     ticketsCustomDomain: "chamados.myfamilybrasil.com.br",
     showFiles: true,

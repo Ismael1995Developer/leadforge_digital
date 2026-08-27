@@ -136,6 +136,9 @@ interface TarefaFormProps {
   statusOptions: KanbanColumn[];
   showClients?: boolean;
   showAssignee?: boolean;
+  /** Exibe os campos "Categoria" e "Departamento". Default `true`; desligado
+   *  em espaços operacionais sem essa classificação (ex.: MyFamily). */
+  showTaskCategoryFields?: boolean;
   /** Usuário logado — vira o responsável padrão ao criar (ex.: MyFamily, onde
    *  o responsável é sempre quem está operando). */
   currentUserId?: string;
@@ -170,6 +173,7 @@ export function TarefaForm({
   statusOptions,
   showClients = true,
   showAssignee = false,
+  showTaskCategoryFields = true,
   currentUserId,
   currentUserName,
   space,
@@ -479,41 +483,51 @@ export function TarefaForm({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div>
-          <label className={labelCls} htmlFor="category">
-            Categoria
-          </label>
-          <select id="category" className={inputCls} {...register("category")}>
-            <option value="" className="bg-navy-950">
-              Sem categoria
-            </option>
-            {TASK_CATEGORIES.map((c) => (
-              <option key={c} value={c} className="bg-navy-950">
-                {TASK_CATEGORY_LABELS[c]}
+      <div
+        className={`grid grid-cols-1 gap-4 ${showTaskCategoryFields ? "sm:grid-cols-3" : "sm:grid-cols-1"}`}
+      >
+        {showTaskCategoryFields && (
+          <div>
+            <label className={labelCls} htmlFor="category">
+              Categoria
+            </label>
+            <select
+              id="category"
+              className={inputCls}
+              {...register("category")}
+            >
+              <option value="" className="bg-navy-950">
+                Sem categoria
               </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="departamento">
-            Departamento
-          </label>
-          <select
-            id="departamento"
-            className={inputCls}
-            {...register("departamento")}
-          >
-            <option value="" className="bg-navy-950">
-              Sem departamento
-            </option>
-            {DEPARTAMENTOS.map((d) => (
-              <option key={d} value={d} className="bg-navy-950">
-                {DEPARTAMENTO_LABELS[d]}
+              {TASK_CATEGORIES.map((c) => (
+                <option key={c} value={c} className="bg-navy-950">
+                  {TASK_CATEGORY_LABELS[c]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {showTaskCategoryFields && (
+          <div>
+            <label className={labelCls} htmlFor="departamento">
+              Departamento
+            </label>
+            <select
+              id="departamento"
+              className={inputCls}
+              {...register("departamento")}
+            >
+              <option value="" className="bg-navy-950">
+                Sem departamento
               </option>
-            ))}
-          </select>
-        </div>
+              {DEPARTAMENTOS.map((d) => (
+                <option key={d} value={d} className="bg-navy-950">
+                  {DEPARTAMENTO_LABELS[d]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div>
           <label className={labelCls} htmlFor="projectName">
             Projeto

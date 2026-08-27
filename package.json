@@ -191,5 +191,14 @@
       "postcss": "$postcss",
       "sharp": "^0.35.3"
     }
+  },
+  "allowScripts": {
+    "@parcel/watcher@2.6.0": true,
+    "@prisma/client@5.22.0": true,
+    "@prisma/engines@5.22.0": true,
+    "esbuild@0.28.1": true,
+    "@swc/core@1.15.47": true,
+    "prisma@5.22.0": true,
+    "unrs-resolver@1.11.1": true
   }
 }

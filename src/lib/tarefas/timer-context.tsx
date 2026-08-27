@@ -249,6 +249,46 @@ export function TaskTimerProvider({
     return () => clearInterval(id);
   }, [hasActive]);
 
+  // Re-sincronização periódica com o servidor: o backend pode fechar uma
+  // sessão sozinho (auto-pausa por jornada — cruzou um break ou o fim do
+  // expediente, ver runTimerAutoPauseSweep) sem avisar este cliente. Sem
+  // isso, o relógio visual continuaria contando uma sessão que já não existe
+  // mais no servidor até um F5 manual. Só roda enquanto há timer local
+  // ativo; o servidor é sempre a fonte da verdade (mesmo padrão da busca
+  // inicial acima), inclusive quando a lista vier vazia — aí é a própria
+  // reconciliação parando o relógio.
+  useEffect(() => {
+    if (!hasActive) return;
+    let cancelled = false;
+    const id = setInterval(() => {
+      void (async () => {
+        const sessions = await fetchActiveSessions();
+        if (cancelled) return;
+        const next: TimerMap = {};
+        for (const s of sessions) {
+          next[s.taskId] = {
+            taskId: s.taskId,
+            title: s.taskTitle,
+            executor: s.executor,
+            startedAt: new Date(s.startedAt).getTime(),
+            baseSeconds: s.baseSeconds,
+          };
+        }
+        sync(next);
+        if (sessions.length > 0) {
+          const nextTotals = { ...totalsRef.current };
+          for (const s of sessions) nextTotals[s.taskId] = s.baseSeconds;
+          totalsRef.current = nextTotals;
+          setTotals(nextTotals);
+        }
+      })();
+    }, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [hasActive, sync]);
+
   const stop = useCallback(
     async (taskId: string): Promise<void> => {
       if (!mapRef.current[taskId]) return;

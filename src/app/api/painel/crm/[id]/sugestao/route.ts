@@ -7,7 +7,12 @@ import { suggestNextAction } from "@/lib/crm/ai/suggestion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// Precisa ser >= OLLAMA_TIMEOUT_MS (default 90s, ver lib/crm/ai/suggestion.ts)
+// + margem — do contrário a plataforma mata a função antes do AbortController
+// interno disparar. Se o hosting tiver um teto de maxDuration menor que este
+// valor (ex.: plano sem Fluid Compute na Vercel), reduza OLLAMA_TIMEOUT_MS
+// para ficar abaixo do teto real, em vez de só mudar este número.
+export const maxDuration = 100;
 
 type Params = { params: Promise<{ id: string }> };
 

@@ -94,6 +94,11 @@ export interface SpaceConfig {
    *  quando o espaço também tiver `showClients`, ou sozinho — ex.: MyFamily,
    *  que não tem carteira de clientes). */
   showAssignee?: boolean;
+  /** Exibe os campos "Categoria" e "Departamento" no formulário de tarefa.
+   *  Espaços operacionais sem essa classificação (ex.: MyFamily) desligam.
+   *  Default `true` quando ausente — os dois campos já são opcionais no
+   *  schema, então omitir aqui não afeta nenhum outro espaço. */
+  showTaskCategoryFields?: boolean;
   /** Exibe a aba "Planejamento" (contas a pagar agrupadas por mês). */
   showBillPlanning?: boolean;
   /** Troca o Dashboard (visão geral) padrão de Tarefas/Projetos por uma visão
@@ -257,6 +262,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showAutomations: false,
     showJourney: true,
     showAssignee: true,
+    showTaskCategoryFields: false,
     showTickets: true,
     ticketsCustomDomain: "chamados.myfamilybrasil.com.br",
     showFiles: true,

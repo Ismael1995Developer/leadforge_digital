@@ -4,7 +4,8 @@
  * reaproveita).
  */
 import { describe, it, expect } from "vitest";
-import { summarizeTaskStatuses, computeAdherencePercent } from "./calc";
+import { summarizeTaskStatuses } from "./calc";
+import { getSpace, type SpaceId } from "@/lib/spaces/config";
 
 describe("summarizeTaskStatuses", () => {
   it("soma concluídas pelos status 'done' do espaço, cancelada à parte, em andamento é o resto", () => {
@@ -40,16 +41,33 @@ describe("summarizeTaskStatuses", () => {
   });
 });
 
-describe("computeAdherencePercent", () => {
-  it("executado igual ao estimado → 100%", () => {
-    expect(computeAdherencePercent(3600, 3600)).toBe(100);
-  });
+// Regressão (auditoria de KPIs MyFamily): `summarizeTaskStatuses` é a mesma
+// função reaproveitada por `dashboard/kpis.ts` (getTaskKpis) pra QUALQUER
+// espaço com board de Task — não só MyFamily. Estes casos usam o board REAL
+// (`getSpace(...).board`) de Marketing e Particular pra provar que a fórmula
+// compartilhada generaliza, sem precisar de Postgres (Solar usa `Project`/
+// `getProjectKpis`, uma função separada que não foi tocada nesta auditoria —
+// só recebe o mesmo `today` corrigido, já coberto em classify-hours.test.ts).
+describe("summarizeTaskStatuses — regressão com o board real de outros espaços", () => {
+  it.each(["marketing", "particular"] as const)(
+    "%s: done/cancelled/inProgress batem com o board real do espaço (getSpace)",
+    (spaceId: SpaceId) => {
+      const space = getSpace(spaceId);
+      const activeStatus = space.board.columns.find(
+        (c) => !space.board.doneStatuses.includes(c.status),
+      )!.status;
 
-  it("sem estimativas (0) → null, nunca divide por zero", () => {
-    expect(computeAdherencePercent(0, 500)).toBeNull();
-  });
+      const result = summarizeTaskStatuses(
+        [
+          { status: space.board.doneStatuses[0], _count: { _all: 3 } },
+          { status: "CANCELLED", _count: { _all: 1 } },
+          { status: activeStatus, _count: { _all: 2 } },
+        ],
+        space.board.doneStatuses,
+        6,
+      );
 
-  it("executado acima do estimado → percentual > 100, arredondado", () => {
-    expect(computeAdherencePercent(1000, 1250)).toBe(125);
-  });
+      expect(result).toEqual({ done: 3, cancelled: 1, inProgress: 2 });
+    },
+  );
 });

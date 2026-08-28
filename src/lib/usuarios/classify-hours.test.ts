@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   classifyHumanSeconds,
   evaluateScheduleWindow,
+  todayDateOnlyUtc,
   type ScheduleSnapshot,
 } from "./classify-hours";
 
@@ -282,5 +283,82 @@ describe("evaluateScheduleWindow — Fase 10 (monitor de atividade)", () => {
     } finally {
       process.env.TZ = originalTz;
     }
+  });
+});
+
+describe("todayDateOnlyUtc — corte 'antes de hoje' pra tarefa/planejamento atrasado", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("1. às 23:50 BRT (ainda dia 10), 'hoje' é 10/03 — codificado como UTC-meia-noite de 10/03, igual dueDate", () => {
+    // "agora" = 2026-03-10 23:50 BRT = 2026-03-11T02:50:00Z
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-11T02:50:00.000Z"));
+
+    const result = todayDateOnlyUtc(SP_TZ);
+
+    // Sem a correção de fuso na PARTE "qual dia é hoje", um host em UTC leria
+    // "hoje" como 11/03 (1 dia adiantado do BRT real nesse instante).
+    expect(result.toISOString()).toBe("2026-03-10T00:00:00.000Z");
+  });
+
+  it("2. logo após a virada (00:05 BRT) já é o novo dia", () => {
+    // "agora" = 2026-03-11 00:05 BRT = 2026-03-11T03:05:00Z
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-11T03:05:00.000Z"));
+
+    const result = todayDateOnlyUtc(SP_TZ);
+
+    expect(result.toISOString()).toBe("2026-03-11T00:00:00.000Z");
+  });
+
+  it("3. independe do TZ do processo/container (mesmo instante, TZ do host mudado, mesmo resultado)", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-11T02:50:00.000Z")); // 23:50 BRT (10/03)
+
+    const originalTz = process.env.TZ;
+    try {
+      process.env.TZ = "UTC";
+      expect(todayDateOnlyUtc(SP_TZ).toISOString()).toBe(
+        "2026-03-10T00:00:00.000Z",
+      );
+
+      process.env.TZ = "Pacific/Kiritimati"; // UTC+14, extremo oposto
+      expect(todayDateOnlyUtc(SP_TZ).toISOString()).toBe(
+        "2026-03-10T00:00:00.000Z",
+      );
+    } finally {
+      process.env.TZ = originalTz;
+    }
+  });
+
+  it("4. tarefa com prazo HOJE não é atrasada; prazo ONTEM já é (mesma convenção UTC-pura de dueDate)", () => {
+    // "agora" = 2026-03-10 22:00 BRT — perto da meia-noite, o caso que
+    // motivou o bug (host em UTC já estaria em 11/03 nesse instante).
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-11T01:00:00.000Z"));
+
+    const cutoff = todayDateOnlyUtc(SP_TZ).getTime();
+    const dueToday = new Date("2026-03-10T00:00:00.000Z").getTime(); // dueDate "pura", meia-noite UTC
+    const dueYesterday = new Date("2026-03-09T00:00:00.000Z").getTime();
+
+    expect(dueToday < cutoff).toBe(false); // hoje não é "antes de hoje"
+    expect(dueYesterday < cutoff).toBe(true); // ontem é
+  });
+
+  it("5. um host em BRT (fuso deste próprio processo, ver dev sandbox) não introduz o offset de 3h que 'zonedTimeToUtc(0h)' introduziria", () => {
+    // Regressão específica: uma implementação ingênua que devolvesse meia-
+    // noite BRT COMO INSTANTE (zonedTimeToUtc(y,m,d,0,tz) = 03:00Z) marcaria
+    // uma tarefa com prazo HOJE como atrasada o dia inteiro, mesmo sem
+    // qualquer confusão de "qual dia é hoje".
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-10T15:00:00.000Z")); // meio da tarde BRT, sem ambiguidade de dia
+
+    const cutoff = todayDateOnlyUtc(SP_TZ);
+    const dueToday = new Date("2026-03-10T00:00:00.000Z");
+
+    expect(cutoff.toISOString()).toBe("2026-03-10T00:00:00.000Z");
+    expect(dueToday.getTime() < cutoff.getTime()).toBe(false);
   });
 });

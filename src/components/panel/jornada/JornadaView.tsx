@@ -20,7 +20,7 @@ import {
   AlarmClockOff,
   Target,
 } from "lucide-react";
-import { fmtDuration } from "@/lib/tarefas/time";
+import { fmtDuration, computeAdherencePercent } from "@/lib/tarefas/time";
 import {
   TASK_STATUS_LABELS,
   EXECUTOR_LABELS,
@@ -80,6 +80,15 @@ function startOfWeek(base: Date): Date {
   const dow = (d.getDay() + 6) % 7; // segunda = 0
   d.setDate(d.getDate() - dow);
   return d;
+}
+
+/** "2026-08-24" → "24/08/2026" — mesma formatação (e mesma limitação: só
+ *  reformata a string, sem tocar fuso) do `fmtDate` privado de
+ *  `lib/jornada/report.ts`; `from`/`to` aqui já são "YYYY-MM-DD" puro. */
+function fmtDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
 }
 
 type Preset = "hoje" | "semana" | "mes" | "custom";
@@ -148,13 +157,22 @@ function Kpi({
 }
 
 /** Barras empilhadas humano × assistido por dia. */
-function DayChart({ days }: { days: JornadaDay[] }) {
+function DayChart({
+  days,
+  emptyMessage,
+}: {
+  days: JornadaDay[];
+  /** Mensagem quando não há apontamento no período — já traz o nome da
+   *  pessoa/equipe filtrada (ver `journeyEmptyMessage` no componente pai),
+   *  nunca um texto genérico que esconda QUEM foi consultado. */
+  emptyMessage: string;
+}) {
   const max = Math.max(1, ...days.map((d) => d.totalSeconds));
   const hasData = days.some((d) => d.totalSeconds > 0);
   if (!hasData) {
     return (
       <p className="py-6 text-center text-xs text-navy-100/30">
-        Sem tempo registrado neste período.
+        {emptyMessage}
       </p>
     );
   }
@@ -288,10 +306,9 @@ export function JornadaView({
     ? (team.find((t) => t.id === selectedUser)?.name ?? "")
     : currentUserName;
 
-  const adherence =
-    data && data.estimatedSeconds > 0
-      ? (data.totalSeconds / data.estimatedSeconds) * 100
-      : null;
+  const adherence = data
+    ? computeAdherencePercent(data.estimatedSeconds, data.totalSeconds)
+    : null;
 
   // Nome de quem é o relatório (consolidado quando admin não filtra ninguém).
   // Consolidado mostra "Equipe <espaço>" (ex.: "Equipe MyFamily") em vez de um
@@ -309,6 +326,16 @@ export function JornadaView({
     kindLabel: inferReportKind(from, to),
     spaceName: space.name,
   };
+
+  // UX: deixa explícito na tela QUEM/QUAL período está sendo visualizado —
+  // mesmo estado de sempre (isAdmin/selectedUser/reportPersonName/from/to),
+  // nenhum estado novo. "da Equipe X" vs "para Fulano" porque
+  // `reportPersonName` já vem como "Equipe <espaço>" no consolidado.
+  const isConsolidated = isAdmin && !selectedUser;
+  const journeyPeriodLabel = `${reportPersonName} · ${fmtDate(from)} a ${fmtDate(to)}`;
+  const journeyEmptyMessage = `Nenhum apontamento de jornada ${
+    isConsolidated ? "da" : "para"
+  } ${reportPersonName} neste período.`;
 
   const downloadReport = () => {
     if (!data) return;
@@ -470,7 +497,7 @@ export function JornadaView({
           onClick={downloadReport}
           disabled={!data}
           className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-          title="Baixar relatório do período (HTML/imprimível)"
+          title={`Baixar relatório de ${journeyPeriodLabel}`}
         >
           <Download className="h-3.5 w-3.5" />
           Baixar relatório
@@ -483,7 +510,7 @@ export function JornadaView({
           }}
           disabled={!data}
           className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-          title="Enviar o relatório do período por e-mail"
+          title={`Enviar por e-mail o relatório de ${journeyPeriodLabel}`}
         >
           <Mail className="h-3.5 w-3.5" />
           Enviar por e-mail
@@ -501,7 +528,8 @@ export function JornadaView({
         <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
           <span className="text-xs text-navy-100/60">
             Relatório {reportMeta.kindLabel.toLowerCase()} de{" "}
-            <span className="font-medium text-white">{reportPersonName}</span> →
+            <span className="font-medium text-white">{journeyPeriodLabel}</span>{" "}
+            →
           </span>
           <input
             type="email"
@@ -585,7 +613,7 @@ export function JornadaView({
             />
             <Kpi
               label="Estimado × executado"
-              value={adherence == null ? "—" : `${Math.round(adherence)}%`}
+              value={adherence == null ? "—" : `${adherence}%`}
               icon={Gauge}
               accent={
                 adherence == null
@@ -764,11 +792,14 @@ export function JornadaView({
 
           {/* Evolução diária */}
           <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-            <h2 className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-white">
+            <h2 className="mb-1 inline-flex items-center gap-2 text-sm font-semibold text-white">
               <BarChart3 className="h-4 w-4 text-orange-300" />
               Evolução diária
             </h2>
-            <DayChart days={data.byDay} />
+            <p className="mb-3 text-[11px] text-navy-100/40">
+              {journeyPeriodLabel}
+            </p>
+            <DayChart days={data.byDay} emptyMessage={journeyEmptyMessage} />
           </div>
 
           {/* Tabela por tarefa */}

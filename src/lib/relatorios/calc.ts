@@ -32,17 +32,6 @@ export function summarizeTaskStatuses(
   return { done, cancelled, inProgress: total - done - cancelled };
 }
 
-/** `executado / estimado * 100`, arredondado — null sem estimativas (nunca
- *  divide por zero). */
-export function computeAdherencePercent(
-  estimatedSeconds: number,
-  trackedSeconds: number,
-): number | null {
-  return estimatedSeconds > 0
-    ? Math.round((trackedSeconds / estimatedSeconds) * 100)
-    : null;
-}
-
 /** Duração em dias corridos, inclusive (fim - início + 1 dia). */
 export function planDurationDays(startDate: Date, endDate: Date): number {
   return Math.round((endDate.getTime() - startDate.getTime()) / DAY_MS) + 1;

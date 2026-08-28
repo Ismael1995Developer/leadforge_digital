@@ -22,7 +22,9 @@ import {
 } from "@/lib/projetos/config";
 import { DEAL_STAGE_LABELS, type DealStage } from "@/lib/crm/types";
 import { endOfToday, type DashboardKpiRange } from "./dateRange";
-import { startOfDay } from "@/lib/shared/dates";
+import { todayDateOnlyUtc } from "@/lib/usuarios/classify-hours";
+import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
+import { summarizeTaskStatuses } from "@/lib/relatorios/calc";
 
 export type { DashboardRangePreset, DashboardKpiRange } from "./dateRange";
 export { resolveDashboardRange } from "./dateRange";
@@ -51,7 +53,7 @@ function zero<T extends string>(keys: T[]): Record<T, number> {
 async function getTaskKpis(
   spaceId: string,
   inactive: TaskStatus[],
-  done: TaskStatus[],
+  doneStatuses: TaskStatus[],
   today: Date,
 ) {
   const taskBase: Prisma.TaskWhereInput = {
@@ -60,27 +62,31 @@ async function getTaskKpis(
     deletedAt: null,
   };
 
-  const [statusGroups, priorityGroups, doneCount, overdueCount] =
-    await Promise.all([
-      prisma.task.groupBy({
-        by: ["status"],
-        where: taskBase,
-        _count: { _all: true },
-      }),
-      prisma.task.groupBy({
-        by: ["priority"],
-        where: { ...taskBase, status: { notIn: inactive } },
-        _count: { _all: true },
-      }),
-      prisma.task.count({ where: { ...taskBase, status: { in: done } } }),
-      prisma.task.count({
-        where: {
-          ...taskBase,
-          status: { notIn: inactive },
-          dueDate: { lt: today },
-        },
-      }),
-    ]);
+  // done/active vêm de UM groupBy(status) via `summarizeTaskStatuses`
+  // (lib/relatorios/calc.ts) — mesma fórmula do relatório de Tarefas, e sem a
+  // query separada de `count(status in done)` que existia antes aqui (a
+  // mesma informação já está em statusGroups).
+  const [statusGroups, priorityGroups, overdueCount] = await Promise.all([
+    prisma.task.groupBy({
+      by: ["status"],
+      where: taskBase,
+      _count: { _all: true },
+    }),
+    prisma.task.groupBy({
+      by: ["priority"],
+      where: { ...taskBase, status: { notIn: inactive } },
+      _count: { _all: true },
+    }),
+    // "Atrasada" = ativa E prazo ANTES de hoje (`today` já é meia-noite de
+    // hoje — ver getDashboardKpis) — nunca conta tarefa de hoje como atrasada.
+    prisma.task.count({
+      where: {
+        ...taskBase,
+        status: { notIn: inactive },
+        dueDate: { lt: today },
+      },
+    }),
+  ]);
 
   const byStatus = zero(TASK_STATUSES);
   for (const g of statusGroups) byStatus[g.status] = g._count._all;
@@ -88,13 +94,16 @@ async function getTaskKpis(
   const byPriority = zero(PRIORITIES_ORDER);
   for (const g of priorityGroups) byPriority[g.priority] = g._count._all;
 
-  const active = statusGroups
-    .filter((g) => !inactive.includes(g.status))
-    .reduce((sum, g) => sum + g._count._all, 0);
+  const total = statusGroups.reduce((sum, g) => sum + g._count._all, 0);
+  const { done, inProgress: active } = summarizeTaskStatuses(
+    statusGroups,
+    doneStatuses,
+    total,
+  );
 
   return {
     active,
-    done: doneCount,
+    done,
     overdue: overdueCount,
     byStatus,
     byPriority,
@@ -158,7 +167,11 @@ async function getProjectKpis(spaceId: string, today: Date) {
 export async function getDashboardKpis(): Promise<DashboardKpis> {
   const space = await getActiveSpace();
 
-  const today = startOfDay();
+  // "Hoje" resolvido em America/Sao_Paulo (nunca a hora local do processo —
+  // container roda em UTC em produção) e codificado como data pura em UTC,
+  // igual `Task.dueDate`/`Project.dueDate` — fonte única do corte "atrasado",
+  // igual à usada em lib/relatorios (tarefas/planejamentos).
+  const today = todayDateOnlyUtc(DEFAULT_TIMEZONE);
 
   const clientBase: Prisma.ClientWhereInput = {
     tenantId: TENANT_ID,

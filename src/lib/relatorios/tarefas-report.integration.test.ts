@@ -1,0 +1,272 @@
+/**
+ * Teste de INTEGRAÇÃO contra o Postgres real de desenvolvimento — mesma
+ * exceção documentada em `../tarefas/repository.timer.integration.test.ts`.
+ *
+ * Auditoria de divergência de KPIs (Dashboard/Relatórios MyFamily): prova
+ * que "atrasada" nunca conta tarefa com prazo HOJE (bug encontrado: o
+ * relatório usava `endOfToday()`, um dia adiantado demais — ver
+ * classify-hours.test.ts pro caso mais extremo, perto da meia-noite) e que
+ * o filtro de período/usuário/prioridade funciona sobre dados reais.
+ *
+ * Como rodar localmente:
+ *   docker compose -f docker-compose.dev.yml up -d postgres
+ *   npx prisma migrate deploy
+ *   npm run test -- relatorios/tarefas-report.integration
+ */
+
+import { randomUUID } from "crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
+// `getTarefasReport` chama `getActiveSpace()` (não `getActiveSpaceId()`
+// direto, diferente de jornada/repository.ts) — `getActiveSpace` resolve
+// `cookies()` internamente pela SUA PRÓPRIA referência de módulo, então
+// mockar só `getActiveSpaceId` não basta (o binding interno não muda);
+// precisa mockar `getActiveSpace` também, devolvendo o config real via
+// `getSpace` (puro, sem I/O).
+vi.mock("@/lib/spaces/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+  const { getSpace } = await import("@/lib/spaces/config");
+  return {
+    ...actual,
+    getActiveSpaceId: vi.fn().mockResolvedValue("myfamily"),
+    getActiveSpace: vi.fn().mockResolvedValue(getSpace("myfamily")),
+  };
+});
+
+import { prisma } from "@/lib/prisma";
+import { getActiveSpaceId, getActiveSpace } from "@/lib/spaces/server";
+import { getSpace } from "@/lib/spaces/config";
+import { todayDateOnlyUtc } from "@/lib/usuarios/classify-hours";
+import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
+import { computeAdherencePercent } from "@/lib/tarefas/time";
+import { getTarefasReport } from "./tarefas-report";
+
+beforeEach(() => {
+  vi.mocked(getActiveSpaceId).mockResolvedValue("myfamily");
+  vi.mocked(getActiveSpace).mockResolvedValue(getSpace("myfamily"));
+});
+
+const TENANT_ID = "leadforge";
+const SPACE = "myfamily";
+
+const createdTaskIds: string[] = [];
+const createdUserIds: string[] = [];
+
+/** "Hoje"/"ontem"/"amanhã" (data pura, meia-noite UTC — mesma convenção de
+ *  `Task.dueDate`) a partir do relógio real, mas resolvido em BRT — nunca
+ *  `new Date()` puro (ver nota em jornada/repository.integration.test.ts). */
+const TODAY = todayDateOnlyUtc(DEFAULT_TIMEZONE);
+const YESTERDAY = new Date(TODAY.getTime() - 24 * 60 * 60 * 1000);
+const TOMORROW = new Date(TODAY.getTime() + 24 * 60 * 60 * 1000);
+
+async function createUser(name: string) {
+  const user = await prisma.user.create({
+    data: {
+      email: `relatorios-tarefas-${randomUUID()}@example.com`,
+      password: "hash-de-teste-nao-real",
+      name,
+      role: "colaborador",
+      spaces: [SPACE],
+    },
+  });
+  createdUserIds.push(user.id);
+  return user;
+}
+
+interface TaskOverrides {
+  dueDate?: Date | null;
+  status?: "TODO" | "IN_PROGRESS" | "REVIEW" | "DONE" | "CANCELLED";
+  assigneeId?: string | null;
+  priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+  estimatedMinutes?: number | null;
+  trackedSeconds?: number;
+  createdAt?: Date;
+}
+
+async function createTask(overrides: TaskOverrides = {}) {
+  const task = await prisma.task.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      title: `Tarefa relatório ${randomUUID()}`,
+      dueDate: overrides.dueDate,
+      status: overrides.status ?? "TODO",
+      assigneeId: overrides.assigneeId,
+      priority: overrides.priority ?? "MEDIUM",
+      estimatedMinutes: overrides.estimatedMinutes,
+      trackedSeconds: overrides.trackedSeconds ?? 0,
+    },
+  });
+  if (overrides.createdAt) {
+    await prisma.task.update({
+      where: { id: task.id },
+      data: { createdAt: overrides.createdAt },
+    });
+  }
+  createdTaskIds.push(task.id);
+  return task;
+}
+
+afterEach(async () => {
+  const taskIds = createdTaskIds.splice(0);
+  if (taskIds.length) {
+    await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
+  }
+  const userIds = createdUserIds.splice(0);
+  for (const id of userIds) {
+    await prisma.user.delete({ where: { id } }).catch(() => {});
+  }
+  vi.restoreAllMocks();
+});
+
+/** Período amplo o bastante pra cobrir qualquer `createdAt` de teste (as
+ *  tasks são criadas "agora"); a asserção real está nos números, não no
+ *  tamanho do período. */
+function wideRange() {
+  const from = new Date(Date.now() - 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const to = new Date(Date.now() + 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  return { from, to };
+}
+
+/**
+ * Relatório restrito a UM usuário dedicado (criado por `createUser`, id
+ * `randomUUID` fresco) — isolamento real contra corrida entre arquivos, não
+ * "antes/depois": `myfamily` é compartilhado por outros arquivos desta
+ * auditoria (`jornada/repository.dayseries.integration`,
+ * `relatorios/planejamentos-report.integration`), rodando em paralelo contra
+ * o mesmo Postgres. Nenhuma fixture de outro teste pode ter `assigneeId`
+ * igual ao usuário deste teste, então o valor absoluto é sempre exato.
+ */
+function reportForUser(userId: string) {
+  return getTarefasReport({
+    ...wideRange(),
+    assigneeId: userId,
+    page: 1,
+    pageSize: 20,
+  });
+}
+
+describe("getTarefasReport — 'atrasada' nunca conta prazo de hoje (regressão do bug encontrado)", () => {
+  it("1. tarefa ativa com prazo HOJE não é atrasada", async () => {
+    const user = await createUser("Fixture 1");
+    await createTask({ dueDate: TODAY, status: "TODO", assigneeId: user.id });
+
+    const report = await reportForUser(user.id);
+
+    expect(report.overdue).toBe(0);
+  });
+
+  it("2. tarefa ativa com prazo ONTEM é atrasada", async () => {
+    const user = await createUser("Fixture 2");
+    await createTask({
+      dueDate: YESTERDAY,
+      status: "TODO",
+      assigneeId: user.id,
+    });
+
+    const report = await reportForUser(user.id);
+
+    expect(report.overdue).toBe(1);
+  });
+
+  it("3. tarefa ATRASADA mas já CONCLUÍDA não conta como atrasada", async () => {
+    const user = await createUser("Fixture 3");
+    await createTask({
+      dueDate: YESTERDAY,
+      status: "DONE",
+      assigneeId: user.id,
+    });
+
+    const report = await reportForUser(user.id);
+
+    expect(report.overdue).toBe(0);
+    expect(report.done).toBe(1);
+  });
+
+  it("4. tarefa com prazo AMANHÃ não é atrasada", async () => {
+    const user = await createUser("Fixture 4");
+    await createTask({
+      dueDate: TOMORROW,
+      status: "TODO",
+      assigneeId: user.id,
+    });
+
+    const report = await reportForUser(user.id);
+
+    expect(report.overdue).toBe(0);
+  });
+});
+
+describe("getTarefasReport — filtros e agregados sobre dados reais", () => {
+  it("5. filtro de usuário (responsável) restringe ao conjunto certo", async () => {
+    const alice = await createUser("Alice Teste");
+    const bob = await createUser("Bob Teste");
+    await createTask({ assigneeId: alice.id });
+    await createTask({ assigneeId: bob.id });
+    await createTask({ assigneeId: bob.id });
+
+    const aliceReport = await reportForUser(alice.id);
+    const bobReport = await reportForUser(bob.id);
+
+    expect(aliceReport.totalCreated).toBe(1);
+    expect(bobReport.totalCreated).toBe(2);
+  });
+
+  it("6. filtro de período (createdAt) exclui tarefa criada fora do range", async () => {
+    const user = await createUser("Fixture 6");
+    // Fora do range: criada há 40 dias.
+    const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    await createTask({ createdAt: oldDate, assigneeId: user.id });
+    // Dentro do range.
+    await createTask({ assigneeId: user.id });
+
+    const report = await reportForUser(user.id);
+
+    expect(report.totalCreated).toBe(1);
+  });
+
+  it("7. estimado × executado: soma Task.estimatedMinutes/trackedSeconds do conjunto filtrado, percentual correto", async () => {
+    const user = await createUser("Fixture 7");
+    await createTask({
+      estimatedMinutes: 60,
+      trackedSeconds: 1800,
+      assigneeId: user.id,
+    }); // 30min de 1h = 50%
+    await createTask({
+      estimatedMinutes: 60,
+      trackedSeconds: 1800,
+      assigneeId: user.id,
+    });
+
+    const report = await reportForUser(user.id);
+
+    expect(report.estimatedSeconds).toBe(2 * 60 * 60);
+    expect(report.trackedSeconds).toBe(3600);
+    expect(report.adherencePercent).toBe(50);
+    // Mesma fórmula compartilhada usada pelo report — nunca duas contas
+    // divergentes pra "estimado × executado" (ver lib/tarefas/time.ts).
+    expect(
+      computeAdherencePercent(report.estimatedSeconds, report.trackedSeconds),
+    ).toBe(report.adherencePercent);
+  });
+
+  it("8. done/inProgress/cancelled batem com o status real de cada tarefa (mesma fórmula de dashboard/kpis.ts)", async () => {
+    const user = await createUser("Fixture 8");
+    await createTask({ status: "DONE", assigneeId: user.id });
+    await createTask({ status: "CANCELLED", assigneeId: user.id });
+    await createTask({ status: "TODO", assigneeId: user.id });
+    await createTask({ status: "IN_PROGRESS", assigneeId: user.id });
+
+    const report = await reportForUser(user.id);
+
+    expect(report.totalCreated).toBe(4);
+    expect(report.done).toBe(1);
+    expect(report.cancelled).toBe(1);
+    expect(report.inProgress).toBe(2);
+  });
+});

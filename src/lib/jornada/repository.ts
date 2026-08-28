@@ -10,6 +10,10 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSchedule, getSchedules } from "@/lib/usuarios/repository";
 import { DEFAULT_TIMEZONE, defaultSchedule } from "@/lib/usuarios/schedule";
 import { zonedTimeToUtc, dayKeyInZone } from "@/lib/usuarios/classify-hours";
+import {
+  parseDateStr as parseDateParts,
+  nextDateStr,
+} from "@/lib/shared/dates";
 import type { WorkScheduleDTO } from "@/lib/usuarios/types";
 import { EXECUTORS, type Executor } from "@/lib/tarefas/types";
 import {
@@ -68,26 +72,6 @@ const HUMAN: Executor = "HUMAN";
  * enquanto a operação é America/Sao_Paulo (ver auditoria Fase 9.1).
  */
 const TIMEZONE_WIDEN_MS = 26 * 60 * 60 * 1000;
-
-function parseDateParts(dateStr: string): {
-  year: number;
-  month: number;
-  day: number;
-} {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  return { year, month, day };
-}
-
-/** Dia seguinte a `dateStr` (YYYY-MM-DD) — aritmética pura de calendário em
- *  UTC, nunca a hora local do processo (mesmo problema que motivou trocar
- *  `dayKey`). */
-function nextDateStr(dateStr: string): string {
-  const { year, month, day } = parseDateParts(dateStr);
-  const d = new Date(Date.UTC(year, month - 1, day + 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(
-    d.getUTCDate(),
-  ).padStart(2, "0")}`;
-}
 
 function zeroByExecutor(): Record<Executor, number> {
   return { HUMAN: 0, AI: 0, SYSTEM: 0, MONITORING: 0 };

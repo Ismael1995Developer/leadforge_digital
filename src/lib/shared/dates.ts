@@ -42,6 +42,35 @@ export function toDateInputValue(date: Date): string {
 }
 
 /**
+ * Decompõe uma data "YYYY-MM-DD" em partes numéricas — puro parsing de
+ * string, sem qualquer conversão de fuso. Ponto único para quem precisa
+ * andar em aritmética de calendário UTC a partir de um período (from/to) já
+ * em formato ISO puro — ver `nextDateStr` abaixo.
+ */
+export function parseDateStr(dateStr: string): {
+  year: number;
+  month: number;
+  day: number;
+} {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  return { year, month, day };
+}
+
+/**
+ * Dia seguinte a `dateStr` (YYYY-MM-DD) — aritmética pura de calendário em
+ * UTC, nunca a hora local do processo (que pode rodar num fuso diferente do
+ * período pedido). Usado para montar o limite EXCLUSIVO de um range
+ * (`< nextDateStr(to)`) a partir de datas inclusivas de UI.
+ */
+export function nextDateStr(dateStr: string): string {
+  const { year, month, day } = parseDateStr(dateStr);
+  const d = new Date(Date.UTC(year, month - 1, day + 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    d.getUTCDate(),
+  ).padStart(2, "0")}`;
+}
+
+/**
  * Soma `n` meses ao dia-de-calendário LOCAL de `date` (ano/mês/dia, sem
  * componente de hora/fuso) — reaproveita `addMonths` (shared/recurrence.ts,
  * já usado por Financeiro/Contratos, clampa overflow de mês) em vez de

@@ -90,6 +90,10 @@ export interface SpaceConfig {
   /** Exibe o módulo Reuniões (fluxo de reunião cronometrada com checklist que
    *  vira tarefas). Reutilizável em todos os espaços. */
   showMeetings?: boolean;
+  /** Exibe a aba Relatórios (Jornada/Tarefas/Planejamentos/Reuniões
+   *  consolidados por período — leitura agregada, sem escrita). Reutilizável
+   *  em qualquer espaço; hoje só MyFamily liga. */
+  showReports?: boolean;
   /** Permite vincular um colaborador responsável à tarefa (junto do cliente,
    *  quando o espaço também tiver `showClients`, ou sozinho — ex.: MyFamily,
    *  que não tem carteira de clientes). */
@@ -281,6 +285,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     ticketsCustomDomain: "chamados.myfamilybrasil.com.br",
     showFiles: true,
     showMeetings: true,
+    showReports: true,
     segments: [],
     nav: { home: "Meu Dia", board: "Tarefas" },
     board: {

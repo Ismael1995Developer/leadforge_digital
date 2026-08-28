@@ -53,7 +53,8 @@ export async function POST(req: NextRequest) {
     const dto = await getJornada(start, end, targetUserId);
     const spaceName = getSpace(await getActiveSpaceId()).name;
     const meta = {
-      personName: personName || (targetUserId ? "Colaborador" : "Equipe"),
+      personName:
+        personName || (targetUserId ? "Colaborador" : `Equipe ${spaceName}`),
       kindLabel: inferReportKind(start, end),
       spaceName,
     };

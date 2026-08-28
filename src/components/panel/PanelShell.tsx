@@ -19,6 +19,7 @@ import {
   Presentation,
   Ticket,
   FolderArchive,
+  FileBarChart2,
   Palette,
   Settings,
   Menu,
@@ -258,6 +259,12 @@ export function PanelShell({
       label: "Reuniões",
       icon: Presentation,
       show: Boolean(space.showMeetings),
+    },
+    {
+      href: "/dashboard/relatorios",
+      label: "Relatórios",
+      icon: FileBarChart2,
+      show: Boolean(space.showReports),
     },
     { href: boardHref, label: space.nav.board, icon: ListTodo, show: true },
     {

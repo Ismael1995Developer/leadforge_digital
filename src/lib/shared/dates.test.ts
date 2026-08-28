@@ -4,6 +4,8 @@ import {
   addDays,
   toDateInputValue,
   addCalendarMonths,
+  parseDateStr,
+  nextDateStr,
 } from "./dates";
 
 describe("startOfDay", () => {
@@ -134,5 +136,44 @@ describe("addCalendarMonths", () => {
     process.env.TZ = "Pacific/Kiritimati";
     const d = addCalendarMonths(new Date(2026, 0, 31), 1);
     expect(toDateInputValue(d)).toBe("2026-02-28");
+  });
+});
+
+describe("parseDateStr", () => {
+  it("decompõe 'YYYY-MM-DD' em partes numéricas", () => {
+    expect(parseDateStr("2026-03-09")).toEqual({
+      year: 2026,
+      month: 3,
+      day: 9,
+    });
+  });
+});
+
+describe("nextDateStr", () => {
+  it("dia seguinte dentro do mesmo mês", () => {
+    expect(nextDateStr("2026-03-09")).toBe("2026-03-10");
+  });
+
+  it("atravessa virada de mês", () => {
+    expect(nextDateStr("2026-03-31")).toBe("2026-04-01");
+  });
+
+  it("atravessa virada de ano", () => {
+    expect(nextDateStr("2026-12-31")).toBe("2027-01-01");
+  });
+
+  it("respeita ano bissexto (29/fev existe em 2028)", () => {
+    expect(nextDateStr("2028-02-28")).toBe("2028-02-29");
+  });
+
+  it("é aritmética de calendário em UTC — nunca a hora local do processo", () => {
+    const ORIGINAL_TZ = process.env.TZ;
+    process.env.TZ = "Pacific/Kiritimati"; // UTC+14
+    try {
+      expect(nextDateStr("2026-03-09")).toBe("2026-03-10");
+    } finally {
+      if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+      else process.env.TZ = ORIGINAL_TZ;
+    }
   });
 });

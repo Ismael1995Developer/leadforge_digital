@@ -1,0 +1,36 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import { getReunioesReport } from "@/lib/relatorios/reunioes-report";
+import { reunioesReportQuerySchema } from "@/lib/relatorios/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/painel/relatorios/reunioes?from&to&status&responsavelId&page&pageSize
+ * Relatório agregado de Reuniões do espaço ativo (mesmo escopo de quem já
+ * enxerga a lista de Reuniões).
+ */
+export async function GET(req: NextRequest) {
+  try {
+    await requireAuth();
+    const { searchParams } = new URL(req.url);
+    const parsed = reunioesReportQuerySchema.safeParse(
+      Object.fromEntries(searchParams),
+    );
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Parâmetros inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+
+    const { from, to, ...rest } = parsed.data;
+    const [start, end] = from <= to ? [from, to] : [to, from];
+    const report = await getReunioesReport({ from: start, to: end, ...rest });
+    return NextResponse.json({ report });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

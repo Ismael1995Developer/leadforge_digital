@@ -111,19 +111,34 @@ function Kpi({
   icon: Icon,
   accent = "text-white",
   hint,
+  subtitle,
 }: {
   label: string;
   value: string;
   icon: React.ElementType;
   accent?: string;
   hint?: React.ReactNode;
+  /** Identifica DE QUEM é este KPI (nome real ou "Equipe <espaço>") — usado
+   *  no card "Jornada humana" para deixar claro o dono do relatório, nunca
+   *  hardcoded. */
+  subtitle?: string;
 }) {
   return (
     <div className="rounded-xl border border-white/10 bg-white/5 p-4">
       <div className="mb-1 flex items-center gap-1.5 text-navy-100/50">
         <Icon className="h-3.5 w-3.5" />
-        <p className="text-xs">{label}</p>
+        <p className="truncate text-xs" title={label}>
+          {label}
+        </p>
       </div>
+      {subtitle && (
+        <p
+          className="mb-0.5 truncate text-[11px] font-medium text-white/80"
+          title={subtitle}
+        >
+          {subtitle}
+        </p>
+      )}
       <p className={`text-xl font-bold ${accent}`}>{value}</p>
       {hint && (
         <div className="mt-0.5 text-[11px] text-navy-100/40">{hint}</div>
@@ -279,10 +294,14 @@ export function JornadaView({
       : null;
 
   // Nome de quem é o relatório (consolidado quando admin não filtra ninguém).
+  // Consolidado mostra "Equipe <espaço>" (ex.: "Equipe MyFamily") em vez de um
+  // "Equipe" genérico — identifica de qual time é o relatório sem hardcode
+  // (reaproveita o nome do espaço ativo, o mesmo já usado no cabeçalho do
+  // relatório em HTML).
   const reportPersonName = isAdmin
     ? selectedUser
       ? (team.find((t) => t.id === selectedUser)?.name ?? "Colaborador")
-      : "Equipe"
+      : `Equipe ${space.name}`
     : currentUserName;
 
   const reportMeta = {
@@ -524,6 +543,7 @@ export function JornadaView({
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi
               label="Jornada humana"
+              subtitle={reportPersonName}
               value={fmtDuration(data.humanSeconds)}
               icon={Clock3}
               accent="text-emerald-300"

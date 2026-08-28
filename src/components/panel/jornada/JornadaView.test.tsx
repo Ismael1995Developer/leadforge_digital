@@ -61,6 +61,15 @@ const SPACE = {
   accent: { text: "text-orange-400", badge: "from-orange-500 to-orange-400" },
 } as unknown as SpaceConfig;
 
+const SPACE_MYFAMILY = {
+  id: "myfamily",
+  name: "MyFamily",
+  accent: {
+    text: "text-emerald-400",
+    badge: "from-emerald-500 to-emerald-400",
+  },
+} as unknown as SpaceConfig;
+
 const SESSIONS: JornadaSession[] = [
   {
     id: "entry-self",
@@ -164,13 +173,53 @@ function jornadaResponse(): JornadaDTO {
   };
 }
 
-function mockFetchImplementation() {
+function mockFetchImplementation(dto: JornadaDTO = jornadaResponse()) {
   fetchMock.mockImplementation(async (url: string) => {
     if (url.startsWith("/api/painel/jornada?")) {
-      return { ok: true, json: async () => ({ jornada: jornadaResponse() }) };
+      return { ok: true, json: async () => ({ jornada: dto }) };
     }
     return { ok: true, json: async () => ({}) };
   });
+}
+
+/** Mesma base de `jornadaResponse()`, mas com período 24–30/08/2026 (o
+ *  período do relatório real citado na auditoria) e `byDay` customizável —
+ *  usado pelos testes de UX abaixo (nome/período visível, mensagem de vazio). */
+function dtoWithDays(byDay: JornadaDTO["byDay"]): JornadaDTO {
+  return {
+    ...jornadaResponse(),
+    from: "2026-08-24",
+    to: "2026-08-30",
+    byDay,
+  };
+}
+
+async function renderJornadaWith(
+  dto: JornadaDTO,
+  props: Partial<{
+    space: SpaceConfig;
+    currentUserId: string;
+    currentUserName: string;
+    currentUserEmail: string;
+    isAdmin: boolean;
+  }> = {},
+) {
+  mockFetchImplementation(dto);
+  render(
+    <JornadaView
+      space={SPACE}
+      currentUserId="user-1"
+      currentUserName="Colaborador Logado"
+      currentUserEmail="colaborador@example.com"
+      isAdmin={false}
+      {...props}
+    />,
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: /Evolução diária/ }),
+    ).toBeInTheDocument(),
+  );
 }
 
 beforeEach(() => {
@@ -297,5 +346,137 @@ describe("JornadaView — lançar horas e correção atualizam a jornada", () =>
       expect(callsAfter).toBe(callsBefore + 1);
     });
     expect(screen.queryByTestId("editar-sessao-modal")).not.toBeInTheDocument();
+  });
+});
+
+// Auditoria "Evolução diária" (Space MyFamily) — a seção precisa deixar
+// explícito QUEM/QUAL período está sendo visualizado, e a mensagem de "sem
+// dados" precisa nomear a pessoa/equipe (nunca um texto genérico que sugira
+// ausência de dado quando na verdade é só outro filtro).
+describe("JornadaView — Evolução diária mostra o filtro visualizado (nome + período)", () => {
+  it("filtro individual: mostra 'Nome · DD/MM/YYYY a DD/MM/YYYY' na seção", async () => {
+    const days = [
+      {
+        date: "2026-08-24",
+        day: 24,
+        humanSeconds: 3600,
+        assistedSeconds: 0,
+        totalSeconds: 3600,
+      },
+      {
+        date: "2026-08-25",
+        day: 25,
+        humanSeconds: 0,
+        assistedSeconds: 0,
+        totalSeconds: 0,
+      },
+    ];
+    await renderJornadaWith(dtoWithDays(days), {
+      currentUserName: "Ismael Correia",
+    });
+
+    const section = screen
+      .getByRole("heading", { name: /Evolução diária/ })
+      .closest("div.rounded-2xl") as HTMLElement;
+    expect(
+      within(section).getByText("Ismael Correia · 24/08/2026 a 30/08/2026"),
+    ).toBeInTheDocument();
+  });
+
+  it("filtro individual sem apontamento: mensagem de vazio nomeia a pessoa, não um texto genérico", async () => {
+    const days = [
+      {
+        date: "2026-08-24",
+        day: 24,
+        humanSeconds: 0,
+        assistedSeconds: 0,
+        totalSeconds: 0,
+      },
+    ];
+    await renderJornadaWith(dtoWithDays(days), {
+      currentUserName: "Ismael Correia",
+    });
+
+    expect(
+      screen.getByText(
+        "Nenhum apontamento de jornada para Ismael Correia neste período.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("consolidado (admin, sem colaborador selecionado): mostra 'Equipe MyFamily' e mensagem de vazio consolidada", async () => {
+    const days = [
+      {
+        date: "2026-08-24",
+        day: 24,
+        humanSeconds: 0,
+        assistedSeconds: 0,
+        totalSeconds: 0,
+      },
+    ];
+    await renderJornadaWith(dtoWithDays(days), {
+      space: SPACE_MYFAMILY,
+      isAdmin: true,
+    });
+
+    expect(
+      screen.getByText("Equipe MyFamily · 24/08/2026 a 30/08/2026"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Nenhum apontamento de jornada da Equipe MyFamily neste período.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("botões de baixar/enviar relatório exibem o mesmo nome e período da Evolução diária", async () => {
+    const days = [
+      {
+        date: "2026-08-24",
+        day: 24,
+        humanSeconds: 3600,
+        assistedSeconds: 0,
+        totalSeconds: 3600,
+      },
+    ];
+    await renderJornadaWith(dtoWithDays(days), {
+      currentUserName: "Ismael Correia",
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Baixar relatório" }),
+    ).toHaveAttribute(
+      "title",
+      "Baixar relatório de Ismael Correia · 24/08/2026 a 30/08/2026",
+    );
+    expect(
+      screen.getByRole("button", { name: "Enviar por e-mail" }),
+    ).toHaveAttribute(
+      "title",
+      "Enviar por e-mail o relatório de Ismael Correia · 24/08/2026 a 30/08/2026",
+    );
+  });
+
+  it("painel de envio por e-mail mostra o mesmo período visível na Evolução diária", async () => {
+    const days = [
+      {
+        date: "2026-08-24",
+        day: 24,
+        humanSeconds: 3600,
+        assistedSeconds: 0,
+        totalSeconds: 3600,
+      },
+    ];
+    await renderJornadaWith(dtoWithDays(days), {
+      currentUserName: "Ismael Correia",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Enviar por e-mail" }));
+
+    expect(
+      screen.getByText("Ismael Correia · 24/08/2026 a 30/08/2026", {
+        selector: "span.font-medium",
+      }),
+    ).toBeInTheDocument();
   });
 });

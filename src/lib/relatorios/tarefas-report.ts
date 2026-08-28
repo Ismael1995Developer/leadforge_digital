@@ -10,11 +10,14 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
-import { endOfToday } from "@/lib/dashboard/dateRange";
-import { zonedTimeToUtc } from "@/lib/usuarios/classify-hours";
+import {
+  zonedTimeToUtc,
+  todayDateOnlyUtc,
+} from "@/lib/usuarios/classify-hours";
 import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
 import { parseDateStr, nextDateStr } from "@/lib/shared/dates";
-import { summarizeTaskStatuses, computeAdherencePercent } from "./calc";
+import { computeAdherencePercent } from "@/lib/tarefas/time";
+import { summarizeTaskStatuses } from "./calc";
 import type {
   TarefasReportFilters,
   TarefasReportDTO,
@@ -50,13 +53,15 @@ export async function getTarefasReport(
     ...(filters.projectPlanId ? { projectPlanId: filters.projectPlanId } : {}),
   };
 
-  // "Atrasada" só faz sentido para status ativo — quando o filtro já travou
-  // um status específico (ex.: DONE), a contagem de atrasadas herda esse
-  // mesmo filtro (spread mantém `status` de `where`); só quando nenhum status
-  // foi escolhido é que restringimos aos ativos aqui.
+  // "Atrasada" = prazo ANTES de hoje em America/Sao_Paulo (nunca hoje —
+  // `todayDateOnlyUtc` é meia-noite de HOJE, não de amanhã) — mesma fonte
+  // de `dashboard/kpis.ts`. Só faz sentido para status ativo — quando o
+  // filtro já travou um status específico (ex.: DONE), a contagem de
+  // atrasadas herda esse mesmo filtro (spread mantém `status` de `where`);
+  // só quando nenhum status foi escolhido é que restringimos aos ativos aqui.
   const overdueWhere: Prisma.TaskWhereInput = {
     ...where,
-    dueDate: { lt: endOfToday() },
+    dueDate: { lt: todayDateOnlyUtc(DEFAULT_TIMEZONE) },
     ...(filters.status
       ? {}
       : { status: { notIn: space.board.inactiveStatuses } }),

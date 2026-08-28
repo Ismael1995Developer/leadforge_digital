@@ -153,6 +153,23 @@ export function dayKeyInZone(instant: Date, timeZone: string): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
+/**
+ * "Hoje" (calendário de `timeZone`) codificado como DATA PURA em UTC —
+ * `Date.UTC(y,m,d)`, meia-noite UTC — mesma convenção de `Task.dueDate`/
+ * `ProjectPlan.startDate` (sempre `new Date("YYYY-MM-DD")`, que o JS
+ * interpreta como UTC-meia-noite, sem nenhum fuso embutido). NÃO é
+ * `zonedTimeToUtc(y,m,d,0,timeZone)` — aquilo devolveria meia-noite BRT como
+ * instante real (UTC 03:00 do mesmo dia), 3h à frente da meia-noite UTC que
+ * `dueDate` na verdade usa; comparar os dois com `<` marcaria tarefa com
+ * prazo HOJE como atrasada o dia inteiro. Só a PARTE "qual dia é hoje" usa o
+ * fuso (via `zonedDate`, nunca a hora local do processo); a codificação do
+ * resultado é UTC puro, pra bater com o dado que ele compara.
+ */
+export function todayDateOnlyUtc(timeZone: string): Date {
+  const { year, month, day } = zonedDate(new Date(), timeZone);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
 /** Todo dia local (calendário de `timeZone`) tocado pelo intervalo [start, end). */
 export function localDaysInRange(
   start: Date,

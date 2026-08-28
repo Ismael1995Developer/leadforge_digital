@@ -4,7 +4,7 @@
  * Recebe o JornadaDTO já calculado + metadados do período e devolve o HTML.
  */
 
-import { fmtDuration } from "@/lib/tarefas/time";
+import { fmtDuration, computeAdherencePercent } from "@/lib/tarefas/time";
 import { EXECUTOR_LABELS, type Executor } from "@/lib/tarefas/types";
 import type { JornadaDTO, WeeklyTargetStatus } from "./types";
 
@@ -156,10 +156,10 @@ export function renderJornadaReportHtml(
   const avgPerDay =
     dto.daysWithWork > 0 ? Math.round(dto.humanSeconds / dto.daysWithWork) : 0;
 
-  const adherence =
-    dto.estimatedSeconds > 0
-      ? Math.round((dto.totalSeconds / dto.estimatedSeconds) * 100)
-      : null;
+  const adherence = computeAdherencePercent(
+    dto.estimatedSeconds,
+    dto.totalSeconds,
+  );
 
   const kpi = (label: string, value: string, hint = "", subtitle = "") => `
     <td style="padding:14px 16px;border:1px solid #e5e7eb;border-radius:10px;background:#fafafa;vertical-align:top;">

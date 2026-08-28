@@ -10,7 +10,8 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
-import { endOfToday } from "@/lib/dashboard/dateRange";
+import { todayDateOnlyUtc } from "@/lib/usuarios/classify-hours";
+import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
 import {
   planDurationDays,
   planProgressPercent,
@@ -84,13 +85,16 @@ export async function getPlanejamentosReport(
       _count: { _all: true },
       _sum: { estimatedMinutes: true, trackedSeconds: true },
     }),
+    // "Atrasada" = prazo ANTES de hoje em America/Sao_Paulo — mesma fonte de
+    // dashboard/kpis.ts e relatorios/tarefas-report.ts (nunca conta tarefa
+    // de hoje como atrasada).
     prisma.task.groupBy({
       by: ["projectPlanId"],
       where: {
         projectPlanId: { in: planIds },
         deletedAt: null,
         status: { notIn: space.board.inactiveStatuses },
-        dueDate: { lt: endOfToday() },
+        dueDate: { lt: todayDateOnlyUtc(DEFAULT_TIMEZONE) },
       },
       _count: { _all: true },
     }),

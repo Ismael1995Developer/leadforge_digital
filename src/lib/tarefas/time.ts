@@ -39,6 +39,22 @@ export function fmtMinutes(minutes: number): string {
   return fmtDuration(minutes * 60);
 }
 
+/**
+ * "Estimado × executado": `executado / estimado * 100`, arredondado — null
+ * sem estimativas (nunca divide por zero). Fonte ÚNICA desta métrica —
+ * reaproveitada por Jornada (`jornada/report.ts`, `JornadaView`) e por
+ * Relatórios (`relatorios/tarefas-report.ts`); antes cada um recalculava
+ * inline com a mesma fórmula copiada 3x.
+ */
+export function computeAdherencePercent(
+  estimatedSeconds: number,
+  trackedSeconds: number,
+): number | null {
+  return estimatedSeconds > 0
+    ? Math.round((trackedSeconds / estimatedSeconds) * 100)
+    : null;
+}
+
 /** "YYYY-MM-DD" + "HH:MM" (hora local do navegador) → ISO 8601 (UTC). Mesmo
  *  padrão de `toIso` em LancarHorasModal — usado pelo form de Tarefa pra
  *  combinar Prazo + Horário da recorrência (Fase 9) numa string só antes de

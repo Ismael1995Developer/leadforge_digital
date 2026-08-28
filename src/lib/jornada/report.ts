@@ -161,9 +161,10 @@ export function renderJornadaReportHtml(
       ? Math.round((dto.totalSeconds / dto.estimatedSeconds) * 100)
       : null;
 
-  const kpi = (label: string, value: string, hint = "") => `
+  const kpi = (label: string, value: string, hint = "", subtitle = "") => `
     <td style="padding:14px 16px;border:1px solid #e5e7eb;border-radius:10px;background:#fafafa;vertical-align:top;">
       <div style="font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;">${esc(label)}</div>
+      ${subtitle ? `<div style="font-size:12px;font-weight:600;color:#374151;margin-top:2px;">${esc(subtitle)}</div>` : ""}
       <div style="font-size:20px;font-weight:700;color:#0f172a;margin-top:4px;">${esc(value)}</div>
       ${hint ? `<div style="font-size:11px;color:#9ca3af;margin-top:2px;">${esc(hint)}</div>` : ""}
     </td>`;
@@ -306,7 +307,7 @@ export function renderJornadaReportHtml(
     <div style="background:#fff;padding:24px;border-radius:0 0 12px 12px;border:1px solid #e5e7eb;border-top:none;">
       <table role="presentation" width="100%" cellspacing="8" cellpadding="0" style="border-collapse:separate;margin-bottom:8px;">
         <tr>
-          ${kpi("Jornada humana", fmtDuration(dto.humanSeconds), humanHint(dto, avgPerDay))}
+          ${kpi("Jornada humana", fmtDuration(dto.humanSeconds), humanHint(dto, avgPerDay), meta.personName)}
           ${kpi("Trabalho assistido", fmtDuration(dto.assistedSeconds), "IA + sistema + monitoramento")}
         </tr>
         <tr>

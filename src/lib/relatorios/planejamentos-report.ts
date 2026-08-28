@@ -1,0 +1,152 @@
+/**
+ * Relatório de Planejamentos — agregação sobre `ProjectPlan` (Evolução
+ * Reuniões MyFamily) + as `Task` vinculadas (`Task.projectPlanId`). Não
+ * introduz nenhuma entidade nova: `ProjectPlan.name` continua sendo a fonte
+ * de verdade do planejamento (ver nota no schema); este módulo só lê e
+ * agrega o que já existe.
+ */
+
+import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import { getActiveSpace } from "@/lib/spaces/server";
+import { getCurrentTenantId } from "@/lib/tenant/context";
+import { endOfToday } from "@/lib/dashboard/dateRange";
+import {
+  planDurationDays,
+  planProgressPercent,
+  planPendingCount,
+} from "./calc";
+import type {
+  PlanejamentosReportFilters,
+  PlanejamentosReportDTO,
+  PlanejamentoReportRow,
+} from "./types";
+
+function toDateOnly(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+export async function getPlanejamentosReport(
+  filters: PlanejamentosReportFilters,
+): Promise<PlanejamentosReportDTO> {
+  const space = await getActiveSpace();
+  const tenantId = await getCurrentTenantId();
+
+  const startDateFilter: Prisma.DateTimeFilter = {};
+  if (filters.from)
+    startDateFilter.gte = new Date(`${filters.from}T00:00:00.000Z`);
+  if (filters.to) startDateFilter.lte = new Date(`${filters.to}T23:59:59.999Z`);
+
+  const where: Prisma.ProjectPlanWhereInput = {
+    tenantId,
+    space: space.id,
+    deletedAt: null,
+    ...(Object.keys(startDateFilter).length
+      ? { startDate: startDateFilter }
+      : {}),
+  };
+
+  const page = filters.page;
+  const pageSize = filters.pageSize;
+
+  const [total, plans] = await Promise.all([
+    prisma.projectPlan.count({ where }),
+    prisma.projectPlan.findMany({
+      where,
+      orderBy: [{ startDate: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: {
+        id: true,
+        name: true,
+        startDate: true,
+        endDate: true,
+        meetingId: true,
+      },
+    }),
+  ]);
+
+  const planIds = plans.map((p) => p.id);
+  const meetingIds = [...new Set(plans.map((p) => p.meetingId))];
+
+  // `in: []` (planIds/meetingIds vazios, ex.: página sem planos) devolve
+  // resultado vazio direto do Postgres — não precisa de guarda condicional
+  // nem duplica o shape das 4 queries num branch alternativo.
+  const [statusGroups, sumGroups, overdueGroups, meetings] = await Promise.all([
+    prisma.task.groupBy({
+      by: ["projectPlanId", "status"],
+      where: { projectPlanId: { in: planIds }, deletedAt: null },
+      _count: { _all: true },
+    }),
+    prisma.task.groupBy({
+      by: ["projectPlanId"],
+      where: { projectPlanId: { in: planIds }, deletedAt: null },
+      _count: { _all: true },
+      _sum: { estimatedMinutes: true, trackedSeconds: true },
+    }),
+    prisma.task.groupBy({
+      by: ["projectPlanId"],
+      where: {
+        projectPlanId: { in: planIds },
+        deletedAt: null,
+        status: { notIn: space.board.inactiveStatuses },
+        dueDate: { lt: endOfToday() },
+      },
+      _count: { _all: true },
+    }),
+    prisma.meeting.findMany({
+      where: { id: { in: meetingIds } },
+      select: { id: true, title: true },
+    }),
+  ]);
+
+  const meetingTitleById = new Map(meetings.map((m) => [m.id, m.title]));
+  const sumByPlan = new Map(sumGroups.map((g) => [g.projectPlanId, g]));
+  const overdueByPlan = new Map(
+    overdueGroups.map((g) => [g.projectPlanId, g._count._all]),
+  );
+  const doneCancelledByPlan = new Map<
+    string,
+    { done: number; cancelled: number }
+  >();
+  for (const g of statusGroups) {
+    if (!g.projectPlanId) continue;
+    const acc = doneCancelledByPlan.get(g.projectPlanId) ?? {
+      done: 0,
+      cancelled: 0,
+    };
+    if (space.board.doneStatuses.includes(g.status)) acc.done += g._count._all;
+    if (g.status === "CANCELLED") acc.cancelled += g._count._all;
+    doneCancelledByPlan.set(g.projectPlanId, acc);
+  }
+
+  const items: PlanejamentoReportRow[] = plans.map((p) => {
+    const sums = sumByPlan.get(p.id);
+    const taskCount = sums?._count._all ?? 0;
+    const { done, cancelled } = doneCancelledByPlan.get(p.id) ?? {
+      done: 0,
+      cancelled: 0,
+    };
+    return {
+      id: p.id,
+      name: p.name,
+      startDate: toDateOnly(p.startDate),
+      endDate: toDateOnly(p.endDate),
+      durationDays: planDurationDays(p.startDate, p.endDate),
+      taskCount,
+      doneCount: done,
+      pendingCount: planPendingCount(taskCount, done, cancelled),
+      overdueCount: overdueByPlan.get(p.id) ?? 0,
+      progressPercent: planProgressPercent(done, taskCount),
+      estimatedMinutes: sums?._sum.estimatedMinutes ?? 0,
+      trackedSeconds: sums?._sum.trackedSeconds ?? 0,
+      meetingTitle: meetingTitleById.get(p.meetingId) ?? null,
+    };
+  });
+
+  return {
+    from: filters.from ?? null,
+    to: filters.to ?? null,
+    plans: { items, total, page, pageSize },
+  };
+}

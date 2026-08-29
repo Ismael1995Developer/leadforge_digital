@@ -129,4 +129,54 @@ describe("TaskTagPicker", () => {
 
     expect(screen.queryByText(/Criar/)).not.toBeInTheDocument();
   });
+
+  describe("etiqueta legada (já em `selected`, sem linha no catálogo TaskTag)", () => {
+    // Cenário do bug: uma Task antiga já tem `tags: ["Urgente"]`, mas nenhum
+    // TaskTag "Urgente" foi criado ainda (catálogo vazio). Sem a correção,
+    // digitar o próprio nome legado oferecia "Criar", e criar duplicava em
+    // onChange (["Urgente", "Urgente"]).
+    beforeEach(() => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => ({ tags: [] }),
+      });
+    });
+
+    it("não oferece 'Criar' para um nome que já está selecionado, mesmo fora do catálogo", async () => {
+      render(<TaskTagPicker selected={["Urgente"]} onChange={vi.fn()} />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+      fireEvent.click(screen.getByText("adicionar"));
+      fireEvent.change(
+        screen.getByPlaceholderText("Buscar ou criar etiqueta..."),
+        { target: { value: "Urgente" } },
+      );
+
+      expect(screen.queryByText(/Criar/)).not.toBeInTheDocument();
+    });
+
+    it("Enter também não dispara criação/duplicata pra um nome legado já selecionado", async () => {
+      const onChange = vi.fn();
+      render(<TaskTagPicker selected={["Urgente"]} onChange={onChange} />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+      fireEvent.click(screen.getByText("adicionar"));
+      const input = screen.getByPlaceholderText("Buscar ou criar etiqueta...");
+      fireEvent.change(input, { target: { value: "Urgente" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(fetchMock).not.toHaveBeenCalledWith(
+        "/api/painel/tarefas/tags",
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("continua mostrando o chip da etiqueta legada (suporte preservado, estilo neutro sem cor)", async () => {
+      render(<TaskTagPicker selected={["Urgente"]} onChange={vi.fn()} />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+      expect(screen.getByText("Urgente")).toBeInTheDocument();
+    });
+  });
 });

@@ -590,7 +590,7 @@ export function TarefasBoard({
     // `h-full` (não um calc de viewport arbitrário): o `<main>` do PanelShell
     // já entrega exatamente a altura disponível abaixo do header — recalcular
     // aqui duplicaria a mesma conta e diverge se o header mudar de altura.
-    <div className="flex h-full min-h-0 flex-col p-4 sm:p-6 lg:p-8">
+    <div className="flex h-full min-h-0 flex-col p-1">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <ListTodo className={`h-6 w-6 ${space.accent.text}`} />

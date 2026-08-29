@@ -7,13 +7,20 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Meeting, ProjectPlan, Prisma } from "@prisma/client";
+import type { Meeting, Prisma } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
 import { createTask } from "@/lib/tarefas/repository";
 import type { ChecklistItem } from "@/lib/tarefas/types";
+// `toProjectPlanDTO` vive em lib/planejamentos/repository.ts (não aqui) —
+// esse módulo não pode importar `tarefas/repository.ts` (createTask, logo
+// acima) e SER importado por ele ao mesmo tempo: um ciclo de módulos ES
+// (tarefas → planejamentos → reunioes → tarefas) que quebraria em runtime.
+// Como reunioes já depende de tarefas, o mapper do plano mora no módulo
+// "folha" (planejamentos, que não depende de nenhum dos dois).
+import { toProjectPlanDTO } from "@/lib/planejamentos/repository";
 import { BUILTIN_TEMPLATES, getBuiltin } from "./templates";
 import type {
   MeetingAnswer,
@@ -49,17 +56,6 @@ export function toMeetingDTO(m: Meeting): MeetingDTO {
     createdAt: m.createdAt.toISOString(),
     updatedAt: m.updatedAt.toISOString(),
     deletedAt: m.deletedAt ? m.deletedAt.toISOString() : null,
-  };
-}
-
-export function toProjectPlanDTO(p: ProjectPlan): ProjectPlanDTO {
-  return {
-    ...p,
-    startDate: p.startDate.toISOString().slice(0, 10),
-    endDate: p.endDate.toISOString().slice(0, 10),
-    createdAt: p.createdAt.toISOString(),
-    updatedAt: p.updatedAt.toISOString(),
-    deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
   };
 }
 

@@ -10,6 +10,7 @@
 
 import type { Priority, TaskStatus } from "@/lib/tarefas/types";
 import type { MeetingStatus } from "@/lib/reunioes/types";
+import type { ProjectPlanStatus } from "@prisma/client";
 
 export interface Pagination {
   page: number;
@@ -90,6 +91,13 @@ export interface PlanejamentoReportRow {
   endDate: string;
   /** Duração do plano em dias corridos (endDate - startDate, inclusive). */
   durationDays: number;
+  /** Ciclo de vida (MyFamily): IN_PROGRESS → IN_REVIEW (automático, quando a
+   *  última Task ativa é concluída) → APPROVED (só ação explícita). */
+  status: ProjectPlanStatus;
+  /** ISO 8601 — quando entrou em IN_REVIEW pela última vez. */
+  reviewedAt: string | null;
+  /** ISO 8601 — quando foi aprovado (status === APPROVED). */
+  completedAt: string | null;
   taskCount: number;
   doneCount: number;
   pendingCount: number;

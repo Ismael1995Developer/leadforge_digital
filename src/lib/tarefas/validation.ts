@@ -193,7 +193,19 @@ const taskObject = z.object({
   projectName: optStr(120),
 });
 
-export const createTaskSchema = taskObject;
+// `projectPlanId` só existe no schema de CRIAÇÃO, nunca no de atualização —
+// vincular uma tarefa NOVA a um ProjectPlan existente é o que este ciclo
+// pede; re-vincular uma tarefa JÁ existente a outro plano teria implicações
+// de progresso/horas em dois planos ao mesmo tempo que não foram pedidas
+// aqui, então nem entra no schema (Zod descarta silenciosamente um campo
+// não declarado — updateTaskSchema continua sem aceitar isso).
+// `projectName` correspondente é sempre DERIVADO de `ProjectPlan.name` no
+// backend quando `projectPlanId` é informado — ver resolveProjectPlanLink em
+// lib/tarefas/repository.ts; o valor deste campo no body é ignorado nesse
+// caso, nunca usado como fonte de verdade.
+export const createTaskSchema = taskObject.extend({
+  projectPlanId: optStr(40),
+});
 export const updateTaskSchema = taskObject.partial();
 
 /** Mover card no Kanban: troca de coluna + posição (drag-and-drop). */

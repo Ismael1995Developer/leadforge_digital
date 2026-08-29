@@ -3322,20 +3322,42 @@ enum MeetingStatus {
 // sempre. `meetingId @unique` é a mesma técnica de defesa em profundidade de
 // Ticket.taskId/Task.ticketId: garante no banco que uma reunião nunca gera 2
 // planos, mesmo se o advisory lock em endMeeting falhar por algum motivo.
+//
+// Ciclo de vida (MyFamily — Fase "Lifecycle operacional"): IN_PROGRESS →
+// IN_REVIEW (automático, quando a última Task ativa do plano é concluída,
+// ver maybeAdvanceProjectPlanToReview em lib/planejamentos/repository.ts) →
+// APPROVED (só por ação explícita do usuário, nunca automático). `reviewedAt`
+// carimba a entrada mais recente em IN_REVIEW; `completedAt` carimba a
+// aprovação. ProjectPlan só existe hoje onde `showMeetingProjectPlanning` é
+// true (só MyFamily) — o ciclo de vida é, por construção, exclusivo desse
+// Space, sem precisar de um gate redundante nas funções que o implementam.
 model ProjectPlan {
-  id          String    @id @default(cuid())
-  tenantId    String    @default("leadforge")
+  id          String            @id @default(cuid())
+  tenantId    String            @default("leadforge")
   space       String
-  meetingId   String    @unique
+  meetingId   String            @unique
   name        String
   startDate   DateTime
   endDate     DateTime
+  status      ProjectPlanStatus @default(IN_PROGRESS)
+  // Quando entrou em IN_REVIEW pela última vez (sobrescrito se "Faltou algo"
+  // devolver pra IN_PROGRESS e uma nova conclusão reenviar pra revisão).
+  reviewedAt  DateTime?
+  // Quando foi aprovado (ação explícita "Aprovar planejamento") — nunca
+  // setado automaticamente.
+  completedAt DateTime?
   createdById String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
   deletedAt   DateTime?
 
   @@index([tenantId, space])
+}
+
+enum ProjectPlanStatus {
+  IN_PROGRESS
+  IN_REVIEW
+  APPROVED
 }
 
 // Template de reunião: perguntas e itens de checklist pré-carregados. Há 3

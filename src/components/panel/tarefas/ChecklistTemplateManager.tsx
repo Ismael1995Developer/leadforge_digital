@@ -10,13 +10,31 @@ import {
   X,
   Eye,
   EyeOff,
+  Braces,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
+import { AdvancedJsonEditor } from "@/components/panel/shared/AdvancedJsonEditor";
+import { checklistTemplateSchema } from "@/lib/checklist-templates/validation";
+import type { ChecklistTemplateInput } from "@/lib/checklist-templates/validation";
 import type {
   ChecklistTemplateDTO,
   ChecklistTemplateItem,
 } from "@/lib/checklist-templates/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+
+/** Exemplo pra quem está criando um modelo do zero (botão "Usar exemplo" do
+ *  editor avançado) — formato REAL do schema, não inventado. */
+const CHECKLIST_TEMPLATE_JSON_EXAMPLE: ChecklistTemplateInput = {
+  name: "Checklist de implantação",
+  description: "Passos padrão pra ativar um cliente novo",
+  category: "Onboarding",
+  space: null,
+  items: [
+    { text: "Levantar requisitos" },
+    { text: "Configurar ambiente" },
+    { text: "Validar integração" },
+  ],
+};
 
 interface EditorState {
   id?: string; // presente = editando um custom
@@ -56,6 +74,7 @@ export function ChecklistTemplateManager({
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showJsonEditor, setShowJsonEditor] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -170,6 +189,29 @@ export function ChecklistTemplateManager({
       [items[i], items[j]] = [items[j], items[i]];
       return { ...e, items };
     });
+
+  // Mesma conversão que `save()` já faz pro payload da API — reaproveitada
+  // aqui pro modo JSON em vez de duplicada. `space`/`scopeAll` (conceito só
+  // de UI) viram o campo real do schema (`space: SpaceId | null`).
+  const editorToInput = (e: EditorState): ChecklistTemplateInput => ({
+    name: e.name.trim(),
+    description: e.description.trim() || undefined,
+    category: e.category.trim() || undefined,
+    space: e.scopeAll ? null : (space.id as ChecklistTemplateInput["space"]),
+    items: e.items,
+  });
+
+  const inputToEditor = (
+    input: ChecklistTemplateInput,
+    id: string | undefined,
+  ): EditorState => ({
+    id,
+    name: input.name,
+    description: input.description ?? "",
+    category: input.category ?? "",
+    scopeAll: !input.space,
+    items: input.items,
+  });
 
   return (
     <Modal title="Modelos de checklist" onClose={onClose}>
@@ -367,25 +409,49 @@ export function ChecklistTemplateManager({
 
           {error && <p className="text-sm text-red-400">{error}</p>}
 
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setEditor(null)}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
+              onClick={() => setShowJsonEditor(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
             >
-              Voltar
+              <Braces className="h-3.5 w-3.5" />
+              Edição avançada (JSON)
             </button>
-            <button
-              type="button"
-              onClick={save}
-              disabled={saving}
-              className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-60`}
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              Salvar modelo
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setEditor(null)}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={save}
+                disabled={saving}
+                className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-60`}
+              >
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                Salvar modelo
+              </button>
+            </div>
           </div>
         </div>
+      )}
+
+      {showJsonEditor && editor && (
+        <AdvancedJsonEditor
+          title="Modelo de checklist — JSON"
+          value={editorToInput(editor)}
+          schema={checklistTemplateSchema}
+          example={CHECKLIST_TEMPLATE_JSON_EXAMPLE}
+          onApply={(data) => {
+            setEditor(inputToEditor(data, editor.id));
+            setError(null);
+          }}
+          onClose={() => setShowJsonEditor(false)}
+        />
       )}
     </Modal>
   );

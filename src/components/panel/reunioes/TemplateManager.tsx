@@ -1,8 +1,11 @@
 ﻿"use client";
 
 import { useState } from "react";
-import { Plus, Trash2, Copy, Pencil, Loader2, X } from "lucide-react";
+import { Plus, Trash2, Copy, Pencil, Loader2, X, Braces } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
+import { AdvancedJsonEditor } from "@/components/panel/shared/AdvancedJsonEditor";
+import { templateSchema } from "@/lib/reunioes/validation";
+import type { TemplateInput } from "@/lib/reunioes/validation";
 import type {
   MeetingQuestion,
   MeetingTemplateDTO,
@@ -10,6 +13,32 @@ import type {
   TemplateItem,
 } from "@/lib/reunioes/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+
+/** Exemplo pra quem está criando um template do zero (botão "Usar exemplo"
+ *  do editor avançado) — formato REAL do schema, não inventado. */
+const MEETING_TEMPLATE_JSON_EXAMPLE: TemplateInput = {
+  name: "Reunião de implantação",
+  description: "Pauta padrão de kickoff de projeto",
+  space: null,
+  questions: [
+    {
+      id: "participantes",
+      label: "Participantes",
+      type: "textarea",
+      required: true,
+    },
+    {
+      id: "escopo",
+      label: "Escopo definido?",
+      type: "select",
+      options: ["Sim", "Não", "Parcial"],
+    },
+  ],
+  defaultItems: [
+    { text: "Confirmar prazos" },
+    { text: "Definir responsáveis" },
+  ],
+};
 
 function slug(label: string): string {
   return (
@@ -59,6 +88,7 @@ export function TemplateManager({
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showJsonEditor, setShowJsonEditor] = useState(false);
 
   const startNew = () => setEditor(emptyEditor());
 
@@ -179,6 +209,31 @@ export function TemplateManager({
         ? { ...e, defaultItems: e.defaultItems.filter((_, idx) => idx !== i) }
         : e,
     );
+
+  // Mesma forma que `save()` já monta pro payload da API — reaproveitada
+  // aqui pro modo JSON em vez de duplicada. `space`/`scopeAll` (conceito só
+  // de UI) viram o campo real do schema (`space: SpaceId | null`).
+  const editorToInput = (e: EditorState): TemplateInput => ({
+    name: e.name.trim(),
+    description: e.description.trim() || undefined,
+    space: e.scopeAll ? null : (space.id as TemplateInput["space"]),
+    questions: e.questions,
+    defaultItems: e.defaultItems,
+    builtinSlug: e.builtinSlug,
+  });
+
+  const inputToEditor = (
+    input: TemplateInput,
+    id: string | undefined,
+  ): EditorState => ({
+    id,
+    name: input.name,
+    description: input.description ?? "",
+    scopeAll: !input.space,
+    questions: input.questions,
+    defaultItems: input.defaultItems,
+    builtinSlug: input.builtinSlug,
+  });
 
   return (
     <Modal title="Templates de reunião" onClose={onClose}>
@@ -384,25 +439,49 @@ export function TemplateManager({
 
           {error && <p className="text-sm text-red-400">{error}</p>}
 
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setEditor(null)}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
+              onClick={() => setShowJsonEditor(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
             >
-              Voltar
+              <Braces className="h-3.5 w-3.5" />
+              Edição avançada (JSON)
             </button>
-            <button
-              type="button"
-              onClick={save}
-              disabled={saving}
-              className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-60`}
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              Salvar template
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setEditor(null)}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={save}
+                disabled={saving}
+                className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-60`}
+              >
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                Salvar template
+              </button>
+            </div>
           </div>
         </div>
+      )}
+
+      {showJsonEditor && editor && (
+        <AdvancedJsonEditor
+          title="Template de reunião — JSON"
+          value={editorToInput(editor)}
+          schema={templateSchema}
+          example={MEETING_TEMPLATE_JSON_EXAMPLE}
+          onApply={(data) => {
+            setEditor(inputToEditor(data, editor.id));
+            setError(null);
+          }}
+          onClose={() => setShowJsonEditor(false)}
+        />
       )}
     </Modal>
   );

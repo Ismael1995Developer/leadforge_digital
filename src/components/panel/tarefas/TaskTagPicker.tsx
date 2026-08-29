@@ -60,7 +60,15 @@ export function TaskTagPicker({
   const exactMatch = catalog.some(
     (t) => t.name.toLowerCase() === query.trim().toLowerCase(),
   );
-  const canCreate = query.trim().length > 0 && !exactMatch;
+  // Etiqueta legada (já em `selected`, ex.: Task antiga) pode não ter linha
+  // no catálogo ainda — sem checar `selected` aqui, "Criar" reaparecia pra um
+  // nome já selecionado, e criar duplicava em `onChange` (["Urgente",
+  // "Urgente"]). As duas fontes (catálogo e seleção atual) contam como
+  // "já existe" pra decidir se ainda faz sentido oferecer criar.
+  const alreadySelected = selected.some(
+    (name) => name.toLowerCase() === query.trim().toLowerCase(),
+  );
+  const canCreate = query.trim().length > 0 && !exactMatch && !alreadySelected;
 
   const createAndSelect = async () => {
     const name = query.trim();
@@ -74,8 +82,16 @@ export function TaskTagPicker({
       });
       if (res.ok) {
         const { tag } = await res.json();
-        setCatalog((prev) => [...prev, tag]);
-        onChange([...selected, tag.name]);
+        // POST é idempotente por nome — pode devolver uma linha que o
+        // catálogo local já tinha (ex.: fetch inicial concorrente). Nunca
+        // duplica o catálogo local, e nunca readiciona a `selected` um nome
+        // que já está lá (mesma etiqueta legada do comentário acima).
+        setCatalog((prev) =>
+          prev.some((t) => t.id === tag.id) ? prev : [...prev, tag],
+        );
+        if (!selected.some((s) => s.toLowerCase() === tag.name.toLowerCase())) {
+          onChange([...selected, tag.name]);
+        }
         setQuery("");
       }
     } finally {

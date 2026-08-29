@@ -233,4 +233,67 @@ describe("TemplateManager (reuniões) — Modo JSON", () => {
     ) as HTMLInputElement;
     expect(nameInput.value).toBe("Reunião semanal");
   });
+
+  it("variáveis dinâmicas: 'Inserir variável' escreve o placeholder na pergunta ativa do editor visual", () => {
+    render(
+      <TemplateManager
+        space={SPACE}
+        templates={[EXISTING]}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTitle("Editar"));
+
+    const labelInput = screen.getByPlaceholderText(
+      "Rótulo da pergunta",
+    ) as HTMLInputElement;
+    expect(labelInput.value).toBe("Pauta");
+
+    const pickers = screen.getAllByRole("button", { name: "Inserir variável" });
+    fireEvent.click(pickers[0]); // primeiro picker = linha da pergunta
+    fireEvent.click(screen.getByText("Nome do usuário"));
+
+    expect(labelInput.value).toBe("Pauta{{user.name}}");
+  });
+
+  it("variáveis dinâmicas: picker do item padrão só oferece categorias resolvíveis no startMeeting (sem client/ticket)", () => {
+    render(
+      <TemplateManager
+        space={SPACE}
+        templates={[EXISTING]}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTitle("Editar"));
+
+    const pickers = screen.getAllByRole("button", { name: "Inserir variável" });
+    fireEvent.click(pickers[1]); // segundo picker = linha do item padrão
+
+    expect(screen.getByText("Reunião")).toBeInTheDocument();
+    expect(screen.queryByText("Cliente")).not.toBeInTheDocument();
+    expect(screen.queryByText("Ticket")).not.toBeInTheDocument();
+  });
+
+  it("variáveis dinâmicas: 'Visualizar resultado' mostra o template com dados de exemplo, sem alterar nada", () => {
+    render(
+      <TemplateManager
+        space={SPACE}
+        templates={[EXISTING]}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTitle("Editar"));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Visualizar resultado/ }),
+    );
+
+    expect(screen.getByText(/dados de exemplo/i)).toBeInTheDocument();
+    const labelInput = screen.getByPlaceholderText(
+      "Rótulo da pergunta",
+    ) as HTMLInputElement;
+    expect(labelInput.value).toBe("Pauta"); // preview não altera o form
+  });
 });

@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ClipboardCopy, Wand2, CheckCircle2 } from "lucide-react";
 import type { z } from "zod";
 import { Modal } from "@/components/panel/Modal";
+import { TemplateVariablePicker } from "@/components/panel/shared/TemplateVariablePicker";
+import { TemplateVariablePreview } from "@/components/panel/shared/TemplateVariablePreview";
+import type { VariableCategory } from "@/lib/templates/registry";
 
 /** 100 KB — limite inicial coerente com o tamanho real dos modelos hoje
  *  (o maior, MeetingTemplate, tem no máximo 50 perguntas + 100 itens, bem
@@ -73,6 +76,10 @@ interface AdvancedJsonEditorProps<T> {
    *  salvar continua sendo a ação explícita de sempre ("Salvar modelo"). */
   onApply: (data: T) => void;
   onClose: () => void;
+  /** Opcional — categorias de variáveis dinâmicas disponíveis pra este tipo
+   *  de template (§3: contexto parcial). Ausente/vazio = nenhum seletor de
+   *  variável aparece, comportamento idêntico a antes desta prop existir. */
+  variableCategories?: VariableCategory[];
 }
 
 /**
@@ -91,10 +98,21 @@ export function AdvancedJsonEditor<T>({
   example,
   onApply,
   onClose,
+  variableCategories,
 }: AdvancedJsonEditorProps<T>) {
   const [text, setText] = useState(() => JSON.stringify(value, null, 2));
   const [errors, setErrors] = useState<string[] | null>(null);
   const [validated, setValidated] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  /** Mesma limpeza de estado (erros/validado) da digitação livre — usada
+   *  também pela inserção de variável no cursor, pra não deixar erro/✓ de
+   *  uma validação anterior "grudado" num texto que já mudou. */
+  function updateText(next: string) {
+    setText(next);
+    setErrors(null);
+    setValidated(false);
+  }
 
   function sizeError(candidate: string): string | null {
     const bytes = new TextEncoder().encode(candidate).length;
@@ -207,16 +225,28 @@ export function AdvancedJsonEditor<T>({
         </p>
 
         <textarea
+          ref={textareaRef}
           value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            setErrors(null);
-            setValidated(false);
-          }}
+          onChange={(e) => updateText(e.target.value)}
           spellCheck={false}
           rows={16}
           className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 font-mono text-xs text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
         />
+
+        {variableCategories !== undefined && (
+          <div className="flex flex-wrap items-center gap-2">
+            <TemplateVariablePicker
+              categories={variableCategories}
+              inputRef={textareaRef}
+              value={text}
+              onChange={updateText}
+            />
+            <TemplateVariablePreview
+              text={text}
+              categories={variableCategories}
+            />
+          </div>
+        )}
 
         {errors && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3">

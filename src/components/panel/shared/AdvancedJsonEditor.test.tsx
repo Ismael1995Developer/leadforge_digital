@@ -260,3 +260,77 @@ describe("AdvancedJsonEditor — exemplo e copiar", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("AdvancedJsonEditor — variáveis dinâmicas (extensão aditiva)", () => {
+  it("sem `variableCategories`, nenhum seletor de variável aparece (compatibilidade)", () => {
+    render(
+      <AdvancedJsonEditor
+        value={VALUE}
+        schema={testSchema}
+        onApply={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: /Inserir variável/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Visualizar resultado/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("11. com `variableCategories`, inserir variável escreve o placeholder dentro do JSON (só como valor string)", () => {
+    render(
+      <AdvancedJsonEditor
+        value={{ name: "", items: [] }}
+        schema={testSchema}
+        onApply={vi.fn()}
+        onClose={vi.fn()}
+        variableCategories={["task"]}
+      />,
+    );
+    const textarea = getTextarea();
+    textarea.focus();
+    // Cursor logo depois de `"name": "` — dentro do valor string da chave.
+    const pos = textarea.value.indexOf('"name": "') + '"name": "'.length;
+    textarea.setSelectionRange(pos, pos);
+
+    fireEvent.click(screen.getByRole("button", { name: /Inserir variável/ }));
+    fireEvent.click(screen.getByText("Título da tarefa"));
+
+    expect(textarea.value).toContain('"name": "{{task.title}}"');
+  });
+
+  it("`date` aparece no seletor mesmo com só `task` declarada", () => {
+    render(
+      <AdvancedJsonEditor
+        value={VALUE}
+        schema={testSchema}
+        onApply={vi.fn()}
+        onClose={vi.fn()}
+        variableCategories={["task"]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Inserir variável/ }));
+    expect(screen.getByText("Data de hoje")).toBeInTheDocument();
+  });
+
+  it("Visualizar resultado usa dados de exemplo, sem alterar o textarea", () => {
+    render(
+      <AdvancedJsonEditor
+        value={{ name: "{{task.title}}", items: [{ text: "a" }] }}
+        schema={testSchema}
+        onApply={vi.fn()}
+        onClose={vi.fn()}
+        variableCategories={["task"]}
+      />,
+    );
+    const before = getTextarea().value;
+    fireEvent.click(
+      screen.getByRole("button", { name: /Visualizar resultado/ }),
+    );
+
+    expect(screen.getByText(/dados de exemplo/i)).toBeInTheDocument();
+    expect(getTextarea().value).toBe(before); // preview nunca escreve no editor
+  });
+});

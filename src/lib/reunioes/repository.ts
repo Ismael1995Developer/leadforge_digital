@@ -22,6 +22,8 @@ import type { ChecklistItem } from "@/lib/tarefas/types";
 // "folha" (planejamentos, que não depende de nenhum dos dois).
 import { toProjectPlanDTO } from "@/lib/planejamentos/repository";
 import { BUILTIN_TEMPLATES, getBuiltin } from "./templates";
+import { resolveTemplateVariables } from "@/lib/templates/resolver";
+import type { TemplateVariableContext } from "@/lib/templates/registry";
 import type {
   MeetingAnswer,
   MeetingDTO,
@@ -185,13 +187,48 @@ export async function softDeleteTemplate(id: string): Promise<void> {
 // Reuniões
 // ---------------------------------------------------------------------------
 
-/** Inicia uma reunião: cria a Task-âncora e o Meeting IN_PROGRESS. */
+/** Inicia uma reunião: cria a Task-âncora e o Meeting IN_PROGRESS.
+ *
+ * `actor` é o mesmo `{name, email}` que `requireAuth()` já resolveu na rota
+ * (`app/api/painel/reunioes/route.ts`) — só repassado um nível mais fundo,
+ * nenhum fetch novo (§8). Opcional: chamadas antigas/teste sem `actor` só
+ * deixam `{{user.*}}` indisponível, nunca quebram. */
 export async function startMeeting(
   input: StartMeetingInput,
   userId?: string,
+  actor?: { name?: string | null; email?: string | null },
 ): Promise<{ meeting: MeetingDTO; anchorTaskId: string }> {
   const space = await getActiveSpace();
   const template = await getTemplateByRef(input.templateRef);
+
+  // Resolve variáveis dinâmicas (§8) ANTES de qualquer escrita no banco —
+  // tudo-ou-nada: se alguma variável não resolver, nada é criado (nem a
+  // Task-âncora), nunca uma Meeting "pela metade" com `{{...}}` literal.
+  const variableContext: TemplateVariableContext = {
+    user: { name: actor?.name, email: actor?.email },
+    meeting: { title: input.title, startedAt: new Date().toISOString() },
+    space: { name: space.name },
+  };
+  const resolvedDefaultItems: { text: string }[] = [];
+  for (const item of template?.defaultItems ?? []) {
+    const result = resolveTemplateVariables(item.text, variableContext);
+    if (!result.ok) {
+      throw new BadRequestError(
+        `Não foi possível iniciar a reunião: ${result.errors.map((e) => e.message).join(" ")}`,
+      );
+    }
+    resolvedDefaultItems.push({ text: result.text });
+  }
+  const resolvedQuestions: { id: string; label: string }[] = [];
+  for (const q of template?.questions ?? []) {
+    const result = resolveTemplateVariables(q.label, variableContext);
+    if (!result.ok) {
+      throw new BadRequestError(
+        `Não foi possível iniciar a reunião: ${result.errors.map((e) => e.message).join(" ")}`,
+      );
+    }
+    resolvedQuestions.push({ id: q.id, label: result.text });
+  }
 
   // Tarefa-âncora que carrega o tempo cronometrado (→ Jornada).
   const anchor = await createTask(
@@ -203,16 +240,15 @@ export async function startMeeting(
     userId,
   );
 
-  // Semeia os itens do checklist a partir do template escolhido.
-  const seededItems: MeetingItem[] = (template?.defaultItems ?? []).map(
-    (it) => ({
-      id: newId("it"),
-      text: it.text,
-      done: false,
-    }),
-  );
+  // Semeia os itens do checklist a partir do template escolhido (já com as
+  // variáveis resolvidas acima).
+  const seededItems: MeetingItem[] = resolvedDefaultItems.map((it) => ({
+    id: newId("it"),
+    text: it.text,
+    done: false,
+  }));
 
-  const answers: MeetingAnswer[] = (template?.questions ?? []).map((q) => ({
+  const answers: MeetingAnswer[] = resolvedQuestions.map((q) => ({
     id: q.id,
     label: q.label,
     value: "",

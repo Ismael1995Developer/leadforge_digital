@@ -30,7 +30,10 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const result = await startMeeting(parsed.data, user.id);
+    const result = await startMeeting(parsed.data, user.id, {
+      name: user.name,
+      email: user.email,
+    });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     return handleApiError(error);

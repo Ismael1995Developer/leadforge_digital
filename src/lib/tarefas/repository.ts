@@ -37,7 +37,10 @@ import {
   type ScheduleSnapshot,
 } from "@/lib/usuarios/classify-hours";
 import { logWarn } from "@/lib/observability/logger";
-import { maybeAdvanceProjectPlanToReview } from "@/lib/planejamentos/repository";
+import {
+  maybeAdvanceProjectPlanToReview,
+  acquireProjectPlanLock,
+} from "@/lib/planejamentos/repository";
 
 type TaskWithClient = Task & {
   client?: { companyName: string } | null;
@@ -501,14 +504,29 @@ async function assertClientInSpace(
  * somente-leitura, então nem tarefa NOVA entra nele (senão "somente leitura"
  * deixaria de valer). `undefined` = tarefa sem plano, nada a validar/derivar
  * (comportamento de hoje, inalterado).
+ *
+ * Roda dentro da MESMA transação de `createTask`, sob o MESMO advisory lock
+ * de `maybeAdvanceProjectPlanToReview` (`acquireProjectPlanLock`, nenhuma
+ * chave paralela) — sem isso, a checagem de status e a criação da Task
+ * corriam soltas: uma conclusão concorrente da última pendência do plano
+ * podia virá-lo IN_REVIEW entre a leitura aqui e o `INSERT` da Task nova,
+ * deixando uma pendência anexada a um plano "somente leitura". Adquirir o
+ * lock aqui e SÓ DEPOIS ler o status resolve as duas ordens de chegada: se a
+ * conclusão ganha a corrida, ela já commitou IN_REVIEW antes desta função
+ * conseguir o lock, e a leitura abaixo já vê isso e rejeita; se `createTask`
+ * ganha, a Task é inserida e COMMITADA antes da conclusão concorrente
+ * conseguir o mesmo lock — quando ela finalmente contar as pendências, a
+ * task nova já existe, e a transição pra IN_REVIEW não acontece.
  */
 async function resolveProjectPlanLink(
+  tx: Prisma.TransactionClient,
   projectPlanId: string | null | undefined,
   tenantId: string,
   space: SpaceId,
 ): Promise<{ projectPlanId: string; projectName: string } | undefined> {
   if (!projectPlanId) return undefined;
-  const plan = await prisma.projectPlan.findFirst({
+  await acquireProjectPlanLock(tx, tenantId, projectPlanId);
+  const plan = await tx.projectPlan.findFirst({
     where: { id: projectPlanId, tenantId, space, deletedAt: null },
     select: { name: true, status: true },
   });
@@ -643,46 +661,73 @@ export async function createTask(
   const tenantId = await getCurrentTenantId();
   await assertAssigneeInSpace(input.assigneeId, space.id);
   await assertClientInSpace(input.clientId, tenantId, space.id);
-  // Chamadores internos (ex.: endMeeting) já passam projectPlanId/projectName
-  // resolvidos e confiáveis; a rota pública (createTaskSchema) é a única via
-  // que expõe projectPlanId a um valor vindo do client — por isso a mesma
-  // validação roda sempre aqui, único lugar que cria Task.
-  const projectPlanLink = await resolveProjectPlanLink(
-    input.projectPlanId,
-    tenantId,
-    space.id,
-  );
   const status = input.status ?? space.board.defaultStatus;
   const { recurrenceBaseDate } = resolveRecurrenceAnchor(
     { recurrence: null, recurrenceBaseDate: null, dueDate: null },
     input,
   );
-  // Nova tarefa entra no fim da coluna (dentro do espaço).
-  const count = await prisma.task.count({
-    where: { tenantId, space: space.id, status, deletedAt: null },
-  });
 
-  const t = await prisma.task.create({
-    data: {
-      ...(toPrismaData(input) as Prisma.TaskUncheckedCreateInput),
+  // Transação: quando há projectPlanId, a validação do status do plano e o
+  // INSERT da Task precisam ser atômicos sob o MESMO advisory lock do
+  // lifecycle (achado de review do PR #230, P1) — ver resolveProjectPlanLink.
+  // Chamadores internos (ex.: endMeeting) já passam projectPlanId/projectName
+  // resolvidos e confiáveis; a rota pública (createTaskSchema) é a única via
+  // que expõe projectPlanId a um valor vindo do client — por isso a mesma
+  // validação roda sempre aqui, único lugar que cria Task.
+  const t = await prisma.$transaction(async (tx) => {
+    const projectPlanLink = await resolveProjectPlanLink(
+      tx,
+      input.projectPlanId,
       tenantId,
-      space: space.id,
-      status,
-      position: count,
-      createdById: userId ?? null,
-      ...(recurrenceBaseDate !== undefined ? { recurrenceBaseDate } : {}),
-      ...(space.board.doneStatuses.includes(status)
-        ? { completedAt: new Date() }
-        : {}),
-      ...(status !== space.board.defaultStatus
-        ? { startedAt: new Date() }
-        : {}),
-      // Por último: sobrescreve qualquer projectPlanId/projectName vindos
-      // do spread acima com os valores DERIVADOS/validados — nunca o
-      // projectName que o client possa ter enviado no mesmo body.
-      ...(projectPlanLink ?? {}),
-    },
-    include: includeClient,
+      space.id,
+    );
+    // Nova tarefa entra no fim da coluna (dentro do espaço).
+    const count = await tx.task.count({
+      where: { tenantId, space: space.id, status, deletedAt: null },
+    });
+
+    const created = await tx.task.create({
+      data: {
+        ...(toPrismaData(input) as Prisma.TaskUncheckedCreateInput),
+        tenantId,
+        space: space.id,
+        status,
+        position: count,
+        createdById: userId ?? null,
+        ...(recurrenceBaseDate !== undefined ? { recurrenceBaseDate } : {}),
+        ...(space.board.doneStatuses.includes(status)
+          ? { completedAt: new Date() }
+          : {}),
+        ...(status !== space.board.defaultStatus
+          ? { startedAt: new Date() }
+          : {}),
+        // Por último: sobrescreve qualquer projectPlanId/projectName vindos
+        // do spread acima com os valores DERIVADOS/validados — nunca o
+        // projectName que o client possa ter enviado no mesmo body.
+        ...(projectPlanLink ?? {}),
+      },
+      include: includeClient,
+    });
+
+    // Achado de review do PR #230 (P2): a Task pode nascer JÁ concluída
+    // (usuário escolhe um status "done" na própria criação) — completedAt já
+    // foi carimbado acima, mas o gancho automático do lifecycle normalmente
+    // só roda em transições de uma Task EXISTENTE (updateTask/moveTask).
+    // Sem isto, um plano cuja única pendência nasce e morre "DONE" no mesmo
+    // create nunca disparava a revisão. Mesmo mecanismo de sempre, nenhuma
+    // contagem de pendências duplicada.
+    if (
+      created.projectPlanId &&
+      space.board.doneStatuses.includes(created.status)
+    ) {
+      await maybeAdvanceProjectPlanToReview(
+        tx,
+        tenantId,
+        created.projectPlanId,
+      );
+    }
+
+    return created;
   });
   return toTaskDTO(t);
 }

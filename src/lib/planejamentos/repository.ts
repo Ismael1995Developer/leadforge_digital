@@ -55,13 +55,21 @@ export function toProjectPlanDTO(p: ProjectPlan): ProjectPlanDTO {
  * Lock consultivo por (tenant, plano) — mesmo padrão de `acquireTaskStatusLock`
  * em `lib/tarefas/repository.ts` (`pg_advisory_xact_lock`, dura só a
  * transação corrente). Serializa: (a) duas Tasks do MESMO plano concluídas
- * concorrentemente, cada uma tentando decidir a transição pra IN_REVIEW; e
- * (b) uma tentativa de aprovar/"faltou algo" concorrente com essa decisão
- * automática. Sob READ COMMITTED, quem espera o lock só vê os efeitos de
+ * concorrentemente, cada uma tentando decidir a transição pra IN_REVIEW; (b)
+ * uma tentativa de aprovar/"faltou algo" concorrente com essa decisão
+ * automática; e (c) `createTask` vinculando uma Task nova ao MESMO instante
+ * em que o plano pode estar virando IN_REVIEW (ver `resolveProjectPlanLink`
+ * em `lib/tarefas/repository.ts` — reusa esta mesma função, nunca uma chave
+ * paralela). Sob READ COMMITTED, quem espera o lock só vê os efeitos de
  * quem o segurava DEPOIS do commit dela — por isso a releitura do status
  * abaixo, sempre feita SOB o lock, é o que garante exatamente 1 transição.
+ *
+ * Exportada (não mais privada deste módulo) especificamente para esse
+ * reaproveitamento por `createTask` — nenhum outro chamador deveria precisar
+ * dela diretamente; prefira `maybeAdvanceProjectPlanToReview` quando o caso
+ * for "uma Task deste plano acabou de ser concluída".
  */
-async function acquireProjectPlanLock(
+export async function acquireProjectPlanLock(
   tx: Prisma.TransactionClient,
   tenantId: string,
   projectPlanId: string,

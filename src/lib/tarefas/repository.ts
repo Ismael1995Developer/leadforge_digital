@@ -37,6 +37,7 @@ import {
   type ScheduleSnapshot,
 } from "@/lib/usuarios/classify-hours";
 import { logWarn } from "@/lib/observability/logger";
+import { maybeAdvanceProjectPlanToReview } from "@/lib/planejamentos/repository";
 
 type TaskWithClient = Task & {
   client?: { companyName: string } | null;
@@ -487,6 +488,44 @@ async function assertClientInSpace(
 }
 
 /**
+ * Valida `projectPlanId` (quando informado, na CRIAÇÃO de uma tarefa nova —
+ * ver createTaskSchema) e deriva `projectName` de `ProjectPlan.name` — nunca
+ * confia no `projectName` que o client possa ter enviado junto no mesmo
+ * body. `findFirst` com tenantId+space+id colapsa numa query só os três
+ * casos que precisam ser rejeitados: plano inexistente, de outro tenant ou
+ * de outro Space (nenhum bate no filtro → `null` → mesmo erro pros três,
+ * sem vazar qual dos três era o motivo).
+ *
+ * Só aceita vincular a um plano IN_PROGRESS — mesma regra de ciclo de vida
+ * de `lib/planejamentos/repository.ts`: um plano em revisão ou aprovado é
+ * somente-leitura, então nem tarefa NOVA entra nele (senão "somente leitura"
+ * deixaria de valer). `undefined` = tarefa sem plano, nada a validar/derivar
+ * (comportamento de hoje, inalterado).
+ */
+async function resolveProjectPlanLink(
+  projectPlanId: string | null | undefined,
+  tenantId: string,
+  space: SpaceId,
+): Promise<{ projectPlanId: string; projectName: string } | undefined> {
+  if (!projectPlanId) return undefined;
+  const plan = await prisma.projectPlan.findFirst({
+    where: { id: projectPlanId, tenantId, space, deletedAt: null },
+    select: { name: true, status: true },
+  });
+  if (!plan) {
+    throw new BadRequestError(
+      "Planejamento inválido: não pertence a este espaço.",
+    );
+  }
+  if (plan.status !== "IN_PROGRESS") {
+    throw new ConflictError(
+      "Planejamento não está em andamento — não é possível vincular uma tarefa nova a ele agora.",
+    );
+  }
+  return { projectPlanId, projectName: plan.name };
+}
+
+/**
  * Integridade da jornada HUMANA (Fase 8.6): um mesmo executor não pode ter
  * duas TaskTimeEntry HUMAN sobrepostas, nem uma entrada sobreposta a uma
  * TaskActiveSession HUMAN ainda em andamento — em QUALQUER Task/Space do
@@ -604,6 +643,15 @@ export async function createTask(
   const tenantId = await getCurrentTenantId();
   await assertAssigneeInSpace(input.assigneeId, space.id);
   await assertClientInSpace(input.clientId, tenantId, space.id);
+  // Chamadores internos (ex.: endMeeting) já passam projectPlanId/projectName
+  // resolvidos e confiáveis; a rota pública (createTaskSchema) é a única via
+  // que expõe projectPlanId a um valor vindo do client — por isso a mesma
+  // validação roda sempre aqui, único lugar que cria Task.
+  const projectPlanLink = await resolveProjectPlanLink(
+    input.projectPlanId,
+    tenantId,
+    space.id,
+  );
   const status = input.status ?? space.board.defaultStatus;
   const { recurrenceBaseDate } = resolveRecurrenceAnchor(
     { recurrence: null, recurrenceBaseDate: null, dueDate: null },
@@ -629,6 +677,10 @@ export async function createTask(
       ...(status !== space.board.defaultStatus
         ? { startedAt: new Date() }
         : {}),
+      // Por último: sobrescreve qualquer projectPlanId/projectName vindos
+      // do spread acima com os valores DERIVADOS/validados — nunca o
+      // projectName que o client possa ter enviado no mesmo body.
+      ...(projectPlanLink ?? {}),
     },
     include: includeClient,
   });
@@ -725,10 +777,18 @@ export async function updateTask(
     // completedAt truthy = acabou de entrar num status concluído agora mesmo
     // (resolveCompletedAt só devolve Date novo nessa transição). Dentro da
     // MESMA transação do lock+update: ou a conclusão, o fechamento da sessão
-    // ativa e a próxima ocorrência persistem juntas, ou nenhuma das três
-    // (nunca fica concluída "órfã", nem com cronômetro ainda rodando).
+    // ativa, o avanço do ProjectPlan e a próxima ocorrência persistem
+    // juntos, ou nenhum dos quatro (nunca fica concluída "órfã", nem com
+    // cronômetro ainda rodando, nem com o plano desatualizado).
     if (completedAt) {
       await closeActiveSessionOnConclusion(tx, id);
+      if (updated.projectPlanId) {
+        await maybeAdvanceProjectPlanToReview(
+          tx,
+          tenantId,
+          updated.projectPlanId,
+        );
+      }
       await spawnNextTaskOccurrence(updated, tx);
     }
     return updated;
@@ -823,10 +883,18 @@ export async function moveTask(
         data: { position: i },
       });
     }
-    // Mesma transação do lock+update (Fase 9) — fecha a sessão ativa (se
-    // houver) junto da conclusão, ver updateTask/closeActiveSessionOnConclusion.
+    // Mesma transação do lock+update (Fase 9) — fecha a sessão ativa e
+    // avança o ProjectPlan (se houver) junto da conclusão, ver
+    // updateTask/closeActiveSessionOnConclusion/maybeAdvanceProjectPlanToReview.
     if (completedAt) {
       await closeActiveSessionOnConclusion(tx, id);
+      if (updated.projectPlanId) {
+        await maybeAdvanceProjectPlanToReview(
+          tx,
+          tenantId,
+          updated.projectPlanId,
+        );
+      }
       await spawnNextTaskOccurrence(updated, tx);
     }
     return { completedAt, status: updated.status };

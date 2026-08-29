@@ -20,7 +20,19 @@ function fmtDate(iso: string): string {
  * quantidade de planos é naturalmente pequena, um por reunião de
  * planejamento encerrada); filtro por período é opcional, sobre `startDate`.
  */
-export function PlanejamentosReportView({ space }: { space: SpaceConfig }) {
+interface Props {
+  space: SpaceConfig;
+  currentUserId?: string;
+  currentUserName?: string;
+  isAdmin?: boolean;
+}
+
+export function PlanejamentosReportView({
+  space,
+  currentUserId,
+  currentUserName,
+  isAdmin,
+}: Props) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
@@ -212,6 +224,9 @@ export function PlanejamentosReportView({ space }: { space: SpaceConfig }) {
         <PlanejamentoDetalheModal
           planId={selectedPlanId}
           space={space}
+          currentUserId={currentUserId}
+          currentUserName={currentUserName}
+          isAdmin={isAdmin}
           onClose={() => setSelectedPlanId(null)}
         />
       )}

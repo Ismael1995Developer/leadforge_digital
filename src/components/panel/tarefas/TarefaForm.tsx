@@ -160,6 +160,14 @@ interface TarefaFormProps {
    *  (MyFamily) quando a tarefa já está num desses status. Ausente/vazio =
    *  botão de concluir não aparece (mesmo comportamento de hoje). */
   doneStatuses?: TaskStatus[];
+  /** Cria a tarefa já vinculada a este ProjectPlan (botão "+ Nova tarefa" do
+   *  detalhe do planejamento) — só tem efeito na CRIAÇÃO (`!isEdit`); o
+   *  backend valida de novo e deriva `projectName` de `ProjectPlan.name`
+   *  (createTask/resolveProjectPlanLink), nunca confia neste valor sozinho.
+   *  `projectPlanName` é só exibição — substitui o campo livre "Projeto" por
+   *  um texto fixo, já que o que for digitado ali seria ignorado mesmo. */
+  projectPlanId?: string;
+  projectPlanName?: string;
   /** Só admin pode lançar hora de terceiro no modal "Lançar horas". */
   isAdmin?: boolean;
   /** Cor de destaque do espaço (botões do modal de modelo de checklist). */
@@ -192,6 +200,8 @@ export function TarefaForm({
   currentUserName,
   space,
   doneStatuses,
+  projectPlanId,
+  projectPlanName,
   isAdmin = false,
   accent = DEFAULT_ACCENT,
   onSuccess,
@@ -401,6 +411,11 @@ export function TarefaForm({
       category: values.category,
       departamento: values.departamento,
       projectName: values.projectName,
+      // Só na CRIAÇÃO — updateTaskSchema não aceita projectPlanId (ver
+      // lib/tarefas/validation.ts). O backend deriva projectName de
+      // ProjectPlan.name de qualquer forma; o que foi digitado acima é
+      // ignorado quando isto está presente.
+      ...(!isEdit && projectPlanId ? { projectPlanId } : {}),
     };
 
     const schema = isEdit ? updateTaskSchema : createTaskSchema;
@@ -627,12 +642,24 @@ export function TarefaForm({
             <label className={labelCls} htmlFor="projectName">
               Projeto
             </label>
-            <input
-              id="projectName"
-              className={inputCls}
-              placeholder="Ex.: Site institucional"
-              {...register("projectName")}
-            />
+            {!isEdit && projectPlanId ? (
+              // Vinculada a um ProjectPlan existente — o nome vem sempre de
+              // ProjectPlan.name (backend deriva de novo, nunca confia no
+              // que fosse digitado aqui), então nem faz sentido editar.
+              <p
+                id="projectName"
+                className={`${inputCls} flex items-center text-navy-100/70`}
+              >
+                {projectPlanName ?? "Planejamento vinculado"}
+              </p>
+            ) : (
+              <input
+                id="projectName"
+                className={inputCls}
+                placeholder="Ex.: Site institucional"
+                {...register("projectName")}
+              />
+            )}
           </div>
         </div>
 

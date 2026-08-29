@@ -158,10 +158,18 @@ export interface EndMeetingPayload {
 export interface ProjectPlanDTO
   extends Omit<
     ProjectPlan,
-    "startDate" | "endDate" | "createdAt" | "updatedAt" | "deletedAt"
+    | "startDate"
+    | "endDate"
+    | "reviewedAt"
+    | "completedAt"
+    | "createdAt"
+    | "updatedAt"
+    | "deletedAt"
   > {
   startDate: string;
   endDate: string;
+  reviewedAt: string | null;
+  completedAt: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

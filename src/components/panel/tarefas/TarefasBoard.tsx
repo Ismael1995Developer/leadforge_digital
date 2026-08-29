@@ -54,7 +54,7 @@ import {
   type TaskSortKey,
   type TaskStatus,
 } from "@/lib/tarefas/types";
-import type { SpaceConfig } from "@/lib/spaces/config";
+import type { SpaceConfig, SpaceId } from "@/lib/spaces/config";
 
 const HIDE_OLD_DONE_DAYS = 30;
 
@@ -67,10 +67,14 @@ interface TeamMember {
  *  está ativa — nesse modo a posição exibida não é a posição real salva. */
 function SortableCard({
   task,
+  spaceId,
+  tagColors,
   disabled,
   onClick,
 }: {
   task: TaskDTO;
+  spaceId: SpaceId;
+  tagColors: Record<string, string>;
   disabled: boolean;
   onClick: () => void;
 }) {
@@ -94,7 +98,12 @@ function SortableCard({
       {...attributes}
       {...listeners}
     >
-      <TarefaCard task={task} onClick={onClick} />
+      <TarefaCard
+        task={task}
+        spaceId={spaceId}
+        tagColors={tagColors}
+        onClick={onClick}
+      />
     </div>
   );
 }
@@ -104,6 +113,8 @@ function Column({
   status,
   label,
   tasks,
+  spaceId,
+  tagColors,
   totalRaw,
   dndDisabled,
   collapsed,
@@ -117,6 +128,8 @@ function Column({
   status: TaskStatus;
   label: string;
   tasks: TaskDTO[];
+  spaceId: SpaceId;
+  tagColors: Record<string, string>;
   totalRaw: number;
   dndDisabled: boolean;
   collapsed: boolean;
@@ -155,7 +168,7 @@ function Column({
   }
 
   return (
-    <div className="flex w-72 shrink-0 flex-col">
+    <div className="flex w-72 min-h-0 shrink-0 flex-col">
       <div className="mb-2 flex items-center justify-between px-1">
         <div className="flex items-center gap-1.5">
           <button
@@ -202,6 +215,8 @@ function Column({
             <SortableCard
               key={t.id}
               task={t}
+              spaceId={spaceId}
+              tagColors={tagColors}
               disabled={dndDisabled}
               onClick={() => onCardClick(t)}
             />
@@ -225,7 +240,7 @@ function Column({
 
 function BoardSkeleton() {
   return (
-    <div className="flex flex-1 gap-4 overflow-x-auto pb-4">
+    <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto pb-4">
       {[0, 1, 2, 3].map((col) => (
         <div key={col} className="flex w-72 shrink-0 flex-col gap-2">
           <div className="h-4 w-24 animate-pulse rounded bg-white/5" />
@@ -274,6 +289,7 @@ export function TarefasBoard({
   );
 
   const [board, setBoard] = useState<TaskBoard>(emptyBoard);
+  const [tagColors, setTagColors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
   const [activeTask, setActiveTask] = useState<TaskDTO | null>(null);
@@ -363,10 +379,18 @@ export function TarefasBoard({
       // são aplicados aqui do lado do cliente (ver lib/tarefas/board-filters).
       const res = await fetch("/api/painel/tarefas");
       if (res.ok) {
-        const { board: b } = await res.json();
+        const { board: b, tagCatalog } = await res.json();
         const next = emptyBoard();
         for (const s of statuses) next[s] = b[s] ?? [];
         setBoard(next);
+        setTagColors(
+          Object.fromEntries(
+            (tagCatalog ?? []).map((t: { name: string; color: string }) => [
+              t.name,
+              t.color,
+            ]),
+          ),
+        );
       }
     } finally {
       setLoading(false);
@@ -563,7 +587,10 @@ export function TarefasBoard({
   };
 
   return (
-    <div className="flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8">
+    // `h-full` (não um calc de viewport arbitrário): o `<main>` do PanelShell
+    // já entrega exatamente a altura disponível abaixo do header — recalcular
+    // aqui duplicaria a mesma conta e diverge se o header mudar de altura.
+    <div className="flex h-full min-h-0 flex-col p-4 sm:p-6 lg:p-8">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <ListTodo className={`h-6 w-6 ${space.accent.text}`} />
@@ -626,13 +653,15 @@ export function TarefasBoard({
           onDragOver={onDragOver}
           onDragEnd={onDragEnd}
         >
-          <div className="flex flex-1 gap-4 overflow-x-auto pb-4">
+          <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto pb-4">
             {visibleColumns.map((col) => (
               <Column
                 key={col.status}
                 status={col.status}
                 label={labelOf[col.status]}
                 tasks={displayBoard.board[col.status]}
+                spaceId={space.id}
+                tagColors={tagColors}
                 totalRaw={board[col.status].length}
                 dndDisabled={dndDisabled}
                 collapsed={collapsed.has(col.status)}
@@ -646,7 +675,13 @@ export function TarefasBoard({
             ))}
           </div>
           <DragOverlay>
-            {activeTask ? <TarefaCard task={activeTask} /> : null}
+            {activeTask ? (
+              <TarefaCard
+                task={activeTask}
+                spaceId={space.id}
+                tagColors={tagColors}
+              />
+            ) : null}
           </DragOverlay>
         </DndContext>
       )}

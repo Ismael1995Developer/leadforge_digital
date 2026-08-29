@@ -943,6 +943,24 @@ model TaskActiveSession {
   @@index([userId, executor])
 }
 
+// Catálogo de etiquetas de Task, por tenant+space — mesmo formato de
+// WaInboxTag (nome + cor). `Task.tags` continua String[] (nomes
+// denormalizados, sem FK) — igual ao par Deal.tagNames/CrmCatalogItem já
+// existente no CRM: renomear/recolorir aqui não reescreve tasks antigas,
+// mesma trade-off já aceita nesse padrão. Não migra dado nenhum existente.
+model TaskTag {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  space     String
+  name      String
+  color     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, space, name])
+  @@index([tenantId, space])
+}
+
 // ---------- JORNADA: BASE FINANCEIRA (Fase 9.3B) ----------
 // Custo/hora interno e valor faturável/hora, VERSIONADOS por vigência —
 // nunca um valor único mutável. UserSpaceRole.salary e Service.minPrice já

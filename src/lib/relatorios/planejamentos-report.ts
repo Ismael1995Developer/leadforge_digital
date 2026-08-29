@@ -45,6 +45,10 @@ export async function getPlanejamentosReport(
     ...(Object.keys(startDateFilter).length
       ? { startDate: startDateFilter }
       : {}),
+    // Tela de detalhe: filtra a ESTE plano, mas tenantId/space acima
+    // continuam obrigatórios no AND — um id de outro tenant/space nunca
+    // bate aqui (isolamento por construção, não por checagem extra).
+    ...(filters.planId ? { id: filters.planId } : {}),
   };
 
   const page = filters.page;

@@ -82,6 +82,7 @@ interface TaskOverrides {
   estimatedMinutes?: number | null;
   trackedSeconds?: number;
   createdAt?: Date;
+  projectPlanId?: string | null;
 }
 
 async function createTask(overrides: TaskOverrides = {}) {
@@ -96,6 +97,7 @@ async function createTask(overrides: TaskOverrides = {}) {
       priority: overrides.priority ?? "MEDIUM",
       estimatedMinutes: overrides.estimatedMinutes,
       trackedSeconds: overrides.trackedSeconds ?? 0,
+      projectPlanId: overrides.projectPlanId,
     },
   });
   if (overrides.createdAt) {
@@ -108,6 +110,9 @@ async function createTask(overrides: TaskOverrides = {}) {
   return task;
 }
 
+const createdPlanIds: string[] = [];
+const createdMeetingIds: string[] = [];
+
 afterEach(async () => {
   const taskIds = createdTaskIds.splice(0);
   if (taskIds.length) {
@@ -117,8 +122,42 @@ afterEach(async () => {
   for (const id of userIds) {
     await prisma.user.delete({ where: { id } }).catch(() => {});
   }
+  const planIds = createdPlanIds.splice(0);
+  if (planIds.length) {
+    await prisma.projectPlan.deleteMany({ where: { id: { in: planIds } } });
+  }
+  const meetingIds = createdMeetingIds.splice(0);
+  if (meetingIds.length) {
+    await prisma.meeting.deleteMany({ where: { id: { in: meetingIds } } });
+  }
   vi.restoreAllMocks();
 });
+
+/** Plano de projeto mínimo (com a reunião obrigatória) — usado só pelo teste
+ *  do filtro `projectPlanId` (reaproveitado pelo detalhe do Planejamento). */
+async function createProjectPlan() {
+  const meeting = await prisma.meeting.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      title: `Reunião ${randomUUID()}`,
+      status: "ENDED",
+    },
+  });
+  createdMeetingIds.push(meeting.id);
+  const plan = await prisma.projectPlan.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      meetingId: meeting.id,
+      name: `Plano ${randomUUID()}`,
+      startDate: new Date("2027-05-01T00:00:00.000Z"),
+      endDate: new Date("2027-05-10T00:00:00.000Z"),
+    },
+  });
+  createdPlanIds.push(plan.id);
+  return plan;
+}
 
 /** Período amplo o bastante pra cobrir qualquer `createdAt` de teste (as
  *  tasks são criadas "agora"); a asserção real está nos números, não no
@@ -268,5 +307,27 @@ describe("getTarefasReport — filtros e agregados sobre dados reais", () => {
     expect(report.done).toBe(1);
     expect(report.cancelled).toBe(1);
     expect(report.inProgress).toBe(2);
+  });
+
+  it("9. filtro projectPlanId (usado pelo detalhe do Planejamento) traz só as tarefas DAQUELE plano", async () => {
+    const plan = await createProjectPlan();
+    const other = await createProjectPlan();
+    await createTask({ projectPlanId: plan.id });
+    await createTask({ projectPlanId: plan.id, status: "DONE" });
+    await createTask({ projectPlanId: other.id }); // não deve aparecer
+    await createTask(); // sem plano — não deve aparecer
+
+    const report = await getTarefasReport({
+      from: "2000-01-01",
+      to: "2099-12-31",
+      projectPlanId: plan.id,
+      page: 1,
+      pageSize: 20,
+    });
+
+    expect(report.tasks.total).toBe(2);
+    expect(
+      report.tasks.items.every((t) => t.projectPlanName === plan.name),
+    ).toBe(true);
   });
 });

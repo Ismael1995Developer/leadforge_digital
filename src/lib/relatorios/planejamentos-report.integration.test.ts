@@ -237,4 +237,143 @@ describe("getPlanejamentosReport — agregação sobre ProjectPlan (fonte de ver
 
     expect(report.plans.items.map((p) => p.id)).toEqual([inRange.id]);
   });
+
+  it("7. progresso 0% quando há tarefas mas NENHUMA concluída (nunca null com taskCount > 0)", async () => {
+    const meeting = await createMeeting();
+    const plan = await createPlan(
+      meeting.id,
+      new Date("2026-12-01T00:00:00.000Z"),
+      new Date("2026-12-05T00:00:00.000Z"),
+    );
+    await createPlanTask(plan.id, { status: "TODO" });
+    await createPlanTask(plan.id, { status: "IN_PROGRESS" });
+
+    const report = await getPlanejamentosReport({ page: 1, pageSize: 20 });
+    const row = report.plans.items.find((p) => p.id === plan.id);
+
+    expect(row?.taskCount).toBe(2);
+    expect(row?.doneCount).toBe(0);
+    expect(row?.progressPercent).toBe(0);
+  });
+
+  it("8. progresso 100% quando TODAS as tarefas estão concluídas", async () => {
+    const meeting = await createMeeting();
+    const plan = await createPlan(
+      meeting.id,
+      new Date("2027-01-01T00:00:00.000Z"),
+      new Date("2027-01-05T00:00:00.000Z"),
+    );
+    await createPlanTask(plan.id, { status: "DONE" });
+    await createPlanTask(plan.id, { status: "DONE" });
+
+    const report = await getPlanejamentosReport({ page: 1, pageSize: 20 });
+    const row = report.plans.items.find((p) => p.id === plan.id);
+
+    expect(row?.progressPercent).toBe(100);
+  });
+});
+
+describe("getPlanejamentosReport — filtro planId (tela de detalhe)", () => {
+  it("9. planId filtra exatamente o plano pedido, com toda a mesma agregação da listagem", async () => {
+    const meeting = await createMeeting();
+    const plan = await createPlan(
+      meeting.id,
+      new Date("2027-02-01T00:00:00.000Z"),
+      new Date("2027-02-10T00:00:00.000Z"),
+    );
+    await createPlanTask(plan.id, { status: "DONE" });
+    await createPlanTask(plan.id, { status: "TODO" });
+
+    const report = await getPlanejamentosReport({
+      planId: plan.id,
+      page: 1,
+      pageSize: 20,
+    });
+
+    expect(report.plans.total).toBe(1);
+    expect(report.plans.items).toHaveLength(1);
+    expect(report.plans.items[0].id).toBe(plan.id);
+    expect(report.plans.items[0].taskCount).toBe(2);
+    expect(report.plans.items[0].doneCount).toBe(1);
+  });
+
+  it("10. planId inexistente devolve lista vazia, nunca lança", async () => {
+    const report = await getPlanejamentosReport({
+      planId: "id-que-nao-existe",
+      page: 1,
+      pageSize: 20,
+    });
+
+    expect(report.plans.total).toBe(0);
+    expect(report.plans.items).toEqual([]);
+  });
+
+  it("11. planId de OUTRO tenant nunca vaza (isolamento) — devolve vazio, não o plano de outro tenant", async () => {
+    const meeting = await prisma.meeting.create({
+      data: {
+        tenantId: "outro-tenant",
+        space: SPACE,
+        title: "Reunião de outro tenant",
+        status: "ENDED",
+      },
+    });
+    createdMeetingIds.push(meeting.id);
+    const otherTenantPlan = await prisma.projectPlan.create({
+      data: {
+        tenantId: "outro-tenant",
+        space: SPACE,
+        meetingId: meeting.id,
+        name: "Plano de outro tenant",
+        startDate: new Date("2027-03-01T00:00:00.000Z"),
+        endDate: new Date("2027-03-05T00:00:00.000Z"),
+      },
+    });
+    createdPlanIds.push(otherTenantPlan.id);
+
+    // A sessão mockada nos testes é sempre tenant "leadforge" (ver mock de
+    // @/auth no topo do arquivo) — buscar pelo id de um plano do tenant
+    // "outro-tenant" nunca deve encontrar nada.
+    const report = await getPlanejamentosReport({
+      planId: otherTenantPlan.id,
+      page: 1,
+      pageSize: 20,
+    });
+
+    expect(report.plans.total).toBe(0);
+    expect(report.plans.items).toEqual([]);
+  });
+
+  it("12. planId de OUTRO Space nunca vaza (isolamento) — devolve vazio, não o plano de 'marketing'", async () => {
+    const meeting = await prisma.meeting.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "marketing",
+        title: "Reunião do espaço Marketing",
+        status: "ENDED",
+      },
+    });
+    createdMeetingIds.push(meeting.id);
+    const marketingPlan = await prisma.projectPlan.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "marketing",
+        meetingId: meeting.id,
+        name: "Plano do espaço Marketing",
+        startDate: new Date("2027-04-01T00:00:00.000Z"),
+        endDate: new Date("2027-04-05T00:00:00.000Z"),
+      },
+    });
+    createdPlanIds.push(marketingPlan.id);
+
+    // getActiveSpace() está mockado como "myfamily" (ver beforeEach) — buscar
+    // pelo id de um plano de "marketing" nunca deve encontrar nada.
+    const report = await getPlanejamentosReport({
+      planId: marketingPlan.id,
+      page: 1,
+      pageSize: 20,
+    });
+
+    expect(report.plans.total).toBe(0);
+    expect(report.plans.items).toEqual([]);
+  });
 });

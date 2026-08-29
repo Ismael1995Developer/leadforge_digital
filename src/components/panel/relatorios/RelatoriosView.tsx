@@ -127,7 +127,7 @@ export function RelatoriosView({
           {tab === "tarefas" && (
             <TarefasReportView space={space} team={team} plans={plans} />
           )}
-          {tab === "planejamentos" && <PlanejamentosReportView />}
+          {tab === "planejamentos" && <PlanejamentosReportView space={space} />}
           {tab === "reunioes" && <ReunioesReportView team={team} />}
         </div>
       )}

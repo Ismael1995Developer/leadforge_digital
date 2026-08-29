@@ -6,7 +6,12 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import type { Task, TimeExecutor } from "@prisma/client";
-import { NotFoundError, ForbiddenError, BadRequestError } from "@/lib/api";
+import {
+  NotFoundError,
+  ForbiddenError,
+  BadRequestError,
+  ConflictError,
+} from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import type { SpaceId, SpaceConfig } from "@/lib/spaces/config";
@@ -660,17 +665,27 @@ export async function updateTask(
     input,
   );
   const statusChanging = input.status !== undefined;
+  // MyFamily (Integridade da Execução de Task): tarefa concluída é somente
+  // leitura — nenhum update normal passa, nem os que não mexem em status.
+  // Precisa do lock e da releitura MESMO quando o status não está mudando
+  // nesta chamada, senão um edit de campo comum (título, descrição...) que
+  // chegou um instante depois de uma conclusão concorrente não veria a
+  // transição a tempo (TOCTOU). Outros Spaces preservam o comportamento
+  // anterior — reabrir/editar uma tarefa concluída continua permitido.
+  const isMyFamily = space.id === "myfamily";
 
   const t = await prisma.$transaction(async (tx) => {
-    // Lock só quando o status está de fato mudando (Fase 9) — sem ele, duas
-    // requisições concorrentes (duplo clique, mover 2x rápido) podem ler o
-    // status ainda não-concluído ao mesmo tempo e cada uma gerar sua própria
-    // próxima ocorrência. Ver acquireTaskStatusLock.
-    if (statusChanging) await acquireTaskStatusLock(tx, tenantId, id);
+    // Lock quando o status está de fato mudando (Fase 9) OU sempre no
+    // MyFamily (ver nota acima) — sem ele, duas requisições concorrentes
+    // (duplo clique, mover 2x rápido) podem ler o status ainda não-concluído
+    // ao mesmo tempo e cada uma gerar sua própria próxima ocorrência. Ver
+    // acquireTaskStatusLock.
+    const lockNeeded = statusChanging || isMyFamily;
+    if (lockNeeded) await acquireTaskStatusLock(tx, tenantId, id);
     // Sob lock, relê o status/startedAt ATUAIS (não os de `existing`, lidos
     // antes da transação — podem já estar obsoletos) para decidir
     // completedAt/startedAt com segurança.
-    const current = statusChanging
+    const current = lockNeeded
       ? await tx.task.findUniqueOrThrow({
           where: { id },
           select: { status: true, startedAt: true },
@@ -679,6 +694,17 @@ export async function updateTask(
           status: existing.status,
           startedAt: existing.startedAt ? new Date(existing.startedAt) : null,
         };
+
+    // Task concluída no MyFamily é somente leitura: nenhum update normal
+    // passa (nem reabrir, nem editar campo, nem reconcluir de novo — a 2ª
+    // chamada de um duplo clique/retry cai exatamente aqui). Trabalho
+    // adicional deve virar Task nova (ver auditoria — item 4).
+    if (isMyFamily && space.board.doneStatuses.includes(current.status)) {
+      throw new ConflictError(
+        "Tarefa concluída é somente leitura — crie uma nova tarefa para trabalho adicional.",
+      );
+    }
+
     const completedAt = resolveCompletedAt(space, current.status, input.status);
     const startedAt = resolveStartedAt(
       space,
@@ -698,9 +724,13 @@ export async function updateTask(
     });
     // completedAt truthy = acabou de entrar num status concluído agora mesmo
     // (resolveCompletedAt só devolve Date novo nessa transição). Dentro da
-    // MESMA transação do lock+update: ou a conclusão e a próxima ocorrência
-    // persistem juntas, ou nenhuma das duas (nunca fica concluída "órfã").
-    if (completedAt) await spawnNextTaskOccurrence(updated, tx);
+    // MESMA transação do lock+update: ou a conclusão, o fechamento da sessão
+    // ativa e a próxima ocorrência persistem juntas, ou nenhuma das três
+    // (nunca fica concluída "órfã", nem com cronômetro ainda rodando).
+    if (completedAt) {
+      await closeActiveSessionOnConclusion(tx, id);
+      await spawnNextTaskOccurrence(updated, tx);
+    }
     return updated;
   });
   await syncFollowUpStatus(id, t.status);
@@ -721,12 +751,17 @@ export async function moveTask(
   if (!moved) throw new NotFoundError("Tarefa não encontrada");
 
   const statusChanging = status !== moved.status;
+  // MyFamily (Integridade da Execução de Task) — mesma regra de updateTask:
+  // ver nota lá sobre por que precisa do lock mesmo sem mudança de status.
+  const isMyFamily = space.id === "myfamily";
   const result = await prisma.$transaction(async (tx) => {
     // Lock da coluna DE DESTINO antes de ler a ordem atual — fecha a janela
     // que causava "Record to update not found" sob concorrência real (ver
     // acquireTaskColumnLock acima): leitura e escrita das posições agora são
     // atômicas na mesma transação, e outra chamada de moveTask mirando a
-    // MESMA coluna espera este lock em vez de correr em paralelo.
+    // MESMA coluna espera este lock em vez de correr em paralelo. Ordem
+    // (coluna → status) é sempre a mesma aqui e nunca invertida em
+    // updateTask (que só toma o lock de status) — sem ciclo, sem deadlock.
     await acquireTaskColumnLock(tx, tenantId, space.id, status);
 
     const others = await tx.task.findMany({
@@ -745,13 +780,24 @@ export async function moveTask(
     ordered.splice(idx, 0, id);
 
     // Mesma proteção de updateTask (Fase 9) — ver acquireTaskStatusLock.
-    if (statusChanging) await acquireTaskStatusLock(tx, tenantId, id);
-    const current = statusChanging
+    const lockNeeded = statusChanging || isMyFamily;
+    if (lockNeeded) await acquireTaskStatusLock(tx, tenantId, id);
+    const current = lockNeeded
       ? await tx.task.findUniqueOrThrow({
           where: { id },
           select: { status: true, startedAt: true },
         })
       : { status: moved.status, startedAt: moved.startedAt };
+
+    // Mesma regra de somente-leitura de updateTask — inclusive um drag que
+    // só reordenaria dentro da própria coluna concluída é rejeitado (a
+    // tarefa já concluída não aceita mais nenhum update normal).
+    if (isMyFamily && space.board.doneStatuses.includes(current.status)) {
+      throw new ConflictError(
+        "Tarefa concluída é somente leitura — crie uma nova tarefa para trabalho adicional.",
+      );
+    }
+
     const completedAt = resolveCompletedAt(space, current.status, status);
     const startedAt = resolveStartedAt(
       space,
@@ -777,8 +823,12 @@ export async function moveTask(
         data: { position: i },
       });
     }
-    // Mesma transação do lock+update (Fase 9) — ver updateTask.
-    if (completedAt) await spawnNextTaskOccurrence(updated, tx);
+    // Mesma transação do lock+update (Fase 9) — fecha a sessão ativa (se
+    // houver) junto da conclusão, ver updateTask/closeActiveSessionOnConclusion.
+    if (completedAt) {
+      await closeActiveSessionOnConclusion(tx, id);
+      await spawnNextTaskOccurrence(updated, tx);
+    }
     return { completedAt, status: updated.status };
   });
   await syncFollowUpStatus(id, result.status);
@@ -1191,6 +1241,41 @@ async function closeActiveSessionTx(
     seconds,
     trackedSeconds: updated.trackedSeconds,
   };
+}
+
+/**
+ * Fecha a sessão ativa de `taskId` (se houver) como efeito colateral de uma
+ * CONCLUSÃO de tarefa — chamada por `updateTask`/`moveTask` exatamente no
+ * instante em que `completedAt` está sendo carimbado agora (`isDone &&
+ * !wasDone`), dentro da MESMA transação da mudança de status: ou as duas
+ * persistem juntas, ou nenhuma (nunca fica concluída com cronômetro órfão).
+ *
+ * Mesma proteção de corrida de `stopTimerSession`: sessão HUMAN adquire o
+ * lock por (tenant, usuário) e relê pelo `id` original antes de fechar —
+ * outra chamada (Stop manual do usuário, o sweep de auto-pausa, ou uma 2ª
+ * tentativa concorrente de concluir que perdeu a corrida pro
+ * `acquireTaskStatusLock`) pode tê-la fechado enquanto esta esperava o lock.
+ * AI/SYSTEM/MONITORING não têm dono a serializar (mesmo critério do Stop
+ * normal) — fecha direto.
+ */
+async function closeActiveSessionOnConclusion(
+  tx: Prisma.TransactionClient,
+  taskId: string,
+): Promise<void> {
+  const initial = await tx.taskActiveSession.findUnique({ where: { taskId } });
+  if (!initial) return;
+
+  let session = initial;
+  if (initial.executor === "HUMAN") {
+    await acquireHumanTimerLock(tx, initial.tenantId, initial.userId);
+    const fresh = await tx.taskActiveSession.findUnique({
+      where: { id: initial.id },
+    });
+    if (!fresh) return;
+    session = fresh;
+  }
+
+  await closeActiveSessionTx(tx, session, new Date());
 }
 
 export interface StartTimerResult {
@@ -1637,6 +1722,22 @@ export async function runTimerAutoPauseSweep(
 export async function softDeleteTask(id: string): Promise<void> {
   const existing = await getTask(id);
   if (!existing) throw new NotFoundError("Tarefa não encontrada");
+
+  // MyFamily (Integridade da Execução de Task): tarefa concluída é histórico
+  // de execução — alimenta Jornada, ProjectPlan, relatórios e prestação de
+  // contas/cobrança PJ. Excluir apagaria esse histórico do fluxo normal, sem
+  // mecanismo de correção/reabertura nesta entrega. Mesma regra/mensagem de
+  // updateTask/moveTask (só leitura após concluída) — outros Spaces
+  // preservam o delete normal, inclusive de tarefas concluídas.
+  const space = await getActiveSpace();
+  if (
+    space.id === "myfamily" &&
+    space.board.doneStatuses.includes(existing.status)
+  ) {
+    throw new ConflictError(
+      "Tarefa concluída é histórico de execução e não pode ser excluída.",
+    );
+  }
 
   await prisma.task.update({
     where: { id },

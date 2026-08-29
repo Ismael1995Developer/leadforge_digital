@@ -155,6 +155,11 @@ interface TarefaFormProps {
   /** Espaço ativo — necessário pro botão "Lançar horas" (executor precisa
    *  pertencer a este Space; mesma regra do backend). */
   space?: SpaceId;
+  /** Status "concluído" do board deste espaço (`space.board.doneStatuses`) —
+   *  habilita o botão "Concluir tarefa" e o bloqueio de somente-leitura
+   *  (MyFamily) quando a tarefa já está num desses status. Ausente/vazio =
+   *  botão de concluir não aparece (mesmo comportamento de hoje). */
+  doneStatuses?: TaskStatus[];
   /** Só admin pode lançar hora de terceiro no modal "Lançar horas". */
   isAdmin?: boolean;
   /** Cor de destaque do espaço (botões do modal de modelo de checklist). */
@@ -186,12 +191,22 @@ export function TarefaForm({
   currentUserId,
   currentUserName,
   space,
+  doneStatuses,
   isAdmin = false,
   accent = DEFAULT_ACCENT,
   onSuccess,
   onCancel,
 }: TarefaFormProps) {
   const isEdit = Boolean(initial);
+  // Somente-leitura após concluída é regra do MyFamily (Integridade da
+  // Execução de Task) — o backend só REJEITA update normal nesse Space (ver
+  // updateTask/moveTask); nos demais, editar/reabrir uma tarefa concluída
+  // continua permitido, então a UI não pode travar os campos ali.
+  const isConcluded = Boolean(
+    initial && doneStatuses?.includes(initial.status),
+  );
+  const isLocked = space === "myfamily" && isConcluded;
+  const [concluding, setConcluding] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
@@ -340,8 +355,11 @@ export function TarefaForm({
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
 
-    // Para o timer desta tarefa antes de salvar para não perder segundos.
-    if (running && initial?.id) await timer.stop(initial.id);
+    // Salvar NÃO é parar o cronômetro: TaskActiveSession é persistida no
+    // backend (sobrevive a reload/troca de dispositivo) e o PATCH desta
+    // tela nunca toca nela — não há "segundos a perder" aqui. Só a ação
+    // explícita "Concluir tarefa" (handleConclude) ou os controles de
+    // pausar/parar do próprio cronômetro encerram a sessão.
 
     const estimatedMinutes =
       (parseInt(values.estimatedH || "0", 10) || 0) * 60 +
@@ -421,6 +439,52 @@ export function TarefaForm({
     }
   };
 
+  /**
+   * "Concluir tarefa" — ação EXPLÍCITA e distinta de "Salvar": não envia os
+   * campos editados no formulário, só muda o status. O backend
+   * (updateTask) garante atomicamente, na mesma transação: fechar a
+   * TaskActiveSession ativa (se houver), consolidar o tempo em
+   * TaskTimeEntry, carimbar completedAt e (no MyFamily) travar a tarefa pra
+   * somente-leitura — nada disso é decidido aqui no frontend.
+   */
+  const handleConclude = async () => {
+    if (!initial?.id || !doneStatuses?.length) return;
+    setServerError(null);
+    setConcluding(true);
+    try {
+      const res = await fetch(`/api/painel/tarefas/${initial.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: doneStatuses[0] }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        // 409 = já concluída (duplo clique, retry de rede após resposta
+        // perdida, ou outra aba) — backend já é idempotente por trás disso
+        // (ver ConflictError em updateTask), a UI só reflete o estado atual
+        // em vez de mostrar um erro assustador por algo que já deu certo.
+        if (res.status === 409) {
+          onSuccess(initial);
+          return;
+        }
+        throw new Error(json?.error || "Erro ao concluir tarefa");
+      }
+      const json = await res.json();
+      // Sincroniza o cronômetro local: o backend já fechou a sessão ativa
+      // (se havia) dentro da mesma transação da conclusão — este stop() é
+      // só pra o widget de timer local refletir isso na hora, sem esperar a
+      // reconciliação periódica de 60s (ver timer-context.tsx). Idempotente
+      // no servidor (stopTimerSession sem sessão ativa só devolve
+      // stopped: false), então nunca duplica nem falha por já estar fechada.
+      if (running) await timer.stop(initial.id);
+      onSuccess(json.task);
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : "Erro ao concluir");
+    } finally {
+      setConcluding(false);
+    }
+  };
+
   const doneCount = checklist.filter((i) => i.done).length;
 
   // Prévia da recorrência (Fase 9) — mesmas funções puras do backend
@@ -471,707 +535,729 @@ export function TarefaForm({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <div>
-        <label className={labelCls} htmlFor="title">
-          Título *
-        </label>
-        <input
-          id="title"
-          className={inputCls}
-          placeholder="Ex.: Criar campanha de Dia das Mães"
-          {...register("title")}
-        />
-        {errors.title && (
-          <p className="mt-1 text-xs text-red-400">{errors.title.message}</p>
-        )}
-      </div>
-
-      <div>
-        <label className={labelCls} htmlFor="description">
-          Descrição
-        </label>
-        <textarea
-          id="description"
-          rows={2}
-          className={`${inputCls} resize-none`}
-          placeholder="Detalhes da tarefa..."
-          {...register("description")}
-        />
-      </div>
-
-      <div
-        className={`grid grid-cols-1 gap-4 ${showTaskCategoryFields ? "sm:grid-cols-3" : "sm:grid-cols-1"}`}
-      >
-        {showTaskCategoryFields && (
-          <div>
-            <label className={labelCls} htmlFor="category">
-              Categoria
-            </label>
-            <select
-              id="category"
-              className={inputCls}
-              {...register("category")}
-            >
-              <option value="" className="bg-navy-950">
-                Sem categoria
-              </option>
-              {TASK_CATEGORIES.map((c) => (
-                <option key={c} value={c} className="bg-navy-950">
-                  {TASK_CATEGORY_LABELS[c]}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {showTaskCategoryFields && (
-          <div>
-            <label className={labelCls} htmlFor="departamento">
-              Departamento
-            </label>
-            <select
-              id="departamento"
-              className={inputCls}
-              {...register("departamento")}
-            >
-              <option value="" className="bg-navy-950">
-                Sem departamento
-              </option>
-              {DEPARTAMENTOS.map((d) => (
-                <option key={d} value={d} className="bg-navy-950">
-                  {DEPARTAMENTO_LABELS[d]}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+      {isLocked && (
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-200">
+          <Lock className="h-4 w-4 shrink-0" />
+          <span>
+            Tarefa concluída — somente leitura. Para trabalho adicional, crie
+            uma nova tarefa.
+          </span>
+        </div>
+      )}
+      {/* `display: contents` = o fieldset desabilita todo campo/botão nativo
+       *  descendente (inputs, selects, botões — inclusive dentro do
+       *  checklist/tags) sem participar do layout flex/grid do form. Único
+       *  ponto de bloqueio de UI, em vez de `disabled` espalhado em cada
+       *  campo — mais fácil de auditar e impossível de esquecer um campo. */}
+      <fieldset disabled={isLocked} className="contents">
         <div>
-          <label className={labelCls} htmlFor="projectName">
-            Projeto
+          <label className={labelCls} htmlFor="title">
+            Título *
           </label>
           <input
-            id="projectName"
+            id="title"
             className={inputCls}
-            placeholder="Ex.: Site institucional"
-            {...register("projectName")}
+            placeholder="Ex.: Criar campanha de Dia das Mães"
+            {...register("title")}
+          />
+          {errors.title && (
+            <p className="mt-1 text-xs text-red-400">{errors.title.message}</p>
+          )}
+        </div>
+
+        <div>
+          <label className={labelCls} htmlFor="description">
+            Descrição
+          </label>
+          <textarea
+            id="description"
+            rows={2}
+            className={`${inputCls} resize-none`}
+            placeholder="Detalhes da tarefa..."
+            {...register("description")}
           />
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="type">
-            Tipo de atividade
-          </label>
-          <select id="type" className={inputCls} {...register("type")}>
-            {TASK_TYPES.map((t) => (
-              <option key={t} value={t} className="bg-navy-950">
-                {TASK_TYPE_LABELS[t]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="recurrence">
-            Recorrência
-          </label>
-          <select
-            id="recurrence"
-            className={inputCls}
-            {...register("recurrence")}
-          >
-            <option value="" className="bg-navy-950">
-              Não repetir
-            </option>
-            {TASK_RECURRENCES.map((r) => (
-              <option key={r} value={r} className="bg-navy-950">
-                {TASK_RECURRENCE_LABELS[r]}
-              </option>
-            ))}
-          </select>
-          <p className="mt-1 text-[11px] text-navy-100/40">
-            Ao concluir, a próxima ocorrência é criada automaticamente.
-          </p>
-        </div>
-      </div>
-
-      {watchedRecurrence && (
-        <div className="rounded-xl border border-white/8 bg-navy-950/30 p-3">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div
+          className={`grid grid-cols-1 gap-4 ${showTaskCategoryFields ? "sm:grid-cols-3" : "sm:grid-cols-1"}`}
+        >
+          {showTaskCategoryFields && (
             <div>
-              <label className={labelCls} htmlFor="recurrenceTime">
-                Horário
+              <label className={labelCls} htmlFor="category">
+                Categoria
               </label>
-              <input
-                id="recurrenceTime"
-                type="time"
+              <select
+                id="category"
                 className={inputCls}
-                {...register("recurrenceTime")}
-              />
+                {...register("category")}
+              >
+                <option value="" className="bg-navy-950">
+                  Sem categoria
+                </option>
+                {TASK_CATEGORIES.map((c) => (
+                  <option key={c} value={c} className="bg-navy-950">
+                    {TASK_CATEGORY_LABELS[c]}
+                  </option>
+                ))}
+              </select>
             </div>
+          )}
+          {showTaskCategoryFields && (
             <div>
-              <p className={labelCls}>Dia/horário aplicável</p>
-              <p className="mt-1.5 text-sm text-white">
-                {recurrencePreview?.applicable ??
-                  "Defina o prazo para calcular."}
-              </p>
+              <label className={labelCls} htmlFor="departamento">
+                Departamento
+              </label>
+              <select
+                id="departamento"
+                className={inputCls}
+                {...register("departamento")}
+              >
+                <option value="" className="bg-navy-950">
+                  Sem departamento
+                </option>
+                {DEPARTAMENTOS.map((d) => (
+                  <option key={d} value={d} className="bg-navy-950">
+                    {DEPARTAMENTO_LABELS[d]}
+                  </option>
+                ))}
+              </select>
             </div>
+          )}
+          <div>
+            <label className={labelCls} htmlFor="projectName">
+              Projeto
+            </label>
+            <input
+              id="projectName"
+              className={inputCls}
+              placeholder="Ex.: Site institucional"
+              {...register("projectName")}
+            />
           </div>
-          <div className="mt-3 border-t border-white/8 pt-3">
-            <p className={labelCls}>Próxima ocorrência</p>
-            <p className="mt-1.5 text-sm font-medium text-emerald-300">
-              {recurrencePreview?.next ??
-                "Defina o prazo e o horário para calcular."}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={labelCls} htmlFor="type">
+              Tipo de atividade
+            </label>
+            <select id="type" className={inputCls} {...register("type")}>
+              {TASK_TYPES.map((t) => (
+                <option key={t} value={t} className="bg-navy-950">
+                  {TASK_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="recurrence">
+              Recorrência
+            </label>
+            <select
+              id="recurrence"
+              className={inputCls}
+              {...register("recurrence")}
+            >
+              <option value="" className="bg-navy-950">
+                Não repetir
+              </option>
+              {TASK_RECURRENCES.map((r) => (
+                <option key={r} value={r} className="bg-navy-950">
+                  {TASK_RECURRENCE_LABELS[r]}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-navy-100/40">
+              Ao concluir, a próxima ocorrência é criada automaticamente.
             </p>
           </div>
         </div>
-      )}
 
-      <div
-        className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${showClients && showAssignee ? "lg:grid-cols-3" : ""}`}
-      >
-        {showClients && (
-          <div>
-            <label className={labelCls} htmlFor="clientId">
-              Cliente
-            </label>
-            <select
-              id="clientId"
-              className={inputCls}
-              {...register("clientId")}
-            >
-              <option value="" className="bg-navy-950">
-                Sem cliente
-              </option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id} className="bg-navy-950">
-                  {c.companyName}
-                </option>
-              ))}
-            </select>
+        {watchedRecurrence && (
+          <div className="rounded-xl border border-white/8 bg-navy-950/30 p-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className={labelCls} htmlFor="recurrenceTime">
+                  Horário
+                </label>
+                <input
+                  id="recurrenceTime"
+                  type="time"
+                  className={inputCls}
+                  {...register("recurrenceTime")}
+                />
+              </div>
+              <div>
+                <p className={labelCls}>Dia/horário aplicável</p>
+                <p className="mt-1.5 text-sm text-white">
+                  {recurrencePreview?.applicable ??
+                    "Defina o prazo para calcular."}
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 border-t border-white/8 pt-3">
+              <p className={labelCls}>Próxima ocorrência</p>
+              <p className="mt-1.5 text-sm font-medium text-emerald-300">
+                {recurrencePreview?.next ??
+                  "Defina o prazo e o horário para calcular."}
+              </p>
+            </div>
           </div>
         )}
-        {showAssignee && (
-          <div>
-            <label className={labelCls} htmlFor="assigneeId">
-              Responsável
-            </label>
-            {/* Controlado (Controller) de propósito: o responsável padrão é
+
+        <div
+          className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${showClients && showAssignee ? "lg:grid-cols-3" : ""}`}
+        >
+          {showClients && (
+            <div>
+              <label className={labelCls} htmlFor="clientId">
+                Cliente
+              </label>
+              <select
+                id="clientId"
+                className={inputCls}
+                {...register("clientId")}
+              >
+                <option value="" className="bg-navy-950">
+                  Sem cliente
+                </option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-navy-950">
+                    {c.companyName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {showAssignee && (
+            <div>
+              <label className={labelCls} htmlFor="assigneeId">
+                Responsável
+              </label>
+              {/* Controlado (Controller) de propósito: o responsável padrão é
                 aplicado via setValue logo após o fetch da equipe, ANTES das
                 <option> renderizarem. Num <select> não-controlado o valor não
                 "cola" (volta pra "Sem responsável") — por isso quem criava a
                 tarefa não vinha pré-selecionado e ela salvava sem responsável.
                 Como controlado, o valor é reaplicado a cada render. */}
-            <Controller
-              control={control}
-              name="assigneeId"
-              render={({ field }) => (
-                <select id="assigneeId" className={inputCls} {...field}>
-                  <option value="" className="bg-navy-950">
-                    Sem responsável
-                  </option>
-                  {team.map((m) => (
-                    <option key={m.id} value={m.id} className="bg-navy-950">
-                      {m.name}
+              <Controller
+                control={control}
+                name="assigneeId"
+                render={({ field }) => (
+                  <select id="assigneeId" className={inputCls} {...field}>
+                    <option value="" className="bg-navy-950">
+                      Sem responsável
                     </option>
-                  ))}
-                </select>
-              )}
-            />
-          </div>
-        )}
-        <div>
-          <label className={labelCls} htmlFor="priority">
-            Prioridade
-          </label>
-          <select id="priority" className={inputCls} {...register("priority")}>
-            {PRIORITIES.map((p) => (
-              <option key={p} value={p} className="bg-navy-950">
-                {PRIORITY_LABELS[p]}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Gerada pela ativação automática (§17-19) — função/dependência/SLA/
-          aprovação vêm do modelo de execução do serviço; só leitura aqui,
-          gerenciados em Configurações → Modelo de execução por serviço. */}
-      {isEdit &&
-        (initial?.teamRoleName ||
-          initial?.dependsOnTitle ||
-          initial?.slaHours != null ||
-          (initial?.approvalType && initial.approvalType !== "NONE")) && (
-          <div className="space-y-1.5 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-cyan-200">
-            {initial?.teamRoleName && (
-              <p className="flex items-center gap-1.5">
-                <UserRound className="h-3.5 w-3.5" />
-                Função responsável: <strong>{initial.teamRoleName}</strong>
-                {initial.teamRoleCurrentUserName &&
-                  ` (${initial.teamRoleCurrentUserName})`}
-              </p>
-            )}
-            {initial?.dependsOnTitle && (
-              <p className="flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5" />
-                Depende de: <strong>{initial.dependsOnTitle}</strong>
-                {initial.blockedByDependency
-                  ? " — ainda não concluída"
-                  : " — concluída"}
-              </p>
-            )}
-            {initial?.slaHours != null && (
-              <p className="flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5" />
-                SLA: {initial.slaHours}h
-              </p>
-            )}
-            {initial?.approvalType && initial.approvalType !== "NONE" && (
-              <p className="flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {APPROVAL_TYPE_LABELS[initial.approvalType]}
-              </p>
-            )}
-          </div>
-        )}
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="status">
-            Status
-          </label>
-          <select id="status" className={inputCls} {...register("status")}>
-            {statusOptions.map((col) => (
-              <option
-                key={col.status}
-                value={col.status}
-                className="bg-navy-950"
-              >
-                {col.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="dueDate">
-            Prazo
-          </label>
-          <input
-            id="dueDate"
-            type="date"
-            className={inputCls}
-            name={dueDateRegister.name}
-            onChange={dueDateRegister.onChange}
-            onBlur={dueDateRegister.onBlur}
-            ref={(el) => {
-              dueDateRegister.ref(el);
-              dueDateInputRef.current = el;
-            }}
-          />
-          {showTaskDateShortcuts && (
-            <div className="mt-1.5">
-              <DateShortcuts
-                presets={TASK_DATE_PRESETS}
-                onPick={(iso) =>
-                  setValue("dueDate", iso, { shouldValidate: true })
-                }
-                customInputRef={dueDateInputRef}
+                    {team.map((m) => (
+                      <option key={m.id} value={m.id} className="bg-navy-950">
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               />
             </div>
           )}
-          {errors.dueDate && (
-            <p className="mt-1 text-xs text-red-400">
-              {errors.dueDate.message}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="nextAction">
-            Próxima ação
-          </label>
-          <input
-            id="nextAction"
-            className={inputCls}
-            placeholder="Ex.: enviar proposta"
-            {...register("nextAction")}
-          />
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="nextActionAt">
-            Quando
-          </label>
-          <input
-            id="nextActionAt"
-            type="date"
-            className={inputCls}
-            {...register("nextActionAt")}
-          />
-        </div>
-      </div>
-
-      <div>
-        <label className={labelCls} htmlFor="outcome">
-          Resultado / observações da atividade
-        </label>
-        <textarea
-          id="outcome"
-          rows={2}
-          className={`${inputCls} resize-none`}
-          placeholder="Ex.: cliente pediu retorno na próxima semana..."
-          {...register("outcome")}
-        />
-      </div>
-
-      {/* Tempo estimado + Cronômetro */}
-      <div className="rounded-xl border border-white/8 bg-navy-950/30 p-3">
-        <div className="mb-3 flex items-center gap-2">
-          <Clock className="h-3.5 w-3.5 text-navy-100/40" />
-          <span className="text-xs font-medium text-navy-100/60">
-            Controle de tempo
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {/* Tempo estimado */}
           <div>
-            <label className={labelCls}>Tempo estimado</label>
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <input
-                  type="number"
-                  min="0"
-                  max="999"
-                  placeholder="0"
-                  className={smallInputCls}
-                  {...register("estimatedH")}
-                />
-                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-navy-100/30">
-                  h
-                </span>
-              </div>
-              <span className="text-navy-100/30">:</span>
-              <div className="relative flex-1">
-                <input
-                  type="number"
-                  min="0"
-                  max="59"
-                  placeholder="00"
-                  className={smallInputCls}
-                  {...register("estimatedM")}
-                />
-                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-navy-100/30">
-                  min
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Cronômetro */}
-          <div>
-            <label className={labelCls}>Tempo executado</label>
-            {isEdit ? (
-              <div className="flex items-center gap-2">
-                <div
-                  className={`flex flex-1 items-center justify-center rounded-lg border px-3 py-2 font-mono text-sm tabular-nums transition-colors ${
-                    running
-                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                      : "border-white/10 bg-navy-950/60 text-white"
-                  }`}
-                >
-                  {fmtClock(displaySeconds)}
-                </div>
-                <button
-                  type="button"
-                  onClick={
-                    running
-                      ? () => void timer.stop(initial!.id)
-                      : () =>
-                          timer.start(
-                            initial!.id,
-                            initial!.trackedSeconds,
-                            executor,
-                            initial!.title,
-                          )
-                  }
-                  className={`shrink-0 rounded-lg border px-3 py-2 transition-colors ${
-                    running
-                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                      : "border-white/10 text-navy-100/60 hover:bg-white/5 hover:text-white"
-                  }`}
-                  title={running ? "Parar cronômetro" : "Iniciar cronômetro"}
-                >
-                  {running ? (
-                    <Pause className="h-4 w-4" />
-                  ) : (
-                    <Play className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            ) : (
-              <p className="rounded-lg border border-white/5 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/30">
-                Disponível após salvar a tarefa
-              </p>
-            )}
-            {isEdit && space && (
-              <button
-                type="button"
-                onClick={() => setShowLancarHoras(true)}
-                className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 hover:text-cyan-200"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Lançar horas manualmente
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Executor — quem está executando esta atividade (permite vários
-            cronômetros simultâneos: você, IA, sistema ou monitoramento). */}
-        {isEdit && (
-          <div className="mt-3">
-            <label className={labelCls}>Quem está executando</label>
-            {running && runningExecutor ? (
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${EXECUTOR_META[runningExecutor].chip}`}
-                >
-                  {(() => {
-                    const Icon = EXECUTOR_META[runningExecutor].icon;
-                    return <Icon className="h-3.5 w-3.5" />;
-                  })()}
-                  {EXECUTOR_META[runningExecutor].label}
-                </span>
-                <span className="text-[11px] text-navy-100/40">
-                  em andamento — pare para trocar
-                </span>
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {EXECUTORS.map((ex) => {
-                  const m = EXECUTOR_META[ex];
-                  const Icon = m.icon;
-                  const active = executor === ex;
-                  return (
-                    <button
-                      key={ex}
-                      type="button"
-                      onClick={() => setExecutor(ex)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                        active
-                          ? `border-transparent ${m.chip}`
-                          : "border-white/10 text-navy-100/60 hover:bg-white/5 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      {EXECUTOR_LABELS[ex]}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Início/conclusão — só leitura, derivadas do Kanban (Fase 8.4). */}
-        {isEdit && (initial?.startedAt || initial?.completedAt) && (
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-navy-100/40">
-            {initial?.startedAt && (
-              <span>
-                Iniciada em{" "}
-                {new Date(initial.startedAt).toLocaleString("pt-BR", {
-                  day: "2-digit",
-                  month: "2-digit",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
-            )}
-            {initial?.completedAt && (
-              <span>
-                Concluída em{" "}
-                {new Date(initial.completedAt).toLocaleString("pt-BR", {
-                  day: "2-digit",
-                  month: "2-digit",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Etiquetas */}
-      <div>
-        <label className={labelCls}>Etiquetas</label>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {tags.map((tag) => (
-            <span
-              key={tag}
-              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-navy-100/70"
+            <label className={labelCls} htmlFor="priority">
+              Prioridade
+            </label>
+            <select
+              id="priority"
+              className={inputCls}
+              {...register("priority")}
             >
-              <Tag className="h-3 w-3" />
-              {tag}
-              <button
-                type="button"
-                onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
-                className="text-navy-100/30 hover:text-red-400"
-                aria-label={`Remover etiqueta ${tag}`}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
-          <input
-            value={newTag}
-            onChange={(e) => setNewTag(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                addTag();
-              }
-            }}
-            placeholder="Adicionar etiqueta e Enter..."
-            className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2.5 py-1.5 text-xs text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
-          />
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p} className="bg-navy-950">
+                  {PRIORITY_LABELS[p]}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
 
-      {/* Checklist */}
-      <div>
-        <div className="mb-1 flex items-center justify-between">
-          <label className={labelCls}>
-            Checklist{" "}
-            {checklist.length > 0 && (
-              <span className="text-navy-100/40">
-                ({doneCount}/{checklist.length})
-              </span>
-            )}
-          </label>
-          <button
-            type="button"
-            onClick={() => setShowTemplatePicker(true)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 hover:text-cyan-200"
-          >
-            <ClipboardList className="h-3.5 w-3.5" />
-            Usar modelo de checklist
-          </button>
-        </div>
-        <div className="space-y-2">
-          {checklist.map((item, i) => (
-            <div
-              key={i}
-              className="rounded-lg border border-white/10 bg-navy-950/40 px-2 py-1.5"
-            >
-              <div className="flex items-center gap-2">
-                <div className="flex shrink-0 flex-col">
-                  <button
-                    type="button"
-                    onClick={() => moveChecklistItem(i, -1)}
-                    disabled={i === 0}
-                    className="text-navy-100/20 hover:text-white disabled:opacity-20"
-                    aria-label="Mover item para cima"
-                  >
-                    <ChevronUp className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => moveChecklistItem(i, 1)}
-                    disabled={i === checklist.length - 1}
-                    className="text-navy-100/20 hover:text-white disabled:opacity-20"
-                    aria-label="Mover item para baixo"
-                  >
-                    <ChevronDown className="h-3 w-3" />
-                  </button>
-                </div>
-                <GripVertical className="h-3.5 w-3.5 shrink-0 text-navy-100/20" />
-                <input
-                  type="checkbox"
-                  checked={item.done}
-                  onChange={() => toggleChecklistItem(i)}
-                  className="h-4 w-4 accent-orange-500"
-                />
-                <input
-                  value={item.text}
-                  onChange={(e) =>
-                    setChecklist((prev) =>
-                      prev.map((it, idx) =>
-                        idx === i ? { ...it, text: e.target.value } : it,
-                      ),
-                    )
-                  }
-                  className={`flex-1 bg-transparent text-sm focus:outline-none ${item.done ? "text-navy-100/40 line-through" : "text-white"}`}
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setChecklist((prev) => prev.filter((_, idx) => idx !== i))
-                  }
-                  className="text-navy-100/30 hover:text-red-400"
-                  aria-label="Remover item"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              {item.done && item.completedByName && (
-                <p className="ml-[3.75rem] mt-0.5 text-[10px] text-navy-100/30">
-                  Concluído por {item.completedByName}
-                  {item.completedAt &&
-                    ` em ${new Date(item.completedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`}
+        {/* Gerada pela ativação automática (§17-19) — função/dependência/SLA/
+          aprovação vêm do modelo de execução do serviço; só leitura aqui,
+          gerenciados em Configurações → Modelo de execução por serviço. */}
+        {isEdit &&
+          (initial?.teamRoleName ||
+            initial?.dependsOnTitle ||
+            initial?.slaHours != null ||
+            (initial?.approvalType && initial.approvalType !== "NONE")) && (
+            <div className="space-y-1.5 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-cyan-200">
+              {initial?.teamRoleName && (
+                <p className="flex items-center gap-1.5">
+                  <UserRound className="h-3.5 w-3.5" />
+                  Função responsável: <strong>{initial.teamRoleName}</strong>
+                  {initial.teamRoleCurrentUserName &&
+                    ` (${initial.teamRoleCurrentUserName})`}
+                </p>
+              )}
+              {initial?.dependsOnTitle && (
+                <p className="flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5" />
+                  Depende de: <strong>{initial.dependsOnTitle}</strong>
+                  {initial.blockedByDependency
+                    ? " — ainda não concluída"
+                    : " — concluída"}
+                </p>
+              )}
+              {initial?.slaHours != null && (
+                <p className="flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5" />
+                  SLA: {initial.slaHours}h
+                </p>
+              )}
+              {initial?.approvalType && initial.approvalType !== "NONE" && (
+                <p className="flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {APPROVAL_TYPE_LABELS[initial.approvalType]}
                 </p>
               )}
             </div>
-          ))}
-          <div className="flex gap-2">
+          )}
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={labelCls} htmlFor="status">
+              Status
+            </label>
+            <select id="status" className={inputCls} {...register("status")}>
+              {statusOptions.map((col) => (
+                <option
+                  key={col.status}
+                  value={col.status}
+                  className="bg-navy-950"
+                >
+                  {col.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="dueDate">
+              Prazo
+            </label>
             <input
-              value={newItem}
-              onChange={(e) => setNewItem(e.target.value)}
+              id="dueDate"
+              type="date"
+              className={inputCls}
+              name={dueDateRegister.name}
+              onChange={dueDateRegister.onChange}
+              onBlur={dueDateRegister.onBlur}
+              ref={(el) => {
+                dueDateRegister.ref(el);
+                dueDateInputRef.current = el;
+              }}
+            />
+            {showTaskDateShortcuts && (
+              <div className="mt-1.5">
+                <DateShortcuts
+                  presets={TASK_DATE_PRESETS}
+                  onPick={(iso) =>
+                    setValue("dueDate", iso, { shouldValidate: true })
+                  }
+                  customInputRef={dueDateInputRef}
+                />
+              </div>
+            )}
+            {errors.dueDate && (
+              <p className="mt-1 text-xs text-red-400">
+                {errors.dueDate.message}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={labelCls} htmlFor="nextAction">
+              Próxima ação
+            </label>
+            <input
+              id="nextAction"
+              className={inputCls}
+              placeholder="Ex.: enviar proposta"
+              {...register("nextAction")}
+            />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="nextActionAt">
+              Quando
+            </label>
+            <input
+              id="nextActionAt"
+              type="date"
+              className={inputCls}
+              {...register("nextActionAt")}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className={labelCls} htmlFor="outcome">
+            Resultado / observações da atividade
+          </label>
+          <textarea
+            id="outcome"
+            rows={2}
+            className={`${inputCls} resize-none`}
+            placeholder="Ex.: cliente pediu retorno na próxima semana..."
+            {...register("outcome")}
+          />
+        </div>
+
+        {/* Tempo estimado + Cronômetro */}
+        <div className="rounded-xl border border-white/8 bg-navy-950/30 p-3">
+          <div className="mb-3 flex items-center gap-2">
+            <Clock className="h-3.5 w-3.5 text-navy-100/40" />
+            <span className="text-xs font-medium text-navy-100/60">
+              Controle de tempo
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {/* Tempo estimado */}
+            <div>
+              <label className={labelCls}>Tempo estimado</label>
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <input
+                    type="number"
+                    min="0"
+                    max="999"
+                    placeholder="0"
+                    className={smallInputCls}
+                    {...register("estimatedH")}
+                  />
+                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-navy-100/30">
+                    h
+                  </span>
+                </div>
+                <span className="text-navy-100/30">:</span>
+                <div className="relative flex-1">
+                  <input
+                    type="number"
+                    min="0"
+                    max="59"
+                    placeholder="00"
+                    className={smallInputCls}
+                    {...register("estimatedM")}
+                  />
+                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-navy-100/30">
+                    min
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Cronômetro */}
+            <div>
+              <label className={labelCls}>Tempo executado</label>
+              {isEdit ? (
+                <div className="flex items-center gap-2">
+                  <div
+                    className={`flex flex-1 items-center justify-center rounded-lg border px-3 py-2 font-mono text-sm tabular-nums transition-colors ${
+                      running
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                        : "border-white/10 bg-navy-950/60 text-white"
+                    }`}
+                  >
+                    {fmtClock(displaySeconds)}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={
+                      running
+                        ? () => void timer.stop(initial!.id)
+                        : () =>
+                            timer.start(
+                              initial!.id,
+                              initial!.trackedSeconds,
+                              executor,
+                              initial!.title,
+                            )
+                    }
+                    className={`shrink-0 rounded-lg border px-3 py-2 transition-colors ${
+                      running
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                        : "border-white/10 text-navy-100/60 hover:bg-white/5 hover:text-white"
+                    }`}
+                    title={running ? "Parar cronômetro" : "Iniciar cronômetro"}
+                  >
+                    {running ? (
+                      <Pause className="h-4 w-4" />
+                    ) : (
+                      <Play className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <p className="rounded-lg border border-white/5 bg-navy-950/40 px-3 py-2 text-xs text-navy-100/30">
+                  Disponível após salvar a tarefa
+                </p>
+              )}
+              {isEdit && space && (
+                <button
+                  type="button"
+                  onClick={() => setShowLancarHoras(true)}
+                  className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 hover:text-cyan-200"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Lançar horas manualmente
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Executor — quem está executando esta atividade (permite vários
+            cronômetros simultâneos: você, IA, sistema ou monitoramento). */}
+          {isEdit && (
+            <div className="mt-3">
+              <label className={labelCls}>Quem está executando</label>
+              {running && runningExecutor ? (
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${EXECUTOR_META[runningExecutor].chip}`}
+                  >
+                    {(() => {
+                      const Icon = EXECUTOR_META[runningExecutor].icon;
+                      return <Icon className="h-3.5 w-3.5" />;
+                    })()}
+                    {EXECUTOR_META[runningExecutor].label}
+                  </span>
+                  <span className="text-[11px] text-navy-100/40">
+                    em andamento — pare para trocar
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {EXECUTORS.map((ex) => {
+                    const m = EXECUTOR_META[ex];
+                    const Icon = m.icon;
+                    const active = executor === ex;
+                    return (
+                      <button
+                        key={ex}
+                        type="button"
+                        onClick={() => setExecutor(ex)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                          active
+                            ? `border-transparent ${m.chip}`
+                            : "border-white/10 text-navy-100/60 hover:bg-white/5 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {EXECUTOR_LABELS[ex]}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Início/conclusão — só leitura, derivadas do Kanban (Fase 8.4). */}
+          {isEdit && (initial?.startedAt || initial?.completedAt) && (
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-navy-100/40">
+              {initial?.startedAt && (
+                <span>
+                  Iniciada em{" "}
+                  {new Date(initial.startedAt).toLocaleString("pt-BR", {
+                    day: "2-digit",
+                    month: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              )}
+              {initial?.completedAt && (
+                <span>
+                  Concluída em{" "}
+                  {new Date(initial.completedAt).toLocaleString("pt-BR", {
+                    day: "2-digit",
+                    month: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Etiquetas */}
+        <div>
+          <label className={labelCls}>Etiquetas</label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-navy-100/70"
+              >
+                <Tag className="h-3 w-3" />
+                {tag}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTags((prev) => prev.filter((t) => t !== tag))
+                  }
+                  className="text-navy-100/30 hover:text-red-400"
+                  aria-label={`Remover etiqueta ${tag}`}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+            <input
+              value={newTag}
+              onChange={(e) => setNewTag(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  addChecklistItem();
+                  addTag();
                 }
               }}
-              placeholder="Adicionar item..."
-              className={inputCls}
+              placeholder="Adicionar etiqueta e Enter..."
+              className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2.5 py-1.5 text-xs text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
             />
-            <button
-              type="button"
-              onClick={addChecklistItem}
-              className="shrink-0 rounded-lg border border-white/10 px-3 text-navy-100/70 hover:bg-white/5 hover:text-white"
-              aria-label="Adicionar item"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
           </div>
         </div>
-      </div>
 
-      {showTemplatePicker && (
-        <ChecklistTemplatePicker
-          hasExistingItems={checklist.length > 0}
-          accent={accent}
-          onApply={applyChecklistTemplate}
-          onClose={() => setShowTemplatePicker(false)}
-        />
-      )}
+        {/* Checklist */}
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <label className={labelCls}>
+              Checklist{" "}
+              {checklist.length > 0 && (
+                <span className="text-navy-100/40">
+                  ({doneCount}/{checklist.length})
+                </span>
+              )}
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowTemplatePicker(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 hover:text-cyan-200"
+            >
+              <ClipboardList className="h-3.5 w-3.5" />
+              Usar modelo de checklist
+            </button>
+          </div>
+          <div className="space-y-2">
+            {checklist.map((item, i) => (
+              <div
+                key={i}
+                className="rounded-lg border border-white/10 bg-navy-950/40 px-2 py-1.5"
+              >
+                <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 flex-col">
+                    <button
+                      type="button"
+                      onClick={() => moveChecklistItem(i, -1)}
+                      disabled={i === 0}
+                      className="text-navy-100/20 hover:text-white disabled:opacity-20"
+                      aria-label="Mover item para cima"
+                    >
+                      <ChevronUp className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveChecklistItem(i, 1)}
+                      disabled={i === checklist.length - 1}
+                      className="text-navy-100/20 hover:text-white disabled:opacity-20"
+                      aria-label="Mover item para baixo"
+                    >
+                      <ChevronDown className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <GripVertical className="h-3.5 w-3.5 shrink-0 text-navy-100/20" />
+                  <input
+                    type="checkbox"
+                    checked={item.done}
+                    onChange={() => toggleChecklistItem(i)}
+                    className="h-4 w-4 accent-orange-500"
+                  />
+                  <input
+                    value={item.text}
+                    onChange={(e) =>
+                      setChecklist((prev) =>
+                        prev.map((it, idx) =>
+                          idx === i ? { ...it, text: e.target.value } : it,
+                        ),
+                      )
+                    }
+                    className={`flex-1 bg-transparent text-sm focus:outline-none ${item.done ? "text-navy-100/40 line-through" : "text-white"}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setChecklist((prev) => prev.filter((_, idx) => idx !== i))
+                    }
+                    className="text-navy-100/30 hover:text-red-400"
+                    aria-label="Remover item"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {item.done && item.completedByName && (
+                  <p className="ml-[3.75rem] mt-0.5 text-[10px] text-navy-100/30">
+                    Concluído por {item.completedByName}
+                    {item.completedAt &&
+                      ` em ${new Date(item.completedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`}
+                  </p>
+                )}
+              </div>
+            ))}
+            <div className="flex gap-2">
+              <input
+                value={newItem}
+                onChange={(e) => setNewItem(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addChecklistItem();
+                  }
+                }}
+                placeholder="Adicionar item..."
+                className={inputCls}
+              />
+              <button
+                type="button"
+                onClick={addChecklistItem}
+                className="shrink-0 rounded-lg border border-white/10 px-3 text-navy-100/70 hover:bg-white/5 hover:text-white"
+                aria-label="Adicionar item"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
 
-      {showLancarHoras && isEdit && space && (
-        <LancarHorasModal
-          taskId={initial!.id}
-          taskTitle={initial!.title}
-          currentUserId={currentUserId ?? ""}
-          currentUserName={currentUserName ?? ""}
-          isAdmin={isAdmin}
-          onClose={() => setShowLancarHoras(false)}
-          onSaved={(result) => {
-            setShowLancarHoras(false);
-            setTrackedSecondsOverride(result.trackedSeconds);
-          }}
-        />
-      )}
+        {showTemplatePicker && (
+          <ChecklistTemplatePicker
+            hasExistingItems={checklist.length > 0}
+            accent={accent}
+            onApply={applyChecklistTemplate}
+            onClose={() => setShowTemplatePicker(false)}
+          />
+        )}
+
+        {showLancarHoras && isEdit && space && (
+          <LancarHorasModal
+            taskId={initial!.id}
+            taskTitle={initial!.title}
+            currentUserId={currentUserId ?? ""}
+            currentUserName={currentUserName ?? ""}
+            isAdmin={isAdmin}
+            onClose={() => setShowLancarHoras(false)}
+            onSaved={(result) => {
+              setShowLancarHoras(false);
+              setTrackedSecondsOverride(result.trackedSeconds);
+            }}
+          />
+        )}
+      </fieldset>
 
       {serverError && (
         <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">
@@ -1185,15 +1271,34 @@ export function TarefaForm({
           onClick={onCancel}
           className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white"
         >
-          Cancelar
+          {isLocked ? "Fechar" : "Cancelar"}
         </button>
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
-        >
-          {isSubmitting ? "Salvando..." : isEdit ? "Salvar" : "Criar tarefa"}
-        </button>
+        {/* SALVAR != CONCLUIR: duas ações explícitas e independentes — uma
+         *  não substitui nem dispara a outra. Salvar nunca muda o status;
+         *  Concluir nunca envia os campos editados no formulário. */}
+        {!isLocked && isEdit && Boolean(doneStatuses?.length) && (
+          <button
+            type="button"
+            onClick={handleConclude}
+            disabled={concluding || isSubmitting}
+            className="rounded-lg border border-emerald-400/40 px-4 py-2 text-sm font-semibold text-emerald-300 transition-colors hover:bg-emerald-400/10 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {concluding ? "Concluindo..." : "Concluir tarefa"}
+          </button>
+        )}
+        {!isLocked && (
+          <button
+            type="submit"
+            disabled={isSubmitting || concluding}
+            className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
+          >
+            {isSubmitting
+              ? "Salvando..."
+              : isEdit
+                ? "Salvar alterações"
+                : "Criar tarefa"}
+          </button>
+        )}
       </div>
     </form>
   );

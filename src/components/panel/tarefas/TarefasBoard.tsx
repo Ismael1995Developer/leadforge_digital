@@ -678,16 +678,27 @@ export function TarefasBoard({
       {/* Editar */}
       {editing && (
         <Modal title="Editar item" onClose={() => setEditing(null)}>
-          <div className="mb-3 flex justify-end">
-            <button
-              type="button"
-              onClick={() => handleDelete(editing.id)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Excluir
-            </button>
-          </div>
+          {/* MyFamily: tarefa concluída é histórico de execução (Jornada,
+           *  ProjectPlan, relatórios, cobrança PJ) — sem exclusão pelo fluxo
+           *  normal, mesma regra de backend em softDeleteTask. Botão some
+           *  em vez de aparecer desabilitado: o aviso "Tarefa concluída" já
+           *  fica visível dentro do form logo abaixo. Outros Spaces mantêm
+           *  o botão sempre, mesmo pra tarefa concluída. */}
+          {!(
+            space.id === "myfamily" &&
+            space.board.doneStatuses.includes(editing.status)
+          ) && (
+            <div className="mb-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => handleDelete(editing.id)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Excluir
+              </button>
+            </div>
+          )}
           <TarefaForm
             initial={editing}
             statusOptions={columns}
@@ -698,6 +709,7 @@ export function TarefasBoard({
             currentUserId={currentUserId}
             currentUserName={currentUserName}
             space={space.id}
+            doneStatuses={space.board.doneStatuses}
             isAdmin={isAdmin}
             accent={space.accent}
             onCancel={() => setEditing(null)}

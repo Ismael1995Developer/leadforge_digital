@@ -215,6 +215,30 @@ async function acquireTaskStatusLock(
 }
 
 /**
+ * Lock consultivo por COLUNA (tenant+space+status) — mesmo padrão de
+ * `acquireTaskStatusLock` acima (`pg_advisory_xact_lock`, dura só a
+ * transação), namespace próprio ("task-column:") pra não colidir hash com o
+ * lock por task. Serializa `moveTask` contra OUTRO `moveTask` mirando a
+ * MESMA coluna (drag-and-drop duplo, 2 movimentos quase simultâneos): sem
+ * isso, a leitura da ordem atual e a gravação das novas posições rodavam em
+ * momentos diferentes (a leitura fora da transação, a escrita dentro),
+ * então uma tarefa lida por uma chamada podia já ter sido reordenada (ou
+ * apagada) pela outra antes da escrita — "Record to update not found".
+ * Nenhuma outra função grava `position`, então não há ordem de lock a
+ * coordenar com mais ninguém (sem risco de deadlock com
+ * `acquireTaskStatusLock`, que só protege `updateTask`).
+ */
+async function acquireTaskColumnLock(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  status: string,
+): Promise<void> {
+  const key = `task-column:${tenantId}:${space}:${status}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+/**
  * Ao concluir uma tarefa recorrente, gera a próxima ocorrência (mesmo padrão
  * de `spawnNextOccurrence` do Financeiro — clona os campos de negócio, avança
  * a data pela cadência, volta pro status inicial da coluna). Só roda na
@@ -696,18 +720,30 @@ export async function moveTask(
   });
   if (!moved) throw new NotFoundError("Tarefa não encontrada");
 
-  const others = await prisma.task.findMany({
-    where: { tenantId, space: space.id, status, deletedAt: null, NOT: { id } },
-    orderBy: { position: "asc" },
-    select: { id: true },
-  });
-
-  const ordered = others.map((o) => o.id);
-  const idx = Math.min(Math.max(0, position), ordered.length);
-  ordered.splice(idx, 0, id);
-
   const statusChanging = status !== moved.status;
   const result = await prisma.$transaction(async (tx) => {
+    // Lock da coluna DE DESTINO antes de ler a ordem atual — fecha a janela
+    // que causava "Record to update not found" sob concorrência real (ver
+    // acquireTaskColumnLock acima): leitura e escrita das posições agora são
+    // atômicas na mesma transação, e outra chamada de moveTask mirando a
+    // MESMA coluna espera este lock em vez de correr em paralelo.
+    await acquireTaskColumnLock(tx, tenantId, space.id, status);
+
+    const others = await tx.task.findMany({
+      where: {
+        tenantId,
+        space: space.id,
+        status,
+        deletedAt: null,
+        NOT: { id },
+      },
+      orderBy: { position: "asc" },
+      select: { id: true },
+    });
+    const ordered = others.map((o) => o.id);
+    const idx = Math.min(Math.max(0, position), ordered.length);
+    ordered.splice(idx, 0, id);
+
     // Mesma proteção de updateTask (Fase 9) — ver acquireTaskStatusLock.
     if (statusChanging) await acquireTaskStatusLock(tx, tenantId, id);
     const current = statusChanging
@@ -732,7 +768,14 @@ export async function moveTask(
       },
     });
     for (const [i, taskId] of ordered.entries()) {
-      await tx.task.update({ where: { id: taskId }, data: { position: i } });
+      // updateMany (não update): se a tarefa saiu da coluna por uma via que
+      // não passa por este lock (ex.: softDeleteTask, não-transacional),
+      // ela simplesmente não casa mais no where — 0 linhas afetadas, sem
+      // lançar. A reordenação das demais segue normalmente.
+      await tx.task.updateMany({
+        where: { id: taskId },
+        data: { position: i },
+      });
     }
     // Mesma transação do lock+update (Fase 9) — ver updateTask.
     if (completedAt) await spawnNextTaskOccurrence(updated, tx);

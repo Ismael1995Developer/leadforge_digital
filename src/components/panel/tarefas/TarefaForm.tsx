@@ -15,7 +15,6 @@ import {
   ClipboardList,
   ChevronUp,
   ChevronDown,
-  Tag,
 } from "lucide-react";
 import { APPROVAL_TYPE_LABELS } from "@/lib/tarefas/types";
 import { createTaskSchema, updateTaskSchema } from "@/lib/tarefas/validation";
@@ -26,6 +25,7 @@ import {
   describeTaskRecurrence,
 } from "@/lib/tarefas/recurrence";
 import { ChecklistTemplatePicker } from "./ChecklistTemplatePicker";
+import { TaskTagPicker } from "./TaskTagPicker";
 import {
   DateShortcuts,
   TASK_DATE_PRESETS,
@@ -227,7 +227,6 @@ export function TarefaForm({
   const [newItem, setNewItem] = useState("");
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
-  const [newTag, setNewTag] = useState("");
   const [showLancarHoras, setShowLancarHoras] = useState(false);
   // Tempo realizado é sempre backend-driven — após um lançamento manual,
   // reflete o total recalculado devolvido na resposta (Fase 8.7), sem
@@ -344,16 +343,6 @@ export function TarefaForm({
       [next[i], next[j]] = [next[j], next[i]];
       return next;
     });
-  };
-
-  const addTag = () => {
-    const value = newTag.trim();
-    if (!value || tags.includes(value)) {
-      setNewTag("");
-      return;
-    }
-    setTags((prev) => [...prev, value]);
-    setNewTag("");
   };
 
   const applyChecklistTemplate = (
@@ -639,29 +628,35 @@ export function TarefaForm({
               </select>
             </div>
           )}
-          <div>
-            <label className={labelCls} htmlFor="projectName">
-              Projeto
-            </label>
-            {!isEdit && projectPlanId ? (
-              // Vinculada a um ProjectPlan existente — o nome vem sempre de
-              // ProjectPlan.name (backend deriva de novo, nunca confia no
-              // que fosse digitado aqui), então nem faz sentido editar.
-              <p
-                id="projectName"
-                className={`${inputCls} flex items-center text-navy-100/70`}
-              >
-                {projectPlanName ?? "Planejamento vinculado"}
-              </p>
-            ) : (
-              <input
-                id="projectName"
-                className={inputCls}
-                placeholder="Ex.: Site institucional"
-                {...register("projectName")}
-              />
-            )}
-          </div>
+          {/* MyFamily: campo "Projeto" retirado da experiência (simplificação
+           *  do formulário) — a vinculação com ProjectPlan continua existindo
+           *  por baixo (projectPlanId/ProjectPlan.name), só não aparece como
+           *  input aqui. Outros Spaces mantêm o campo. */}
+          {space !== "myfamily" && (
+            <div>
+              <label className={labelCls} htmlFor="projectName">
+                Projeto
+              </label>
+              {!isEdit && projectPlanId ? (
+                // Vinculada a um ProjectPlan existente — o nome vem sempre de
+                // ProjectPlan.name (backend deriva de novo, nunca confia no
+                // que fosse digitado aqui), então nem faz sentido editar.
+                <p
+                  id="projectName"
+                  className={`${inputCls} flex items-center text-navy-100/70`}
+                >
+                  {projectPlanName ?? "Planejamento vinculado"}
+                </p>
+              ) : (
+                <input
+                  id="projectName"
+                  className={inputCls}
+                  placeholder="Ex.: Site institucional"
+                  {...register("projectName")}
+                />
+              )}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -897,43 +892,51 @@ export function TarefaForm({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className={labelCls} htmlFor="nextAction">
-              Próxima ação
-            </label>
-            <input
-              id="nextAction"
-              className={inputCls}
-              placeholder="Ex.: enviar proposta"
-              {...register("nextAction")}
-            />
+        {/* MyFamily: "Próxima ação"/"Quando" e "Resultado/observações"
+         *  retirados da experiência (simplificação do formulário) — os
+         *  campos continuam existindo no model/backend, só não aparecem
+         *  aqui. Outros Spaces mantêm ambos. */}
+        {space !== "myfamily" && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls} htmlFor="nextAction">
+                Próxima ação
+              </label>
+              <input
+                id="nextAction"
+                className={inputCls}
+                placeholder="Ex.: enviar proposta"
+                {...register("nextAction")}
+              />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="nextActionAt">
+                Quando
+              </label>
+              <input
+                id="nextActionAt"
+                type="date"
+                className={inputCls}
+                {...register("nextActionAt")}
+              />
+            </div>
           </div>
-          <div>
-            <label className={labelCls} htmlFor="nextActionAt">
-              Quando
-            </label>
-            <input
-              id="nextActionAt"
-              type="date"
-              className={inputCls}
-              {...register("nextActionAt")}
-            />
-          </div>
-        </div>
+        )}
 
-        <div>
-          <label className={labelCls} htmlFor="outcome">
-            Resultado / observações da atividade
-          </label>
-          <textarea
-            id="outcome"
-            rows={2}
-            className={`${inputCls} resize-none`}
-            placeholder="Ex.: cliente pediu retorno na próxima semana..."
-            {...register("outcome")}
-          />
-        </div>
+        {space !== "myfamily" && (
+          <div>
+            <label className={labelCls} htmlFor="outcome">
+              Resultado / observações da atividade
+            </label>
+            <textarea
+              id="outcome"
+              rows={2}
+              className={`${inputCls} resize-none`}
+              placeholder="Ex.: cliente pediu retorno na próxima semana..."
+              {...register("outcome")}
+            />
+          </div>
+        )}
 
         {/* Tempo estimado + Cronômetro */}
         <div className="rounded-xl border border-white/8 bg-navy-950/30 p-3">
@@ -1117,39 +1120,7 @@ export function TarefaForm({
         {/* Etiquetas */}
         <div>
           <label className={labelCls}>Etiquetas</label>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {tags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-navy-100/70"
-              >
-                <Tag className="h-3 w-3" />
-                {tag}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTags((prev) => prev.filter((t) => t !== tag))
-                  }
-                  className="text-navy-100/30 hover:text-red-400"
-                  aria-label={`Remover etiqueta ${tag}`}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
-            <input
-              value={newTag}
-              onChange={(e) => setNewTag(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addTag();
-                }
-              }}
-              placeholder="Adicionar etiqueta e Enter..."
-              className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2.5 py-1.5 text-xs text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
-            />
-          </div>
+          <TaskTagPicker selected={tags} onChange={setTags} />
         </div>
 
         {/* Checklist */}

@@ -4,6 +4,7 @@ import { handleApiError } from "@/lib/api";
 import { getBoard, createTask } from "@/lib/tarefas/repository";
 import { createTaskSchema } from "@/lib/tarefas/validation";
 import type { Priority } from "@/lib/tarefas/types";
+import { listTaskTags } from "@/lib/tarefas/tags/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,8 +24,14 @@ export async function GET(req: NextRequest) {
       ? (priorityParam as Priority)
       : undefined;
 
-    const board = await getBoard({ q, clientId, dealId, priority });
-    return NextResponse.json({ board });
+    // Catálogo de etiquetas junto do board (§13: zero fetch por card/coluna)
+    // — o Kanban já carrega tudo numa chamada só; a cor de cada etiqueta
+    // aproveita essa mesma viagem em vez de uma rota own por card.
+    const [board, tagCatalog] = await Promise.all([
+      getBoard({ q, clientId, dealId, priority }),
+      listTaskTags(),
+    ]);
+    return NextResponse.json({ board, tagCatalog });
   } catch (error) {
     return handleApiError(error);
   }

@@ -395,13 +395,20 @@ export function PanelShell({
   );
 
   return (
-    // min-h-[100dvh] com fallback: no celular, 100vh conta a barra do navegador
-    // que some ao rolar, deixando uma faixa cortada no rodapé.
-    <div className="flex min-h-screen bg-navy-950 [@supports(height:100dvh)]:min-h-[100dvh]">
+    // h-[100dvh] com fallback: no celular, 100vh conta a barra do navegador
+    // que some ao rolar, deixando uma faixa cortada no rodapé. TETO real (não
+    // só `min-h-screen`, que só garante um piso): sem isso, conteúdo mais alto
+    // que a viewport em qualquer região (ex.: lista de navegação da sidebar
+    // com muitos itens) empurra a casca INTEIRA pra além da viewport, e o
+    // `<main>` some no meio do caminho — em vez de rolar SÓ a região que
+    // excedeu, a página inteira passa a rolar, com um vão vazio sobrando
+    // abaixo do conteúdo real (ex.: Kanban de Tarefas). `overflow-hidden`
+    // garante que só as regiões internas (nav da sidebar, `<main>`) rolem.
+    <div className="flex h-screen overflow-hidden bg-navy-950 [@supports(height:100dvh)]:h-[100dvh]">
       {/* Sidebar desktop — largura alterna entre expandida e só ícones. */}
       <aside
         className={cn(
-          "print-hide hidden shrink-0 flex-col border-r border-white/5 bg-navy-900/80 transition-[width] duration-200 lg:flex",
+          "print-hide hidden min-h-0 shrink-0 flex-col border-r border-white/5 bg-navy-900/80 transition-[width] duration-200 lg:flex",
           colapsada ? "w-[4.5rem]" : "w-60",
         )}
       >
@@ -455,9 +462,9 @@ export function PanelShell({
       )}
 
       {/* Coluna principal */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Barra superior mobile */}
-        <header className="print-hide flex items-center gap-2 border-b border-white/5 bg-navy-900/80 px-2 py-1.5 lg:hidden">
+        <header className="print-hide flex shrink-0 items-center gap-2 border-b border-white/5 bg-navy-900/80 px-2 py-1.5 lg:hidden">
           {/* 44x44: área de toque mínima recomendada (WCAG 2.5.5). Antes eram
               36x36 — e este é o único acesso à navegação no celular. */}
           <button
@@ -473,7 +480,7 @@ export function PanelShell({
           <span className="truncate font-bold text-white">{space.name}</span>
         </header>
 
-        <main className="min-w-0 flex-1 overflow-auto">{children}</main>
+        <main className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</main>
       </div>
 
       {/* Captura Rápida (Cmd/Ctrl+K) */}

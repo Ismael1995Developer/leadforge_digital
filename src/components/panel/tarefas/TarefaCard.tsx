@@ -25,6 +25,7 @@ import {
   isTaskOverdue,
 } from "@/lib/tarefas/board-filters";
 import { EXECUTOR_META } from "./executors";
+import type { SpaceId } from "@/lib/spaces/config";
 
 const PRIORITY_STYLES: Record<Priority, string> = {
   LOW: "bg-navy-100/10 text-navy-100/60",
@@ -46,9 +47,18 @@ function formatDueLabel(iso: string): string {
 /** Card visual de uma tarefa (usado dentro do Kanban). */
 export function TarefaCard({
   task,
+  spaceId,
+  tagColors = {},
   onClick,
 }: {
   task: TaskDTO;
+  /** MyFamily prioriza o título — não mostra a linha "Projeto" no card (a
+   *  vinculação com ProjectPlan continua existindo, só não aparece aqui). */
+  spaceId?: SpaceId;
+  /** Nome→cor do catálogo de etiquetas (TaskTag), carregado uma vez junto do
+   *  board — nunca um fetch por card (ver `/api/painel/tarefas`). Etiqueta
+   *  antiga sem entrada no catálogo cai no estilo neutro de sempre. */
+  tagColors?: Record<string, string>;
   onClick?: () => void;
 }) {
   const timer = useTaskTimer();
@@ -66,6 +76,10 @@ export function TarefaCard({
   const { done, total, complete } = checklistProgress(task);
   const overdue = isTaskOverdue(task);
   const dueSoon = !overdue && isDueThisWeek(task);
+  // Destaque de cor (§11) = a PRIMEIRA etiqueta selecionada, só como faixa
+  // lateral fina — nunca pinta o card inteiro, nunca substitui o aviso de
+  // atraso/vencimento acima (overdue/dueSoon continuam donos da borda toda).
+  const accentColor = task.tags[0] ? tagColors[task.tags[0]] : undefined;
 
   const handleTimerClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -80,7 +94,7 @@ export function TarefaCard({
   return (
     <div
       onClick={onClick}
-      className={`cursor-pointer rounded-lg border p-3 shadow-sm transition-colors ${
+      className={`relative cursor-pointer overflow-hidden rounded-lg border p-3 shadow-sm transition-colors ${
         overdue
           ? "border-red-500/40 bg-red-950/20 hover:border-red-400/60"
           : dueSoon
@@ -88,6 +102,13 @@ export function TarefaCard({
             : "border-white/10 bg-navy-900/80 hover:border-orange-400/40"
       }`}
     >
+      {accentColor && (
+        <span
+          className="absolute inset-y-0 left-0 w-1"
+          style={{ backgroundColor: accentColor }}
+          aria-hidden="true"
+        />
+      )}
       <div className="mb-2 flex items-start justify-between gap-2">
         <p className="text-sm font-medium leading-snug text-white">
           {task.title}
@@ -99,14 +120,14 @@ export function TarefaCard({
         </span>
       </div>
 
-      {(task.category || task.projectName) && (
+      {(task.category || (task.projectName && spaceId !== "myfamily")) && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-navy-100/50">
           {task.category && (
             <span className="rounded-full bg-white/5 px-2 py-0.5">
               {TASK_CATEGORY_LABELS[task.category]}
             </span>
           )}
-          {task.projectName && (
+          {task.projectName && spaceId !== "myfamily" && (
             <span className="inline-flex items-center gap-1">
               <FolderKanban className="h-3 w-3" />
               {task.projectName}
@@ -150,15 +171,28 @@ export function TarefaCard({
 
       {task.tags.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1">
-          {task.tags.map((tag) => (
-            <span
-              key={tag}
-              className="inline-flex items-center gap-1 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] text-navy-100/50"
-            >
-              <Tag className="h-2.5 w-2.5" />
-              {tag}
-            </span>
-          ))}
+          {task.tags.map((tag) => {
+            // Sem cor no catálogo (etiqueta legada/texto livre antigo) — cai
+            // no estilo neutro de sempre; cor nunca vem de CSS do usuário,
+            // só do hex já validado guardado em TaskTag.
+            const color = tagColors[tag];
+            return (
+              <span
+                key={tag}
+                className={
+                  color
+                    ? "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px]"
+                    : "inline-flex items-center gap-1 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] text-navy-100/50"
+                }
+                style={
+                  color ? { backgroundColor: `${color}26`, color } : undefined
+                }
+              >
+                <Tag className="h-2.5 w-2.5" />
+                {tag}
+              </span>
+            );
+          })}
         </div>
       )}
 

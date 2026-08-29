@@ -8,9 +8,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/painel/relatorios/planejamentos?from&to&page&pageSize
+ * GET /api/painel/relatorios/planejamentos?from&to&planId&page&pageSize
  * Relatório agregado de Planejamentos de Projeto (ProjectPlan) do espaço
  * ativo — período opcional (por `startDate`); sem período, lista todos.
+ * `planId` filtra a 1 registro (tela de detalhe) — mesma função/agregação
+ * da listagem.
  */
 export async function GET(req: NextRequest) {
   try {

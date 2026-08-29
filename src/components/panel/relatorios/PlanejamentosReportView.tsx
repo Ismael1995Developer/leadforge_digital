@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, ListChecks } from "lucide-react";
 import { fmtDuration } from "@/lib/tarefas/time";
 import type { PlanejamentosReportDTO } from "@/lib/relatorios/types";
+import type { SpaceConfig } from "@/lib/spaces/config";
 import { ReportKpi } from "./ReportKpi";
 import { ReportPagination } from "./ReportPagination";
+import { PlanejamentoDetalheModal } from "./PlanejamentoDetalheModal";
 
 /** "2026-06-29" → "29/06/2026". */
 function fmtDate(iso: string): string {
@@ -18,12 +20,13 @@ function fmtDate(iso: string): string {
  * quantidade de planos é naturalmente pequena, um por reunião de
  * planejamento encerrada); filtro por período é opcional, sobre `startDate`.
  */
-export function PlanejamentosReportView() {
+export function PlanejamentosReportView({ space }: { space: SpaceConfig }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<PlanejamentosReportDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -143,8 +146,15 @@ export function PlanejamentosReportView() {
                   <tbody className="divide-y divide-white/5">
                     {data.plans.items.map((p) => (
                       <tr key={p.id}>
-                        <td className="py-2 text-left font-medium text-white">
-                          {p.name}
+                        <td className="py-2 text-left">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPlanId(p.id)}
+                            className="font-medium text-white hover:underline"
+                            title="Ver detalhe do planejamento"
+                          >
+                            {p.name}
+                          </button>
                         </td>
                         <td className="py-2 text-left text-navy-100/60">
                           {fmtDate(p.startDate)}
@@ -196,6 +206,14 @@ export function PlanejamentosReportView() {
             />
           </div>
         </>
+      )}
+
+      {selectedPlanId && (
+        <PlanejamentoDetalheModal
+          planId={selectedPlanId}
+          space={space}
+          onClose={() => setSelectedPlanId(null)}
+        />
       )}
     </div>
   );

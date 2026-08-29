@@ -77,6 +77,10 @@ export interface PlanejamentosReportFilters extends Pagination {
   /** Período opcional por `startDate` do plano — omitido = todos. */
   from?: string;
   to?: string;
+  /** Um planejamento específico (tela de detalhe) — mesma função/agregação
+   *  da listagem, só filtrada a 1 registro; tenant/space continuam vindo do
+   *  escopo da sessão, nunca deste parâmetro. */
+  planId?: string;
 }
 
 export interface PlanejamentoReportRow {

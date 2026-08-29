@@ -48,6 +48,7 @@ export const tarefasReportQuerySchema = z.object({
 export const planejamentosReportQuerySchema = z.object({
   from: z.string().regex(DATE_RE, "Data inicial inválida").optional(),
   to: z.string().regex(DATE_RE, "Data final inválida").optional(),
+  planId: z.string().max(40).optional(),
   ...paginationShape,
 });
 

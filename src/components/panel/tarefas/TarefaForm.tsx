@@ -52,6 +52,7 @@ import {
 import { DEPARTAMENTOS, DEPARTAMENTO_LABELS } from "@/lib/vinculos/types";
 import { EXECUTOR_META } from "./executors";
 import { LancarHorasModal } from "./LancarHorasModal";
+import { getSpace } from "@/lib/spaces/config";
 import type { KanbanColumn, SpaceAccent, SpaceId } from "@/lib/spaces/config";
 
 interface ClientOption {
@@ -1265,6 +1266,24 @@ export function TarefaForm({
           <ChecklistTemplatePicker
             hasExistingItems={checklist.length > 0}
             accent={accent}
+            // Contexto de variáveis dinâmicas (§7) — só o que o formulário já
+            // tem em mãos agora mesmo (título/prazo digitados até aqui,
+            // usuário logado, plano de projeto e espaço ativos). Nenhum fetch
+            // novo: `getSpace` é lookup em config estática, não I/O.
+            context={{
+              user: { name: currentUserName },
+              task: {
+                title: getValues("title"),
+                description: getValues("description"),
+                priority: getValues("priority"),
+                dueDate: getValues("dueDate"),
+                estimatedMinutes:
+                  Number(getValues("estimatedH")) * 60 +
+                    Number(getValues("estimatedM")) || undefined,
+              },
+              project: { name: projectPlanName },
+              space: { name: space ? getSpace(space).name : undefined },
+            }}
             onApply={applyChecklistTemplate}
             onClose={() => setShowTemplatePicker(false)}
           />

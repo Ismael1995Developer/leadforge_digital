@@ -1,9 +1,11 @@
 ﻿"use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Plus, Trash2, Copy, Pencil, Loader2, X, Braces } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { AdvancedJsonEditor } from "@/components/panel/shared/AdvancedJsonEditor";
+import { TemplateVariablePicker } from "@/components/panel/shared/TemplateVariablePicker";
+import { TemplateVariablePreview } from "@/components/panel/shared/TemplateVariablePreview";
 import { templateSchema } from "@/lib/reunioes/validation";
 import type { TemplateInput } from "@/lib/reunioes/validation";
 import type {
@@ -13,6 +15,7 @@ import type {
   TemplateItem,
 } from "@/lib/reunioes/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import { MEETING_VARIABLE_CATEGORIES } from "@/lib/templates/registry";
 
 /** Exemplo pra quem está criando um template do zero (botão "Usar exemplo"
  *  do editor avançado) — formato REAL do schema, não inventado. */
@@ -89,6 +92,8 @@ export function TemplateManager({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showJsonEditor, setShowJsonEditor] = useState(false);
+  const questionInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const itemInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const startNew = () => setEditor(emptyEditor());
 
@@ -354,11 +359,21 @@ export function TemplateManager({
               {editor.questions.map((q, i) => (
                 <li key={i} className="flex flex-wrap items-center gap-2">
                   <input
+                    ref={(el) => {
+                      questionInputRefs.current[i] = el;
+                    }}
                     type="text"
                     value={q.label}
                     onChange={(e) => setQuestion(i, { label: e.target.value })}
                     placeholder="Rótulo da pergunta"
                     className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
+                  />
+                  <TemplateVariablePicker
+                    compact
+                    categories={MEETING_VARIABLE_CATEGORIES}
+                    inputRef={{ current: questionInputRefs.current[i] ?? null }}
+                    value={q.label}
+                    onChange={(next) => setQuestion(i, { label: next })}
                   />
                   <select
                     value={q.type}
@@ -418,11 +433,21 @@ export function TemplateManager({
               {editor.defaultItems.map((it, i) => (
                 <li key={i} className="flex items-center gap-2">
                   <input
+                    ref={(el) => {
+                      itemInputRefs.current[i] = el;
+                    }}
                     type="text"
                     value={it.text}
                     onChange={(e) => setItem(i, e.target.value)}
                     placeholder="Item do checklist"
                     className="flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
+                  />
+                  <TemplateVariablePicker
+                    compact
+                    categories={MEETING_VARIABLE_CATEGORIES}
+                    inputRef={{ current: itemInputRefs.current[i] ?? null }}
+                    value={it.text}
+                    onChange={(next) => setItem(i, next)}
                   />
                   <button
                     type="button"
@@ -440,14 +465,20 @@ export function TemplateManager({
           {error && <p className="text-sm text-red-400">{error}</p>}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setShowJsonEditor(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
-            >
-              <Braces className="h-3.5 w-3.5" />
-              Edição avançada (JSON)
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowJsonEditor(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+              >
+                <Braces className="h-3.5 w-3.5" />
+                Edição avançada (JSON)
+              </button>
+              <TemplateVariablePreview
+                text={JSON.stringify(editorToInput(editor))}
+                categories={MEETING_VARIABLE_CATEGORIES}
+              />
+            </div>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -476,6 +507,7 @@ export function TemplateManager({
           value={editorToInput(editor)}
           schema={templateSchema}
           example={MEETING_TEMPLATE_JSON_EXAMPLE}
+          variableCategories={MEETING_VARIABLE_CATEGORIES}
           onApply={(data) => {
             setEditor(inputToEditor(data, editor.id));
             setError(null);

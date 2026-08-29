@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Plus,
   Trash2,
@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { AdvancedJsonEditor } from "@/components/panel/shared/AdvancedJsonEditor";
+import { TemplateVariablePicker } from "@/components/panel/shared/TemplateVariablePicker";
+import { TemplateVariablePreview } from "@/components/panel/shared/TemplateVariablePreview";
 import { checklistTemplateSchema } from "@/lib/checklist-templates/validation";
 import type { ChecklistTemplateInput } from "@/lib/checklist-templates/validation";
 import type {
@@ -21,6 +23,7 @@ import type {
   ChecklistTemplateItem,
 } from "@/lib/checklist-templates/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import { CHECKLIST_VARIABLE_CATEGORIES } from "@/lib/templates/registry";
 
 /** Exemplo pra quem está criando um modelo do zero (botão "Usar exemplo" do
  *  editor avançado) — formato REAL do schema, não inventado. */
@@ -75,6 +78,7 @@ export function ChecklistTemplateManager({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showJsonEditor, setShowJsonEditor] = useState(false);
+  const itemInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const load = () => {
     setLoading(true);
@@ -388,11 +392,21 @@ export function ChecklistTemplateManager({
                     </button>
                   </div>
                   <input
+                    ref={(el) => {
+                      itemInputRefs.current[i] = el;
+                    }}
                     type="text"
                     value={it.text}
                     onChange={(e) => setItem(i, e.target.value)}
                     placeholder="Item do checklist"
                     className="flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
+                  />
+                  <TemplateVariablePicker
+                    compact
+                    categories={CHECKLIST_VARIABLE_CATEGORIES}
+                    inputRef={{ current: itemInputRefs.current[i] ?? null }}
+                    value={it.text}
+                    onChange={(next) => setItem(i, next)}
                   />
                   <button
                     type="button"
@@ -410,14 +424,20 @@ export function ChecklistTemplateManager({
           {error && <p className="text-sm text-red-400">{error}</p>}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setShowJsonEditor(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
-            >
-              <Braces className="h-3.5 w-3.5" />
-              Edição avançada (JSON)
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowJsonEditor(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+              >
+                <Braces className="h-3.5 w-3.5" />
+                Edição avançada (JSON)
+              </button>
+              <TemplateVariablePreview
+                text={JSON.stringify(editorToInput(editor))}
+                categories={CHECKLIST_VARIABLE_CATEGORIES}
+              />
+            </div>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -446,6 +466,7 @@ export function ChecklistTemplateManager({
           value={editorToInput(editor)}
           schema={checklistTemplateSchema}
           example={CHECKLIST_TEMPLATE_JSON_EXAMPLE}
+          variableCategories={CHECKLIST_VARIABLE_CATEGORIES}
           onApply={(data) => {
             setEditor(inputToEditor(data, editor.id));
             setError(null);

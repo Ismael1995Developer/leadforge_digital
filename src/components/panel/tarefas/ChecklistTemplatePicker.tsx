@@ -6,6 +6,8 @@ import { Modal } from "@/components/panel/Modal";
 import type { ChecklistTemplateDTO } from "@/lib/checklist-templates/types";
 import type { ChecklistItem } from "@/lib/tarefas/types";
 import type { SpaceAccent } from "@/lib/spaces/config";
+import { resolveTemplateVariables } from "@/lib/templates/resolver";
+import type { TemplateVariableContext } from "@/lib/templates/registry";
 
 /**
  * Escolher um modelo de checklist e aplicá-lo à tarefa em edição. "Substituir"
@@ -15,17 +17,23 @@ import type { SpaceAccent } from "@/lib/spaces/config";
 export function ChecklistTemplatePicker({
   hasExistingItems,
   accent,
+  context,
   onApply,
   onClose,
 }: {
   hasExistingItems: boolean;
   accent: SpaceAccent;
+  /** Contexto de variáveis dinâmicas (§7) — reaproveita o que o formulário de
+   *  tarefa já tem em mãos neste momento (título/prazo/etc. digitados até
+   *  agora, usuário logado, espaço ativo). Sem fetch/join novo. */
+  context: TemplateVariableContext;
   onApply: (items: ChecklistItem[], mode: "replace" | "append") => void;
   onClose: () => void;
 }) {
   const [templates, setTemplates] = useState<ChecklistTemplateDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [ref, setRef] = useState<string | null>(null);
+  const [applyError, setApplyError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/painel/checklist-templates")
@@ -42,16 +50,30 @@ export function ChecklistTemplatePicker({
 
   const apply = (mode: "replace" | "append") => {
     if (!selected) return;
+    setApplyError(null);
+
+    // Resolve TODOS os itens antes de aplicar qualquer um — tudo-ou-nada:
+    // se um item tiver variável sem valor disponível, nada é aplicado (nunca
+    // grava `{{...}}` literal nem apaga o item, §7).
+    const resolved: ChecklistItem[] = [];
+    for (const item of selected.items) {
+      const result = resolveTemplateVariables(item.text, context);
+      if (!result.ok) {
+        setApplyError(
+          `Não deu pra aplicar "${item.text}": ${result.errors.map((e) => e.message).join(" ")}`,
+        );
+        return;
+      }
+      resolved.push({ text: result.text, done: false });
+    }
+
     if (mode === "replace" && hasExistingItems) {
       const ok = confirm(
         "Isso substitui todos os itens do checklist atual. Continuar?",
       );
       if (!ok) return;
     }
-    onApply(
-      selected.items.map((i) => ({ text: i.text, done: false })),
-      mode,
-    );
+    onApply(resolved, mode);
     onClose();
   };
 
@@ -74,7 +96,10 @@ export function ChecklistTemplatePicker({
                 <button
                   type="button"
                   key={t.ref}
-                  onClick={() => setRef(t.ref)}
+                  onClick={() => {
+                    setRef(t.ref);
+                    setApplyError(null);
+                  }}
                   className={`rounded-xl border p-3 text-left transition-colors ${
                     active
                       ? "border-emerald-400/70 bg-emerald-400/10"
@@ -114,6 +139,12 @@ export function ChecklistTemplatePicker({
                 ))}
               </ul>
             </div>
+          )}
+
+          {applyError && (
+            <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-300">
+              {applyError}
+            </p>
           )}
 
           <div className="flex flex-wrap justify-end gap-2 pt-1">

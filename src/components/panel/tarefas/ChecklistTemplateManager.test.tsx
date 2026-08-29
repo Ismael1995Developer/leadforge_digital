@@ -217,4 +217,46 @@ describe("ChecklistTemplateManager — Modo JSON", () => {
     ) as HTMLInputElement;
     expect(nameInput.value).toBe("Onboarding cliente");
   });
+
+  it("variáveis dinâmicas: 'Inserir variável' escreve o placeholder no item ativo do editor visual", async () => {
+    mockList([EXISTING]);
+    render(<ChecklistTemplateManager space={SPACE} onClose={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Onboarding cliente")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTitle("Editar"));
+
+    const itemInputs = screen.getAllByPlaceholderText(
+      "Item do checklist",
+    ) as HTMLInputElement[];
+    expect(itemInputs[0].value).toBe("Levantar requisitos");
+
+    const pickers = screen.getAllByRole("button", { name: "Inserir variável" });
+    fireEvent.click(pickers[0]);
+    fireEvent.click(screen.getByText("Título da tarefa"));
+
+    expect(itemInputs[0].value).toBe("Levantar requisitos{{task.title}}");
+    // Só o item clicado muda — o segundo item permanece intacto.
+    expect(itemInputs[1].value).toBe("Configurar ambiente");
+  });
+
+  it("variáveis dinâmicas: 'Visualizar resultado' mostra o modelo com dados de exemplo, sem alterar nada", async () => {
+    mockList([EXISTING]);
+    render(<ChecklistTemplateManager space={SPACE} onClose={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Onboarding cliente")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTitle("Editar"));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Visualizar resultado/ }),
+    );
+
+    expect(screen.getByText(/dados de exemplo/i)).toBeInTheDocument();
+    const itemInputs = screen.getAllByPlaceholderText(
+      "Item do checklist",
+    ) as HTMLInputElement[];
+    expect(itemInputs[0].value).toBe("Levantar requisitos"); // preview não altera o form
+  });
 });

@@ -2,12 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { sendEmail, emailTemplates, validateEmailConfig } from "@/lib/email";
+import { panelEmailSchema } from "@/lib/email/validation";
 import { getEnvFileName } from "@/lib/env";
 import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
 import { findOrCreatePublicClient } from "@/lib/clientes/repository";
 import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import { getNotifyEmailOnContact } from "@/lib/provaSocial/repository";
 import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
+import { contactFormSchema } from "@/utils/validations";
 
 /**
  * POST /api/email/send
@@ -27,33 +32,60 @@ import { prisma } from "@/lib/prisma";
  * - html: HTML customizado (opcional, para tipo 'custom')
  * - eventId/pageUrl: (só tipo 'contact') id de dedup e URL de origem para o
  *   evento de conversão Meta CAPI — ver src/lib/tracking/metaCapi.ts
+ *
+ * Segurança (Etapa 3.0A + 3.0A hardening #2): "contact" continua público (é
+ * o formulário do site) — ganhou rate limit por IP e validação de formato
+ * server-side (contactFormSchema, o mesmo schema já usado no client), com
+ * os valores externos escapados antes de entrar no HTML do e-mail (ver
+ * lib/email/sender.ts). "notification" e "custom" aceitam destinatário/HTML
+ * livres — NUNCA mais utilizáveis anonimamente como relay de SMTP: exigem
+ * `requireAdmin()` (menor privilégio — nenhum dos dois tem consumidor
+ * legítimo hoje que precise de menos que isso; um colaborador comum não
+ * pode escolher destinatário/conteúdo livre usando o SMTP corporativo) e
+ * rate limit por usuário+IP. Se um fluxo legítimo de "notification" surgir
+ * no futuro, ele deve chamar `sendEmail` direto (server-side) ou ganhar
+ * autorização específica na própria feature — não reabrir este endpoint
+ * pra `requireAuth()` preventivamente. `From` sempre vem de
+ * `getEmailConfig()` (nunca do body, em nenhum tipo) — isso já era verdade
+ * antes desta mudança.
  */
+function clientIp(request: NextRequest): string {
+  const fwd = request.headers.get("x-forwarded-for");
+  if (fwd) return fwd.split(",")[0].trim();
+  return request.headers.get("x-real-ip") ?? "unknown";
+}
+
 export async function POST(request: NextRequest) {
   try {
     const envFileName = getEnvFileName();
     const body = await request.json();
-    const { type, to, subject, data, html, replyTo, eventId, pageUrl } = body;
+    const { type, eventId, pageUrl } = body;
+    let { to, subject, data, html, replyTo } = body;
 
     if (type === "contact") {
-      if (!data || !data.nome || !data.email || !data.mensagem) {
+      const ip = clientIp(request);
+      const limit = rateLimit(`email-send:contact:${ip}`, 5, 60_000);
+      if (!limit.ok) {
         return NextResponse.json(
           {
             success: false,
-            error: "Dados incompletos para formulário de contato",
+            error: `Muitas tentativas seguidas. Tente novamente em ${limit.retryAfterSeconds}s.`,
           },
-          { status: 400 },
+          { status: 429 },
         );
       }
+
+      const contactData = contactFormSchema.parse(data);
 
       // 1) CRM primeiro — isto é o que não pode ser perdido. Client
       // (dedupe por e-mail/whatsapp) + Deal na etapa inicial do pipeline de
       // marketing, mesmo padrão de /api/public/leads e /api/public/diagnostico.
       const { client } = await findOrCreatePublicClient({
-        nome: data.nome,
-        whatsapp: data.telefone || "",
-        email: data.email,
+        nome: contactData.nome,
+        whatsapp: contactData.telefone || "",
+        email: contactData.email,
         space: "marketing",
-        notes: data.mensagem,
+        notes: contactData.mensagem,
       });
       const pipeline = await getDefaultPipeline("leadforge", "marketing");
       const initialStage =
@@ -62,14 +94,14 @@ export async function POST(request: NextRequest) {
         data: {
           tenantId: "leadforge",
           space: "marketing",
-          title: `Contato: ${data.servico || "Sem categoria"} — ${data.nome}`,
+          title: `Contato: ${contactData.servico || "Sem categoria"} — ${contactData.nome}`,
           clientId: client.id,
           stage: "NEW_LEAD",
           pipelineId: pipeline.id,
           stageId: initialStage?.id,
           source: "Site (Formulário de Contato)",
-          interest: data.servico || null,
-          nextAction: `Responder pedido de orçamento (${data.servico || "sem categoria"})`,
+          interest: contactData.servico || null,
+          nextAction: `Responder pedido de orçamento (${contactData.servico || "sem categoria"})`,
           metadata: {
             pageUrl: pageUrl ?? null,
           } as Prisma.InputJsonValue,
@@ -85,9 +117,9 @@ export async function POST(request: NextRequest) {
         try {
           const adminResult = await sendEmail({
             to: adminEmail,
-            subject: `Nova Mensagem de Contato: ${data.servico || "Sem categoria"}`,
-            html: emailTemplates.contactForm(data),
-            replyTo: data.email,
+            subject: `Nova Mensagem de Contato: ${contactData.servico || "Sem categoria"}`,
+            html: emailTemplates.contactForm(contactData),
+            replyTo: contactData.email,
           });
           emailSent = adminResult.success;
           if (!adminResult.success) {
@@ -109,9 +141,11 @@ export async function POST(request: NextRequest) {
       if (validateEmailConfig().valid) {
         try {
           await sendEmail({
-            to: data.email,
+            to: contactData.email,
             subject: "Mensagem Recebida - José Ismael Correia",
-            html: emailTemplates.contactConfirmation({ nome: data.nome }),
+            html: emailTemplates.contactConfirmation({
+              nome: contactData.nome,
+            }),
           });
         } catch (err) {
           console.error(
@@ -133,10 +167,10 @@ export async function POST(request: NextRequest) {
             : request.headers.get("referer") ||
               "https://leadforgedigital.com.br/",
         fallbackPath: "/",
-        email: data.email,
-        phone: data.telefone,
-        fullName: data.nome,
-        customData: { content_name: "orcamento", servico: data.servico },
+        email: contactData.email,
+        phone: contactData.telefone,
+        fullName: contactData.nome,
+        customData: { content_name: "orcamento", servico: contactData.servico },
       });
 
       return NextResponse.json({
@@ -145,6 +179,35 @@ export async function POST(request: NextRequest) {
         emailSent,
         eventId: finalEventId,
       });
+    }
+
+    if (type === "notification" || type === "custom") {
+      // Painel: nunca anônimo, e nunca um colaborador comum — os dois
+      // permitem escolher destinatário/conteúdo livre pelo SMTP
+      // corporativo, e nenhum dos dois tem consumidor legítimo hoje que
+      // precise de menos que admin (princípio do menor privilégio).
+      const user = await requireAdmin();
+      const ip = clientIp(request);
+      const limit = rateLimit(
+        `email-send:panel:${user.id}:${ip}`,
+        20,
+        10 * 60_000,
+      );
+      if (!limit.ok) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Muitas tentativas seguidas. Tente novamente em ${limit.retryAfterSeconds}s.`,
+          },
+          { status: 429 },
+        );
+      }
+      const parsed = panelEmailSchema.parse(body);
+      to = parsed.to;
+      subject = parsed.subject;
+      html = parsed.html;
+      data = parsed.data;
+      replyTo = parsed.replyTo;
     }
 
     // Demais tipos ('notification', 'custom') são puramente envio de
@@ -269,17 +332,7 @@ export async function POST(request: NextRequest) {
         );
     }
   } catch (error: unknown) {
-    console.error("Erro ao processar requisição de e-mail:", error);
-    const errorMessage =
-      error instanceof Error ? error.message : "Erro desconhecido";
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Erro interno do servidor",
-        message: errorMessage,
-      },
-      { status: 500 },
-    );
+    return handleApiError(error);
   }
 }
 

@@ -2,6 +2,7 @@ import nodemailer from "leadforge-nodemailer";
 import type { SendMailOptions, Transporter } from "nodemailer";
 import { getEmailConfig } from "./config";
 import { EMPRESA } from "@/lib/site";
+import { escapeHtml } from "@/lib/shared/html";
 
 /**
  * Tipos para envio de e-mail
@@ -154,6 +155,14 @@ export const emailTemplates = {
     servico: string;
     mensagem: string;
   }): string {
+    // `data` vem do formulário público do site — nunca interpolar cru no
+    // HTML. Escapa só os valores externos; a estrutura do template abaixo
+    // é escrita pelo próprio sistema e fica intocada.
+    const nome = escapeHtml(data.nome);
+    const email = escapeHtml(data.email);
+    const telefone = data.telefone ? escapeHtml(data.telefone) : undefined;
+    const servico = escapeHtml(data.servico);
+    const mensagem = escapeHtml(data.mensagem);
     return `
       <!DOCTYPE html>
       <html>
@@ -173,21 +182,21 @@ export const emailTemplates = {
             <table style="width: 100%; border-collapse: collapse;">
               <tr>
                 <td style="padding: 10px; font-weight: bold; color: #555; width: 150px;">Nome:</td>
-                <td style="padding: 10px; color: #333;">${data.nome}</td>
+                <td style="padding: 10px; color: #333;">${nome}</td>
               </tr>
               <tr style="background: #fff;">
                 <td style="padding: 10px; font-weight: bold; color: #555;">E-mail:</td>
                 <td style="padding: 10px; color: #333;">
-                  <a href="mailto:${data.email}" style="color: #667eea; text-decoration: none;">${data.email}</a>
+                  <a href="mailto:${email}" style="color: #667eea; text-decoration: none;">${email}</a>
                 </td>
               </tr>
               ${
-                data.telefone
+                telefone
                   ? `
               <tr>
                 <td style="padding: 10px; font-weight: bold; color: #555;">Telefone:</td>
                 <td style="padding: 10px; color: #333;">
-                  <a href="tel:${data.telefone}" style="color: #667eea; text-decoration: none;">${data.telefone}</a>
+                  <a href="tel:${telefone}" style="color: #667eea; text-decoration: none;">${telefone}</a>
                 </td>
               </tr>
               `
@@ -195,13 +204,13 @@ export const emailTemplates = {
               }
               <tr style="background: #fff;">
                 <td style="padding: 10px; font-weight: bold; color: #555;">Tipo de Serviço:</td>
-                <td style="padding: 10px; color: #333;">${data.servico}</td>
+                <td style="padding: 10px; color: #333;">${servico}</td>
               </tr>
             </table>
-            
+
             <h2 style="color: #667eea; margin-top: 30px;">Mensagem</h2>
             <div style="background: #fff; padding: 20px; border-radius: 5px; border-left: 4px solid #667eea;">
-              <p style="margin: 0; white-space: pre-wrap; color: #555;">${data.mensagem}</p>
+              <p style="margin: 0; white-space: pre-wrap; color: #555;">${mensagem}</p>
             </div>
             
             <div style="margin-top: 30px; padding: 15px; background: #fff; border-radius: 5px; text-align: center;">
@@ -219,6 +228,8 @@ export const emailTemplates = {
    * Template para confirmação de recebimento
    */
   contactConfirmation(data: { nome: string }): string {
+    // Mesmo motivo de contactForm acima: `data.nome` vem do visitante.
+    const nome = escapeHtml(data.nome);
     return `
       <!DOCTYPE html>
       <html>
@@ -233,7 +244,7 @@ export const emailTemplates = {
           </div>
           
           <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
-            <p style="color: #333; font-size: 16px;">Olá <strong>${data.nome}</strong>,</p>
+            <p style="color: #333; font-size: 16px;">Olá <strong>${nome}</strong>,</p>
             
             <p style="color: #555;">
               Recebemos sua mensagem e entraremos em contato em até 24 horas úteis.

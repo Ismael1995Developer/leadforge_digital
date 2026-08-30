@@ -34,6 +34,7 @@ vi.mock("@/lib/tenant/context", () => ({
 }));
 
 import { prisma } from "@/lib/prisma";
+import type { ProjectComplexity } from "@prisma/client";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import { getActiveSpaceId, getActiveSpace } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
@@ -80,7 +81,12 @@ async function createMeeting(space: SpaceId = SPACE) {
 
 async function createPlan(
   meetingId: string,
-  overrides: { space?: SpaceId; tenantId?: string } = {},
+  overrides: {
+    space?: SpaceId;
+    tenantId?: string;
+    complexity?: ProjectComplexity;
+    plannedEstimatedMinutes?: number;
+  } = {},
 ) {
   const plan = await prisma.projectPlan.create({
     data: {
@@ -90,6 +96,8 @@ async function createPlan(
       name: `Plano lifecycle ${randomUUID()}`,
       startDate: new Date("2026-06-01T00:00:00.000Z"),
       endDate: new Date("2026-06-15T00:00:00.000Z"),
+      complexity: overrides.complexity,
+      plannedEstimatedMinutes: overrides.plannedEstimatedMinutes,
     },
   });
   createdPlanIds.push(plan.id);
@@ -243,6 +251,28 @@ describe("Ciclo de vida do ProjectPlan — MyFamily (IN_PROGRESS → IN_REVIEW �
 
     expect(approved.status).toBe("APPROVED");
     expect(approved.completedAt).not.toBeNull();
+  });
+
+  it("4a. plano criado COM complexity/plannedEstimatedMinutes percorre o mesmo ciclo IN_PROGRESS → IN_REVIEW → APPROVED sem regressão, e os dois campos nunca são tocados pelo lifecycle", async () => {
+    const meeting = await createMeeting();
+    const plan = await createPlan(meeting.id, {
+      complexity: "MEDIUM",
+      plannedEstimatedMinutes: 1440, // 24h
+    });
+    const task = await createPlanTask(plan.id);
+
+    await updateTask(task.id, { status: "DONE" }, SPACE);
+    const fresh = await prisma.projectPlan.findUniqueOrThrow({
+      where: { id: plan.id },
+    });
+    expect(fresh.status).toBe("IN_REVIEW");
+    expect(fresh.complexity).toBe("MEDIUM");
+    expect(fresh.plannedEstimatedMinutes).toBe(1440);
+
+    const approved = await approveProjectPlan(plan.id, "user-1");
+    expect(approved.status).toBe("APPROVED");
+    expect(approved.complexity).toBe("MEDIUM");
+    expect(approved.plannedEstimatedMinutes).toBe(1440);
   });
 
   it("4b. aprovar direto de IN_PROGRESS (sem passar por revisão) é rejeitado", async () => {

@@ -11,6 +11,7 @@ import type {
   GeneratedTaskSpec,
   MeetingActionMode,
   MeetingItem,
+  ProjectComplexity,
 } from "@/lib/reunioes/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import {
@@ -18,7 +19,16 @@ import {
   TASK_DATE_PRESETS,
   PROJECT_DURATION_PRESETS,
 } from "@/components/ui/DateShortcuts";
-import { toDateInputValue } from "@/lib/shared/dates";
+import {
+  addCalendarMonths,
+  addDays,
+  toDateInputValue,
+} from "@/lib/shared/dates";
+import {
+  PROJECT_COMPLEXITIES,
+  PROJECT_COMPLEXITY_LABELS,
+  PROJECT_COMPLEXITY_SUGGESTIONS,
+} from "@/lib/planejamentos/complexity";
 
 interface TeamMember {
   id: string;
@@ -127,6 +137,30 @@ export function EndMeetingModal({
   );
   const [projectEndDate, setProjectEndDate] = useState("");
   const projectEndInputRef = useRef<HTMLInputElement>(null);
+  // Complexidade só SUGERE (sem IA) — aplicar preenche baseline/prazo, mas
+  // os dois continuam livremente editáveis depois (ver complexity.ts).
+  const [projectComplexity, setProjectComplexity] = useState<
+    ProjectComplexity | undefined
+  >(undefined);
+  const [projectEstimatedHours, setProjectEstimatedHours] = useState("");
+
+  const applyComplexity = (c: ProjectComplexity) => {
+    const suggestion = PROJECT_COMPLEXITY_SUGGESTIONS[c];
+    setProjectComplexity(c);
+    setProjectEstimatedHours(String(suggestion.plannedEstimatedMinutes / 60));
+    // Mesmo cálculo de DateShortcuts (addDays/addCalendarMonths a partir do
+    // início já escolhido) — o preset em si vem de PROJECT_DURATION_PRESETS,
+    // nunca duplicado aqui.
+    const base = projectStartDate
+      ? new Date(`${projectStartDate}T00:00:00`)
+      : new Date();
+    const { durationPreset: preset } = suggestion;
+    const target =
+      preset.months !== undefined
+        ? addCalendarMonths(base, preset.months)
+        : addDays(base, preset.days ?? 0);
+    setProjectEndDate(toDateInputValue(target));
+  };
 
   const setRow = (id: string, patch: Partial<RowState>) =>
     setRows((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
@@ -174,6 +208,17 @@ export function EndMeetingModal({
         };
       });
 
+      // Cliente só sugere/converte pra minutos — backend valida de novo
+      // (nunca confia neste cálculo). Vazio/negativo/não numérico = omitido,
+      // não enviado como 0.
+      const parsedHours = Number(projectEstimatedHours);
+      const plannedEstimatedMinutes =
+        projectEstimatedHours.trim() &&
+        Number.isFinite(parsedHours) &&
+        parsedHours >= 0
+          ? Math.round(parsedHours * 60)
+          : undefined;
+
       const res = await fetch(`/api/painel/reunioes/${meetingId}/encerrar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -192,6 +237,12 @@ export function EndMeetingModal({
                   name: projectName.trim() || meetingTitle,
                   startDate: projectStartDate,
                   endDate: projectEndDate || projectStartDate,
+                  ...(projectComplexity
+                    ? { complexity: projectComplexity }
+                    : {}),
+                  ...(plannedEstimatedMinutes !== undefined
+                    ? { plannedEstimatedMinutes }
+                    : {}),
                 },
               }
             : {}),
@@ -441,6 +492,58 @@ export function EndMeetingModal({
               placeholder="Nome do projeto"
               className="mb-2 w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
             />
+
+            <div className="mb-2">
+              <p className="mb-1 text-xs text-navy-100/50">Complexidade</p>
+              <div className="mb-1.5 inline-flex overflow-hidden rounded-lg border border-white/10">
+                {PROJECT_COMPLEXITIES.map((c) => (
+                  <button
+                    type="button"
+                    key={c}
+                    onClick={() => applyComplexity(c)}
+                    className={`px-2.5 py-1 text-xs font-medium transition-colors ${
+                      projectComplexity === c
+                        ? "bg-emerald-400/20 text-emerald-200"
+                        : "text-navy-100/50 hover:bg-white/5"
+                    }`}
+                  >
+                    {PROJECT_COMPLEXITY_LABELS[c]}
+                  </button>
+                ))}
+              </div>
+              {projectComplexity && (
+                <p className="text-xs text-navy-100/40">
+                  Sugestão{" "}
+                  {
+                    PROJECT_COMPLEXITY_SUGGESTIONS[projectComplexity]
+                      .durationPreset.label
+                  }{" "}
+                  ·{" "}
+                  {PROJECT_COMPLEXITY_SUGGESTIONS[projectComplexity]
+                    .plannedEstimatedMinutes / 60}
+                  h
+                </p>
+              )}
+            </div>
+
+            <div className="mb-2 flex items-center gap-2">
+              <label
+                className="text-xs text-navy-100/50"
+                htmlFor="project-estimated-hours"
+              >
+                Estimativa inicial
+              </label>
+              <input
+                id="project-estimated-hours"
+                type="number"
+                min={0}
+                value={projectEstimatedHours}
+                onChange={(e) => setProjectEstimatedHours(e.target.value)}
+                className={`${inputCls} w-20`}
+              />
+              <span className="text-xs text-navy-100/50">horas</span>
+            </div>
+
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <label className="text-xs text-navy-100/50">Início</label>
               <input

@@ -444,6 +444,9 @@ export async function endMeeting(
         name: payload.projectPlan.name,
         startDate: new Date(payload.projectPlan.startDate),
         endDate: new Date(payload.projectPlan.endDate),
+        complexity: payload.projectPlan.complexity ?? null,
+        plannedEstimatedMinutes:
+          payload.projectPlan.plannedEstimatedMinutes ?? null,
         createdById: userId ?? null,
       },
     });

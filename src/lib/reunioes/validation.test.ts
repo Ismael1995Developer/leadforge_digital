@@ -82,4 +82,90 @@ describe("endMeetingSchema — plano de projeto (Evolução MyFamily)", () => {
     });
     expect(r.success).toBe(true);
   });
+
+  it("8. projectPlan aceita complexity (um dos 4 valores fechados) e plannedEstimatedMinutes", () => {
+    for (const complexity of ["SIMPLE", "MEDIUM", "HIGH", "VERY_HIGH"]) {
+      const r = endMeetingSchema.safeParse({
+        specs: baseSpecs,
+        actionMode: "project",
+        projectPlan: {
+          name: "Projeto X",
+          startDate: "2026-09-01",
+          endDate: "2026-09-15",
+          complexity,
+          plannedEstimatedMinutes: 1440,
+        },
+      });
+      expect(r.success).toBe(true);
+    }
+  });
+
+  it("9. projectPlan sem complexity/plannedEstimatedMinutes continua válido (compatibilidade com o formulário antigo)", () => {
+    const r = endMeetingSchema.safeParse({
+      specs: baseSpecs,
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto X",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+      },
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("10. complexity fora do enum fechado é rejeitado", () => {
+    const r = endMeetingSchema.safeParse({
+      specs: baseSpecs,
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto X",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+        complexity: "ULTRA_MEGA_HIGH",
+      },
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("11. plannedEstimatedMinutes negativo é rejeitado", () => {
+    const r = endMeetingSchema.safeParse({
+      specs: baseSpecs,
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto X",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+        plannedEstimatedMinutes: -1,
+      },
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("12. plannedEstimatedMinutes não inteiro é rejeitado", () => {
+    const r = endMeetingSchema.safeParse({
+      specs: baseSpecs,
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto X",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+        plannedEstimatedMinutes: 12.5,
+      },
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("13. plannedEstimatedMinutes acima do limite razoável (100000) é rejeitado", () => {
+    const r = endMeetingSchema.safeParse({
+      specs: baseSpecs,
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto X",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+        plannedEstimatedMinutes: 100001,
+      },
+    });
+    expect(r.success).toBe(false);
+  });
 });

@@ -12,10 +12,11 @@ import type {
   Meeting,
   MeetingTemplate,
   Priority,
+  ProjectComplexity,
   ProjectPlan,
 } from "@prisma/client";
 
-export type { Priority };
+export type { Priority, ProjectComplexity };
 
 export type MeetingStatus = "IN_PROGRESS" | "ENDED" | "CANCELLED";
 
@@ -137,6 +138,13 @@ export interface ProjectPlanSpec {
   /** YYYY-MM-DD — calculado no client a partir do atalho de duração
    *  escolhido (7/15 dias, 1/2 meses) ou informado direto em "Personalizado". */
   endDate: string;
+  /** Sugestão sem IA (lib/planejamentos/complexity.ts) — só pré-preenche
+   *  `plannedEstimatedMinutes`/prazo no client; o usuário pode alterar ou
+   *  ignorar livremente antes de enviar. */
+  complexity?: ProjectComplexity;
+  /** Baseline inicial aprovada no planejamento, em minutos — distinta da
+   *  soma de Task.estimatedMinutes e do tempo executado (TaskTimeEntry). */
+  plannedEstimatedMinutes?: number;
 }
 
 /** Payload de encerramento. */

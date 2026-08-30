@@ -3350,24 +3350,36 @@ enum MeetingStatus {
 // true (só MyFamily) — o ciclo de vida é, por construção, exclusivo desse
 // Space, sem precisar de um gate redundante nas funções que o implementam.
 model ProjectPlan {
-  id          String            @id @default(cuid())
-  tenantId    String            @default("leadforge")
-  space       String
-  meetingId   String            @unique
-  name        String
-  startDate   DateTime
-  endDate     DateTime
-  status      ProjectPlanStatus @default(IN_PROGRESS)
+  id                      String             @id @default(cuid())
+  tenantId                String             @default("leadforge")
+  space                   String
+  meetingId               String             @unique
+  name                    String
+  startDate               DateTime
+  endDate                 DateTime
+  status                  ProjectPlanStatus  @default(IN_PROGRESS)
   // Quando entrou em IN_REVIEW pela última vez (sobrescrito se "Faltou algo"
   // devolver pra IN_PROGRESS e uma nova conclusão reenviar pra revisão).
-  reviewedAt  DateTime?
+  reviewedAt              DateTime?
   // Quando foi aprovado (ação explícita "Aprovar planejamento") — nunca
   // setado automaticamente.
-  completedAt DateTime?
-  createdById String?
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-  deletedAt   DateTime?
+  completedAt             DateTime?
+  // Sugestão de complexidade escolhida ao criar o plano (sem IA — mapeamento
+  // fixo em lib/planejamentos/complexity.ts). Só pré-preenche o formulário;
+  // nunca é recalculada depois de salva, mesmo que o usuário altere prazo/
+  // baseline manualmente em seguida.
+  complexity              ProjectComplexity?
+  // Baseline aprovada no planejamento, em minutos — DISTINTA de
+  // SUM(Task.estimatedMinutes) (estimativa atual das tarefas, calculada em
+  // lib/relatorios/planejamentos-report.ts) e de TaskTimeEntry (executado
+  // real). Nunca gravar hora real aqui nem derivar este valor em tempo de
+  // leitura a partir de `complexity` — sempre o que foi persistido na
+  // criação (ou, futuramente, editado explicitamente).
+  plannedEstimatedMinutes Int?
+  createdById             String?
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+  deletedAt               DateTime?
 
   @@index([tenantId, space])
 }
@@ -3376,6 +3388,16 @@ enum ProjectPlanStatus {
   IN_PROGRESS
   IN_REVIEW
   APPROVED
+}
+
+// Complexidade do ProjectPlan (MyFamily) — sugestão determinística de
+// baseline/prazo (lib/planejamentos/complexity.ts), sem IA. Nullable: planos
+// antigos continuam válidos sem classificação.
+enum ProjectComplexity {
+  SIMPLE
+  MEDIUM
+  HIGH
+  VERY_HIGH
 }
 
 // Template de reunião: perguntas e itens de checklist pré-carregados. Há 3

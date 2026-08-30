@@ -5,6 +5,7 @@ import { CalendarClock, ListChecks } from "lucide-react";
 import { fmtDuration } from "@/lib/tarefas/time";
 import type { PlanejamentosReportDTO } from "@/lib/relatorios/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import { PROJECT_COMPLEXITY_LABELS } from "@/lib/planejamentos/complexity";
 import { ReportKpi } from "./ReportKpi";
 import { ReportPagination } from "./ReportPagination";
 import { PlanejamentoDetalheModal } from "./PlanejamentoDetalheModal";
@@ -143,6 +144,7 @@ export function PlanejamentosReportView({
                   <thead className="text-xs uppercase tracking-wide text-navy-100/50">
                     <tr>
                       <th className="py-2 text-left">Planejamento</th>
+                      <th className="py-2 text-left">Complexidade</th>
                       <th className="py-2 text-left">Início</th>
                       <th className="py-2 text-left">Término</th>
                       <th className="py-2 text-right">Duração</th>
@@ -167,6 +169,15 @@ export function PlanejamentosReportView({
                           >
                             {p.name}
                           </button>
+                        </td>
+                        <td className="py-2 text-left text-navy-100/60">
+                          {p.complexity
+                            ? `${PROJECT_COMPLEXITY_LABELS[p.complexity]}${
+                                p.plannedEstimatedMinutes != null
+                                  ? ` · ${fmtDuration(p.plannedEstimatedMinutes * 60)}`
+                                  : ""
+                              }`
+                            : "—"}
                         </td>
                         <td className="py-2 text-left text-navy-100/60">
                           {fmtDate(p.startDate)}

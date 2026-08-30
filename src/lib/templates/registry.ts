@@ -23,6 +23,8 @@ export type VariableCategory =
   | "project"
   | "meeting"
   | "ticket"
+  | "deal"
+  | "proposal"
   | "space"
   | "date";
 
@@ -34,6 +36,8 @@ export const CATEGORY_LABELS: Record<VariableCategory, string> = {
   project: "Projeto",
   meeting: "Reunião",
   ticket: "Ticket",
+  deal: "Negócio",
+  proposal: "Proposta",
   space: "Sistema",
   date: "Sistema",
 };
@@ -86,6 +90,19 @@ export interface TemplateVariableContext {
     type?: string | null;
     priority?: string | null;
   };
+  /** Negócio do CRM (Deal) — disponível no compose de WhatsApp do CRM
+   *  (EnviarWhatsAppModal). Só os 3 campos com uso comercial real e sem
+   *  dado financeiro (nunca estimatedValue/budgetMonthly aqui). */
+  deal?: {
+    title?: string | null;
+    /** "combo/serviço de interesse" (Deal.interest) — equivalente moderno
+     *  do legado `{{servico}}`. */
+    interest?: string | null;
+    assigneeName?: string | null;
+  };
+  /** Só o link público (nunca valores/condições) — equivalente moderno do
+   *  legado `{{link_proposta}}`. */
+  proposal?: { link?: string | null };
   space?: { name?: string | null };
   /** Nunca precisa ser passada — `date.today` resolve sempre (ver
    *  `availableCategories` abaixo), não depende de nenhum dado externo. */
@@ -262,6 +279,32 @@ export const TEMPLATE_VARIABLE_REGISTRY: TemplateVariableDef[] = [
   },
 
   {
+    key: "deal.title",
+    category: "deal",
+    label: "Título do negócio",
+    get: (c) => c.deal?.title,
+  },
+  {
+    key: "deal.interest",
+    category: "deal",
+    label: "Serviço de interesse",
+    get: (c) => c.deal?.interest,
+  },
+  {
+    key: "deal.assigneeName",
+    category: "deal",
+    label: "Responsável comercial",
+    get: (c) => c.deal?.assigneeName,
+  },
+
+  {
+    key: "proposal.link",
+    category: "proposal",
+    label: "Link da proposta",
+    get: (c) => c.proposal?.link,
+  },
+
+  {
     key: "space.name",
     category: "space",
     label: "Nome do espaço",
@@ -297,6 +340,24 @@ export const CHECKLIST_VARIABLE_CATEGORIES: VariableCategory[] = [
 export const MEETING_VARIABLE_CATEGORIES: VariableCategory[] = [
   "user",
   "meeting",
+  "space",
+  "date",
+];
+
+/**
+ * MessageTemplate (Central de Templates / mensagens rápidas do CRM) — só as
+ * categorias com contexto REAL disponível no compose de envio
+ * (EnviarWhatsAppModal): `client`/`deal`/`proposal` vêm do negócio do CRM já
+ * carregado ali, `space`/`date` são sempre disponíveis. `user` (usuário
+ * logado) ficou de fora porque esse fluxo hoje não busca/passa esse dado —
+ * adicionar exigiria uma chamada nova (fora do escopo desta entrega). Sem
+ * `contact`/`service` próprios: os campos que essas categorias cobririam já
+ * existem em `client.contactName` e `deal.interest`.
+ */
+export const MESSAGE_TEMPLATE_VARIABLE_CATEGORIES: VariableCategory[] = [
+  "client",
+  "deal",
+  "proposal",
   "space",
   "date",
 ];

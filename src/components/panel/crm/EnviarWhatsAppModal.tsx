@@ -11,16 +11,17 @@ import {
 import { FaWhatsapp } from "react-icons/fa";
 import { checkNumber, fetchStatus, sendMessage } from "@/lib/whatsapp/client";
 import { toWhatsAppNumber } from "@/lib/whatsapp/phone";
-import type { SpaceId } from "@/lib/spaces/config";
+import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import type { DealDTO } from "@/lib/crm/types";
 import type { CrmContactDTO } from "@/lib/crm/contacts/types";
 import type { TemplateDTO } from "@/lib/templates/types";
 import {
-  renderTemplate,
   todayLabel,
   nowLabel,
   type TemplateVariables,
 } from "@/lib/templates/variables";
+import { resolveMessageTemplateBody } from "@/lib/templates/legacyCompat";
+import type { TemplateVariableContext } from "@/lib/templates/registry";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40";
@@ -134,6 +135,8 @@ export function EnviarWhatsAppModal({
 
   const selectedRecipient = recipients.find((r) => r.id === recipientId);
 
+  // Mecanismo legado (chave plana, `{{nome}}`) — intocado, mesmos campos de
+  // sempre. Templates antigos continuam resolvendo exatamente como hoje.
   const variables: TemplateVariables = useMemo(
     () => ({
       nome: selectedRecipient?.name ?? deal?.contactName ?? undefined,
@@ -147,10 +150,33 @@ export function EnviarWhatsAppModal({
     [selectedRecipient, deal, proposalLink],
   );
 
+  // Mecanismo moderno (`{{categoria.campo}}`) — mesmos dados já carregados
+  // acima, só reorganizados no formato do registry (§4/§6: nenhum dado novo
+  // buscado, nenhuma chamada extra). Alimenta templates criados/editados
+  // pelo novo seletor de variáveis.
+  const modernContext: TemplateVariableContext = useMemo(
+    () => ({
+      client: {
+        companyName: deal?.clientName,
+        contactName: selectedRecipient?.name ?? deal?.contactName,
+      },
+      deal: {
+        title: deal?.title,
+        interest: deal?.interest,
+        assigneeName: deal?.assigneeName,
+      },
+      proposal: { link: proposalLink },
+      space: { name: getSpace(spaceId).name },
+    }),
+    [selectedRecipient, deal, proposalLink, spaceId],
+  );
+
   const applyTemplate = (id: string) => {
     setTemplateId(id);
     const t = templates.find((x) => x.id === id);
-    if (t) setText(renderTemplate(t.body, variables));
+    if (t) {
+      setText(resolveMessageTemplateBody(t.body, variables, modernContext));
+    }
   };
 
   async function handleSend() {

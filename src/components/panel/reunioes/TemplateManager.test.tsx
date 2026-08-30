@@ -296,4 +296,48 @@ describe("TemplateManager (reuniões) — Modo JSON", () => {
     ) as HTMLInputElement;
     expect(labelInput.value).toBe("Pauta"); // preview não altera o form
   });
+
+  it("template com muitas perguntas/itens: região de scroll própria e ações do rodapé continuam acessíveis (mesma correção do Checklist)", () => {
+    const manyQuestions: MeetingTemplateDTO = {
+      ...EXISTING,
+      questions: Array.from({ length: 20 }, (_, i) => ({
+        id: `q${i}`,
+        label: `Pergunta ${i + 1}`,
+        type: "text" as const,
+      })),
+      defaultItems: Array.from({ length: 20 }, (_, i) => ({
+        text: `Item ${i + 1}`,
+      })),
+    };
+    render(
+      <TemplateManager
+        space={SPACE}
+        templates={[manyQuestions]}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTitle("Editar"));
+
+    expect(screen.getAllByPlaceholderText("Rótulo da pergunta")).toHaveLength(
+      20,
+    );
+    expect(screen.getAllByPlaceholderText("Item do checklist")).toHaveLength(
+      20,
+    );
+
+    const salvarButton = screen.getByRole("button", {
+      name: "Salvar template",
+    });
+    const footerRegion = salvarButton.closest(".border-t") as HTMLElement;
+    expect(footerRegion).toBeInTheDocument();
+    expect(
+      footerRegion.contains(
+        screen.getAllByPlaceholderText("Rótulo da pergunta")[0],
+      ),
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: /Edição avançada \(JSON\)/ }),
+    ).toBeInTheDocument();
+  });
 });

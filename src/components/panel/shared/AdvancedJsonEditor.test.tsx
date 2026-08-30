@@ -334,3 +334,70 @@ describe("AdvancedJsonEditor — variáveis dinâmicas (extensão aditiva)", () 
     expect(getTextarea().value).toBe(before); // preview nunca escreve no editor
   });
 });
+
+describe("AdvancedJsonEditor — layout (área de ferramentas visível + Cancelar/Aplicar no rodapé)", () => {
+  it("área de ferramentas (Formatar/Validar/Copiar/Inserir variável) fica ANTES do textarea, nunca depois", () => {
+    render(
+      <AdvancedJsonEditor
+        value={VALUE}
+        schema={testSchema}
+        onApply={vi.fn()}
+        onClose={vi.fn()}
+        variableCategories={["task"]}
+      />,
+    );
+    const body = document.body;
+    const posOf = (el: Element) => {
+      let n = 0;
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT);
+      while (walker.nextNode()) {
+        n++;
+        if (walker.currentNode === el) return n;
+      }
+      return -1;
+    };
+    const textareaPos = posOf(getTextarea());
+    const formatarPos = posOf(
+      screen.getByRole("button", { name: "Formatar JSON" }),
+    );
+    const inserirVariavelPos = posOf(
+      screen.getByRole("button", { name: /Inserir variável/ }),
+    );
+    expect(formatarPos).toBeGreaterThan(0);
+    expect(formatarPos).toBeLessThan(textareaPos);
+    expect(inserirVariavelPos).toBeLessThan(textareaPos);
+  });
+
+  it("Cancelar/Aplicar ficam numa região de rodapé fixa (fora do corpo que rola)", () => {
+    render(
+      <AdvancedJsonEditor
+        value={VALUE}
+        schema={testSchema}
+        onApply={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const aplicar = screen.getByRole("button", { name: "Aplicar" });
+    const cancelar = screen.getByRole("button", { name: "Cancelar" });
+    const footerRegion = aplicar.closest(".border-t") as HTMLElement;
+    expect(footerRegion).toBeInTheDocument();
+    expect(footerRegion.contains(cancelar)).toBe(true);
+    expect(footerRegion.contains(getTextarea())).toBe(false);
+  });
+
+  it("Cancelar/Aplicar continuam funcionando depois do reposicionamento", () => {
+    const onApply = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <AdvancedJsonEditor
+        value={VALUE}
+        schema={testSchema}
+        onApply={onApply}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    expect(onApply).toHaveBeenCalledWith(VALUE);
+    expect(onClose).toHaveBeenCalled();
+  });
+});

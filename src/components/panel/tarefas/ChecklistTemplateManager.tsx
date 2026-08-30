@@ -217,8 +217,48 @@ export function ChecklistTemplateManager({
     items: input.items,
   });
 
+  const editorFooter = editor && (
+    <div className="space-y-2">
+      {error && <p className="text-sm text-red-400">{error}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setShowJsonEditor(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <Braces className="h-3.5 w-3.5" />
+            Edição avançada (JSON)
+          </button>
+          <TemplateVariablePreview
+            text={JSON.stringify(editorToInput(editor))}
+            categories={CHECKLIST_VARIABLE_CATEGORIES}
+          />
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setEditor(null)}
+            className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
+          >
+            Voltar
+          </button>
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving}
+            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-60`}
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            Salvar modelo
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <Modal title="Modelos de checklist" onClose={onClose}>
+    <Modal title="Modelos de checklist" onClose={onClose} footer={editorFooter}>
       {!editor ? (
         <div className="space-y-3">
           <div className="flex justify-end">
@@ -314,7 +354,7 @@ export function ChecklistTemplateManager({
           )}
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="flex h-full min-h-0 flex-col gap-4">
           <input
             type="text"
             value={editor.name}
@@ -354,9 +394,11 @@ export function ChecklistTemplateManager({
             Disponível em todos os espaços (desmarque para só {space.name})
           </label>
 
-          {/* Itens */}
-          <div>
-            <div className="mb-2 flex items-center justify-between">
+          {/* Itens — região própria de scroll (flex-1/min-h-0, sem altura
+           *  fixa): cresce até o espaço disponível no corpo do Modal e só
+           *  então rola; nome/descrição/categoria acima ficam sempre visíveis. */}
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="mb-2 flex shrink-0 items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
                 Itens
               </p>
@@ -368,7 +410,7 @@ export function ChecklistTemplateManager({
                 <Plus className="h-3.5 w-3.5" /> item
               </button>
             </div>
-            <ul className="space-y-2">
+            <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
               {editor.items.map((it, i) => (
                 <li key={i} className="flex items-center gap-1.5">
                   <div className="flex flex-col">
@@ -419,43 +461,6 @@ export function ChecklistTemplateManager({
                 </li>
               ))}
             </ul>
-          </div>
-
-          {error && <p className="text-sm text-red-400">{error}</p>}
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setShowJsonEditor(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
-              >
-                <Braces className="h-3.5 w-3.5" />
-                Edição avançada (JSON)
-              </button>
-              <TemplateVariablePreview
-                text={JSON.stringify(editorToInput(editor))}
-                categories={CHECKLIST_VARIABLE_CATEGORIES}
-              />
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setEditor(null)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
-              >
-                Voltar
-              </button>
-              <button
-                type="button"
-                onClick={save}
-                disabled={saving}
-                className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-60`}
-              >
-                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                Salvar modelo
-              </button>
-            </div>
           </div>
         </div>
       )}

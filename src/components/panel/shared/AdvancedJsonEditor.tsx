@@ -216,13 +216,70 @@ export function AdvancedJsonEditor<T>({
     "inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white";
 
   return (
-    <Modal title={title} onClose={onClose}>
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleApply}
+            className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
+          >
+            Aplicar
+          </button>
+        </div>
+      }
+    >
       <div className="space-y-3">
         <p className="text-xs text-navy-100/50">
           Edite o modelo diretamente em JSON. Nada é salvo automaticamente —
           &ldquo;Aplicar&rdquo; só atualiza o formulário visual; salvar continua
           sendo uma ação separada.
         </p>
+
+        {/* Área de ferramentas — sempre acima do textarea (nunca depois de
+         *  um JSON grande), pra nunca ficar escondida no fim do conteúdo. */}
+        <div className="flex flex-wrap items-center gap-2">
+          {variableCategories !== undefined && (
+            <>
+              <TemplateVariablePicker
+                categories={variableCategories}
+                inputRef={textareaRef}
+                value={text}
+                onChange={updateText}
+              />
+              <TemplateVariablePreview
+                text={text}
+                categories={variableCategories}
+              />
+            </>
+          )}
+          <button type="button" onClick={handleFormat} className={btnCls}>
+            <Wand2 className="h-3.5 w-3.5" />
+            Formatar JSON
+          </button>
+          <button type="button" onClick={handleValidate} className={btnCls}>
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Validar
+          </button>
+          <button type="button" onClick={handleCopy} className={btnCls}>
+            <ClipboardCopy className="h-3.5 w-3.5" />
+            Copiar JSON atual
+          </button>
+          {example !== undefined && (
+            <button type="button" onClick={handleUseExample} className={btnCls}>
+              Usar exemplo
+            </button>
+          )}
+        </div>
 
         <textarea
           ref={textareaRef}
@@ -232,21 +289,6 @@ export function AdvancedJsonEditor<T>({
           rows={16}
           className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 font-mono text-xs text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
         />
-
-        {variableCategories !== undefined && (
-          <div className="flex flex-wrap items-center gap-2">
-            <TemplateVariablePicker
-              categories={variableCategories}
-              inputRef={textareaRef}
-              value={text}
-              onChange={updateText}
-            />
-            <TemplateVariablePreview
-              text={text}
-              categories={variableCategories}
-            />
-          </div>
-        )}
 
         {errors && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3">
@@ -263,48 +305,6 @@ export function AdvancedJsonEditor<T>({
             JSON válido.
           </p>
         )}
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={handleFormat} className={btnCls}>
-              <Wand2 className="h-3.5 w-3.5" />
-              Formatar JSON
-            </button>
-            <button type="button" onClick={handleValidate} className={btnCls}>
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Validar
-            </button>
-            <button type="button" onClick={handleCopy} className={btnCls}>
-              <ClipboardCopy className="h-3.5 w-3.5" />
-              Copiar JSON atual
-            </button>
-            {example !== undefined && (
-              <button
-                type="button"
-                onClick={handleUseExample}
-                className={btnCls}
-              >
-                Usar exemplo
-              </button>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handleApply}
-              className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
-            >
-              Aplicar
-            </button>
-          </div>
-        </div>
       </div>
     </Modal>
   );

@@ -70,6 +70,8 @@ export async function getPlanejamentosReport(
         status: true,
         reviewedAt: true,
         completedAt: true,
+        complexity: true,
+        plannedEstimatedMinutes: true,
       },
     }),
   ]);
@@ -154,6 +156,8 @@ export async function getPlanejamentosReport(
       progressPercent: planProgressPercent(done, taskCount),
       estimatedMinutes: sums?._sum.estimatedMinutes ?? 0,
       trackedSeconds: sums?._sum.trackedSeconds ?? 0,
+      complexity: p.complexity,
+      plannedEstimatedMinutes: p.plannedEstimatedMinutes,
       meetingTitle: meetingTitleById.get(p.meetingId) ?? null,
     };
   });

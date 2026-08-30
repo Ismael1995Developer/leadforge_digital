@@ -14,6 +14,7 @@ import type {
   PaginatedResult,
 } from "@/lib/relatorios/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
+import { PROJECT_COMPLEXITY_LABELS } from "@/lib/planejamentos/complexity";
 import { ReportKpi } from "./ReportKpi";
 import { ReportPagination } from "./ReportPagination";
 
@@ -185,6 +186,23 @@ export function PlanejamentoDetalheModal({
                   <span className="text-white">{plan.meetingTitle}</span>
                 </p>
               )}
+              <p className="mt-1 text-xs text-navy-100/50">
+                Complexidade:{" "}
+                <span className="text-white">
+                  {plan.complexity
+                    ? PROJECT_COMPLEXITY_LABELS[plan.complexity]
+                    : "—"}
+                </span>
+                {plan.plannedEstimatedMinutes != null && (
+                  <>
+                    {" "}
+                    · Baseline inicial:{" "}
+                    <span className="text-white">
+                      {fmtDuration(plan.plannedEstimatedMinutes * 60)}
+                    </span>
+                  </>
+                )}
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -231,7 +249,7 @@ export function PlanejamentoDetalheModal({
               </div>
               <p className="mt-1 text-[11px] text-navy-100/40">
                 {plan.estimatedMinutes > 0
-                  ? `${fmtDuration(plan.trackedSeconds)} executado / ${fmtDuration(plan.estimatedMinutes * 60)} estimado`
+                  ? `${fmtDuration(plan.trackedSeconds)} executado / ${fmtDuration(plan.estimatedMinutes * 60)} estimativa das tarefas`
                   : `${fmtDuration(plan.trackedSeconds)} executado`}
               </p>
             </div>

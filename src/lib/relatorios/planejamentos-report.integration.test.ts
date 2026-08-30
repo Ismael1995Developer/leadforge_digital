@@ -29,6 +29,7 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 });
 
 import { prisma } from "@/lib/prisma";
+import type { ProjectComplexity } from "@prisma/client";
 import { getActiveSpaceId, getActiveSpace } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import { todayDateOnlyUtc } from "@/lib/usuarios/classify-hours";
@@ -62,7 +63,15 @@ async function createMeeting() {
   return meeting;
 }
 
-async function createPlan(meetingId: string, startDate: Date, endDate: Date) {
+async function createPlan(
+  meetingId: string,
+  startDate: Date,
+  endDate: Date,
+  overrides: {
+    complexity?: ProjectComplexity;
+    plannedEstimatedMinutes?: number;
+  } = {},
+) {
   const plan = await prisma.projectPlan.create({
     data: {
       tenantId: TENANT_ID,
@@ -71,6 +80,8 @@ async function createPlan(meetingId: string, startDate: Date, endDate: Date) {
       name: `Plano ${randomUUID()}`,
       startDate,
       endDate,
+      complexity: overrides.complexity,
+      plannedEstimatedMinutes: overrides.plannedEstimatedMinutes,
     },
   });
   createdPlanIds.push(plan.id);
@@ -197,6 +208,40 @@ describe("getPlanejamentosReport — agregação sobre ProjectPlan (fonte de ver
 
     expect(row?.estimatedMinutes).toBe(90);
     expect(row?.trackedSeconds).toBe(2700);
+  });
+
+  it("4b. complexity/plannedEstimatedMinutes (baseline persistida) aparecem no relatório e NUNCA são confundidos com estimatedMinutes (SUM de Task)", async () => {
+    const meeting = await createMeeting();
+    const plan = await createPlan(
+      meeting.id,
+      new Date("2026-09-01T00:00:00.000Z"),
+      new Date("2026-09-10T00:00:00.000Z"),
+      { complexity: "MEDIUM", plannedEstimatedMinutes: 1440 }, // 24h
+    );
+    await createPlanTask(plan.id, { estimatedMinutes: 60 });
+    await createPlanTask(plan.id, { estimatedMinutes: 30 });
+
+    const report = await getPlanejamentosReport({ page: 1, pageSize: 20 });
+    const row = report.plans.items.find((p) => p.id === plan.id);
+
+    expect(row?.complexity).toBe("MEDIUM");
+    expect(row?.plannedEstimatedMinutes).toBe(1440); // baseline persistida
+    expect(row?.estimatedMinutes).toBe(90); // SUM(Task.estimatedMinutes) — não é a baseline
+  });
+
+  it("4c. plano SEM complexity/plannedEstimatedMinutes (plano antigo): aparecem como null no relatório, nunca um valor inventado", async () => {
+    const meeting = await createMeeting();
+    const plan = await createPlan(
+      meeting.id,
+      new Date("2026-09-11T00:00:00.000Z"),
+      new Date("2026-09-20T00:00:00.000Z"),
+    );
+
+    const report = await getPlanejamentosReport({ page: 1, pageSize: 20 });
+    const row = report.plans.items.find((p) => p.id === plan.id);
+
+    expect(row?.complexity).toBeNull();
+    expect(row?.plannedEstimatedMinutes).toBeNull();
   });
 
   it("5. reunião de origem aparece pelo título (meetingId sempre existe — ProjectPlan.meetingId é obrigatório)", async () => {

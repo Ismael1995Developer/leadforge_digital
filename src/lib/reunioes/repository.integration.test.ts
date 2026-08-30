@@ -360,4 +360,80 @@ describe("endMeeting — 'Gerar ações da reunião' (Evolução MyFamily)", () 
       /Informe nome e período/,
     );
   });
+
+  it("10. actionMode 'project' com complexity/plannedEstimatedMinutes: persiste os dois campos no ProjectPlan", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Item", done: false },
+    ]);
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own" }],
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto com complexidade",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+        complexity: "MEDIUM",
+        plannedEstimatedMinutes: 1440, // 24h
+      },
+    };
+    const result = await endMeeting(meeting.id, payload);
+
+    expect(result.projectPlan!.complexity).toBe("MEDIUM");
+    expect(result.projectPlan!.plannedEstimatedMinutes).toBe(1440);
+
+    const persisted = await prisma.projectPlan.findUniqueOrThrow({
+      where: { meetingId: meeting.id },
+    });
+    expect(persisted.complexity).toBe("MEDIUM");
+    expect(persisted.plannedEstimatedMinutes).toBe(1440);
+  });
+
+  it("11. actionMode 'project' SEM complexity/plannedEstimatedMinutes: plano continua sendo criado normalmente, os dois campos ficam null (compatibilidade com o formulário antigo)", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Item", done: false },
+    ]);
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own" }],
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto sem complexidade",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+      },
+    };
+    const result = await endMeeting(meeting.id, payload);
+
+    expect(result.projectPlan).not.toBeNull();
+    expect(result.projectPlan!.complexity).toBeNull();
+    expect(result.projectPlan!.plannedEstimatedMinutes).toBeNull();
+  });
+
+  it("12. mesmo enviando complexity/plannedEstimatedMinutes, Space sem showMeetingProjectPlanning (ex.: marketing) continua rejeitando actionMode 'project' — os novos campos não abrem nenhuma via alternativa", async () => {
+    const meeting = await createMeeting(
+      [{ id: "it_1", text: "Item", done: false }],
+      OTHER_SPACE,
+    );
+    activeSpaceIdSpy.mockResolvedValueOnce(OTHER_SPACE);
+
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own" }],
+      actionMode: "project",
+      projectPlan: {
+        name: "Não deveria existir",
+        startDate: "2026-09-01",
+        endDate: "2026-09-08",
+        complexity: "VERY_HIGH",
+        plannedEstimatedMinutes: 7200,
+      },
+    };
+
+    await expect(endMeeting(meeting.id, payload)).rejects.toThrow(
+      /não está disponível neste espaço/,
+    );
+
+    const plans = await prisma.projectPlan.count({
+      where: { meetingId: meeting.id },
+    });
+    expect(plans).toBe(0);
+  });
 });

@@ -19,6 +19,7 @@ const optDate = z.preprocess(
 );
 
 const priorityEnum = z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]);
+const complexityEnum = z.enum(["SIMPLE", "MEDIUM", "HIGH", "VERY_HIGH"]);
 
 /** Iniciar uma reunião: template + título. */
 export const startMeetingSchema = z.object({
@@ -61,6 +62,16 @@ const projectPlanSpecSchema = z.object({
   name: z.string().trim().min(2, "Informe um nome").max(200),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
+  // Sugestão sem IA — só pré-preenche no client (lib/planejamentos/
+  // complexity.ts). Backend valida de novo aqui, nunca confia no minutos
+  // calculado só pelo client.
+  complexity: z.preprocess(emptyToUndef, complexityEnum.optional()),
+  plannedEstimatedMinutes: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(100000)
+    .optional(),
 });
 
 /** Encerrar a reunião: o que fazer com cada item + tarefa agrupada opcional +

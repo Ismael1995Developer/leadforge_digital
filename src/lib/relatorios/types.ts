@@ -10,7 +10,7 @@
 
 import type { Priority, TaskStatus } from "@/lib/tarefas/types";
 import type { MeetingStatus } from "@/lib/reunioes/types";
-import type { ProjectPlanStatus } from "@prisma/client";
+import type { ProjectComplexity, ProjectPlanStatus } from "@prisma/client";
 
 export interface Pagination {
   page: number;
@@ -104,8 +104,17 @@ export interface PlanejamentoReportRow {
   overdueCount: number;
   /** `doneCount / taskCount * 100`, arredondado — null sem tarefas. */
   progressPercent: number | null;
+  /** SUM(Task.estimatedMinutes) das tarefas do plano — estimativa ATUAL,
+   *  nunca confundir com `plannedEstimatedMinutes` (baseline persistida). */
   estimatedMinutes: number;
   trackedSeconds: number;
+  /** Sugestão aplicada na criação (ou null — planos antigos/sem escolha).
+   *  Nunca inferida aqui a partir de nenhum outro campo. */
+  complexity: ProjectComplexity | null;
+  /** Baseline aprovada no planejamento, em minutos — valor PERSISTIDO na
+   *  criação do plano, nunca recalculado a partir de `complexity` na
+   *  leitura. Null = plano antigo ou criado sem baseline. */
+  plannedEstimatedMinutes: number | null;
   /** Reunião que originou o plano (sempre existe — ProjectPlan.meetingId é
    *  obrigatório — mas o título some se a reunião foi excluída). */
   meetingTitle: string | null;

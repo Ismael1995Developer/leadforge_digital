@@ -252,7 +252,13 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       ],
       defaultStatus: "SOLAR_LEAD",
       doneStatuses: ["SOLAR_DONE"],
-      inactiveStatuses: ["SOLAR_DONE"],
+      // CANCELLED não é coluna do board solar (o pipeline é todo SOLAR_*),
+      // mas passou a ser um status alcançável pela Task-âncora de reuniões
+      // canceladas (cancelMeeting, lib/reunioes/repository.ts) — sem entrar
+      // aqui, ela some do Kanban (sem coluna) mas continuaria contando como
+      // "ativa" em relatórios/dashboards que filtram por inactiveStatuses.
+      // Inativa ≠ concluída: doneStatuses continua só SOLAR_DONE.
+      inactiveStatuses: ["SOLAR_DONE", "CANCELLED"],
     },
   },
 

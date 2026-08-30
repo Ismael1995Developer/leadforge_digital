@@ -209,8 +209,13 @@ export function ReunioesView({
                     className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-white/5"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-white">
-                        {m.title}
+                      <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-white">
+                        <span className="min-w-0 truncate">{m.title}</span>
+                        {m.status === "CANCELLED" && (
+                          <span className="shrink-0 rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-300">
+                            Cancelada
+                          </span>
+                        )}
                       </p>
                       <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-navy-100/40">
                         <span>{fmtDateTime(m.startedAt)}</span>

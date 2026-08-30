@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { X, Plus, Trash2, Check, Timer, StopCircle } from "lucide-react";
+import { X, Plus, Trash2, Check, Timer, StopCircle, Ban } from "lucide-react";
+import { toast } from "sonner";
 import { useTaskTimer } from "@/lib/tarefas/timer-context";
 import { fmtClock } from "@/lib/tarefas/time";
 import { EndMeetingModal } from "./EndMeetingModal";
+import { CancelMeetingModal } from "./CancelMeetingModal";
 import type {
   MeetingAnswer,
   MeetingDTO,
@@ -44,6 +46,7 @@ export function MeetingRoomModal({
   const [newItem, setNewItem] = useState("");
   const [saved, setSaved] = useState(false);
   const [ending, setEnding] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   const seconds = timer.secondsOf(anchorId);
 
@@ -135,6 +138,16 @@ export function MeetingRoomModal({
 
   const questionType = (id: string) =>
     template?.questions.find((q) => q.id === id);
+
+  // Backend já fechou/preservou o cronômetro da Task-âncora dentro de
+  // `cancelMeeting` — este `timer.stop` é só pra sincronizar o estado local
+  // (para o relógio visual, sai do card de timers ativos) e é idempotente
+  // se não houver mais sessão pra fechar.
+  const handleCancelled = async () => {
+    if (anchorId) await timer.stop(anchorId);
+    toast.success("Reunião cancelada.");
+    onEnded();
+  };
 
   return (
     <>
@@ -321,7 +334,7 @@ export function MeetingRoomModal({
           </div>
 
           {/* Rodapé */}
-          <div className="flex items-center justify-between gap-2 border-t border-white/10 px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-6 py-4">
             <button
               type="button"
               onClick={onClose}
@@ -329,14 +342,26 @@ export function MeetingRoomModal({
             >
               Minimizar
             </button>
-            <button
-              type="button"
-              onClick={() => setEnding(true)}
-              className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-            >
-              <StopCircle className="h-4 w-4" />
-              Encerrar reunião
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {meeting.status === "IN_PROGRESS" && (
+                <button
+                  type="button"
+                  onClick={() => setCancelling(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/20 px-3 py-2 text-sm font-medium text-red-300/70 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                >
+                  <Ban className="h-4 w-4" />
+                  Cancelar reunião
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setEnding(true)}
+                className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+              >
+                <StopCircle className="h-4 w-4" />
+                Encerrar reunião
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -350,6 +375,14 @@ export function MeetingRoomModal({
           items={items}
           onCancel={() => setEnding(false)}
           onEnded={onEnded}
+        />
+      )}
+
+      {cancelling && (
+        <CancelMeetingModal
+          meetingId={meeting.id}
+          onBack={() => setCancelling(false)}
+          onCancelled={handleCancelled}
         />
       )}
     </>

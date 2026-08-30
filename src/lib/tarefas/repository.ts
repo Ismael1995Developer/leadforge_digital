@@ -1363,6 +1363,13 @@ async function closeActiveSessionTx(
  * !wasDone`), dentro da MESMA transação da mudança de status: ou as duas
  * persistem juntas, ou nenhuma (nunca fica concluída com cronômetro órfão).
  *
+ * Também reaproveitada por `cancelMeeting` (lib/reunioes/repository.ts) pelo
+ * mesmo motivo: cancelar a reunião marca a Task-âncora como CANCELLED e
+ * precisa fechar um timer eventualmente ainda ativo nela, preservando o
+ * tempo já rodado — dentro da transação/lock da própria reunião (não é uma
+ * "conclusão" no sentido do Kanban, mas a garantia exigida é idêntica:
+ * nunca terminar com cronômetro órfão).
+ *
  * Mesma proteção de corrida de `stopTimerSession`: sessão HUMAN adquire o
  * lock por (tenant, usuário) e relê pelo `id` original antes de fechar —
  * outra chamada (Stop manual do usuário, o sweep de auto-pausa, ou uma 2ª
@@ -1371,7 +1378,7 @@ async function closeActiveSessionTx(
  * AI/SYSTEM/MONITORING não têm dono a serializar (mesmo critério do Stop
  * normal) — fecha direto.
  */
-async function closeActiveSessionOnConclusion(
+export async function closeActiveSessionOnConclusion(
   tx: Prisma.TransactionClient,
   taskId: string,
 ): Promise<void> {

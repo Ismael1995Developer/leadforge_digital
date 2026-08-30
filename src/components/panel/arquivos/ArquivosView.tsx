@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { SpaceFileDTO } from "@/lib/arquivos/repository";
 import type { ArchivedReportDTO } from "@/lib/retencao/repository";
+import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 function fmtDateTime(iso: string): string {
@@ -97,7 +98,7 @@ export function ArquivosView({ space }: { space: SpaceConfig }) {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <FolderArchive className={`h-6 w-6 ${space.accent.text}`} />
@@ -273,6 +274,6 @@ export function ArquivosView({ space }: { space: SpaceConfig }) {
           </ul>
         )}
       </div>
-    </div>
+    </PanelPage>
   );
 }

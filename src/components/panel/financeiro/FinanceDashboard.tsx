@@ -11,6 +11,7 @@ import {
 import { Kpi, Distribution } from "@/components/panel/Dashboard";
 import type { PersonalFinanceDashboard } from "@/lib/financeiro/dashboard";
 import { brl, MONTH_OPTIONS } from "@/lib/financeiro/format";
+import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 const nowUTC = new Date();
@@ -144,12 +145,12 @@ export function FinanceDashboard({
   if (embedded) return body;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex items-center gap-3">
         <LayoutDashboard className={`h-6 w-6 ${space.accent.text}`} />
         <h1 className="text-2xl font-bold text-white">Dashboard</h1>
       </div>
       {body}
-    </div>
+    </PanelPage>
   );
 }

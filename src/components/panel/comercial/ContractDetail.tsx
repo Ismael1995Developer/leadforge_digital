@@ -26,6 +26,7 @@ import {
   type ContractVersionDTO,
 } from "@/lib/contratos/types";
 import { ContractPreview } from "./ContractPreview";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 interface ContractedServiceRow {
   id: string;
@@ -282,7 +283,7 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="print-hide mx-auto mb-5 flex max-w-[860px] flex-wrap items-center justify-between gap-3">
         <Link
           href="/dashboard/comercial"
@@ -611,6 +612,6 @@ export function ContractDetail({ contract }: { contract: ContractDTO }) {
       ) : (
         <ContractPreview contract={contract} />
       )}
-    </div>
+    </PanelPage>
   );
 }

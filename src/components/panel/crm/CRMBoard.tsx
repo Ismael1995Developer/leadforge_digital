@@ -405,7 +405,10 @@ export function CRMBoard({
       className={
         embedded
           ? "flex h-[75vh] flex-col"
-          : "flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8"
+          : // `h-full` (não calc de viewport arbitrário): o `<main>` do
+            // PanelShell já entrega a altura disponível abaixo do header
+            // (mesmo padrão de TarefasBoard.tsx).
+            "flex h-full min-h-0 flex-col p-1"
       }
     >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

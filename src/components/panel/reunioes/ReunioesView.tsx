@@ -15,6 +15,7 @@ import { StartMeetingModal } from "./StartMeetingModal";
 import { MeetingRoomModal } from "./MeetingRoomModal";
 import { TemplateManager } from "./TemplateManager";
 import type { MeetingDTO, MeetingTemplateDTO } from "@/lib/reunioes/types";
+import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 function fmtDateTime(iso: string): string {
@@ -118,7 +119,7 @@ export function ReunioesView({
   const ended = meetings.filter((m) => m.status !== "IN_PROGRESS");
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Presentation className={`h-6 w-6 ${space.accent.text}`} />
@@ -271,6 +272,6 @@ export function ReunioesView({
           onChanged={fetchTemplates}
         />
       )}
-    </div>
+    </PanelPage>
   );
 }

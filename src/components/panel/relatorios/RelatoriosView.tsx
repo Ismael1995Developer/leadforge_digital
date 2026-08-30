@@ -79,8 +79,11 @@ export function RelatoriosView({
   }, []);
 
   return (
-    <div className="flex min-h-[calc(100dvh-3.25rem)] flex-col lg:min-h-screen">
-      <div className="p-4 pb-0 sm:p-6 sm:pb-0 lg:p-8 lg:pb-0">
+    // Sem calc de viewport: a página só flui normalmente e quem rola é o
+    // `<main>` do PanelShell — nenhuma aba (Jornada incluída) tem região
+    // interna de altura travada aqui.
+    <div className="flex flex-col">
+      <div className="p-1 pb-0">
         <div className="mb-6 flex items-center gap-3">
           <FileBarChart2 className={`h-6 w-6 ${space.accent.text}`} />
           <div>
@@ -123,7 +126,7 @@ export function RelatoriosView({
           isAdmin={isAdmin}
         />
       ) : (
-        <div className="p-4 pt-0 sm:p-6 sm:pt-0 lg:p-8 lg:pt-0">
+        <div className="p-1 pt-0">
           {tab === "tarefas" && (
             <TarefasReportView space={space} team={team} plans={plans} />
           )}

@@ -4,6 +4,7 @@ import { Settings } from "lucide-react";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { isMasterAdmin } from "@/lib/auth-guard";
 import { ConfiguracoesGrid } from "@/components/panel/configuracoes/ConfiguracoesGrid";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ export default async function ConfiguracoesPage() {
   const space = await getActiveSpace();
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6">
         <div className="mb-1 flex items-center gap-3">
           <Settings className="h-6 w-6 text-navy-100/70" />
@@ -48,6 +49,6 @@ export default async function ConfiguracoesPage() {
         isAdmin={isAdmin}
         isMasterAdmin={isMaster}
       />
-    </div>
+    </PanelPage>
   );
 }

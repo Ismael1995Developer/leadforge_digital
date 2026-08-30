@@ -5,6 +5,7 @@ import {
   getContract,
   ensureContractShareToken,
 } from "@/lib/contratos/repository";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export default async function ContractDetailPage({
 
   if (!contract) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
+      <PanelPage>
         <Link
           href="/dashboard/comercial"
           className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
@@ -27,7 +28,7 @@ export default async function ContractDetailPage({
           Voltar
         </Link>
         <p className="text-navy-100/50">Contrato não encontrado.</p>
-      </div>
+      </PanelPage>
     );
   }
 

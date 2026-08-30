@@ -391,7 +391,10 @@ export function JornadaView({
   ];
 
   return (
-    <div className="flex min-h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:min-h-screen lg:p-8">
+    // Sem calc de viewport: a página só flui normalmente e quem rola é o
+    // `<main>` do PanelShell — não há região interna com altura travada
+    // aqui (diferente de um Kanban), então `min-h-screen` era só cosmético.
+    <div className="p-1">
       {/* Cabeçalho + período */}
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-3">

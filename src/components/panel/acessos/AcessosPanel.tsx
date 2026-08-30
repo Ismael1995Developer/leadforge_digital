@@ -12,6 +12,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
+import { PanelPage } from "@/components/panel/PanelPage";
 import { AccessForm } from "./AccessForm";
 import {
   ACCESS_STATUS_LABELS,
@@ -114,7 +115,7 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
   ];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-3">
           <KeyRound className={`h-6 w-6 ${space.accent.text}`} />
@@ -312,6 +313,6 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
           />
         </Modal>
       )}
-    </div>
+    </PanelPage>
   );
 }

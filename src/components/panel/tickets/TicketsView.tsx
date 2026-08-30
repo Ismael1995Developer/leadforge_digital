@@ -22,6 +22,7 @@ import {
 } from "@/lib/tickets/types";
 import { getTicketForm, labelOf } from "@/lib/tickets/form-config";
 import { TicketDetailModal } from "./TicketDetailModal";
+import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 function fmtDate(iso: string): string {
@@ -114,7 +115,7 @@ export function TicketsView({
   ];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex items-center gap-3">
         <TicketIcon className={`h-6 w-6 ${space.accent.text}`} />
         <div>
@@ -321,7 +322,7 @@ export function TicketsView({
           onChanged={fetchData}
         />
       )}
-    </div>
+    </PanelPage>
   );
 }
 

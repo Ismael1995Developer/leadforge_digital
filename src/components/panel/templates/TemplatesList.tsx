@@ -20,6 +20,7 @@ import {
 } from "@/lib/templates/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import type { ComercialTabStat } from "@/lib/comercial/types";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 export function TemplatesList({
   space,
@@ -320,5 +321,5 @@ export function TemplatesList({
   );
 
   if (embedded) return body;
-  return <div className="p-4 sm:p-6 lg:p-8">{body}</div>;
+  return <PanelPage>{body}</PanelPage>;
 }

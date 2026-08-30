@@ -11,6 +11,7 @@ import {
 } from "@/lib/propostas/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import type { ComercialTabStat } from "@/lib/comercial/types";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -163,5 +164,5 @@ export function PropostasList({
   );
 
   if (embedded) return body;
-  return <div className="p-4 sm:p-6 lg:p-8">{body}</div>;
+  return <PanelPage>{body}</PanelPage>;
 }

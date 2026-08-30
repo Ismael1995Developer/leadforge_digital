@@ -21,6 +21,7 @@ import {
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { PRIORITY_LABELS, type Priority } from "@/lib/tarefas/types";
 import type { DashboardChartSection } from "./DashboardCharts";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 const DashboardCharts = dynamic(() => import("./DashboardCharts"), {
   ssr: false,
@@ -219,12 +220,12 @@ export function Dashboard({
   if (embedded) return body;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex items-center gap-3">
         <LayoutDashboard className={`h-6 w-6 ${space.accent.text}`} />
         <h1 className="text-2xl font-bold text-white">Dashboard</h1>
       </div>
       {body}
-    </div>
+    </PanelPage>
   );
 }

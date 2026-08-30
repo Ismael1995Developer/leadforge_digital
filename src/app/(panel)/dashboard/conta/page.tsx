@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { SegurancaCard } from "@/components/panel/conta/SegurancaCard";
 import { TelegramCard } from "@/components/panel/conta/TelegramCard";
 import { getTelegramLinkStatus } from "@/lib/telegram/link";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ export default async function ContaPage() {
   ]);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex items-center gap-3">
         <UserCircle className="h-6 w-6 text-orange-400" />
         <h1 className="text-2xl font-bold text-white">Minha conta</h1>
@@ -51,6 +52,6 @@ export default async function ContaPage() {
           initialExpiresAt={telegramStatus.expiresAt}
         />
       </div>
-    </div>
+    </PanelPage>
   );
 }

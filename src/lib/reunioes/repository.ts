@@ -8,11 +8,14 @@
 
 import { prisma } from "@/lib/prisma";
 import type { Meeting, Prisma } from "@prisma/client";
-import { NotFoundError, BadRequestError } from "@/lib/api";
+import { NotFoundError, BadRequestError, ConflictError } from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
-import { createTask } from "@/lib/tarefas/repository";
+import {
+  createTask,
+  closeActiveSessionOnConclusion,
+} from "@/lib/tarefas/repository";
 import type { ChecklistItem } from "@/lib/tarefas/types";
 // `toProjectPlanDTO` vive em lib/planejamentos/repository.ts (não aqui) —
 // esse módulo não pode importar `tarefas/repository.ts` (createTask, logo
@@ -340,6 +343,9 @@ export async function endMeeting(
 }> {
   const meeting = await getMeeting(id);
   if (!meeting) throw new NotFoundError("Reunião não encontrada");
+  if (meeting.status === "CANCELLED") {
+    throw new ConflictError("Reunião cancelada não pode ser encerrada.");
+  }
 
   const actionMode = payload.actionMode ?? "tasks";
   const wantsProjectPlan = actionMode === "project" || actionMode === "both";
@@ -389,6 +395,13 @@ export async function endMeeting(
       where: { id, tenantId: TENANT_ID, deletedAt: null },
     });
     if (!fresh) throw new NotFoundError("Reunião não encontrada");
+    // Releitura sob o MESMO lock de `cancelMeeting` — se ela venceu a
+    // corrida e já commitou CANCELLED, esta chamada tem que parar aqui,
+    // nunca sobrescrever pra ENDED nem seguir criando tarefas/plano (ver
+    // `cancelMeeting`, que faz a checagem simétrica pro caso inverso).
+    if (fresh.status === "CANCELLED") {
+      throw new ConflictError("Reunião cancelada não pode ser encerrada.");
+    }
     if (fresh.status === "ENDED") {
       return { alreadyEnded: true as const, meeting: fresh };
     }
@@ -503,6 +516,83 @@ export async function endMeeting(
     createdTasks,
     projectPlan,
   };
+}
+
+/**
+ * Cancela uma reunião IN_PROGRESS: preserva o tempo já registrado (fecha o
+ * cronômetro da Task-âncora se houver um ativo, via o mesmo mecanismo de
+ * `updateTask`/`moveTask` ao concluir — `closeActiveSessionOnConclusion`,
+ * que cria a `TaskTimeEntry` e incrementa `trackedSeconds`) e marca a
+ * Task-âncora como CANCELLED, pra ela não ficar aberta no Kanban. NUNCA
+ * gera tarefas dos itens da pauta nem cria ProjectPlan — diferença central
+ * para `endMeeting`. Task e TaskTimeEntry nunca são apagadas.
+ *
+ * Idempotência/concorrência: MESMO lock (`meeting-end:${id}`) e MESMO
+ * padrão de "claim" de `endMeeting` (releitura do status sob o advisory
+ * lock antes de decidir) — as duas operações disputam o mesmo lock nesta
+ * reunião, então só uma vence; a outra, ao ganhar o lock em seguida, vê o
+ * status já resolvido (CANCELLED ou ENDED) e para sem duplicar nem
+ * sobrescrever nada (ver a guarda simétrica em `endMeeting` pro caso
+ * `fresh.status === "CANCELLED"`).
+ *
+ * `userId` não é usado hoje (cancelar não gera tarefa/plano pra atribuir, e
+ * `endMeeting` não faz checagem de dono) — mantido só pela mesma assinatura
+ * de `endMeeting`/`startMeeting`, pra não exigir mudar a rota se um uso
+ * futuro aparecer (trilha de auditoria, por exemplo).
+ */
+export async function cancelMeeting(
+  id: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  userId?: string,
+): Promise<{ meeting: MeetingDTO }> {
+  const meeting = await getMeeting(id);
+  if (!meeting) throw new NotFoundError("Reunião não encontrada");
+
+  // Fora do lock: resposta rápida pros dois casos que não precisam dele —
+  // idempotente se já CANCELLED, erro claro se já ENDED. A garantia real
+  // contra corrida é a releitura dentro da transação abaixo.
+  if (meeting.status === "CANCELLED") return { meeting };
+  if (meeting.status === "ENDED") {
+    throw new ConflictError("Reunião já encerrada não pode ser cancelada.");
+  }
+
+  const claim = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`meeting-end:${id}`})::bigint)`;
+    const fresh = await tx.meeting.findFirst({
+      where: { id, tenantId: TENANT_ID, deletedAt: null },
+    });
+    if (!fresh) throw new NotFoundError("Reunião não encontrada");
+    if (fresh.status === "CANCELLED") {
+      return { meeting: fresh };
+    }
+    if (fresh.status === "ENDED") {
+      throw new ConflictError("Reunião já encerrada não pode ser cancelada.");
+    }
+
+    // Fecha o cronômetro da Task-âncora (se houver um ativo) preservando o
+    // tempo rodado, e marca a própria Task-âncora como CANCELLED — nunca
+    // deletada, nunca some a TaskTimeEntry já gerada. `durationSeconds` só é
+    // lido DEPOIS de fechar a sessão (mesma chamada, via `select`): pode ter
+    // acabado de incrementar dentro desta própria transação.
+    let durationSeconds = fresh.durationSeconds;
+    if (fresh.taskId) {
+      await closeActiveSessionOnConclusion(tx, fresh.taskId);
+      const anchor = await tx.task.update({
+        where: { id: fresh.taskId },
+        data: { status: "CANCELLED" },
+        select: { trackedSeconds: true },
+      });
+      durationSeconds = anchor.trackedSeconds;
+    }
+
+    const updated = await tx.meeting.update({
+      where: { id },
+      data: { status: "CANCELLED", endedAt: new Date(), durationSeconds },
+    });
+    return { meeting: updated };
+  });
+
+  return { meeting: toMeetingDTO(claim.meeting) };
 }
 
 export async function softDeleteMeeting(id: string): Promise<void> {

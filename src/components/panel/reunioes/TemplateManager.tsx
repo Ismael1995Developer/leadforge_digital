@@ -240,8 +240,48 @@ export function TemplateManager({
     builtinSlug: input.builtinSlug,
   });
 
+  const editorFooter = editor && (
+    <div className="space-y-2">
+      {error && <p className="text-sm text-red-400">{error}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setShowJsonEditor(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <Braces className="h-3.5 w-3.5" />
+            Edição avançada (JSON)
+          </button>
+          <TemplateVariablePreview
+            text={JSON.stringify(editorToInput(editor))}
+            categories={MEETING_VARIABLE_CATEGORIES}
+          />
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setEditor(null)}
+            className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
+          >
+            Voltar
+          </button>
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving}
+            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-60`}
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            Salvar template
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <Modal title="Templates de reunião" onClose={onClose}>
+    <Modal title="Templates de reunião" onClose={onClose} footer={editorFooter}>
       {!editor ? (
         <div className="space-y-3">
           <div className="flex justify-end">
@@ -312,7 +352,7 @@ export function TemplateManager({
           </ul>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="flex h-full min-h-0 flex-col gap-4">
           <input
             type="text"
             value={editor.name}
@@ -341,161 +381,134 @@ export function TemplateManager({
             Disponível em todos os espaços (desmarque para só {space.name})
           </label>
 
-          {/* Perguntas */}
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
-                Perguntas
-              </p>
-              <button
-                type="button"
-                onClick={addQuestion}
-                className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-200"
-              >
-                <Plus className="h-3.5 w-3.5" /> pergunta
-              </button>
-            </div>
-            <ul className="space-y-2">
-              {editor.questions.map((q, i) => (
-                <li key={i} className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={(el) => {
-                      questionInputRefs.current[i] = el;
-                    }}
-                    type="text"
-                    value={q.label}
-                    onChange={(e) => setQuestion(i, { label: e.target.value })}
-                    placeholder="Rótulo da pergunta"
-                    className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
-                  />
-                  <TemplateVariablePicker
-                    compact
-                    categories={MEETING_VARIABLE_CATEGORIES}
-                    inputRef={{ current: questionInputRefs.current[i] ?? null }}
-                    value={q.label}
-                    onChange={(next) => setQuestion(i, { label: next })}
-                  />
-                  <select
-                    value={q.type}
-                    onChange={(e) =>
-                      setQuestion(i, { type: e.target.value as QuestionType })
-                    }
-                    className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white focus:border-emerald-400/60 focus:outline-none"
-                  >
-                    <option value="text">Texto curto</option>
-                    <option value="textarea">Texto longo</option>
-                    <option value="select">Seleção</option>
-                  </select>
-                  {q.type === "select" && (
+          {/* Perguntas + Itens padrão compartilham UMA região de scroll (em
+           *  vez de duas independentes) — evita metade da área ficar vazia
+           *  quando uma lista é bem menor que a outra; nome/descrição/checkbox
+           *  acima ficam sempre visíveis, sem altura fixa em pixels. */}
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+            {/* Perguntas */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
+                  Perguntas
+                </p>
+                <button
+                  type="button"
+                  onClick={addQuestion}
+                  className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-200"
+                >
+                  <Plus className="h-3.5 w-3.5" /> pergunta
+                </button>
+              </div>
+              <ul className="space-y-2">
+                {editor.questions.map((q, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-2">
                     <input
+                      ref={(el) => {
+                        questionInputRefs.current[i] = el;
+                      }}
                       type="text"
-                      value={(q.options ?? []).join(", ")}
+                      value={q.label}
                       onChange={(e) =>
-                        setQuestion(i, {
-                          options: e.target.value
-                            .split(",")
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
+                        setQuestion(i, { label: e.target.value })
                       }
-                      placeholder="opções, separadas, por vírgula"
+                      placeholder="Rótulo da pergunta"
                       className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
                     />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => removeQuestion(i)}
-                    className="rounded p-1 text-navy-100/40 hover:bg-red-500/10 hover:text-red-300"
-                    aria-label="Remover pergunta"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Itens padrão */}
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
-                Checklist inicial
-              </p>
-              <button
-                type="button"
-                onClick={addItem}
-                className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-200"
-              >
-                <Plus className="h-3.5 w-3.5" /> item
-              </button>
+                    <TemplateVariablePicker
+                      compact
+                      categories={MEETING_VARIABLE_CATEGORIES}
+                      inputRef={{
+                        current: questionInputRefs.current[i] ?? null,
+                      }}
+                      value={q.label}
+                      onChange={(next) => setQuestion(i, { label: next })}
+                    />
+                    <select
+                      value={q.type}
+                      onChange={(e) =>
+                        setQuestion(i, { type: e.target.value as QuestionType })
+                      }
+                      className="rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white focus:border-emerald-400/60 focus:outline-none"
+                    >
+                      <option value="text">Texto curto</option>
+                      <option value="textarea">Texto longo</option>
+                      <option value="select">Seleção</option>
+                    </select>
+                    {q.type === "select" && (
+                      <input
+                        type="text"
+                        value={(q.options ?? []).join(", ")}
+                        onChange={(e) =>
+                          setQuestion(i, {
+                            options: e.target.value
+                              .split(",")
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                        placeholder="opções, separadas, por vírgula"
+                        className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeQuestion(i)}
+                      className="rounded p-1 text-navy-100/40 hover:bg-red-500/10 hover:text-red-300"
+                      aria-label="Remover pergunta"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <ul className="space-y-2">
-              {editor.defaultItems.map((it, i) => (
-                <li key={i} className="flex items-center gap-2">
-                  <input
-                    ref={(el) => {
-                      itemInputRefs.current[i] = el;
-                    }}
-                    type="text"
-                    value={it.text}
-                    onChange={(e) => setItem(i, e.target.value)}
-                    placeholder="Item do checklist"
-                    className="flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
-                  />
-                  <TemplateVariablePicker
-                    compact
-                    categories={MEETING_VARIABLE_CATEGORIES}
-                    inputRef={{ current: itemInputRefs.current[i] ?? null }}
-                    value={it.text}
-                    onChange={(next) => setItem(i, next)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeItem(i)}
-                    className="rounded p-1 text-navy-100/40 hover:bg-red-500/10 hover:text-red-300"
-                    aria-label="Remover item"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
 
-          {error && <p className="text-sm text-red-400">{error}</p>}
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setShowJsonEditor(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
-              >
-                <Braces className="h-3.5 w-3.5" />
-                Edição avançada (JSON)
-              </button>
-              <TemplateVariablePreview
-                text={JSON.stringify(editorToInput(editor))}
-                categories={MEETING_VARIABLE_CATEGORIES}
-              />
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setEditor(null)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:bg-white/5"
-              >
-                Voltar
-              </button>
-              <button
-                type="button"
-                onClick={save}
-                disabled={saving}
-                className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-60`}
-              >
-                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                Salvar template
-              </button>
+            {/* Itens padrão */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wider text-navy-100/50">
+                  Checklist inicial
+                </p>
+                <button
+                  type="button"
+                  onClick={addItem}
+                  className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-200"
+                >
+                  <Plus className="h-3.5 w-3.5" /> item
+                </button>
+              </div>
+              <ul className="space-y-2">
+                {editor.defaultItems.map((it, i) => (
+                  <li key={i} className="flex items-center gap-2">
+                    <input
+                      ref={(el) => {
+                        itemInputRefs.current[i] = el;
+                      }}
+                      type="text"
+                      value={it.text}
+                      onChange={(e) => setItem(i, e.target.value)}
+                      placeholder="Item do checklist"
+                      className="flex-1 rounded-lg border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none"
+                    />
+                    <TemplateVariablePicker
+                      compact
+                      categories={MEETING_VARIABLE_CATEGORIES}
+                      inputRef={{ current: itemInputRefs.current[i] ?? null }}
+                      value={it.text}
+                      onChange={(next) => setItem(i, next)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeItem(i)}
+                      className="rounded p-1 text-navy-100/40 hover:bg-red-500/10 hover:text-red-300"
+                      aria-label="Remover item"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </div>

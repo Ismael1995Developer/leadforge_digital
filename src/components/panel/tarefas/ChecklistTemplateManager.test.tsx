@@ -259,4 +259,41 @@ describe("ChecklistTemplateManager — Modo JSON", () => {
     ) as HTMLInputElement[];
     expect(itemInputs[0].value).toBe("Levantar requisitos"); // preview não altera o form
   });
+
+  it("checklist com muitos itens: lista tem sua própria região de scroll e as ações do rodapé continuam acessíveis", async () => {
+    const manyItems: ChecklistTemplateDTO = {
+      ...EXISTING,
+      items: Array.from({ length: 40 }, (_, i) => ({ text: `Item ${i + 1}` })),
+    };
+    mockList([manyItems]);
+    render(<ChecklistTemplateManager space={SPACE} onClose={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Onboarding cliente")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTitle("Editar"));
+
+    // Todos os 40 itens estão no DOM (visualizáveis rolando), não truncados.
+    const itemInputs = screen.getAllByPlaceholderText("Item do checklist");
+    expect(itemInputs).toHaveLength(40);
+
+    // A <ul> dos itens é a região que rola — flex-1/min-h-0/overflow-y-auto,
+    // não uma altura fixa em pixels.
+    const itemsList = itemInputs[0].closest("ul") as HTMLElement;
+    expect(itemsList.className).toMatch(/overflow-y-auto/);
+    expect(itemsList.className).toMatch(/min-h-0/);
+    expect(itemsList.className).toMatch(/flex-1/);
+    expect(itemsList.className).not.toMatch(/max-h-\[\d/); // nunca altura fixa em px
+
+    // Ações do rodapé continuam presentes e ficam numa região separada do
+    // corpo (footer do Modal), nunca "depois" dos 40 itens no fluxo normal.
+    const salvarButton = screen.getByRole("button", { name: "Salvar modelo" });
+    expect(salvarButton).toBeInTheDocument();
+    const footerRegion = salvarButton.closest(".border-t") as HTMLElement;
+    expect(footerRegion).toBeInTheDocument();
+    expect(footerRegion.contains(itemsList)).toBe(false);
+    expect(
+      screen.getByRole("button", { name: /Edição avançada \(JSON\)/ }),
+    ).toBeInTheDocument();
+  });
 });

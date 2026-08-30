@@ -271,7 +271,10 @@ export function ProjetosBoard() {
   };
 
   return (
-    <div className="flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8">
+    // `h-full` (não um calc de viewport arbitrário): o `<main>` do PanelShell
+    // já entrega exatamente a altura disponível abaixo do header (mesmo
+    // padrão de TarefasBoard.tsx).
+    <div className="flex h-full min-h-0 flex-col p-1">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Zap className="h-6 w-6 text-cyan-400" />

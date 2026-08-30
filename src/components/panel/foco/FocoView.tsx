@@ -21,6 +21,7 @@ import { useTaskTimer } from "@/lib/tarefas/timer-context";
 import { fmtClock } from "@/lib/tarefas/time";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 /** Opções de tempo disponível (min). 0 = "qualquer". */
 const TIME_OPTIONS = [15, 30, 60, 90, 0] as const;
@@ -218,7 +219,7 @@ export function FocoView({ space }: { space: SpaceConfig }) {
   const goToBoard = () => router.push("/dashboard/tarefas");
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6">
         <div className="mb-1 flex items-center gap-3">
           <Crosshair className="h-6 w-6 text-orange-400" />
@@ -303,6 +304,6 @@ export function FocoView({ space }: { space: SpaceConfig }) {
           </div>
         </>
       )}
-    </div>
+    </PanelPage>
   );
 }

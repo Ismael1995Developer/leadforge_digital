@@ -79,7 +79,11 @@ export function AtendimentoView() {
   }, [jid, connected, belongsToActiveAccount]);
 
   return (
-    <div className="flex h-[calc(100dvh-3.25rem)] flex-col p-4 sm:p-6 lg:h-screen lg:p-8">
+    // `h-full` (não um calc de viewport arbitrário): o `<main>` do PanelShell
+    // já entrega exatamente a altura disponível abaixo do header — recalcular
+    // aqui duplicaria a mesma conta e diverge se o header mudar de altura
+    // (mesmo padrão de TarefasBoard.tsx).
+    <div className="flex h-full min-h-0 flex-col p-1">
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/10 bg-navy-900/60">
         <ChannelSelector />
         {activeAccountId && connected && (

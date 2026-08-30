@@ -19,6 +19,7 @@ import {
   type ClientStatus,
   type ClientListResult,
 } from "@/lib/clientes/types";
+import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 const EMPTY_STATS: ClientListResult["stats"] = {
@@ -82,7 +83,7 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
   ];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       {/* Cabeçalho */}
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -250,6 +251,6 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
           />
         </Modal>
       )}
-    </div>
+    </PanelPage>
   );
 }

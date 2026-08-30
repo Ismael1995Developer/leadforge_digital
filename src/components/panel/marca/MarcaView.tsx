@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Palette, Upload, Trash2, Check, Loader2, Info } from "lucide-react";
+import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 const MAX_KB = 256;
@@ -100,7 +101,7 @@ export function MarcaView({ space }: { space: SpaceConfig }) {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex items-center gap-3">
         <Palette className={`h-6 w-6 ${space.accent.text}`} />
         <div>
@@ -219,6 +220,6 @@ export function MarcaView({ space }: { space: SpaceConfig }) {
           </p>
         </div>
       </div>
-    </div>
+    </PanelPage>
   );
 }

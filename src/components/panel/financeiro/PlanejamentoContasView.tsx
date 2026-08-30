@@ -7,6 +7,7 @@ import { InvoiceForm } from "./InvoiceForm";
 import { INVOICE_STATUS_LABELS, type InvoiceDTO } from "@/lib/financeiro/types";
 import { groupByMonth } from "@/lib/financeiro/dateGroups";
 import { brl, fmtDate } from "@/lib/financeiro/format";
+import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 /**
@@ -56,7 +57,7 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
   const groups = groupByMonth(invoices);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <CalendarClock className={`h-6 w-6 ${space.accent.text}`} />
@@ -199,6 +200,6 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
           />
         </Modal>
       )}
-    </div>
+    </PanelPage>
   );
 }

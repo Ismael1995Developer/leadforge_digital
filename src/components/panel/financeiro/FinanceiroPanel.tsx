@@ -29,6 +29,7 @@ import {
 } from "@/lib/financeiro/types";
 import { groupByMonth } from "@/lib/financeiro/dateGroups";
 import { brl, fmtDate, MONTH_OPTIONS } from "@/lib/financeiro/format";
+import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 type TypeTab = "" | InvoiceType;
@@ -446,7 +447,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   );
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Wallet className={`h-6 w-6 ${space.accent.text}`} />
@@ -729,6 +730,6 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           />
         </Modal>
       )}
-    </div>
+    </PanelPage>
   );
 }

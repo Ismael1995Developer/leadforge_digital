@@ -26,6 +26,7 @@ import type {
   TechnicalLogListResult,
   TechnicalLogCounters,
 } from "@/lib/observability/types";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 const EMPTY_COUNTERS: TechnicalLogCounters = {
   critical: 0,
@@ -117,7 +118,7 @@ export function ObservabilidadeView() {
   const fileExportUrl = buildExportUrl("file", exportFilters);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <ShieldAlert className="h-6 w-6 text-red-300" />
@@ -437,6 +438,6 @@ export function ObservabilidadeView() {
           onClose={() => setSelectedLogId(null)}
         />
       )}
-    </div>
+    </PanelPage>
   );
 }

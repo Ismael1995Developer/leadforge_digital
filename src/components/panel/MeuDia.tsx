@@ -20,6 +20,7 @@ import type { MeuDiaItem, MeuDiaResult } from "@/lib/dashboard/repository";
 import type { RadarReminder, RadarSeverity } from "@/lib/dashboard/radar";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { ALL_STAGE_LABELS } from "@/lib/projetos/config";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 const PRIORITY_DOT: Record<Priority, string> = {
   LOW: "bg-navy-100/40",
@@ -320,7 +321,7 @@ export function MeuDia({
   if (embedded) return body;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="mb-6">
         <div className="mb-1 flex items-center gap-3">
           <Sun className={`h-6 w-6 ${space.accent.text}`} />
@@ -331,6 +332,6 @@ export function MeuDia({
         </p>
       </div>
       {body}
-    </div>
+    </PanelPage>
   );
 }

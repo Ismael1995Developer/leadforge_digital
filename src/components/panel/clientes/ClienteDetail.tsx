@@ -30,6 +30,7 @@ import { IntegracoesTab } from "./integracoes/IntegracoesTab";
 import { PublicacoesTab } from "./publicacoes/PublicacoesTab";
 import { CLIENT_PERSON_TYPE_LABELS } from "@/lib/clientes/types";
 import type { ClientDTO } from "@/lib/clientes/types";
+import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceId } from "@/lib/spaces/config";
 
 function Field({
@@ -218,7 +219,7 @@ export function ClienteDetail({
 
   if (notFound || !client) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
+      <PanelPage>
         <Link
           href="/dashboard/clientes"
           className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
@@ -227,7 +228,7 @@ export function ClienteDetail({
           Voltar
         </Link>
         <p className="text-navy-100/50">Cliente não encontrado.</p>
-      </div>
+      </PanelPage>
     );
   }
 
@@ -265,7 +266,7 @@ export function ClienteDetail({
     : null;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <Link
         href="/dashboard/clientes"
         className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
@@ -625,6 +626,6 @@ export function ClienteDetail({
           </div>
         </Modal>
       )}
-    </div>
+    </PanelPage>
   );
 }

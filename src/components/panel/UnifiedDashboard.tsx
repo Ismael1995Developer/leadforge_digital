@@ -11,6 +11,7 @@ import { Dashboard } from "./Dashboard";
 import { FinanceDashboard } from "./financeiro/FinanceDashboard";
 import { PrecificaDashboard } from "./precifica/PrecificaDashboard";
 import { ComercialDashboardKpis } from "./dashboard/ComercialDashboardKpis";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -39,7 +40,7 @@ export function UnifiedDashboard({
   const hasWhatsApp = accountIds.includes(space.id as SpaceId);
 
   return (
-    <div className="space-y-10 p-4 sm:p-6 lg:p-8">
+    <PanelPage className="space-y-10">
       <div className="flex items-center gap-3">
         <LayoutDashboard className={`h-6 w-6 ${space.accent.text}`} />
         <div>
@@ -98,6 +99,6 @@ export function UnifiedDashboard({
           <PrecificaDashboard />
         </section>
       )}
-    </div>
+    </PanelPage>
   );
 }

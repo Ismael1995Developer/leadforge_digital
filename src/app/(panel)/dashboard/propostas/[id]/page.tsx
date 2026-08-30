@@ -8,6 +8,7 @@ import {
 } from "@/lib/propostas/repository";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { getStrategicClients } from "@/lib/clientes/repository";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export default async function PropostaDetailPage({
 
   if (!proposal) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
+      <PanelPage>
         <Link
           href="/dashboard/propostas"
           className="mb-4 inline-flex items-center gap-2 text-sm text-navy-100/60 hover:text-white"
@@ -30,7 +31,7 @@ export default async function PropostaDetailPage({
           Voltar
         </Link>
         <p className="text-navy-100/50">Proposta não encontrada.</p>
-      </div>
+      </PanelPage>
     );
   }
 

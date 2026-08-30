@@ -32,6 +32,7 @@ import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import { Modal } from "@/components/panel/Modal";
 import { PropostaForm } from "./PropostaForm";
 import { ProposalPreview, type StrategicClient } from "./ProposalPreview";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 const brlFmt = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -238,7 +239,7 @@ export function PropostaDetail({
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="print-hide mx-auto mb-5 flex max-w-[1120px] flex-wrap items-center justify-between gap-3">
         <Link
           href="/dashboard/propostas"
@@ -601,6 +602,6 @@ export function PropostaDetail({
           />
         </Modal>
       )}
-    </div>
+    </PanelPage>
   );
 }

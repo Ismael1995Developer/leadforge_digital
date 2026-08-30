@@ -15,6 +15,7 @@ import { CampanhasTabela } from "./CampanhasTabela";
 import { DiarioView } from "./DiarioView";
 import { RelatorioView } from "./RelatorioView";
 import { MonitoramentoView } from "./MonitoramentoView";
+import { PanelPage } from "@/components/panel/PanelPage";
 
 interface ClientOption {
   id: string;
@@ -67,7 +68,7 @@ export function CampanhasView() {
   ];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <PanelPage>
       <div className="print-hide mb-6 flex flex-wrap items-center gap-3">
         <Megaphone className="h-6 w-6 text-orange-400" />
         <h1 className="text-2xl font-bold text-white">Gestão de Tráfego</h1>
@@ -193,6 +194,6 @@ export function CampanhasView() {
           onChanged={bump}
         />
       )}
-    </div>
+    </PanelPage>
   );
 }

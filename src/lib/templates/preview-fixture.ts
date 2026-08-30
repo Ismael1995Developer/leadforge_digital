@@ -35,6 +35,12 @@ export const PREVIEW_FIXTURE_CONTEXT: Required<TemplateVariableContext> = {
     type: "Suporte",
     priority: "MEDIUM",
   },
+  deal: {
+    title: "Negócio de exemplo",
+    interest: "Serviço de interesse de exemplo",
+    assigneeName: "Vendedor de exemplo",
+  },
+  proposal: { link: "https://exemplo.com/proposta/abc123" },
   space: { name: "Espaço de exemplo" },
   date: {},
 };

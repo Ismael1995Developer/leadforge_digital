@@ -22,5 +22,17 @@ const templateObject = z.object({
 export const createTemplateSchema = templateObject;
 export const updateTemplateSchema = templateObject.partial();
 
+/** Só os 4 campos que o formulário VISUAL expõe (category/title/channel/body)
+ *  — `favorite`/`active` existem no schema de CRUD mas não têm campo visual
+ *  correspondente aqui, então ficam fora do editor JSON avançado: visual e
+ *  JSON precisam representar exatamente o mesmo payload (§1). */
+export const templateFormSchema = templateObject.pick({
+  category: true,
+  title: true,
+  channel: true,
+  body: true,
+});
+
 export type TemplateCreateInput = z.infer<typeof createTemplateSchema>;
 export type TemplateUpdateInput = z.infer<typeof updateTemplateSchema>;
+export type TemplateFormInput = z.infer<typeof templateFormSchema>;

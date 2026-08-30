@@ -8,10 +8,10 @@ import {
   CopyPlus,
   Check,
   Pencil,
+  Braces,
   Search,
   Star,
 } from "lucide-react";
-import { Modal } from "@/components/panel/Modal";
 import { TemplateForm } from "./TemplateForm";
 import {
   TEMPLATE_CATEGORIES,
@@ -44,6 +44,9 @@ export function TemplatesList({
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<TemplateDTO | null>(null);
+  // Ação "JSON" do card abre o MESMO TemplateForm de sempre, só que já com a
+  // edição avançada em foco (nenhum editor/estado paralelo).
+  const [editingOpensJson, setEditingOpensJson] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const fetchTemplates = useCallback(async () => {
@@ -110,6 +113,16 @@ export function TemplatesList({
   const duplicate = async (t: TemplateDTO) => {
     await fetch(`/api/painel/templates/${t.id}/duplicar`, { method: "POST" });
     fetchTemplates();
+  };
+
+  const openEdit = (t: TemplateDTO) => {
+    setEditingOpensJson(false);
+    setEditing(t);
+  };
+
+  const openEditJson = (t: TemplateDTO) => {
+    setEditingOpensJson(true);
+    setEditing(t);
   };
 
   const selectCls =
@@ -264,6 +277,15 @@ export function TemplatesList({
                   </button>
                   <button
                     type="button"
+                    onClick={() => openEditJson(t)}
+                    className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+                    aria-label="Editar em JSON"
+                    title="Editar em JSON"
+                  >
+                    <Braces className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => duplicate(t)}
                     aria-label="Duplicar"
                     className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
@@ -272,7 +294,7 @@ export function TemplatesList({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditing(t)}
+                    onClick={() => openEdit(t)}
                     className="rounded-lg border border-white/10 p-1.5 text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
                     aria-label="Editar"
                   >
@@ -286,36 +308,25 @@ export function TemplatesList({
       )}
 
       {showForm && (
-        <Modal title="Novo template" onClose={() => setShowForm(false)}>
-          <TemplateForm
-            onCancel={() => setShowForm(false)}
-            onSuccess={() => {
-              setShowForm(false);
-              fetchTemplates();
-            }}
-          />
-        </Modal>
+        <TemplateForm
+          onCancel={() => setShowForm(false)}
+          onSuccess={() => {
+            setShowForm(false);
+            fetchTemplates();
+          }}
+        />
       )}
       {editing && (
-        <Modal title="Editar template" onClose={() => setEditing(null)}>
-          <div className="mb-3 flex justify-end">
-            <button
-              type="button"
-              onClick={() => deleteTemplate(editing.id)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
-            >
-              Excluir
-            </button>
-          </div>
-          <TemplateForm
-            initial={editing}
-            onCancel={() => setEditing(null)}
-            onSuccess={() => {
-              setEditing(null);
-              fetchTemplates();
-            }}
-          />
-        </Modal>
+        <TemplateForm
+          initial={editing}
+          openJsonOnMount={editingOpensJson}
+          onCancel={() => setEditing(null)}
+          onDelete={() => deleteTemplate(editing.id)}
+          onSuccess={() => {
+            setEditing(null);
+            fetchTemplates();
+          }}
+        />
       )}
     </>
   );

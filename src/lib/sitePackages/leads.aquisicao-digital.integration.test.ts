@@ -8,8 +8,17 @@
  * `Pipeline.name` como chave de negócio. Roda contra o tenant/space reais
  * (`leadforge`/`marketing`, únicos que `getActiveSitePackageById`/
  * `findOrCreatePublicClient` aceitam sem override) — só cria/limpa
- * SitePackage/Client/Deal deste teste, nunca toca Pipeline/PipelineStage
- * (já migrados, compartilhados com o resto da suíte).
+ * SitePackage/Client/Deal deste teste, nunca DELETA Pipeline/PipelineStage
+ * (compartilhados com o resto da suíte).
+ *
+ * `beforeAll` garante (sem nunca sobrescrever) que leadforge/marketing já
+ * tem "Aquisição Digital"/"Teste 7 dias" antes do teste 12 rodar: num dev
+ * DB com histórico (já passou pela migration 20260831135730 de verdade)
+ * isso é sempre um no-op; numa base fresca (achado em CI — nada cria
+ * Pipeline pra um tenant novo além do app em uso normal, e a suíte nunca
+ * usa o fluxo TRIAL antes deste arquivo) essas duas linhas não existiriam
+ * ainda, e o teste cairia no fallback documentado de `leads.ts` (Prospecção
+ * + etapa inicial) em vez do cenário que este arquivo existe pra cobrir.
  *
  * Como rodar localmente:
  *   docker compose -f docker-compose.dev.yml up -d postgres
@@ -18,7 +27,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/spaces/server", async (importOriginal) => {
@@ -31,6 +40,7 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 });
 
 import { prisma } from "@/lib/prisma";
+import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import { submitSitePackageLead } from "./leads";
 
 const TENANT_ID = "leadforge";
@@ -39,6 +49,38 @@ const SPACE = "marketing";
 const createdPackageIds: string[] = [];
 const createdClientIds: string[] = [];
 const createdDealIds: string[] = [];
+
+beforeAll(async () => {
+  const already = await prisma.pipelineStage.findFirst({
+    where: {
+      slug: "teste_7_dias",
+      pipeline: { tenantId: TENANT_ID, space: SPACE, active: true },
+    },
+  });
+  if (already) return;
+
+  const prospeccao = await getDefaultPipeline(TENANT_ID, SPACE);
+  const aquisicaoDigital = await prisma.pipeline.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      name: "Aquisição Digital",
+      isDefault: false,
+      order: prospeccao.order + 1,
+    },
+  });
+  await prisma.pipelineStage.create({
+    data: {
+      pipelineId: aquisicaoDigital.id,
+      name: "Teste 7 dias",
+      slug: "teste_7_dias",
+      color: "#22d3ee",
+      category: "NEGOTIATION",
+      order: 0,
+      isInitial: false,
+    },
+  });
+});
 
 async function createTestPackage(
   overrides: Partial<{

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   X,
   Building2,
@@ -17,6 +18,17 @@ import {
 import { FaWhatsapp } from "react-icons/fa";
 import type { DealDTO } from "@/lib/crm/types";
 import { DEAL_STAGE_LABELS, DEAL_TEMPERATURE_LABELS } from "@/lib/crm/types";
+import type {
+  CommercialDiagnosis,
+  CommercialDiagnosisPatch,
+  DealCommercialDiagnosisView,
+  RespostaDiagnostico,
+} from "@/lib/crm/commercial-diagnosis";
+import {
+  OBJETIVO_PRINCIPAL_OPTIONS,
+  PRINCIPAIS_DORES_OPTIONS,
+  RESPOSTA_DIAGNOSTICO_VALUES,
+} from "@/lib/crm/commercial-diagnosis";
 import type { CrmContactDTO } from "@/lib/crm/contacts/types";
 import type {
   TaskDTO,
@@ -70,6 +82,7 @@ const TABS = [
   { id: "contatos", label: "Contatos" },
   { id: "tarefas", label: "Tarefas" },
   { id: "propostas", label: "Propostas" },
+  { id: "diagnostico", label: "Diagnóstico" },
   { id: "historico", label: "Histórico" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -475,6 +488,7 @@ export function DealDetail({
                 {tab === "contatos" && <ContatosTab deal={deal} />}
                 {tab === "tarefas" && <TarefasTab deal={deal} />}
                 {tab === "propostas" && <PropostasTab deal={deal} />}
+                {tab === "diagnostico" && <DiagnosticoTab dealId={deal.id} />}
                 {tab === "historico" && <HistoricoTab dealId={deal.id} />}
               </div>
             </>
@@ -605,6 +619,473 @@ function AiSuggestionBox({ dealId }: { dealId: string }) {
           {suggestion}
         </p>
       )}
+    </div>
+  );
+}
+
+// ------------------------------ Diagnóstico (PR 4) ------------------------------
+
+const RESPOSTA_LABELS: Record<RespostaDiagnostico, string> = {
+  SIM: "Sim",
+  NAO: "Não",
+  NAO_SEI: "Não sei",
+  NAO_SE_APLICA: "N/A",
+};
+
+const PRESENCA_DIGITAL_FIELDS: {
+  key: keyof CommercialDiagnosis["presencaDigital"];
+  label: string;
+}[] = [
+  { key: "site", label: "Site" },
+  { key: "googleBusinessProfile", label: "Google Business Profile" },
+  { key: "instagram", label: "Instagram" },
+  { key: "facebook", label: "Facebook" },
+];
+
+const AQUISICAO_RESPOSTA_FIELDS: {
+  key: "metaAds" | "googleAds";
+  label: string;
+}[] = [
+  { key: "metaAds", label: "Meta Ads" },
+  { key: "googleAds", label: "Google Ads" },
+];
+
+const ATENDIMENTO_FIELDS: {
+  key: keyof CommercialDiagnosis["atendimento"];
+  label: string;
+}[] = [
+  { key: "whatsappComercial", label: "WhatsApp comercial" },
+  { key: "crm", label: "CRM" },
+  { key: "automacoes", label: "Automações" },
+];
+
+function emptyDiagnosis(): CommercialDiagnosis {
+  return {
+    presencaDigital: {
+      site: null,
+      googleBusinessProfile: null,
+      instagram: null,
+      facebook: null,
+    },
+    aquisicao: { metaAds: null, googleAds: null, outrosCanais: null },
+    atendimento: { whatsappComercial: null, crm: null, automacoes: null },
+    negocio: {
+      objetivoPrincipal: null,
+      principaisDores: null,
+      observacoes: null,
+    },
+    updatedAt: "",
+  };
+}
+
+/** Semeia o rascunho com o valor salvo; onde ainda estiver vazio, usa a
+ *  sugestão do onboarding como preenchimento inicial (nunca sobrescreve
+ *  valor já salvo — o back-end já garante isso, aqui só monta a UI). */
+function seedDraft(view: DealCommercialDiagnosisView): CommercialDiagnosis {
+  const base = view.commercialDiagnosis ?? emptyDiagnosis();
+  const s = view.suggestedPrefill;
+  if (!s) return base;
+  return {
+    presencaDigital: { ...base.presencaDigital, ...s.presencaDigital },
+    aquisicao: { ...base.aquisicao, ...s.aquisicao },
+    atendimento: { ...base.atendimento, ...s.atendimento },
+    negocio: { ...base.negocio, ...s.negocio },
+    updatedAt: base.updatedAt,
+  };
+}
+
+function suggestedKeySet(
+  suggestion: DealCommercialDiagnosisView["suggestedPrefill"],
+): Set<string> {
+  const keys = new Set<string>();
+  if (!suggestion) return keys;
+  (["presencaDigital", "aquisicao", "atendimento", "negocio"] as const).forEach(
+    (group) => {
+      Object.keys(suggestion[group] ?? {}).forEach((k) =>
+        keys.add(`${group}.${k}`),
+      );
+    },
+  );
+  return keys;
+}
+
+function DiagnosticoCard({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={fieldCls}>
+      <p className="mb-3 text-sm font-semibold text-white">{title}</p>
+      <div className="space-y-3">{children}</div>
+    </div>
+  );
+}
+
+function RespostaField({
+  label,
+  value,
+  suggested,
+  onChange,
+}: {
+  label: string;
+  value: RespostaDiagnostico | null;
+  suggested: boolean;
+  onChange: (v: RespostaDiagnostico | null) => void;
+}) {
+  return (
+    <div>
+      <p className={fieldLabelCls}>
+        {label}
+        {suggested && (
+          <span className="ml-1.5 normal-case text-orange-300/70">
+            (sugerido pelo onboarding)
+          </span>
+        )}
+      </p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {RESPOSTA_DIAGNOSTICO_VALUES.map((opt) => (
+          <button
+            key={opt}
+            type="button"
+            onClick={() => onChange(value === opt ? null : opt)}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+              value === opt
+                ? "border-orange-400/60 bg-orange-500/15 text-orange-300"
+                : "border-white/10 text-navy-100/70 hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            {RESPOSTA_LABELS[opt]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AllowlistChips({
+  label,
+  options,
+  selected,
+  onToggle,
+}: {
+  label: string;
+  options: string[];
+  selected: string[];
+  onToggle: (value: string) => void;
+}) {
+  return (
+    <div>
+      <p className={fieldLabelCls}>{label}</p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {options.map((opt) => (
+          <button
+            key={opt}
+            type="button"
+            onClick={() => onToggle(opt)}
+            className={`rounded-full px-2.5 py-1 text-xs transition-colors ${
+              selected.includes(opt)
+                ? "bg-orange-500/20 text-orange-300"
+                : "bg-white/5 text-navy-100/60 hover:bg-white/10"
+            }`}
+          >
+            {opt}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DiagnosticoTab({ dealId }: { dealId: string }) {
+  const [view, setView] = useState<DealCommercialDiagnosisView | null>(null);
+  const [draft, setDraft] = useState<CommercialDiagnosis>(emptyDiagnosis());
+  const [suggestedKeys, setSuggestedKeys] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [outroCanalInput, setOutroCanalInput] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetch(`/api/painel/crm/${dealId}/diagnostico`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: DealCommercialDiagnosisView | null) => {
+        if (!active || !j) return;
+        setView(j);
+        setDraft(seedDraft(j));
+        setSuggestedKeys(suggestedKeySet(j.suggestedPrefill));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dealId]);
+
+  function markDirty() {
+    setSaveSuccess(false);
+    setSaveError(null);
+  }
+
+  function setResposta(
+    group: "presencaDigital" | "aquisicao" | "atendimento",
+    key: string,
+    value: RespostaDiagnostico | null,
+  ) {
+    setDraft((d) => ({ ...d, [group]: { ...d[group], [key]: value } }));
+    markDirty();
+  }
+
+  function toggleAllowlisted(
+    field: "objetivoPrincipal" | "principaisDores",
+    value: string,
+  ) {
+    setDraft((d) => {
+      const current = d.negocio[field] ?? [];
+      const next = current.includes(value)
+        ? current.filter((v) => v !== value)
+        : [...current, value];
+      return {
+        ...d,
+        negocio: { ...d.negocio, [field]: next.length > 0 ? next : null },
+      };
+    });
+    markDirty();
+  }
+
+  function addOutroCanal() {
+    const v = outroCanalInput.trim();
+    if (!v) return;
+    setDraft((d) => {
+      const current = d.aquisicao.outrosCanais ?? [];
+      if (current.includes(v) || current.length >= 10) return d;
+      return {
+        ...d,
+        aquisicao: { ...d.aquisicao, outrosCanais: [...current, v] },
+      };
+    });
+    setOutroCanalInput("");
+    markDirty();
+  }
+
+  function removeOutroCanal(v: string) {
+    setDraft((d) => {
+      const next = (d.aquisicao.outrosCanais ?? []).filter((c) => c !== v);
+      return {
+        ...d,
+        aquisicao: {
+          ...d.aquisicao,
+          outrosCanais: next.length > 0 ? next : null,
+        },
+      };
+    });
+    markDirty();
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    setSaveError(null);
+    setSaveSuccess(false);
+    try {
+      const patch: CommercialDiagnosisPatch = {
+        presencaDigital: draft.presencaDigital,
+        aquisicao: draft.aquisicao,
+        atendimento: draft.atendimento,
+        negocio: draft.negocio,
+      };
+      const res = await fetch(`/api/painel/crm/${dealId}/diagnostico`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Erro ao salvar diagnóstico");
+      setView(json);
+      setDraft(seedDraft(json));
+      setSuggestedKeys(suggestedKeySet(json.suggestedPrefill));
+      setSaveSuccess(true);
+    } catch (e) {
+      setSaveError(
+        e instanceof Error ? e.message : "Erro ao salvar diagnóstico",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return <p className="text-sm text-navy-100/40">Carregando...</p>;
+  }
+
+  const completion = view?.completion;
+  const savedUpdatedAt = view?.commercialDiagnosis?.updatedAt;
+
+  return (
+    <div className="space-y-4">
+      <div
+        className={`${fieldCls} flex flex-wrap items-center justify-between gap-3`}
+      >
+        <div>
+          <p className="text-sm font-semibold text-white">Diagnóstico</p>
+          <p className="text-xs text-navy-100/50">
+            {completion
+              ? `${completion.answeredCount}/${completion.totalCount} preenchido`
+              : ""}
+            {completion?.state === "concluido" && " · concluído"}
+            {savedUpdatedAt &&
+              ` · atualizado em ${fmtDateTime(savedUpdatedAt)}`}
+          </p>
+        </div>
+        {completion && (
+          <div className="h-1.5 w-32 shrink-0 overflow-hidden rounded-full bg-white/5">
+            <div
+              className="h-full rounded-full bg-orange-400 transition-all"
+              style={{
+                width: `${(completion.answeredCount / completion.totalCount) * 100}%`,
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      <DiagnosticoCard title="Presença Digital">
+        {PRESENCA_DIGITAL_FIELDS.map((f) => (
+          <RespostaField
+            key={f.key}
+            label={f.label}
+            value={draft.presencaDigital[f.key]}
+            suggested={suggestedKeys.has(`presencaDigital.${f.key}`)}
+            onChange={(v) => setResposta("presencaDigital", f.key, v)}
+          />
+        ))}
+      </DiagnosticoCard>
+
+      <DiagnosticoCard title="Aquisição">
+        {AQUISICAO_RESPOSTA_FIELDS.map((f) => (
+          <RespostaField
+            key={f.key}
+            label={f.label}
+            value={draft.aquisicao[f.key]}
+            suggested={suggestedKeys.has(`aquisicao.${f.key}`)}
+            onChange={(v) => setResposta("aquisicao", f.key, v)}
+          />
+        ))}
+        <div>
+          <p className={fieldLabelCls}>Outros canais</p>
+          {(draft.aquisicao.outrosCanais ?? []).length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {(draft.aquisicao.outrosCanais ?? []).map((c) => (
+                <span
+                  key={c}
+                  className="inline-flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-xs text-navy-100/70"
+                >
+                  {c}
+                  <button
+                    type="button"
+                    onClick={() => removeOutroCanal(c)}
+                    className="text-navy-100/40 hover:text-white"
+                    aria-label={`Remover ${c}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="mt-2 flex gap-2">
+            <input
+              type="text"
+              value={outroCanalInput}
+              onChange={(e) => setOutroCanalInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addOutroCanal();
+                }
+              }}
+              maxLength={60}
+              placeholder="Ex.: TikTok Ads"
+              className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-xs text-white focus:border-orange-400/60 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={addOutroCanal}
+              className="shrink-0 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+            >
+              Adicionar
+            </button>
+          </div>
+        </div>
+      </DiagnosticoCard>
+
+      <DiagnosticoCard title="Atendimento">
+        {ATENDIMENTO_FIELDS.map((f) => (
+          <RespostaField
+            key={f.key}
+            label={f.label}
+            value={draft.atendimento[f.key]}
+            suggested={suggestedKeys.has(`atendimento.${f.key}`)}
+            onChange={(v) => setResposta("atendimento", f.key, v)}
+          />
+        ))}
+      </DiagnosticoCard>
+
+      <DiagnosticoCard title="Negócio">
+        <AllowlistChips
+          label="Objetivo principal"
+          options={OBJETIVO_PRINCIPAL_OPTIONS}
+          selected={draft.negocio.objetivoPrincipal ?? []}
+          onToggle={(v) => toggleAllowlisted("objetivoPrincipal", v)}
+        />
+        <AllowlistChips
+          label="Principais dores"
+          options={PRINCIPAIS_DORES_OPTIONS}
+          selected={draft.negocio.principaisDores ?? []}
+          onToggle={(v) => toggleAllowlisted("principaisDores", v)}
+        />
+        <div>
+          <p className={fieldLabelCls}>Observações</p>
+          <textarea
+            value={draft.negocio.observacoes ?? ""}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDraft((d) => ({
+                ...d,
+                negocio: { ...d.negocio, observacoes: v || null },
+              }));
+              markDirty();
+            }}
+            maxLength={500}
+            rows={2}
+            placeholder="Observações curtas, se necessário"
+            className="mt-1.5 w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+          />
+          <p className="mt-1 text-right text-[10px] text-navy-100/30">
+            {(draft.negocio.observacoes ?? "").length}/500
+          </p>
+        </div>
+      </DiagnosticoCard>
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={handleSave}
+          className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-4 py-2 text-xs font-semibold text-orange-300 transition-colors hover:bg-orange-500/20 disabled:opacity-50"
+        >
+          {saving ? "Salvando..." : "Salvar diagnóstico"}
+        </button>
+        {saveSuccess && (
+          <span className="text-xs text-emerald-300">Diagnóstico salvo.</span>
+        )}
+        {saveError && <span className="text-xs text-red-400">{saveError}</span>}
+      </div>
     </div>
   );
 }

@@ -33,6 +33,9 @@ export type CommercialEventType =
   | "deal.followup_completed"
   | "deal.client_activated"
   | "deal.won_missing_client"
+  // Diagnóstico comercial progressivo (PR 4) — só nos 2 marcos, nunca por campo.
+  | "deal.diagnosis_started"
+  | "deal.diagnosis_completed"
   // Proposta
   | "proposal.sent"
   | "proposal.accepted"

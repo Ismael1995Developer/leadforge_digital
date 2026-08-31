@@ -5,6 +5,7 @@
 
 import type { Deal, DealStage, DealTemperature } from "@prisma/client";
 import type { NeedSignal } from "./necessidades";
+import type { CommercialDiagnosis } from "./commercial-diagnosis";
 import type { PipelineDTO } from "./pipelines/types";
 
 export type { DealStage, DealTemperature };
@@ -56,6 +57,7 @@ export interface DealDTO
     | "estimatedValue"
     | "budgetMonthly"
     | "needsProfile"
+    | "commercialDiagnosis"
     | "nextActionAt"
     | "createdAt"
     | "updatedAt"
@@ -67,6 +69,8 @@ export interface DealDTO
   // Precifica Fase 6: orçamento + necessidades detectadas (§12).
   budgetMonthly: number | null;
   needsProfile: NeedSignal[] | null;
+  // PR 4: diagnóstico comercial progressivo — null até o primeiro save.
+  commercialDiagnosis: CommercialDiagnosis | null;
   nextActionAt: string | null;
   createdAt: string;
   updatedAt: string;

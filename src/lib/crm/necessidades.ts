@@ -26,8 +26,13 @@ export interface NeedsExtractionResult {
   signals: NeedSignal[];
 }
 
-/** q17_objetivoProjeto (checkbox) — o sinal mais direto de necessidade. */
-const OBJECTIVE_TO_AREA: Record<string, string> = {
+/**
+ * q17_objetivoProjeto (checkbox) — o sinal mais direto de necessidade.
+ * Exportado: as chaves também servem de vocabulário controlado pro campo
+ * `negocio.objetivoPrincipal` do Diagnóstico comercial (PR 4) — mesmo
+ * vocabulário, nunca uma lista nova e desalinhada.
+ */
+export const OBJECTIVE_TO_AREA: Record<string, string> = {
   "Gerar Leads no WhatsApp": "trafego",
   "Gerar Formulários": "trafego",
   "Vendas no site": "trafego",
@@ -47,8 +52,12 @@ const OBJECTIVE_TO_AREA: Record<string, string> = {
   "Criar relatórios/indicadores": "automacao",
 };
 
-/** q18_maiorProblema (checkbox) — dor relatada, reforça a necessidade. */
-const PROBLEM_TO_AREA: Record<string, string> = {
+/**
+ * q18_maiorProblema (checkbox) — dor relatada, reforça a necessidade.
+ * Exportado pelo mesmo motivo de `OBJECTIVE_TO_AREA` — vocabulário
+ * compartilhado com `negocio.principaisDores` do Diagnóstico (PR 4).
+ */
+export const PROBLEM_TO_AREA: Record<string, string> = {
   "Procurar Leads": "trafego",
   "Leads Ruins - desqualificados": "trafego",
   "Poucas Vendas": "trafego",

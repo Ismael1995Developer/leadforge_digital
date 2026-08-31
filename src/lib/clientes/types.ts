@@ -45,6 +45,22 @@ export interface ClientDTO
   billingBlockedAt: string | null;
 }
 
+/** Serializa um Client do Prisma para o DTO da UI (datas em ISO). Vive aqui
+ *  (não em repository.ts) pra `identity.ts` poder importar sem criar
+ *  ciclo — repository.ts também importa este arquivo. */
+export function toClientDTO(c: Client): ClientDTO {
+  return {
+    ...c,
+    startDate: c.startDate ? c.startDate.toISOString() : null,
+    createdAt: c.createdAt.toISOString(),
+    updatedAt: c.updatedAt.toISOString(),
+    deletedAt: c.deletedAt ? c.deletedAt.toISOString() : null,
+    billingBlockedAt: c.billingBlockedAt
+      ? c.billingBlockedAt.toISOString()
+      : null,
+  };
+}
+
 /** Filtros aceitos pela listagem paginada. */
 export interface ClientListFilters {
   q?: string;

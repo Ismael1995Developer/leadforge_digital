@@ -11,6 +11,7 @@
 import crypto from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { findOrCreateClientIdentity } from "@/lib/clientes/identity";
 import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import {
   NotFoundError,
@@ -145,17 +146,14 @@ async function registerLead(
   visitorId: string,
   input: DesbloquearInput,
 ): Promise<void> {
-  const client = await prisma.client.create({
-    data: {
-      tenantId: TENANT_ID,
-      space: SPACE,
-      companyName: input.contactName || "Lead Gerador de Bio",
-      contactName: input.contactName || null,
-      whatsapp: input.contactWhatsapp || null,
-      email: input.contactEmail || null,
-      status: "LEAD",
-      notes: `Comprou créditos do Gerador de Bio Instagram. Consentimento LGPD: autorizou o contato em ${new Date().toLocaleString("pt-BR")}.`,
-    },
+  const { client } = await findOrCreateClientIdentity({
+    tenantId: TENANT_ID,
+    space: SPACE,
+    nome: input.contactName || "Lead Gerador de Bio",
+    email: input.contactEmail || undefined,
+    whatsapp: input.contactWhatsapp || undefined,
+    notes: `Comprou créditos do Gerador de Bio Instagram. Consentimento LGPD: autorizou o contato em ${new Date().toLocaleString("pt-BR")}.`,
+    origin: "bio-instagram",
   });
 
   const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);

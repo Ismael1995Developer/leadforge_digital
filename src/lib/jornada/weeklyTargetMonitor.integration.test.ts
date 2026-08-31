@@ -28,6 +28,16 @@ import {
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
 
+/** Quarta-feira 15h — seguro no meio da semana (Monday-anchored, ver
+ *  `daysSinceMonday` em weeklyTargetMonitor.ts) e longe de meia-noite.
+ *  `evaluateUserWeeklyTarget` recebe `now` explícito, mas os fixtures abaixo
+ *  calculavam `startedAt`/`endedAt` a partir de `Date.now()` real — rodando
+ *  perto da virada de semana (ex.: pouco depois da meia-noite de segunda),
+ *  "3h atrás" cai no domingo anterior, fora da semana de `now`, e as horas
+ *  lançadas somem do total da semana atual (mesmo bug de fundo do fix em
+ *  JornadaView.test.tsx: teste dependendo do relógio real sem fixá-lo). */
+const NOW = new Date("2026-08-26T15:00:00-03:00");
+
 const createdUserIds: string[] = [];
 const createdTaskIds: string[] = [];
 
@@ -109,14 +119,14 @@ describe("evaluateUserWeeklyTarget — Fase 9.2", () => {
         taskId: task.id,
         executor: "HUMAN",
         seconds: 7200, // 2h — excede a meta de 1h
-        startedAt: new Date(Date.now() - 3 * 3_600_000),
-        endedAt: new Date(Date.now() - 1 * 3_600_000),
+        startedAt: new Date(NOW.getTime() - 3 * 3_600_000),
+        endedAt: new Date(NOW.getTime() - 1 * 3_600_000),
         performedById: user.id,
         createdById: user.id,
       },
     });
 
-    const now = new Date();
+    const now = NOW;
     const first = await evaluateUserWeeklyTarget(user.id, SPACE, now);
     expect(first.notified).toContain(WEEKLY_TARGET_EXCEEDED_EVENT);
 
@@ -141,8 +151,8 @@ describe("evaluateUserWeeklyTarget — Fase 9.2", () => {
         taskId: taskMarketing.id,
         executor: "HUMAN",
         seconds: 7200,
-        startedAt: new Date(Date.now() - 3 * 3_600_000),
-        endedAt: new Date(Date.now() - 1 * 3_600_000),
+        startedAt: new Date(NOW.getTime() - 3 * 3_600_000),
+        endedAt: new Date(NOW.getTime() - 1 * 3_600_000),
         performedById: userA.id,
         createdById: userA.id,
       },
@@ -157,14 +167,14 @@ describe("evaluateUserWeeklyTarget — Fase 9.2", () => {
         taskId: taskMarketing.id,
         executor: "HUMAN",
         seconds: 3600, // exatamente a meta
-        startedAt: new Date(Date.now() - 2 * 3_600_000),
-        endedAt: new Date(Date.now() - 1 * 3_600_000),
+        startedAt: new Date(NOW.getTime() - 2 * 3_600_000),
+        endedAt: new Date(NOW.getTime() - 1 * 3_600_000),
         performedById: userB.id,
         createdById: userB.id,
       },
     });
 
-    const now = new Date();
+    const now = NOW;
     const outcomeA = await evaluateUserWeeklyTarget(userA.id, SPACE, now);
     // Mesmo userA, OUTRO space (sem WorkSchedule lá) — nada se aplica.
     const outcomeASolar = await evaluateUserWeeklyTarget(
@@ -211,8 +221,8 @@ describe("evaluateUserWeeklyTarget — Fase 9.2", () => {
         taskId: task.id,
         executor: "HUMAN",
         seconds: 36_000, // 10h — seria EXCEEDED se houvesse meta pequena
-        startedAt: new Date(Date.now() - 2 * 3_600_000),
-        endedAt: new Date(Date.now() - 1 * 3_600_000),
+        startedAt: new Date(NOW.getTime() - 2 * 3_600_000),
+        endedAt: new Date(NOW.getTime() - 1 * 3_600_000),
         performedById: user.id,
         createdById: user.id,
       },

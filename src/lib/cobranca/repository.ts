@@ -472,7 +472,11 @@ export async function settleInvoiceFromApprovedPayment(
   // baixa": erro aqui não desfaz a fatura já paga.
   if (inv.proposalId) {
     try {
-      await advanceDealAfterInitialChargeSettled(inv.proposalId);
+      await advanceDealAfterInitialChargeSettled({
+        proposalId: inv.proposalId,
+        tenantId: inv.tenantId,
+        space: inv.space,
+      });
     } catch (err) {
       console.error(
         `[cobranca] Falha ao avançar o Deal da proposta ${inv.proposalId}:`,

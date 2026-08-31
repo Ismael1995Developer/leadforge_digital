@@ -8,12 +8,17 @@
  * sua. Centralizar aqui é o que torna essa regra testável isoladamente uma
  * única vez em vez de nos 3 fluxos que a disparam.
  *
- * Regra: o Client vinculado (se `LEAD`) vira `ACTIVE` na MESMA transação
- * Prisma que atualiza o Deal — nunca como uma segunda escrita solta que
- * poderia aplicar só uma das duas se o processo caísse no meio do caminho.
- * O envio do Purchase pra Meta CAPI (`@/lib/tracking/crmPurchase`) acontece
- * DEPOIS, fora desta transação — só depois que o commit confirma que o
- * negócio really virou WON (ver `notifyDealAutomation` em `./repository`).
+ * Regra: o Client vinculado (se em status de pré-conversão — `LEAD` ou
+ * `NEGOTIATION`) vira `ACTIVE` na MESMA transação Prisma que atualiza o Deal
+ * — nunca como uma segunda escrita solta que poderia aplicar só uma das duas
+ * se o processo caísse no meio do caminho. `PAUSED`/`CANCELLED` nunca são
+ * reativados automaticamente por um Deal ganho — ficam de fora do `where` de
+ * propósito. A atualização também escopa por `tenantId`/`space` (não confia
+ * só no `id`, defesa em profundidade contra um soft-FK — `Deal.clientId` não
+ * tem `@relation` — apontando pro escopo errado). O envio do Purchase pra
+ * Meta CAPI (`@/lib/tracking/crmPurchase`) acontece DEPOIS, fora desta
+ * transação — só depois que o commit confirma que o negócio really virou WON
+ * (ver `notifyDealAutomation` em `./repository`).
  */
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -68,7 +73,12 @@ export async function applyWonTransitionSideEffects(
   const results = await prisma.$transaction([
     ...dealOperations,
     prisma.client.updateMany({
-      where: { id: clientId, status: "LEAD" },
+      where: {
+        id: clientId,
+        tenantId,
+        space,
+        status: { in: ["LEAD", "NEGOTIATION"] },
+      },
       data: { status: "ACTIVE" },
     }),
   ]);

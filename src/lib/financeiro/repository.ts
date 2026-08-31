@@ -284,7 +284,11 @@ export async function markPaid(id: string): Promise<InvoiceDTO> {
   // esperando a obrigação inicial. Nunca desfaz a baixa já aplicada acima.
   if (i.proposalId) {
     try {
-      await advanceDealAfterInitialChargeSettled(i.proposalId);
+      await advanceDealAfterInitialChargeSettled({
+        proposalId: i.proposalId,
+        tenantId: i.tenantId,
+        space: i.space,
+      });
     } catch (err) {
       console.error(
         `[financeiro] Falha ao avançar o Deal da proposta ${i.proposalId}:`,

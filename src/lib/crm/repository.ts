@@ -40,6 +40,7 @@ import {
 } from "@/lib/automacoes/types";
 import { sendMetaPurchaseForWonDeal } from "@/lib/tracking/crmPurchase";
 import { applyWonTransitionSideEffects } from "./wonTransition";
+import { logWarn } from "@/lib/observability/logger";
 
 type DealWithRelations = Deal & {
   client?: { companyName: string } | null;
@@ -701,6 +702,14 @@ export async function markDealWon(
   });
 }
 
+export interface AdvanceDealAfterInitialChargeSettledInput {
+  proposalId: string;
+  /** Sempre da Invoice já carregada no servidor (webhook Mercado Pago ou
+   *  baixa manual) — nunca de body/query do browser. */
+  tenantId: string;
+  space: string;
+}
+
 /**
  * Financial gate do Deal (Client Activation/Conversion, Fase 9-PR2): o Deal
  * só vira Ganho quando TODAS as invoices marcadas como obrigação inicial da
@@ -709,12 +718,21 @@ export async function markDealWon(
  * ainda PENDING, ou alguma CANCELLED: fica fechado (fail closed) até decisão
  * manual — nunca avança sozinho.
  *
+ * Transição financeira crítica sobre soft-FKs (`Invoice.proposalId`,
+ * `Proposal.dealId` — nenhum tem `@relation`): tenant/space vêm SEMPRE do
+ * contexto já resolvido no servidor (a Invoice que acabou de ser paga),
+ * nunca inferidos daqui. Proposal e Invoices são buscados já escopados — um
+ * `proposalId` de outro tenant/space simplesmente não é encontrado. Antes de
+ * chamar `markDealWon`, confirma também que o Deal apontado pelo soft-FK
+ * `dealId` pertence ao MESMO tenant/space — se não pertencer (inconsistência
+ * de soft-FK), fica fechado (fail closed) e só loga o incidente (ids, nunca
+ * PII) via `logWarn`, sem ganhar Deal de outro escopo.
+ *
  * Não importa nada de `propostas/repository.ts` de propósito: `propostas`
  * já depende de `financeiro` e `cobranca` depende de `propostas`, então esta
  * função vivendo em `propostas` criaria ciclo assim que `financeiro`
  * precisasse chamá-la (webhook Mercado Pago e baixa manual vivem em
- * `cobranca`/`financeiro`, ambos já podem depender de `crm` sem ciclo). Só
- * precisa do escalar `Proposal.dealId` — consulta via Prisma direto.
+ * `cobranca`/`financeiro`, ambos já podem depender de `crm` sem ciclo).
  *
  * Chamado depois que a Invoice já foi marcada PAID (webhook Mercado Pago ou
  * baixa manual) — nunca antes. Idempotente via o próprio guard de
@@ -722,16 +740,20 @@ export async function markDealWon(
  * acima): seguro chamar de novo em replay de webhook ou reprocessamento.
  */
 export async function advanceDealAfterInitialChargeSettled(
-  proposalId: string,
+  input: AdvanceDealAfterInitialChargeSettledInput,
 ): Promise<void> {
-  const proposal = await prisma.proposal.findUnique({
-    where: { id: proposalId },
+  const { proposalId, tenantId, space } = input;
+
+  const proposal = await prisma.proposal.findFirst({
+    where: { id: proposalId, tenantId, space, deletedAt: null },
     select: { dealId: true },
   });
   if (!proposal?.dealId) return;
 
   const initialInvoices = await prisma.invoice.findMany({
     where: {
+      tenantId,
+      space,
       proposalId,
       isInitialCharge: true,
       deletedAt: null,
@@ -742,7 +764,32 @@ export async function advanceDealAfterInitialChargeSettled(
   if (initialInvoices.length === 0) return;
   if (!initialInvoices.every((i) => i.status === "PAID")) return;
 
-  await markDealWon(proposal.dealId);
+  // Confirma o soft-FK antes de ganhar — Proposal.dealId não tem @relation,
+  // então nada impede (a nível de banco) que aponte pra um Deal de outro
+  // tenant/space numa inconsistência de dados. Nunca ganha nesse caso.
+  const deal = await prisma.deal.findFirst({
+    where: {
+      id: proposal.dealId,
+      tenantId,
+      space,
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+  if (!deal) {
+    await logWarn({
+      scope: "crm",
+      action: "deal-advance-scope-mismatch",
+      message:
+        "Proposal.dealId aponta para um Deal fora do tenant/space da Invoice paga — Deal não avançado.",
+      tenantId,
+      space,
+      metadata: { proposalId, dealId: proposal.dealId },
+    });
+    return;
+  }
+
+  await markDealWon(deal.id);
 }
 
 /** Timeline completa do negócio (proposta/contrato/cobrança + eventos próprios do CRM). */

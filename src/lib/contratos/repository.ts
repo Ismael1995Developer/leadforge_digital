@@ -697,6 +697,26 @@ export async function signContractByShareToken(
       `[contratos] Falha ao promover o cliente do contrato ${signed.id}:`,
       err,
     );
+    // Best-effort continua (SIGNED não é desfeito), mas precisa ficar
+    // operacionalmente visível — nunca só no console. Só ids, nunca
+    // CPF/CNPJ/e-mail/telefone.
+    try {
+      await logCritical({
+        scope: "contratos",
+        action: "client-activation",
+        error: err,
+        message: `Contrato ${signed.id} assinado, mas a ativação do cliente falhou.`,
+        tenantId: signed.tenantId,
+        space,
+        metadata: {
+          contractId: signed.id,
+          proposalId: signed.proposalId,
+          clientId: signed.clientId,
+        },
+      });
+    } catch {
+      // logCritical não pode propagar — a assinatura já aconteceu.
+    }
   }
 
   // Ativação automática (§17-19): gera serviços contratados + tarefas a

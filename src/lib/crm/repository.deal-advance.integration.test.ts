@@ -169,7 +169,11 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
       status: "PAID",
     });
 
-    await advanceDealAfterInitialChargeSettled(proposal.id);
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
 
     const dealAfter = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
@@ -188,7 +192,11 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
       status: "PENDING",
     });
 
-    await advanceDealAfterInitialChargeSettled(proposal.id);
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
 
     const dealAfter = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
@@ -213,7 +221,11 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
       status: "PENDING",
     });
 
-    await advanceDealAfterInitialChargeSettled(proposal.id);
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
     let dealAfter = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
     });
@@ -223,7 +235,11 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
       where: { id: recurring.id },
       data: { status: "PAID" },
     });
-    await advanceDealAfterInitialChargeSettled(proposal.id);
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
     dealAfter = await prisma.deal.findUniqueOrThrow({ where: { id: deal.id } });
     expect(dealAfter.stage).toBe("WON");
     expect(setup.isInitialCharge).toBe(true);
@@ -248,7 +264,11 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
       status: "PAID",
     });
 
-    await advanceDealAfterInitialChargeSettled(proposal.id);
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
 
     const dealAfter = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
@@ -273,7 +293,11 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
       status: "PAID",
     });
 
-    await advanceDealAfterInitialChargeSettled(proposal.id);
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
 
     const dealAfter = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
@@ -292,7 +316,11 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
       status: "PAID",
     });
 
-    await advanceDealAfterInitialChargeSettled(proposal.id);
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
 
     const dealAfter = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
@@ -311,13 +339,21 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
     });
 
     await expect(
-      advanceDealAfterInitialChargeSettled(proposal.id),
+      advanceDealAfterInitialChargeSettled({
+        proposalId: proposal.id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+      }),
     ).resolves.toBeUndefined();
   });
 
   it("proposalId inexistente → no-op silencioso, nunca lança", async () => {
     await expect(
-      advanceDealAfterInitialChargeSettled(randomUUID()),
+      advanceDealAfterInitialChargeSettled({
+        proposalId: randomUUID(),
+        tenantId: TENANT_ID,
+        space: SPACE,
+      }),
     ).resolves.toBeUndefined();
   });
 
@@ -332,8 +368,16 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
       status: "PAID",
     });
 
-    await advanceDealAfterInitialChargeSettled(proposal.id);
-    await advanceDealAfterInitialChargeSettled(proposal.id);
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
 
     const dealAfter = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
@@ -361,8 +405,16 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
     // Simula os dois webhooks (um por invoice) chegando quase juntos: ambos
     // veem as duas invoices já PAID e disputam a mesma transição pra WON.
     await Promise.all([
-      advanceDealAfterInitialChargeSettled(proposal.id),
-      advanceDealAfterInitialChargeSettled(proposal.id),
+      advanceDealAfterInitialChargeSettled({
+        proposalId: proposal.id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+      }),
+      advanceDealAfterInitialChargeSettled({
+        proposalId: proposal.id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+      }),
     ]);
 
     const dealAfter = await prisma.deal.findUniqueOrThrow({
@@ -377,5 +429,172 @@ describe("advanceDealAfterInitialChargeSettled — financial gate (Fase 9-PR2)",
       where: { dealId: deal.id, type: "deal.stage_changed" },
     });
     expect(stageChangedEvents).toHaveLength(1);
+  });
+});
+
+describe("advanceDealAfterInitialChargeSettled — escopo tenant/space (revisão pós-#245)", () => {
+  const OTHER_TENANT = "outro-tenant";
+  const OTHER_SPACE: SpaceId = "solar";
+
+  it("Proposal de outro tenant → no-op, nunca ganha o Deal do tenant errado", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    // Proposal criada FORA do tenant que a chamada informa — mesmo com Deal
+    // e Invoice inicial PAID reais, a busca escopada não encontra a Proposal.
+    const proposal = await prisma.proposal.create({
+      data: {
+        tenantId: OTHER_TENANT,
+        space: SPACE,
+        clientId: client.id,
+        dealId: deal.id,
+        shareToken: randomUUID(),
+        title: `Proposta de outro tenant ${randomUUID()}`,
+        items: [],
+        total: 500,
+        status: "ACCEPTED",
+      },
+    });
+    createdProposalIds.push(proposal.id);
+    await prisma.invoice.create({
+      data: {
+        tenantId: OTHER_TENANT,
+        space: SPACE,
+        clientId: client.id,
+        proposalId: proposal.id,
+        type: "RECEIVABLE",
+        description: "Fatura de outro tenant",
+        amount: 500,
+        dueDate: new Date(),
+        status: "PAID",
+        shareToken: randomUUID(),
+        isInitialCharge: true,
+      },
+    });
+
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
+
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).not.toBe("WON");
+  });
+
+  it("Proposal de outro space → no-op, nunca ganha o Deal do space errado", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    const proposal = await prisma.proposal.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: OTHER_SPACE,
+        clientId: client.id,
+        dealId: deal.id,
+        shareToken: randomUUID(),
+        title: `Proposta de outro space ${randomUUID()}`,
+        items: [],
+        total: 500,
+        status: "ACCEPTED",
+      },
+    });
+    createdProposalIds.push(proposal.id);
+    await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: OTHER_SPACE,
+        clientId: client.id,
+        proposalId: proposal.id,
+        type: "RECEIVABLE",
+        description: "Fatura de outro space",
+        amount: 500,
+        dueDate: new Date(),
+        status: "PAID",
+        shareToken: randomUUID(),
+        isInitialCharge: true,
+      },
+    });
+
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
+
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).not.toBe("WON");
+  });
+
+  it("Invoice inicial de outro scope não conta pro gate, mesmo com a Proposal certa", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    const proposal = await createTestProposal(client.id, deal.id);
+    // A ÚNICA invoice inicial está em outro tenant — mesma proposalId (soft-FK
+    // sem @relation não impede isso numa inconsistência de dados), mas o
+    // filtro por tenant/space da própria consulta a exclui do gate.
+    const invoice = await prisma.invoice.create({
+      data: {
+        tenantId: OTHER_TENANT,
+        space: SPACE,
+        clientId: client.id,
+        proposalId: proposal.id,
+        type: "RECEIVABLE",
+        description: "Fatura inicial de outro tenant",
+        amount: 500,
+        dueDate: new Date(),
+        status: "PAID",
+        shareToken: randomUUID(),
+        isInitialCharge: true,
+      },
+    });
+    createdInvoiceIds.push(invoice.id);
+
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
+
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).not.toBe("WON");
+  });
+
+  it("Deal apontado pelo soft-FK em outro scope → fail closed, nunca ganha", async () => {
+    const client = await createTestClient();
+    // Deal real, mas em outro tenant — Proposal.dealId (soft-FK, sem
+    // @relation) aponta pra ele mesmo assim, simulando uma inconsistência.
+    const crossScopeDeal = await prisma.deal.create({
+      data: {
+        tenantId: OTHER_TENANT,
+        space: SPACE,
+        title: `Deal de outro tenant ${randomUUID()}`,
+        clientId: client.id,
+        stage: "PROPOSAL_SENT",
+      },
+    });
+    createdDealIds.push(crossScopeDeal.id);
+    const proposal = await createTestProposal(client.id, crossScopeDeal.id);
+    await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      isInitialCharge: true,
+      status: "PAID",
+    });
+
+    await advanceDealAfterInitialChargeSettled({
+      proposalId: proposal.id,
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
+
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: crossScopeDeal.id },
+    });
+    expect(dealAfter.stage).not.toBe("WON");
   });
 });

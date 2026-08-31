@@ -340,19 +340,26 @@ async function applyWaDepartment(
 // (crm_fase2_pipelines_catalogo + as 2 etapas extras de site_packages)
 // ---------------------------------------------------------------------------
 
-const SEVEN_STAGES = [
+// Fase 9-PR3 (Prospecção/Aquisição Digital, migration 20260831135730):
+// atualizado pra refletir a estrutura ATUAL do pipeline default — 9 etapas
+// (não mais 7 + "2 extras"), Contato→Abordagem e Negociação→Renegociação
+// renomeadas, Qualificação/Negociação(pré-proposta) novas. Checkout
+// iniciado/Teste 7 dias SAÍRAM desta lista de propósito: depois da migration
+// 20260831135730 elas pertencem ao pipeline "Aquisição Digital", não mais ao
+// default — manter aqui faria este repair RECRIAR as duas no pipeline errado
+// (duplicando o que a migration nova já moveu) pra qualquer tenant que passe
+// por esta fase depois dela. Esta fase cobre só o "core" de 9 etapas que todo
+// pipeline default sempre teve, igual antes.
+const PROSPECTION_STAGES = [
   ["Novo Lead", "novo_lead", "#f97316", "NEW_LEAD", 0],
-  ["Contato", "contato", "#38bdf8", "CONTACTED", 1],
+  ["Abordagem", "abordagem", "#38bdf8", "CONTACTED", 1],
   ["Diagnóstico", "diagnostico", "#a78bfa", "DIAGNOSIS", 2],
-  ["Proposta Enviada", "proposta_enviada", "#fbbf24", "PROPOSAL_SENT", 3],
-  ["Negociação", "negociacao", "#fb923c", "NEGOTIATION", 4],
-  ["Fechado", "fechado", "#34d399", "WON", 5],
-  ["Perdido", "perdido", "#f87171", "LOST", 6],
-] as const;
-
-const TWO_EXTRA_STAGES = [
-  ["Checkout iniciado", "checkout_iniciado", "#fb7185", "NEGOTIATION", 7],
-  ["Teste 7 dias", "teste_7_dias", "#22d3ee", "NEGOTIATION", 8],
+  ["Qualificação", "qualificacao", "#2dd4bf", "DIAGNOSIS", 3],
+  ["Negociação", "negociacao", "#fdba74", "NEGOTIATION", 4],
+  ["Proposta Enviada", "proposta_enviada", "#fbbf24", "PROPOSAL_SENT", 5],
+  ["Renegociação", "renegociacao", "#fb923c", "NEGOTIATION", 6],
+  ["Fechado", "fechado", "#34d399", "WON", 7],
+  ["Perdido", "perdido", "#f87171", "LOST", 8],
 ] as const;
 
 async function gapPipelines(db: Prisma.TransactionClient): Promise<number> {
@@ -364,8 +371,8 @@ async function gapPipelines(db: Prisma.TransactionClient): Promise<number> {
   `;
   const [stages] = await db.$queryRaw<{ n: number }[]>`
     SELECT COUNT(*)::int AS n FROM "Pipeline" p
-    CROSS JOIN (VALUES ('novo_lead'), ('contato'), ('diagnostico'), ('proposta_enviada'), ('negociacao'), ('fechado'), ('perdido'),
-                        ('checkout_iniciado'), ('teste_7_dias')) AS s(slug)
+    CROSS JOIN (VALUES ('novo_lead'), ('abordagem'), ('diagnostico'), ('qualificacao'), ('negociacao'),
+                        ('proposta_enviada'), ('renegociacao'), ('fechado'), ('perdido')) AS s(slug)
     WHERE p."isDefault" = true
       AND NOT EXISTS (SELECT 1 FROM "PipelineStage" ps WHERE ps."pipelineId" = p."id" AND ps."slug" = s.slug)
   `;
@@ -383,7 +390,7 @@ async function applyPipelines(db: Prisma.TransactionClient): Promise<number> {
     INSERT INTO "Pipeline" ("id", "tenantId", "space", "name", "isDefault", "order", "active", "createdAt", "updatedAt")
     SELECT DISTINCT
       'pipe_' || substr(md5(d."tenantId" || ':' || d."space" || ':default'), 1, 24),
-      d."tenantId", d."space", 'Comercial', true, 0, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+      d."tenantId", d."space", 'Prospecção', true, 0, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
     FROM "Deal" d
     WHERE NOT EXISTS (
       SELECT 1 FROM "Pipeline" existing
@@ -397,23 +404,12 @@ async function applyPipelines(db: Prisma.TransactionClient): Promise<number> {
   // md5 determinístico daqui — sem isso, o INSERT falha com 23505 em vez de
   // ser ignorado (é o que quebrava a suíte completa em CI: outro arquivo de
   // teste já tinha criado o Pipeline/PipelineStage "de verdade").
-  for (const [name, slug, color, category, ord] of SEVEN_STAGES) {
+  for (const [name, slug, color, category, ord] of PROSPECTION_STAGES) {
     affected += await db.$executeRaw`
       INSERT INTO "PipelineStage" ("id", "pipelineId", "name", "slug", "color", "category", "order", "isInitial", "active", "createdAt", "updatedAt")
       SELECT
         'stg_' || substr(md5(p."id" || ':' || ${slug}), 1, 24),
         p."id", ${name}, ${slug}, ${color}, ${category}::"DealStage", ${ord}, ${ord === 0}, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-      FROM "Pipeline" p
-      WHERE p."isDefault" = true
-      ON CONFLICT ("pipelineId", "slug") DO NOTHING
-    `;
-  }
-  for (const [name, slug, color, category, ord] of TWO_EXTRA_STAGES) {
-    affected += await db.$executeRaw`
-      INSERT INTO "PipelineStage" ("id", "pipelineId", "name", "slug", "color", "category", "order", "isInitial", "active", "createdAt", "updatedAt")
-      SELECT
-        'stg_' || substr(md5(p."id" || ':' || ${slug}), 1, 24),
-        p."id", ${name}, ${slug}, ${color}, ${category}::"DealStage", ${ord}, false, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
       FROM "Pipeline" p
       WHERE p."isDefault" = true
       ON CONFLICT ("pipelineId", "slug") DO NOTHING

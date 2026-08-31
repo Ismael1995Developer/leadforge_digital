@@ -46,6 +46,7 @@ import {
 } from "./commercial-diagnosis";
 
 const createdDealIds: string[] = [];
+const createdSubmissionIds: string[] = [];
 
 async function createTestDeal(tenantId: string, space = "marketing") {
   const deal = await prisma.deal.create({
@@ -55,11 +56,30 @@ async function createTestDeal(tenantId: string, space = "marketing") {
   return deal;
 }
 
+async function createTestSubmission(
+  tenantId: string,
+  space: string,
+  dealId: string,
+  answers: Record<string, string | string[]>,
+) {
+  const submission = await prisma.onboardingSubmission.create({
+    data: { tenantId, space, dealId, answers },
+  });
+  createdSubmissionIds.push(submission.id);
+  return submission;
+}
+
 function useTenant(tenantId: string) {
   vi.mocked(getCurrentTenantId).mockResolvedValue(tenantId);
 }
 
 afterEach(async () => {
+  const submissionIds = createdSubmissionIds.splice(0);
+  if (submissionIds.length) {
+    await prisma.onboardingSubmission.deleteMany({
+      where: { id: { in: submissionIds } },
+    });
+  }
   const dealIds = createdDealIds.splice(0);
   if (dealIds.length) {
     await prisma.commercialFlowEvent.deleteMany({
@@ -268,5 +288,144 @@ describe("PR 4 — Diagnóstico comercial progressivo (getDealCommercialDiagnosi
       },
     });
     expect(events).toHaveLength(1); // só o started do primeiro save
+  });
+
+  it("12. prefill funciona quando dealId+tenantId+space da submissão batem exatamente com o Deal", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const deal = await createTestDeal(tenantId, "marketing");
+    await createTestSubmission(tenantId, "marketing", deal.id, {
+      q30_possuiSite: "Sim",
+    });
+
+    const view = await getDealCommercialDiagnosis(deal.id);
+    expect(view.suggestedPrefill?.presencaDigital.site).toBe("SIM");
+  });
+
+  it("13. prefill NUNCA usa answers de OnboardingSubmission de outro tenant, mesmo com o mesmo dealId (soft-FK)", async () => {
+    const tenantA = `test-tenant-${randomUUID().slice(0, 8)}`;
+    const tenantB = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantA);
+    const deal = await createTestDeal(tenantA, "marketing");
+
+    // dealId aponta pro Deal de tenantA, mas a submissão em si pertence a
+    // tenantB — só é possível porque OnboardingSubmission.dealId é soft-FK
+    // (sem @relation). O GET, ainda escopado como tenantA, nunca pode usar
+    // essas respostas.
+    await createTestSubmission(tenantB, "marketing", deal.id, {
+      q30_possuiSite: "Sim",
+    });
+
+    const view = await getDealCommercialDiagnosis(deal.id);
+    expect(view.suggestedPrefill).toBeNull();
+  });
+
+  it("14. prefill NUNCA usa answers de OnboardingSubmission de outro space, mesmo tenant e mesmo dealId", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const deal = await createTestDeal(tenantId, "marketing");
+
+    await createTestSubmission(tenantId, "solar", deal.id, {
+      q30_possuiSite: "Sim",
+    });
+
+    const view = await getDealCommercialDiagnosis(deal.id);
+    expect(view.suggestedPrefill).toBeNull();
+  });
+
+  it("15. mais de 1 submissão pro mesmo Deal (mesmo escopo): usa a mais recente (updatedAt desc), não a primeira que o banco devolver", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const deal = await createTestDeal(tenantId, "marketing");
+
+    await createTestSubmission(tenantId, "marketing", deal.id, {
+      q30_possuiSite: "Não",
+    });
+    const newer = await createTestSubmission(tenantId, "marketing", deal.id, {
+      q30_possuiSite: "Sim",
+    });
+    // Bump explícito de updatedAt — elimina qualquer dependência de timing
+    // entre as duas criações (@updatedAt já reagiria à criação sozinho,
+    // mas um update explícito deixa a intenção do teste inequívoca).
+    await prisma.onboardingSubmission.update({
+      where: { id: newer.id },
+      data: { answers: { q30_possuiSite: "Sim" } },
+    });
+
+    const view = await getDealCommercialDiagnosis(deal.id);
+    expect(view.suggestedPrefill?.presencaDigital.site).toBe("SIM");
+  });
+
+  it("16. concorrência real (Promise.all): 2 PATCHes simultâneos em grupos diferentes não perdem nenhum dos dois campos", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const deal = await createTestDeal(tenantId);
+
+    await Promise.all([
+      saveDealCommercialDiagnosis(deal.id, {
+        presencaDigital: { site: "SIM" },
+      }),
+      saveDealCommercialDiagnosis(deal.id, { atendimento: { crm: "NAO" } }),
+    ]);
+
+    const final = await getDealCommercialDiagnosis(deal.id);
+    expect(final.commercialDiagnosis?.presencaDigital.site).toBe("SIM");
+    expect(final.commercialDiagnosis?.atendimento.crm).toBe("NAO");
+  });
+
+  it("17. concorrência real (Promise.all): 2 saves simultâneos saindo de não iniciado geram exatamente 1 deal.diagnosis_started", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const deal = await createTestDeal(tenantId);
+
+    await Promise.all([
+      saveDealCommercialDiagnosis(deal.id, {
+        presencaDigital: { site: "SIM" },
+      }),
+      saveDealCommercialDiagnosis(deal.id, {
+        presencaDigital: { instagram: "NAO" },
+      }),
+    ]);
+
+    const events = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.diagnosis_started" },
+    });
+    expect(events).toHaveLength(1);
+  });
+
+  it("18. concorrência real (Promise.all): 2 saves simultâneos completando o último campo geram exatamente 1 deal.diagnosis_completed", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const deal = await createTestDeal(tenantId);
+
+    const almostFull: CommercialDiagnosisPatch = {
+      presencaDigital: {
+        site: "SIM",
+        googleBusinessProfile: "SIM",
+        instagram: "SIM",
+        facebook: "SIM",
+      },
+      aquisicao: { metaAds: "SIM", googleAds: "SIM" },
+      atendimento: { whatsappComercial: "SIM", crm: "SIM", automacoes: "SIM" },
+      negocio: { principaisDores: [PRINCIPAIS_DORES_OPTIONS[0]] },
+    };
+    await saveDealCommercialDiagnosis(deal.id, almostFull); // 10/11 — falta só objetivoPrincipal
+
+    await Promise.all([
+      saveDealCommercialDiagnosis(deal.id, {
+        negocio: { objetivoPrincipal: [OBJETIVO_PRINCIPAL_OPTIONS[0]] },
+      }),
+      saveDealCommercialDiagnosis(deal.id, {
+        negocio: { objetivoPrincipal: [OBJETIVO_PRINCIPAL_OPTIONS[0]] },
+      }),
+    ]);
+
+    const finalView = await getDealCommercialDiagnosis(deal.id);
+    expect(finalView.completion.state).toBe("concluido");
+
+    const completedEvents = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.diagnosis_completed" },
+    });
+    expect(completedEvents).toHaveLength(1);
   });
 });

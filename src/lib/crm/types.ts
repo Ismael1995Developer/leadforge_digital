@@ -33,6 +33,9 @@ export const DEAL_STAGES: DealStage[] = [
   "LOST",
 ];
 
+/** Mantido manualmente sincronizado com `STAGE_CATEGORY_LABELS`
+ *  (`./pipelines/types.ts`) — ver o comentário lá pro motivo de não dar
+ *  pra importar um do outro (dependência circular). */
 export const DEAL_STAGE_LABELS: Record<DealStage, string> = {
   NEW_LEAD: "Novo Lead",
   CONTACTED: "Contato",

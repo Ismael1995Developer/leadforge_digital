@@ -16,16 +16,29 @@ import type {
   UpdateStageInput,
 } from "./validation";
 
-const DEFAULT_STAGE_SEED: {
+// Fase 9 (Prospecção/Aquisição Digital): fonte única do pipeline padrão —
+// usada tanto pelo auto-provisionamento (getDefaultPipeline) quanto pela
+// criação explícita de qualquer pipeline novo (createPipeline). As 9 etapas
+// e categorias espelham exatamente a migration
+// 20260831135730_crm_prospeccao_aquisicao_digital (que evolui o pipeline
+// "Comercial" já existente pro mesmo resultado, preservando ids) — um
+// Space novo e um Space já migrado terminam no mesmo estado. Categoria
+// reaproveitada de propósito pra Qualificação (DIAGNOSIS) e Negociação/
+// Renegociação (NEGOTIATION, as duas): `stageId` já distingue cada etapa
+// no funil; `Deal.stage` continua sendo só a categoria semântica larga —
+// ver auditoria do PR (não precisa de DealStage novo).
+const PROSPECTION_STAGE_SEED: {
   name: string;
   color: string;
   category: PipelineStage["category"];
 }[] = [
   { name: "Novo Lead", color: "#f97316", category: "NEW_LEAD" },
-  { name: "Contato", color: "#38bdf8", category: "CONTACTED" },
+  { name: "Abordagem", color: "#38bdf8", category: "CONTACTED" },
   { name: "Diagnóstico", color: "#a78bfa", category: "DIAGNOSIS" },
+  { name: "Qualificação", color: "#2dd4bf", category: "DIAGNOSIS" },
+  { name: "Negociação", color: "#fdba74", category: "NEGOTIATION" },
   { name: "Proposta Enviada", color: "#fbbf24", category: "PROPOSAL_SENT" },
-  { name: "Negociação", color: "#fb923c", category: "NEGOTIATION" },
+  { name: "Renegociação", color: "#fb923c", category: "NEGOTIATION" },
   { name: "Fechado", color: "#34d399", category: "WON" },
   { name: "Perdido", color: "#f87171", category: "LOST" },
 ];
@@ -104,9 +117,10 @@ export async function getPipeline(
 /**
  * Pipeline padrão do espaço: `isDefault` ativo, senão o primeiro ativo por
  * ordem. Se o espaço ainda não tem NENHUM pipeline (nunca usou o CRM até
- * agora), cria um "Comercial" com as 7 etapas de sempre — mesmo seed da
- * migration desta fase, pra um espaço novo não precisar de intervenção
- * manual antes do Kanban funcionar.
+ * agora), cria uma "Prospecção" com as 9 etapas de sempre
+ * (`PROSPECTION_STAGE_SEED`) — mesmo resultado final da migration
+ * 20260831135730 pra quem já tinha "Comercial", pra um espaço novo não
+ * precisar de intervenção manual antes do Kanban funcionar.
  */
 export async function getDefaultPipeline(
   tenantId: string,
@@ -123,11 +137,11 @@ export async function getDefaultPipeline(
     data: {
       tenantId,
       space,
-      name: "Comercial",
+      name: "Prospecção",
       isDefault: true,
       order: 0,
       stages: {
-        create: DEFAULT_STAGE_SEED.map((s, i) => ({
+        create: PROSPECTION_STAGE_SEED.map((s, i) => ({
           name: s.name,
           slug: slugify(s.name),
           color: s.color,
@@ -173,7 +187,7 @@ export async function createPipeline(
         isDefault: input.isDefault ?? false,
         order,
         stages: {
-          create: DEFAULT_STAGE_SEED.map((s, i) => ({
+          create: PROSPECTION_STAGE_SEED.map((s, i) => ({
             name: s.name,
             slug: slugify(s.name),
             color: s.color,

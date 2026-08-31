@@ -48,6 +48,7 @@ export type CommercialEventType =
   | "contract.sent"
   | "contract.send_failed"
   | "contract.signed"
+  | "contract.client_activated"
   | "contract.cancelled"
   | "contract.expired"
   // Cobrança

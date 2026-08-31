@@ -77,6 +77,7 @@ const createdInvoiceIds: string[] = [];
 const createdPaymentIds: string[] = [];
 const createdProposalIds: string[] = [];
 const createdClientIds: string[] = [];
+const createdDealIds: string[] = [];
 
 async function createTestClient() {
   const client = await prisma.client.create({
@@ -93,7 +94,7 @@ async function createTestClient() {
   return client;
 }
 
-async function createTestProposal(clientId: string) {
+async function createTestProposal(clientId: string, dealId?: string) {
   const item: ProposalItem = {
     kind: "service",
     refId: randomUUID(),
@@ -106,6 +107,7 @@ async function createTestProposal(clientId: string) {
       tenantId: TENANT_ID,
       space: SPACE,
       clientId,
+      dealId: dealId ?? null,
       shareToken: randomUUID(),
       title: `Proposta de teste (settlement) ${randomUUID()}`,
       items: [item] as unknown as Prisma.InputJsonValue,
@@ -127,6 +129,7 @@ async function createTestInvoice(params: {
   clientId: string;
   proposalId: string;
   amount?: number;
+  isInitialCharge?: boolean;
 }) {
   const invoice = await prisma.invoice.create({
     data: {
@@ -140,10 +143,25 @@ async function createTestInvoice(params: {
       dueDate: tomorrow(), // no prazo — entra no ramo de liberação de serviço
       status: "PENDING",
       shareToken: randomUUID(),
+      isInitialCharge: params.isInitialCharge ?? false,
     },
   });
   createdInvoiceIds.push(invoice.id);
   return invoice;
+}
+
+async function createTestDeal(clientId: string) {
+  const deal = await prisma.deal.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      title: `Deal de teste (settlement) ${randomUUID()}`,
+      clientId,
+      stage: "PROPOSAL_SENT",
+    },
+  });
+  createdDealIds.push(deal.id);
+  return deal;
 }
 
 async function createTestPayment(
@@ -215,6 +233,10 @@ async function cleanup() {
   }
   if (clientIds.length) {
     await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
+  }
+  const dealIds = createdDealIds.splice(0);
+  if (dealIds.length) {
+    await prisma.deal.deleteMany({ where: { id: { in: dealIds } } });
   }
 }
 
@@ -459,6 +481,50 @@ describe("settleInvoiceFromApprovedPayment — validação e concorrência", () 
         }),
       }),
     );
+  });
+
+  it("Fase 9-PR2: Invoice inicial paga via Mercado Pago avança o Deal pra WON (financial gate ponta a ponta)", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    const proposal = await createTestProposal(client.id, deal.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      isInitialCharge: true,
+    });
+    const payment = await createTestPayment(invoice.id);
+    activateMock.mockResolvedValue(undefined);
+
+    expect(
+      await settleInvoiceFromApprovedPayment(payment, verifiedPayment(payment)),
+    ).toBe(true);
+
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).toBe("WON");
+  });
+
+  it("Fase 9-PR2: Invoice NÃO-inicial paga sozinha não avança o Deal", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    const proposal = await createTestProposal(client.id, deal.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      isInitialCharge: false,
+    });
+    const payment = await createTestPayment(invoice.id);
+    activateMock.mockResolvedValue(undefined);
+
+    expect(
+      await settleInvoiceFromApprovedPayment(payment, verifiedPayment(payment)),
+    ).toBe(true);
+
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).not.toBe("WON");
   });
 });
 

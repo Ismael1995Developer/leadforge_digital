@@ -262,4 +262,46 @@ describe("spawnNextOccurrence (via createInvoice) — integração Postgres real
       "2026-12-20",
     );
   });
+
+  it("5. Fase 9-PR2: isInitialCharge NUNCA propaga pra ocorrência futura, mesmo quando a semente é a obrigação inicial", async () => {
+    const client = await createTestClient();
+    const contract = await createTestSignedContract(client.id);
+    const proposalId = randomUUID();
+
+    const seed = await createInvoice(
+      {
+        type: "RECEIVABLE",
+        description: "Mensalidade de teste (isInitialCharge)",
+        amount: 600,
+        dueDate: "2026-02-10",
+        clientId: client.id,
+        recurring: true,
+        recurrenceCadence: "MONTHLY",
+        proposalId,
+        contractId: contract.id,
+        lineType: "RECURRING_FEE",
+        isInitialCharge: true,
+      },
+      undefined,
+      SPACE,
+    );
+    createdRecurringGroupIds.push(seed.recurringGroupId as string);
+    expect(seed.isInitialCharge).toBe(true);
+
+    const occurrences = await prisma.invoice.findMany({
+      where: { recurringGroupId: seed.recurringGroupId, id: { not: seed.id } },
+    });
+    expect(occurrences.length).toBeGreaterThan(0);
+    expect(occurrences.every((occ) => occ.isInitialCharge === false)).toBe(
+      true,
+    );
+
+    // A query real do financial gate (crm/repository.advanceDealAfterInitialChargeSettled)
+    // isola exatamente 1 linha por proposta, mesmo com a série inteira materializada.
+    const initialForProposal = await prisma.invoice.findMany({
+      where: { proposalId, isInitialCharge: true, deletedAt: null },
+    });
+    expect(initialForProposal).toHaveLength(1);
+    expect(initialForProposal[0].id).toBe(seed.id);
+  });
 });

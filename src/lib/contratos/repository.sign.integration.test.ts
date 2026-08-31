@@ -54,6 +54,7 @@ import type { Prisma } from "@prisma/client";
 import type { SpaceId } from "@/lib/spaces/config";
 import { computeFinalTotal } from "../propostas/status";
 import type { ProposalItem } from "../propostas/types";
+import { markPaid } from "@/lib/financeiro/repository";
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -66,6 +67,7 @@ function todayStr(): string {
 const createdProposalIds: string[] = [];
 const createdClientIds: string[] = [];
 const createdServiceIds: string[] = [];
+const createdDealIds: string[] = [];
 
 async function createTestClient(
   overrides: Partial<Prisma.ClientCreateInput> = {},
@@ -87,6 +89,7 @@ async function createTestClient(
 
 async function createTestProposal(params: {
   clientId: string;
+  dealId?: string;
   price: number;
   setupPrice?: number;
   paymentMethod?: string;
@@ -114,6 +117,7 @@ async function createTestProposal(params: {
       tenantId: TENANT_ID,
       space: SPACE,
       clientId: params.clientId,
+      dealId: params.dealId ?? null,
       shareToken: randomUUID(),
       title: `Proposta de teste (assinatura) ${randomUUID()}`,
       items: items as unknown as Prisma.InputJsonValue,
@@ -124,6 +128,20 @@ async function createTestProposal(params: {
   });
   createdProposalIds.push(proposal.id);
   return proposal;
+}
+
+async function createTestDeal(clientId: string) {
+  const deal = await prisma.deal.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      title: `Deal de teste (assinatura) ${randomUUID()}`,
+      clientId,
+      stage: "PROPOSAL_SENT",
+    },
+  });
+  createdDealIds.push(deal.id);
+  return deal;
 }
 
 async function createTestService() {
@@ -176,11 +194,12 @@ async function cleanupSignFlow() {
     where: { contractId: { in: contractIds } },
   });
   // spawnNextOccurrence (materialização do ano da recorrente, disparada por
-  // createInvoice) NÃO copia proposalId pras ocorrências futuras — só
-  // contractId, recurringGroupId. Sem o OR por contractId aqui, as ~11
-  // ocorrências extras de cada RECURRING_FEE materializada ficam órfãs
-  // (achado deste arquivo: os testes de aceite nunca criam Invoice recorrente
-  // de verdade, então nunca bateram nisso).
+  // createInvoice) copia proposalId/contractId/recurringGroupId pras
+  // ocorrências futuras — o OR por contractId aqui é reforço (cobre também
+  // uma recorrente de renovação sem proposalId), não a única via: sem
+  // qualquer um dos dois, as ~11 ocorrências extras de cada RECURRING_FEE
+  // materializada ficam órfãs (achado deste arquivo: os testes de aceite
+  // nunca criam Invoice recorrente de verdade, então nunca bateram nisso).
   await prisma.invoice.deleteMany({
     where: {
       OR: [
@@ -194,6 +213,10 @@ async function cleanupSignFlow() {
     where: { proposalId: { in: proposalIds } },
   });
   await prisma.proposal.deleteMany({ where: { id: { in: proposalIds } } });
+  const dealIds = createdDealIds.splice(0);
+  if (dealIds.length > 0) {
+    await prisma.deal.deleteMany({ where: { id: { in: dealIds } } });
+  }
   for (const clientId of clientIds) {
     await prisma.client.delete({ where: { id: clientId } }).catch(() => {});
   }
@@ -220,8 +243,10 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     const { signContractByShareToken } = await import("./repository");
 
     const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
     const proposal = await createTestProposal({
       clientId: client.id,
+      dealId: deal.id,
       price: 2000,
       setupPrice: 400,
       paymentMethod: "pix",
@@ -258,12 +283,84 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     ).toBe(1);
     expect(setupInvoices).toHaveLength(1);
 
-    const recurring = recurringFeeInvoices[0];
+    // isInitialCharge (Fase 9-PR2): exatamente a semente da série
+    // RECURRING_FEE é a obrigação inicial — nenhuma das ~11 ocorrências
+    // futuras materializadas junto herda o marcador. SETUP do híbrido
+    // recorrente vence no mês seguinte (não agora) — nunca é inicial.
+    const initialRecurring = recurringFeeInvoices.filter(
+      (i) => i.isInitialCharge,
+    );
+    expect(initialRecurring).toHaveLength(1);
+    expect(setupInvoices.every((i) => !i.isInitialCharge)).toBe(true);
+
+    const recurring = initialRecurring[0];
     const setup = setupInvoices[0];
     expect(recurring).toBeDefined();
     expect(setup).toBeDefined();
     expect(Number(recurring!.amount)).toBe(computeFinalTotal(2000, "pix"));
     expect(Number(setup!.amount)).toBe(computeFinalTotal(400, "pix"));
+
+    // Contract SIGNED ativa o Client — mas o Deal ainda aguarda a obrigação
+    // inicial (RECURRING_FEE) ser paga (Fase 9-PR2).
+    const clientAfterSign = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfterSign.status).toBe("ACTIVE");
+    const dealAfterSign = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfterSign.stage).not.toBe("WON");
+
+    await markPaid(recurring!.id);
+    const dealAfterPayment = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfterPayment.stage).toBe("WON");
+  });
+
+  it("1b. recorrente puro (sem setup): assinatura ativa o Client mas não ganha o Deal — só a RECURRING_FEE paga ganha", async () => {
+    const { signContractByShareToken } = await import("./repository");
+
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      price: 1800,
+      paymentMethod: "pix",
+    });
+    const contract = await createSentContract(proposal.id);
+
+    const signed = await signContractByShareToken(
+      contract.shareToken as string,
+      signAudit,
+    );
+    expect(signed.status).toBe("SIGNED");
+
+    const invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    const setupInvoices = invoices.filter((i) => i.lineType === "SETUP");
+    expect(setupInvoices).toHaveLength(0);
+    const initialRecurring = invoices.filter(
+      (i) => i.lineType === "RECURRING_FEE" && i.isInitialCharge,
+    );
+    expect(initialRecurring).toHaveLength(1);
+
+    const clientAfterSign = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfterSign.status).toBe("ACTIVE");
+    const dealAfterSign = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfterSign.stage).not.toBe("WON");
+
+    await markPaid(initialRecurring[0]!.id);
+    const dealAfterPayment = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfterPayment.stage).toBe("WON");
   });
 
   it("2. falha parcial (SETUP falha, RECURRING_FEE já criada): Contract permanece SIGNED, SETUP não existe, reassinatura pública é rejeitada", async () => {

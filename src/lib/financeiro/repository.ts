@@ -17,7 +17,8 @@ import type { InvoiceDTO, InvoiceListFilters } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
 import { TENANT_ID } from "./shared";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
-import { logError, logWarn } from "@/lib/observability/logger";
+import { logCritical, logError, logWarn } from "@/lib/observability/logger";
+import { advanceDealAfterInitialChargeSettled } from "@/lib/crm/repository";
 
 // ---------------------------------------------------------------------------
 // Sincronização com o Precifica: as despesas recorrentes da EMPRESA (PAYABLE,
@@ -151,7 +152,14 @@ export async function getInvoice(id: string): Promise<InvoiceDTO | null> {
 export async function createInvoice(
   input: InvoiceCreateInput &
     Partial<
-      Pick<Invoice, "toolId" | "proposalId" | "userSpaceRoleId" | "contractId">
+      Pick<
+        Invoice,
+        | "toolId"
+        | "proposalId"
+        | "userSpaceRoleId"
+        | "contractId"
+        | "isInitialCharge"
+      >
     >,
   userId?: string,
   spaceOverride?: SpaceId,
@@ -269,6 +277,34 @@ export async function markPaid(id: string): Promise<InvoiceDTO> {
   });
   // Baixa manual também pode zerar a inadimplência do cliente → desbloqueia.
   await reevaluateClientBillingBlock(i.clientId);
+
+  // Financial gate do Deal (Fase 9-PR2): mesmo efeito colateral do settle
+  // automático do Mercado Pago (ver cobranca/repository.ts) — um operador
+  // dando baixa manual também precisa poder destravar um Deal preso
+  // esperando a obrigação inicial. Nunca desfaz a baixa já aplicada acima.
+  if (i.proposalId) {
+    try {
+      await advanceDealAfterInitialChargeSettled(i.proposalId);
+    } catch (err) {
+      console.error(
+        `[financeiro] Falha ao avançar o Deal da proposta ${i.proposalId}:`,
+        err,
+      );
+      try {
+        await logCritical({
+          scope: "financeiro",
+          action: "deal-advance",
+          error: err,
+          message: `Fatura ${i.id} paga manualmente, mas o Deal da proposta ${i.proposalId} não pôde ser avançado.`,
+          space: i.space,
+          metadata: { invoiceId: i.id, proposalId: i.proposalId },
+        });
+      } catch {
+        // logCritical não pode propagar — a baixa já aconteceu.
+      }
+    }
+  }
+
   return toInvoiceDTO(i);
 }
 

@@ -64,6 +64,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { computeFinalTotal } from "./status";
 import type { ProposalItem } from "./types";
+import { markPaid } from "@/lib/financeiro/repository";
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
@@ -169,7 +170,7 @@ afterEach(async () => {
 });
 
 describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
-  it("1. aceite normal: Proposal vira ACCEPTED, exatamente 1 Invoice com valor via computeFinalTotal, Deal vai pra WON", async () => {
+  it("1. aceite normal: Proposal vira ACCEPTED, exatamente 1 Invoice inicial com valor via computeFinalTotal; Deal só vai pra WON depois do pagamento confirmado", async () => {
     const { acceptOrDeclineProposal } = await import("./repository");
 
     const client = await createTestClient();
@@ -194,11 +195,28 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
     });
     expect(invoices).toHaveLength(1);
     expect(Number(invoices[0].amount)).toBe(computeFinalTotal(1000, "pix"));
+    expect(invoices[0].isInitialCharge).toBe(true);
 
-    const dealAfter = await prisma.deal.findUniqueOrThrow({
+    // ACCEPTED != WON (Client Activation/Conversion, Fase 9-PR2) — o aceite
+    // em si não move mais o Deal.
+    const dealAfterAccept = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
     });
-    expect(dealAfter.stage).toBe("WON");
+    expect(dealAfterAccept.stage).not.toBe("WON");
+
+    // Só depois do pagamento da Invoice inicial confirmado é que o gate
+    // financeiro avança o Deal.
+    await markPaid(invoices[0].id);
+
+    const dealAfterPayment = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfterPayment.stage).toBe("WON");
+
+    const clientAfterPayment = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfterPayment.status).toBe("ACTIVE");
   });
 
   it("2. dois aceites concorrentes na MESMA proposta → exatamente 1 Invoice", async () => {
@@ -330,8 +348,10 @@ describe("Aceite recorrente (item RECURRING) — integração Postgres real", ()
       personType: "PJ",
       cpfCnpj: "00000000000191",
     });
+    const deal = await createTestDeal(client.id);
     const proposal = await createTestProposal({
       clientId: client.id,
+      dealId: deal.id,
       billingType: "RECURRING",
       price: 2000,
     });
@@ -365,6 +385,17 @@ describe("Aceite recorrente (item RECURRING) — integração Postgres real", ()
       where: { proposalId: proposal.id },
     });
     expect(invoices).toHaveLength(0);
+
+    // ACCEPTED != WON também no recorrente — nem o aceite nem a corrida
+    // ativam o Client ou ganham o Deal (Fase 9-PR2).
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).not.toBe("WON");
+    const clientAfter = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfter.status).not.toBe("ACTIVE");
   }, 20_000);
 
   it("5. aceite normal (sem concorrência) gera Contract e continua sem Invoice antes da assinatura", async () => {
@@ -384,8 +415,10 @@ describe("Aceite recorrente (item RECURRING) — integração Postgres real", ()
       personType: "PF",
       cpfCnpj: "00000000000",
     });
+    const deal = await createTestDeal(client.id);
     const proposal = await createTestProposal({
       clientId: client.id,
+      dealId: deal.id,
       billingType: "RECURRING",
       price: 1500,
     });
@@ -406,6 +439,17 @@ describe("Aceite recorrente (item RECURRING) — integração Postgres real", ()
       where: { proposalId: proposal.id },
     });
     expect(invoices).toHaveLength(0);
+
+    // ACCEPTED != ACTIVE/WON no recorrente — só a assinatura do contrato
+    // ativa o Client, e só a obrigação inicial paga ganha o Deal (Fase 9-PR2).
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).not.toBe("WON");
+    const clientAfter = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfter.status).not.toBe("ACTIVE");
   });
 
   it("6. Proposal em space diferente do default ('solar'): getClient encontra o Client no mesmo space e gera exatamente 1 Contract", async () => {

@@ -1032,8 +1032,17 @@ export async function promoteClientOnContractSignature(
 ): Promise<void> {
   const space =
     spaceOverride ?? (isSpaceId(contract.space) ? contract.space : "marketing");
+  // tenantId/space escopam a atualização (revisão pós-#246, mesmo princípio
+  // de wonTransition.ts) — nunca confia só no id: Client.clientId aqui vem de
+  // Contract.clientId, campo próprio sem @relation formal nesta direção;
+  // nunca ativa um Client de outro tenant/space.
   const result = await prisma.client.updateMany({
-    where: { id: contract.clientId, status: { in: ["LEAD", "NEGOTIATION"] } },
+    where: {
+      id: contract.clientId,
+      tenantId: contract.tenantId,
+      space,
+      status: { in: ["LEAD", "NEGOTIATION"] },
+    },
     data: { status: "ACTIVE" },
   });
   if (result.count > 0) {

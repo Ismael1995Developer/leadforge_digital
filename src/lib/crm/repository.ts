@@ -292,6 +292,14 @@ export async function createDeal(
   const space = spaceOverride ?? (await getActiveSpaceId());
   const tenantId = await getCurrentTenantId();
   const placement = await resolveStagePlacement(tenantId, space, input);
+  // Client Activation/Conversion (Fase 9-PR2): Ganho só pode vir do financial
+  // gate (Invoice PAID → advanceDealAfterInitialChargeSettled → markDealWon)
+  // — nunca do CRUD comercial genérico. Um negócio não nasce já Ganho.
+  if (placement.stage === "WON") {
+    throw new BadRequestError(
+      "Não é possível criar um negócio já como Ganho — isso acontece automaticamente depois da confirmação do pagamento.",
+    );
+  }
   const lossReasonText = await resolveLossReasonText(input.lossReasonId);
   const count = await prisma.deal.count({
     where: { stageId: placement.stageId, deletedAt: null },
@@ -430,6 +438,15 @@ export async function updateDeal(
 
   const targetStage = placement?.stage ?? existing.stage;
   const entersWon = existing.stage !== "WON" && targetStage === "WON";
+  // Client Activation/Conversion (Fase 9-PR2): Ganho só pode vir do financial
+  // gate — nunca do CRUD comercial genérico (edição via modal/API). Um Deal
+  // que JÁ está WON segue podendo receber qualquer outra alteração normal
+  // (não bloqueado: `entersWon` só é true numa transição NOVA pra WON).
+  if (entersWon) {
+    throw new BadRequestError(
+      "Não é possível marcar este negócio como Ganho diretamente — isso acontece automaticamente depois da confirmação do pagamento.",
+    );
+  }
 
   const dealUpdate = prisma.deal.update({
     where: { id },
@@ -448,34 +465,19 @@ export async function updateDeal(
     include: dealInclude,
   });
 
-  const d = entersWon
-    ? ((
-        await applyWonTransitionSideEffects({
-          tenantId: existing.tenantId,
-          space: existing.space as SpaceId,
-          dealId: id,
-          dealTitle: existing.title,
-          clientId: existing.clientId,
-          dealOperations: [dealUpdate],
-          userId,
-        })
-      )[0] as DealWithRelations)
-    : await dealUpdate;
+  const d = await dealUpdate;
 
   const [dto] = await attachCatalogNames([toDealDTO(d)]);
-  if (
-    existing.stage !== dto.stage &&
-    (dto.stage === "WON" || dto.stage === "LOST")
-  ) {
+  // entersWon já rejeitou acima — só LOST chega aqui de fato, mas a
+  // condição fica explícita (não assume que só existe um jeito de virar LOST).
+  if (existing.stage !== dto.stage && dto.stage === "LOST") {
     await cancelProposalFollowUps({
       dealId: dto.id,
-      reason: dto.stage === "LOST" ? "negócio perdido" : "negócio ganho",
+      reason: "negócio perdido",
     });
     await notifyDealAutomation(
       dto.space as SpaceId,
-      dto.stage === "LOST"
-        ? DEAL_LOST_AUTOMATION_TYPE
-        : DEAL_WON_AUTOMATION_TYPE,
+      DEAL_LOST_AUTOMATION_TYPE,
       dto,
     );
   }
@@ -503,6 +505,16 @@ export async function moveDeal(
   });
   if (!targetStage) throw new BadRequestError("Etapa inválida.");
 
+  // Client Activation/Conversion (Fase 9-PR2): arrastar no Kanban nunca pode
+  // concluir financeiramente uma venda — Ganho só vem do financial gate.
+  // Redesenho completo do DnD (impedir soltar na coluna Ganho na UI) fica
+  // pra depois; aqui só fecha a transição terminal no servidor.
+  if (moved.stage !== "WON" && targetStage.category === "WON") {
+    throw new BadRequestError(
+      "Não é possível mover um negócio para Ganho diretamente — isso acontece automaticamente depois da confirmação do pagamento.",
+    );
+  }
+
   const others = await prisma.deal.findMany({
     where: { stageId, deletedAt: null, NOT: { id } },
     orderBy: { position: "asc" },
@@ -527,20 +539,9 @@ export async function moveDeal(
       prisma.deal.update({ where: { id: dealId }, data: { position: i } }),
     ),
   ];
-  const entersWon = moved.stage !== "WON" && targetStage.category === "WON";
-  if (entersWon) {
-    await applyWonTransitionSideEffects({
-      tenantId,
-      space,
-      dealId: id,
-      dealTitle: moved.title,
-      clientId: moved.clientId,
-      dealOperations,
-      userId,
-    });
-  } else {
-    await prisma.$transaction(dealOperations);
-  }
+  // Nunca WON aqui (rejeitado acima) — LOST e qualquer outra etapa passam
+  // direto, sem side effects de transição comercial.
+  await prisma.$transaction(dealOperations);
   if (moved.stageId !== stageId) {
     await logCommercialEvent({
       tenantId,

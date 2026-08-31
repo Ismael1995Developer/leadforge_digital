@@ -54,6 +54,18 @@ vi.mock("./EditarSessaoModal", () => ({
   ),
 }));
 
+/** Meio-dia em America/Sao_Paulo (UTC-3), como instante UTC explícito — o
+ *  preset "semana" (JornadaView.presetRange) resolve "hoje" via `new Date()`
+ *  no fuso do processo. CI roda em UTC, não em America/Sao_Paulo; sem fixar
+ *  o relógio, o teste depende de rodar durante a semana 24–30/ago/2026
+ *  hardcoded no fixture `dtoWithDays`, e quebra sempre que o calendário real
+ *  vira a semana (mesma técnica de `spNoon`/`spInstant` já usada em
+ *  DateShortcuts.test.tsx/TarefaForm.dateShortcuts.test.tsx). `month` é
+ *  1-indexado. */
+function spNoon(year: number, month: number, day: number): Date {
+  return new Date(Date.UTC(year, month - 1, day, 15, 0, 0));
+}
+
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const SPACE = {
@@ -223,6 +235,7 @@ async function renderJornadaWith(
 }
 
 beforeEach(() => {
+  vi.setSystemTime(spNoon(2026, 8, 26)); // quarta-feira, dentro de 24–30/08/2026
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   mockFetchImplementation();
@@ -232,6 +245,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 async function renderView() {

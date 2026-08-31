@@ -36,6 +36,9 @@ export type CommercialEventType =
   // Diagnóstico comercial progressivo (PR 4) — só nos 2 marcos, nunca por campo.
   | "deal.diagnosis_started"
   | "deal.diagnosis_completed"
+  // Qualificação comercial (PR 5) — só ao concluir (entrar em Negociação),
+  // nunca "started": entrar no stage já é anunciado por deal.stage_changed.
+  | "deal.qualification_completed"
   // Proposta
   | "proposal.sent"
   | "proposal.accepted"

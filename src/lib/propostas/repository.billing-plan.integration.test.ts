@@ -23,6 +23,7 @@ import {
 
 const proposalIds: string[] = [];
 const serviceIds: string[] = [];
+const clientIds: string[] = [];
 
 const initialTerms: CommercialTermsV2 = {
   version: 2,
@@ -40,8 +41,30 @@ afterEach(async () => {
   await prisma.service.deleteMany({
     where: { id: { in: serviceIds.splice(0) } },
   });
+  await prisma.client.deleteMany({
+    where: { id: { in: clientIds.splice(0) } },
+  });
   vi.clearAllMocks();
 });
+
+/** Cliente qualificado (PR 5) — este arquivo testa o snapshot de condições
+ *  comerciais v2, não qualificação; precisa só de um Client que passe no
+ *  gate pra não confundir os dois testes. */
+async function createQualifiedTestClient() {
+  const client = await prisma.client.create({
+    data: {
+      tenantId: "leadforge",
+      space: "marketing",
+      companyName: `Cliente P1A ${randomUUID()}`,
+      personType: "PF",
+      cpfCnpj: "111.444.777-35",
+      email: `cliente-${randomUUID()}@example.com`,
+      whatsapp: "51999999999",
+    },
+  });
+  clientIds.push(client.id);
+  return client;
+}
 
 async function createCatalogService() {
   const service = await prisma.service.create({
@@ -61,8 +84,10 @@ async function createCatalogService() {
 describe("Proposal v2 — persistência e ProposalVersion", () => {
   it("congela cada versão das condições comerciais sem alterar o snapshot anterior", async () => {
     const service = await createCatalogService();
+    const client = await createQualifiedTestClient();
     const created = await createProposal({
       title: "Proposta comercial v2",
+      clientId: client.id,
       items: [{ kind: "service", refId: service.id }],
       billingPlanVersion: 2,
       contractTermMonths: 3,
@@ -118,8 +143,10 @@ describe("Proposal v2 — persistência e ProposalVersion", () => {
 
   it("congela o plano no envio e uma edição posterior volta a DRAFT com novo token", async () => {
     const service = await createCatalogService();
+    const client = await createQualifiedTestClient();
     const created = await createProposal({
       title: "Proposta v2 para envio",
+      clientId: client.id,
       items: [{ kind: "service", refId: service.id }],
       billingPlanVersion: 2,
       contractTermMonths: 3,

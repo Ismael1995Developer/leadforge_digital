@@ -20,6 +20,12 @@ import {
   type DealCommercialDiagnosisView,
 } from "./commercial-diagnosis";
 import {
+  computeClientQualification,
+  QUALIFICATION_FIELD_LABELS,
+  type ClientQualificationInput,
+} from "@/lib/clientes/qualification";
+import { findUniqueActiveStageBySlug } from "./pipelines/repository";
+import {
   recommend,
   type RecommendableItem,
   type RecommendationResult,
@@ -56,7 +62,7 @@ type DealWithRelations = Deal & {
   contact?: { name: string } | null;
   assignee?: { name: string } | null;
   pipeline?: { name: string } | null;
-  pipelineStage?: { name: string; color: string | null } | null;
+  pipelineStage?: { name: string; color: string | null; slug: string } | null;
 };
 
 function dec(d: Prisma.Decimal | null): number | null {
@@ -94,6 +100,7 @@ export function toDealDTO(d: DealWithRelations): DealDTO {
     pipelineName: d.pipeline?.name ?? null,
     stageName: d.pipelineStage?.name ?? null,
     stageColor: d.pipelineStage?.color ?? null,
+    stageSlug: d.pipelineStage?.slug ?? null,
   };
 }
 
@@ -181,7 +188,7 @@ const dealInclude = {
   contact: { select: { name: true } },
   assignee: { select: { name: true } },
   pipeline: { select: { name: true } },
-  pipelineStage: { select: { name: true, color: true } },
+  pipelineStage: { select: { name: true, color: true, slug: true } },
 } satisfies Prisma.DealInclude;
 
 /**
@@ -503,6 +510,69 @@ export async function updateDeal(
   return dto;
 }
 
+/**
+ * Invariante central de entrada de etapa (PR 5 — Qualificação, §9): nunca
+ * confia só no botão da UI — chamada tanto pelo DnD (`moveDeal`, abaixo)
+ * quanto pelas ações dedicadas (`concludeDiagnosis`/`concludeQualification`),
+ * então nenhum caminho (arrastar card, API, ação server-controlled) consegue
+ * contornar a regra. Identifica a etapa alvo por SLUG (nunca por
+ * `stage`/categoria — Diagnóstico e Qualificação compartilham `DIAGNOSIS`).
+ * `client` é opcional: quando quem chama já tem o Client em mãos (ex.: sob
+ * lock, já relido), evita um segundo SELECT; `moveDeal` (sem lock) deixa
+ * undefined e esta função busca sozinha.
+ */
+async function assertCanEnterStage(
+  targetSlug: string,
+  deal: {
+    commercialDiagnosis: Prisma.JsonValue | null;
+    clientId: string | null;
+  },
+  tenantId: string,
+  space: string,
+  client?: ClientQualificationInput | null,
+): Promise<void> {
+  if (targetSlug === "qualificacao") {
+    const completion = computeDiagnosisCompletion(
+      toCommercialDiagnosis(deal.commercialDiagnosis),
+    );
+    if (completion.state !== "concluido") {
+      throw new BadRequestError(
+        "O Diagnóstico comercial precisa estar concluído (11/11) antes de avançar para Qualificação.",
+      );
+    }
+  }
+  if (targetSlug === "negociacao") {
+    if (!deal.clientId) {
+      throw new BadRequestError(
+        "O negócio precisa ter um cliente vinculado antes de avançar para Negociação.",
+      );
+    }
+    const resolvedClient =
+      client !== undefined
+        ? client
+        : await prisma.client.findFirst({
+            where: { id: deal.clientId, tenantId, space, deletedAt: null },
+            select: {
+              personType: true,
+              cpfCnpj: true,
+              companyName: true,
+              email: true,
+              whatsapp: true,
+              contactName: true,
+            },
+          });
+    const result = computeClientQualification(resolvedClient);
+    if (!result.qualified) {
+      const labels = result.missing
+        .filter((f) => f !== "client")
+        .map((f) => QUALIFICATION_FIELD_LABELS[f]);
+      throw new BadRequestError(
+        `Cliente com cadastro incompleto para avançar para Negociação: ${labels.join(", ")}.`,
+      );
+    }
+  }
+}
+
 /** Move o negócio pra `stageId` no índice `position` e renumera a coluna. */
 export async function moveDeal(
   id: string,
@@ -531,6 +601,14 @@ export async function moveDeal(
     throw new BadRequestError(
       "Não é possível mover um negócio para Ganho diretamente — isso acontece automaticamente depois da confirmação do pagamento.",
     );
+  }
+
+  // PR 5 (§9): mesma invariante da ação server-controlled dedicada — o DnD
+  // não pode contornar "Diagnóstico concluído antes de Qualificação" nem
+  // "Cliente qualificado antes de Negociação". Só roda quando a etapa alvo
+  // muda de fato (redundante-mas-barato se `stageId` já for igual).
+  if (moved.stageId !== stageId) {
+    await assertCanEnterStage(targetStage.slug, moved, tenantId, space);
   }
 
   const others = await prisma.deal.findMany({
@@ -594,6 +672,244 @@ export async function moveDeal(
       },
     );
   }
+}
+
+/**
+ * Lock consultivo por Deal pras transições de etapa server-controlled (PR 5)
+ * — mesmo idioma de `commercial-diagnosis.ts`/`clientes/identity.ts`
+ * (`pg_advisory_xact_lock(hashtext(...)::bigint)`, 1ª linha dentro da
+ * transação). Mesmo namespace serve tanto Concluir Diagnóstico quanto
+ * Concluir Qualificação — são transições do MESMO Deal, então serializar
+ * as duas contra a mesma chave também é correto (nunca rodam de fato ao
+ * mesmo tempo pro mesmo negócio).
+ */
+async function acquireStageTransitionLock(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  dealId: string,
+): Promise<void> {
+  const key = `crm-stage-transition:${tenantId}:${space}:${dealId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+/** Posição no fim da coluna alvo — estas transições nunca inserem no meio
+ *  (não há "onde o usuário soltou o card"), sempre vão pro fim. */
+async function endOfColumnPosition(
+  tx: Prisma.TransactionClient,
+  stageId: string,
+): Promise<number> {
+  return tx.deal.count({ where: { stageId, deletedAt: null } });
+}
+
+export interface ConcludeStageTransitionResult {
+  /** `false` quando uma chamada concorrente já tinha completado a mesma
+   *  transição — no-op seguro, sem duplicar efeito (§7/§10). */
+  moved: boolean;
+  fromStageId: string;
+  toStageId: string;
+}
+
+/**
+ * Ação server-controlled "Concluir Diagnóstico" (PR 5, §7): move o negócio
+ * de `diagnostico` pra `qualificacao` — só se o Diagnóstico comercial
+ * estiver 11/11. Nunca por `stageId` cru vindo do client: resolve os dois
+ * slugs aqui dentro. Lock + releitura: o estado usado na validação e na
+ * escrita é sempre o relido SOB o lock, nunca um snapshot anterior.
+ */
+export async function concludeDiagnosis(
+  dealId: string,
+  userId?: string,
+): Promise<ConcludeStageTransitionResult> {
+  const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
+
+  const diagnosticoStage = await findUniqueActiveStageBySlug(
+    tenantId,
+    space,
+    "diagnostico",
+  );
+  const qualificacaoStage = await findUniqueActiveStageBySlug(
+    tenantId,
+    space,
+    "qualificacao",
+  );
+  if (!diagnosticoStage || !qualificacaoStage) {
+    throw new NotFoundError(
+      "Etapas de Diagnóstico/Qualificação não encontradas para este espaço.",
+    );
+  }
+
+  const outcome = await prisma.$transaction(
+    async (tx) => {
+      await acquireStageTransitionLock(tx, tenantId, space, dealId);
+
+      const fresh = await tx.deal.findFirst({
+        where: { id: dealId, tenantId, space, deletedAt: null },
+      });
+      if (!fresh) throw new NotFoundError("Negócio não encontrado");
+
+      // Idempotente: outra chamada concorrente já completou esta mesma
+      // transição — não é erro, não duplica nada (§7).
+      if (fresh.stageId === qualificacaoStage.id) {
+        return {
+          moved: false as const,
+          fromStageId: diagnosticoStage.id,
+          toStageId: qualificacaoStage.id,
+        };
+      }
+      if (fresh.stageId !== diagnosticoStage.id) {
+        throw new BadRequestError(
+          "Este negócio não está na etapa Diagnóstico — a ação não se aplica ao estado atual.",
+        );
+      }
+
+      await assertCanEnterStage("qualificacao", fresh, tenantId, space);
+
+      const position = await endOfColumnPosition(tx, qualificacaoStage.id);
+      await tx.deal.update({
+        where: { id: dealId },
+        data: {
+          stageId: qualificacaoStage.id,
+          pipelineId: qualificacaoStage.pipelineId,
+          stage: qualificacaoStage.category,
+          position,
+        },
+      });
+
+      return {
+        moved: true as const,
+        fromStageId: diagnosticoStage.id,
+        toStageId: qualificacaoStage.id,
+      };
+    },
+    { timeout: 15_000 },
+  );
+
+  if (outcome.moved) {
+    await logCommercialEvent({
+      tenantId,
+      space,
+      type: "deal.stage_changed",
+      message: 'Etapa alterada para "Qualificação" (Diagnóstico concluído).',
+      dealId,
+      userId,
+      metadata: { from: outcome.fromStageId, to: outcome.toStageId },
+    });
+  }
+  return outcome;
+}
+
+/**
+ * Ação server-controlled "Concluir Qualificação" (PR 5, §8): move o negócio
+ * de `qualificacao` pra `negociacao` — só se o Client vinculado estiver
+ * qualificado (`computeClientQualification`). Mesmo cuidado de
+ * `concludeDiagnosis`: slugs resolvidos aqui, nunca `stageId` cru; lock +
+ * releitura; nunca `stage: "NEGOTIATION"`.
+ */
+export async function concludeQualification(
+  dealId: string,
+  userId?: string,
+): Promise<ConcludeStageTransitionResult> {
+  const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
+
+  const qualificacaoStage = await findUniqueActiveStageBySlug(
+    tenantId,
+    space,
+    "qualificacao",
+  );
+  const negociacaoStage = await findUniqueActiveStageBySlug(
+    tenantId,
+    space,
+    "negociacao",
+  );
+  if (!qualificacaoStage || !negociacaoStage) {
+    throw new NotFoundError(
+      "Etapas de Qualificação/Negociação não encontradas para este espaço.",
+    );
+  }
+
+  const outcome = await prisma.$transaction(
+    async (tx) => {
+      await acquireStageTransitionLock(tx, tenantId, space, dealId);
+
+      const fresh = await tx.deal.findFirst({
+        where: { id: dealId, tenantId, space, deletedAt: null },
+      });
+      if (!fresh) throw new NotFoundError("Negócio não encontrado");
+
+      if (fresh.stageId === negociacaoStage.id) {
+        return {
+          moved: false as const,
+          fromStageId: qualificacaoStage.id,
+          toStageId: negociacaoStage.id,
+          clientId: fresh.clientId,
+        };
+      }
+      if (fresh.stageId !== qualificacaoStage.id) {
+        throw new BadRequestError(
+          "Este negócio não está na etapa Qualificação — a ação não se aplica ao estado atual.",
+        );
+      }
+
+      const client = fresh.clientId
+        ? await tx.client.findFirst({
+            where: { id: fresh.clientId, tenantId, space, deletedAt: null },
+            select: {
+              personType: true,
+              cpfCnpj: true,
+              companyName: true,
+              email: true,
+              whatsapp: true,
+              contactName: true,
+            },
+          })
+        : null;
+      await assertCanEnterStage("negociacao", fresh, tenantId, space, client);
+
+      const position = await endOfColumnPosition(tx, negociacaoStage.id);
+      await tx.deal.update({
+        where: { id: dealId },
+        data: {
+          stageId: negociacaoStage.id,
+          pipelineId: negociacaoStage.pipelineId,
+          stage: negociacaoStage.category,
+          position,
+        },
+      });
+
+      return {
+        moved: true as const,
+        fromStageId: qualificacaoStage.id,
+        toStageId: negociacaoStage.id,
+        clientId: fresh.clientId,
+      };
+    },
+    { timeout: 15_000 },
+  );
+
+  if (outcome.moved) {
+    await logCommercialEvent({
+      tenantId,
+      space,
+      type: "deal.stage_changed",
+      message: 'Etapa alterada para "Negociação" (Qualificação concluída).',
+      dealId,
+      userId,
+      metadata: { from: outcome.fromStageId, to: outcome.toStageId },
+    });
+    await logCommercialEvent({
+      tenantId,
+      space,
+      type: "deal.qualification_completed",
+      message: "Qualificação comercial concluída.",
+      dealId,
+      userId,
+      metadata: { clientId: outcome.clientId },
+    });
+  }
+  return outcome;
 }
 
 /**

@@ -16,7 +16,7 @@
  * `estimatedValue` congela esse valor no momento da criação.
  */
 
-import { Prisma } from "@prisma/client";
+import { Prisma, type PipelineStage } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { NotFoundError } from "@/lib/api";
 import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
@@ -64,14 +64,36 @@ export interface SitePackageLeadResult {
   contentName: string;
 }
 
-async function findStageBySlug(pipelineId: string, slug: string) {
-  return prisma.pipelineStage.findFirst({ where: { pipelineId, slug } });
-}
-
 async function findInitialStage(pipelineId: string) {
   return prisma.pipelineStage.findFirst({
     where: { pipelineId, isInitial: true },
   });
+}
+
+/**
+ * Resolve uma etapa pelo slug SEM depender de `Pipeline.name` (nome é
+ * editável pelo admin em Configurações > CRM > Pipelines — nunca deve virar
+ * FK lógica; "Aquisição Digital" podia ser renomeado e este código pararia
+ * de achar a etapa). Escopado por tenant+space+pipeline ativo, e exige
+ * resultado NÃO AMBÍGUO: se mais de um pipeline ativo tiver uma etapa com
+ * esse slug, falha fechado (retorna `null`, cai no fallback abaixo) em vez
+ * de escolher uma arbitrariamente — mesmo princípio de "nunca heurística
+ * por valor solto" já aplicado no financial gate do Deal.
+ */
+async function findUniqueActiveStageBySlug(
+  tenantId: string,
+  space: string,
+  slug: string,
+): Promise<{
+  id: string;
+  pipelineId: string;
+  category: PipelineStage["category"];
+} | null> {
+  const matches = await prisma.pipelineStage.findMany({
+    where: { slug, pipeline: { tenantId, space, active: true } },
+    select: { id: true, pipelineId: true, category: true },
+  });
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export async function submitSitePackageLead(
@@ -162,11 +184,25 @@ export async function submitSitePackageLead(
     };
   }
 
-  const pipeline = await getDefaultPipeline(TENANT_ID, space);
   const isTrial = pkg.ctaType === "TRIAL";
-  const stage = isTrial
-    ? await findStageBySlug(pipeline.id, "teste_7_dias")
-    : await findInitialStage(pipeline.id);
+  // TRIAL vai pra "Teste 7 dias" — hoje isso é o pipeline "Aquisição
+  // Digital", resolvido pelo slug (nunca pelo nome do pipeline). Se ainda
+  // não existir pra este tenant+space (Space novo, ou nunca migrado),
+  // degrada pro pipeline padrão (Prospecção) com a etapa inicial — mesma
+  // rede de segurança que já existia antes da Fase 9.
+  const trialStage = isTrial
+    ? await findUniqueActiveStageBySlug(TENANT_ID, space, "teste_7_dias")
+    : null;
+  let resolvedPipelineId: string;
+  let stage: { id: string; category: PipelineStage["category"] } | null;
+  if (trialStage) {
+    resolvedPipelineId = trialStage.pipelineId;
+    stage = trialStage;
+  } else {
+    const pipeline = await getDefaultPipeline(TENANT_ID, space);
+    resolvedPipelineId = pipeline.id;
+    stage = isTrial ? null : await findInitialStage(pipeline.id);
+  }
 
   const now = new Date();
   const trialDays = pkg.trialDays ?? DEFAULT_TRIAL_DAYS;
@@ -178,7 +214,7 @@ export async function submitSitePackageLead(
       title: `${categoryLabel}: ${pkg.name} — ${input.nome}`,
       clientId: client.id,
       stage: stage?.category ?? "NEW_LEAD",
-      pipelineId: pipeline.id,
+      pipelineId: resolvedPipelineId,
       stageId: stage?.id,
       estimatedValue: resolvedPrice ?? undefined,
       source: `Site (${categoryLabel})`,

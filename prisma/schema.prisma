@@ -2391,6 +2391,17 @@ model Invoice {
   userSpaceRoleId   String? // origem: vínculo (salário CLT/Terceiro ou distribuição de lucro Sócio) — soft FK, sem @relation
   contractId        String? // origem: Contrato (setup/mensalidade na criação, renovação depois) — soft FK, sem @relation
   lineType          InvoiceLineType? // classificação comercial da linha (Fase 9 — §16); null = genérica (ferramenta, folha, distribuição de lucro)
+  // Fase 9-PR2 (Client Activation/Conversion): true SOMENTE nas linhas que
+  // compõem a obrigação inicial da venda — setada apenas na criação, pelas
+  // duas chamadas de createInvoice dentro de syncProposalInvoiceUnlocked
+  // (RECURRING_FEE sempre; SETUP só no avulso puro, que vence agora — no
+  // híbrido recorrente o SETUP vence no mês seguinte e fica false). NUNCA
+  // propagado por spawnNextOccurrence: uma ocorrência futura da série nunca é
+  // a cobrança inicial, mesmo quando a semente era. Consumido por
+  // crm/repository.advanceDealAfterInitialChargeSettled — o Deal só vira
+  // Ganho quando TODAS as linhas com este marcador, da mesma proposta,
+  // estiverem PAID.
+  isInitialCharge   Boolean          @default(false)
   shareToken        String?          @unique // link público de cobrança (/cobranca/[token]) — gerado sob demanda
   chargeSentAt      DateTime? // quando o e-mail/link de cobrança foi enviado (dedupe do cron + UI)
   // Motivo da última falha de emissão (e-mail/gateway). Preenchido = estado

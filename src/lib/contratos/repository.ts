@@ -686,6 +686,19 @@ export async function signContractByShareToken(
     metadata: { signedAt: signed.signedAt, ip: audit.ip },
   });
 
+  // Client Activation (Fase 9-PR2): assinatura do recorrente ativa o Client —
+  // ACCEPTED não ativa mais (ver handleProposalAccepted). Best-effort, mesmo
+  // princípio do bloco abaixo: um contrato já assinado nunca é desfeito por
+  // causa de um efeito colateral que falhou.
+  try {
+    await promoteClientOnContractSignature(signed, space);
+  } catch (err) {
+    console.error(
+      `[contratos] Falha ao promover o cliente do contrato ${signed.id}:`,
+      err,
+    );
+  }
+
   // Ativação automática (§17-19): gera serviços contratados + tarefas a
   // partir dos templates de execução. Nunca bloqueia a assinatura — o
   // cliente já assinou, um template ausente/erro num serviço específico
@@ -975,6 +988,42 @@ async function cancelGatewayPaymentForInvoice(
       // logCritical não deveria lançar — se lançar, não pode propagar (esta
       // função nunca lança, mesma regra do catch acima).
     }
+  }
+}
+
+/**
+ * Client Activation (Fase 9-PR2): assinatura do contrato recorrente promove o
+ * Client de pré-conversão pra Ativo. Não reaproveita a idempotência de
+ * `activateClientFromContract` (baseada em existência de Task — outra
+ * preocupação) nem `applyWonTransitionSideEffects` (isso é sobre Deal Ganho,
+ * não sobre contrato assinado) — idempotência própria via `updateMany`
+ * condicional, mesmo idioma de `crm/wonTransition.ts`.
+ *
+ * `LEAD`/`NEGOTIATION` são os únicos status comerciais de pré-conversão hoje
+ * (auditado: `ClientStatus` tem `LEAD | NEGOTIATION | ACTIVE | PAUSED |
+ * CANCELLED`, e `NEGOTIATION` é setável manualmente pelo operador via
+ * `ClienteForm`/`updateClient` — não é um estado morto). `PAUSED`/`CANCELLED`
+ * NUNCA são reativados automaticamente por uma assinatura: ficam de fora do
+ * `where` de propósito, então a chamada vira no-op silencioso pra eles.
+ */
+export async function promoteClientOnContractSignature(
+  contract: ContractDTO,
+  spaceOverride?: SpaceId,
+): Promise<void> {
+  const space =
+    spaceOverride ?? (isSpaceId(contract.space) ? contract.space : "marketing");
+  const result = await prisma.client.updateMany({
+    where: { id: contract.clientId, status: { in: ["LEAD", "NEGOTIATION"] } },
+    data: { status: "ACTIVE" },
+  });
+  if (result.count > 0) {
+    await logCommercialEvent({
+      space,
+      type: "contract.client_activated",
+      message: "Cliente alterado para Ativo (contrato assinado).",
+      proposalId: contract.proposalId,
+      contractId: contract.id,
+    });
   }
 }
 

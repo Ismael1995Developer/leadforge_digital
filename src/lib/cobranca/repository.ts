@@ -22,6 +22,7 @@ import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logCritical, logWarn } from "@/lib/observability/logger";
 import { getProposal } from "@/lib/propostas/repository";
 import { hasAnyRecurringItem } from "@/lib/propostas/types";
+import { advanceDealAfterInitialChargeSettled } from "@/lib/crm/repository";
 import { mercadoPagoExternalReference } from "@/lib/pagamentos/mercadopago";
 import type { PaymentResult } from "@/lib/pagamentos/types";
 import {
@@ -462,6 +463,35 @@ export async function settleInvoiceFromApprovedPayment(
   }
 
   await reevaluateClientBillingBlock(inv.clientId);
+
+  // Financial gate do Deal (Fase 9-PR2): irmã e INCONDICIONAL do bloco de
+  // liberação de serviço avulso abaixo — aquele é só
+  // `!hasAnyRecurringItem`+prazo de 24h; esta precisa rodar pra QUALQUER
+  // proposta (avulso e recorrente), já que é o RECURRING_FEE que carrega
+  // `isInitialCharge` no caso recorrente. Mesmo princípio de "nunca reverte a
+  // baixa": erro aqui não desfaz a fatura já paga.
+  if (inv.proposalId) {
+    try {
+      await advanceDealAfterInitialChargeSettled(inv.proposalId);
+    } catch (err) {
+      console.error(
+        `[cobranca] Falha ao avançar o Deal da proposta ${inv.proposalId}:`,
+        err,
+      );
+      try {
+        await logCritical({
+          scope: "pagamentos",
+          action: "deal-advance",
+          error: err,
+          message: `Fatura ${inv.id} liquidada, mas o Deal da proposta ${inv.proposalId} não pôde ser avançado.`,
+          space: isSpaceId(inv.space) ? inv.space : undefined,
+          metadata: { invoiceId: inv.id, proposalId: inv.proposalId },
+        });
+      } catch {
+        // logCritical não pode propagar — a baixa já aconteceu.
+      }
+    }
+  }
 
   // Liberação do serviço avulso: a fatura veio de uma proposta SEM
   // recorrência (não tem contrato) e foi paga ONLINE dentro da validade de

@@ -23,7 +23,7 @@ import {
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
-import { createDeal, markDealWon } from "@/lib/crm/repository";
+import { createDeal } from "@/lib/crm/repository";
 import { createContract, sendContract } from "@/lib/contratos/repository";
 import { isValidContractEmail } from "@/lib/contratos/status";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
@@ -32,11 +32,8 @@ import {
   createProposalFollowUps,
 } from "@/lib/comercial/follow-up";
 import { createInvoice } from "@/lib/financeiro/repository";
-import { getClient, updateClient } from "@/lib/clientes/repository";
-import {
-  assertClientNotBlocked,
-  isClientBillingReady,
-} from "@/lib/clientes/blocking";
+import { getClient } from "@/lib/clientes/repository";
+import { assertClientNotBlocked } from "@/lib/clientes/blocking";
 import { simulate } from "@/lib/precifica/simulacao";
 import type { SimulationInput } from "@/lib/precifica/simulacao";
 import type { SimulationResult } from "@/lib/precifica/simulacao";
@@ -482,6 +479,9 @@ async function syncProposalInvoiceUnlocked(
         proposalId: proposal.id,
         contractId,
         lineType: "RECURRING_FEE",
+        // Sempre vence agora quando criada (dueDate acima) — sempre parte da
+        // obrigação inicial da venda (ver advanceDealAfterInitialChargeSettled).
+        isInitialCharge: true,
       },
       userId,
       space,
@@ -506,6 +506,11 @@ async function syncProposalInvoiceUnlocked(
         proposalId: proposal.id,
         contractId,
         lineType: "SETUP",
+        // Avulso puro: única linha, vence agora (chargeExpiryIso acima) — faz
+        // parte da obrigação inicial. Híbrido recorrente: vence só no mês
+        // seguinte (nextMonthStr acima) — não bloqueia o Deal WON, que espera
+        // só o que vence na entrada (ver advanceDealAfterInitialChargeSettled).
+        isInitialCharge: !recurring,
       },
       userId,
       space,
@@ -681,11 +686,18 @@ export interface ProposalAcceptAudit {
 /**
  * Cascata disparada quando uma Proposal vira ACCEPTED (extraído de
  * `updateProposal` — mesmo bloco, mesma ordem, comportamento idêntico):
- * notifica automação, registra o evento, gera contrato (recorrente/híbrido)
- * ou sincroniza a fatura avulsa, promove o cliente a Ativo quando o cadastro
- * já permite cobrança, e marca o Deal como ganho. Devolve a pendência do
- * contrato (e-mail ausente, falha de envio) a mostrar a quem chamou, ou
- * `undefined` quando não há nada a avisar.
+ * notifica automação, registra o evento, e gera contrato (recorrente/híbrido)
+ * ou sincroniza a fatura avulsa. Devolve a pendência do contrato (e-mail
+ * ausente, falha de envio) a mostrar a quem chamou, ou `undefined` quando não
+ * há nada a avisar.
+ *
+ * NÃO promove o cliente a Ativo nem marca o Deal como ganho — ACCEPTED não é
+ * mais o gatilho disso (Client Activation/Conversion, Fase 9-PR2): o avulso
+ * ativa/ganha só depois do pagamento confirmado
+ * (advanceDealAfterInitialChargeSettled, chamado no settle da cobrança); o
+ * recorrente ativa na assinatura do contrato
+ * (contratos/repository.promoteClientOnContractSignature) e ganha só depois
+ * satisfeita a obrigação inicial.
  */
 async function handleProposalAccepted(
   dto: ProposalDTO,
@@ -731,20 +743,6 @@ async function handleProposalAccepted(
   } else {
     await syncProposalInvoice(dto, userId, undefined, space);
   }
-
-  // Só promove o cliente a "Ativo" se o cadastro estiver completo pra
-  // cobrança (documento válido + WhatsApp + endereço — ver
-  // isClientBillingReady). NÃO bloqueia o aceite em si — essa é uma ação do
-  // PRÓPRIO cliente na página pública; a proposta continua sendo marcada
-  // ACCEPTED normalmente, só a promoção automática fica pendente até a
-  // equipe completar o cadastro (o cliente permanece no status atual).
-  if (dto.clientId && (await isClientBillingReady(dto.clientId))) {
-    await updateClient(dto.clientId, { status: "ACTIVE" });
-  }
-  // Sai do funil ativo do CRM — o negócio que originou a proposta é
-  // considerado fechado assim que o cliente aceita. `markDealWon` renumera a
-  // coluna "Fechado" (não deixa a posição antiga colidir com os de lá).
-  if (dto.dealId) await markDealWon(dto.dealId);
 
   return contractWarning;
 }

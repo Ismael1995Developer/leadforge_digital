@@ -607,20 +607,32 @@ export async function markDealWon(
   if (!wonStage) {
     // Sem etapa "Ganho" configurada em nenhum pipeline do espaço — não há pra
     // onde mover; só marca o campo legado (mantém o resto do fluxo comercial vivo).
-    await applyWonTransitionSideEffects({
+    //
+    // updateMany condicional (não update) em vez de confiar só no `findFirst`
+    // acima: duas chamadas quase simultâneas (ex.: duas invoices iniciais de
+    // uma proposta híbrida pagas quase ao mesmo tempo, cada uma disparando
+    // advanceDealAfterInitialChargeSettled) podem ambas ler stage!=="WON"
+    // antes de qualquer uma escrever — o `NOT:{stage:"WON"}` faz só UMA
+    // ganhar a corrida de verdade; a outra recebe count 0 e nunca duplica os
+    // efeitos colaterais abaixo (log, automação). O Deal converge pro mesmo
+    // estado de qualquer forma — isso evita é o duplo disparo do que não é
+    // idempotente por si só (notifyDealAutomation).
+    const results = await applyWonTransitionSideEffects({
       tenantId: deal.tenantId,
       space: deal.space as SpaceId,
       dealId: deal.id,
       dealTitle: deal.title,
       clientId: deal.clientId,
       dealOperations: [
-        prisma.deal.update({
-          where: { id: dealId },
+        prisma.deal.updateMany({
+          where: { id: dealId, NOT: { stage: "WON" } },
           data: { stage: "WON", wonAt: new Date() },
         }),
       ],
       userId,
     });
+    const claimed = (results[0] as Prisma.BatchPayload).count > 0;
+    if (!claimed) return;
     await notifyDealAutomation(
       deal.space as SpaceId,
       DEAL_WON_AUTOMATION_TYPE,
@@ -640,15 +652,20 @@ export async function markDealWon(
   });
 
   const ordered = [...wonColumn.map((d) => d.id), dealId];
-  await applyWonTransitionSideEffects({
+  // updateMany condicional (mesmo motivo do bloco `!wonStage` acima) — a
+  // reordenação de posição do resto da coluna pode, em tese, ainda rodar
+  // redundante numa corrida rara perdida (cosmético, sem risco financeiro);
+  // o que a claim realmente impede é duplicar log/automação abaixo quando
+  // duas chamadas quase simultâneas disputam a mesma transição.
+  const results = await applyWonTransitionSideEffects({
     tenantId: deal.tenantId,
     space: deal.space as SpaceId,
     dealId: deal.id,
     dealTitle: deal.title,
     clientId: deal.clientId,
     dealOperations: [
-      prisma.deal.update({
-        where: { id: dealId },
+      prisma.deal.updateMany({
+        where: { id: dealId, NOT: { stage: "WON" } },
         data: {
           stage: "WON",
           stageId: wonStage.id,
@@ -662,6 +679,8 @@ export async function markDealWon(
     ],
     userId,
   });
+  const claimed = (results[0] as Prisma.BatchPayload).count > 0;
+  if (!claimed) return;
   await logCommercialEvent({
     tenantId: deal.tenantId,
     space: deal.space,
@@ -680,6 +699,50 @@ export async function markDealWon(
     title: deal.title,
     clientName: deal.client?.companyName,
   });
+}
+
+/**
+ * Financial gate do Deal (Client Activation/Conversion, Fase 9-PR2): o Deal
+ * só vira Ganho quando TODAS as invoices marcadas como obrigação inicial da
+ * proposta (`Invoice.isInitialCharge`, setado na criação — nunca inferido por
+ * data/lineType/ordem/valor) estiverem PAID. Zero invoices iniciais, alguma
+ * ainda PENDING, ou alguma CANCELLED: fica fechado (fail closed) até decisão
+ * manual — nunca avança sozinho.
+ *
+ * Não importa nada de `propostas/repository.ts` de propósito: `propostas`
+ * já depende de `financeiro` e `cobranca` depende de `propostas`, então esta
+ * função vivendo em `propostas` criaria ciclo assim que `financeiro`
+ * precisasse chamá-la (webhook Mercado Pago e baixa manual vivem em
+ * `cobranca`/`financeiro`, ambos já podem depender de `crm` sem ciclo). Só
+ * precisa do escalar `Proposal.dealId` — consulta via Prisma direto.
+ *
+ * Chamado depois que a Invoice já foi marcada PAID (webhook Mercado Pago ou
+ * baixa manual) — nunca antes. Idempotente via o próprio guard de
+ * `markDealWon` (inclusive sob concorrência — ver updateMany condicional
+ * acima): seguro chamar de novo em replay de webhook ou reprocessamento.
+ */
+export async function advanceDealAfterInitialChargeSettled(
+  proposalId: string,
+): Promise<void> {
+  const proposal = await prisma.proposal.findUnique({
+    where: { id: proposalId },
+    select: { dealId: true },
+  });
+  if (!proposal?.dealId) return;
+
+  const initialInvoices = await prisma.invoice.findMany({
+    where: {
+      proposalId,
+      isInitialCharge: true,
+      deletedAt: null,
+      type: "RECEIVABLE",
+    },
+    select: { status: true },
+  });
+  if (initialInvoices.length === 0) return;
+  if (!initialInvoices.every((i) => i.status === "PAID")) return;
+
+  await markDealWon(proposal.dealId);
 }
 
 /** Timeline completa do negócio (proposta/contrato/cobrança + eventos próprios do CRM). */

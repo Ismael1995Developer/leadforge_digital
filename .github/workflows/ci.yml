@@ -1,16 +1,31 @@
 name: CI - Build, Format, Typecheck, Lint & Test
 
-# Gate de qualidade — roda só na main (merge de PR ou push direto).
-# Testes locais cobrem branches; o CI valida o estado final antes do deploy.
+# Gate de qualidade — roda em Pull Request contra main (valida ANTES do
+# merge) e em push direto na main (merge de PR ou push direto), mesmo job
+# nos dois casos. `pull_request` (nunca `pull_request_target`): roda com os
+# secrets/permissões do PR, nunca os do repositório base — seguro pra código
+# de fora, mas por isso mesmo não tem (nem precisa) acesso a nenhum secret;
+# só o Postgres descartável abaixo.
 
 on:
   push:
     branches: ["main"]
+  pull_request:
+    branches: ["main"]
 
-# Cancela execuções antigas da mesma branch quando chega um push novo.
+# Cancela execuções antigas da mesma branch/PR quando chega um push novo —
+# preservado como já era: para evento pull_request, github.ref já resolve
+# pra refs/pull/<N>/merge (único por PR, nunca colide entre PRs diferentes);
+# para push direto, resolve pra refs/heads/main, isolado dos PRs.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+# Mínimo necessário: só ler o código pra rodar a checagem. Este job nunca
+# escreve na main, nunca publica release, nunca faz deploy — isso é o
+# main.yml (workflow separado, workflow_dispatch, nunca disparado por PR).
+permissions:
+  contents: read
 
 jobs:
   ci:

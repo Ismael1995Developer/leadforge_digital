@@ -363,6 +363,51 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     expect(dealAfterPayment.stage).toBe("WON");
   });
 
+  it("1c. Client em NEGOTIATION (não só LEAD) também é ativado pela assinatura (revisão pós-#245)", async () => {
+    const { signContractByShareToken } = await import("./repository");
+
+    const client = await createTestClient({ status: "NEGOTIATION" });
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 1500,
+      paymentMethod: "pix",
+    });
+    const contract = await createSentContract(proposal.id);
+
+    await signContractByShareToken(contract.shareToken as string, signAudit);
+
+    const clientAfter = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfter.status).toBe("ACTIVE");
+  });
+
+  it.each(["PAUSED", "CANCELLED"] as const)(
+    "1d. Client em %s NUNCA é reativado automaticamente pela assinatura do contrato",
+    async (status) => {
+      const { signContractByShareToken } = await import("./repository");
+
+      const client = await createTestClient({ status });
+      const proposal = await createTestProposal({
+        clientId: client.id,
+        price: 1500,
+        paymentMethod: "pix",
+      });
+      const contract = await createSentContract(proposal.id);
+
+      const signed = await signContractByShareToken(
+        contract.shareToken as string,
+        signAudit,
+      );
+      expect(signed.status).toBe("SIGNED");
+
+      const clientAfter = await prisma.client.findUniqueOrThrow({
+        where: { id: client.id },
+      });
+      expect(clientAfter.status).toBe(status);
+    },
+  );
+
   it("2. falha parcial (SETUP falha, RECURRING_FEE já criada): Contract permanece SIGNED, SETUP não existe, reassinatura pública é rejeitada", async () => {
     vi.doMock("@/lib/financeiro/repository", async (importOriginal) => {
       const actual =

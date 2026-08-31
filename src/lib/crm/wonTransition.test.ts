@@ -50,7 +50,7 @@ describe("applyWonTransitionSideEffects", () => {
     vi.clearAllMocks();
   });
 
-  it("ativa o cliente Lead → Ativo na mesma transação do Deal e registra o evento", async () => {
+  it("ativa o cliente Lead → Ativo na mesma transação do Deal, escopado por tenant/space, e registra o evento", async () => {
     updateMany.mockResolvedValue({ count: 1 });
 
     const results = await applyWonTransitionSideEffects(baseParams());
@@ -60,8 +60,16 @@ describe("applyWonTransitionSideEffects", () => {
     const [ops] = transaction.mock.calls[0] as [unknown[]];
     expect(ops).toHaveLength(2);
 
+    // tenantId/space escopam a atualização (revisão pós-#245) — defesa em
+    // profundidade contra um soft-FK (Deal.clientId, sem @relation) apontando
+    // pro escopo errado; nunca confia só no id.
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "client-1", status: "LEAD" },
+      where: {
+        id: "client-1",
+        tenantId: "leadforge",
+        space: "marketing",
+        status: { in: ["LEAD", "NEGOTIATION"] },
+      },
       data: { status: "ACTIVE" },
     });
     expect(results[0]).toBe(dealUpdateResult);
@@ -73,9 +81,23 @@ describe("applyWonTransitionSideEffects", () => {
     );
   });
 
+  it("cliente em NEGOTIATION também vira Ativo — não é só LEAD que pré-converte", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+
+    await applyWonTransitionSideEffects(baseParams());
+
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: ["LEAD", "NEGOTIATION"] },
+        }),
+      }),
+    );
+  });
+
   it("cliente já Ativo permanece Ativo — nenhuma linha afetada, nenhum evento de ativação", async () => {
-    // O `where: status: "LEAD"` não bate com um cliente já ACTIVE — a query
-    // real devolveria count: 0 sem levantar erro.
+    // O `where` não bate com um cliente já ACTIVE — a query real devolveria
+    // count: 0 sem levantar erro.
     updateMany.mockResolvedValue({ count: 0 });
 
     await applyWonTransitionSideEffects(baseParams());
@@ -84,6 +106,21 @@ describe("applyWonTransitionSideEffects", () => {
     expect(logEvent).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "deal.client_activated" }),
     );
+  });
+
+  it("PAUSED/CANCELLED nunca entram no `where` — o filtro por status nunca os inclui", async () => {
+    // Prova estrutural (unitária, sem banco): o `where` que a função monta
+    // literalmente não tem como bater com PAUSED/CANCELLED — a integração
+    // real (accept.integration.test.ts) prova o efeito ponta a ponta.
+    updateMany.mockResolvedValue({ count: 0 });
+
+    await applyWonTransitionSideEffects(baseParams());
+
+    const [{ where }] = updateMany.mock.calls[0] as [
+      { where: { status: { in: string[] } } },
+    ];
+    expect(where.status.in).not.toContain("PAUSED");
+    expect(where.status.in).not.toContain("CANCELLED");
   });
 
   it("negócio sem cliente vinculado: não chama updateMany e registra aviso acionável (não falha silenciosamente)", async () => {

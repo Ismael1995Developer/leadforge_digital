@@ -219,6 +219,78 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
     expect(clientAfterPayment.status).toBe("ACTIVE");
   });
 
+  it("1b. Client em NEGOTIATION (não só LEAD): pagamento da Invoice inicial ativa e ganha (revisão pós-#245)", async () => {
+    const { acceptOrDeclineProposal } = await import("./repository");
+
+    const client = await createTestClient({ status: "NEGOTIATION" });
+    const deal = await createTestDeal(client.id);
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      billingType: "ONE_TIME",
+      price: 1000,
+    });
+
+    await acceptOrDeclineProposal(proposal.shareToken as string, "ACCEPT", {
+      ip: "127.0.0.1",
+      userAgent: "vitest",
+      paymentMethod: "pix",
+    });
+    const invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(invoices).toHaveLength(1);
+
+    await markPaid(invoices[0].id);
+
+    const clientAfter = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfter.status).toBe("ACTIVE");
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).toBe("WON");
+  });
+
+  it.each(["PAUSED", "CANCELLED"] as const)(
+    "1c. Client em %s NUNCA é reativado automaticamente pelo pagamento — Deal ainda ganha, Client fica como está",
+    async (status) => {
+      const { acceptOrDeclineProposal } = await import("./repository");
+
+      const client = await createTestClient({ status });
+      const deal = await createTestDeal(client.id);
+      const proposal = await createTestProposal({
+        clientId: client.id,
+        dealId: deal.id,
+        billingType: "ONE_TIME",
+        price: 1000,
+      });
+
+      await acceptOrDeclineProposal(proposal.shareToken as string, "ACCEPT", {
+        ip: "127.0.0.1",
+        userAgent: "vitest",
+        paymentMethod: "pix",
+      });
+      const invoices = await prisma.invoice.findMany({
+        where: { proposalId: proposal.id },
+      });
+
+      await markPaid(invoices[0].id);
+
+      // O Deal converge pro mesmo desfecho (o pagamento é real) — o que NÃO
+      // pode acontecer é o Client PAUSED/CANCELLED ser reativado por tabela.
+      const clientAfter = await prisma.client.findUniqueOrThrow({
+        where: { id: client.id },
+      });
+      expect(clientAfter.status).toBe(status);
+      const dealAfter = await prisma.deal.findUniqueOrThrow({
+        where: { id: deal.id },
+      });
+      expect(dealAfter.stage).toBe("WON");
+    },
+  );
+
   it("2. dois aceites concorrentes na MESMA proposta → exatamente 1 Invoice", async () => {
     const { acceptOrDeclineProposal } = await import("./repository");
 

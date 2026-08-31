@@ -1,15 +1,16 @@
 /**
  * Normalização e hash de dados de usuário para a Meta Conversions API (CAPI).
  * Funções puras — a Meta exige SHA-256 hex de valores normalizados (minúsculo,
- * sem espaço nas pontas) para `em`/`ph`/`fn`/`ln`. Server-only (usa `node:crypto`),
- * mas sem I/O — 100% testável sem rede.
+ * sem espaço nas pontas) para `em`/`ph`/`fn`/`ln`. Server-only (usa `node:crypto`
+ * via `sha256Hex`), mas sem I/O — 100% testável sem rede.
  */
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@/lib/shared/crypto";
 
-/** SHA-256 hex minúsculo do UTF-8 do valor — formato exigido pela CAPI. */
-export function sha256Hex(value: string): string {
-  return createHash("sha256").update(value, "utf8").digest("hex");
-}
+// `sha256Hex` em si não é específico de Meta/CAPI — vive em `shared/crypto.ts`
+// (reaproveitado também por `lib/clientes/identity.ts`, sem fazer o módulo de
+// Clientes depender de Tracking). Reexportado aqui pra nenhum import
+// existente (`from "./metaCapiHash"`) precisar mudar.
+export { sha256Hex };
 
 export function normalizeEmailForCapi(
   raw: string | null | undefined,

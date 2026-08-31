@@ -1472,6 +1472,12 @@ model Deal {
   // ---- Precifica Fase 6: qualificação + recomendação por regras (§12) ----
   budgetMonthly             Decimal?           @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
   needsProfile              Json? // [{ areaId, reason }] — sinais de necessidade detectados, regenerável
+  // PR 4 — Diagnóstico comercial progressivo (Configurações > CRM > Deal >
+  // aba "Diagnóstico"): presença digital/aquisição/atendimento/negócio,
+  // preenchido aos poucos pelo comercial. Shape/validação em
+  // lib/crm/commercial-diagnosis.ts (nunca aceito cru — sempre via Zod
+  // dedicado). Null = ainda não iniciado; nenhum backfill necessário.
+  commercialDiagnosis       Json?
   // ---- Combos Site: pacote público de origem, trial e UTMs ----
   // Pacote/Combo que originou este negócio (checkout do site ou trial do
   // WhatsApp IA) — SetNull no delete: apagar o pacote/combo depois não pode

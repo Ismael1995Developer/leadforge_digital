@@ -11,6 +11,15 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import { extractNeedsFromOnboarding, type NeedSignal } from "./necessidades";
 import {
+  computeDiagnosisCompletion,
+  computeSuggestedPrefill,
+  mergeCommercialDiagnosis,
+  type CommercialDiagnosis,
+  type CommercialDiagnosisPatch,
+  type CommercialDiagnosisSuggestion,
+  type DealCommercialDiagnosisView,
+} from "./commercial-diagnosis";
+import {
   recommend,
   type RecommendableItem,
   type RecommendationResult,
@@ -58,12 +67,21 @@ function toNeedsProfile(json: Prisma.JsonValue | null): NeedSignal[] | null {
   return Array.isArray(json) ? (json as unknown as NeedSignal[]) : null;
 }
 
+function toCommercialDiagnosis(
+  json: Prisma.JsonValue | null,
+): CommercialDiagnosis | null {
+  return json && typeof json === "object" && !Array.isArray(json)
+    ? (json as unknown as CommercialDiagnosis)
+    : null;
+}
+
 export function toDealDTO(d: DealWithRelations): DealDTO {
   return {
     ...d,
     estimatedValue: dec(d.estimatedValue),
     budgetMonthly: dec(d.budgetMonthly),
     needsProfile: toNeedsProfile(d.needsProfile),
+    commercialDiagnosis: toCommercialDiagnosis(d.commercialDiagnosis),
     nextActionAt: d.nextActionAt ? d.nextActionAt.toISOString() : null,
     createdAt: d.createdAt.toISOString(),
     updatedAt: d.updatedAt.toISOString(),
@@ -934,5 +952,105 @@ export async function getDealRecommendation(
     technicalAreaIds: uniqueAreaIds,
     signals: deal.needsProfile ?? [],
     budgetMonthly: deal.budgetMonthly,
+  };
+}
+
+// ------------------------------ PR 4: Diagnóstico comercial progressivo ------------------------------
+
+async function suggestedPrefillFor(
+  dealId: string,
+  current: CommercialDiagnosis | null,
+): Promise<CommercialDiagnosisSuggestion | null> {
+  const submission = await prisma.onboardingSubmission.findFirst({
+    where: { dealId },
+    select: { answers: true },
+  });
+  if (!submission) return null;
+  return computeSuggestedPrefill(
+    submission.answers as Record<string, string | string[]>,
+    current,
+  );
+}
+
+/**
+ * GET do diagnóstico: valor salvo + sugestão de pré-preenchimento (se
+ * houver Onboarding vinculado a este negócio e ainda houver campo vazio) +
+ * estado de conclusão derivado. Só leitura — a sugestão nunca é gravada
+ * aqui, só quando o usuário salvar de fato via `saveDealCommercialDiagnosis`.
+ */
+export async function getDealCommercialDiagnosis(
+  dealId: string,
+): Promise<DealCommercialDiagnosisView> {
+  const deal = await getDeal(dealId);
+  if (!deal) throw new NotFoundError("Negócio não encontrado");
+
+  return {
+    commercialDiagnosis: deal.commercialDiagnosis,
+    suggestedPrefill: await suggestedPrefillFor(
+      dealId,
+      deal.commercialDiagnosis,
+    ),
+    completion: computeDiagnosisCompletion(deal.commercialDiagnosis),
+  };
+}
+
+/**
+ * PATCH do diagnóstico: mescla o patch (já validado pelo Zod dedicado, ver
+ * rota) campo a campo no valor atual — nunca substitui um grupo inteiro —
+ * e grava. `updatedAt` do diagnóstico é sempre recalculado no merge, nunca
+ * aceito do client. Loga marco na timeline (deal.diagnosis_started/
+ * _completed) só quando o estado derivado realmente cruza uma fronteira,
+ * nunca por campo — mesmo espírito de `logDealChanges`. Tenant/space/
+ * ownership já garantidos por `getDeal`; esta função nunca é chamada com um
+ * dealId de outro tenant/space sem lançar `NotFoundError` antes.
+ */
+export async function saveDealCommercialDiagnosis(
+  dealId: string,
+  patch: CommercialDiagnosisPatch,
+  userId?: string,
+): Promise<DealCommercialDiagnosisView> {
+  const deal = await getDeal(dealId);
+  if (!deal) throw new NotFoundError("Negócio não encontrado");
+
+  const before = computeDiagnosisCompletion(deal.commercialDiagnosis);
+  const merged = mergeCommercialDiagnosis(deal.commercialDiagnosis, patch);
+  const after = computeDiagnosisCompletion(merged);
+
+  await prisma.deal.update({
+    where: { id: dealId },
+    data: { commercialDiagnosis: merged as unknown as Prisma.InputJsonValue },
+  });
+
+  const milestoneMetadata = {
+    answeredCount: after.answeredCount,
+    totalCount: after.totalCount,
+  };
+  if (before.state === "nao_iniciado" && after.state !== "nao_iniciado") {
+    await logCommercialEvent({
+      tenantId: deal.tenantId,
+      space: deal.space,
+      type: "deal.diagnosis_started",
+      message: "Diagnóstico comercial iniciado.",
+      dealId: deal.id,
+      userId,
+      metadata: milestoneMetadata,
+    });
+  }
+  if (before.state !== "concluido" && after.state === "concluido") {
+    await logCommercialEvent({
+      tenantId: deal.tenantId,
+      space: deal.space,
+      type: "deal.diagnosis_completed",
+      message: "Diagnóstico comercial concluído.",
+      dealId: deal.id,
+      userId,
+      metadata: milestoneMetadata,
+    });
+  }
+
+  return {
+    commercialDiagnosis: merged,
+    suggestedPrefill: await suggestedPrefillFor(dealId, merged),
+    completion: after,
   };
 }

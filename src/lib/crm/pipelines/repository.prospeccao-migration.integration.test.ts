@@ -306,6 +306,49 @@ describe("migration 20260831135730 — Comercial → Prospecção + Aquisição 
     }
   });
 
+  it("14 (regressão CI). runMigration não quebra quando outro tenant já chegou em 'Prospecção' pelo caminho moderno (getDefaultPipeline)", async () => {
+    // Reproduz o que a suíte inteira expõe (achado só em CI, DB fresca):
+    // getDefaultPipeline já semeia Qualificação/Negociação/Renegociação com
+    // id do Prisma (não o md5 determinístico desta migration) pra qualquer
+    // tenant novo. Sem a guarda NOT EXISTS do passo 4, o INSERT quebrava no
+    // unique (pipelineId, slug) contra essa linha de id diferente.
+    const modernTenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    createdTenantIds.push(modernTenantId);
+    const modernPipeline = await getDefaultPipeline(
+      modernTenantId,
+      "marketing",
+    );
+    const modernStageIdsBefore = modernPipeline.stages.map((s) => s.id).sort();
+
+    const legacy = await createPreMigrationTenant();
+
+    await expect(runMigration()).resolves.toBeUndefined();
+
+    const modernStagesAfter = await prisma.pipelineStage.findMany({
+      where: { pipelineId: modernPipeline.id },
+    });
+    expect(modernStagesAfter).toHaveLength(9); // nada duplicado
+    expect(modernStagesAfter.map((s) => s.id).sort()).toEqual(
+      modernStageIdsBefore,
+    ); // nenhum id trocado
+
+    const legacyStages = await prisma.pipelineStage.findMany({
+      where: { pipelineId: legacy.pipeline.id },
+      orderBy: { order: "asc" },
+    });
+    expect(legacyStages.map((s) => s.name)).toEqual([
+      "Novo Lead",
+      "Abordagem",
+      "Diagnóstico",
+      "Qualificação",
+      "Negociação",
+      "Proposta Enviada",
+      "Renegociação",
+      "Fechado",
+      "Perdido",
+    ]); // tenant legado continua migrando normalmente
+  });
+
   it("10. Deal histórico preserva id/stageId/position/wonAt/lostAt através da migration", async () => {
     const { tenantId, space, stages } = await createPreMigrationTenant();
     const client = await createTestClient(tenantId, space);

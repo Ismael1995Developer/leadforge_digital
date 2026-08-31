@@ -71,6 +71,18 @@ WHERE ps."pipelineId" = p."id"
 -- migration de 12/08 (md5 do id do pipeline + um sufixo fixo) — garante
 -- idempotência (ON CONFLICT DO NOTHING) e roda uma vez por tenant sem
 -- precisar saber tenantId de antemão.
+--
+-- O `NOT EXISTS` por slug (não só o `ON CONFLICT` por id) é necessário
+-- pelo mesmo motivo do passo 3: um pipeline pode ter chegado no formato
+-- "Prospecção" (space+name+isDefault batendo) por um caminho DIFERENTE
+-- desta migration — ex.: `getDefaultPipeline`/`createPipeline` já semeiam
+-- Qualificação/Negociação/Renegociação direto (com id do Prisma, não o
+-- md5 determinístico daqui) pra qualquer tenant novo a partir desta fase.
+-- Sem a guarda, `ON CONFLICT ("id")` não suprime nada (o id calculado
+-- aqui é genuinamente outro), e o INSERT quebra no unique
+-- (pipelineId, slug) contra a linha que já existe com id diferente
+-- (reproduzido em CI: outro teste cria o tenant via `getDefaultPipeline`
+-- antes deste arquivo rodar `runMigration`, mesmo Postgres compartilhado).
 INSERT INTO "PipelineStage"
   ("id", "pipelineId", "name", "slug", "color", "category", "order", "isInitial", "active", "createdAt", "updatedAt")
 SELECT
@@ -87,6 +99,10 @@ SELECT
   CURRENT_TIMESTAMP
 FROM "Pipeline" p
 WHERE p."space" = 'marketing' AND p."name" = 'Prospecção' AND p."isDefault" = true
+  AND NOT EXISTS (
+    SELECT 1 FROM "PipelineStage" existing
+    WHERE existing."pipelineId" = p."id" AND existing."slug" = 'qualificacao'
+  )
 ON CONFLICT ("id") DO NOTHING;
 
 INSERT INTO "PipelineStage"
@@ -105,6 +121,10 @@ SELECT
   CURRENT_TIMESTAMP
 FROM "Pipeline" p
 WHERE p."space" = 'marketing' AND p."name" = 'Prospecção' AND p."isDefault" = true
+  AND NOT EXISTS (
+    SELECT 1 FROM "PipelineStage" existing
+    WHERE existing."pipelineId" = p."id" AND existing."slug" = 'negociacao'
+  )
 ON CONFLICT ("id") DO NOTHING;
 
 -- 5) Reordena as 9 etapas na sequência final aprovada. Roda por último,

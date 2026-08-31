@@ -957,12 +957,25 @@ export async function getDealRecommendation(
 
 // ------------------------------ PR 4: Diagnóstico comercial progressivo ------------------------------
 
+/**
+ * `OnboardingSubmission.dealId` é soft-FK (sem `@relation`) — o `where`
+ * precisa repetir `tenantId`/`space` explícitos, nunca confiar que um
+ * `dealId` batendo já garante o escopo certo (revisão pós-#251). Se por
+ * algum motivo houver mais de uma submissão pro mesmo Deal, a mais
+ * recente (`updatedAt desc`) vence — seleção determinística, nunca
+ * "a primeira que o banco devolver".
+ */
 async function suggestedPrefillFor(
-  dealId: string,
+  scope: { dealId: string; tenantId: string; space: string },
   current: CommercialDiagnosis | null,
 ): Promise<CommercialDiagnosisSuggestion | null> {
   const submission = await prisma.onboardingSubmission.findFirst({
-    where: { dealId },
+    where: {
+      dealId: scope.dealId,
+      tenantId: scope.tenantId,
+      space: scope.space,
+    },
+    orderBy: { updatedAt: "desc" },
     select: { answers: true },
   });
   if (!submission) return null;
@@ -987,7 +1000,7 @@ export async function getDealCommercialDiagnosis(
   return {
     commercialDiagnosis: deal.commercialDiagnosis,
     suggestedPrefill: await suggestedPrefillFor(
-      dealId,
+      { dealId, tenantId: deal.tenantId, space: deal.space },
       deal.commercialDiagnosis,
     ),
     completion: computeDiagnosisCompletion(deal.commercialDiagnosis),
@@ -995,31 +1008,72 @@ export async function getDealCommercialDiagnosis(
 }
 
 /**
+ * Lock consultivo por Deal — mesmo idioma de `clientes/identity.ts`/
+ * `tarefas/repository.ts` (`pg_advisory_xact_lock(hashtext(...)::bigint)`,
+ * 1ª linha dentro de `prisma.$transaction`). Namespace + tenant + space
+ * evitam colisão com o domínio de lock de qualquer outro repositório e
+ * contenção entre tenants/espaços diferentes; não carrega PII (só ids).
+ */
+async function acquireCommercialDiagnosisLock(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  dealId: string,
+): Promise<void> {
+  const key = `commercial-diagnosis:${tenantId}:${space}:${dealId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+/**
  * PATCH do diagnóstico: mescla o patch (já validado pelo Zod dedicado, ver
  * rota) campo a campo no valor atual — nunca substitui um grupo inteiro —
- * e grava. `updatedAt` do diagnóstico é sempre recalculado no merge, nunca
- * aceito do client. Loga marco na timeline (deal.diagnosis_started/
- * _completed) só quando o estado derivado realmente cruza uma fronteira,
- * nunca por campo — mesmo espírito de `logDealChanges`. Tenant/space/
- * ownership já garantidos por `getDeal`; esta função nunca é chamada com um
- * dealId de outro tenant/space sem lançar `NotFoundError` antes.
+ * e grava. Serializado por Deal via advisory lock (revisão pós-#251: duas
+ * requisições concorrentes não podem mais gerar lost update nem duplicar
+ * marco na timeline) — o merge usa sempre o `commercialDiagnosis` RELIDO
+ * dentro da transação, sob o lock, nunca o snapshot de `getDeal` lido antes
+ * de abrir a transação (esse só serve pra falhar cedo/pegar tenant+space).
+ * `updatedAt` do diagnóstico é sempre recalculado no merge, nunca aceito do
+ * client. Eventos de marco (deal.diagnosis_started/_completed) são
+ * best-effort e ficam FORA da transação — timeline é secundária, uma falha
+ * ao logar nunca pode corromper ou reverter o `commercialDiagnosis` já
+ * commitado — mas a decisão de emiti-los usa o before/after calculado
+ * dentro do lock, então duas chamadas concorrentes nunca duplicam marco.
  */
 export async function saveDealCommercialDiagnosis(
   dealId: string,
   patch: CommercialDiagnosisPatch,
   userId?: string,
 ): Promise<DealCommercialDiagnosisView> {
-  const deal = await getDeal(dealId);
-  if (!deal) throw new NotFoundError("Negócio não encontrado");
+  const initial = await getDeal(dealId);
+  if (!initial) throw new NotFoundError("Negócio não encontrado");
+  const { tenantId, space } = initial;
 
-  const before = computeDiagnosisCompletion(deal.commercialDiagnosis);
-  const merged = mergeCommercialDiagnosis(deal.commercialDiagnosis, patch);
-  const after = computeDiagnosisCompletion(merged);
+  const { before, after, merged } = await prisma.$transaction(
+    async (tx) => {
+      await acquireCommercialDiagnosisLock(tx, tenantId, space, dealId);
 
-  await prisma.deal.update({
-    where: { id: dealId },
-    data: { commercialDiagnosis: merged as unknown as Prisma.InputJsonValue },
-  });
+      const fresh = await tx.deal.findFirst({
+        where: { id: dealId, tenantId, space, deletedAt: null },
+        select: { commercialDiagnosis: true },
+      });
+      if (!fresh) throw new NotFoundError("Negócio não encontrado");
+
+      const current = toCommercialDiagnosis(fresh.commercialDiagnosis);
+      const before = computeDiagnosisCompletion(current);
+      const merged = mergeCommercialDiagnosis(current, patch);
+      const after = computeDiagnosisCompletion(merged);
+
+      await tx.deal.update({
+        where: { id: dealId },
+        data: {
+          commercialDiagnosis: merged as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      return { before, after, merged };
+    },
+    { timeout: 15_000 },
+  );
 
   const milestoneMetadata = {
     answeredCount: after.answeredCount,
@@ -1027,22 +1081,22 @@ export async function saveDealCommercialDiagnosis(
   };
   if (before.state === "nao_iniciado" && after.state !== "nao_iniciado") {
     await logCommercialEvent({
-      tenantId: deal.tenantId,
-      space: deal.space,
+      tenantId,
+      space,
       type: "deal.diagnosis_started",
       message: "Diagnóstico comercial iniciado.",
-      dealId: deal.id,
+      dealId,
       userId,
       metadata: milestoneMetadata,
     });
   }
   if (before.state !== "concluido" && after.state === "concluido") {
     await logCommercialEvent({
-      tenantId: deal.tenantId,
-      space: deal.space,
+      tenantId,
+      space,
       type: "deal.diagnosis_completed",
       message: "Diagnóstico comercial concluído.",
-      dealId: deal.id,
+      dealId,
       userId,
       metadata: milestoneMetadata,
     });
@@ -1050,7 +1104,10 @@ export async function saveDealCommercialDiagnosis(
 
   return {
     commercialDiagnosis: merged,
-    suggestedPrefill: await suggestedPrefillFor(dealId, merged),
+    suggestedPrefill: await suggestedPrefillFor(
+      { dealId, tenantId, space },
+      merged,
+    ),
     completion: after,
   };
 }

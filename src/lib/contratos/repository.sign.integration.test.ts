@@ -408,6 +408,42 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     },
   );
 
+  it("1e. Client de outro tenant não é ativado pela assinatura (revisão final pós-#246)", async () => {
+    const { signContractByShareToken } = await import("./repository");
+
+    // createContract já exige getClient(proposal.clientId, space) escopado
+    // — um Contract não nasce com clientId de outro tenant pelo fluxo normal.
+    // Simula a inconsistência diretamente (Contract.clientId não tem
+    // @relation formal, então nada no schema impede isso numa corrupção de
+    // dados) pra provar que a ativação na assinatura também escopa, em
+    // defesa de profundidade — não só na criação.
+    const client = await createTestClient();
+    const crossTenantClient = await createTestClient({
+      tenantId: "outro-tenant",
+    });
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 1500,
+      paymentMethod: "pix",
+    });
+    const contract = await createSentContract(proposal.id);
+    await prisma.contract.update({
+      where: { id: contract.id },
+      data: { clientId: crossTenantClient.id },
+    });
+
+    const signed = await signContractByShareToken(
+      contract.shareToken as string,
+      signAudit,
+    );
+    expect(signed.status).toBe("SIGNED");
+
+    const crossTenantAfter = await prisma.client.findUniqueOrThrow({
+      where: { id: crossTenantClient.id },
+    });
+    expect(crossTenantAfter.status).toBe("LEAD"); // nunca ativado
+  });
+
   it("2. falha parcial (SETUP falha, RECURRING_FEE já criada): Contract permanece SIGNED, SETUP não existe, reassinatura pública é rejeitada", async () => {
     vi.doMock("@/lib/financeiro/repository", async (importOriginal) => {
       const actual =

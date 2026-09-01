@@ -29,8 +29,10 @@ const optDate = z.preprocess(
     .optional(),
 );
 
-/** Celular BR válido: 10 (fixo) ou 11 (celular) dígitos, com ou sem máscara. */
-const isValidBrPhone = (v: string) => {
+/** Celular BR válido: 10 (fixo) ou 11 (celular) dígitos, com ou sem máscara.
+ *  Exportado: reaproveitado por `clientes/qualification.ts` (PR 5) — nunca
+ *  duplicar esta regra. */
+export const isValidBrPhone = (v: string) => {
   const d = v.replace(/\D/g, "");
   return d.length === 10 || d.length === 11;
 };

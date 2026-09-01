@@ -115,6 +115,34 @@ export async function getPipeline(
 }
 
 /**
+ * Resolve uma etapa pelo slug SEM depender de `Pipeline.name` (nome é
+ * editável pelo admin em Configurações > CRM > Pipelines — nunca deve virar
+ * FK lógica). Escopado por tenant+space+pipeline ativo, e exige resultado
+ * NÃO AMBÍGUO: se mais de um pipeline ativo tiver uma etapa com esse slug,
+ * falha fechado (retorna `null`) em vez de escolher uma arbitrariamente —
+ * mesmo princípio de "nunca heurística por valor solto" já aplicado no
+ * financial gate do Deal. Promovida de `sitePackages/leads.ts` (Fase
+ * Aquisição Digital) pro PR 5 (Diagnóstico/Qualificação também precisam
+ * resolver stage por slug, nunca por `Deal.stage`/categoria — Diagnóstico e
+ * Qualificação compartilham a categoria `DIAGNOSIS`).
+ */
+export async function findUniqueActiveStageBySlug(
+  tenantId: string,
+  space: string,
+  slug: string,
+): Promise<{
+  id: string;
+  pipelineId: string;
+  category: PipelineStage["category"];
+} | null> {
+  const matches = await prisma.pipelineStage.findMany({
+    where: { slug, pipeline: { tenantId, space, active: true } },
+    select: { id: true, pipelineId: true, category: true },
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/**
  * Pipeline padrão do espaço: `isDefault` ativo, senão o primeiro ativo por
  * ordem. Se o espaço ainda não tem NENHUM pipeline (nunca usou o CRM até
  * agora), cria uma "Prospecção" com as 9 etapas de sempre

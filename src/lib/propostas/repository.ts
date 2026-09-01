@@ -34,6 +34,10 @@ import {
 import { createInvoice } from "@/lib/financeiro/repository";
 import { getClient } from "@/lib/clientes/repository";
 import { assertClientNotBlocked } from "@/lib/clientes/blocking";
+import {
+  computeClientQualification,
+  QUALIFICATION_FIELD_LABELS,
+} from "@/lib/clientes/qualification";
 import { simulate } from "@/lib/precifica/simulacao";
 import type { SimulationInput } from "@/lib/precifica/simulacao";
 import type { SimulationResult } from "@/lib/precifica/simulacao";
@@ -155,6 +159,82 @@ const includeRelations = {
   client: { select: { companyName: true, contactName: true, whatsapp: true } },
   deal: { select: { title: true } },
 } satisfies Prisma.ProposalInclude;
+
+/**
+ * Gate central de Qualificação (PR 5, §3): nenhuma Proposal nasce sem
+ * cliente qualificado — nem via painel, nem via `/api/machine/propostas`
+ * (N8N, sem sessão humana). `tenantId`/`space` sempre vêm de quem chama
+ * (já resolvidos no servidor, nunca do browser) — nunca resolvidos aqui
+ * por sessão, pra funcionar igual nos dois contextos.
+ *
+ * Regras (nunca aceita bypass por flag tipo `skipQualification`/`force`):
+ * A) `dealId` presente — carrega o Deal (escopado), exige `Deal.clientId`;
+ *    se um `clientId` também vier e divergir do Deal, rejeita conflito
+ *    (nunca decide arbitrariamente qual prevalece).
+ * B) sem `dealId`, `clientId` presente — usa esse Client diretamente.
+ * C) nem `dealId` nem `clientId` — bloqueia (Proposal sempre precisa de
+ *    Client, mesmo a "avulsa" criada direto na lista de Propostas).
+ */
+export async function assertProposalQualification(input: {
+  tenantId: string;
+  space: string;
+  dealId?: string | null;
+  clientId?: string | null;
+}): Promise<void> {
+  const { tenantId, space } = input;
+  const dealId = input.dealId || null;
+  const suppliedClientId = input.clientId || null;
+
+  let resolvedClientId: string;
+
+  if (dealId) {
+    const deal = await prisma.deal.findFirst({
+      where: { id: dealId, tenantId, space, deletedAt: null },
+      select: { clientId: true },
+    });
+    if (!deal) throw new NotFoundError("Negócio não encontrado.");
+    if (!deal.clientId) {
+      throw new BadRequestError(
+        "Este negócio não tem um cliente vinculado. Vincule um cliente antes de gerar a proposta.",
+      );
+    }
+    if (suppliedClientId && suppliedClientId !== deal.clientId) {
+      throw new BadRequestError(
+        "O cliente informado não corresponde ao cliente vinculado a este negócio.",
+      );
+    }
+    resolvedClientId = deal.clientId;
+  } else if (suppliedClientId) {
+    resolvedClientId = suppliedClientId;
+  } else {
+    throw new BadRequestError(
+      "Não é possível gerar uma proposta sem cliente vinculado.",
+    );
+  }
+
+  const client = await prisma.client.findFirst({
+    where: { id: resolvedClientId, tenantId, space, deletedAt: null },
+    select: {
+      personType: true,
+      cpfCnpj: true,
+      companyName: true,
+      email: true,
+      whatsapp: true,
+      contactName: true,
+    },
+  });
+  if (!client) throw new NotFoundError("Cliente não encontrado.");
+
+  const result = computeClientQualification(client);
+  if (!result.qualified) {
+    const labels = result.missing
+      .filter((f) => f !== "client")
+      .map((f) => QUALIFICATION_FIELD_LABELS[f]);
+    throw new BadRequestError(
+      `Cliente com cadastro incompleto para gerar proposta: ${labels.join(", ")}.`,
+    );
+  }
+}
 
 /**
  * Deriva o `clientId` a partir do negócio (CRM) quando a proposta está
@@ -611,6 +691,16 @@ export async function createProposal(
   const total = computeTotal(items, input.discount ?? null);
   const clientId = (await resolveClientId(input)) ?? null;
   await assertClientNotBlocked(clientId);
+  // Qualificação (financial ≠ cadastral — nunca fundir as duas checagens):
+  // usa os campos CRUS do input (dealId/clientId), não o `clientId` já
+  // resolvido acima — só assim dá pra detectar um conflito real entre os
+  // dois (resolveClientId silenciosamente prioriza o do Deal).
+  await assertProposalQualification({
+    tenantId: TENANT_ID,
+    space,
+    dealId: input.dealId,
+    clientId: input.clientId,
+  });
   assertBillingPlanState({
     billingPlanVersion: input.billingPlanVersion,
     contractTermMonths: input.contractTermMonths,
@@ -1450,6 +1540,15 @@ export async function createProposalFromQuote(
   const result = await simulate(input.sim);
   const clientId = input.sim.clientId ?? null;
   await assertClientNotBlocked(clientId);
+  // `space` já reflete corretamente sessão humana (painel) OU o override
+  // explícito da rota de máquina (N8N) — nunca depende de cookie/sessão
+  // pra funcionar nos dois contextos (§4).
+  await assertProposalQualification({
+    tenantId: TENANT_ID,
+    space,
+    dealId: input.dealId,
+    clientId: input.sim.clientId,
+  });
 
   const item: ProposalItem = {
     kind: "service",

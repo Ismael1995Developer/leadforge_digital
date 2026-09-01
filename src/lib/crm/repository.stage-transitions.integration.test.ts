@@ -3,11 +3,14 @@
  * exceção documentada nos demais `*.integration.test.ts` do projeto.
  *
  * Cobre `concludeDiagnosis`/`concludeQualification` (PR 5, §7/§8) e a
- * proteção contra bypass via DnD direto em `moveDeal` (§9): nenhum caminho
- * (ação dedicada, API, arrastar card) consegue entrar em Qualificação sem
- * Diagnóstico 11/11, nem em Negociação sem Client qualificado. Cobre
- * também concorrência real (Promise.all contra Postgres, sem mock) — duas
- * chamadas simultâneas nunca duplicam a transição nem o evento.
+ * proteção contra bypass via DnD direto em `moveDeal` (revisão final #253,
+ * item 3): entrar em Qualificação ou Negociação por `moveDeal` é bloqueio
+ * CATEGÓRICO (nunca uma segunda validação) — só as ações dedicadas garantem
+ * lock+idempotência+evento, então arrastar o card é rejeitado mesmo quando
+ * o Diagnóstico está 11/11 ou o Client está qualificado. Reordenar dentro
+ * da MESMA coluna continua permitido. Cobre também concorrência real
+ * (Promise.all contra Postgres, sem mock) — duas chamadas simultâneas nunca
+ * duplicam a transição nem o evento.
  */
 
 import { randomUUID } from "crypto";
@@ -273,8 +276,8 @@ describe("concludeQualification (PR 5, §8)", () => {
   });
 });
 
-describe("proteção contra bypass via DnD direto (moveDeal, §9)", () => {
-  it("5. moveDeal direto (simulando drag-and-drop) rejeita entrar em Qualificação com Diagnóstico incompleto", async () => {
+describe("proteção contra bypass via DnD direto (moveDeal, §9 / revisão final #253 item 3)", () => {
+  it("5. moveDeal direto (drag-and-drop) rejeita entrar em Qualificação MESMO com Diagnóstico 11/11 — só a ação dedicada pode fazer essa transição", async () => {
     const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
     useTenant(tenantId);
     const { stages } = await setupPipeline(tenantId);
@@ -286,21 +289,30 @@ describe("proteção contra bypass via DnD direto (moveDeal, §9)", () => {
       diagnostico.id,
       diagnostico.pipelineId,
       diagnostico.category,
-      { commercialDiagnosis: null },
+      { commercialDiagnosis: COMPLETE_DIAGNOSIS },
     );
 
     await expect(moveDeal(deal.id, qualificacao.id, 0)).rejects.toThrow(
-      /Diagnóstico comercial precisa estar concluído/,
+      /Concluir Diagnóstico/,
     );
+
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(after.stageId).toBe(diagnostico.id); // não moveu, mesmo qualificando
+
+    // A ação dedicada, com o MESMO Deal, continua funcionando normalmente.
+    const result = await concludeDiagnosis(deal.id);
+    expect(result.moved).toBe(true);
   });
 
-  it("5b. moveDeal direto rejeita entrar em Negociação com Client incompleto", async () => {
+  it("5b. moveDeal direto rejeita entrar em Negociação MESMO com Client qualificado — só a ação dedicada pode fazer essa transição, e nenhum evento qualification_completed nasce da tentativa", async () => {
     const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
     useTenant(tenantId);
     const { stages } = await setupPipeline(tenantId);
     const qualificacao = stages.get("qualificacao")!;
     const negociacao = stages.get("negociacao")!;
-    const client = await createIncompleteClient(tenantId, "marketing");
+    const client = await createQualifiedClient(tenantId, "marketing");
     const deal = await createDealAtStage(
       tenantId,
       "marketing",
@@ -311,8 +323,78 @@ describe("proteção contra bypass via DnD direto (moveDeal, §9)", () => {
     );
 
     await expect(moveDeal(deal.id, negociacao.id, 0)).rejects.toThrow(
-      /cadastro incompleto/,
+      /Concluir Qualificação/,
     );
+
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(after.stageId).toBe(qualificacao.id); // não moveu, mesmo qualificando
+
+    const completedEvents = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.qualification_completed" },
+    });
+    expect(completedEvents).toHaveLength(0); // evento só nasce pela ação controlada
+
+    // A ação dedicada, com o MESMO Deal, continua funcionando normalmente.
+    const result = await concludeQualification(deal.id);
+    expect(result.moved).toBe(true);
+  });
+
+  it("5d. reordenar dentro da MESMA coluna Qualificação continua permitido (não é uma transição de etapa)", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const { stages } = await setupPipeline(tenantId);
+    const qualificacao = stages.get("qualificacao")!;
+    const dealA = await createDealAtStage(
+      tenantId,
+      "marketing",
+      qualificacao.id,
+      qualificacao.pipelineId,
+      qualificacao.category,
+    );
+    await createDealAtStage(
+      tenantId,
+      "marketing",
+      qualificacao.id,
+      qualificacao.pipelineId,
+      qualificacao.category,
+    );
+
+    await expect(
+      moveDeal(dealA.id, qualificacao.id, 1),
+    ).resolves.toBeUndefined();
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: dealA.id },
+    });
+    expect(after.stageId).toBe(qualificacao.id); // continua na mesma etapa
+  });
+
+  it("5e. reordenar dentro da MESMA coluna Negociação continua permitido (não é uma transição de etapa)", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const { stages } = await setupPipeline(tenantId);
+    const negociacao = stages.get("negociacao")!;
+    const dealA = await createDealAtStage(
+      tenantId,
+      "marketing",
+      negociacao.id,
+      negociacao.pipelineId,
+      negociacao.category,
+    );
+    await createDealAtStage(
+      tenantId,
+      "marketing",
+      negociacao.id,
+      negociacao.pipelineId,
+      negociacao.category,
+    );
+
+    await expect(moveDeal(dealA.id, negociacao.id, 1)).resolves.toBeUndefined();
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: dealA.id },
+    });
+    expect(after.stageId).toBe(negociacao.id); // continua na mesma etapa
   });
 
   it("5c. moveDeal continua funcionando normalmente entre etapas sem regra especial (ex.: Abordagem → Diagnóstico)", async () => {

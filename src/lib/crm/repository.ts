@@ -603,12 +603,27 @@ export async function moveDeal(
     );
   }
 
-  // PR 5 (§9): mesma invariante da ação server-controlled dedicada — o DnD
-  // não pode contornar "Diagnóstico concluído antes de Qualificação" nem
-  // "Cliente qualificado antes de Negociação". Só roda quando a etapa alvo
-  // muda de fato (redundante-mas-barato se `stageId` já for igual).
+  // PR 5 (revisão final #253, item 3): Qualificação e Negociação são
+  // transições SERVER-CONTROLLED — só `concludeDiagnosis`/
+  // `concludeQualification` podem movê-las pra lá, porque só essas ações
+  // garantem lock+idempotência+o evento `deal.qualification_completed`.
+  // Validar o mesmo critério aqui (Diagnóstico 11/11 / Client qualificado)
+  // não bastaria: o card arrastado passaria pela validação mas contornaria
+  // lock/evento/idempotência mesmo assim — por isso é bloqueio categórico,
+  // nunca uma segunda checagem. Só se aplica quando a etapa MUDA de fato —
+  // reordenar dentro da MESMA coluna (Qualificação ou Negociação) continua
+  // permitido, assim como toda outra transição de etapa por DnD.
   if (moved.stageId !== stageId) {
-    await assertCanEnterStage(targetStage.slug, moved, tenantId, space);
+    if (targetStage.slug === "qualificacao") {
+      throw new BadRequestError(
+        'Não é possível mover este negócio direto para Qualificação arrastando o card. Use a ação "Concluir Diagnóstico".',
+      );
+    }
+    if (targetStage.slug === "negociacao") {
+      throw new BadRequestError(
+        'Não é possível mover este negócio direto para Negociação arrastando o card. Use a ação "Concluir Qualificação".',
+      );
+    }
   }
 
   const others = await prisma.deal.findMany({

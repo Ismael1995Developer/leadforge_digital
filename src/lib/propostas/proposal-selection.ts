@@ -49,10 +49,14 @@ export interface CanonicalProposalResult<T> {
  * 2. Múltiplas ACCEPTED/COMPLETED (dado legado — não deve mais acontecer
  *    daqui pra frente): só desempata se exatamente uma estiver
  *    `isCurrent`; senão, ambíguo/fail-closed.
- * 3. Sem nenhuma ACCEPTED/COMPLETED: a que estiver `isCurrent` (no máximo
- *    uma, garantido no repositório) — 2+ flagadas por inconsistência de
- *    dado também cai em ambíguo/fail-closed.
- * 4. Nenhuma flagada: havendo exatamente UMA proposta não-terminal
+ * 3. Sem nenhuma ACCEPTED/COMPLETED: a que estiver `isCurrent` E ainda for
+ *    NÃO-TERMINAL (no máximo uma, garantido no repositório) — 2+ flagadas
+ *    por inconsistência de dado também cai em ambíguo/fail-closed. Uma
+ *    proposta flagada que virou REJECTED/EXPIRED/CANCELLED nunca conta
+ *    aqui (achado do revisor automático, PR #260): nada no repositório
+ *    limpa `isCurrent` numa transição negativa, então sem este filtro uma
+ *    proposta morta continuaria "vencendo" pra sempre.
+ * 4. Nenhuma flagada elegível: havendo exatamente UMA proposta não-terminal
  *    (DRAFT/SENT/VIEWED), ela é a atual — cobre de graça todo Deal com
  *    proposta única, sem exigir backfill de migration.
  * 5. Zero proposals, ou 2+ não-terminais sem flag — sem canônica; só é
@@ -75,7 +79,9 @@ export function deriveCanonicalProposal<T extends CanonicalProposalCandidate>(
     return { proposal: null, ambiguous: true };
   }
 
-  const flaggedCurrent = proposals.filter((p) => p.isCurrent);
+  const flaggedCurrent = proposals.filter(
+    (p) => p.isCurrent && isNonTerminal(p.status),
+  );
   if (flaggedCurrent.length === 1) {
     return { proposal: flaggedCurrent[0], ambiguous: false };
   }

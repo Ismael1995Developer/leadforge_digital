@@ -718,25 +718,33 @@ export async function completeProposalAfterSignature(
   });
   if (proposal.dealId) {
     // PR 6 (decisão 3): COMPLETED é a continuação natural de ACCEPTED —
-    // mesma consistência do flag `isCurrent` (ver updateProposal).
-    await prisma.$transaction(
-      async (tx) => {
-        await acquireProposalCurrentLock(
-          tx,
-          proposal.tenantId,
-          space,
-          proposal.dealId!,
-        );
-        await setCurrentProposal(
-          tx,
-          proposal.tenantId,
-          space,
-          proposal.dealId!,
-          proposalId,
-        );
-      },
-      { timeout: 15_000 },
-    );
+    // mesma consistência do flag `isCurrent` (ver updateProposal). Engolido
+    // de propósito (mesmo motivo do achado do revisor automático em
+    // updateProposal, PR #260): o status já está commitado como COMPLETED
+    // — este bookkeeping secundário nunca pode impedir o evento de
+    // conclusão de ser registrado.
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          await acquireProposalCurrentLock(
+            tx,
+            proposal.tenantId,
+            space,
+            proposal.dealId!,
+          );
+          await setCurrentProposal(
+            tx,
+            proposal.tenantId,
+            space,
+            proposal.dealId!,
+            proposalId,
+          );
+        },
+        { timeout: 15_000 },
+      );
+    } catch {
+      // engolido de propósito — ver comentário acima.
+    }
   }
   await logCommercialEvent({
     space,
@@ -978,6 +986,18 @@ export async function updateProposal(
   const existing = await getProposal(id, space);
   if (!existing) throw new NotFoundError("Proposta não encontrada");
 
+  // PR 6 (achado do revisor automático, item P2): reatribuir `dealId` por
+  // PATCH carregava o `isCurrent` antigo pro Deal de destino sem reconciliar
+  // nenhum dos dois grupos — podia deixar o destino com 2 propostas
+  // `isCurrent` (ambíguo) e a origem sem nenhuma. `newDealId` normaliza
+  // igual ao resto da função (`"" `→ null); `dealIdChanging` só é true
+  // quando o PATCH realmente muda o vínculo (nunca em edições que não
+  // tocam `dealId`).
+  const newDealId =
+    input.dealId === undefined ? undefined : input.dealId || null;
+  const dealIdChanging =
+    newDealId !== undefined && newDealId !== existing.dealId;
+
   // Re-snapshot dos itens só quando a seleção é enviada.
   const reselect = input.items !== undefined;
   const items = reselect ? await snapshot(input.items, space) : existing.items;
@@ -1046,6 +1066,10 @@ export async function updateProposal(
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(clientId !== undefined ? { clientId } : {}),
     ...(input.dealId !== undefined ? { dealId: input.dealId || null } : {}),
+    // PR 6: qualquer mudança REAL de dealId nunca carrega `isCurrent` de um
+    // grupo pro outro — zera aqui; se o destino for um Deal novo e ficar
+    // sozinha lá, o bloco depois da escrita principal promove de volta.
+    ...(dealIdChanging ? { isCurrent: false } : {}),
     ...(input.discount !== undefined ? { discount: input.discount } : {}),
     ...(input.billingCadence !== undefined
       ? { billingCadence: input.billingCadence ?? null }
@@ -1124,6 +1148,45 @@ export async function updateProposal(
   const dto = toProposalDTO(p);
   if (materialChange) await recordVersion(dto, userId);
 
+  if (dealIdChanging && newDealId) {
+    // PR 6: acabou de ser vinculada a um Deal novo (zerada acima) — se essa
+    // é a ÚNICA proposta desse Deal, promove a atual (mesmo idioma de
+    // `createProposal`). Engolido de propósito: o PATCH principal já
+    // commitou; este bookkeeping nunca pode derrubar uma edição que já deu
+    // certo.
+    try {
+      const promoted = await prisma.$transaction(
+        async (tx) => {
+          await acquireProposalCurrentLock(tx, dto.tenantId, space, newDealId);
+          const othersCount = await tx.proposal.count({
+            where: {
+              dealId: newDealId,
+              tenantId: dto.tenantId,
+              space,
+              deletedAt: null,
+              id: { not: dto.id },
+            },
+          });
+          if (othersCount === 0) {
+            await setCurrentProposal(
+              tx,
+              dto.tenantId,
+              space,
+              newDealId,
+              dto.id,
+            );
+            return true;
+          }
+          return false;
+        },
+        { timeout: 15_000 },
+      );
+      if (promoted) dto.isCurrent = true;
+    } catch {
+      // engolido de propósito — ver comentário acima.
+    }
+  }
+
   const becameSent = existing.status !== "SENT" && dto.status === "SENT";
   if (becameSent) {
     await createProposalFollowUps(dto.id, { userId });
@@ -1172,15 +1235,34 @@ export async function updateProposal(
     // PR 6 (decisão 3): ACCEPTED também vira `isCurrent` — a derivação
     // (deriveCanonicalProposal) já faz ACCEPTED vencer sempre, mas manter
     // o flag consistente evita depender só da derivação em quem futuramente
-    // ler `isCurrent` direto.
-    await prisma.$transaction(
-      async (tx) => {
-        await acquireProposalCurrentLock(tx, dto.tenantId, space, dto.dealId!);
-        await setCurrentProposal(tx, dto.tenantId, space, dto.dealId!, dto.id);
-      },
-      { timeout: 15_000 },
-    );
-    dto.isCurrent = true; // reflete o side effect acima no objeto devolvido
+    // ler `isCurrent` direto. Engolido de propósito (achado do revisor
+    // automático, PR #260): o aceite em si JÁ está commitado como ACCEPTED
+    // neste ponto — se este bookkeeping secundário falhar/der timeout, ele
+    // nunca pode impedir `handleProposalAccepted` de gerar a fatura/
+    // contrato do aceite público já efetivado pelo cliente.
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          await acquireProposalCurrentLock(
+            tx,
+            dto.tenantId,
+            space,
+            dto.dealId!,
+          );
+          await setCurrentProposal(
+            tx,
+            dto.tenantId,
+            space,
+            dto.dealId!,
+            dto.id,
+          );
+        },
+        { timeout: 15_000 },
+      );
+      dto.isCurrent = true; // reflete o side effect acima no objeto devolvido
+    } catch {
+      // engolido de propósito — ver comentário acima.
+    }
   }
   const contractWarning = becameAccepted
     ? await handleProposalAccepted(dto, space, userId)

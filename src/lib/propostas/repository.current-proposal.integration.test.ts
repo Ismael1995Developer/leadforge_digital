@@ -359,3 +359,84 @@ describe("resolveClientId — fix de escopo/gate ausente em updateProposal (PR 6
     expect(updated.clientId).toBe(otherClient.id);
   });
 });
+
+describe("isCurrent — reconciliação ao reatribuir dealId por PATCH (achado do revisor automático, PR #260 — item P2)", () => {
+  it("11. reatribuída pra um Deal NOVO onde é a única: zera na origem, promove no destino", async () => {
+    const clientA = await createQualifiedClient("leadforge", "marketing");
+    const dealA = await createTestDeal("leadforge", "marketing", clientA.id);
+    const proposal = await createProposal({
+      title: "Só do Deal A",
+      dealId: dealA.id,
+      items: [],
+    });
+    proposalIds.push(proposal.id);
+    expect(proposal.isCurrent).toBe(true); // 1ª (e única) do Deal A
+
+    const clientB = await createQualifiedClient("leadforge", "marketing");
+    const dealB = await createTestDeal("leadforge", "marketing", clientB.id);
+
+    const updated = await updateProposal(
+      proposal.id,
+      { dealId: dealB.id },
+      undefined,
+      "marketing",
+    );
+    expect(updated.isCurrent).toBe(true); // sozinha no destino, promovida
+    expect(updated.dealId).toBe(dealB.id);
+  });
+
+  it("12. reatribuída pra um Deal que JÁ TEM uma atual: NÃO vira atual sozinha, e a do destino não é desmarcada (nunca ambíguo)", async () => {
+    const clientA = await createQualifiedClient("leadforge", "marketing");
+    const dealA = await createTestDeal("leadforge", "marketing", clientA.id);
+    const proposal = await createProposal({
+      title: "Vinda do Deal A",
+      dealId: dealA.id,
+      items: [],
+    });
+    proposalIds.push(proposal.id);
+
+    const clientB = await createQualifiedClient("leadforge", "marketing");
+    const dealB = await createTestDeal("leadforge", "marketing", clientB.id);
+    const existingCurrentAtB = await createProposal({
+      title: "Já atual no Deal B",
+      dealId: dealB.id,
+      items: [],
+    });
+    proposalIds.push(existingCurrentAtB.id);
+    expect(existingCurrentAtB.isCurrent).toBe(true);
+
+    const updated = await updateProposal(
+      proposal.id,
+      { dealId: dealB.id },
+      undefined,
+      "marketing",
+    );
+    expect(updated.isCurrent).toBe(false); // não promovida — Deal B já tem uma
+
+    const reloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: existingCurrentAtB.id },
+    });
+    expect(reloaded.isCurrent).toBe(true); // intocada — nunca 2 no mesmo Deal
+  });
+
+  it("13. limpar o dealId (dealId: '') de uma proposta que era atual: isCurrent vira false (sem grupo pra pertencer)", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const deal = await createTestDeal("leadforge", "marketing", client.id);
+    const proposal = await createProposal({
+      title: "Vai virar avulsa",
+      dealId: deal.id,
+      items: [],
+    });
+    proposalIds.push(proposal.id);
+    expect(proposal.isCurrent).toBe(true);
+
+    const otherClient = await createQualifiedClient("leadforge", "marketing");
+    const updated = await updateProposal(
+      proposal.id,
+      { dealId: "", clientId: otherClient.id },
+      undefined,
+      "marketing",
+    );
+    expect(updated.isCurrent).toBe(false);
+  });
+});

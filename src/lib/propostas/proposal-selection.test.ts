@@ -51,6 +51,20 @@ describe("deriveCanonicalProposal", () => {
     expect(result.ambiguous).toBe(true);
   });
 
+  it("proposta flagada isCurrent mas já REJECTED/EXPIRED/CANCELLED nunca vence (achado do revisor automático, PR #260 — nada limpa o flag numa transição negativa)", () => {
+    const deadButFlagged = p("1", "REJECTED", true);
+    const replacement = p("2", "DRAFT");
+    const result = deriveCanonicalProposal([deadButFlagged, replacement]);
+    // a flag morta é ignorada; cai pra regra 4 (única não-terminal restante).
+    expect(result).toEqual({ proposal: replacement, ambiguous: false });
+  });
+
+  it("proposta flagada isCurrent mas EXPIRED, sem nenhuma outra não-terminal: nenhuma canônica (não 'ambígua', só nenhuma elegível)", () => {
+    const deadButFlagged = p("1", "EXPIRED", true);
+    const result = deriveCanonicalProposal([deadButFlagged]);
+    expect(result).toEqual({ proposal: null, ambiguous: false });
+  });
+
   it("2+ não-terminais, uma flagada isCurrent: essa vence (desempate)", () => {
     const a = p("1", "DRAFT");
     const b = p("2", "SENT", true);

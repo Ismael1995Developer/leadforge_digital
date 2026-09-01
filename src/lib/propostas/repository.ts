@@ -66,6 +66,7 @@ import {
   validateProposalBillingPlanState,
 } from "./billing-plan";
 import { parseCommercialTermsV2 } from "./commercial-terms";
+import { deriveCanonicalProposal } from "./proposal-selection";
 
 const TENANT_ID = "leadforge";
 
@@ -290,6 +291,12 @@ async function setCurrentProposal(
   });
 }
 
+/** Máximo de tentativas ao perseguir o `dealId` real de uma Proposal sob
+ *  lock (ver `setProposalAsCurrent`) — reatribuição de `dealId` é uma ação
+ *  administrativa rara, não um caminho quente; 3 tentativas é folga ampla
+ *  pra uma corrida que só existe numa janela de milissegundos. */
+const SET_CURRENT_MAX_LOCK_ATTEMPTS = 3;
+
 /**
  * Ação explícita "Definir como atual" (PR 6, decisão 9) — só deve aparecer
  * na UI quando há ambiguidade real (`deriveCanonicalProposal` devolveu
@@ -297,46 +304,119 @@ async function setCurrentProposal(
  * legado com múltiplas ACCEPTED/COMPLETED sem nenhuma flagada. Nunca
  * decide sozinha por status/data — só resolve manualmente um estado que a
  * derivação já não conseguiu resolver sozinha.
+ *
+ * Revisão final #260 (blocker 2): a UI só oferece o botão quando ambíguo,
+ * mas a REGRA em si mora aqui, sob lock — nunca confia num snapshot lido
+ * antes dele para `dealId`/`status`/`isCurrent`. `initial` abaixo serve só
+ * pra achar QUAL dealId travar primeiro; toda decisão (ambiguidade, status
+ * elegível, quem entra/sai do flag) usa a releitura `fresh` feita DENTRO
+ * da transação, sob o lock.
+ *
+ * Corrida Deal A/Deal B (revisão final #260, item 3): se o `dealId` da
+ * Proposal mudar entre a leitura inicial (sem lock) e o lock ser
+ * adquirido — outra requisição reatribuiu a Proposal pra um Deal
+ * diferente nesse meio-tempo — o lock que pegamos protege o GRUPO ERRADO
+ * (o Deal antigo). Detectado comparando `fresh.dealId` com a chave que
+ * travamos: se divergir, a transação não escreve nada e devolve o dealId
+ * certo pra tentar de novo, agora travando o grupo que realmente importa.
  */
 export async function setProposalAsCurrent(
   proposalId: string,
   spaceOverride?: SpaceId,
 ): Promise<ProposalDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
-  const proposal = await getProposal(proposalId, space);
-  if (!proposal) throw new NotFoundError("Proposta não encontrada");
-  if (!proposal.dealId) {
+  const initial = await getProposal(proposalId, space);
+  if (!initial) throw new NotFoundError("Proposta não encontrada");
+  if (!initial.dealId) {
     throw new BadRequestError(
       "Esta proposta não está vinculada a um negócio — não há ambiguidade a resolver.",
     );
   }
-  if (["REJECTED", "EXPIRED", "CANCELLED"].includes(proposal.status)) {
-    throw new BadRequestError(
-      "Uma proposta recusada, expirada ou cancelada não pode ser definida como atual.",
+
+  let dealIdToLock = initial.dealId;
+  for (let attempt = 0; attempt < SET_CURRENT_MAX_LOCK_ATTEMPTS; attempt++) {
+    const result = await prisma.$transaction(
+      async (tx) => {
+        await acquireProposalCurrentLock(
+          tx,
+          initial.tenantId,
+          space,
+          dealIdToLock,
+        );
+
+        const fresh = await tx.proposal.findFirst({
+          where: {
+            id: proposalId,
+            tenantId: initial.tenantId,
+            space,
+            deletedAt: null,
+          },
+        });
+        if (!fresh) throw new NotFoundError("Proposta não encontrada");
+        if (!fresh.dealId) {
+          throw new BadRequestError(
+            "Esta proposta não está vinculada a um negócio — não há ambiguidade a resolver.",
+          );
+        }
+        if (fresh.dealId !== dealIdToLock) {
+          // O lock adquirido é do grupo ERRADO (dealId mudou concorrentemente
+          // entre a leitura inicial e agora) — não decide nada sob um lock
+          // que não protege o grupo certo, só sinaliza a chave real pra
+          // tentar de novo.
+          return { retryWith: fresh.dealId as string | null };
+        }
+        if (
+          fresh.status === "REJECTED" ||
+          fresh.status === "EXPIRED" ||
+          fresh.status === "CANCELLED"
+        ) {
+          throw new BadRequestError(
+            "Uma proposta recusada, expirada ou cancelada não pode ser definida como atual.",
+          );
+        }
+
+        const siblings = await tx.proposal.findMany({
+          where: {
+            dealId: fresh.dealId,
+            tenantId: initial.tenantId,
+            space,
+            deletedAt: null,
+          },
+          select: { id: true, status: true, isCurrent: true },
+        });
+        const { ambiguous } = deriveCanonicalProposal(siblings);
+        if (!ambiguous) {
+          throw new BadRequestError(
+            "Este negócio já possui uma proposta atual definida.",
+          );
+        }
+
+        await setCurrentProposal(
+          tx,
+          initial.tenantId,
+          space,
+          fresh.dealId,
+          fresh.id,
+        );
+        return { retryWith: null };
+      },
+      { timeout: 15_000 },
     );
+
+    if (result.retryWith === null) {
+      const updated = await getProposal(proposalId, space);
+      return updated!;
+    }
+    if (!result.retryWith) {
+      throw new BadRequestError(
+        "Esta proposta não está mais vinculada a um negócio — não há ambiguidade a resolver.",
+      );
+    }
+    dealIdToLock = result.retryWith;
   }
-
-  await prisma.$transaction(
-    async (tx) => {
-      await acquireProposalCurrentLock(
-        tx,
-        proposal.tenantId,
-        space,
-        proposal.dealId!,
-      );
-      await setCurrentProposal(
-        tx,
-        proposal.tenantId,
-        space,
-        proposal.dealId!,
-        proposal.id,
-      );
-    },
-    { timeout: 15_000 },
+  throw new BadRequestError(
+    "Não foi possível confirmar o negócio desta proposta — tente novamente.",
   );
-
-  const updated = await getProposal(proposalId, space);
-  return updated!;
 }
 
 /**

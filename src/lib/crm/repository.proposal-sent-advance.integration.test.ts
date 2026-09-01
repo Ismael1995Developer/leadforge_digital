@@ -25,7 +25,11 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 
 import { prisma } from "@/lib/prisma";
 import { advanceDealOnProposalSent } from "./repository";
-import { deleteStage, getDefaultPipeline } from "./pipelines/repository";
+import {
+  createPipeline,
+  deleteStage,
+  getDefaultPipeline,
+} from "./pipelines/repository";
 
 const dealIds: string[] = [];
 const proposalIds: string[] = [];
@@ -284,5 +288,86 @@ describe("advanceDealOnProposalSent — allowlist de origem por SLUG real (nunca
       where: { dealId: deal.id, type: "deal.stage_changed" },
     });
     expect(events).toHaveLength(1);
+  });
+});
+
+describe("advanceDealOnProposalSent — pipeline sempre relido sob lock (revisão final #260, blocker 1)", () => {
+  it("espaço com 2 pipelines ativas (mesmos slugs padrão): resolve 'proposta_enviada' DA PIPELINE do Deal, nunca da outra", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    const { stages: stagesA } = await setupPipeline(tenantId);
+    const pipelineB = await createPipeline(tenantId, "marketing", {
+      name: "Segunda pipeline",
+    });
+    const stagesB = new Map(pipelineB.stages.map((s) => [s.slug, s]));
+    // Confirma que as 2 pipelines têm etapas DISTINTAS com o mesmo slug —
+    // é exatamente essa ambiguidade que a resolução sob lock precisa
+    // continuar escapando mesmo depois de eliminar a leitura pré-lock.
+    expect(stagesA.get("proposta_enviada")!.id).not.toBe(
+      stagesB.get("proposta_enviada")!.id,
+    );
+
+    const diagnosticoB = stagesB.get("diagnostico")!;
+    const deal = await createDealAtStage(
+      tenantId,
+      "marketing",
+      diagnosticoB.id,
+      diagnosticoB.pipelineId,
+      diagnosticoB.category,
+    );
+    const proposal = await createSentProposal(tenantId, "marketing", deal.id);
+
+    const result = await advanceDealOnProposalSent(
+      deal.id,
+      tenantId,
+      "marketing",
+      proposal.id,
+    );
+    expect(result.moved).toBe(true);
+
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(after.stageId).toBe(stagesB.get("proposta_enviada")!.id);
+    expect(after.pipelineId).toBe(pipelineB.id);
+    expect(after.stageId).not.toBe(stagesA.get("proposta_enviada")!.id);
+  });
+
+  it("Deal.stageId aponta pra uma PipelineStage de OUTRO pipeline (dado inconsistente): fail-closed, nunca usa a stage cruzada", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    const { stages: stagesA } = await setupPipeline(tenantId);
+    const pipelineB = await createPipeline(tenantId, "marketing", {
+      name: "Segunda pipeline",
+    });
+
+    // Estado inconsistente proposital: Deal.pipelineId aponta pra B, mas
+    // Deal.stageId aponta pra uma etapa que pertence a A — nunca deveria
+    // acontecer pelo app, mas a validação sob lock precisa recusar, não
+    // "adivinhar" nenhuma das duas.
+    const diagnosticoA = stagesA.get("diagnostico")!;
+    const deal = await prisma.deal.create({
+      data: {
+        tenantId,
+        space: "marketing",
+        title: `Deal teste cross-pipeline ${randomUUID()}`,
+        pipelineId: pipelineB.id,
+        stageId: diagnosticoA.id,
+        stage: diagnosticoA.category as never,
+      },
+    });
+    dealIds.push(deal.id);
+    const proposal = await createSentProposal(tenantId, "marketing", deal.id);
+
+    const result = await advanceDealOnProposalSent(
+      deal.id,
+      tenantId,
+      "marketing",
+      proposal.id,
+    );
+    expect(result.moved).toBe(false);
+
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(after.stageId).toBe(diagnosticoA.id); // intocado
   });
 });

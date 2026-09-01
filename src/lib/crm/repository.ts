@@ -1036,6 +1036,16 @@ const ADVANCE_TO_PROPOSAL_SENT_SOURCE_SLUGS = new Set([
  * efeito colateral secundário que nunca pode derrubar o envio já
  * concluído. Mesmo idioma de lock+releitura+idempotência de
  * `concludeDiagnosis`.
+ *
+ * Revisão final #260 (blocker 1): TUDO que depende do pipeline do Deal —
+ * a validação da etapa ATUAL e a resolução do alvo `proposta_enviada` — é
+ * feito DENTRO da transação, DEPOIS do advisory lock, sempre a partir do
+ * `pipelineId` da releitura fresca (`fresh.pipelineId`). Antes, a etapa
+ * alvo era resolvida a partir de uma leitura do Deal ANTES do lock — se o
+ * Deal trocasse de pipeline entre essa leitura e o lock ser adquirido, a
+ * função podia aterrissar o Deal na "Proposta Enviada" do pipeline ERRADO
+ * (o antigo, não o atual). Sem leitura pré-lock nenhuma: a única leitura
+ * de `Deal` é a `fresh` sob o lock.
  */
 export async function advanceDealOnProposalSent(
   dealId: string,
@@ -1043,20 +1053,6 @@ export async function advanceDealOnProposalSent(
   space: string,
   proposalId: string,
 ): Promise<{ moved: boolean }> {
-  const initial = await prisma.deal.findFirst({
-    where: { id: dealId, tenantId, space, deletedAt: null },
-    select: { pipelineId: true },
-  });
-  if (!initial || !initial.pipelineId) return { moved: false };
-
-  const targetStage = await findUniqueActiveStageBySlug(
-    tenantId,
-    space,
-    "proposta_enviada",
-    initial.pipelineId,
-  );
-  if (!targetStage) return { moved: false }; // pipeline sem a etapa — no-op
-
   const outcome = await prisma.$transaction(
     async (tx) => {
       await acquireStageTransitionLock(tx, tenantId, space, dealId);
@@ -1064,19 +1060,42 @@ export async function advanceDealOnProposalSent(
       const fresh = await tx.deal.findFirst({
         where: { id: dealId, tenantId, space, deletedAt: null },
       });
-      if (!fresh || !fresh.stageId) return { moved: false as const };
-      if (fresh.stageId === targetStage.id) return { moved: false as const }; // já lá, idempotente
+      if (!fresh || !fresh.pipelineId || !fresh.stageId) {
+        return { moved: false as const };
+      }
 
-      const currentStage = await tx.pipelineStage.findUnique({
-        where: { id: fresh.stageId },
+      // Etapa ATUAL: precisa pertencer ao `fresh.pipelineId` (nunca a um
+      // pipeline diferente) — fail-closed se o `stageId` gravado no Deal
+      // não bater com o pipeline gravado nele (inconsistência de dado).
+      // Pode estar INATIVA (só precisa ser identificada, nunca aceitar
+      // Deal novo) — mesmo raciocínio de `concludeDiagnosis`.
+      const currentStage = await tx.pipelineStage.findFirst({
+        where: {
+          id: fresh.stageId,
+          pipelineId: fresh.pipelineId,
+          pipeline: { tenantId, space },
+        },
         select: { slug: true },
       });
       if (
         !currentStage ||
         !ADVANCE_TO_PROPOSAL_SENT_SOURCE_SLUGS.has(currentStage.slug)
       ) {
-        return { moved: false as const }; // etapa não elegível/desconhecida — nunca regride
+        return { moved: false as const }; // etapa não elegível/desconhecida/de outro pipeline — nunca regride
       }
+
+      // Alvo resolvido SOB o mesmo lock, com `tx` e `fresh.pipelineId` —
+      // nunca um valor calculado antes da releitura.
+      const targetStage = await findUniqueActiveStageBySlug(
+        tenantId,
+        space,
+        "proposta_enviada",
+        fresh.pipelineId,
+        undefined,
+        tx,
+      );
+      if (!targetStage) return { moved: false as const }; // pipeline sem a etapa — no-op
+      if (fresh.stageId === targetStage.id) return { moved: false as const }; // já lá, idempotente
 
       const proposals = await tx.proposal.findMany({
         where: { dealId, tenantId, space, deletedAt: null },

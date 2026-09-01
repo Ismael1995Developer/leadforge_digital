@@ -1802,7 +1802,49 @@ async function claimProposalSent(
   return claim.count === 1;
 }
 
-/** Transiciona DRAFT → SENT ao abrir o link público (idempotente). */
+/**
+ * Cálculo do timeout da transação que efetivamente manda o e-mail
+ * (`sendProposalByEmail`, revisão final PR #266, blocker 6): o transporter
+ * SMTP não usa pool (`sender.ts`) — cada `sendMail()` abre a própria
+ * conexão — então, no PIOR caso, uma única chamada paga os 3 timeouts do
+ * transporter em sequência: `connectionTimeout` (8s) + `greetingTimeout`
+ * (8s) + `socketTimeout` (15s) = 31s. `ensureEmailTransportReady` (chamado
+ * ANTES de abrir a transação) tira o `transporter.verify()` do caminho
+ * crítico — sem isso, a 1ª chamada de cada processo pagaria
+ * connectionTimeout+greetingTimeout MAIS UMA VEZ só pra verificar, antes
+ * mesmo do `sendMail()` em si começar. Somamos ~9s de folga pro advisory
+ * lock + `SELECT ... FOR UPDATE` + as poucas queries desta transação
+ * (sub-segundo em operação normal, mas podem esperar fila do pool de
+ * conexões do Prisma sob carga): 31s + 9s = 40s.
+ */
+const SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS = 40_000;
+
+/**
+ * Timeout dos DEMAIS chamadores do MESMO lock `proposal-send` (hoje só
+ * `sendProposal` — `markSentByShareToken` usa lock NÃO-bloqueante, ver
+ * abaixo) — revisão final PR #267 (P2, "timeout dos shared lock callers"):
+ * antes usavam 15s fixos, mas podem ficar presos atrás de um
+ * `sendProposalByEmail` real em andamento, que pode segurar o lock pela
+ * duração inteira de `SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS`. Um timeout
+ * MENOR que a região crítica que se pode ter que esperar derruba a
+ * transação com um erro de timeout LEGÍTIMO (não um bug) só por má
+ * calibragem — por isso deriva do mesmo valor, nunca um número solto.
+ */
+const PROPOSAL_SEND_LOCK_WAIT_TIMEOUT_MS =
+  SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS + 5_000;
+
+/** Transiciona DRAFT → SENT ao abrir o link público (idempotente).
+ *
+ *  Revisão final PR #267 (P2): usa `pg_try_advisory_xact_lock`
+ *  (NÃO-bloqueante) em vez do `pg_advisory_xact_lock` comum usado por
+ *  `sendProposal`/`sendProposalByEmail` — a página pública NUNCA deve ficar
+ *  presa esperando até `SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS` (até 40s) atrás
+ *  de um envio por e-mail em andamento pra esta MESMA Proposal. Se o lock já
+ *  estiver ocupado, devolve `null` (equivalente a "nada mudou agora") sem
+ *  tentar escrever nada — o e-mail em andamento é quem decide o resultado
+ *  final, e a próxima carga da página (ou um F5) já observa o commit dele.
+ *  Nunca deixa a Proposal presa em DRAFT por engano: o e-mail em andamento,
+ *  ao terminar, grava SENT normalmente por conta própria. */
 export async function markSentByShareToken(
   shareToken: string,
 ): Promise<ProposalDTO | null> {
@@ -1815,7 +1857,15 @@ export async function markSentByShareToken(
 
   const outcome = await prisma.$transaction(
     async (tx) => {
-      await acquireProposalSendLock(tx, TENANT_ID, space, found.id);
+      const key = `proposal-send:${TENANT_ID}:${space}:${found.id}`;
+      const lockRows = await tx.$queryRaw<
+        { locked: boolean }[]
+      >`SELECT pg_try_advisory_xact_lock(hashtext(${key})::bigint) AS locked`;
+      if (!lockRows[0]?.locked) {
+        // Lock ocupado (envio por e-mail em andamento pra esta Proposal) —
+        // não espera, não tenta claim nenhum.
+        return { dto: null, becameSent: false as const };
+      }
 
       const fresh = await tx.proposal.findFirst({
         where: { id: found.id, tenantId: TENANT_ID, space, deletedAt: null },
@@ -1898,7 +1948,12 @@ async function runProposalSentSideEffects(
  *  Revisão final PR #266 (blocker 3): agora roda sob o MESMO lock/claim de
  *  `markSentByShareToken`/`sendProposalByEmail` — 2 chamadas concorrentes
  *  (ou uma concorrendo com a abertura do link público) nunca rodam
- *  `runProposalSentSideEffects` mais de uma vez pra mesma Proposal. */
+ *  `runProposalSentSideEffects` mais de uma vez pra mesma Proposal.
+ *
+ *  Revisão final PR #267 (P2): timeout derivado de
+ *  `PROPOSAL_SEND_LOCK_WAIT_TIMEOUT_MS` — esta chamada pode ficar presa
+ *  atrás de um `sendProposalByEmail` real em andamento, então o teto nunca
+ *  pode ser menor que a região crítica que ele pode segurar. */
 export async function sendProposal(
   id: string,
   spaceOverride?: SpaceId,
@@ -1928,7 +1983,7 @@ export async function sendProposal(
       });
       return { dto: toProposalDTO(after!), becameSent: claimed };
     },
-    { timeout: 15_000 },
+    { timeout: PROPOSAL_SEND_LOCK_WAIT_TIMEOUT_MS },
   );
 
   if (outcome.becameSent) {
@@ -1956,24 +2011,56 @@ const PROPOSAL_EMAIL_SEND_ERROR =
   "Não foi possível enviar o e-mail. Tente novamente.";
 
 /**
- * Cálculo do timeout desta transação (revisão final PR #266, blocker 6): o
- * transporter SMTP não usa pool (`sender.ts`) — cada `sendMail()` abre a
- * própria conexão — então, no PIOR caso, uma única chamada paga os 3
- * timeouts do transporter em sequência: `connectionTimeout` (8s) +
- * `greetingTimeout` (8s) + `socketTimeout` (15s) = 31s. `20s` (valor
- * anterior) não é margem segura sobre isso.
- *
- * `ensureEmailTransportReady` (chamado ANTES de abrir esta transação, ver
- * `sendProposalByEmail`) tira o `transporter.verify()` do caminho crítico —
- * sem isso, a 1ª chamada de cada processo pagaria connectionTimeout+
- * greetingTimeout MAIS UMA VEZ só pra verificar, antes mesmo do `sendMail()`
- * em si começar. Somamos ~9s de folga pro advisory lock + `SELECT ... FOR
- * UPDATE` + as poucas queries desta transação (sub-segundo em operação
- * normal, mas podem esperar fila do pool de conexões do Prisma sob carga):
- * 31s + 9s = 40s — não deixa a transação indefinida, mas também não deixa
- * expirar logo depois do SMTP aceitar.
+ * Existe já um "1º e-mail confirmado pelo SMTP" pra esta Proposal? Revisão
+ * final PR #267 ("diferenciar email de send não-email") — `status` sozinho
+ * NÃO distingue "virou SENT porque um e-mail de verdade saiu" de "virou
+ * SENT pelo link público/WhatsApp/`/enviar` cru/machine-N8N, sem nenhum
+ * e-mail". Chamar sempre dentro da transação de envio, sob o mesmo
+ * lock/row lock — a checagem faz parte da decisão atômica de mandar (ou
+ * não) o e-mail.
  */
-const SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS = 40_000;
+async function hasProposalEmailSentMarker(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  proposalId: string,
+): Promise<boolean> {
+  const marker = await tx.commercialFlowEvent.findFirst({
+    where: { tenantId, proposalId, type: "proposal.email_sent" },
+    select: { id: true },
+  });
+  return marker !== null;
+}
+
+/**
+ * Grava o marcador `proposal.email_sent` DENTRO da mesma transação do envio
+ * (revisão final PR #267) — nunca via `logCommercialEvent` (que usa o
+ * client global do Prisma, fora da transação): a existência deste evento
+ * PRECISA ser atômica com o sucesso do SMTP que ela representa, porque
+ * outra chamada concorrente/posterior usa exatamente essa existência (sob
+ * o mesmo lock) pra decidir se está diante de um reenvio de verdade ou do
+ * 1º e-mail. Risco residual aceito (sem outbox): se o processo/Postgres
+ * cair ANTES do commit desta transação, nem o marcador nem SENT persistem
+ * — uma nova tentativa trata como 1º envio de novo, mesma limitação já
+ * documentada em `sendProposalByEmail`. Sem e-mail/CPF/CNPJ/telefone na
+ * mensagem.
+ */
+async function recordProposalEmailSentMarker(
+  tx: Prisma.TransactionClient,
+  dto: ProposalDTO,
+  userId?: string,
+): Promise<void> {
+  await tx.commercialFlowEvent.create({
+    data: {
+      tenantId: dto.tenantId,
+      space: dto.space,
+      type: "proposal.email_sent",
+      message: `Proposta "${dto.title}" teve o 1º e-mail aceito pelo SMTP.`,
+      dealId: dto.dealId,
+      proposalId: dto.id,
+      createdById: userId ?? null,
+    },
+  });
+}
 
 export interface SendProposalByEmailResult {
   proposal: ProposalDTO;
@@ -2001,29 +2088,51 @@ export interface SendProposalByEmailResult {
  *   status, etc.) que tente alterar `clientId`/`dealId`/`title`/`total`/
  *   `status`/`isCurrent` desta MESMA linha bloqueia até este envio terminar
  *   (commit ou rollback) — o snapshot comercial usado pelo e-mail em
- *   trânsito nunca é alterado por baixo dele.
- * - Intenção capturada ANTES de esperar o lock (`intendedResend`, leitura
- *   barata de status feita fora da transação): sem isso, 2 cliques
- *   concorrentes num DRAFT resultavam em 1 SMTP inicial + 1 SMTP "resend" —
- *   quem esperava o lock só via SENT depois que o 1º já tinha commitado, e
- *   concluía erroneamente que era um reenvio. A intenção nunca decide
- *   sozinha o que grava — a decisão real usa sempre `fresh.status`, relido
- *   SOB o lock; ela só serve pra reconhecer que "eu achava que era DRAFT,
- *   mas alguém já enviou enquanto eu esperava" é um NO-OP idempotente
- *   (nenhum 2º SMTP, nenhum evento novo), não um reenvio de verdade.
+ *   trânsito nunca é alterado por baixo dele. Efeito colateral aceito e
+ *   documentado (revisão final PR #267, item 4): `markViewedByShareToken`
+ *   (abrir o link público de uma Proposal SENT) faz um `UPDATE` comum na
+ *   MESMA linha — se isto rodar enquanto um reenvio por e-mail está em
+ *   andamento, a abertura do link espera o reenvio terminar (nunca erro,
+ *   nunca perde o VIEWED, só demora até o SMTP responder). Não redesenhado
+ *   nesta revisão por não ser uma falha real (sem deadlock, sem corrupção).
  *
- * Falha de SMTP nunca marca SENT (a escrita de status só acontece dentro do
- * branch de sucesso do claim, na mesma transação que ainda não commitou
- * nada) — e o erro devolvido é sempre `PROPOSAL_EMAIL_SEND_ERROR`, nunca o
- * texto cru do Nodemailer (blocker 8).
+ * Diferenciar e-mail de "virou SENT sem e-mail nenhum" (revisão final PR
+ * #267): `status` sozinho não diz se um e-mail já saiu — `/enviar` cru,
+ * `markSentByShareToken` (link público), o `<select>` do painel e a rota
+ * machine/N8N podem todos levar DRAFT→SENT sem nenhum SMTP. Por isso a
+ * decisão sob o lock usa o marcador transacional `proposal.email_sent`
+ * (`hasProposalEmailSentMarker`/`recordProposalEmailSentMarker`), nunca só
+ * `intendedResend`/`status`:
+ * - `fresh.status === "DRAFT"` → sempre `first_send` (1º e-mail de
+ *   verdade), independente do que a leitura pré-lock achava.
+ * - `fresh.status` SENT/VIEWED e o marcador NÃO existe → nenhum e-mail
+ *   jamais saiu (status veio de outro canal) → `first_send_late`: manda o
+ *   1º e-mail de verdade (template de 1º envio, não "reenvio"), grava o
+ *   marcador, mas NÃO repete o claim/efeitos de SENT (já rodaram no canal
+ *   que gerou o SENT).
+ * - `fresh.status` SENT/VIEWED, o marcador EXISTE, e este chamador NÃO
+ *   pretendia reenviar (`!intendedResend`, leu DRAFT antes do lock) → outra
+ *   chamada de e-mail venceu a corrida enquanto esperávamos →
+ *   `noop_duplicate`: sucesso idempotente, ZERO SMTP, ZERO evento novo.
+ * - `fresh.status` SENT/VIEWED, o marcador EXISTE, e o chamador já sabia
+ *   que era reenvio (`intendedResend`) → `resend` de verdade: manda outro
+ *   e-mail, loga `proposal.email_resent`.
+ *
+ * Falha de SMTP nunca marca SENT nem grava o marcador (a escrita só
+ * acontece dentro do branch de sucesso, na mesma transação que ainda não
+ * commitou nada) — e o erro devolvido é sempre `PROPOSAL_EMAIL_SEND_ERROR`,
+ * nunca o texto cru do Nodemailer (blocker 8).
  *
  * Risco residual conhecido e aceito (sem outbox/fila — fora de escopo): se
  * o e-mail for entregue mas o processo/Postgres falhar ANTES do commit
- * desta transação, a Proposal fica DRAFT mesmo o cliente já tendo recebido
- * o link. Não há atomicidade real entre SMTP e Postgres sem um outbox
- * persistente. Mitigação parcial: o link já funciona nesse cenário — abrir
- * a página pública aciona `markSentByShareToken`, que sozinho já corrige o
- * status pra SENT.
+ * desta transação, nem a Proposal vira SENT nem o marcador é gravado, mesmo
+ * o cliente já tendo recebido o link — uma nova tentativa trata como 1º
+ * envio de novo (podendo mandar um 2º e-mail real). Não há atomicidade real
+ * entre SMTP e Postgres sem um outbox persistente. Mitigação parcial: o
+ * link já funciona nesse cenário — abrir a página pública aciona
+ * `markSentByShareToken`, que sozinho já corrige o status pra SENT (ainda
+ * que sem o marcador `email_sent`, o que é consistente: nenhum e-mail saiu
+ * por aquele canal).
  */
 export async function sendProposalByEmail(
   id: string,
@@ -2040,7 +2149,12 @@ export async function sendProposalByEmail(
 
   // Fora da transação de propósito (blocker 6): quando o transporter ainda
   // não está cacheado no processo, isto paga o `verify()` (até
-  // connectionTimeout+greetingTimeout) SEM segurar lock/linha nenhuma.
+  // connectionTimeout+greetingTimeout) SEM segurar lock/linha nenhuma. É
+  // também, de propósito, a MESMA janela em que `/enviar`,
+  // `markSentByShareToken`, machine/N8N ou o gatilho implícito de
+  // WhatsApp/copiar link podem levar esta Proposal de DRAFT a SENT sem
+  // nenhum e-mail — por isso a decisão de "1º envio vs. reenvio" só é
+  // tomada de verdade SOB o lock, nunca aqui.
   const warmup = await ensureEmailTransportReady();
 
   const outcome = await prisma.$transaction(
@@ -2067,21 +2181,37 @@ export async function sendProposalByEmail(
         );
       }
 
-      // Blocker 4: este chamador pretendia um 1º envio (leu DRAFT antes do
-      // lock), mas ao adquirir o lock a proposta já está SENT/VIEWED — outra
-      // requisição venceu a corrida e já mandou o e-mail. Não é um reenvio
-      // real: devolve sucesso idempotente, SEM 2º SMTP, sem novo evento.
-      if (!intendedResend && isCurrentlySent) {
+      // Ver docstring da função — decide sob o lock, usando o marcador
+      // transacional, nunca só `status`/`intendedResend`.
+      let mode: "first_send" | "first_send_late" | "resend" | "noop_duplicate";
+      if (dto.status === "DRAFT") {
+        mode = "first_send";
+      } else {
+        const emailAlreadySent = await hasProposalEmailSentMarker(
+          tx,
+          TENANT_ID,
+          dto.id,
+        );
+        if (!intendedResend && emailAlreadySent) {
+          mode = "noop_duplicate";
+        } else if (emailAlreadySent) {
+          mode = "resend";
+        } else {
+          mode = "first_send_late";
+        }
+      }
+
+      if (mode === "noop_duplicate") {
+        // Outra chamada de EMAIL já confirmou o 1º envio enquanto
+        // esperávamos o lock — sucesso idempotente, ZERO SMTP.
         return {
           dto,
           sent: true as const,
-          becameSent: false as const,
-          resent: false as const,
+          mode,
           sentTo: clientEmailRow ?? undefined,
           error: undefined as string | undefined,
         };
       }
-      const isResend = isCurrentlySent;
 
       // PR 6 — só a canônica/atual do Deal pode ser enviada pelo fluxo
       // comercial normal (mesmo padrão de `advanceDealOnProposalSent`,
@@ -2114,7 +2244,7 @@ export async function sendProposalByEmail(
       }
       const email = clientEmailRow as string;
 
-      if (!isResend) {
+      if (mode === "first_send") {
         // Blocker 5: mesma validação dos demais caminhos de envio — proposta
         // financeiramente inconsistente nunca gera SMTP nem vira SENT.
         validatedBillingPlanForProposal(dto);
@@ -2138,7 +2268,10 @@ export async function sendProposalByEmail(
         total: dto.total,
         validUntil: dto.validUntil,
         link,
-        resend: isResend,
+        // Só o template de REENVIO num reenvio de verdade — `first_send_late`
+        // é, pro conteúdo, o 1º e-mail do cliente, mesmo com o status já em
+        // SENT/VIEWED por outro canal.
+        resend: mode === "resend",
       });
 
       const sendResult = warmup.ready
@@ -2148,40 +2281,38 @@ export async function sendProposalByEmail(
         return {
           dto,
           sent: false as const,
-          becameSent: false as const,
-          resent: false as const,
+          mode,
           sentTo: undefined as string | undefined,
           error: PROPOSAL_EMAIL_SEND_ERROR,
         };
       }
 
-      if (!isResend) {
-        const claimed = await claimProposalSent(tx, TENANT_ID, space, id);
-        // `claimed` é sempre esperado `true` aqui: estamos sob o MESMO lock
-        // que serializa sendProposal/markSentByShareToken/
+      if (mode === "first_send" || mode === "first_send_late") {
+        // Marcador transacional (revisão final PR #267) — grava DENTRO
+        // desta mesma transação, junto do sucesso do SMTP.
+        await recordProposalEmailSentMarker(tx, dto, opts.userId);
+      }
+
+      if (mode === "first_send") {
+        // `claimProposalSent` é sempre esperado `true` aqui: estamos sob o
+        // MESMO lock que serializa sendProposal/markSentByShareToken/
         // sendProposalByEmail (blocker 3), e acabamos de confirmar
         // `fresh.status === "DRAFT"` SOB esse lock — nada mais pôde ter
         // mudado isso no meio.
+        await claimProposalSent(tx, TENANT_ID, space, id);
         const updated = await tx.proposal.findFirst({
           where: { id, tenantId: TENANT_ID, space, deletedAt: null },
           include: includeRelations,
         });
         dto = toProposalDTO(updated!);
-        return {
-          dto,
-          sent: true as const,
-          becameSent: claimed,
-          resent: false as const,
-          sentTo: email,
-          error: undefined as string | undefined,
-        };
       }
+      // `first_send_late`: status já é SENT/VIEWED por outro canal — NÃO
+      // repete claim nem `runProposalSentSideEffects` (já rodaram lá).
 
       return {
         dto,
         sent: true as const,
-        becameSent: false as const,
-        resent: true as const,
+        mode,
         sentTo: email,
         error: undefined as string | undefined,
       };
@@ -2189,16 +2320,16 @@ export async function sendProposalByEmail(
     { timeout: SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS },
   );
 
-  if (outcome.sent && outcome.becameSent) {
-    // 1º envio real: o MESMO caminho de `sendProposal` (freeze/follow-ups/
-    // evento `proposal.sent`/avanço de stage) — nunca duplicado.
+  if (outcome.sent && outcome.mode === "first_send") {
+    // 1º envio real (proposta ainda DRAFT quando o lock foi tomado): o
+    // MESMO caminho de `sendProposal` (freeze/follow-ups/evento
+    // `proposal.sent`/avanço de stage) — nunca duplicado.
     await runProposalSentSideEffects(outcome.dto, opts.userId);
-  } else if (outcome.sent && outcome.resent) {
-    // Reenvio real: nunca repete os efeitos de SENT (já commitados no 1º
-    // envio) — só registra que um e-mail novo saiu. Sem e-mail/CPF/CNPJ/
-    // telefone na mensagem (blocker 7) — `sentTo` continua disponível pro
-    // painel autenticado no retorno da função, só não vai pra
-    // CommercialFlowEvent.
+  } else if (outcome.sent && outcome.mode === "resend") {
+    // Reenvio real: nunca repete os efeitos de SENT (já commitados antes) —
+    // só registra que um e-mail novo saiu. Sem e-mail/CPF/CNPJ/telefone na
+    // mensagem (blocker 7) — `sentTo` continua disponível pro painel
+    // autenticado no retorno da função, só não vai pra CommercialFlowEvent.
     await logCommercialEvent({
       tenantId: TENANT_ID,
       space,
@@ -2209,6 +2340,9 @@ export async function sendProposalByEmail(
       userId: opts.userId,
     });
   }
+  // "first_send_late" e "noop_duplicate" não precisam de nada pós-commit —
+  // o marcador (quando gravado) já saiu DENTRO da transação, e o status já
+  // era SENT/VIEWED por outro canal que já rodou seus próprios efeitos.
 
   return {
     proposal: outcome.dto,

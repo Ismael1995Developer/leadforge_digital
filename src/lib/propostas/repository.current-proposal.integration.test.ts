@@ -29,6 +29,7 @@ import { prisma } from "@/lib/prisma";
 import {
   completeProposalAfterSignature,
   createProposal,
+  setProposalAsCurrent,
   updateProposal,
 } from "./repository";
 
@@ -438,5 +439,76 @@ describe("isCurrent — reconciliação ao reatribuir dealId por PATCH (achado d
       "marketing",
     );
     expect(updated.isCurrent).toBe(false);
+  });
+});
+
+describe("setProposalAsCurrent — ação 'Definir como atual' (PR 6, decisão 9: só resolve ambiguidade real)", () => {
+  it("14. resolve ambiguidade: marca a escolhida, desmarca a outra", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const deal = await createTestDeal("leadforge", "marketing", client.id);
+    const a = await createProposal({
+      title: "Alternativa A",
+      dealId: deal.id,
+      items: [],
+    });
+    proposalIds.push(a.id);
+    const b = await createProposal({
+      title: "Alternativa B",
+      dealId: deal.id,
+      items: [],
+    });
+    proposalIds.push(b.id);
+    // Nenhuma das duas é canônica ainda (2ª não vira atual sozinha) — estado ambíguo.
+    expect(a.isCurrent).toBe(true);
+    expect(b.isCurrent).toBe(false);
+
+    const chosen = await setProposalAsCurrent(b.id, "marketing");
+    expect(chosen.isCurrent).toBe(true);
+
+    const aReloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: a.id },
+    });
+    expect(aReloaded.isCurrent).toBe(false);
+  });
+
+  it("15. proposta sem dealId (avulsa): rejeita — nada a desambiguar", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const avulsa = await createProposal({
+      title: "Avulsa",
+      clientId: client.id,
+      items: [],
+    });
+    proposalIds.push(avulsa.id);
+
+    await expect(setProposalAsCurrent(avulsa.id, "marketing")).rejects.toThrow(
+      /não há ambiguidade/,
+    );
+  });
+
+  it("16. proposta REJECTED: rejeita — nunca pode virar atual", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const deal = await createTestDeal("leadforge", "marketing", client.id);
+    const proposal = await createProposal({
+      title: "Vai ser recusada",
+      dealId: deal.id,
+      items: [],
+    });
+    proposalIds.push(proposal.id);
+    await updateProposal(
+      proposal.id,
+      { status: "REJECTED" },
+      undefined,
+      "marketing",
+    );
+
+    await expect(
+      setProposalAsCurrent(proposal.id, "marketing"),
+    ).rejects.toThrow(/recusada, expirada ou cancelada/);
+  });
+
+  it("17. proposta inexistente: rejeita", async () => {
+    await expect(
+      setProposalAsCurrent(`nao-existe-${randomUUID()}`, "marketing"),
+    ).rejects.toThrow(/não encontrada/);
   });
 });

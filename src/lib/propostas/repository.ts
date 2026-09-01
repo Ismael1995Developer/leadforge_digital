@@ -291,6 +291,55 @@ async function setCurrentProposal(
 }
 
 /**
+ * Ação explícita "Definir como atual" (PR 6, decisão 9) — só deve aparecer
+ * na UI quando há ambiguidade real (`deriveCanonicalProposal` devolveu
+ * `ambiguous: true`): 2+ propostas não-terminais sem vencedora, ou dado
+ * legado com múltiplas ACCEPTED/COMPLETED sem nenhuma flagada. Nunca
+ * decide sozinha por status/data — só resolve manualmente um estado que a
+ * derivação já não conseguiu resolver sozinha.
+ */
+export async function setProposalAsCurrent(
+  proposalId: string,
+  spaceOverride?: SpaceId,
+): Promise<ProposalDTO> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const proposal = await getProposal(proposalId, space);
+  if (!proposal) throw new NotFoundError("Proposta não encontrada");
+  if (!proposal.dealId) {
+    throw new BadRequestError(
+      "Esta proposta não está vinculada a um negócio — não há ambiguidade a resolver.",
+    );
+  }
+  if (["REJECTED", "EXPIRED", "CANCELLED"].includes(proposal.status)) {
+    throw new BadRequestError(
+      "Uma proposta recusada, expirada ou cancelada não pode ser definida como atual.",
+    );
+  }
+
+  await prisma.$transaction(
+    async (tx) => {
+      await acquireProposalCurrentLock(
+        tx,
+        proposal.tenantId,
+        space,
+        proposal.dealId!,
+      );
+      await setCurrentProposal(
+        tx,
+        proposal.tenantId,
+        space,
+        proposal.dealId!,
+        proposal.id,
+      );
+    },
+    { timeout: 15_000 },
+  );
+
+  const updated = await getProposal(proposalId, space);
+  return updated!;
+}
+
+/**
  * Deriva o `clientId` a partir do negócio (CRM) quando a proposta está
  * vinculada a um `dealId` — o cliente do negócio prevalece sobre um
  * `clientId` enviado à parte, mantendo os dois sempre consistentes.

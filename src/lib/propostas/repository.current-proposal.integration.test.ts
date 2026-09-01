@@ -443,24 +443,39 @@ describe("isCurrent — reconciliação ao reatribuir dealId por PATCH (achado d
 });
 
 describe("setProposalAsCurrent — ação 'Definir como atual' (PR 6, decisão 9: só resolve ambiguidade real)", () => {
-  it("14. resolve ambiguidade: marca a escolhida, desmarca a outra", async () => {
+  it("14. resolve ambiguidade REAL (2 não-terminais, nenhuma flagada): marca a escolhida, a outra continua desmarcada", async () => {
     const client = await createQualifiedClient("leadforge", "marketing");
     const deal = await createTestDeal("leadforge", "marketing", client.id);
-    const a = await createProposal({
-      title: "Alternativa A",
-      dealId: deal.id,
-      items: [],
+    // Criadas direto via prisma (não `createProposal`) pra simular o estado
+    // genuinamente ambíguo que a derivação reporta: 2 não-terminais, NENHUMA
+    // flagada isCurrent — `createProposal` sempre promove a 1ª automaticamente,
+    // então não dá pra chegar nesse estado por ele sozinho.
+    const a = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: deal.id,
+        title: "Alternativa A",
+        items: [],
+        total: 1000,
+        status: "DRAFT",
+        isCurrent: false,
+      },
     });
     proposalIds.push(a.id);
-    const b = await createProposal({
-      title: "Alternativa B",
-      dealId: deal.id,
-      items: [],
+    const b = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: deal.id,
+        title: "Alternativa B",
+        items: [],
+        total: 1200,
+        status: "SENT",
+        isCurrent: false,
+      },
     });
     proposalIds.push(b.id);
-    // Nenhuma das duas é canônica ainda (2ª não vira atual sozinha) — estado ambíguo.
-    expect(a.isCurrent).toBe(true);
-    expect(b.isCurrent).toBe(false);
 
     const chosen = await setProposalAsCurrent(b.id, "marketing");
     expect(chosen.isCurrent).toBe(true);
@@ -469,6 +484,66 @@ describe("setProposalAsCurrent — ação 'Definir como atual' (PR 6, decisão 9
       where: { id: a.id },
     });
     expect(aReloaded.isCurrent).toBe(false);
+  });
+
+  it("14b. SEM ambiguidade (uma já é canônica): rejeita — regra server-side, não confia só na UI (revisão final #260, blocker 2)", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const deal = await createTestDeal("leadforge", "marketing", client.id);
+    const a = await createProposal({
+      title: "Já é a atual",
+      dealId: deal.id,
+      items: [],
+    });
+    proposalIds.push(a.id);
+    const b = await createProposal({
+      title: "Alternativa não-atual",
+      dealId: deal.id,
+      items: [],
+    });
+    proposalIds.push(b.id);
+    expect(a.isCurrent).toBe(true); // 1ª, promovida — sem ambiguidade
+
+    await expect(setProposalAsCurrent(b.id, "marketing")).rejects.toThrow(
+      /já possui uma proposta atual/,
+    );
+    const aReloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: a.id },
+    });
+    expect(aReloaded.isCurrent).toBe(true); // intocada
+  });
+
+  it("14c. ACCEPTED canônica não pode ser substituída por POST manual", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const deal = await createTestDeal("leadforge", "marketing", client.id);
+    const accepted = await createProposal({
+      title: "Aceita",
+      dealId: deal.id,
+      items: [],
+    });
+    proposalIds.push(accepted.id);
+    await updateProposal(
+      accepted.id,
+      { status: "ACCEPTED" },
+      undefined,
+      "marketing",
+    );
+    const alternative = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: deal.id,
+        title: "Alternativa depois do aceite",
+        items: [],
+        total: 500,
+        status: "DRAFT",
+        isCurrent: false,
+      },
+    });
+    proposalIds.push(alternative.id);
+
+    await expect(
+      setProposalAsCurrent(alternative.id, "marketing"),
+    ).rejects.toThrow(/já possui uma proposta atual/);
   });
 
   it("15. proposta sem dealId (avulsa): rejeita — nada a desambiguar", async () => {
@@ -510,5 +585,121 @@ describe("setProposalAsCurrent — ação 'Definir como atual' (PR 6, decisão 9
     await expect(
       setProposalAsCurrent(`nao-existe-${randomUUID()}`, "marketing"),
     ).rejects.toThrow(/não encontrada/);
+  });
+});
+
+describe("setProposalAsCurrent — corrida Deal A/Deal B (revisão final #260, item 3)", () => {
+  it("18. Proposal reatribuída CONCORRENTEMENTE (A→B) entre a leitura inicial e o lock: nunca decide sob o lock do grupo errado, nunca limpa flags do Deal A", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const dealA = await createTestDeal("leadforge", "marketing", client.id);
+    const dealB = await createTestDeal("leadforge", "marketing", client.id);
+
+    // Proposal lida inicialmente como pertencente ao Deal A, junto de uma
+    // irmã (estado ambíguo em A — irrelevante pro resultado, só prova que
+    // o Deal A nunca é tocado).
+    const proposal = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: dealA.id,
+        title: "Proposal que vai migrar de Deal no meio do caminho",
+        items: [],
+        total: 1000,
+        status: "DRAFT",
+        isCurrent: false,
+      },
+    });
+    proposalIds.push(proposal.id);
+    const siblingInA = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: dealA.id,
+        title: "Irmã que fica no Deal A",
+        items: [],
+        total: 800,
+        status: "SENT",
+        isCurrent: false,
+      },
+    });
+    proposalIds.push(siblingInA.id);
+
+    // Deal B já tem 2 candidatas ambíguas (nenhuma flagada) — a proposta
+    // que está migrando pra lá vira uma 3ª candidata.
+    const qB1 = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: dealB.id,
+        title: "Candidata 1 do Deal B",
+        items: [],
+        total: 500,
+        status: "DRAFT",
+        isCurrent: false,
+      },
+    });
+    proposalIds.push(qB1.id);
+    const qB2 = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: dealB.id,
+        title: "Candidata 2 do Deal B",
+        items: [],
+        total: 600,
+        status: "SENT",
+        isCurrent: false,
+      },
+    });
+    proposalIds.push(qB2.id);
+
+    // Simula a corrida de forma determinística (sem sleep): assim que a
+    // leitura INICIAL (sem lock, dentro de `getProposal`) resolve, outra
+    // requisição reatribui a proposta pro Deal B — antes de
+    // `setProposalAsCurrent` conseguir adquirir qualquer lock.
+    const originalFindFirst = prisma.proposal.findFirst.bind(prisma.proposal);
+    const spy = vi.spyOn(prisma.proposal, "findFirst");
+    // Só a 1ª chamada (a leitura inicial de `setProposalAsCurrent`, sem
+    // lock) precisa do efeito colateral — a `tx.proposal.findFirst` sob
+    // lock usa um client de transação separado (nunca interceptado por
+    // este spy) e a releitura final também precisa ver o estado real, daí
+    // o fallback permanente abaixo simplesmente delegar pro original.
+    spy.mockImplementationOnce((async (args: unknown) => {
+      const result = await originalFindFirst(args as never);
+      await prisma.proposal.update({
+        where: { id: proposal.id },
+        data: { dealId: dealB.id },
+      });
+      return result;
+    }) as never);
+    spy.mockImplementation((async (args: unknown) =>
+      originalFindFirst(args as never)) as never);
+
+    try {
+      const chosen = await setProposalAsCurrent(proposal.id, "marketing");
+      expect(chosen.dealId).toBe(dealB.id);
+      expect(chosen.isCurrent).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Deal A NUNCA foi tocado — nem a irmã que ficou lá teve seu flag mexido
+    // (ela já era `false`, mas o ponto é que nenhuma escrita aconteceu no
+    // grupo de A sob o lock errado).
+    const siblingReloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: siblingInA.id },
+    });
+    expect(siblingReloaded.isCurrent).toBe(false);
+    expect(siblingReloaded.dealId).toBe(dealA.id);
+
+    // Deal B: só a proposta migrada virou atual; as 2 que já estavam lá continuam false.
+    const qB1Reloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: qB1.id },
+    });
+    const qB2Reloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: qB2.id },
+    });
+    expect(qB1Reloaded.isCurrent).toBe(false);
+    expect(qB2Reloaded.isCurrent).toBe(false);
   });
 });

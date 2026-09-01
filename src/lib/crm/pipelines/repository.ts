@@ -152,13 +152,22 @@ export async function findUniqueActiveStageBySlug(
   slug: string,
   pipelineId?: string,
   options?: { requireActiveStage?: boolean },
+  // Revisão final #260: opcional, default o client de módulo. Passar o
+  // `tx` de uma transação em andamento permite resolver a stage alvo SOB
+  // o mesmo advisory lock que releu o Deal — nunca calcular o alvo antes
+  // do lock com um `pipelineId` que pode já estar obsoleto quando o lock
+  // é finalmente adquirido (achado do revisor automático,
+  // `advanceDealOnProposalSent`). `PrismaClient` satisfaz estruturalmente
+  // `Prisma.TransactionClient` (mesmos delegates de model), então callers
+  // fora de transação continuam funcionando sem passar nada.
+  client: Prisma.TransactionClient = prisma,
 ): Promise<{
   id: string;
   pipelineId: string;
   category: PipelineStage["category"];
 } | null> {
   const requireActiveStage = options?.requireActiveStage ?? true;
-  const matches = await prisma.pipelineStage.findMany({
+  const matches = await client.pipelineStage.findMany({
     where: {
       slug,
       ...(requireActiveStage ? { active: true } : {}),

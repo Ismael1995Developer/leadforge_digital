@@ -30,6 +30,12 @@ import {
   RESPOSTA_DIAGNOSTICO_VALUES,
 } from "@/lib/crm/commercial-diagnosis";
 import type { CrmContactDTO } from "@/lib/crm/contacts/types";
+import type { ClientDTO } from "@/lib/clientes/types";
+import {
+  computeClientQualification,
+  type QualificationField,
+} from "@/lib/clientes/qualification";
+import { ClienteForm } from "@/components/panel/clientes/ClienteForm";
 import type {
   TaskDTO,
   TaskStatus,
@@ -83,6 +89,7 @@ const TABS = [
   { id: "tarefas", label: "Tarefas" },
   { id: "propostas", label: "Propostas" },
   { id: "diagnostico", label: "Diagnóstico" },
+  { id: "qualificacao", label: "Qualificação" },
   { id: "historico", label: "Histórico" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -488,7 +495,27 @@ export function DealDetail({
                 {tab === "contatos" && <ContatosTab deal={deal} />}
                 {tab === "tarefas" && <TarefasTab deal={deal} />}
                 {tab === "propostas" && <PropostasTab deal={deal} />}
-                {tab === "diagnostico" && <DiagnosticoTab dealId={deal.id} />}
+                {tab === "diagnostico" && (
+                  <DiagnosticoTab
+                    dealId={deal.id}
+                    stageSlug={deal.stageSlug}
+                    onConcluded={() => {
+                      loadDeal();
+                      onChanged();
+                    }}
+                  />
+                )}
+                {tab === "qualificacao" && (
+                  <QualificacaoTab
+                    dealId={deal.id}
+                    clientId={deal.clientId}
+                    stageSlug={deal.stageSlug}
+                    onConcluded={() => {
+                      loadDeal();
+                      onChanged();
+                    }}
+                  />
+                )}
                 {tab === "historico" && <HistoricoTab dealId={deal.id} />}
               </div>
             </>
@@ -799,7 +826,15 @@ function AllowlistChips({
   );
 }
 
-function DiagnosticoTab({ dealId }: { dealId: string }) {
+function DiagnosticoTab({
+  dealId,
+  stageSlug,
+  onConcluded,
+}: {
+  dealId: string;
+  stageSlug?: string | null;
+  onConcluded: () => void;
+}) {
   const [view, setView] = useState<DealCommercialDiagnosisView | null>(null);
   const [draft, setDraft] = useState<CommercialDiagnosis>(emptyDiagnosis());
   const [suggestedKeys, setSuggestedKeys] = useState<Set<string>>(new Set());
@@ -808,6 +843,8 @@ function DiagnosticoTab({ dealId }: { dealId: string }) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [outroCanalInput, setOutroCanalInput] = useState("");
+  const [concluding, setConcluding] = useState(false);
+  const [concludeError, setConcludeError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -919,12 +956,36 @@ function DiagnosticoTab({ dealId }: { dealId: string }) {
     }
   }
 
+  async function handleConcludeDiagnosis() {
+    setConcluding(true);
+    setConcludeError(null);
+    try {
+      const res = await fetch(
+        `/api/painel/crm/${dealId}/concluir-diagnostico`,
+        { method: "POST" },
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || "Erro ao concluir diagnóstico");
+      }
+      onConcluded();
+    } catch (e) {
+      setConcludeError(
+        e instanceof Error ? e.message : "Erro ao concluir diagnóstico",
+      );
+    } finally {
+      setConcluding(false);
+    }
+  }
+
   if (loading) {
     return <p className="text-sm text-navy-100/40">Carregando...</p>;
   }
 
   const completion = view?.completion;
   const savedUpdatedAt = view?.commercialDiagnosis?.updatedAt;
+  const canConclude =
+    stageSlug === "diagnostico" && completion?.state === "concluido";
 
   return (
     <div className="space-y-4">
@@ -1086,6 +1147,212 @@ function DiagnosticoTab({ dealId }: { dealId: string }) {
         )}
         {saveError && <span className="text-xs text-red-400">{saveError}</span>}
       </div>
+
+      {stageSlug === "diagnostico" && (
+        <div className={`${fieldCls} flex flex-wrap items-center gap-3`}>
+          <button
+            type="button"
+            disabled={!canConclude || concluding}
+            onClick={handleConcludeDiagnosis}
+            title={
+              canConclude
+                ? undefined
+                : "Preencha os 11 itens do Diagnóstico pra liberar esta ação."
+            }
+            className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {concluding ? "Concluindo..." : "Concluir Diagnóstico"}
+          </button>
+          <span className="text-xs text-navy-100/50">
+            Move o negócio para a etapa Qualificação.
+          </span>
+          {concludeError && (
+            <span className="text-xs text-red-400">{concludeError}</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------ Qualificação (PR 5) ------------------------------
+
+const QUALIFICATION_CHECKLIST: {
+  field: QualificationField;
+  label: string;
+}[] = [
+  { field: "client", label: "Cliente identificado" },
+  { field: "personType", label: "Tipo de pessoa (PF/PJ)" },
+  { field: "cpfCnpj", label: "CPF/CNPJ válido" },
+  { field: "companyName", label: "Nome/Razão social" },
+  { field: "contactName", label: "Responsável (só PJ)" },
+  { field: "email", label: "E-mail" },
+  { field: "whatsapp", label: "WhatsApp" },
+];
+
+function QualificacaoTab({
+  dealId,
+  clientId,
+  stageSlug,
+  onConcluded,
+}: {
+  dealId: string;
+  clientId: string | null;
+  stageSlug?: string | null;
+  onConcluded: () => void;
+}) {
+  const [client, setClient] = useState<ClientDTO | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [editingClient, setEditingClient] = useState(false);
+  const [concluding, setConcluding] = useState(false);
+  const [concludeError, setConcludeError] = useState<string | null>(null);
+
+  const loadClient = useCallback(async () => {
+    if (!clientId) {
+      setClient(null);
+      return;
+    }
+    const res = await fetch(`/api/painel/clientes/${clientId}`);
+    if (res.ok) {
+      const json = await res.json();
+      setClient(json.client);
+    }
+  }, [clientId]);
+
+  useEffect(() => {
+    setLoading(true);
+    loadClient().finally(() => setLoading(false));
+  }, [loadClient]);
+
+  async function handleConcludeQualification() {
+    setConcluding(true);
+    setConcludeError(null);
+    try {
+      const res = await fetch(
+        `/api/painel/crm/${dealId}/concluir-qualificacao`,
+        { method: "POST" },
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || "Erro ao concluir qualificação");
+      }
+      onConcluded();
+    } catch (e) {
+      setConcludeError(
+        e instanceof Error ? e.message : "Erro ao concluir qualificação",
+      );
+    } finally {
+      setConcluding(false);
+    }
+  }
+
+  if (loading) {
+    return <p className="text-sm text-navy-100/40">Carregando...</p>;
+  }
+
+  const result = computeClientQualification(client);
+  const visibleItems = QUALIFICATION_CHECKLIST.filter(
+    (item) =>
+      item.field === "client" ||
+      (!!client &&
+        (item.field !== "contactName" || client.personType === "PJ")),
+  );
+  const okCount = visibleItems.filter(
+    (item) => !result.missing.includes(item.field),
+  ).length;
+  const canConclude = stageSlug === "qualificacao" && result.qualified;
+
+  return (
+    <div className="space-y-4">
+      <div
+        className={`${fieldCls} flex flex-wrap items-center justify-between gap-3`}
+      >
+        <div>
+          <p className="text-sm font-semibold text-white">Qualificação</p>
+          <p className="text-xs text-navy-100/50">
+            {okCount}/{visibleItems.length} requisitos atendidos
+            {result.qualified && " · completo"}
+          </p>
+        </div>
+        <div className="h-1.5 w-32 shrink-0 overflow-hidden rounded-full bg-white/5">
+          <div
+            className="h-full rounded-full bg-orange-400 transition-all"
+            style={{ width: `${(okCount / visibleItems.length) * 100}%` }}
+          />
+        </div>
+      </div>
+
+      <DiagnosticoCard title="Checklist">
+        <div className="space-y-2">
+          {visibleItems.map((item) => {
+            const ok = !result.missing.includes(item.field);
+            return (
+              <div key={item.field} className="flex items-center gap-2 text-sm">
+                <span className={ok ? "text-emerald-400" : "text-navy-100/30"}>
+                  {ok ? "✓" : "✗"}
+                </span>
+                <span className={ok ? "text-white" : "text-navy-100/60"}>
+                  {item.label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {!client && (
+          <p className="mt-3 text-xs text-navy-100/40">
+            Vincule um cliente a este negócio (botão &ldquo;Editar&rdquo;) pra
+            iniciar a qualificação.
+          </p>
+        )}
+        {client && !result.qualified && (
+          <button
+            type="button"
+            onClick={() => setEditingClient(true)}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            Completar cadastro
+          </button>
+        )}
+      </DiagnosticoCard>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          disabled={!canConclude || concluding}
+          onClick={handleConcludeQualification}
+          title={
+            canConclude
+              ? undefined
+              : "Complete o cadastro do cliente pra liberar esta ação."
+          }
+          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {concluding ? "Concluindo..." : "Concluir Qualificação"}
+        </button>
+        <span className="text-xs text-navy-100/50">
+          Move o negócio para a etapa Negociação.
+        </span>
+        {concludeError && (
+          <span className="text-xs text-red-400">{concludeError}</span>
+        )}
+      </div>
+
+      {editingClient && client && (
+        <Modal
+          title="Completar cadastro do cliente"
+          onClose={() => setEditingClient(false)}
+        >
+          <ClienteForm
+            initial={client}
+            segments={[]}
+            onSuccess={() => {
+              setEditingClient(false);
+              loadClient();
+            }}
+            onCancel={() => setEditingClient(false)}
+          />
+        </Modal>
+      )}
     </div>
   );
 }

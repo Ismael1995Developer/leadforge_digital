@@ -19,7 +19,10 @@
 import { Prisma, type PipelineStage } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { NotFoundError } from "@/lib/api";
-import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
+import {
+  findUniqueActiveStageBySlug,
+  getDefaultPipeline,
+} from "@/lib/crm/pipelines/repository";
 import { findOrCreatePublicClient } from "@/lib/clientes/repository";
 import {
   getActiveSitePackageById,
@@ -68,32 +71,6 @@ async function findInitialStage(pipelineId: string) {
   return prisma.pipelineStage.findFirst({
     where: { pipelineId, isInitial: true },
   });
-}
-
-/**
- * Resolve uma etapa pelo slug SEM depender de `Pipeline.name` (nome é
- * editável pelo admin em Configurações > CRM > Pipelines — nunca deve virar
- * FK lógica; "Aquisição Digital" podia ser renomeado e este código pararia
- * de achar a etapa). Escopado por tenant+space+pipeline ativo, e exige
- * resultado NÃO AMBÍGUO: se mais de um pipeline ativo tiver uma etapa com
- * esse slug, falha fechado (retorna `null`, cai no fallback abaixo) em vez
- * de escolher uma arbitrariamente — mesmo princípio de "nunca heurística
- * por valor solto" já aplicado no financial gate do Deal.
- */
-async function findUniqueActiveStageBySlug(
-  tenantId: string,
-  space: string,
-  slug: string,
-): Promise<{
-  id: string;
-  pipelineId: string;
-  category: PipelineStage["category"];
-} | null> {
-  const matches = await prisma.pipelineStage.findMany({
-    where: { slug, pipeline: { tenantId, space, active: true } },
-    select: { id: true, pipelineId: true, category: true },
-  });
-  return matches.length === 1 ? matches[0] : null;
 }
 
 export async function submitSitePackageLead(

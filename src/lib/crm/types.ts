@@ -86,6 +86,11 @@ export interface DealDTO
   /** Nome/cor da etapa atual (CRM Fase 2 — pipeline configurável). */
   stageName?: string | null;
   stageColor?: string | null;
+  /** Slug estável da etapa atual (PR 5) — identificador técnico seguro pra
+   *  UI decidir ações por stage (ex.: "Concluir Diagnóstico" só aparece se
+   *  `stageSlug === "diagnostico"`). Nunca usar `stage`/categoria pra isso —
+   *  Diagnóstico e Qualificação compartilham a categoria `DIAGNOSIS`. */
+  stageSlug?: string | null;
   /** Nome do pipeline atual. */
   pipelineName?: string | null;
   /** Nome da objeção principal (quando houver). */

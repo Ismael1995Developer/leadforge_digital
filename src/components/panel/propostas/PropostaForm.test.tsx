@@ -273,6 +273,7 @@ describe("PropostaForm — construtor de serviços (Fase 9)", () => {
       paymentMethod: null,
       realizedHours: null,
       realizedCost: null,
+      isCurrent: false,
       createdById: null,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",

@@ -1752,6 +1752,13 @@ model Proposal {
   // apurado. Custo real de mão de obra = realizedHours × custo hora do snapshot.
   realizedHours                 Decimal?       @db.Decimal(8, 2)
   realizedCost                  Decimal?       @db.Decimal(12, 2)
+  // PR 6 (Proposal ↔ Deal): qual Proposal é a comercial ATUAL entre várias
+  // do mesmo Deal (alternativas/revisões/renegociações nunca são somadas).
+  // No máximo uma true por dealId, garantido no repositório (mesmo idioma
+  // de PipelineStage.isInitial) — nunca decide por "criada mais recente".
+  // ACCEPTED/COMPLETED sempre vence como canônica independente deste flag
+  // (ver deriveCanonicalProposal em lib/propostas/proposal-selection.ts).
+  isCurrent                     Boolean        @default(false)
   createdById                   String?
   createdAt                     DateTime       @default(now())
   updatedAt                     DateTime       @updatedAt
@@ -1763,6 +1770,7 @@ model Proposal {
   followUps ProposalFollowUp[]
 
   @@index([tenantId, space, status])
+  @@index([tenantId, space, dealId])
 }
 
 // Versões da proposta (§24 versionamento obrigatório): a cada mudança relevante

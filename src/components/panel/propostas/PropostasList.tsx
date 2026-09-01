@@ -9,6 +9,7 @@ import {
   PROPOSAL_STATUS_LABELS,
   type ProposalDTO,
 } from "@/lib/propostas/types";
+import { deriveCanonicalProposal } from "@/lib/propostas/proposal-selection";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import type { ComercialTabStat } from "@/lib/comercial/types";
 import { PanelPage } from "@/components/panel/PanelPage";
@@ -17,6 +18,40 @@ const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
+
+const NEGATIVE_TERMINAL_STATUSES = new Set([
+  "REJECTED",
+  "EXPIRED",
+  "CANCELLED",
+]);
+
+/**
+ * "Valor total" do KPI da lista (PR 6) — nunca soma alternativas do mesmo
+ * Deal. Exclui rejeitadas/expiradas/canceladas; das que sobram, propostas
+ * vinculadas a um Deal só contam pelo total da canônica/atual desse Deal
+ * (`deriveCanonicalProposal`) — propostas avulsas (sem `dealId`) continuam
+ * contando individualmente, já que não têm "irmãs" pra disputar o valor.
+ */
+function commercialTotal(proposals: ProposalDTO[]): number {
+  const byDeal = new Map<string, ProposalDTO[]>();
+  let avulsasTotal = 0;
+  for (const p of proposals) {
+    if (NEGATIVE_TERMINAL_STATUSES.has(p.status)) continue;
+    if (p.dealId) {
+      const group = byDeal.get(p.dealId) ?? [];
+      group.push(p);
+      byDeal.set(p.dealId, group);
+    } else {
+      avulsasTotal += p.total;
+    }
+  }
+  let dealsTotal = 0;
+  for (const group of byDeal.values()) {
+    const canonical = deriveCanonicalProposal(group).proposal;
+    if (canonical) dealsTotal += canonical.total;
+  }
+  return avulsasTotal + dealsTotal;
+}
 
 const STATUS_CLS: Record<string, string> = {
   DRAFT: "bg-white/10 text-navy-100/60",
@@ -66,7 +101,7 @@ export function PropostasList({
   useEffect(() => {
     if (loading) return;
     const accepted = proposals.filter((p) => p.status === "ACCEPTED").length;
-    const total = proposals.reduce((sum, p) => sum + p.total, 0);
+    const total = commercialTotal(proposals);
     onStatsChange?.([
       { label: "Propostas", value: String(proposals.length) },
       { label: "Aceitas", value: String(accepted) },

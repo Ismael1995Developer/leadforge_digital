@@ -25,6 +25,7 @@ import {
   type ClientQualificationInput,
 } from "@/lib/clientes/qualification";
 import { findUniqueActiveStageBySlug } from "./pipelines/repository";
+import { deriveCanonicalProposal } from "@/lib/propostas/proposal-selection";
 import {
   recommend,
   type RecommendableItem,
@@ -130,6 +131,46 @@ async function attachCatalogNames(deals: DealDTO[]): Promise<DealDTO[]> {
       ? (nameById.get(d.lossReasonId) ?? null)
       : null,
   }));
+}
+
+/**
+ * Enriquece cada DealDTO com `commercialValue` (PR 6) — o total da
+ * Proposal canônica/atual desse negócio, nunca a soma de alternativas.
+ * Batch único (`dealId: {in: ids}`), nunca uma query por Deal — mesmo
+ * princípio de `attachCatalogNames`. Só chamado hoje em `getDeal`
+ * (1 negócio por vez): listagens em lote (board/Kanban) ainda não
+ * consomem este campo, então não valia o custo de uma query extra por
+ * carregamento de board.
+ */
+async function attachCommercialValues(deals: DealDTO[]): Promise<DealDTO[]> {
+  if (deals.length === 0) return deals;
+  const ids = deals.map((d) => d.id);
+  const { tenantId, space } = deals[0];
+  const proposals = await prisma.proposal.findMany({
+    where: { dealId: { in: ids }, tenantId, space, deletedAt: null },
+    select: {
+      id: true,
+      dealId: true,
+      status: true,
+      isCurrent: true,
+      total: true,
+    },
+  });
+  const byDeal = new Map<string, typeof proposals>();
+  for (const p of proposals) {
+    if (!p.dealId) continue;
+    const list = byDeal.get(p.dealId) ?? [];
+    list.push(p);
+    byDeal.set(p.dealId, list);
+  }
+  return deals.map((d) => {
+    const group = byDeal.get(d.id);
+    const canonical = group ? deriveCanonicalProposal(group).proposal : null;
+    return {
+      ...d,
+      commercialValue: canonical ? Number(canonical.total) : null,
+    };
+  });
 }
 
 function toPrismaData(input: DealCreateInput | DealUpdateInput) {
@@ -305,7 +346,9 @@ export async function getDeal(
     include: dealInclude,
   });
   if (!d) return null;
-  const [dto] = await attachCatalogNames([toDealDTO(d)]);
+  const [dto] = await attachCommercialValues(
+    await attachCatalogNames([toDealDTO(d)]),
+  );
   return dto;
 }
 
@@ -959,6 +1002,121 @@ export async function concludeQualification(
     });
   }
   return outcome;
+}
+
+/**
+ * PR 6 (§11/§12): slugs de origem elegíveis pra avançar automaticamente pra
+ * "Proposta Enviada" quando uma Proposal do Deal é enviada — resolvido pelo
+ * SLUG REAL da etapa atual do Deal (nunca por categoria: Negociação e
+ * Renegociação compartilham `NEGOTIATION`, e só Negociação pode avançar).
+ * Slugs exatamente como semeados em `PROSPECTION_STAGE_SEED` — nunca
+ * inventados.
+ */
+const ADVANCE_TO_PROPOSAL_SENT_SOURCE_SLUGS = new Set([
+  "novo_lead",
+  "abordagem",
+  "diagnostico",
+  "qualificacao",
+  "negociacao",
+]);
+
+/**
+ * Avança o Deal pra "Proposta Enviada" quando UMA de suas Proposals é
+ * enviada (PR 6, §11) — só quando:
+ * - a etapa ATUAL do Deal (resolvida pelo `stageId` real → `PipelineStage.
+ *   slug`, nunca por categoria/`order`) está na allowlist acima;
+ * - a proposta enviada é a canônica/atual do Deal
+ *   (`deriveCanonicalProposal` — enviar uma alternativa não-primary nunca
+ *   move o Deal);
+ * - o pipeline do Deal TEM a etapa `proposta_enviada` (senão, no-op — nem
+ *   todo pipeline tem esse conceito, ex.: Aquisição Digital).
+ * Nunca lança pra casos esperados (etapa desconhecida/não elegível, sem a
+ * etapa alvo, proposta não-canônica, Deal já lá) — sempre `{moved: false}`;
+ * quem chama (`sendProposal`/`markSentByShareToken`) trata isso como
+ * efeito colateral secundário que nunca pode derrubar o envio já
+ * concluído. Mesmo idioma de lock+releitura+idempotência de
+ * `concludeDiagnosis`.
+ */
+export async function advanceDealOnProposalSent(
+  dealId: string,
+  tenantId: string,
+  space: string,
+  proposalId: string,
+): Promise<{ moved: boolean }> {
+  const initial = await prisma.deal.findFirst({
+    where: { id: dealId, tenantId, space, deletedAt: null },
+    select: { pipelineId: true },
+  });
+  if (!initial || !initial.pipelineId) return { moved: false };
+
+  const targetStage = await findUniqueActiveStageBySlug(
+    tenantId,
+    space,
+    "proposta_enviada",
+    initial.pipelineId,
+  );
+  if (!targetStage) return { moved: false }; // pipeline sem a etapa — no-op
+
+  const outcome = await prisma.$transaction(
+    async (tx) => {
+      await acquireStageTransitionLock(tx, tenantId, space, dealId);
+
+      const fresh = await tx.deal.findFirst({
+        where: { id: dealId, tenantId, space, deletedAt: null },
+      });
+      if (!fresh || !fresh.stageId) return { moved: false as const };
+      if (fresh.stageId === targetStage.id) return { moved: false as const }; // já lá, idempotente
+
+      const currentStage = await tx.pipelineStage.findUnique({
+        where: { id: fresh.stageId },
+        select: { slug: true },
+      });
+      if (
+        !currentStage ||
+        !ADVANCE_TO_PROPOSAL_SENT_SOURCE_SLUGS.has(currentStage.slug)
+      ) {
+        return { moved: false as const }; // etapa não elegível/desconhecida — nunca regride
+      }
+
+      const proposals = await tx.proposal.findMany({
+        where: { dealId, tenantId, space, deletedAt: null },
+        select: { id: true, status: true, isCurrent: true },
+      });
+      const canonical = deriveCanonicalProposal(proposals).proposal;
+      if (!canonical || canonical.id !== proposalId) {
+        return { moved: false as const }; // não é a Proposal canônica/atual — nunca move por uma alternativa
+      }
+
+      const position = await endOfColumnPosition(tx, targetStage.id);
+      await tx.deal.update({
+        where: { id: dealId },
+        data: {
+          stageId: targetStage.id,
+          pipelineId: targetStage.pipelineId,
+          stage: targetStage.category,
+          position,
+        },
+      });
+      return {
+        moved: true as const,
+        fromStageId: fresh.stageId,
+        toStageId: targetStage.id,
+      };
+    },
+    { timeout: 15_000 },
+  );
+
+  if (outcome.moved) {
+    await logCommercialEvent({
+      tenantId,
+      space,
+      type: "deal.stage_changed",
+      message: 'Etapa alterada para "Proposta Enviada" (proposta enviada).',
+      dealId,
+      metadata: { from: outcome.fromStageId, to: outcome.toStageId },
+    });
+  }
+  return { moved: outcome.moved };
 }
 
 /**

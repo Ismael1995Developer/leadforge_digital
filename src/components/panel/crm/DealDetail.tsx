@@ -51,6 +51,7 @@ import {
 } from "@/lib/tarefas/types";
 import type { ProposalDTO } from "@/lib/propostas/types";
 import { PROPOSAL_STATUS_LABELS } from "@/lib/propostas/types";
+import { deriveCanonicalProposal } from "@/lib/propostas/proposal-selection";
 import type { CommercialFlowEventDTO } from "@/lib/comercial/eventos";
 import type { SpaceId } from "@/lib/spaces/config";
 import { EnviarWhatsAppModal } from "./EnviarWhatsAppModal";
@@ -1781,22 +1782,56 @@ function CompleteFollowUpForm({
   );
 }
 
+const PROPOSAL_NEGATIVE_TERMINAL_STATUSES = new Set([
+  "REJECTED",
+  "EXPIRED",
+  "CANCELLED",
+]);
+
 function PropostasTab({ deal }: { deal: DealDTO }) {
   const [proposals, setProposals] = useState<ProposalDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [settingCurrentId, setSettingCurrentId] = useState<string | null>(null);
+  const [setCurrentError, setSetCurrentError] = useState<string | null>(null);
+
+  const fetchProposals = useCallback(() => {
+    return fetch(`/api/painel/propostas?dealId=${deal.id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setProposals(j?.proposals ?? []));
+  }, [deal.id]);
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/painel/propostas?dealId=${deal.id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (active) setProposals(j?.proposals ?? []);
-      })
-      .finally(() => active && setLoading(false));
+    setLoading(true);
+    fetchProposals().finally(() => active && setLoading(false));
     return () => {
       active = false;
     };
-  }, [deal.id]);
+  }, [fetchProposals]);
+
+  async function handleSetCurrent(proposalId: string) {
+    setSettingCurrentId(proposalId);
+    setSetCurrentError(null);
+    try {
+      const res = await fetch(
+        `/api/painel/propostas/${proposalId}/definir-atual`,
+        { method: "POST" },
+      );
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        throw new Error(j?.error ?? "Não foi possível definir como atual.");
+      }
+      await fetchProposals();
+    } catch (err) {
+      setSetCurrentError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível definir como atual.",
+      );
+    } finally {
+      setSettingCurrentId(null);
+    }
+  }
 
   if (loading) return <p className="text-sm text-navy-100/40">Carregando...</p>;
   if (proposals.length === 0) {
@@ -1807,26 +1842,66 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
     );
   }
 
+  // "Definir como atual" (PR 6, decisão 9) só aparece em ambiguidade REAL —
+  // 2+ propostas não-terminais (ou múltiplas ACCEPTED/COMPLETED legadas)
+  // sem uma vencedora inequívoca. Com uma canônica clara, nenhum botão
+  // aparece: a escolha nunca é feita manualmente quando pode ser derivada
+  // com segurança.
+  const { proposal: canonical, ambiguous } = deriveCanonicalProposal(proposals);
+
   return (
     <div className="space-y-2">
-      {proposals.map((p) => (
-        <a
-          key={p.id}
-          href={`/dashboard/propostas/${p.id}`}
-          className={`${fieldCls} flex items-center justify-between gap-3 transition-colors hover:border-orange-400/40`}
-        >
-          <div>
-            <p className="text-sm text-white">{p.title}</p>
-            <p className="text-xs text-navy-100/50">
-              {PROPOSAL_STATUS_LABELS[p.status]}
-              {p.validUntil ? ` · válida até ${fmtDate(p.validUntil)}` : ""}
-            </p>
+      {ambiguous && (
+        <p className={`${fieldCls} text-xs text-amber-300`}>
+          Este negócio tem mais de uma proposta candidata a &ldquo;atual&rdquo;
+          — escolha qual é a comercial vigente.
+        </p>
+      )}
+      {setCurrentError && (
+        <p className="text-xs text-red-400">{setCurrentError}</p>
+      )}
+      {proposals.map((p) => {
+        const isCanonical = canonical?.id === p.id;
+        const canBeSetCurrent =
+          ambiguous && !PROPOSAL_NEGATIVE_TERMINAL_STATUSES.has(p.status);
+        return (
+          <div
+            key={p.id}
+            className={`${fieldCls} flex items-center justify-between gap-3`}
+          >
+            <a
+              href={`/dashboard/propostas/${p.id}`}
+              className="flex-1 transition-colors hover:text-orange-300"
+            >
+              <p className="flex items-center gap-2 text-sm text-white">
+                {p.title}
+                {isCanonical && (
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    Atual
+                  </span>
+                )}
+              </p>
+              <p className="text-xs text-navy-100/50">
+                {PROPOSAL_STATUS_LABELS[p.status]}
+                {p.validUntil ? ` · válida até ${fmtDate(p.validUntil)}` : ""}
+              </p>
+            </a>
+            <span className="text-sm font-medium text-emerald-300">
+              {brl.format(p.total)}
+            </span>
+            {canBeSetCurrent && (
+              <button
+                type="button"
+                disabled={settingCurrentId === p.id}
+                onClick={() => handleSetCurrent(p.id)}
+                className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-1.5 text-xs font-semibold text-orange-300 transition-colors hover:bg-orange-500/20 disabled:opacity-50"
+              >
+                {settingCurrentId === p.id ? "..." : "Definir como atual"}
+              </button>
+            )}
           </div>
-          <span className="text-sm font-medium text-emerald-300">
-            {brl.format(p.total)}
-          </span>
-        </a>
-      ))}
+        );
+      })}
     </div>
   );
 }

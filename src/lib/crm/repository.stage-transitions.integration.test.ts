@@ -37,7 +37,11 @@ import {
   concludeQualification,
   moveDeal,
 } from "./repository";
-import { createPipeline, getDefaultPipeline } from "./pipelines/repository";
+import {
+  createPipeline,
+  getDefaultPipeline,
+  updateStage,
+} from "./pipelines/repository";
 import type { CommercialDiagnosis } from "./commercial-diagnosis";
 
 const dealIds: string[] = [];
@@ -571,5 +575,87 @@ describe("resolução de slug escopada pela pipeline do Deal (revisão de PR)", 
     expect(afterA.stageId).toBe(stagesA.get("qualificacao")!.id);
     expect(afterB.stageId).toBe(stagesB.get("qualificacao")!.id);
     expect(afterA.stageId).not.toBe(afterB.stageId); // pipelines distintas, ids distintos
+  });
+
+  it("10. Diagnóstico DESATIVADO depois que o Deal já estava nele: concludeDiagnosis continua funcionando (achado do revisor automático, PR #257)", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const { stages } = await setupPipeline(tenantId);
+    const diagnostico = stages.get("diagnostico")!;
+    const qualificacao = stages.get("qualificacao")!;
+    const deal = await createDealAtStage(
+      tenantId,
+      "marketing",
+      diagnostico.id,
+      diagnostico.pipelineId,
+      diagnostico.category,
+      { commercialDiagnosis: COMPLETE_DIAGNOSIS },
+    );
+
+    // Admin desativa a etapa DEPOIS que o Deal já está nela.
+    await updateStage(tenantId, "marketing", diagnostico.id, {
+      active: false,
+    });
+
+    const result = await concludeDiagnosis(deal.id);
+    expect(result.moved).toBe(true);
+
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(after.stageId).toBe(qualificacao.id);
+  });
+
+  it("11. Qualificação DESATIVADA depois que o Deal já estava nela: concludeQualification continua funcionando (achado do revisor automático, PR #257)", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const { stages } = await setupPipeline(tenantId);
+    const qualificacao = stages.get("qualificacao")!;
+    const negociacao = stages.get("negociacao")!;
+    const client = await createQualifiedClient(tenantId, "marketing");
+    const deal = await createDealAtStage(
+      tenantId,
+      "marketing",
+      qualificacao.id,
+      qualificacao.pipelineId,
+      qualificacao.category,
+      { clientId: client.id },
+    );
+
+    await updateStage(tenantId, "marketing", qualificacao.id, {
+      active: false,
+    });
+
+    const result = await concludeQualification(deal.id);
+    expect(result.moved).toBe(true);
+
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(after.stageId).toBe(negociacao.id);
+  });
+
+  it("12. Qualificação (DESTINO) desativada: concludeDiagnosis continua exigindo destino ativo — não regride o comportamento normal", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const { stages } = await setupPipeline(tenantId);
+    const diagnostico = stages.get("diagnostico")!;
+    const qualificacao = stages.get("qualificacao")!;
+    const deal = await createDealAtStage(
+      tenantId,
+      "marketing",
+      diagnostico.id,
+      diagnostico.pipelineId,
+      diagnostico.category,
+      { commercialDiagnosis: COMPLETE_DIAGNOSIS },
+    );
+
+    await updateStage(tenantId, "marketing", qualificacao.id, {
+      active: false,
+    });
+
+    await expect(concludeDiagnosis(deal.id)).rejects.toThrow(
+      /não encontradas na pipeline/,
+    );
   });
 });

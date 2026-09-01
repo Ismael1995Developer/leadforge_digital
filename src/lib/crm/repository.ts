@@ -751,11 +751,17 @@ export async function concludeDiagnosis(
     throw new NotFoundError("Negócio não encontrado");
   }
 
+  // Origem (revisão final #257): resolvida SEM exigir `active` — o Deal já
+  // está lá, só precisamos identificar a etapa pra comparar com
+  // `Deal.stageId`; se um admin desativou "Diagnóstico" depois que Deals já
+  // estavam nela, eles ainda precisam conseguir avançar. O destino exige
+  // `active` (default) — nunca aterrissa um Deal numa etapa desativada.
   const diagnosticoStage = await findUniqueActiveStageBySlug(
     tenantId,
     space,
     "diagnostico",
     initial.pipelineId,
+    { requireActiveStage: false },
   );
   const qualificacaoStage = await findUniqueActiveStageBySlug(
     tenantId,
@@ -852,11 +858,14 @@ export async function concludeQualification(
     throw new NotFoundError("Negócio não encontrado");
   }
 
+  // Mesmo raciocínio de `concludeDiagnosis`: origem sem exigir `active`,
+  // destino exige (default).
   const qualificacaoStage = await findUniqueActiveStageBySlug(
     tenantId,
     space,
     "qualificacao",
     initial.pipelineId,
+    { requireActiveStage: false },
   );
   const negociacaoStage = await findUniqueActiveStageBySlug(
     tenantId,

@@ -117,17 +117,14 @@ export async function getPipeline(
 /**
  * Resolve uma etapa pelo slug SEM depender de `Pipeline.name` (nome é
  * editável pelo admin em Configurações > CRM > Pipelines — nunca deve virar
- * FK lógica). Escopado por tenant+space+pipeline ativo E pela própria etapa
- * ativa (`PipelineStage.active`, revisão de PR — o nome da função promete
- * "active stage", uma etapa desativada nunca deve ser um alvo de transição
- * válido mesmo que o slug bata), e exige resultado NÃO AMBÍGUO: se mais de
- * um pipeline ativo tiver uma etapa ativa com esse slug,
- * falha fechado (retorna `null`) em vez de escolher uma arbitrariamente —
- * mesmo princípio de "nunca heurística por valor solto" já aplicado no
- * financial gate do Deal. Promovida de `sitePackages/leads.ts` (Fase
- * Aquisição Digital) pro PR 5 (Diagnóstico/Qualificação também precisam
- * resolver stage por slug, nunca por `Deal.stage`/categoria — Diagnóstico e
- * Qualificação compartilham a categoria `DIAGNOSIS`).
+ * FK lógica). Sempre escopado por tenant+space+pipeline ativo, e exige
+ * resultado NÃO AMBÍGUO: se mais de um pipeline ativo tiver uma etapa com
+ * esse slug, falha fechado (retorna `null`) em vez de escolher uma
+ * arbitrariamente — mesmo princípio de "nunca heurística por valor solto"
+ * já aplicado no financial gate do Deal. Promovida de `sitePackages/leads.ts`
+ * (Fase Aquisição Digital) pro PR 5 (Diagnóstico/Qualificação também
+ * precisam resolver stage por slug, nunca por `Deal.stage`/categoria —
+ * Diagnóstico e Qualificação compartilham a categoria `DIAGNOSIS`).
  *
  * `pipelineId` opcional (revisão de PR): quando o chamador já sabe em qual
  * pipeline o Deal está (caso de `concludeDiagnosis`/`concludeQualification`),
@@ -138,21 +135,33 @@ export async function getPipeline(
  * ambiguidade, mesmo quando o Deal em questão está claramente numa delas.
  * Omitido, mantém o comportamento antigo (busca no espaço inteiro) — usado
  * por `sitePackages/leads.ts`, onde não há um Deal/pipeline de referência.
+ *
+ * `options.requireActiveStage` (default `true`, revisão final #253/#257):
+ * também exige `PipelineStage.active` — correto pro ALVO de uma transição
+ * (nunca aterrissar um Deal numa etapa desativada). Passar `false` resolve
+ * a etapa ATUAL/de origem mesmo se foi desativada depois que Deals já
+ * estavam nela — sem isso, `concludeDiagnosis`/`concludeQualification`
+ * ficariam incapazes de mover pra frente um Deal preso numa etapa de
+ * origem desativada (achado do revisor automático no PR #257): a etapa de
+ * origem só precisa ser IDENTIFICADA (pra comparar com `Deal.stageId`),
+ * nunca precisa aceitar NOVOS Deals.
  */
 export async function findUniqueActiveStageBySlug(
   tenantId: string,
   space: string,
   slug: string,
   pipelineId?: string,
+  options?: { requireActiveStage?: boolean },
 ): Promise<{
   id: string;
   pipelineId: string;
   category: PipelineStage["category"];
 } | null> {
+  const requireActiveStage = options?.requireActiveStage ?? true;
   const matches = await prisma.pipelineStage.findMany({
     where: {
       slug,
-      active: true,
+      ...(requireActiveStage ? { active: true } : {}),
       pipeline: {
         tenantId,
         space,

@@ -87,4 +87,39 @@ describe("findUniqueActiveStageBySlug — filtro de etapa ativa", () => {
     );
     expect(found).toBeNull();
   });
+
+  it("5. stage inativa com options.requireActiveStage: false: resolve mesmo assim (achado do revisor automático, PR #257 — resolução da etapa de ORIGEM de concludeDiagnosis/concludeQualification não pode exigir active)", async () => {
+    const tenantId = freshTenant();
+    const space = "marketing";
+    const pipeline = await getDefaultPipeline(tenantId, space);
+    const diagnostico = pipeline.stages.find((s) => s.slug === "diagnostico")!;
+    await updateStage(tenantId, space, diagnostico.id, { active: false });
+
+    const found = await findUniqueActiveStageBySlug(
+      tenantId,
+      space,
+      "diagnostico",
+      undefined,
+      { requireActiveStage: false },
+    );
+    expect(found?.id).toBe(diagnostico.id);
+  });
+
+  it("6. stage inativa com options.requireActiveStage: false, mas pipeline inativo: continua não resolvendo (pipeline ativo nunca é opcional)", async () => {
+    const tenantId = freshTenant();
+    const space = "marketing";
+    const pipeline = await getDefaultPipeline(tenantId, space);
+    const diagnostico = pipeline.stages.find((s) => s.slug === "diagnostico")!;
+    await updateStage(tenantId, space, diagnostico.id, { active: false });
+    await archivePipeline(tenantId, space, pipeline.id);
+
+    const found = await findUniqueActiveStageBySlug(
+      tenantId,
+      space,
+      "diagnostico",
+      undefined,
+      { requireActiveStage: false },
+    );
+    expect(found).toBeNull();
+  });
 });

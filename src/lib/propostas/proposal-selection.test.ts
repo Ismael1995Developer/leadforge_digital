@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { deriveCanonicalProposal } from "./proposal-selection";
+import {
+  deriveCanonicalProposal,
+  getAmbiguityResolutionCandidates,
+} from "./proposal-selection";
 import type { ProposalStatus } from "./types";
 
 function p(id: string, status: ProposalStatus, isCurrent = false) {
@@ -118,5 +121,66 @@ describe("deriveCanonicalProposal", () => {
     const result2 = deriveCanonicalProposal([b, a]);
     expect(result1).toEqual(result2);
     expect(result1.proposal?.id).toBe("2");
+  });
+});
+
+describe("getAmbiguityResolutionCandidates (revisão final #261, blocker 2)", () => {
+  it("sem ambiguidade (canônica clara): nenhum candidato", () => {
+    const only = p("1", "DRAFT");
+    expect(getAmbiguityResolutionCandidates([only])).toEqual([]);
+  });
+
+  it("sem ambiguidade (ACCEPTED única): nenhum candidato, mesmo com outras coexistindo", () => {
+    const accepted = p("1", "ACCEPTED");
+    const draft = p("2", "DRAFT");
+    expect(getAmbiguityResolutionCandidates([accepted, draft])).toEqual([]);
+  });
+
+  it("caso 2 — ambiguidade entre DRAFT/SENT/VIEWED: só essas são elegíveis", () => {
+    const a = p("1", "DRAFT");
+    const b = p("2", "SENT");
+    const result = getAmbiguityResolutionCandidates([a, b]);
+    expect(result).toEqual([a, b]);
+  });
+
+  it("caso 1 — 2+ ACCEPTED/COMPLETED legadas ambíguas: só ACCEPTED/COMPLETED são elegíveis, NUNCA uma DRAFT coexistindo", () => {
+    const acceptedA = p("1", "ACCEPTED");
+    const completedB = p("2", "COMPLETED");
+    const draft = p("3", "DRAFT");
+    const result = getAmbiguityResolutionCandidates([
+      acceptedA,
+      completedB,
+      draft,
+    ]);
+    expect(result).toEqual([acceptedA, completedB]);
+    expect(result.some((c) => c.id === draft.id)).toBe(false);
+  });
+
+  it("REJECTED/EXPIRED/CANCELLED nunca são elegíveis, mesmo dentro de um grupo ambíguo (caso 2)", () => {
+    const a = p("1", "DRAFT");
+    const b = p("2", "SENT");
+    const rejected = p("3", "REJECTED");
+    const expired = p("4", "EXPIRED");
+    const cancelled = p("5", "CANCELLED");
+    const result = getAmbiguityResolutionCandidates([
+      a,
+      b,
+      rejected,
+      expired,
+      cancelled,
+    ]);
+    expect(result).toEqual([a, b]);
+  });
+
+  it("REJECTED/EXPIRED/CANCELLED nunca são elegíveis, mesmo dentro de um grupo ambíguo (caso 1)", () => {
+    const acceptedA = p("1", "ACCEPTED");
+    const completedB = p("2", "COMPLETED");
+    const rejected = p("3", "REJECTED");
+    const result = getAmbiguityResolutionCandidates([
+      acceptedA,
+      completedB,
+      rejected,
+    ]);
+    expect(result).toEqual([acceptedA, completedB]);
   });
 });

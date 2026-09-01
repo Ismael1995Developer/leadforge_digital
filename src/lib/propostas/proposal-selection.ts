@@ -95,3 +95,36 @@ export function deriveCanonicalProposal<T extends CanonicalProposalCandidate>(
   }
   return { proposal: null, ambiguous: nonTerminal.length > 1 };
 }
+
+/**
+ * Quais Proposals podem ser escolhidas pra resolver uma ambiguidade
+ * (revisão final #261, blocker 2) — usada IGUAL no repositório
+ * (`setProposalAsCurrent`, autoritativo) e na UI (`DealDetail`, só pra
+ * decidir quando mostrar o botão "Definir como atual"), nunca duas
+ * lógicas divergentes.
+ *
+ * Devolve `[]` quando não há ambiguidade real (nada a resolver). Quando
+ * há, a elegibilidade depende de QUAL ambiguidade:
+ *
+ * - Caso 1 — 2+ ACCEPTED/COMPLETED sem uma flagada inequívoca (dado
+ *   legado): só ACCEPTED/COMPLETED são elegíveis. Escolher uma DRAFT
+ *   nesse caso não resolveria nada — a canônica sempre vem de
+ *   ACCEPTED/COMPLETED quando ela existe, então uma DRAFT nunca
+ *   conseguiria vencer mesmo virando `isCurrent`.
+ * - Caso 2 — ambiguidade entre não-terminais (DRAFT/SENT/VIEWED), com ou
+ *   sem ACCEPTED/COMPLETED nenhuma: só DRAFT/SENT/VIEWED são elegíveis.
+ *
+ * REJECTED/EXPIRED/CANCELLED nunca são elegíveis em nenhum caso.
+ */
+export function getAmbiguityResolutionCandidates<
+  T extends CanonicalProposalCandidate,
+>(proposals: readonly T[]): T[] {
+  const { ambiguous } = deriveCanonicalProposal(proposals);
+  if (!ambiguous) return [];
+
+  const canonicalStatused = proposals.filter((p) =>
+    isCanonicalStatus(p.status),
+  );
+  if (canonicalStatused.length > 1) return canonicalStatused; // caso 1
+  return proposals.filter((p) => isNonTerminal(p.status)); // caso 2
+}

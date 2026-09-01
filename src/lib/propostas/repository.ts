@@ -66,7 +66,10 @@ import {
   validateProposalBillingPlanState,
 } from "./billing-plan";
 import { parseCommercialTermsV2 } from "./commercial-terms";
-import { deriveCanonicalProposal } from "./proposal-selection";
+import {
+  deriveCanonicalProposal,
+  getAmbiguityResolutionCandidates,
+} from "./proposal-selection";
 
 const TENANT_ID = "leadforge";
 
@@ -263,6 +266,38 @@ async function acquireProposalCurrentLock(
 }
 
 /**
+ * Normaliza uma lista de possíveis `dealId` (origem/destino de uma
+ * reatribuição) pra travar: remove `null`/`undefined`, deduplica, e
+ * ORDENA deterministicamente (lexicográfico) — revisão final #261,
+ * blocker 1. A ordem é o que evita deadlock: duas reatribuições opostas
+ * (A→B e B→A) concorrentes sempre disputam as MESMAS 2 chaves na MESMA
+ * ordem, então uma delas sempre consegue adquirir a 1ª lock e a outra
+ * espera, nunca as duas ficam cada uma segurando uma chave esperando a
+ * outra.
+ */
+function dealIdsToLock(...dealIds: (string | null | undefined)[]): string[] {
+  return [...new Set(dealIds.filter((d): d is string => Boolean(d)))].sort();
+}
+
+/**
+ * Adquire o `proposal-current` lock de cada dealId em `dealIds`, SEMPRE
+ * na mesma ordem determinística (`dealIdsToLock`) — usar sempre que uma
+ * operação precisar reconciliar `isCurrent` entre DOIS grupos (origem e
+ * destino de uma reatribuição), nunca travando um de cada vez em ordens
+ * diferentes entre chamadores.
+ */
+async function acquireProposalCurrentLocks(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  dealIds: (string | null | undefined)[],
+): Promise<void> {
+  for (const dealId of dealIdsToLock(...dealIds)) {
+    await acquireProposalCurrentLock(tx, tenantId, space, dealId);
+  }
+}
+
+/**
  * Marca `proposalId` como a Proposal atual do Deal, desmarcando as demais
  * do MESMO `dealId` — no máximo uma `isCurrent: true` por Deal (mesmo
  * idioma de `PipelineStage.isInitial`). Chamar SEMPRE dentro de uma
@@ -319,6 +354,19 @@ const SET_CURRENT_MAX_LOCK_ATTEMPTS = 3;
  * (o Deal antigo). Detectado comparando `fresh.dealId` com a chave que
  * travamos: se divergir, a transação não escreve nada e devolve o dealId
  * certo pra tentar de novo, agora travando o grupo que realmente importa.
+ *
+ * Candidato elegível (revisão final #261, blocker 2):
+ * `getAmbiguityResolutionCandidates` decide quem pode ser escolhida —
+ * MESMA função usada pela UI, nunca duas regras divergentes. Com 2+
+ * ACCEPTED/COMPLETED legadas, só ACCEPTED/COMPLETED resolvem (escolher
+ * uma DRAFT não mudaria nada: a canônica sempre vem de ACCEPTED/COMPLETED
+ * quando existe). Com ambiguidade entre DRAFT/SENT/VIEWED, só essas
+ * resolvem. REJECTED/EXPIRED/CANCELLED nunca são elegíveis.
+ *
+ * Validação pós-set: reconstrói o estado resultante e roda
+ * `deriveCanonicalProposal` de novo, fail-closed se por algum motivo a
+ * ambiguidade não tiver sido REALMENTE resolvida (`ambiguous` continua
+ * `true`, ou a canônica não é a proposta escolhida).
  */
 export async function setProposalAsCurrent(
   proposalId: string,
@@ -365,15 +413,6 @@ export async function setProposalAsCurrent(
           // tentar de novo.
           return { retryWith: fresh.dealId as string | null };
         }
-        if (
-          fresh.status === "REJECTED" ||
-          fresh.status === "EXPIRED" ||
-          fresh.status === "CANCELLED"
-        ) {
-          throw new BadRequestError(
-            "Uma proposta recusada, expirada ou cancelada não pode ser definida como atual.",
-          );
-        }
 
         const siblings = await tx.proposal.findMany({
           where: {
@@ -384,10 +423,24 @@ export async function setProposalAsCurrent(
           },
           select: { id: true, status: true, isCurrent: true },
         });
-        const { ambiguous } = deriveCanonicalProposal(siblings);
-        if (!ambiguous) {
+
+        // Revisão final #261 (blocker 2): elegibilidade depende de QUAL
+        // ambiguidade existe — 2+ ACCEPTED/COMPLETED legadas só se resolvem
+        // escolhendo uma ACCEPTED/COMPLETED (uma DRAFT nunca venceria a
+        // derivação mesmo virando `isCurrent`); ambiguidade entre
+        // DRAFT/SENT/VIEWED só se resolve escolhendo uma delas.
+        // REJECTED/EXPIRED/CANCELLED nunca são elegíveis em nenhum caso.
+        // MESMA função usada pela UI pra decidir quando mostrar o botão —
+        // nunca duas regras divergentes.
+        const candidates = getAmbiguityResolutionCandidates(siblings);
+        if (candidates.length === 0) {
           throw new BadRequestError(
             "Este negócio já possui uma proposta atual definida.",
+          );
+        }
+        if (!candidates.some((c) => c.id === fresh.id)) {
+          throw new BadRequestError(
+            "Esta proposta não é uma candidata válida para resolver a ambiguidade deste negócio.",
           );
         }
 
@@ -398,6 +451,25 @@ export async function setProposalAsCurrent(
           fresh.dealId,
           fresh.id,
         );
+
+        // Validação pós-set (revisão final #261, item 5): reconstrói o
+        // estado resultante EM MEMÓRIA (sem outra query — `setCurrentProposal`
+        // é determinístico: `fresh.id` vira `isCurrent: true`, todo o resto
+        // do grupo vira `false`) e confirma que a ambiguidade foi REALMENTE
+        // resolvida. Fail-closed: se por algum motivo não resolver
+        // (não deveria ser possível dado o código acima, mas nunca confia
+        // silenciosamente), aborta a transação inteira.
+        const afterState = siblings.map((s) => ({
+          ...s,
+          isCurrent: s.id === fresh.id,
+        }));
+        const after = deriveCanonicalProposal(afterState);
+        if (after.ambiguous || after.proposal?.id !== fresh.id) {
+          throw new BadRequestError(
+            "Não foi possível confirmar que a ambiguidade foi resolvida — tente novamente.",
+          );
+        }
+
         return { retryWith: null };
       },
       { timeout: 15_000 },
@@ -1252,8 +1324,70 @@ export async function updateProposal(
   // sem nunca chegar a rodar o bloco de efeitos colaterais (fatura/contrato)
   // abaixo mais de uma vez. Fora do caso de mudança de status, o update
   // continua incondicional (nenhuma mudança de comportamento).
+  //
+  // Revisão final #261 (blocker 1): quando `dealIdChanging`, a escrita
+  // principal E a reconciliação de `isCurrent` no destino acontecem DENTRO
+  // da MESMA transação que segura os locks de origem+destino — nunca lock
+  // adquirido e escrita feita depois, fora dele. Isso serializa esta
+  // reatribuição contra `setProposalAsCurrent`/`createProposal` disputando
+  // os MESMOS grupos (ver `dealIdsToLock` pra ordem anti-deadlock).
   let p: ProposalWithRelations;
-  if (input.status !== undefined) {
+  let promotedAtDestination = false;
+  if (dealIdChanging) {
+    p = await prisma.$transaction(
+      async (tx) => {
+        await acquireProposalCurrentLocks(tx, TENANT_ID, space, [
+          existing.dealId,
+          newDealId,
+        ]);
+
+        let updated: ProposalWithRelations;
+        if (input.status !== undefined) {
+          const claim = await tx.proposal.updateMany({
+            where: { id, status: existing.status },
+            data,
+          });
+          if (claim.count === 0) {
+            throw new BadRequestError(
+              "Esta proposta já foi respondida ou alterada por outra requisição. Recarregue e tente novamente.",
+            );
+          }
+          updated = await tx.proposal.findUniqueOrThrow({
+            where: { id },
+            include: includeRelations,
+          });
+        } else {
+          updated = await tx.proposal.update({
+            where: { id },
+            data,
+            include: includeRelations,
+          });
+        }
+
+        if (newDealId) {
+          // Acabou de ser vinculada a um Deal novo (zerada em `data` acima)
+          // — se essa é a ÚNICA proposta desse Deal, promove a atual (mesmo
+          // idioma de `createProposal`), sob o MESMO lock que acabou de
+          // escrever o vínculo — nunca uma 2ª transação separada depois.
+          const othersCount = await tx.proposal.count({
+            where: {
+              dealId: newDealId,
+              tenantId: TENANT_ID,
+              space,
+              deletedAt: null,
+              id: { not: id },
+            },
+          });
+          if (othersCount === 0) {
+            await setCurrentProposal(tx, TENANT_ID, space, newDealId, id);
+            promotedAtDestination = true;
+          }
+        }
+        return updated;
+      },
+      { timeout: 15_000 },
+    );
+  } else if (input.status !== undefined) {
     const claim = await prisma.proposal.updateMany({
       where: { id, status: existing.status },
       data,
@@ -1275,46 +1409,8 @@ export async function updateProposal(
     });
   }
   const dto = toProposalDTO(p);
+  if (promotedAtDestination) dto.isCurrent = true;
   if (materialChange) await recordVersion(dto, userId);
-
-  if (dealIdChanging && newDealId) {
-    // PR 6: acabou de ser vinculada a um Deal novo (zerada acima) — se essa
-    // é a ÚNICA proposta desse Deal, promove a atual (mesmo idioma de
-    // `createProposal`). Engolido de propósito: o PATCH principal já
-    // commitou; este bookkeeping nunca pode derrubar uma edição que já deu
-    // certo.
-    try {
-      const promoted = await prisma.$transaction(
-        async (tx) => {
-          await acquireProposalCurrentLock(tx, dto.tenantId, space, newDealId);
-          const othersCount = await tx.proposal.count({
-            where: {
-              dealId: newDealId,
-              tenantId: dto.tenantId,
-              space,
-              deletedAt: null,
-              id: { not: dto.id },
-            },
-          });
-          if (othersCount === 0) {
-            await setCurrentProposal(
-              tx,
-              dto.tenantId,
-              space,
-              newDealId,
-              dto.id,
-            );
-            return true;
-          }
-          return false;
-        },
-        { timeout: 15_000 },
-      );
-      if (promoted) dto.isCurrent = true;
-    } catch {
-      // engolido de propósito — ver comentário acima.
-    }
-  }
 
   const becameSent = existing.status !== "SENT" && dto.status === "SENT";
   if (becameSent) {

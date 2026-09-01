@@ -51,7 +51,10 @@ import {
 } from "@/lib/tarefas/types";
 import type { ProposalDTO } from "@/lib/propostas/types";
 import { PROPOSAL_STATUS_LABELS } from "@/lib/propostas/types";
-import { deriveCanonicalProposal } from "@/lib/propostas/proposal-selection";
+import {
+  deriveCanonicalProposal,
+  getAmbiguityResolutionCandidates,
+} from "@/lib/propostas/proposal-selection";
 import type { CommercialFlowEventDTO } from "@/lib/comercial/eventos";
 import type { SpaceId } from "@/lib/spaces/config";
 import { EnviarWhatsAppModal } from "./EnviarWhatsAppModal";
@@ -1782,12 +1785,6 @@ function CompleteFollowUpForm({
   );
 }
 
-const PROPOSAL_NEGATIVE_TERMINAL_STATUSES = new Set([
-  "REJECTED",
-  "EXPIRED",
-  "CANCELLED",
-]);
-
 function PropostasTab({ deal }: { deal: DealDTO }) {
   const [proposals, setProposals] = useState<ProposalDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1846,8 +1843,16 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
   // 2+ propostas não-terminais (ou múltiplas ACCEPTED/COMPLETED legadas)
   // sem uma vencedora inequívoca. Com uma canônica clara, nenhum botão
   // aparece: a escolha nunca é feita manualmente quando pode ser derivada
-  // com segurança.
+  // com segurança. `getAmbiguityResolutionCandidates` é a MESMA função
+  // usada pelo servidor (`setProposalAsCurrent`) — nunca duas regras
+  // divergentes sobre quem pode resolver a ambiguidade (revisão final
+  // #261, blocker 2): com 2+ ACCEPTED/COMPLETED legadas, só
+  // ACCEPTED/COMPLETED são elegíveis; com ambiguidade entre DRAFT/SENT/
+  // VIEWED, só essas.
   const { proposal: canonical, ambiguous } = deriveCanonicalProposal(proposals);
+  const eligibleIds = new Set(
+    getAmbiguityResolutionCandidates(proposals).map((p) => p.id),
+  );
 
   return (
     <div className="space-y-2">
@@ -1862,8 +1867,7 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
       )}
       {proposals.map((p) => {
         const isCanonical = canonical?.id === p.id;
-        const canBeSetCurrent =
-          ambiguous && !PROPOSAL_NEGATIVE_TERMINAL_STATUSES.has(p.status);
+        const canBeSetCurrent = eligibleIds.has(p.id);
         return (
           <div
             key={p.id}

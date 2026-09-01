@@ -25,7 +25,7 @@ import {
 import {
   PROPOSAL_STATUSES,
   PROPOSAL_STATUS_LABELS,
-  type ProposalDTO,
+  type ProposalPanelDTO,
   type ProposalVersionDTO,
 } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
@@ -54,7 +54,7 @@ export function PropostaDetail({
   company,
   strategicClients,
 }: {
-  proposal: ProposalDTO;
+  proposal: ProposalPanelDTO;
   text: string;
   company: CompanyInfoDTO;
   strategicClients?: StrategicClient[];

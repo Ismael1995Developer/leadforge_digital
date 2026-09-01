@@ -121,9 +121,6 @@ export interface ProposalDTO
   deletedAt: string | null;
   clientName?: string | null;
   clientWhatsapp?: string | null;
-  /** PR 7 (envio por e-mail) — destinatário sempre `Client.email`, nunca
-   *  arbitrário; exposto pra UI mostrar "enviar para: fulano@email.com". */
-  clientEmail?: string | null;
   dealTitle?: string | null;
   /**
    * Pendência do contrato gerado no aceite (cliente sem e-mail válido, falha
@@ -131,6 +128,21 @@ export interface ProposalDTO
    * histórico completo fica na trilha (CommercialFlowEvent).
    */
   contractWarning?: string;
+}
+
+/**
+ * Projeção PANEL-ONLY do DTO (revisão final PR #266, blocker 1): o
+ * `ProposalDTO` base NUNCA carrega `Client.email` — ele é o mesmo objeto
+ * devolvido por `getProposalByShareToken`/`markSentByShareToken`/
+ * `markViewedByShareToken`/`markExpiredIfPastDue`, que alimentam a página
+ * pública (`/proposta/[token]`) e são serializados direto pro componente
+ * "use client" `ProposalResponse`. `ProposalPanelDTO` só existe nos caminhos
+ * comprovadamente autenticados do painel (`getProposal`, `listProposals`,
+ * `ensureProposalShareToken`) — nunca usar este tipo em nada que alimente a
+ * rota pública de compartilhamento.
+ */
+export interface ProposalPanelDTO extends ProposalDTO {
+  clientEmail: string | null;
 }
 
 /**

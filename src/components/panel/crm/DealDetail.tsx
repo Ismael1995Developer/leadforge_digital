@@ -49,7 +49,7 @@ import {
   FOLLOW_UP_RESULTS,
   FOLLOW_UP_RESULT_LABELS,
 } from "@/lib/tarefas/types";
-import type { ProposalDTO } from "@/lib/propostas/types";
+import type { ProposalDTO, ProposalPanelDTO } from "@/lib/propostas/types";
 import { PROPOSAL_STATUS_LABELS } from "@/lib/propostas/types";
 import {
   deriveCanonicalProposal,
@@ -1786,7 +1786,7 @@ function CompleteFollowUpForm({
 }
 
 function PropostasTab({ deal }: { deal: DealDTO }) {
-  const [proposals, setProposals] = useState<ProposalDTO[]>([]);
+  const [proposals, setProposals] = useState<ProposalPanelDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [settingCurrentId, setSettingCurrentId] = useState<string | null>(null);
   const [setCurrentError, setSetCurrentError] = useState<string | null>(null);

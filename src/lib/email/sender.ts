@@ -80,6 +80,19 @@ class EmailSender {
   }
 
   /**
+   * Aquece o transporter (roda `verify()` se ainda não há um cacheado) sem
+   * enviar nada — usado por fluxos que seguram lock/transação Postgres
+   * enquanto mandam e-mail (revisão final PR #266, blocker 6:
+   * `sendProposalByEmail`), pra tirar esse round-trip extra do caminho
+   * crítico. Quando o transporter já está cacheado (processo de longa
+   * duração, caso comum em produção), isto é instantâneo — nenhuma chamada
+   * de rede.
+   */
+  async warmup(): Promise<void> {
+    await this.getTransporter();
+  }
+
+  /**
    * Enviar e-mail
    */
   async sendEmail(options: EmailOptions): Promise<EmailResult> {
@@ -150,6 +163,26 @@ const emailSender = new EmailSender();
  */
 export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
   return emailSender.sendEmail(options);
+}
+
+/**
+ * Aquece o transporter ANTES de abrir uma transação/lock que vai chamar
+ * `sendEmail` (ver `sendProposalByEmail`) — nunca lança: falha de conexão
+ * vira `{ ready: false, error }`, pra quem chama decidir o que fazer sem
+ * herdar exceção de infraestrutura de e-mail.
+ */
+export async function ensureEmailTransportReady(): Promise<
+  { ready: true } | { ready: false; error: string }
+> {
+  try {
+    await emailSender.warmup();
+    return { ready: true };
+  } catch (error) {
+    return {
+      ready: false,
+      error: error instanceof Error ? error.message : "Erro desconhecido",
+    };
+  }
 }
 
 /**

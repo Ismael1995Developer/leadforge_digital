@@ -1681,10 +1681,23 @@ function toVersionDTO(
   };
 }
 
-/** Histórico de versões de UMA proposta (mais recente primeiro). */
+/**
+ * Histórico de versões de UMA proposta (mais recente primeiro).
+ *
+ * Corrige um IDOR (hotfix PR 6-0): antes filtrava só por `proposalId` +
+ * `tenantId` — nunca por `space` — deixando qualquer usuário autenticado
+ * ler o histórico de versão (título/itens/total/desconto/cálculo) de uma
+ * proposta de OUTRO space só sabendo/adivinhando o id. `getProposal` já
+ * resolve `space` no servidor (sessão, nunca o browser) e escopa
+ * `id+tenantId+space+deletedAt:null` — reaproveitado aqui em vez de
+ * duplicar a mesma regra de escopo.
+ */
 export async function listProposalVersions(
   proposalId: string,
 ): Promise<ProposalVersionDTO[]> {
+  const proposal = await getProposal(proposalId);
+  if (!proposal) throw new NotFoundError("Proposta não encontrada");
+
   const rows = await prisma.proposalVersion.findMany({
     where: { proposalId, tenantId: TENANT_ID },
     orderBy: { version: "desc" },

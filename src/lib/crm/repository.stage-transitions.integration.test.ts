@@ -34,7 +34,7 @@ import {
   concludeQualification,
   moveDeal,
 } from "./repository";
-import { getDefaultPipeline } from "./pipelines/repository";
+import { createPipeline, getDefaultPipeline } from "./pipelines/repository";
 import type { CommercialDiagnosis } from "./commercial-diagnosis";
 
 const dealIds: string[] = [];
@@ -441,5 +441,53 @@ describe("concorrência real (Promise.all contra Postgres, §10)", () => {
       where: { dealId: deal.id, type: "deal.stage_changed" },
     });
     expect(stageChangedEvents).toHaveLength(1);
+  });
+});
+
+describe("resolução de slug escopada pela pipeline do Deal (revisão de PR)", () => {
+  it("9. espaço com 2 pipelines ativas (mesmos slugs padrão): concludeDiagnosis funciona pro Deal em QUALQUER uma delas", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    // getDefaultPipeline cria a 1ª ("Prospecção"); createPipeline cria uma
+    // 2ª ativa no mesmo espaço — createStage/createPipeline sempre semeia
+    // os MESMOS 9 slugs padrão (PROSPECTION_STAGE_SEED), então "diagnostico"/
+    // "qualificacao" agora existem em DUAS pipelines ativas simultâneas.
+    const { stages: stagesA } = await setupPipeline(tenantId);
+    const pipelineB = await createPipeline(tenantId, "marketing", {
+      name: "Segunda pipeline",
+    });
+    const stagesB = new Map(pipelineB.stages.map((s) => [s.slug, s]));
+
+    const dealA = await createDealAtStage(
+      tenantId,
+      "marketing",
+      stagesA.get("diagnostico")!.id,
+      stagesA.get("diagnostico")!.pipelineId,
+      stagesA.get("diagnostico")!.category,
+      { commercialDiagnosis: COMPLETE_DIAGNOSIS },
+    );
+    const dealB = await createDealAtStage(
+      tenantId,
+      "marketing",
+      stagesB.get("diagnostico")!.id,
+      stagesB.get("diagnostico")!.pipelineId,
+      stagesB.get("diagnostico")!.category,
+      { commercialDiagnosis: COMPLETE_DIAGNOSIS },
+    );
+
+    const resultA = await concludeDiagnosis(dealA.id);
+    const resultB = await concludeDiagnosis(dealB.id);
+    expect(resultA.moved).toBe(true);
+    expect(resultB.moved).toBe(true);
+
+    const afterA = await prisma.deal.findUniqueOrThrow({
+      where: { id: dealA.id },
+    });
+    const afterB = await prisma.deal.findUniqueOrThrow({
+      where: { id: dealB.id },
+    });
+    expect(afterA.stageId).toBe(stagesA.get("qualificacao")!.id);
+    expect(afterB.stageId).toBe(stagesB.get("qualificacao")!.id);
+    expect(afterA.stageId).not.toBe(afterB.stageId); // pipelines distintas, ids distintos
   });
 });

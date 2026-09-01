@@ -714,8 +714,12 @@ export interface ConcludeStageTransitionResult {
  * Ação server-controlled "Concluir Diagnóstico" (PR 5, §7): move o negócio
  * de `diagnostico` pra `qualificacao` — só se o Diagnóstico comercial
  * estiver 11/11. Nunca por `stageId` cru vindo do client: resolve os dois
- * slugs aqui dentro. Lock + releitura: o estado usado na validação e na
- * escrita é sempre o relido SOB o lock, nunca um snapshot anterior.
+ * slugs aqui dentro, SEMPRE dentro da própria pipeline do Deal (revisão de
+ * PR: `createPipeline` semeia os mesmos slugs em qualquer pipeline nova —
+ * um espaço com 2+ pipelines ativas faria uma busca sem esse escopo achar
+ * mais de um match e falhar fechado por ambiguidade, mesmo com o Deal
+ * claramente numa delas). Lock + releitura: o estado usado na validação e
+ * na escrita é sempre o relido SOB o lock, nunca um snapshot anterior.
  */
 export async function concludeDiagnosis(
   dealId: string,
@@ -724,19 +728,29 @@ export async function concludeDiagnosis(
   const space = await getActiveSpaceId();
   const tenantId = await getCurrentTenantId();
 
+  const initial = await prisma.deal.findFirst({
+    where: { id: dealId, tenantId, space, deletedAt: null },
+    select: { pipelineId: true },
+  });
+  if (!initial || !initial.pipelineId) {
+    throw new NotFoundError("Negócio não encontrado");
+  }
+
   const diagnosticoStage = await findUniqueActiveStageBySlug(
     tenantId,
     space,
     "diagnostico",
+    initial.pipelineId,
   );
   const qualificacaoStage = await findUniqueActiveStageBySlug(
     tenantId,
     space,
     "qualificacao",
+    initial.pipelineId,
   );
   if (!diagnosticoStage || !qualificacaoStage) {
     throw new NotFoundError(
-      "Etapas de Diagnóstico/Qualificação não encontradas para este espaço.",
+      "Etapas de Diagnóstico/Qualificação não encontradas na pipeline deste negócio.",
     );
   }
 
@@ -804,7 +818,8 @@ export async function concludeDiagnosis(
  * Ação server-controlled "Concluir Qualificação" (PR 5, §8): move o negócio
  * de `qualificacao` pra `negociacao` — só se o Client vinculado estiver
  * qualificado (`computeClientQualification`). Mesmo cuidado de
- * `concludeDiagnosis`: slugs resolvidos aqui, nunca `stageId` cru; lock +
+ * `concludeDiagnosis`: slugs resolvidos aqui (sempre escopados à própria
+ * pipeline do Deal — ver comentário lá), nunca `stageId` cru; lock +
  * releitura; nunca `stage: "NEGOTIATION"`.
  */
 export async function concludeQualification(
@@ -814,19 +829,29 @@ export async function concludeQualification(
   const space = await getActiveSpaceId();
   const tenantId = await getCurrentTenantId();
 
+  const initial = await prisma.deal.findFirst({
+    where: { id: dealId, tenantId, space, deletedAt: null },
+    select: { pipelineId: true },
+  });
+  if (!initial || !initial.pipelineId) {
+    throw new NotFoundError("Negócio não encontrado");
+  }
+
   const qualificacaoStage = await findUniqueActiveStageBySlug(
     tenantId,
     space,
     "qualificacao",
+    initial.pipelineId,
   );
   const negociacaoStage = await findUniqueActiveStageBySlug(
     tenantId,
     space,
     "negociacao",
+    initial.pipelineId,
   );
   if (!qualificacaoStage || !negociacaoStage) {
     throw new NotFoundError(
-      "Etapas de Qualificação/Negociação não encontradas para este espaço.",
+      "Etapas de Qualificação/Negociação não encontradas na pipeline deste negócio.",
     );
   }
 

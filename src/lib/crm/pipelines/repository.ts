@@ -125,18 +125,37 @@ export async function getPipeline(
  * Aquisição Digital) pro PR 5 (Diagnóstico/Qualificação também precisam
  * resolver stage por slug, nunca por `Deal.stage`/categoria — Diagnóstico e
  * Qualificação compartilham a categoria `DIAGNOSIS`).
+ *
+ * `pipelineId` opcional (revisão de PR): quando o chamador já sabe em qual
+ * pipeline o Deal está (caso de `concludeDiagnosis`/`concludeQualification`),
+ * passar restringe a busca a essa pipeline específica — necessário porque
+ * `createPipeline` semeia os MESMOS slugs padrão em qualquer pipeline nova
+ * (`PROSPECTION_STAGE_SEED`); um espaço com 2+ pipelines ativas faria a
+ * busca sem `pipelineId` encontrar mais de um match e falhar fechado por
+ * ambiguidade, mesmo quando o Deal em questão está claramente numa delas.
+ * Omitido, mantém o comportamento antigo (busca no espaço inteiro) — usado
+ * por `sitePackages/leads.ts`, onde não há um Deal/pipeline de referência.
  */
 export async function findUniqueActiveStageBySlug(
   tenantId: string,
   space: string,
   slug: string,
+  pipelineId?: string,
 ): Promise<{
   id: string;
   pipelineId: string;
   category: PipelineStage["category"];
 } | null> {
   const matches = await prisma.pipelineStage.findMany({
-    where: { slug, pipeline: { tenantId, space, active: true } },
+    where: {
+      slug,
+      pipeline: {
+        tenantId,
+        space,
+        active: true,
+        ...(pipelineId ? { id: pipelineId } : {}),
+      },
+    },
     select: { id: true, pipelineId: true, category: true },
   });
   return matches.length === 1 ? matches[0] : null;

@@ -1001,3 +1001,300 @@ describe("updateProposal(dealIdChanging) participa do MESMO lock de proposal-cur
     expect(p2Reloaded.dealId).toBe(dealA.id);
   });
 });
+
+describe("hotfix final — janelas restantes de concorrência de dealId", () => {
+  it("21. duas reatribuições simultâneas da MESMA Proposal (A→B e A→C): uma vence, a outra falha por concorrência — nunca escreve sob a origem obsoleta", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const dealA = await createTestDeal("leadforge", "marketing", client.id);
+    const dealB = await createTestDeal("leadforge", "marketing", client.id);
+    const dealC = await createTestDeal("leadforge", "marketing", client.id);
+    const proposal = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: dealA.id,
+        title: "Disputada entre B e C",
+        items: [],
+        total: 1000,
+        status: "DRAFT",
+        isCurrent: true,
+      },
+    });
+    proposalIds.push(proposal.id);
+
+    const [toB, toC] = await Promise.allSettled([
+      updateProposal(proposal.id, { dealId: dealB.id }, undefined, "marketing"),
+      updateProposal(proposal.id, { dealId: dealC.id }, undefined, "marketing"),
+    ]);
+
+    // Exatamente uma vence; a outra falha explicitamente por concorrência
+    // (nunca as duas aplicam, nunca as duas falham).
+    const outcomes = [toB, toC];
+    const fulfilled = outcomes.filter((o) => o.status === "fulfilled");
+    const rejected = outcomes.filter((o) => o.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason.message).toMatch(
+      /alterada por outra requisição/,
+    );
+
+    const finalProposal = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    // A Proposal foi pra EXATAMENTE um dos dois destinos, nunca ficou em A.
+    expect([dealB.id, dealC.id]).toContain(finalProposal.dealId);
+
+    // O Deal que NÃO recebeu a Proposal continua com zero propostas — a
+    // tentativa que falhou nunca chegou a escrever nada nele.
+    const loserDealId = finalProposal.dealId === dealB.id ? dealC.id : dealB.id;
+    const loserGroup = await prisma.proposal.findMany({
+      where: { dealId: loserDealId, tenantId: "leadforge", space: "marketing" },
+    });
+    expect(loserGroup).toHaveLength(0);
+
+    // O Deal vencedor tem a Proposal, e ela é a canônica (única lá).
+    const winnerGroup = await prisma.proposal.findMany({
+      where: {
+        dealId: finalProposal.dealId!,
+        tenantId: "leadforge",
+        space: "marketing",
+      },
+      select: { id: true, status: true, isCurrent: true },
+    });
+    expect(winnerGroup).toHaveLength(1);
+    expect(deriveCanonicalProposal(winnerGroup).proposal?.id).toBe(proposal.id);
+  });
+
+  it("22. ACCEPTED concorrente com reatribuição A→B: isCurrent nunca é aplicado ao Deal errado, canonical do Deal final permanece correto", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const dealA = await createTestDeal("leadforge", "marketing", client.id);
+    const dealB = await createTestDeal("leadforge", "marketing", client.id);
+    const siblingInA = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: dealA.id,
+        title: "Fica em A",
+        items: [],
+        total: 300,
+        status: "SENT",
+        isCurrent: false,
+      },
+    });
+    proposalIds.push(siblingInA.id);
+    const proposal = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: dealA.id,
+        title: "Vai ser aceita e reatribuída",
+        items: [],
+        total: 1000,
+        status: "DRAFT",
+        isCurrent: true,
+      },
+    });
+    proposalIds.push(proposal.id);
+
+    // Simula, de forma determinística (sem sleep/mock em `tx`): assim que
+    // `promoteCanonicalProposalCurrent` faz sua leitura INICIAL (fora de
+    // qualquer lock, via `prisma.proposal.findFirst` de nível superior),
+    // outra requisição reatribui a Proposal pra B — antes de qualquer lock
+    // ser adquirido.
+    const originalFindFirst = prisma.proposal.findFirst.bind(prisma.proposal);
+    (prisma.proposal as unknown as { findFirst: unknown }).findFirst =
+      async (args: { select?: { dealId?: boolean } }) => {
+        const result = await originalFindFirst(args as never);
+        if (args?.select?.dealId === true) {
+          // Só a leitura "inicial" de `promoteCanonicalProposalCurrent`
+          // (select minimalista, `{ dealId: true }`) dispara o efeito
+          // colateral — nunca a leitura via `getProposal` (que usa `include`).
+          await prisma.proposal.update({
+            where: { id: proposal.id },
+            data: { dealId: dealB.id },
+          });
+        }
+        return result;
+      };
+
+    try {
+      // O aceite em si (status ACCEPTED) é uma escrita de status pura —
+      // não toca `dealId` — então o DTO devolvido reflete o commit da
+      // proposta ANTES da reatribuição concorrente injetada abaixo (que só
+      // dispara dentro de `promoteCanonicalProposalCurrent`, chamado
+      // depois). A verdade pós-corrida é sempre a releitura do banco, não
+      // o DTO devolvido por esta chamada.
+      const accepted = await updateProposal(
+        proposal.id,
+        { status: "ACCEPTED" },
+        undefined,
+        "marketing",
+      );
+      expect(accepted.status).toBe("ACCEPTED");
+    } finally {
+      (prisma.proposal as unknown as { findFirst: unknown }).findFirst =
+        originalFindFirst;
+    }
+
+    const proposalReloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(proposalReloaded.dealId).toBe(dealB.id);
+    expect(proposalReloaded.isCurrent).toBe(true);
+
+    // Deal A nunca é corrompido — a irmã que ficou lá nunca vira current.
+    const siblingReloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: siblingInA.id },
+    });
+    expect(siblingReloaded.isCurrent).toBe(false);
+    expect(siblingReloaded.dealId).toBe(dealA.id);
+
+    // O estado FINAL de B é internamente consistente.
+    const dealBGroup = await prisma.proposal.findMany({
+      where: { dealId: dealB.id, tenantId: "leadforge", space: "marketing" },
+      select: { id: true, status: true, isCurrent: true },
+    });
+    expect(deriveCanonicalProposal(dealBGroup).proposal?.id).toBe(proposal.id);
+  });
+
+  it("23. COMPLETED concorrente com reatribuição A→B: mesmo requisito de 22", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const dealA = await createTestDeal("leadforge", "marketing", client.id);
+    const dealB = await createTestDeal("leadforge", "marketing", client.id);
+    const siblingInA = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: dealA.id,
+        title: "Fica em A",
+        items: [],
+        total: 300,
+        status: "SENT",
+        isCurrent: false,
+      },
+    });
+    proposalIds.push(siblingInA.id);
+    const proposal = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: dealA.id,
+        title: "Vai ser concluída e reatribuída",
+        items: [],
+        total: 1000,
+        status: "ACCEPTED",
+        isCurrent: true,
+      },
+    });
+    proposalIds.push(proposal.id);
+
+    const originalFindFirst = prisma.proposal.findFirst.bind(prisma.proposal);
+    (prisma.proposal as unknown as { findFirst: unknown }).findFirst =
+      async (args: { select?: { dealId?: boolean } }) => {
+        const result = await originalFindFirst(args as never);
+        if (args?.select?.dealId === true) {
+          await prisma.proposal.update({
+            where: { id: proposal.id },
+            data: { dealId: dealB.id },
+          });
+        }
+        return result;
+      };
+
+    try {
+      await completeProposalAfterSignature(proposal.id, "marketing");
+    } finally {
+      (prisma.proposal as unknown as { findFirst: unknown }).findFirst =
+        originalFindFirst;
+    }
+
+    const proposalReloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(proposalReloaded.dealId).toBe(dealB.id);
+    expect(proposalReloaded.status).toBe("COMPLETED");
+    expect(proposalReloaded.isCurrent).toBe(true);
+
+    const siblingReloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: siblingInA.id },
+    });
+    expect(siblingReloaded.isCurrent).toBe(false);
+
+    const dealBGroup = await prisma.proposal.findMany({
+      where: { dealId: dealB.id, tenantId: "leadforge", space: "marketing" },
+      select: { id: true, status: true, isCurrent: true },
+    });
+    expect(deriveCanonicalProposal(dealBGroup).proposal?.id).toBe(proposal.id);
+  });
+
+  it("24. dealId muda em TODAS as tentativas (retry exaure): promoção desiste sem corromper nenhum grupo (nunca aplica isCurrent sob um lock que não é mais do grupo certo)", async () => {
+    const client = await createQualifiedClient("leadforge", "marketing");
+    const deals = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        createTestDeal("leadforge", "marketing", client.id),
+      ),
+    );
+    const proposal = await prisma.proposal.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        dealId: deals[0].id,
+        title: "Persegue e nunca alcança",
+        items: [],
+        total: 1000,
+        status: "ACCEPTED",
+        isCurrent: true,
+      },
+    });
+    proposalIds.push(proposal.id);
+
+    // A cada leitura "inicial" de `promoteCanonicalProposalCurrent`
+    // (incluindo as de retry), reatribui a Proposal pro PRÓXIMO Deal da
+    // lista — o alvo nunca para de se mover, esgotando as tentativas.
+    let moveIndex = 1;
+    const originalFindFirst = prisma.proposal.findFirst.bind(prisma.proposal);
+    (prisma.proposal as unknown as { findFirst: unknown }).findFirst =
+      async (args: { select?: { dealId?: boolean } }) => {
+        const result = await originalFindFirst(args as never);
+        if (args?.select?.dealId === true && moveIndex < deals.length) {
+          await prisma.proposal.update({
+            where: { id: proposal.id },
+            data: { dealId: deals[moveIndex].id },
+          });
+          moveIndex += 1;
+        }
+        return result;
+      };
+
+    try {
+      // Proposal já nasce ACCEPTED — aciona `promoteCanonicalProposalCurrent`
+      // via completeProposalAfterSignature (ACCEPTED → COMPLETED).
+      await completeProposalAfterSignature(proposal.id, "marketing");
+    } finally {
+      (prisma.proposal as unknown as { findFirst: unknown }).findFirst =
+        originalFindFirst;
+    }
+
+    // A Proposal sempre termina em ALGUM Deal, com status avançado
+    // normalmente (o bookkeeping de `isCurrent` é secundário e nunca
+    // impede a transição principal) — mas nenhum grupo fica corrompido:
+    // cada Deal, olhado isoladamente, continua internamente consistente.
+    const finalProposal = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(finalProposal.status).toBe("COMPLETED");
+
+    for (const deal of deals) {
+      const group = await prisma.proposal.findMany({
+        where: {
+          dealId: deal.id,
+          tenantId: "leadforge",
+          space: "marketing",
+        },
+        select: { id: true, status: true, isCurrent: true },
+      });
+      const currentCount = group.filter((p) => p.isCurrent).length;
+      expect(currentCount).toBeLessThanOrEqual(1); // nunca 2+ current no mesmo Deal
+    }
+  });
+});

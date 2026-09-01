@@ -118,17 +118,33 @@ describe("assertProposalQualification — chamada direta (regras A/B/C)", () => 
 
     await expect(
       assertProposalQualification({ tenantId, space, dealId: deal.id }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ clientId: client.id });
   });
 
-  it("2. Client direto (sem dealId) qualificado: aceita", async () => {
+  it("1b. dealId presente SEM clientId explícito: devolve o clientId do Deal, nunca null (revisão de PR — evita Proposal client-less mesmo com Deal qualificado)", async () => {
+    const tenantId = "leadforge";
+    const space = "marketing";
+    const client = await createTestClient(tenantId, space);
+    const deal = await createTestDeal(tenantId, space, client.id);
+
+    const result = await assertProposalQualification({
+      tenantId,
+      space,
+      dealId: deal.id,
+      // clientId de propósito omitido — só dealId.
+    });
+    expect(result.clientId).toBe(client.id);
+    expect(result.clientId).not.toBeNull();
+  });
+
+  it("2. Client direto (sem dealId) qualificado: aceita, devolve o mesmo clientId", async () => {
     const tenantId = "leadforge";
     const space = "marketing";
     const client = await createTestClient(tenantId, space);
 
     await expect(
       assertProposalQualification({ tenantId, space, clientId: client.id }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ clientId: client.id });
   });
 
   it("3. Deal sem Client vinculado: bloqueia", async () => {
@@ -180,7 +196,7 @@ describe("assertProposalQualification — chamada direta (regras A/B/C)", () => 
         dealId: deal.id,
         clientId: client.id,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ clientId: client.id });
   });
 
   it("6. Client incompleto (sem CPF/CNPJ válido): bloqueia listando só nomes de campo", async () => {

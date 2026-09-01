@@ -174,13 +174,19 @@ const includeRelations = {
  * B) sem `dealId`, `clientId` presente — usa esse Client diretamente.
  * C) nem `dealId` nem `clientId` — bloqueia (Proposal sempre precisa de
  *    Client, mesmo a "avulsa" criada direto na lista de Propostas).
+ *
+ * Devolve o `clientId` REALMENTE resolvido (revisão de PR): quando `dealId`
+ * é dado sem `clientId` explícito, o cliente vem do Deal — quem chama
+ * precisa desse valor pra persistir a Proposal com o cliente certo, nunca
+ * `null` só porque não veio no payload (senão o gate aprova um cliente que
+ * a Proposal criada nem chega a referenciar).
  */
 export async function assertProposalQualification(input: {
   tenantId: string;
   space: string;
   dealId?: string | null;
   clientId?: string | null;
-}): Promise<void> {
+}): Promise<{ clientId: string }> {
   const { tenantId, space } = input;
   const dealId = input.dealId || null;
   const suppliedClientId = input.clientId || null;
@@ -234,6 +240,8 @@ export async function assertProposalQualification(input: {
       `Cliente com cadastro incompleto para gerar proposta: ${labels.join(", ")}.`,
     );
   }
+
+  return { clientId: resolvedClientId };
 }
 
 /**
@@ -1538,17 +1546,20 @@ export async function createProposalFromQuote(
 ): Promise<ProposalDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
   const result = await simulate(input.sim);
-  const clientId = input.sim.clientId ?? null;
-  await assertClientNotBlocked(clientId);
   // `space` já reflete corretamente sessão humana (painel) OU o override
   // explícito da rota de máquina (N8N) — nunca depende de cookie/sessão
-  // pra funcionar nos dois contextos (§4).
-  await assertProposalQualification({
+  // pra funcionar nos dois contextos (§4). `clientId` devolvido é o
+  // REALMENTE resolvido (vem do Deal quando `dealId` é dado sem
+  // `sim.clientId` explícito) — nunca `input.sim.clientId ?? null` direto,
+  // senão a Proposal criada podia ficar sem cliente mesmo com o gate tendo
+  // aprovado o cliente do Deal (revisão de PR).
+  const { clientId } = await assertProposalQualification({
     tenantId: TENANT_ID,
     space,
     dealId: input.dealId,
     clientId: input.sim.clientId,
   });
+  await assertClientNotBlocked(clientId);
 
   const item: ProposalItem = {
     kind: "service",
@@ -1561,10 +1572,11 @@ export async function createProposalFromQuote(
 
   // Integração CRM (Fase 6): se veio um cliente mas nenhum dealId, cria um
   // Deal automaticamente no estágio PROPOSAL_SENT — a proposta nasce ligada ao
-  // funil sem exigir passo manual. Sem clientId, fica sem Deal (não faz sentido
-  // criar oportunidade "solta"). Falha silenciosa: proposta é a fonte da verdade.
+  // funil sem exigir passo manual. Falha silenciosa: proposta é a fonte da
+  // verdade. `clientId` aqui é sempre não-nulo quando `!dealId` — o gate
+  // acima já bloqueou (regra C) o caso de nem dealId nem clientId.
   let dealId = input.dealId || null;
-  if (!dealId && clientId) {
+  if (!dealId) {
     try {
       const deal = await createDealFromProposal(
         {

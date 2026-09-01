@@ -1790,6 +1790,8 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
   const [loading, setLoading] = useState(true);
   const [settingCurrentId, setSettingCurrentId] = useState<string | null>(null);
   const [setCurrentError, setSetCurrentError] = useState<string | null>(null);
+  const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
+  const [sendEmailError, setSendEmailError] = useState<string | null>(null);
 
   const fetchProposals = useCallback(() => {
     return fetch(`/api/painel/propostas?dealId=${deal.id}`)
@@ -1830,6 +1832,36 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
     }
   }
 
+  // PR 7 — envia (1º envio) ou reenvia por e-mail (ver
+  // lib/propostas.sendProposalByEmail). Mesmo idioma de busy-state
+  // per-row de `handleSetCurrent` acima.
+  async function handleSendEmail(proposalId: string) {
+    setSendingEmailId(proposalId);
+    setSendEmailError(null);
+    try {
+      const res = await fetch(
+        `/api/painel/propostas/${proposalId}/enviar-email`,
+        { method: "POST" },
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error ?? "Não foi possível enviar o e-mail.");
+      }
+      if (!data?.sent) {
+        throw new Error(data?.error ?? "Não foi possível enviar o e-mail.");
+      }
+      await fetchProposals();
+    } catch (err) {
+      setSendEmailError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível enviar o e-mail.",
+      );
+    } finally {
+      setSendingEmailId(null);
+    }
+  }
+
   if (loading) return <p className="text-sm text-navy-100/40">Carregando...</p>;
   if (proposals.length === 0) {
     return (
@@ -1865,9 +1897,14 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
       {setCurrentError && (
         <p className="text-xs text-red-400">{setCurrentError}</p>
       )}
+      {sendEmailError && (
+        <p className="text-xs text-red-400">{sendEmailError}</p>
+      )}
       {proposals.map((p) => {
         const isCanonical = canonical?.id === p.id;
         const canBeSetCurrent = eligibleIds.has(p.id);
+        const canSendEmail =
+          p.status === "DRAFT" || p.status === "SENT" || p.status === "VIEWED";
         return (
           <div
             key={p.id}
@@ -1893,6 +1930,25 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
             <span className="text-sm font-medium text-emerald-300">
               {brl.format(p.total)}
             </span>
+            {canSendEmail && (
+              <button
+                type="button"
+                disabled={sendingEmailId === p.id}
+                onClick={() => handleSendEmail(p.id)}
+                title={
+                  p.clientEmail
+                    ? `Enviar para ${p.clientEmail}`
+                    : "Cliente sem e-mail cadastrado"
+                }
+                className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-300 transition-colors hover:bg-blue-500/20 disabled:opacity-50"
+              >
+                {sendingEmailId === p.id
+                  ? "..."
+                  : p.status === "DRAFT"
+                    ? "Enviar e-mail"
+                    : "Reenviar e-mail"}
+              </button>
+            )}
             {canBeSetCurrent && (
               <button
                 type="button"

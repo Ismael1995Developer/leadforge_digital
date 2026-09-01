@@ -41,6 +41,11 @@ export type CommercialEventType =
   | "deal.qualification_completed"
   // Proposta
   | "proposal.sent"
+  // PR 7 (envio por e-mail) — só pro REENVIO explícito: o 1º envio já é
+  // coberto por `proposal.sent` (a transição de status em si). Reenviar
+  // não repete a transição (SENT/VIEWED→SENT não existe), então precisa de
+  // um tipo próprio pra não ficar sem rastro na trilha.
+  | "proposal.email_resent"
   | "proposal.accepted"
   | "proposal.rejected"
   | "proposal.expired"

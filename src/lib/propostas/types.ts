@@ -121,6 +121,9 @@ export interface ProposalDTO
   deletedAt: string | null;
   clientName?: string | null;
   clientWhatsapp?: string | null;
+  /** PR 7 (envio por e-mail) — destinatário sempre `Client.email`, nunca
+   *  arbitrário; exposto pra UI mostrar "enviar para: fulano@email.com". */
+  clientEmail?: string | null;
   dealTitle?: string | null;
   /**
    * Pendência do contrato gerado no aceite (cliente sem e-mail válido, falha

@@ -76,6 +76,9 @@ export function PropostaDetail({
   );
   const [savingActuals, setSavingActuals] = useState(false);
   const [actualsSaved, setActualsSaved] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [sendEmailError, setSendEmailError] = useState<string | null>(null);
+  const [sendEmailSuccess, setSendEmailSuccess] = useState(false);
 
   useEffect(() => {
     if (proposal.shareToken) {
@@ -214,6 +217,41 @@ export function PropostaDetail({
       .catch(() => {});
   };
 
+  // Ação explícita "Enviar/Reenviar e-mail" (PR 7) — distinta de
+  // `sendProposal` acima: essa realmente manda o e-mail com o link e só
+  // então aciona a transição SENT (ver lib/propostas.sendProposalByEmail).
+  // `markSentIfDraft`/`sendProposal` continuam usados só pelos gatilhos
+  // implícitos de copiar link/WhatsApp, sem mudança.
+  const sendProposalEmail = async () => {
+    setSendingEmail(true);
+    setSendEmailError(null);
+    setSendEmailSuccess(false);
+    try {
+      const res = await fetch(
+        `/api/painel/propostas/${proposal.id}/enviar-email`,
+        { method: "POST" },
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error ?? "Não foi possível enviar o e-mail.");
+      }
+      if (data?.sent) {
+        setSendEmailSuccess(true);
+        router.refresh();
+      } else {
+        setSendEmailError(data?.error ?? "Não foi possível enviar o e-mail.");
+      }
+    } catch (err) {
+      setSendEmailError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível enviar o e-mail.",
+      );
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
   const registerCrm = async () => {
     setBusy(true);
     try {
@@ -260,14 +298,30 @@ export function PropostaDetail({
               </option>
             ))}
           </select>
-          {proposal.status === "DRAFT" && (
+          {(proposal.status === "DRAFT" ||
+            proposal.status === "SENT" ||
+            proposal.status === "VIEWED") && (
             <button
               type="button"
-              onClick={sendProposal}
-              disabled={busy}
+              onClick={sendProposalEmail}
+              disabled={sendingEmail}
+              title={
+                proposal.clientEmail
+                  ? `Enviar para ${proposal.clientEmail}`
+                  : "Cliente sem e-mail cadastrado"
+              }
               className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-400 disabled:opacity-50"
             >
-              <Send className="h-4 w-4" /> Enviar proposta
+              {sendingEmail ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}{" "}
+              {sendingEmail
+                ? "Enviando..."
+                : proposal.status === "DRAFT"
+                  ? "Enviar por e-mail"
+                  : "Reenviar e-mail"}
             </button>
           )}
           <button
@@ -346,6 +400,20 @@ export function PropostaDetail({
               <ExternalLink className="h-3.5 w-3.5" /> Abrir proposta
             </a>
           </div>
+          <p className="mt-2 text-xs text-navy-100/50">
+            {proposal.clientEmail
+              ? `E-mail cadastrado: ${proposal.clientEmail}`
+              : "Cliente sem e-mail cadastrado — não é possível enviar por e-mail."}
+          </p>
+          {sendEmailError && (
+            <p className="mt-1 text-xs text-red-400">{sendEmailError}</p>
+          )}
+          {sendEmailSuccess && (
+            <p className="mt-1 text-xs text-emerald-300">
+              E-mail enviado
+              {proposal.clientEmail ? ` para ${proposal.clientEmail}` : ""}.
+            </p>
+          )}
         </div>
       ) : null}
       {/* Auditoria do aceite público (§13) — não sai na proposta impressa */}

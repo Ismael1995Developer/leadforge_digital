@@ -23,7 +23,7 @@ import {
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
-import { createDeal } from "@/lib/crm/repository";
+import { createDeal, advanceDealOnProposalSent } from "@/lib/crm/repository";
 import { createContract, sendContract } from "@/lib/contratos/repository";
 import { isValidContractEmail } from "@/lib/contratos/status";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
@@ -245,27 +245,96 @@ export async function assertProposalQualification(input: {
 }
 
 /**
+ * Serializa a seleção de "Proposal atual" por Deal (PR 6, decisão 4) — só
+ * chamada quando `dealId` está presente (uma proposta avulsa não tem
+ * "irmãs" disputando o flag). Mesmo idioma de `acquireStageTransitionLock`
+ * (`crm/repository.ts`): primeira instrução da transação, key namespaçada
+ * por domínio+tenant+space+dealId.
+ */
+async function acquireProposalCurrentLock(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  dealId: string,
+): Promise<void> {
+  const key = `proposal-current:${tenantId}:${space}:${dealId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+/**
+ * Marca `proposalId` como a Proposal atual do Deal, desmarcando as demais
+ * do MESMO `dealId` — no máximo uma `isCurrent: true` por Deal (mesmo
+ * idioma de `PipelineStage.isInitial`). Chamar SEMPRE dentro de uma
+ * transação que já adquiriu `acquireProposalCurrentLock` pro mesmo dealId.
+ */
+async function setCurrentProposal(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  dealId: string,
+  proposalId: string,
+): Promise<void> {
+  await tx.proposal.updateMany({
+    where: {
+      dealId,
+      tenantId,
+      space,
+      id: { not: proposalId },
+      deletedAt: null,
+    },
+    data: { isCurrent: false },
+  });
+  await tx.proposal.update({
+    where: { id: proposalId },
+    data: { isCurrent: true },
+  });
+}
+
+/**
  * Deriva o `clientId` a partir do negócio (CRM) quando a proposta está
  * vinculada a um `dealId` — o cliente do negócio prevalece sobre um
  * `clientId` enviado à parte, mantendo os dois sempre consistentes.
  * `undefined` = nem `dealId` nem `clientId` foram tocados neste PATCH.
  */
-async function resolveClientId(input: {
-  dealId?: string;
-  clientId?: string;
-}): Promise<string | null | undefined> {
+async function resolveClientId(
+  tenantId: string,
+  space: string,
+  input: { dealId?: string; clientId?: string },
+): Promise<string | null | undefined> {
   if (input.dealId) {
-    const deal = await prisma.deal.findUnique({
-      where: { id: input.dealId },
-      select: { clientId: true },
+    // Corrigido (PR 6, decisão 7): antes buscava o Deal sem tenantId/space
+    // (`prisma.deal.findUnique({ where: { id } })`) e sem passar pelo gate
+    // de qualificação — um PATCH podia re-vincular a Proposal a um Deal de
+    // outro space/tenant, ou a um Client com cadastro incompleto,
+    // silenciosamente. Agora usa o MESMO gate de criação, escopado.
+    const { clientId } = await assertProposalQualification({
+      tenantId,
+      space,
+      dealId: input.dealId,
+      clientId: input.clientId,
     });
-    return deal?.clientId ?? null;
+    return clientId;
   }
   // dealId === "" é um clear explícito (troca de Negócio pra Cliente
   // direto) — nesse caso o clientId enviado junto passa a valer, mesmo
   // que também vazio (undefined -> null, "sem cliente vinculado").
-  if (input.dealId === "") return input.clientId ?? null;
-  return input.clientId; // undefined = nem dealId nem clientId foram tocados
+  if (input.dealId === "") {
+    if (!input.clientId) return null;
+    const { clientId } = await assertProposalQualification({
+      tenantId,
+      space,
+      clientId: input.clientId,
+    });
+    return clientId;
+  }
+  if (input.clientId === undefined) return undefined; // nem dealId nem clientId tocados
+  if (!input.clientId) return null; // clientId explicitamente limpo, sem dealId
+  const { clientId } = await assertProposalQualification({
+    tenantId,
+    space,
+    clientId: input.clientId,
+  });
+  return clientId;
 }
 
 function checklistDeliverables(
@@ -647,6 +716,28 @@ export async function completeProposalAfterSignature(
     where: { id: proposalId },
     data: { status: "COMPLETED" },
   });
+  if (proposal.dealId) {
+    // PR 6 (decisão 3): COMPLETED é a continuação natural de ACCEPTED —
+    // mesma consistência do flag `isCurrent` (ver updateProposal).
+    await prisma.$transaction(
+      async (tx) => {
+        await acquireProposalCurrentLock(
+          tx,
+          proposal.tenantId,
+          space,
+          proposal.dealId!,
+        );
+        await setCurrentProposal(
+          tx,
+          proposal.tenantId,
+          space,
+          proposal.dealId!,
+          proposalId,
+        );
+      },
+      { timeout: 15_000 },
+    );
+  }
   await logCommercialEvent({
     space,
     type: "proposal.completed",
@@ -722,41 +813,70 @@ export async function createProposal(
     discountPercent: input.discount,
   });
 
-  const p = await prisma.proposal.create({
-    data: {
-      tenantId: TENANT_ID,
-      space,
-      clientId,
-      dealId: input.dealId || null,
-      shareToken: randomUUID(),
-      title: input.title,
-      items: items as unknown as Prisma.InputJsonValue,
-      discount: input.discount ?? null,
-      billingCadence: input.billingCadence ?? null,
-      billingPlanVersion: input.billingPlanVersion ?? null,
-      contractTermMonths: input.contractTermMonths ?? null,
-      recurringCadenceMonths: input.recurringCadenceMonths ?? null,
-      setupInstallmentCount: input.setupInstallmentCount ?? null,
-      setupInstallmentCadenceMonths:
-        input.setupInstallmentCadenceMonths ?? null,
-      ...(input.commercialTermsSnapshot != null
-        ? {
-            commercialTermsSnapshot:
-              input.commercialTermsSnapshot as Prisma.InputJsonValue,
-          }
-        : {}),
-      total,
-      status: input.status ?? "DRAFT",
-      // Validade padrão de 7 dias, já preenchida — e editável antes do envio
-      // (updateProposal aceita `validUntil`).
-      validUntil: input.validUntil
-        ? new Date(input.validUntil)
-        : defaultValidUntil(),
-      notes: input.notes ?? null,
-      createdById: userId ?? null,
+  const dealId = input.dealId || null;
+  // PR 6 (decisão 4): a 1ª Proposal de um Deal vira automaticamente a
+  // atual (isCurrent); uma 2ª+ criada pra um Deal que já tem uma NÃO vira
+  // atual sozinha (decisão 5 — nunca decide por "criada mais recente").
+  // Serializado por advisory lock por Deal pra duas criações concorrentes
+  // pro MESMO dealId novo nunca ambas se declararem "a primeira".
+  const p = await prisma.$transaction(
+    async (tx) => {
+      if (dealId)
+        await acquireProposalCurrentLock(tx, TENANT_ID, space, dealId);
+      const created = await tx.proposal.create({
+        data: {
+          tenantId: TENANT_ID,
+          space,
+          clientId,
+          dealId,
+          shareToken: randomUUID(),
+          title: input.title,
+          items: items as unknown as Prisma.InputJsonValue,
+          discount: input.discount ?? null,
+          billingCadence: input.billingCadence ?? null,
+          billingPlanVersion: input.billingPlanVersion ?? null,
+          contractTermMonths: input.contractTermMonths ?? null,
+          recurringCadenceMonths: input.recurringCadenceMonths ?? null,
+          setupInstallmentCount: input.setupInstallmentCount ?? null,
+          setupInstallmentCadenceMonths:
+            input.setupInstallmentCadenceMonths ?? null,
+          ...(input.commercialTermsSnapshot != null
+            ? {
+                commercialTermsSnapshot:
+                  input.commercialTermsSnapshot as Prisma.InputJsonValue,
+              }
+            : {}),
+          total,
+          status: input.status ?? "DRAFT",
+          // Validade padrão de 7 dias, já preenchida — e editável antes do
+          // envio (updateProposal aceita `validUntil`).
+          validUntil: input.validUntil
+            ? new Date(input.validUntil)
+            : defaultValidUntil(),
+          notes: input.notes ?? null,
+          createdById: userId ?? null,
+        },
+        include: includeRelations,
+      });
+      if (dealId) {
+        const othersCount = await tx.proposal.count({
+          where: {
+            dealId,
+            tenantId: TENANT_ID,
+            space,
+            deletedAt: null,
+            id: { not: created.id },
+          },
+        });
+        if (othersCount === 0) {
+          await setCurrentProposal(tx, TENANT_ID, space, dealId, created.id);
+          return { ...created, isCurrent: true };
+        }
+      }
+      return created;
     },
-    include: includeRelations,
-  });
+    { timeout: 15_000 },
+  );
   const dto = toProposalDTO(p);
   await recordVersion(dto, userId);
   if (dto.dealId) {
@@ -865,7 +985,7 @@ export async function updateProposal(
   const discount =
     input.discount !== undefined ? input.discount : existing.discount;
   const total = computeTotal(items, discount ?? null);
-  const clientId = await resolveClientId(input);
+  const clientId = await resolveClientId(TENANT_ID, space, input);
 
   const billingPlanVersion =
     input.billingPlanVersion !== undefined
@@ -1048,6 +1168,20 @@ export async function updateProposal(
 
   const becameAccepted =
     existing.status !== "ACCEPTED" && dto.status === "ACCEPTED";
+  if (becameAccepted && dto.dealId) {
+    // PR 6 (decisão 3): ACCEPTED também vira `isCurrent` — a derivação
+    // (deriveCanonicalProposal) já faz ACCEPTED vencer sempre, mas manter
+    // o flag consistente evita depender só da derivação em quem futuramente
+    // ler `isCurrent` direto.
+    await prisma.$transaction(
+      async (tx) => {
+        await acquireProposalCurrentLock(tx, dto.tenantId, space, dto.dealId!);
+        await setCurrentProposal(tx, dto.tenantId, space, dto.dealId!, dto.id);
+      },
+      { timeout: 15_000 },
+    );
+    dto.isCurrent = true; // reflete o side effect acima no objeto devolvido
+  }
   const contractWarning = becameAccepted
     ? await handleProposalAccepted(dto, space, userId)
     : undefined;
@@ -1201,6 +1335,20 @@ export async function markSentByShareToken(
     type: "proposal.sent",
     message: `Proposta "${dto.title}" enviada por link público.`,
   });
+  if (dto.dealId) {
+    // PR 6 (§11/§12): efeito colateral secundário — nunca derruba o envio
+    // já concluído da proposta em si (regra do fluxo de aceite público).
+    try {
+      await advanceDealOnProposalSent(
+        dto.dealId,
+        dto.tenantId,
+        dto.space,
+        dto.id,
+      );
+    } catch {
+      // engolido de propósito — ver comentário acima.
+    }
+  }
   return dto;
 }
 
@@ -1234,6 +1382,20 @@ export async function sendProposal(
     message: `Proposta "${dto.title}" enviada.`,
     userId,
   });
+  if (dto.dealId) {
+    // PR 6 (§11/§12): efeito colateral secundário — nunca derruba o envio
+    // já concluído da proposta em si.
+    try {
+      await advanceDealOnProposalSent(
+        dto.dealId,
+        dto.tenantId,
+        dto.space,
+        dto.id,
+      );
+    } catch {
+      // engolido de propósito — ver comentário acima.
+    }
+  }
   return dto;
 }
 
@@ -1597,27 +1759,52 @@ export async function createProposalFromQuote(
     }
   }
 
-  const p = await prisma.proposal.create({
-    data: {
-      tenantId: TENANT_ID,
-      space,
-      clientId,
-      dealId,
-      shareToken: randomUUID(),
-      title: input.title,
-      items: [item] as unknown as Prisma.InputJsonValue,
-      discount: null,
-      total: result.finalPrice,
-      status: "DRAFT",
-      calculationSnapshot: toCalcSnapshot(
-        result,
-      ) as unknown as Prisma.InputJsonValue,
-      requiresApproval: result.requiresApproval,
-      validUntil: defaultValidUntil(),
-      createdById: userId ?? null,
+  // PR 6 (decisão 4/5): mesma regra de `createProposal` — 1ª Proposal do
+  // Deal vira atual automaticamente; 2ª+ não vira sozinha.
+  const p = await prisma.$transaction(
+    async (tx) => {
+      if (dealId)
+        await acquireProposalCurrentLock(tx, TENANT_ID, space, dealId);
+      const created = await tx.proposal.create({
+        data: {
+          tenantId: TENANT_ID,
+          space,
+          clientId,
+          dealId,
+          shareToken: randomUUID(),
+          title: input.title,
+          items: [item] as unknown as Prisma.InputJsonValue,
+          discount: null,
+          total: result.finalPrice,
+          status: "DRAFT",
+          calculationSnapshot: toCalcSnapshot(
+            result,
+          ) as unknown as Prisma.InputJsonValue,
+          requiresApproval: result.requiresApproval,
+          validUntil: defaultValidUntil(),
+          createdById: userId ?? null,
+        },
+        include: includeRelations,
+      });
+      if (dealId) {
+        const othersCount = await tx.proposal.count({
+          where: {
+            dealId,
+            tenantId: TENANT_ID,
+            space,
+            deletedAt: null,
+            id: { not: created.id },
+          },
+        });
+        if (othersCount === 0) {
+          await setCurrentProposal(tx, TENANT_ID, space, dealId, created.id);
+          return { ...created, isCurrent: true };
+        }
+      }
+      return created;
     },
-    include: includeRelations,
-  });
+    { timeout: 15_000 },
+  );
   const dto = toProposalDTO(p);
   await recordVersion(dto, userId);
   await notifyProposalEvent(PROPOSAL_CREATED_AUTOMATION_TYPE, space, dto);

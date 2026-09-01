@@ -43,6 +43,7 @@ function baseProposal(items: ProposalItem[], total: number): ProposalDTO {
     paymentMethod: null,
     realizedHours: null,
     realizedCost: null,
+    isCurrent: false,
     createdById: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",

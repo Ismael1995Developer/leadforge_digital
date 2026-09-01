@@ -66,6 +66,16 @@ export interface DealDTO
     | "lostAt"
   > {
   estimatedValue: number | null;
+  /**
+   * PR 6 (Proposal ↔ Deal): total da Proposal canônica/atual deste Deal —
+   * NUNCA soma alternativas/revisões (ver `deriveCanonicalProposal`).
+   * Campo derivado, aditivo — nunca substitui `estimatedValue` (que segue
+   * sendo a estimativa manual/pré-proposta, sem mudança de semântica).
+   * `null` quando o Deal não tem proposta, ou o estado é ambíguo (2+
+   * candidatas sem uma vencedora inequívoca). Só preenchido por `getDeal`
+   * hoje (não em listagens em lote, pra evitar N+1 sem consumidor ainda).
+   */
+  commercialValue?: number | null;
   // Precifica Fase 6: orçamento + necessidades detectadas (§12).
   budgetMonthly: number | null;
   needsProfile: NeedSignal[] | null;

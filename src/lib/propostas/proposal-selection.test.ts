@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { deriveCanonicalProposal } from "./proposal-selection";
+import type { ProposalStatus } from "./types";
+
+function p(id: string, status: ProposalStatus, isCurrent = false) {
+  return { id, status, isCurrent };
+}
+
+describe("deriveCanonicalProposal", () => {
+  it("zero propostas: nenhuma canônica, não é ambíguo", () => {
+    const result = deriveCanonicalProposal([]);
+    expect(result).toEqual({ proposal: null, ambiguous: false });
+  });
+
+  it("uma única proposta DRAFT: ela é a canônica", () => {
+    const draft = p("1", "DRAFT");
+    const result = deriveCanonicalProposal([draft]);
+    expect(result).toEqual({ proposal: draft, ambiguous: false });
+  });
+
+  it("uma única proposta SENT: ela é a canônica", () => {
+    const sent = p("1", "SENT");
+    expect(deriveCanonicalProposal([sent])).toEqual({
+      proposal: sent,
+      ambiguous: false,
+    });
+  });
+
+  it("ACCEPTED sempre vence, mesmo com outras não-terminais coexistindo", () => {
+    const draft = p("1", "DRAFT");
+    const accepted = p("2", "ACCEPTED");
+    const sent = p("3", "SENT");
+    const result = deriveCanonicalProposal([draft, accepted, sent]);
+    expect(result).toEqual({ proposal: accepted, ambiguous: false });
+  });
+
+  it("COMPLETED sempre vence, mesmo com outras coexistindo", () => {
+    const completed = p("1", "COMPLETED");
+    const draft = p("2", "DRAFT");
+    expect(deriveCanonicalProposal([draft, completed])).toEqual({
+      proposal: completed,
+      ambiguous: false,
+    });
+  });
+
+  it("2+ não-terminais SEM flag: ambíguo, nunca escolhe pela mais recente", () => {
+    const a = p("1", "DRAFT");
+    const b = p("2", "SENT");
+    const result = deriveCanonicalProposal([a, b]);
+    expect(result.proposal).toBeNull();
+    expect(result.ambiguous).toBe(true);
+  });
+
+  it("2+ não-terminais, uma flagada isCurrent: essa vence (desempate)", () => {
+    const a = p("1", "DRAFT");
+    const b = p("2", "SENT", true);
+    const result = deriveCanonicalProposal([a, b]);
+    expect(result).toEqual({ proposal: b, ambiguous: false });
+  });
+
+  it("2+ ACCEPTED/COMPLETED legadas sem flag: ambíguo/fail-closed (decisão aprovada)", () => {
+    const a = p("1", "ACCEPTED");
+    const b = p("2", "COMPLETED");
+    const result = deriveCanonicalProposal([a, b]);
+    expect(result.proposal).toBeNull();
+    expect(result.ambiguous).toBe(true);
+  });
+
+  it("2+ ACCEPTED/COMPLETED legadas, uma flagada isCurrent: desempata por flag", () => {
+    const a = p("1", "ACCEPTED", true);
+    const b = p("2", "COMPLETED");
+    const result = deriveCanonicalProposal([a, b]);
+    expect(result).toEqual({ proposal: a, ambiguous: false });
+  });
+
+  it("2+ ACCEPTED/COMPLETED legadas com 2 flagadas: ainda ambíguo (inconsistência de dado)", () => {
+    const a = p("1", "ACCEPTED", true);
+    const b = p("2", "COMPLETED", true);
+    const result = deriveCanonicalProposal([a, b]);
+    expect(result.proposal).toBeNull();
+    expect(result.ambiguous).toBe(true);
+  });
+
+  it("REJECTED/EXPIRED/CANCELLED nunca contam como canônicas nem entram na ambiguidade", () => {
+    const rejected = p("1", "REJECTED");
+    const expired = p("2", "EXPIRED");
+    const cancelled = p("3", "CANCELLED");
+    const result = deriveCanonicalProposal([rejected, expired, cancelled]);
+    expect(result).toEqual({ proposal: null, ambiguous: false });
+  });
+
+  it("uma não-terminal + várias terminais-negativas: a não-terminal é a canônica", () => {
+    const rejected = p("1", "REJECTED");
+    const draft = p("2", "DRAFT");
+    const cancelled = p("3", "CANCELLED");
+    const result = deriveCanonicalProposal([rejected, draft, cancelled]);
+    expect(result).toEqual({ proposal: draft, ambiguous: false });
+  });
+
+  it("nunca decide por ordem de criação/posição no array — resultado é o mesmo independente da ordem", () => {
+    const a = p("1", "DRAFT");
+    const b = p("2", "SENT", true);
+    const result1 = deriveCanonicalProposal([a, b]);
+    const result2 = deriveCanonicalProposal([b, a]);
+    expect(result1).toEqual(result2);
+    expect(result1.proposal?.id).toBe("2");
+  });
+});

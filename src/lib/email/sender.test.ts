@@ -6,7 +6,7 @@
  * escapados antes de entrar no HTML; a estrutura do template (escrita pelo
  * próprio sistema) continua HTML normal, nunca escapada.
  */
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { emailTemplates } from "./sender";
 
 describe("emailTemplates.contactForm — escaping de valores externos", () => {
@@ -102,6 +102,91 @@ describe("emailTemplates.contactForm — escaping de valores externos", () => {
 
     expect(html).not.toContain("<b>11999998888</b>");
     expect(html).toContain("&lt;b&gt;11999998888&lt;/b&gt;");
+  });
+});
+
+describe("ensureEmailTransportReady — warmup fora da transação (revisão final PR #266, blocker 6)", () => {
+  afterEach(() => {
+    vi.doUnmock("leadforge-nodemailer");
+    vi.doUnmock("./config");
+    vi.resetModules();
+  });
+
+  it("transporter conecta: devolve { ready: true }, sem lançar", async () => {
+    // O `import { emailTemplates } from "./sender"` estático no topo deste
+    // arquivo já carrega (e cacheia) `./sender`/`./config` reais antes de
+    // qualquer teste rodar — sem resetar o registro de módulos aqui, o
+    // `vi.doMock` abaixo não teria efeito no 1º teste deste describe.
+    vi.resetModules();
+    vi.doMock("leadforge-nodemailer", () => ({
+      default: {
+        createTransport: () => ({
+          verify: vi.fn().mockResolvedValue(true),
+          sendMail: vi.fn(),
+        }),
+      },
+    }));
+    vi.doMock("./config", () => ({
+      getEmailConfig: () => ({
+        host: "smtp.example.com",
+        port: 465,
+        secure: true,
+        auth: { user: "user@example.com", pass: "secret" },
+        from: { name: "LeadForge", address: "contato@example.com" },
+      }),
+    }));
+
+    const { ensureEmailTransportReady } = await import("./sender");
+    const result = await ensureEmailTransportReady();
+    expect(result).toEqual({ ready: true });
+  });
+
+  it("SMTP indisponível (verify falha): devolve { ready: false, error }, sem lançar", async () => {
+    vi.resetModules();
+    vi.doMock("leadforge-nodemailer", () => ({
+      default: {
+        createTransport: () => ({
+          verify: vi
+            .fn()
+            .mockRejectedValue(new Error("connect ECONNREFUSED 1.2.3.4:465")),
+          sendMail: vi.fn(),
+        }),
+      },
+    }));
+    vi.doMock("./config", () => ({
+      getEmailConfig: () => ({
+        host: "smtp.example.com",
+        port: 465,
+        secure: true,
+        auth: { user: "user@example.com", pass: "secret" },
+        from: { name: "LeadForge", address: "contato@example.com" },
+      }),
+    }));
+
+    const { ensureEmailTransportReady } = await import("./sender");
+    const result = await ensureEmailTransportReady();
+    expect(result.ready).toBe(false);
+    if (!result.ready) {
+      expect(result.error).toBeTruthy();
+    }
+  });
+
+  it("SMTP_USER/SMTP_PASS ausentes (getEmailConfig lança antes do verify): devolve { ready: false, error }, sem lançar", async () => {
+    vi.resetModules();
+    vi.doMock("leadforge-nodemailer", () => ({
+      default: { createTransport: vi.fn() },
+    }));
+    vi.doMock("./config", () => ({
+      getEmailConfig: () => {
+        throw new Error(
+          "Configurações de e-mail não encontradas. Configure SMTP_USER e SMTP_PASS nas variáveis de ambiente.",
+        );
+      },
+    }));
+
+    const { ensureEmailTransportReady } = await import("./sender");
+    const result = await ensureEmailTransportReady();
+    expect(result.ready).toBe(false);
   });
 });
 

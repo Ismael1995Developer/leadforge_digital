@@ -7,6 +7,7 @@
 export { getEmailConfig, validateEmailConfig } from "./config";
 export {
   sendEmail,
+  ensureEmailTransportReady,
   emailTemplates,
   type EmailOptions,
   type EmailResult,

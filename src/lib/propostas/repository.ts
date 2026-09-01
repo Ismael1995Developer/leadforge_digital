@@ -302,6 +302,16 @@ async function acquireProposalCurrentLocks(
  * do MESMO `dealId` — no máximo uma `isCurrent: true` por Deal (mesmo
  * idioma de `PipelineStage.isInitial`). Chamar SEMPRE dentro de uma
  * transação que já adquiriu `acquireProposalCurrentLock` pro mesmo dealId.
+ *
+ * Hotfix final (concorrência de reatribuição): a marcação do ALVO é
+ * escopada por `id`+`dealId`+`tenantId`+`space` (nunca só `id`) via
+ * `updateMany`, exigindo `count === 1` — se a Proposal já não pertencer
+ * mais a `dealId` no momento exato desta escrita (mudou de Deal entre o
+ * chamador confirmar isso e este ponto), a marcação FALHA em vez de
+ * aplicar `isCurrent: true` numa Proposal que já é de outro grupo. Como
+ * isso roda dentro da MESMA transação, o `updateMany` de desmarcar as
+ * irmãs acima também sofre rollback — nunca fica um Deal com todo mundo
+ * desmarcado e ninguém promovido no lugar.
  */
 async function setCurrentProposal(
   tx: Prisma.TransactionClient,
@@ -320,10 +330,15 @@ async function setCurrentProposal(
     },
     data: { isCurrent: false },
   });
-  await tx.proposal.update({
-    where: { id: proposalId },
+  const claim = await tx.proposal.updateMany({
+    where: { id: proposalId, dealId, tenantId, space, deletedAt: null },
     data: { isCurrent: true },
   });
+  if (claim.count !== 1) {
+    throw new BadRequestError(
+      "Esta proposta não pertence mais ao negócio esperado — operação cancelada.",
+    );
+  }
 }
 
 /** Máximo de tentativas ao perseguir o `dealId` real de uma Proposal sob
@@ -331,6 +346,78 @@ async function setCurrentProposal(
  *  administrativa rara, não um caminho quente; 3 tentativas é folga ampla
  *  pra uma corrida que só existe numa janela de milissegundos. */
 const SET_CURRENT_MAX_LOCK_ATTEMPTS = 3;
+
+/**
+ * Promove `proposalId` a atual do SEU Deal quando ela virou ACCEPTED ou
+ * COMPLETED (PR 6, decisão 3) — helper compartilhado entre `updateProposal`
+ * (branch `becameAccepted`) e `completeProposalAfterSignature`, hotfix
+ * final de concorrência: os dois caminhos capturavam `dealId` ANTES de
+ * abrir a transação do lock, então uma reatribuição concorrente entre essa
+ * leitura e o lock podia fazer a promoção acontecer sob o lock de um Deal
+ * que a Proposal já não pertence mais.
+ *
+ * Fluxo (mesmo idioma de `setProposalAsCurrent`): lê o `dealId` atual →
+ * adquire o lock desse Deal → relê a Proposal SOB o lock → se o `dealId`
+ * mudou nesse meio-tempo, tenta de novo com o valor certo (até
+ * `SET_CURRENT_MAX_LOCK_ATTEMPTS`) → confirma que o status ainda é
+ * ACCEPTED/COMPLETED na releitura → `setCurrentProposal` (já escopado por
+ * `id`+`dealId`, nunca corrompe outro grupo).
+ *
+ * Nunca lança pra fora — quem chama já trata isto como bookkeeping
+ * secundário que não pode reverter ACCEPTED/COMPLETED/fatura/contrato já
+ * efetivados; devolve `true` só quando realmente promoveu.
+ */
+async function promoteCanonicalProposalCurrent(input: {
+  proposalId: string;
+  tenantId: string;
+  space: string;
+}): Promise<boolean> {
+  const { proposalId, tenantId, space } = input;
+  try {
+    const initial = await prisma.proposal.findFirst({
+      where: { id: proposalId, tenantId, space, deletedAt: null },
+      select: { dealId: true },
+    });
+    if (!initial?.dealId) return false;
+
+    let dealIdToLock = initial.dealId;
+    for (let attempt = 0; attempt < SET_CURRENT_MAX_LOCK_ATTEMPTS; attempt++) {
+      const result = await prisma.$transaction(
+        async (tx) => {
+          await acquireProposalCurrentLock(tx, tenantId, space, dealIdToLock);
+
+          const fresh = await tx.proposal.findFirst({
+            where: { id: proposalId, tenantId, space, deletedAt: null },
+          });
+          if (!fresh?.dealId) return { done: true as const, promoted: false };
+          if (fresh.dealId !== dealIdToLock) {
+            return { done: false as const, retryWith: fresh.dealId };
+          }
+          if (fresh.status !== "ACCEPTED" && fresh.status !== "COMPLETED") {
+            return { done: true as const, promoted: false };
+          }
+
+          await setCurrentProposal(
+            tx,
+            tenantId,
+            space,
+            fresh.dealId,
+            proposalId,
+          );
+          return { done: true as const, promoted: true };
+        },
+        { timeout: 15_000 },
+      );
+
+      if (result.done) return result.promoted;
+      dealIdToLock = result.retryWith;
+    }
+    return false;
+  } catch {
+    // Bookkeeping secundário — nunca propaga (ver docstring acima).
+    return false;
+  }
+}
 
 /**
  * Ação explícita "Definir como atual" (PR 6, decisão 9) — só deve aparecer
@@ -919,33 +1006,18 @@ export async function completeProposalAfterSignature(
   });
   if (proposal.dealId) {
     // PR 6 (decisão 3): COMPLETED é a continuação natural de ACCEPTED —
-    // mesma consistência do flag `isCurrent` (ver updateProposal). Engolido
-    // de propósito (mesmo motivo do achado do revisor automático em
-    // updateProposal, PR #260): o status já está commitado como COMPLETED
-    // — este bookkeeping secundário nunca pode impedir o evento de
-    // conclusão de ser registrado.
-    try {
-      await prisma.$transaction(
-        async (tx) => {
-          await acquireProposalCurrentLock(
-            tx,
-            proposal.tenantId,
-            space,
-            proposal.dealId!,
-          );
-          await setCurrentProposal(
-            tx,
-            proposal.tenantId,
-            space,
-            proposal.dealId!,
-            proposalId,
-          );
-        },
-        { timeout: 15_000 },
-      );
-    } catch {
-      // engolido de propósito — ver comentário acima.
-    }
+    // mesma consistência do flag `isCurrent` (ver updateProposal). O status
+    // já está commitado como COMPLETED — `promoteCanonicalProposalCurrent`
+    // nunca lança, então este bookkeeping secundário nunca pode impedir o
+    // evento de conclusão de ser registrado. Hotfix final: usa o `dealId`
+    // RELIDO sob o lock (nunca `proposal.dealId` capturado antes do
+    // `prisma.proposal.update` de status acima), fechando a mesma janela
+    // de reatribuição concorrente.
+    await promoteCanonicalProposalCurrent({
+      proposalId,
+      tenantId: proposal.tenantId,
+      space,
+    });
   }
   await logCommercialEvent({
     space,
@@ -1341,6 +1413,29 @@ export async function updateProposal(
           newDealId,
         ]);
 
+        // Hotfix final (concorrência de reatribuição): `existing.dealId` foi
+        // lido ANTES da transação — outra requisição pode ter reatribuído
+        // esta Proposal pra um Deal diferente nesse meio-tempo. Se isso
+        // aconteceu, os locks que acabamos de adquirir (baseados na
+        // origem/destino ORIGINAIS) não protegem mais o grupo real — nunca
+        // escreve nesse caso. Diferente de `setProposalAsCurrent`, esta é
+        // uma reatribuição administrativa explícita ("mover ESTA proposta
+        // de A pra B"), não uma resolução de ambiguidade insensível a qual
+        // grupo ela está — por isso falha e deixa quem chamou recarregar e
+        // decidir de novo, em vez de perseguir a origem nova automaticamente.
+        const freshOrigin = await tx.proposal.findFirst({
+          where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+          select: { dealId: true },
+        });
+        if (!freshOrigin) {
+          throw new NotFoundError("Proposta não encontrada");
+        }
+        if (freshOrigin.dealId !== existing.dealId) {
+          throw new BadRequestError(
+            "Esta proposta foi alterada por outra requisição. Recarregue e tente novamente.",
+          );
+        }
+
         let updated: ProposalWithRelations;
         if (input.status !== undefined) {
           const claim = await tx.proposal.updateMany({
@@ -1460,34 +1555,20 @@ export async function updateProposal(
     // PR 6 (decisão 3): ACCEPTED também vira `isCurrent` — a derivação
     // (deriveCanonicalProposal) já faz ACCEPTED vencer sempre, mas manter
     // o flag consistente evita depender só da derivação em quem futuramente
-    // ler `isCurrent` direto. Engolido de propósito (achado do revisor
-    // automático, PR #260): o aceite em si JÁ está commitado como ACCEPTED
-    // neste ponto — se este bookkeeping secundário falhar/der timeout, ele
-    // nunca pode impedir `handleProposalAccepted` de gerar a fatura/
-    // contrato do aceite público já efetivado pelo cliente.
-    try {
-      await prisma.$transaction(
-        async (tx) => {
-          await acquireProposalCurrentLock(
-            tx,
-            dto.tenantId,
-            space,
-            dto.dealId!,
-          );
-          await setCurrentProposal(
-            tx,
-            dto.tenantId,
-            space,
-            dto.dealId!,
-            dto.id,
-          );
-        },
-        { timeout: 15_000 },
-      );
-      dto.isCurrent = true; // reflete o side effect acima no objeto devolvido
-    } catch {
-      // engolido de propósito — ver comentário acima.
-    }
+    // ler `isCurrent` direto. O aceite em si JÁ está commitado como ACCEPTED
+    // neste ponto — `promoteCanonicalProposalCurrent` nunca lança (ver sua
+    // docstring), então este bookkeeping secundário nunca pode impedir
+    // `handleProposalAccepted` de gerar a fatura/contrato do aceite público
+    // já efetivado pelo cliente. Hotfix final: usa o `dealId` RELIDO sob o
+    // lock (nunca `dto.dealId` capturado antes), fechando a janela em que
+    // uma reatribuição concorrente move esta Proposal pra outro Deal entre
+    // o aceite commitar e este ponto.
+    const promoted = await promoteCanonicalProposalCurrent({
+      proposalId: dto.id,
+      tenantId: dto.tenantId,
+      space,
+    });
+    if (promoted) dto.isCurrent = true; // reflete o side effect acima no objeto devolvido
   }
   const contractWarning = becameAccepted
     ? await handleProposalAccepted(dto, space, userId)

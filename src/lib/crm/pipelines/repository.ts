@@ -117,8 +117,11 @@ export async function getPipeline(
 /**
  * Resolve uma etapa pelo slug SEM depender de `Pipeline.name` (nome é
  * editável pelo admin em Configurações > CRM > Pipelines — nunca deve virar
- * FK lógica). Escopado por tenant+space+pipeline ativo, e exige resultado
- * NÃO AMBÍGUO: se mais de um pipeline ativo tiver uma etapa com esse slug,
+ * FK lógica). Escopado por tenant+space+pipeline ativo E pela própria etapa
+ * ativa (`PipelineStage.active`, revisão de PR — o nome da função promete
+ * "active stage", uma etapa desativada nunca deve ser um alvo de transição
+ * válido mesmo que o slug bata), e exige resultado NÃO AMBÍGUO: se mais de
+ * um pipeline ativo tiver uma etapa ativa com esse slug,
  * falha fechado (retorna `null`) em vez de escolher uma arbitrariamente —
  * mesmo princípio de "nunca heurística por valor solto" já aplicado no
  * financial gate do Deal. Promovida de `sitePackages/leads.ts` (Fase
@@ -149,6 +152,7 @@ export async function findUniqueActiveStageBySlug(
   const matches = await prisma.pipelineStage.findMany({
     where: {
       slug,
+      active: true,
       pipeline: {
         tenantId,
         space,

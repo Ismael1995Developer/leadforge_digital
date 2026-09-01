@@ -697,18 +697,20 @@ export async function createProposal(
   const space = await getActiveSpaceId();
   const items = await snapshot(input.items, space);
   const total = computeTotal(items, input.discount ?? null);
-  const clientId = (await resolveClientId(input)) ?? null;
-  await assertClientNotBlocked(clientId);
-  // Qualificação (financial ≠ cadastral — nunca fundir as duas checagens):
-  // usa os campos CRUS do input (dealId/clientId), não o `clientId` já
-  // resolvido acima — só assim dá pra detectar um conflito real entre os
-  // dois (resolveClientId silenciosamente prioriza o do Deal).
-  await assertProposalQualification({
+  // Resolução única do clientId canônico (revisão de PR — antes disso,
+  // `resolveClientId` e `assertProposalQualification` calculavam o mesmo
+  // valor por caminhos separados: sem conflito real davam o mesmo resultado,
+  // mas eram duas implementações divergentes). Usa os campos CRUS do input
+  // (dealId/clientId) pra detectar um conflito real entre os dois; o valor
+  // devolvido é o único usado daqui pra frente — bloqueio financeiro,
+  // qualificação (já resolvida dentro da própria chamada) e persistência.
+  const { clientId } = await assertProposalQualification({
     tenantId: TENANT_ID,
     space,
     dealId: input.dealId,
     clientId: input.clientId,
   });
+  await assertClientNotBlocked(clientId);
   assertBillingPlanState({
     billingPlanVersion: input.billingPlanVersion,
     contractTermMonths: input.contractTermMonths,

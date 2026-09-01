@@ -27,8 +27,69 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
   };
 });
 
+// `createProposalFromQuote` chama `simulate()` ANTES do gate — mockado aqui
+// (revisão final #253, item 1) só pra exercitar o resto da função de ponta a
+// ponta (gate + resolução de clientId canônico + persistência) sem depender
+// de configuração real do motor de precificação (despesas compartilhadas/
+// horas produtivas — sem nenhum precedente de teste no projeto, e mexer nas
+// PricingSettings reais de "leadforge"/"marketing" arriscaria contaminar
+// outros testes de integração rodando contra o mesmo Postgres). O que este
+// arquivo testa é o GATE, não o motor de precificação — este já tem
+// cobertura própria em `precifica/*.test.ts`.
+//
+// Achado à parte (fora do escopo desta revisão — itens 1/2/3 não pedem
+// mexer em `precifica/simulacao.ts`): `createProposalFromQuote` chama
+// `simulate(input.sim)` sem repassar o `spaceOverride` recebido — a rota de
+// máquina (N8N) roda sem sessão, então esse `simulate()` interno cai no
+// espaço da SESSÃO ausente em vez do espaço explícito da chamada. Registrado
+// no relatório final, não corrigido aqui.
+vi.mock("@/lib/precifica/simulacao", () => ({
+  simulate: vi.fn().mockResolvedValue({
+    hours: 10,
+    hourlyCost: 10,
+    laborCost: 100,
+    adjustedCost: 100,
+    directCosts: 0,
+    thirdPartyCosts: 0,
+    preliminaryCost: 100,
+    reserve: 10,
+    totalCost: 110,
+    margins: { minima: 0.2, padrao: 0.35, premium: 0.35 },
+    taxRate: 0.06,
+    commission: 0,
+    slaPct: 0,
+    prices: { minimo: 150, recomendado: 180, premium: 180 },
+    selectedTier: "recomendado",
+    selectedPrice: 180,
+    discount: 0,
+    finalPrice: 180,
+    effectiveMargin: 0.35,
+    requiresApproval: false,
+    clientName: null,
+    serviceName: "Serviço de teste (gate qualificação)",
+    traffic: null,
+    deadline: {
+      requestedDays: null,
+      minimumDeliveryDays: null,
+      tooShort: false,
+      slaRequiresApproval: false,
+    },
+    context: {
+      areaName: null,
+      complexityName: null,
+      slaName: null,
+      baseCostPerHour: 10,
+    },
+  }),
+}));
+
 import { prisma } from "@/lib/prisma";
-import { assertProposalQualification, createProposal } from "./repository";
+import type { SpaceId } from "@/lib/spaces/config";
+import {
+  assertProposalQualification,
+  createProposal,
+  createProposalFromQuote,
+} from "./repository";
 
 const dealIds: string[] = [];
 const clientIds: string[] = [];
@@ -322,12 +383,59 @@ describe("gate integrado em createProposal/createProposalFromQuote", () => {
     ).rejects.toThrow(/cadastro incompleto/);
   });
 
-  // Nota: `createProposalFromQuote` chama `simulate()` ANTES do gate (mesma
-  // ordem pré-existente de `assertClientNotBlocked`, não alterada aqui) —
-  // exercitar o caminho INTEIRO da rota machine exigiria configuração real
-  // do motor de precificação (despesas compartilhadas/horas produtivas),
-  // sem nenhum precedente de teste no projeto — fora de escopo pra este PR.
-  // A independência de sessão do gate em si (mesma `assertProposalQualification`,
-  // com `tenantId`/`space` sempre explícitos) já está 100% coberta pelos 9
-  // testes diretos acima — são os MESMOS parâmetros que a rota machine usaria.
+  it("13. createProposalFromQuote com dealId (Client qualificado) e sim.clientId AUSENTE: Proposal.clientId === Deal.clientId, fim a fim (revisão final #253, item 1 — BLOCKER)", async () => {
+    const space: SpaceId = "solar"; // real, distinta de "marketing" — nunca sintética (SpaceId é união fechada)
+    const client = await createTestClient("leadforge", space);
+    const deal = await createTestDeal("leadforge", space, client.id);
+
+    const proposal = await createProposalFromQuote(
+      {
+        title: "Proposta via quote — sem sim.clientId",
+        dealId: deal.id,
+        sim: { hours: 10 },
+      },
+      undefined,
+      space,
+    );
+    proposalIds.push(proposal.id);
+
+    expect(proposal.clientId).toBe(client.id);
+    expect(proposal.clientId).not.toBeNull();
+    expect(proposal.dealId).toBe(deal.id);
+  });
+
+  it("14. createProposalFromQuote com dealId cujo Client está bloqueado financeiramente e sim.clientId AUSENTE: assertClientNotBlocked bloqueia usando o clientId canônico do Deal (revisão final #253, item 1 — BLOCKER)", async () => {
+    const space: SpaceId = "solar"; // real, distinta de "marketing" — nunca sintética (SpaceId é união fechada)
+    const client = await prisma.client.create({
+      data: {
+        tenantId: "leadforge",
+        space,
+        companyName: `Cliente bloqueado ${randomUUID()}`,
+        personType: "PF",
+        cpfCnpj: "111.444.777-35",
+        email: `bloqueado-${randomUUID()}@example.com`,
+        whatsapp: "51999999999",
+        billingBlocked: true,
+      },
+    });
+    clientIds.push(client.id);
+    const deal = await createTestDeal("leadforge", space, client.id);
+
+    await expect(
+      createProposalFromQuote(
+        {
+          title: "Proposta via quote — client bloqueado",
+          dealId: deal.id,
+          sim: { hours: 10 },
+        },
+        undefined,
+        space,
+      ),
+    ).rejects.toThrow(/bloqueado por inadimplência/);
+
+    const proposalsCreated = await prisma.proposal.count({
+      where: { dealId: deal.id },
+    });
+    expect(proposalsCreated).toBe(0); // nenhuma Proposal nasce quando o bloqueio financeiro dispara
+  });
 });

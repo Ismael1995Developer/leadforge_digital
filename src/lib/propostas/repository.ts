@@ -21,7 +21,7 @@ import {
   splitProposalAmounts,
 } from "./status";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import { isSpaceId } from "@/lib/spaces/config";
+import { getSpace, isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
 import { createDeal, advanceDealOnProposalSent } from "@/lib/crm/repository";
 import { createContract, sendContract } from "@/lib/contratos/repository";
@@ -70,6 +70,8 @@ import {
   deriveCanonicalProposal,
   getAmbiguityResolutionCandidates,
 } from "./proposal-selection";
+import { sendEmail } from "@/lib/email";
+import { proposalEmail } from "./emails";
 
 const TENANT_ID = "leadforge";
 
@@ -120,6 +122,7 @@ type ProposalWithRelations = Proposal & {
     companyName: string;
     contactName: string | null;
     whatsapp: string | null;
+    email: string | null;
   } | null;
   deal?: { title: string } | null;
 };
@@ -155,12 +158,20 @@ export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
     deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
     clientName: p.client?.companyName ?? null,
     clientWhatsapp: p.client?.whatsapp ?? null,
+    clientEmail: p.client?.email ?? null,
     dealTitle: p.deal?.title ?? null,
   };
 }
 
 const includeRelations = {
-  client: { select: { companyName: true, contactName: true, whatsapp: true } },
+  client: {
+    select: {
+      companyName: true,
+      contactName: true,
+      whatsapp: true,
+      email: true,
+    },
+  },
   deal: { select: { title: true } },
 } satisfies Prisma.ProposalInclude;
 
@@ -1740,25 +1751,19 @@ export async function markSentByShareToken(
   return dto;
 }
 
-/** Transiciona DRAFT → SENT explicitamente (ação intencional do admin,
- *  distinta dos efeitos colaterais de abrir/copiar o link). No-op se a
- *  proposta já não estiver em DRAFT. */
-export async function sendProposal(
-  id: string,
-  spaceOverride?: SpaceId,
+/**
+ * Efeitos colaterais de UMA transição DRAFT→SENT bem-sucedida — extraído
+ * (PR 7) pra ser compartilhado entre `sendProposal` (ação direta do
+ * painel/machine, nunca muda) e `sendProposalByEmail` (que precisa do
+ * MESMO comportamento depois de confirmar que o e-mail saiu). Chamar
+ * SEMPRE depois que `status: "SENT"` já está commitado — `freezeSentVersion`/
+ * `createProposalFollowUps`/`advanceDealOnProposalSent` fazem as próprias
+ * leituras via o client global do Prisma, então precisam ver o commit.
+ */
+async function runProposalSentSideEffects(
+  dto: ProposalDTO,
   userId?: string,
-): Promise<ProposalDTO> {
-  const existing = await getProposal(id, spaceOverride);
-  if (!existing) throw new NotFoundError("Proposta não encontrada");
-  if (!canTransition(existing.status, "SENT")) return existing;
-  validatedBillingPlanForProposal(existing);
-
-  const p = await prisma.proposal.update({
-    where: { id },
-    data: { status: "SENT" },
-    include: includeRelations,
-  });
-  const dto = toProposalDTO(p);
+): Promise<void> {
   await freezeSentVersion(dto, userId);
   await createProposalFollowUps(dto.id, { userId });
   await logCommercialEvent({
@@ -1784,7 +1789,223 @@ export async function sendProposal(
       // engolido de propósito — ver comentário acima.
     }
   }
+}
+
+/** Transiciona DRAFT → SENT explicitamente (ação intencional do admin,
+ *  distinta dos efeitos colaterais de abrir/copiar o link). No-op se a
+ *  proposta já não estiver em DRAFT. */
+export async function sendProposal(
+  id: string,
+  spaceOverride?: SpaceId,
+  userId?: string,
+): Promise<ProposalDTO> {
+  const existing = await getProposal(id, spaceOverride);
+  if (!existing) throw new NotFoundError("Proposta não encontrada");
+  if (!canTransition(existing.status, "SENT")) return existing;
+  validatedBillingPlanForProposal(existing);
+
+  const p = await prisma.proposal.update({
+    where: { id },
+    data: { status: "SENT" },
+    include: includeRelations,
+  });
+  const dto = toProposalDTO(p);
+  await runProposalSentSideEffects(dto, userId);
   return dto;
+}
+
+/** Link público da proposta — mesmo idioma de `buildContractLink`
+ *  (`contratos/repository.ts`): só `NEXT_PUBLIC_BASE_URL`, nunca
+ *  `Host`/`X-Forwarded-Host` da requisição. */
+export function buildProposalLink(token: string): string {
+  const base =
+    process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, "") ||
+    "https://leadforgedigital.com.br";
+  return `${base}/proposta/${token}`;
+}
+
+/** Máximo de tentativas ao perseguir o `dealId` real de uma Proposal sob
+ *  lock — mesma folga de `SET_CURRENT_MAX_LOCK_ATTEMPTS`, reatribuição de
+ *  dealId enquanto alguém está no meio de um envio é rara. */
+const SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS = 20_000;
+
+export interface SendProposalByEmailResult {
+  proposal: ProposalDTO;
+  sent: boolean;
+  sentTo?: string;
+  error?: string;
+}
+
+/**
+ * Envia (ou reenvia) a Proposal por e-mail com o link público, e só DEPOIS
+ * do SMTP confirmar sucesso aciona o mecanismo autoritativo de SENT —
+ * `runProposalSentSideEffects` (o MESMO usado por `sendProposal`, nunca
+ * duplicado). `sendProposal()` em si fica intocado: se ele passasse a
+ * mandar e-mail, a rota machine/N8N (que chama a mesma função) passaria a
+ * mandar e-mail também — por isso esta é uma função NOVA que ENVOLVE
+ * `sendProposal`'s efeitos, nunca o modifica.
+ *
+ * Concorrência (revisão aprovada — "advisory lock pode cobrir o SMTP
+ * porque é ação humana e rara"): toda a operação — lock, releitura fresca,
+ * elegibilidade, geração do link, chamada SMTP e (no 1º envio) a própria
+ * transição pra SENT — roda dentro de UMA transação Postgres com timeout
+ * estendido (`SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS`), seguindo o lock
+ * `proposal-send:&lt;tenantId&gt;:&lt;space&gt;:&lt;id&gt;` pela duração inteira do envio.
+ * Isso é o que garante: 2 cliques concorrentes na MESMA Proposal DRAFT
+ * nunca corrompem nada (o 2º sempre vê, sob o lock, que o 1º já commitou
+ * SENT, e é tratado como reenvio — não duplica follow-up/evento/avanço de
+ * stage); falha de SMTP nunca marca SENT (a escrita de status só acontece
+ * DEPOIS do branch de sucesso, dentro da mesma transação que ainda não
+ * commitou nada). Os timeouts de conexão/socket do SMTP (`sender.ts`) são
+ * deliberadamente menores que o timeout desta transação, pra nunca deixá-la
+ * "presa" esperando rede indefinidamente.
+ *
+ * Risco residual conhecido e aceito (sem outbox/fila — fora de escopo):
+ * se o e-mail for entregue mas o processo/Postgres falhar ANTES do commit
+ * desta transação, a Proposal fica DRAFT mesmo o cliente já tendo
+ * recebido o link. Não há atomicidade real entre SMTP e Postgres sem um
+ * outbox persistente. Mitigação parcial: o link já funciona nesse cenário
+ * — abrir a página pública aciona `markSentByShareToken`, que sozinho já
+ * corrige o status pra SENT ("enviada por link público").
+ */
+export async function sendProposalByEmail(
+  id: string,
+  opts: { userId?: string; spaceOverride?: SpaceId } = {},
+): Promise<SendProposalByEmailResult> {
+  const space = opts.spaceOverride ?? (await getActiveSpaceId());
+
+  const outcome = await prisma.$transaction(
+    async (tx) => {
+      const lockKey = `proposal-send:${TENANT_ID}:${space}:${id}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+
+      const fresh = await tx.proposal.findFirst({
+        where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+        include: includeRelations,
+      });
+      if (!fresh) throw new NotFoundError("Proposta não encontrada");
+      let dto = toProposalDTO(fresh);
+
+      const isResend = dto.status === "SENT" || dto.status === "VIEWED";
+      if (dto.status !== "DRAFT" && !isResend) {
+        throw new BadRequestError(
+          "Esta proposta não pode ser enviada por e-mail neste status.",
+        );
+      }
+
+      // PR 6 — só a canônica/atual do Deal pode ser enviada pelo fluxo
+      // comercial normal (mesmo padrão de `advanceDealOnProposalSent`,
+      // `crm/repository.ts`); avulsa (sem Deal) não tem grupo a desambiguar.
+      if (dto.dealId) {
+        const siblings = await tx.proposal.findMany({
+          where: {
+            dealId: dto.dealId,
+            tenantId: TENANT_ID,
+            space,
+            deletedAt: null,
+          },
+          select: { id: true, status: true, isCurrent: true },
+        });
+        const canonical = deriveCanonicalProposal(siblings).proposal;
+        if (!canonical || canonical.id !== dto.id) {
+          throw new BadRequestError(
+            "Esta não é a proposta atual deste negócio — defina como atual antes de enviar por e-mail.",
+          );
+        }
+      }
+
+      // Revalida no ENVIO, nunca confia só na checagem da criação (o
+      // e-mail do Client pode ter mudado depois) — mesma checagem já
+      // reaproveitada em `generateAndSendContractForAccepted` acima.
+      if (!isValidContractEmail(dto.clientEmail)) {
+        throw new BadRequestError(
+          "O cliente não tem e-mail válido cadastrado. Cadastre ou corrija o e-mail do cliente para enviar a proposta.",
+        );
+      }
+      const email = dto.clientEmail as string;
+
+      if (!dto.shareToken) {
+        const withToken = await tx.proposal.update({
+          where: { id },
+          data: { shareToken: randomUUID() },
+          include: includeRelations,
+        });
+        dto = toProposalDTO(withToken);
+      }
+
+      const link = buildProposalLink(dto.shareToken as string);
+      const brandName = isSpaceId(space) ? getSpace(space).name : "LeadForge";
+      const { subject, html } = proposalEmail({
+        brandName,
+        clientName: dto.clientName ?? null,
+        title: dto.title,
+        total: dto.total,
+        validUntil: dto.validUntil,
+        link,
+        resend: isResend,
+      });
+
+      const sendResult = await sendEmail({ to: email, subject, html });
+      if (!sendResult.success) {
+        return {
+          dto,
+          sent: false as const,
+          becameSent: false as const,
+          error:
+            sendResult.error ||
+            "Não foi possível enviar o e-mail. A proposta continua disponível para copiar o link ou tentar de novo.",
+        };
+      }
+
+      if (!isResend) {
+        const updated = await tx.proposal.update({
+          where: { id },
+          data: { status: "SENT" },
+          include: includeRelations,
+        });
+        dto = toProposalDTO(updated);
+        return {
+          dto,
+          sent: true as const,
+          becameSent: true as const,
+          sentTo: email,
+        };
+      }
+
+      return {
+        dto,
+        sent: true as const,
+        becameSent: false as const,
+        sentTo: email,
+      };
+    },
+    { timeout: SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS },
+  );
+
+  if (outcome.sent && outcome.becameSent) {
+    // 1º envio: o MESMO caminho de `sendProposal` (freeze/follow-ups/
+    // evento `proposal.sent`/avanço de stage) — nunca duplicado.
+    await runProposalSentSideEffects(outcome.dto, opts.userId);
+  } else if (outcome.sent && !outcome.becameSent) {
+    // Reenvio bem-sucedido: nunca repete os efeitos de SENT (já
+    // commitados no 1º envio) — só registra que um e-mail novo saiu.
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space,
+      dealId: outcome.dto.dealId,
+      proposalId: outcome.dto.id,
+      type: "proposal.email_resent",
+      message: `Proposta "${outcome.dto.title}" reenviada por e-mail para ${outcome.sentTo}.`,
+      userId: opts.userId,
+    });
+  }
+
+  return {
+    proposal: outcome.dto,
+    sent: outcome.sent,
+    sentTo: outcome.sentTo,
+    error: outcome.error,
+  };
 }
 
 /** Transiciona SENT → VIEWED na primeira abertura do link público (idempotente). */

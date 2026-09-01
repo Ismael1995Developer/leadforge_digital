@@ -53,6 +53,17 @@ class EmailSender {
       tls: {
         rejectUnauthorized: false, // Aceitar certificados auto-assinados se necessário
       },
+      // PR 7 (envio de proposta): sem isso, o default do nodemailer é 60s
+      // POR FASE — quem segura um lock/transação Postgres pela duração do
+      // envio (`sendProposalByEmail`) precisa de uma falha rápida e
+      // previsível em vez de ficar refém do default. `socketTimeout` é o
+      // que mais importa na prática: o transporter é um singleton
+      // (`this.transporter` acima) reaproveitado entre chamadas, então
+      // `connectionTimeout`/`greetingTimeout` normalmente só entram em jogo
+      // na 1ª conexão do processo.
+      connectionTimeout: 8_000,
+      greetingTimeout: 8_000,
+      socketTimeout: 15_000,
     });
 
     // Verificar conexão

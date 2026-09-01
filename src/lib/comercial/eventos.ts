@@ -41,10 +41,18 @@ export type CommercialEventType =
   | "deal.qualification_completed"
   // Proposta
   | "proposal.sent"
-  // PR 7 (envio por e-mail) — só pro REENVIO explícito: o 1º envio já é
-  // coberto por `proposal.sent` (a transição de status em si). Reenviar
-  // não repete a transição (SENT/VIEWED→SENT não existe), então precisa de
-  // um tipo próprio pra não ficar sem rastro na trilha.
+  // Revisão final PR #266/#267 (blocker "diferenciar email de send
+  // não-email"): marcador transacional — "o 1º e-mail desta Proposal foi
+  // de fato aceito pelo SMTP". Gravado DENTRO da mesma transação do envio
+  // (nunca via `logCommercialEvent` pós-commit) porque `sendProposalByEmail`
+  // usa a EXISTÊNCIA deste evento pra decidir, sob o lock, se uma Proposal
+  // já SENT/VIEWED (por QUALQUER canal — link público, WhatsApp, machine/
+  // N8N, `/enviar` cru) já teve e-mail de verdade ou não. Sem isso, `status`
+  // sozinho não basta: `status === "SENT"` não diz se foi por e-mail.
+  | "proposal.email_sent"
+  // PR 7 (envio por e-mail) — só pro REENVIO explícito: quando um e-mail já
+  // foi confirmado antes (`proposal.email_sent` existe) e um novo e-mail é
+  // disparado depois. Nunca repete a transição de status.
   | "proposal.email_resent"
   | "proposal.accepted"
   | "proposal.rejected"

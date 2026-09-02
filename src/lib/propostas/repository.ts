@@ -1908,15 +1908,28 @@ export async function markSentByShareTokenDetailed(
       }
       validatedBillingPlanForProposal(toProposalDTO(fresh));
 
-      await claimProposalSent(tx, TENANT_ID, space, found.id);
+      // Hotfix final PR 7 ("preservar resultado do claim SENT"): o
+      // advisory try-lock desta função NÃO bloqueia um escritor que nunca
+      // tenta adquiri-lo — o `<select>` de status do painel/admin
+      // (`updateProposal` com `input.status` explícito) faz seu próprio
+      // compare-and-swap direto na linha, sem passar por este lock. Isso
+      // significa que, entre a leitura de `fresh.status === "DRAFT"` acima
+      // e este claim, uma chamada concorrente a `updateProposal` pode ter
+      // vencido a corrida e já commitado `SENT` sozinha — o `updateMany`
+      // condicional de `claimProposalSent` reflete isso com `count === 0`.
+      // Nunca assumir que O ESTADO FINAL ser SENT prova que ESTA chamada
+      // foi quem causou a transição: só quem realmente ganhou o claim roda
+      // `runProposalSentSideEffects` — repetir o efeito colateral pra uma
+      // transição que já rodou os seus próprios (via `updateProposal`)
+      // duplicaria follow-up (unique constraint) e o evento `proposal.sent`.
+      const claimed = await claimProposalSent(tx, TENANT_ID, space, found.id);
       const after = await tx.proposal.findFirst({
         where: { id: found.id, tenantId: TENANT_ID, space, deletedAt: null },
         include: includeRelations,
       });
-      return {
-        kind: "transitioned" as const,
-        proposal: toProposalDTO(after!),
-      };
+      return claimed
+        ? { kind: "transitioned" as const, proposal: toProposalDTO(after!) }
+        : { kind: "current" as const, proposal: toProposalDTO(after!) };
     },
     { timeout: 15_000 },
   );

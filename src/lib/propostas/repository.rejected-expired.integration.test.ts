@@ -1801,7 +1801,12 @@ describe("findAmbiguousExpirationEffectsCandidates — auditoria manual, somente
   });
 });
 
-describe("Estado final da cadeia #274→#276 — regra autoritativa de reparo via runExpirationSweep (hotfix pós-#276)", () => {
+describe("Estado final da cadeia #274→#277 — regra autoritativa de reparo via runExpirationSweep (hotfix pós-#276, estendido no finalíssimo pós-#277)", () => {
+  // As fixtures A/B/C abaixo (`logExpiredEvent`, sem nunca criar
+  // `proposal.expiration_processing_started`) já representam fielmente o
+  // caso "legado SEM o marcador novo" — exatamente o que o hotfix
+  // finalíssimo pós-#277 chama de "sem started": continuam cobrindo os
+  // cenários C/D do pedido daquele round sem precisar de fixtures novas.
   const ROLLOUT_MIGRATION =
     "20260902142652_add_proposal_expiration_effects_applied_at";
 
@@ -2011,5 +2016,153 @@ describe("Estado final da cadeia #274→#276 — regra autoritativa de reparo vi
       where: { id: deal.id },
     });
     expect(afterDeal.stageId).toBe(renegociacao.id);
+  });
+});
+
+describe("proposal.expiration_processing_started — marcador atômico do protocolo novo (hotfix finalíssimo pós-#277)", () => {
+  it("A. claim SENT/VIEWED→EXPIRED e o marcador started commitam ATOMICAMENTE — exatamente 1 evento, sempre junto com a transição", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+
+    const result = await expireProposalById(proposal.id, SPACE);
+    expect(result?.status).toBe("EXPIRED");
+
+    const startedEvents = await prisma.commercialFlowEvent.findMany({
+      where: {
+        proposalId: proposal.id,
+        type: "proposal.expiration_processing_started",
+      },
+    });
+    expect(startedEvents).toHaveLength(1);
+    // Sem PII na mensagem — só o marcador do protocolo.
+    expect(startedEvents[0].message).not.toMatch(/@|\d{2,}/);
+  });
+
+  it("B. falha DEPOIS de proposal.expired e ANTES de mover o Deal: retry seguinte retoma com segurança (o marcador started prova protocolo novo) — Deal vai pra renegociação, Task 1x, appliedAt preenchido só no fim", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const renegociacao = stages.get("renegociacao")!;
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+      isCurrent: true,
+    });
+
+    // 1ª tentativa: moveDealToRenegotiation falha DEPOIS que
+    // cancelProposalFollowUps e o log de proposal.expired já rodaram —
+    // exatamente a janela que o legado antigo não conseguia distinguir de
+    // "já tudo concluído".
+    vi.doMock("@/lib/crm/repository", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/crm/repository")>();
+      return {
+        ...actual,
+        moveDealToRenegotiation: vi
+          .fn()
+          .mockRejectedValueOnce(
+            new Error("falha simulada — move interrompido"),
+          ),
+      };
+    });
+    vi.resetModules();
+    const { expireProposalById: expireFirstAttempt } = await import(
+      "./repository"
+    );
+
+    const firstResult = await expireFirstAttempt(proposal.id, SPACE);
+    expect(firstResult?.status).toBe("EXPIRED");
+
+    const afterFirst = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(afterFirst.expirationEffectsAppliedAt).toBeNull();
+    expect(afterFirst.expirationEffectsClaimedAt).toBeNull(); // liberada na falha
+    const startedAfterFirst = await prisma.commercialFlowEvent.count({
+      where: {
+        proposalId: proposal.id,
+        type: "proposal.expiration_processing_started",
+      },
+    });
+    expect(startedAfterFirst).toBe(1);
+    const expiredAfterFirst = await prisma.commercialFlowEvent.count({
+      where: { proposalId: proposal.id, type: "proposal.expired" },
+    });
+    expect(expiredAfterFirst).toBe(1); // já logado — sobreviveu à falha
+    const dealAfterFirst = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfterFirst.stageId).toBe(propostaEnviada.id); // nunca moveu
+
+    // 2ª tentativa (retry real, sem mock): claim.count !== 1 (já EXPIRED),
+    // mas o marcador `started` prova protocolo novo — retoma os efeitos
+    // com segurança, mesmo com proposal.expired já existente.
+    vi.resetModules();
+    vi.doUnmock("@/lib/crm/repository");
+    const { expireProposalById: expireRetry } = await import("./repository");
+
+    const retryResult = await expireRetry(proposal.id, SPACE);
+    expect(retryResult?.status).toBe("EXPIRED");
+
+    const afterRetry = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(afterRetry.expirationEffectsAppliedAt).not.toBeNull();
+    expect(afterRetry.expirationEffectsClaimedAt).toBeNull();
+    const expiredAfterRetry = await prisma.commercialFlowEvent.count({
+      where: { proposalId: proposal.id, type: "proposal.expired" },
+    });
+    expect(expiredAfterRetry).toBe(1); // nunca duplicado
+    const dealAfterRetry = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfterRetry.stageId).toBe(renegociacao.id); // moveu de verdade
+    const tasks = await prisma.task.findMany({
+      where: { dealId: deal.id, type: "FOLLOW_UP" },
+    });
+    expect(tasks).toHaveLength(1); // Task de renegociação exatamente 1x
+  });
+
+  it("E. 2 workers concorrentes na MESMA expiração nova: started exatamente 1x, lease continua correta, efeitos rodam 1x", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+
+    const [r1, r2] = await Promise.all([
+      expireProposalById(proposal.id, SPACE),
+      expireProposalById(proposal.id, SPACE),
+    ]);
+    expect(r1?.status).toBe("EXPIRED");
+    expect(r2?.status).toBe("EXPIRED");
+
+    const startedEvents = await prisma.commercialFlowEvent.count({
+      where: {
+        proposalId: proposal.id,
+        type: "proposal.expiration_processing_started",
+      },
+    });
+    expect(startedEvents).toBe(1); // só quem venceu o claim cria o marcador
+    const expiredEvents = await prisma.commercialFlowEvent.count({
+      where: { proposalId: proposal.id, type: "proposal.expired" },
+    });
+    expect(expiredEvents).toBe(1);
+
+    const final = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(final.expirationEffectsAppliedAt).not.toBeNull();
+    expect(final.expirationEffectsClaimedAt).toBeNull();
   });
 });

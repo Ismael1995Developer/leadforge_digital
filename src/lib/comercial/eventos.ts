@@ -63,6 +63,17 @@ export type CommercialEventType =
   | "proposal.email_resent"
   | "proposal.accepted"
   | "proposal.rejected"
+  // Hotfix finalíssimo PR 8 (retry pós-#277): marcador transacional — "o
+  // claim SENT/VIEWED→EXPIRED desta Proposal foi feito pelo protocolo NOVO
+  // de expiração". Gravado DENTRO da MESMA transação do claim (nunca via
+  // `logCommercialEvent` pós-commit, mesmo espírito de `proposal.email_
+  // sent`) — se o claim commitou por este caminho, este evento também
+  // existe; se a transação falhar, nenhum dos dois existe. `expireProposalById`
+  // usa a EXISTÊNCIA deste evento (nunca `proposal.expired` sozinho) pra
+  // decidir se uma Proposal já EXPIRED com efeitos pendentes pode retomar o
+  // reparo com segurança (protocolo novo, sempre idempotente) ou se é
+  // legado ambíguo das migrations anteriores (nunca reprocessado sozinho).
+  | "proposal.expiration_processing_started"
   | "proposal.expired"
   | "proposal.cancelled"
   | "proposal.completed"

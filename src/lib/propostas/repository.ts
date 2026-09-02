@@ -2631,15 +2631,40 @@ export async function expireProposalById(
   proposalId: string,
   space: SpaceId,
 ): Promise<ProposalDTO | null> {
-  const claim = await prisma.proposal.updateMany({
-    where: {
-      id: proposalId,
-      tenantId: TENANT_ID,
-      space,
-      deletedAt: null,
-      status: { in: ["SENT", "VIEWED"] },
-    },
-    data: { status: "EXPIRED" },
+  // Hotfix finalíssimo PR 8 (retry pós-#277): o claim de status
+  // (`SENT/VIEWED → EXPIRED`) e o marcador `proposal.expiration_processing_
+  // started` commitam ATOMICAMENTE na MESMA transação — se o claim vencer
+  // (`count === 1`), o evento SEMPRE existe junto; se a transação falhar
+  // por qualquer motivo, NENHUM dos dois existe. É o que permite, mais
+  // abaixo, diferenciar com segurança "esta Proposal expirou pelo
+  // protocolo NOVO (retry sempre pode continuar os efeitos, mesmo que
+  // `proposal.expired` já tenha sido logado numa tentativa anterior)" de
+  // "isto é legado das migrations anteriores, sem este marcador — nunca
+  // reprocessar sozinho" (ver comentário mais abaixo). Sem PII na
+  // mensagem, mesmo padrão de todo `CommercialFlowEvent`.
+  const claim = await prisma.$transaction(async (tx) => {
+    const claimResult = await tx.proposal.updateMany({
+      where: {
+        id: proposalId,
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        status: { in: ["SENT", "VIEWED"] },
+      },
+      data: { status: "EXPIRED" },
+    });
+    if (claimResult.count === 1) {
+      await tx.commercialFlowEvent.create({
+        data: {
+          tenantId: TENANT_ID,
+          space,
+          type: "proposal.expiration_processing_started",
+          proposalId,
+          message: "Início do processamento de expiração.",
+        },
+      });
+    }
+    return claimResult;
   });
 
   const fresh = await prisma.proposal.findFirst({
@@ -2660,34 +2685,39 @@ export async function expireProposalById(
     (fresh.status === "EXPIRED" && !fresh.expirationEffectsAppliedAt);
   if (!mightNeedEffects) return dto;
 
-  // Regra autoritativa de reparo (hotfix pós-#276) — a cadeia real de
-  // migrations (#274 backfill amplo → #275 reset amplo pós-rollout → #276
-  // restringiu só o CRITÉRIO de reabertura, mas exige `appliedAt IS NOT
-  // NULL`, e o #275 já zerou exatamente essas linhas antes) deixa, em
-  // qualquer deploy sequencial real, várias Proposals EXPIRED
-  // event-backed já com `appliedAt = NULL` — não existe mais SQL de
-  // migration capaz de distinguir com segurança "efeitos completos, marker
-  // só apagado pelo #275" de "crash depois de `proposal.expired` e antes
-  // de mover o Deal". A decisão final migrou pra cá, em runtime, na ÚNICA
-  // chamada que tem autoridade sobre isto.
-  //
-  // Só se aplica quando esta PRÓPRIA chamada NÃO foi quem transicionou pra
+  // Regra autoritativa de reparo (hotfix finalíssimo pós-#277) — só se
+  // aplica quando esta PRÓPRIA chamada NÃO foi quem transicionou pra
   // EXPIRED agora (`claim.count !== 1`) — uma expiração nova de verdade
   // nunca é bloqueada por esta regra; o worker atual sempre termina os
   // próprios efeitos normalmente, mesmo que `proposal.expired` acabe
-  // sendo logado no meio do caminho por ELE MESMO.
+  // sendo logado no meio do caminho por ELE MESMO (o marcador `started`,
+  // acima, já existe de qualquer jeito, criado atomicamente com o claim).
   if (claim.count !== 1) {
-    const alreadyLogged = await prisma.commercialFlowEvent.findFirst({
-      where: {
-        tenantId: TENANT_ID,
-        space,
-        proposalId,
-        type: "proposal.expired",
-      },
-      select: { id: true },
-    });
-    if (alreadyLogged) {
-      // Estado AMBÍGUO: o evento já existe, mas não há como provar se
+    const [startedMarker, alreadyLogged] = await Promise.all([
+      prisma.commercialFlowEvent.findFirst({
+        where: {
+          tenantId: TENANT_ID,
+          space,
+          proposalId,
+          type: "proposal.expiration_processing_started",
+        },
+        select: { id: true },
+      }),
+      prisma.commercialFlowEvent.findFirst({
+        where: {
+          tenantId: TENANT_ID,
+          space,
+          proposalId,
+          type: "proposal.expired",
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    if (!startedMarker && alreadyLogged) {
+      // LEGADO AMBÍGUO: sem o marcador `started` (Proposal expirada antes
+      // deste protocolo existir, pelas migrations #274/#275/#276), mas
+      // `proposal.expired` já existe — não há como provar se
       // `moveDealToRenegotiation` terminou de rodar antes da interrupção
       // (se houve alguma). Decidir sozinho — reabrir OU restaurar um
       // valor por adivinhação — arriscaria mover um Deal legítimo pra
@@ -2697,9 +2727,14 @@ export async function expireProposalById(
       // revisão manual.
       return dto;
     }
-    // Sem evento: interrupção comprovada ANTES do log (o penúltimo passo
-    // de `applyExpirationEffects`) — reparo automático é seguro, segue
-    // pro claim de lease abaixo normalmente.
+    // Ou (a) `startedMarker` existe — protocolo NOVO, o claim que iniciou
+    // esta expiração commitou atomicamente com o marcador; uma falha
+    // depois de `proposal.expired` (ou de qualquer outro passo) e antes de
+    // terminar é sempre retomável com segurança, mesmo que o evento já
+    // exista (`applyExpirationEffects` já é idempotente ali) — ou (b)
+    // nenhum dos dois marcadores existe — interrupção comprovada ANTES do
+    // log, reparo automático sempre foi seguro. Nos dois casos, segue pro
+    // claim de lease abaixo normalmente.
   }
 
   // Reivindica a LEASE — mesmo idioma do claim de status acima
@@ -2820,15 +2855,18 @@ export interface AmbiguousExpirationEffectsCandidate {
  * desta função supunha, antes de confirmarmos que o #275 já roda primeiro
  * e mais amplo em qualquer aplicação sequencial real da cadeia).
  *
- * Critério: Proposal EXPIRED, pós-rollout, com Deal vinculado, com
- * `proposal.expired` já logado (prova que `cancelProposalFollowUps` e o
- * log terminaram — os 2 primeiros passos de `applyExpirationEffects`) MAS
- * `expirationEffectsAppliedAt` ainda null. É exatamente "houve progresso
- * até o evento, mas não dá pra provar se o Deal foi movido" — a mesma
- * regra que `expireProposalById` usa pra travar o reparo automático (ver
- * comentário lá). As duas explicações possíveis — conclusão normal com o
- * marker só apagado pelo #275, ou crash de verdade entre o log e o move —
- * são indistinguíveis com segurança só por SQL; a revisão é sempre manual,
+ * Critério (revisado no hotfix finalíssimo pós-#277): Proposal EXPIRED,
+ * pós-rollout, com Deal vinculado, com `proposal.expired` já logado (prova
+ * que `cancelProposalFollowUps` e o log terminaram) MAS
+ * `expirationEffectsAppliedAt` ainda null E SEM o marcador
+ * `proposal.expiration_processing_started`. Esse último ponto é a
+ * diferença-chave desta revisão: sem o marcador `started`, esta Proposal
+ * expirou ANTES do protocolo novo existir (legado das migrations
+ * #274/#275/#276) — `expireProposalById` já retoma sozinha, com
+ * segurança, qualquer Proposal que TENHA o marcador (protocolo novo,
+ * sempre idempotente); só o legado sem marcador é genuinamente ambíguo,
+ * porque não há como provar se `moveDealToRenegotiation` chegou a rodar
+ * antes da interrupção (se houve alguma) — a revisão é sempre manual,
  * usando `dealStageSlug`/`dealCategory` como contexto (nunca como filtro
  * que decide sozinho).
  *
@@ -2874,6 +2912,13 @@ export async function findAmbiguousExpirationEffectsCandidates(params: {
           AND e."type" = 'proposal.expired'
           AND e."tenantId" = ${tenantId}
           AND e."space" = ${space}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM "CommercialFlowEvent" e2
+        WHERE e2."proposalId" = p.id
+          AND e2."type" = 'proposal.expiration_processing_started'
+          AND e2."tenantId" = ${tenantId}
+          AND e2."space" = ${space}
       )
     ORDER BY p."updatedAt" DESC
   `;

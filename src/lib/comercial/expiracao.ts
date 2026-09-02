@@ -95,35 +95,52 @@ export async function runExpirationSweep(
     select: { id: true, space: true, status: true },
   });
 
-  // Hotfix pós-#276 (item 3): dentre as já EXPIRED (nunca as SENT/VIEWED,
-  // que são sempre tentativas novas de verdade — `expireProposalById`
-  // nunca bloqueia essas), pré-filtra as que já têm `proposal.expired`
-  // logado. `expireProposalById` (autoridade final) vai travar essas de
-  // qualquer jeito — estado ambíguo, nunca reprocessa sozinho — este
-  // filtro só evita a tentativa inútil de reivindicar lease pra algo que
-  // sempre volta sem fazer nada, pra não ficar tentando de hora em hora
-  // indefinidamente. NUNCA confia só nisto: `expireProposalById` refaz a
-  // MESMA checagem sob demanda, é ela quem decide de verdade.
+  // Hotfix finalíssimo PR 8 (retry pós-#277): dentre as já EXPIRED (nunca
+  // as SENT/VIEWED, que são sempre tentativas novas de verdade —
+  // `expireProposalById` nunca bloqueia essas), pré-filtra SÓ o legado
+  // genuinamente ambíguo: `proposal.expired` já logado E SEM o marcador
+  // `proposal.expiration_processing_started` (Proposal expirada antes do
+  // protocolo novo existir). Uma Proposal COM o marcador `started` é
+  // sempre candidata — protocolo novo, `expireProposalById` sempre pode
+  // retomar os efeitos com segurança, mesmo que `proposal.expired` já
+  // exista de uma tentativa anterior interrompida. `expireProposalById`
+  // (autoridade final) vai travar o legado ambíguo de qualquer jeito —
+  // este filtro só evita a tentativa inútil de reivindicar lease pra algo
+  // que sempre volta sem fazer nada, pra não ficar tentando de hora em
+  // hora indefinidamente. NUNCA confia só nisto: `expireProposalById`
+  // refaz a MESMA checagem sob demanda, é ela quem decide de verdade.
   const alreadyExpiredIds = staleProposals
     .filter((p) => p.status === "EXPIRED")
     .map((p) => p.id);
-  const proposalIdsWithExpiredEvent = alreadyExpiredIds.length
-    ? new Set(
-        (
-          await prisma.commercialFlowEvent.findMany({
-            where: {
-              tenantId: TENANT_ID,
-              proposalId: { in: alreadyExpiredIds },
-              type: "proposal.expired",
-            },
-            select: { proposalId: true },
-          })
-        ).map((e) => e.proposalId),
-      )
-    : new Set<string>();
-  const candidates = staleProposals.filter(
-    (p) => p.status !== "EXPIRED" || !proposalIdsWithExpiredEvent.has(p.id),
+  const relevantEvents = alreadyExpiredIds.length
+    ? await prisma.commercialFlowEvent.findMany({
+        where: {
+          tenantId: TENANT_ID,
+          proposalId: { in: alreadyExpiredIds },
+          type: {
+            in: ["proposal.expired", "proposal.expiration_processing_started"],
+          },
+        },
+        select: { proposalId: true, type: true },
+      })
+    : [];
+  const proposalIdsWithExpiredEvent = new Set(
+    relevantEvents
+      .filter((e) => e.type === "proposal.expired")
+      .map((e) => e.proposalId),
   );
+  const proposalIdsWithStartedMarker = new Set(
+    relevantEvents
+      .filter((e) => e.type === "proposal.expiration_processing_started")
+      .map((e) => e.proposalId),
+  );
+  const candidates = staleProposals.filter((p) => {
+    if (p.status !== "EXPIRED") return true;
+    const legacyAmbiguous =
+      proposalIdsWithExpiredEvent.has(p.id) &&
+      !proposalIdsWithStartedMarker.has(p.id);
+    return !legacyAmbiguous;
+  });
 
   for (const proposal of candidates) {
     try {

@@ -95,7 +95,37 @@ export async function runExpirationSweep(
     select: { id: true, space: true, status: true },
   });
 
-  for (const proposal of staleProposals) {
+  // Hotfix pós-#276 (item 3): dentre as já EXPIRED (nunca as SENT/VIEWED,
+  // que são sempre tentativas novas de verdade — `expireProposalById`
+  // nunca bloqueia essas), pré-filtra as que já têm `proposal.expired`
+  // logado. `expireProposalById` (autoridade final) vai travar essas de
+  // qualquer jeito — estado ambíguo, nunca reprocessa sozinho — este
+  // filtro só evita a tentativa inútil de reivindicar lease pra algo que
+  // sempre volta sem fazer nada, pra não ficar tentando de hora em hora
+  // indefinidamente. NUNCA confia só nisto: `expireProposalById` refaz a
+  // MESMA checagem sob demanda, é ela quem decide de verdade.
+  const alreadyExpiredIds = staleProposals
+    .filter((p) => p.status === "EXPIRED")
+    .map((p) => p.id);
+  const proposalIdsWithExpiredEvent = alreadyExpiredIds.length
+    ? new Set(
+        (
+          await prisma.commercialFlowEvent.findMany({
+            where: {
+              tenantId: TENANT_ID,
+              proposalId: { in: alreadyExpiredIds },
+              type: "proposal.expired",
+            },
+            select: { proposalId: true },
+          })
+        ).map((e) => e.proposalId),
+      )
+    : new Set<string>();
+  const candidates = staleProposals.filter(
+    (p) => p.status !== "EXPIRED" || !proposalIdsWithExpiredEvent.has(p.id),
+  );
+
+  for (const proposal of candidates) {
     try {
       if (!isSpaceId(proposal.space)) {
         result.errors.push(

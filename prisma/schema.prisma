@@ -1768,17 +1768,35 @@ model Proposal {
   // ACCEPTED/COMPLETED sempre vence como canônica independente deste flag
   // (ver deriveCanonicalProposal em lib/propostas/proposal-selection.ts).
   isCurrent                     Boolean        @default(false)
-  // Hotfix final PR 8 (item 3): marca quando os efeitos críticos da
-  // expiração (cancelar follow-ups, logar proposal.expired, mover o Deal
-  // pra renegociação se canônica) terminaram de rodar — null enquanto
-  // pendentes. `status` vira EXPIRED e este marker é setado em passos
-  // separados (nunca atômico com o claim: ver expireProposalById), então
-  // uma falha entre os dois deixa `status = EXPIRED` com o marker ainda
-  // null — nesse estado a Proposal continua elegível pro cron reprocessar
-  // (idempotente por construção: cancelar follow-up já cancelado, mover
-  // Deal já movido e logar evento já logado são todos no-ops), nunca
-  // perdida num limbo sem retry.
+  // Hotfix final PR 8 (item 3, revisado): marca quando os efeitos críticos
+  // da expiração (cancelar follow-ups, logar proposal.expired, mover o
+  // Deal pra renegociação se canônica) terminaram de rodar DE VERDADE —
+  // null enquanto pendentes. `status` vira EXPIRED e este marker é setado
+  // em passos separados (nunca atômico com o claim: ver
+  // expireProposalById), então uma falha entre os dois deixa
+  // `status = EXPIRED` com o marker ainda null — nesse estado a Proposal
+  // continua elegível pro cron reprocessar (idempotente por construção),
+  // nunca perdida num limbo sem retry. NUNCA usar como lock — quem
+  // serializa "só 1 worker roda os efeitos por vez" é
+  // `expirationEffectsClaimedAt`, abaixo.
   expirationEffectsAppliedAt    DateTime?
+  // Revisão do hotfix final PR 8, item 1: lease TEMPORÁRIA (não permanente
+  // como `expirationEffectsAppliedAt`) — setada no momento em que um
+  // worker reivindica o direito de rodar os efeitos, limpa (`null`) assim
+  // que termina (sucesso ou falha "normal", com o processo vivo pra
+  // limpar). Existe especificamente pro caso em que o PRÓPRIO PROCESSO
+  // morre no meio (crash, kill -9, deploy) sem chance de rodar nenhum
+  // código de limpeza: sem esta lease, `expirationEffectsAppliedAt`
+  // continuaria null pra sempre (correto), mas um claim baseado só em
+  // "appliedAt null" reivindicaria de novo toda hora sem nunca detectar
+  // "outro worker pode estar no meio agora" — com a lease, um 2º worker só
+  // reivindica depois que `now() - claimedAt > LEASE`
+  // (EXPIRATION_EFFECTS_LEASE_MS, 5 min). Lease simples baseada em tempo —
+  // sem fencing token, sem Redis/fila — aceita o tradeoff conhecido de um
+  // worker "só lento" (não morto) poder colidir com um 2º depois do lease
+  // vencer; inofensivo aqui porque `applyExpirationEffects` já é
+  // idempotente em cada passo.
+  expirationEffectsClaimedAt    DateTime?
   createdById                   String?
   createdAt                     DateTime       @default(now())
   updatedAt                     DateTime       @updatedAt

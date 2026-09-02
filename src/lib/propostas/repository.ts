@@ -152,6 +152,17 @@ export function toProposalDTO(p: ProposalWithRelations): ProposalDTO {
     // (`clientName`/`clientWhatsapp`/`dealTitle`) saem daqui.
     client,
     deal,
+    // Hotfix final PR 8 (item 4, revisão do hotfix anterior): MESMO
+    // problema — excluir do tipo `ProposalDTO` (Omit em types.ts) não
+    // impede o objeto CRU de `p` de continuar tendo a propriedade em
+    // runtime, e `...rest` a espalharia mesmo assim (TypeScript não
+    // checa excesso de propriedade em spread). Bookkeeping interno da
+    // expiração — nunca pode vazar pra nenhum DTO servido (painel ou
+    // link público). Mesmo idioma de `toPrismaData` (crm/repository.ts).
+    /* eslint-disable @typescript-eslint/no-unused-vars */
+    expirationEffectsAppliedAt,
+    expirationEffectsClaimedAt,
+    /* eslint-enable @typescript-eslint/no-unused-vars */
     ...rest
   } = p;
   return {
@@ -2506,6 +2517,19 @@ export async function markViewedByShareToken(
 }
 
 /**
+ * Lease do claim de efeitos de expiração (hotfix final PR 8, item 1) —
+ * tempo máximo que `expirationEffectsClaimedAt` é respeitado como "outro
+ * worker já está cuidando disto". Depois de vencida, um novo worker pode
+ * reivindicar de novo mesmo que o dono original nunca tenha limpo a lease
+ * (processo morto — crash, kill -9, deploy no meio). Simples e baseada em
+ * tempo, de propósito (sem fencing token, sem Redis/fila): aceita o
+ * tradeoff conhecido de um worker só LENTO (não morto) poder colidir com
+ * um 2º depois do lease vencer — inofensivo aqui porque
+ * `applyExpirationEffects` já é idempotente em cada passo.
+ */
+export const EXPIRATION_EFFECTS_LEASE_MS = 5 * 60 * 1000;
+
+/**
  * Efeitos críticos da expiração (PR 8, item 3 — hotfix final): cancelar
  * follow-ups pendentes, logar `proposal.expired` exatamente uma vez, e
  * mover o Deal pra renegociação quando esta é a Proposal canônica/atual.
@@ -2517,14 +2541,15 @@ export async function markViewedByShareToken(
  * `proposal.expired` pra esta Proposal, e `moveDealToRenegotiation` já
  * no-opa sozinha se o Deal já estiver em renegociação.
  *
- * NUNCA gerencia `expirationEffectsAppliedAt` sozinha — quem chama
- * (`expireProposalById`) já reivindicou o direito de rodar isto via um
- * claim ATÔMICO (`updateMany` condicional) ANTES de chamar, e desfaz o
- * claim se isto lançar. Ver comentário lá: uma versão anterior fazia
- * "ler o marker, decidir, rodar, só então setar o marker" — sob 2
- * chamadas concorrentes que liam o marker `null` ao mesmo tempo, as DUAS
- * decidiam rodar e duplicavam o evento (bug pego pelo teste de
- * concorrência deste mesmo arquivo).
+ * NUNCA gerencia `expirationEffectsClaimedAt`/`expirationEffectsAppliedAt`
+ * sozinha — quem chama (`expireProposalById`) já reivindicou a LEASE
+ * (`updateMany` condicional) ANTES de chamar, e libera a lease se isto
+ * lançar. Ver comentário lá: uma versão anterior usava um único marker
+ * como claim+lock — sob 2 chamadas concorrentes que liam o marker `null`
+ * ao mesmo tempo, as DUAS decidiam rodar e duplicavam o evento (bug pego
+ * pelo teste de concorrência deste mesmo arquivo); e um único marker
+ * setado ANTES de terminar também significava que um crash no meio
+ * marcava a Proposal como "aplicada" pra sempre, sem chance de reparo.
  */
 async function applyExpirationEffects(
   dto: ProposalDTO,
@@ -2574,20 +2599,25 @@ async function applyExpirationEffects(
  * WHERE): só quem vence o `updateMany` PODE precisar rodar os efeitos —
  * mesmo idioma de `claimProposalSent` (PR 7).
  *
- * Hotfix final PR 8 (item 3): o claim (`status → EXPIRED`) e os efeitos
- * críticos (`applyExpirationEffects`) commitam em passos SEPARADOS de
- * propósito — juntar tudo numa única transação exigiria segurar o lock do
- * Deal (`acquireStageTransitionLock`, dentro de `moveDealToRenegotiation`)
- * e escrever a Proposal na MESMA transação, um lock-order novo que a
+ * Hotfix final PR 8 (item 3, revisado no item 1 do hotfix seguinte): o
+ * claim de status (`status → EXPIRED`) e os efeitos críticos
+ * (`applyExpirationEffects`) commitam em passos SEPARADOS de propósito —
+ * juntar tudo numa única transação exigiria segurar o lock do Deal
+ * (`acquireStageTransitionLock`, dentro de `moveDealToRenegotiation`) e
+ * escrever a Proposal na MESMA transação, um lock-order novo que a
  * auditoria deste hotfix preferiu não introduzir sem necessidade (ver
- * relatório). Em vez de "atômico", o design é "nunca perde o rastro":
- * `expirationEffectsAppliedAt` (nullable) fica `null` até os efeitos
- * terminarem de verdade — se a Proposal está EXPIRED com o marker ainda
- * `null` (claim que venceu mas falhou no meio, ou um REPARO chegando
- * tarde), esta função reprocessa os efeitos pendentes, idempotentemente,
- * em vez de assumir "já foi" só porque `status` já é EXPIRED. Nunca lança
- * pra quem chama (link público, cron) — falha nos efeitos fica só sem o
- * marker setado, pronta pra próxima varredura repetir.
+ * relatório). Em vez de "atômico", o design é "nunca perde o rastro", com
+ * DOIS markers de papéis diferentes (nunca um só fazendo os dois papéis):
+ * - `expirationEffectsAppliedAt`: permanente, só setado depois que TODOS
+ *   os efeitos terminam de verdade — é o que decide "nunca mais
+ *   reprocessar".
+ * - `expirationEffectsClaimedAt`: lease TEMPORÁRIA (`EXPIRATION_EFFECTS_
+ *   LEASE_MS`) — impede 2 workers rodando os efeitos ao mesmo tempo; se o
+ *   processo morre no meio (crash) sem liberar a lease, ela expira sozinha
+ *   e um worker seguinte repara. Nunca usar `appliedAt` como lock: setá-lo
+ *   ANTES de terminar (como uma versão anterior fazia) significa que um
+ *   crash no meio marca a Proposal como "aplicada" pra sempre, sem chance
+ *   de reparo — exatamente o bug que este desenho evita.
  *
  * Se a Proposal tem Deal: só afeta o Deal (move pra `renegociacao`, arma a
  * janela de 7 dias, cria o follow-up) quando esta Proposal é REALMENTE a
@@ -2624,42 +2654,63 @@ export async function expireProposalById(
   // terminaram (reparo tardio) — nunca se já foi totalmente processada, e
   // nunca se nem sequer está EXPIRED (perdeu o claim pra outra transição
   // de verdade, ex.: já foi aceita). "PODE" porque isto é só um filtro
-  // barato — quem decide de verdade é o 2º claim, abaixo.
+  // barato — quem decide de verdade é a lease, abaixo.
   const mightNeedEffects =
     claim.count === 1 ||
     (fresh.status === "EXPIRED" && !fresh.expirationEffectsAppliedAt);
   if (!mightNeedEffects) return dto;
 
-  // 2º claim ATÔMICO — do DIREITO de rodar os efeitos, mesmo idioma do
-  // claim de status acima (`updateMany` condicional, nunca ler+decidir
-  // separado): 2 chamadas concorrentes que ambas leem
-  // `expirationEffectsAppliedAt === null` não podem ambas decidir rodar —
-  // só quem vence ESTE `updateMany` (count === 1) roda de fato.
-  const effectsClaim = await prisma.proposal.updateMany({
+  // Reivindica a LEASE — mesmo idioma do claim de status acima
+  // (`updateMany` condicional, nunca ler+decidir separado): 2 chamadas
+  // concorrentes que ambas leem `appliedAt === null` não podem ambas
+  // decidir rodar. Disponível pra reivindicar quando: nunca foi
+  // reivindicada (`claimedAt IS NULL`) OU a lease anterior já venceu
+  // (`claimedAt` mais velho que `EXPIRATION_EFFECTS_LEASE_MS` — o dono
+  // original travou/morreu no meio e nunca liberou).
+  const now = new Date();
+  const leaseExpiresBefore = new Date(
+    now.getTime() - EXPIRATION_EFFECTS_LEASE_MS,
+  );
+  const leaseClaim = await prisma.proposal.updateMany({
     where: {
       id: proposalId,
       tenantId: TENANT_ID,
       space,
       status: "EXPIRED",
       expirationEffectsAppliedAt: null,
+      OR: [
+        { expirationEffectsClaimedAt: null },
+        { expirationEffectsClaimedAt: { lt: leaseExpiresBefore } },
+      ],
     },
-    data: { expirationEffectsAppliedAt: new Date() },
+    data: { expirationEffectsClaimedAt: now },
   });
-  if (effectsClaim.count !== 1) return dto; // outra chamada já está cuidando (ou já cuidou)
+  if (leaseClaim.count !== 1) return dto; // outro worker já está cuidando (lease ainda válida)
 
   try {
     await applyExpirationEffects(dto, space);
   } catch {
-    // Falhou DEPOIS de reivindicar — desfaz o claim pra uma execução
-    // futura poder reprocessar (nunca fica marcada "aplicada" à toa).
+    // Falha NORMAL (o processo continua vivo pra rodar este catch) — libera
+    // a lease imediatamente, sem esperar vencer, pra não atrasar um reparo
+    // que já poderia acontecer agora.
     await prisma.proposal
       .updateMany({
         where: { id: proposalId, tenantId: TENANT_ID, space },
-        data: { expirationEffectsAppliedAt: null },
+        data: { expirationEffectsClaimedAt: null },
       })
       .catch(() => {});
     return dto;
   }
+
+  // Sucesso: marca "aplicado" (permanente) e libera a lease na MESMA
+  // escrita — nunca fica com a lease presa depois de terminar.
+  await prisma.proposal.update({
+    where: { id: proposalId },
+    data: {
+      expirationEffectsAppliedAt: new Date(),
+      expirationEffectsClaimedAt: null,
+    },
+  });
 
   const after = await prisma.proposal.findFirst({
     where: { id: proposalId, tenantId: TENANT_ID, space, deletedAt: null },

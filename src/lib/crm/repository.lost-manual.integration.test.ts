@@ -432,6 +432,63 @@ describe("updateDeal — nunca ENTRA em LOST pelo CRUD genérico (PR 8, item 6)"
     expect(updated.title).toBe("Título atualizado depois do Perdido");
     expect(updated.stage).toBe("LOST"); // não regride
   });
+
+  it("F (hotfix final PR 8, item 3): DealForm reenvia o MESMO stageId atual junto com outros campos — edição continua permitida, nunca bloqueada por 'reanimação'", async () => {
+    const { newLead } = await createTestPipeline();
+    const client = await createTestClient();
+    const reason = await createLossReason();
+    const deal = await createDeal({
+      title: "Negócio de teste",
+      clientId: client.id,
+      pipelineId: newLead.pipelineId,
+      stageId: newLead.id,
+    });
+    createdDealIds.push(deal.id);
+    await markDealLostWithReason(deal.id, TENANT_ID, SPACE, reason.id);
+    const lostDeal = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+
+    // Exatamente o formato que o DealForm manda de verdade: `stageId` (o
+    // MESMO que o Deal já tem) junto com outro campo alterado — nunca uma
+    // transição de etapa real.
+    const updated = await updateDeal(deal.id, {
+      title: "Título atualizado via DealForm",
+      stageId: lostDeal.stageId!,
+      pipelineId: lostDeal.pipelineId!,
+    });
+    expect(updated.title).toBe("Título atualizado via DealForm");
+    expect(updated.stage).toBe("LOST");
+
+    const reloaded = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloaded.lostAt?.getTime()).toBe(lostDeal.lostAt?.getTime()); // intocado
+    expect(reloaded.lossReasonId).toBe(reason.id); // intocado
+  });
+
+  it("G (hotfix final PR 8, item 3): tentar REALMENTE sair de LOST (stageId diferente) continua bloqueado", async () => {
+    const { newLead } = await createTestPipeline();
+    const client = await createTestClient();
+    const reason = await createLossReason();
+    const deal = await createDeal({
+      title: "Negócio de teste",
+      clientId: client.id,
+      pipelineId: newLead.pipelineId,
+      stageId: newLead.id,
+    });
+    createdDealIds.push(deal.id);
+    await markDealLostWithReason(deal.id, TENANT_ID, SPACE, reason.id);
+
+    await expect(updateDeal(deal.id, { stageId: newLead.id })).rejects.toThrow(
+      /etapa final/i,
+    );
+
+    const reloaded = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloaded.stage).toBe("LOST"); // nunca reanimado
+  });
 });
 
 describe("moveDeal (drag-and-drop) — nunca ENTRA em LOST pelo Kanban (PR 8, item 6)", () => {

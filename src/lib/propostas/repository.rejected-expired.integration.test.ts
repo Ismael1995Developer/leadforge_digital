@@ -38,6 +38,8 @@ import {
   expireProposalById,
   renegotiateRejectedProposal,
   getProposal,
+  getProposalByShareToken,
+  EXPIRATION_EFFECTS_LEASE_MS,
 } from "./repository";
 import { runExpirationSweep } from "@/lib/comercial/expiracao";
 
@@ -511,6 +513,7 @@ describe("expireProposalById — helper autoritativo compartilhado (PR 8, item 3
       where: { id: proposal.id },
     });
     expect(reloadedProposal.expirationEffectsAppliedAt).not.toBeNull();
+    expect(reloadedProposal.expirationEffectsClaimedAt).toBeNull(); // lease liberada no sucesso
 
     // Reprocessar de novo (idempotente): já foi tudo aplicado, nada duplica.
     await expireProposalById(proposal.id, SPACE);
@@ -648,5 +651,288 @@ describe("Página pública × cron convergem na MESMA regra (PR 8, item 3)", () 
       where: { proposalId: proposal.id, type: "proposal.expired" },
     });
     expect(events).toHaveLength(1);
+  });
+});
+
+describe("expireProposalById — lease de claim dos efeitos (hotfix final PR 8, item 1)", () => {
+  it("A. crash simulado: lease ainda válida bloqueia reprocessamento; depois de vencer, o próximo worker repara", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const renegociacao = stages.get("renegociacao")!;
+
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+      isCurrent: true,
+    });
+    await createProposalFollowUps(proposal.id);
+
+    // Simula um worker que reivindicou a lease e MORREU no meio (nunca
+    // rodou os efeitos nem liberou a lease) — lease ainda DENTRO do prazo.
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { status: "EXPIRED", expirationEffectsClaimedAt: new Date() },
+    });
+
+    const duringLease = await expireProposalById(proposal.id, SPACE);
+    expect(duringLease?.status).toBe("EXPIRED");
+    const followUpsDuringLease = await prisma.proposalFollowUp.findMany({
+      where: { proposalId: proposal.id },
+    });
+    // Ninguém rodou os efeitos ainda — a lease de outro worker ainda vale.
+    expect(followUpsDuringLease.every((f) => f.status === "PENDING")).toBe(
+      true,
+    );
+    const stillClaimed = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(stillClaimed.expirationEffectsAppliedAt).toBeNull();
+    expect(stillClaimed.expirationEffectsClaimedAt).not.toBeNull();
+
+    // A lease do worker morto nunca seria liberada sozinha — simula ela
+    // já vencida, pra um PRÓXIMO worker poder reivindicar de novo.
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        expirationEffectsClaimedAt: new Date(
+          Date.now() - EXPIRATION_EFFECTS_LEASE_MS - 5_000,
+        ),
+      },
+    });
+
+    const repaired = await expireProposalById(proposal.id, SPACE);
+    expect(repaired?.status).toBe("EXPIRED");
+    const followUpsAfter = await prisma.proposalFollowUp.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(followUpsAfter.every((f) => f.status === "CANCELLED")).toBe(true);
+    const reloadedDeal = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloadedDeal.stageId).toBe(renegociacao.id);
+    const final = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(final.expirationEffectsAppliedAt).not.toBeNull();
+    expect(final.expirationEffectsClaimedAt).toBeNull();
+  });
+
+  it("C. sucesso: appliedAt só é preenchido no fim, claimedAt sempre volta a null", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+      validUntil: new Date(Date.now() - 60_000),
+    });
+
+    const before = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(before.expirationEffectsAppliedAt).toBeNull();
+    expect(before.expirationEffectsClaimedAt).toBeNull();
+
+    await expireProposalById(proposal.id, SPACE);
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(after.expirationEffectsAppliedAt).not.toBeNull();
+    expect(after.expirationEffectsClaimedAt).toBeNull();
+  });
+
+  it("D. falha recuperável: appliedAt continua null e a lease é liberada na hora — próxima execução repara", async () => {
+    vi.doMock("@/lib/comercial/follow-up", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/comercial/follow-up")>();
+      return {
+        ...actual,
+        cancelProposalFollowUps: vi
+          .fn()
+          .mockRejectedValueOnce(
+            new Error("falha simulada nos efeitos de expiração"),
+          ),
+      };
+    });
+    // `./repository` já está em cache pelo import ESTÁTICO no topo deste
+    // arquivo (usado por todos os outros testes) — sem resetar o registro
+    // de módulos ANTES do 1º import dinâmico, `vi.doMock` não teria efeito
+    // nenhum (o módulo já avaliado antes não é re-executado com o mock).
+    vi.resetModules();
+    const { expireProposalById: expireProposalByIdMocked } = await import(
+      "./repository"
+    );
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+      validUntil: new Date(Date.now() - 60_000),
+    });
+
+    const result = await expireProposalByIdMocked(proposal.id, SPACE);
+    // O claim de STATUS (SENT/VIEWED → EXPIRED) já tinha vencido ANTES da
+    // falha simulada — a Proposal fica EXPIRED mesmo com os efeitos
+    // pendentes (é exatamente o estado que precisa de reparo).
+    expect(result?.status).toBe("EXPIRED");
+
+    const stuck = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(stuck.expirationEffectsAppliedAt).toBeNull();
+    // Falha "normal" (processo continua vivo pra rodar o catch) — libera a
+    // lease na hora, nunca espera o lease de 5 minutos vencer sozinho.
+    expect(stuck.expirationEffectsClaimedAt).toBeNull();
+
+    // Retry pelo caminho normal (mock removido) — repara sozinho.
+    vi.resetModules();
+    vi.doUnmock("@/lib/comercial/follow-up");
+    const { expireProposalById: expireProposalByIdReal } = await import(
+      "./repository"
+    );
+    const repaired = await expireProposalByIdReal(proposal.id, SPACE);
+    expect(repaired?.status).toBe("EXPIRED");
+
+    const fixed = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(fixed.expirationEffectsAppliedAt).not.toBeNull();
+    expect(fixed.expirationEffectsClaimedAt).toBeNull();
+    const followUps = await prisma.proposalFollowUp.findMany({
+      where: { proposalId: proposal.id },
+    });
+    // Não tinha follow-ups criados aqui (proposta avulsa) — só confirma
+    // que a 2ª chamada não lançou nem duplicou nada.
+    expect(followUps).toHaveLength(0);
+  });
+
+  it("E. Proposal EXPIRED 'histórica' (appliedAt já preenchido pelo backfill de rollout): nunca reprocessada, Deal nunca tocado", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const propostaEnviada = stages.get("proposta_enviada")!;
+
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+      isCurrent: true,
+    });
+
+    // Simula o estado PÓS-backfill de rollout (migration
+    // 20260902160115_add_proposal_expiration_claimed_at_backfill): já
+    // EXPIRED, `expirationEffectsAppliedAt` já preenchido como "legado
+    // processado" — nunca deveria ser reprocessada nem mover o Deal,
+    // mesmo tendo Deal vinculado e sendo canônica.
+    const legacyAppliedAt = new Date(Date.now() - 1000 * 60 * 60 * 24 * 30);
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { status: "EXPIRED", expirationEffectsAppliedAt: legacyAppliedAt },
+    });
+
+    const result = await expireProposalById(proposal.id, SPACE);
+    expect(result?.status).toBe("EXPIRED");
+
+    const reloadedDeal = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloadedDeal.stageId).toBe(propostaEnviada.id); // nunca moveu
+    const reloadedProposal = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(reloadedProposal.expirationEffectsAppliedAt?.getTime()).toBe(
+      legacyAppliedAt.getTime(),
+    ); // nunca sobrescrito
+
+    // O sweep completo também não a seleciona como candidata.
+    await runExpirationSweep();
+    const reloadedDeal2 = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloadedDeal2.stageId).toBe(propostaEnviada.id);
+  });
+});
+
+describe("Privacidade do DTO — markers internos de expiração nunca vazam (hotfix final PR 8, item 4)", () => {
+  it("H. objeto REAL com os dois markers preenchidos: nenhum vaza em getProposal, getProposalByShareToken nem no JSON", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal({ clientId: client.id });
+    // Objeto REAL com os dois markers preenchidos de verdade (não um
+    // mock/fixture manual) — prova que mesmo com o valor de fato presente
+    // na row do Prisma, o DTO nunca carrega a propriedade (o bug real era
+    // justamente `...rest` espalhando o campo apesar do tipo o omitir).
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: "EXPIRED",
+        expirationEffectsAppliedAt: new Date(),
+        expirationEffectsClaimedAt: new Date(),
+        shareToken: randomUUID(),
+      },
+    });
+
+    const dto = await getProposal(proposal.id, SPACE);
+    expect(dto).not.toBeNull();
+    expect(
+      Object.prototype.hasOwnProperty.call(dto, "expirationEffectsAppliedAt"),
+    ).toBe(false);
+    expect(
+      Object.prototype.hasOwnProperty.call(dto, "expirationEffectsClaimedAt"),
+    ).toBe(false);
+
+    // Caminho PÚBLICO (link do cliente) — o mais sensível dos dois, já
+    // que é servido sem autenticação nenhuma.
+    const publicDto = await getProposalByShareToken(
+      (await prisma.proposal.findUniqueOrThrow({ where: { id: proposal.id } }))
+        .shareToken!,
+    );
+    expect(publicDto).not.toBeNull();
+    expect(
+      Object.prototype.hasOwnProperty.call(
+        publicDto,
+        "expirationEffectsAppliedAt",
+      ),
+    ).toBe(false);
+    expect(
+      Object.prototype.hasOwnProperty.call(
+        publicDto,
+        "expirationEffectsClaimedAt",
+      ),
+    ).toBe(false);
+
+    // JSON público — a mesma garantia no que efetivamente seria
+    // serializado numa resposta HTTP (painel ou link público).
+    const json = JSON.parse(JSON.stringify(dto));
+    expect(
+      Object.prototype.hasOwnProperty.call(json, "expirationEffectsAppliedAt"),
+    ).toBe(false);
+    expect(
+      Object.prototype.hasOwnProperty.call(json, "expirationEffectsClaimedAt"),
+    ).toBe(false);
+    const publicJson = JSON.parse(JSON.stringify(publicDto));
+    expect(
+      Object.prototype.hasOwnProperty.call(
+        publicJson,
+        "expirationEffectsAppliedAt",
+      ),
+    ).toBe(false);
+    expect(
+      Object.prototype.hasOwnProperty.call(
+        publicJson,
+        "expirationEffectsClaimedAt",
+      ),
+    ).toBe(false);
   });
 });

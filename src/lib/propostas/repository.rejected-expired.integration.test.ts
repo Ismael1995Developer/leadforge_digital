@@ -239,6 +239,74 @@ describe("renegotiateRejectedProposal — ação dedicada 'Renegociar' (PR 8, it
       /não está vinculada a um negócio/i,
     );
   });
+
+  it("hotfix final (item 1): REJECTED mas isCurrent=false (alternativa antiga) — rejeita, servidor nunca confia só na UI", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    // A atual de verdade é OUTRA (SENT, isCurrent) — a REJECTED aqui é uma
+    // alternativa antiga que nunca deveria poder ser "renegociada".
+    await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+      isCurrent: true,
+    });
+    const oldRejected = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "REJECTED",
+      isCurrent: false,
+    });
+
+    await expect(renegotiateRejectedProposal(oldRejected.id)).rejects.toThrow(
+      /proposta atual deste negócio/i,
+    );
+
+    const reloadedDeal = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloadedDeal.stageId).toBe(propostaEnviada.id); // intocado
+  });
+
+  it("hotfix final (item 1): inconsistência (2+ Proposals isCurrent pro mesmo Deal) — falha fechado mesmo se a alvo está isCurrent", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const propostaEnviada = pipeline.stages.find(
+      (s) => s.slug === "proposta_enviada",
+    )!;
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const rejected = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "REJECTED",
+      isCurrent: true,
+    });
+    // Dado inconsistente de propósito: uma SEGUNDA Proposal também
+    // isCurrent pro MESMO Deal — nunca deveria acontecer
+    // (`setCurrentProposal` garante no máximo uma), mas o servidor
+    // precisa se defender mesmo assim.
+    await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+      isCurrent: true,
+    });
+
+    await expect(renegotiateRejectedProposal(rejected.id)).rejects.toThrow(
+      /inconsistente/i,
+    );
+  });
 });
 
 describe("expireProposalById — helper autoritativo compartilhado (PR 8, item 3)", () => {
@@ -386,6 +454,71 @@ describe("expireProposalById — helper autoritativo compartilhado (PR 8, item 3
     });
     expect(events).toHaveLength(1); // só quem venceu o claim rodou os efeitos
   });
+
+  it("F (hotfix final, item 3): reparo tardio — Proposal já EXPIRED com efeitos pendentes (execução anterior travou no meio) é reprocessada, evento exatamente 1x", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const renegociacao = stages.get("renegociacao")!;
+
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+      isCurrent: true,
+    });
+    await createProposalFollowUps(proposal.id);
+
+    // Simula uma execução anterior que só conseguiu fazer o claim
+    // (status → EXPIRED) e travou ANTES de cancelar follow-ups / mover o
+    // Deal — `expirationEffectsAppliedAt` continua null, follow-ups
+    // continuam PENDING. Nunca deveria ficar assim pra sempre.
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { status: "EXPIRED" },
+    });
+    const stuckFollowUps = await prisma.proposalFollowUp.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(stuckFollowUps.every((f) => f.status === "PENDING")).toBe(true);
+
+    const repaired = await expireProposalById(proposal.id, SPACE);
+    expect(repaired?.status).toBe("EXPIRED");
+
+    const followUpsAfter = await prisma.proposalFollowUp.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(followUpsAfter.every((f) => f.status === "CANCELLED")).toBe(true);
+
+    const events = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.expired" },
+    });
+    expect(events).toHaveLength(1);
+
+    const reloadedDeal = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloadedDeal.stageId).toBe(renegociacao.id);
+    expect(reloadedDeal.proposalRecoveryDeadline).not.toBeNull();
+
+    const reloadedProposal = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(reloadedProposal.expirationEffectsAppliedAt).not.toBeNull();
+
+    // Reprocessar de novo (idempotente): já foi tudo aplicado, nada duplica.
+    await expireProposalById(proposal.id, SPACE);
+    const eventsAfterRerun = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.expired" },
+    });
+    expect(eventsAfterRerun).toHaveLength(1);
+  });
 });
 
 describe("Página pública × cron convergem na MESMA regra (PR 8, item 3)", () => {
@@ -463,5 +596,57 @@ describe("Página pública × cron convergem na MESMA regra (PR 8, item 3)", () 
     });
     expect(reloadedDeal.stageId).toBe(renegociacao.id);
     expect(reloadedDeal.proposalRecoveryDeadline).not.toBeNull();
+  });
+
+  it("hotfix final (item 3): runExpirationSweep também reprocessa EXPIRED com efeitos pendentes (nunca varre indefinidamente as já resolvidas)", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const renegociacao = stages.get("renegociacao")!;
+
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+      isCurrent: true,
+    });
+    await createProposalFollowUps(proposal.id);
+    // Simula reparo pendente: já EXPIRED, mas sem os efeitos terem rodado
+    // (execução anterior travou no meio) — `validUntil` nem precisa estar
+    // vencido, o candidato aqui é pego pelo braço `expirationEffectsAppliedAt:
+    // null`, não pelo braço de `validUntil`.
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { status: "EXPIRED" },
+    });
+
+    await runExpirationSweep();
+
+    const followUps = await prisma.proposalFollowUp.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(followUps.every((f) => f.status === "CANCELLED")).toBe(true);
+    const reloadedDeal = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloadedDeal.stageId).toBe(renegociacao.id);
+    const reloadedProposal = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(reloadedProposal.expirationEffectsAppliedAt).not.toBeNull();
+
+    // Rodar de novo: já processada (`expirationEffectsAppliedAt` setado)
+    // — não deve mais aparecer como candidata, nem duplicar o evento.
+    await runExpirationSweep();
+    const events = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.expired" },
+    });
+    expect(events).toHaveLength(1);
   });
 });

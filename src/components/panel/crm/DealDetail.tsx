@@ -1835,7 +1835,10 @@ function CompleteFollowUpForm({
   );
 }
 
-function PropostasTab({
+// Exportada (só isso) pra permitir teste de componente focado — hotfix
+// final PR 8, item 6 (A/B): confirma que o botão [Renegociar] usa
+// `isCurrent`, nunca `isCanonical` (bug corrigido no mesmo hotfix).
+export function PropostasTab({
   deal,
   onDealChanged,
 }: {
@@ -2059,7 +2062,12 @@ function PropostasTab({
                 {settingCurrentId === p.id ? "..." : "Definir como atual"}
               </button>
             )}
-            {isCanonical && p.status === "REJECTED" && (
+            {/* Hotfix final PR 8 (item 1): `isCanonical` (deriveCanonicalProposal)
+                NUNCA inclui um status terminal como REJECTED por construção —
+                `isCanonical && status==='REJECTED'` era sempre falso, o botão
+                nunca aparecia. O estado persistido correto pra "esta é a
+                proposta atual do Deal, mesmo rejeitada" é `isCurrent`. */}
+            {p.isCurrent === true && p.status === "REJECTED" && (
               <button
                 type="button"
                 disabled={renegotiatingId === p.id}

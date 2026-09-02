@@ -570,7 +570,133 @@ describe("Concorrência real: cron automático × sinais de recuperação/açõe
     expect(reloaded.stage).toBe("LOST");
   });
 
-  it("cron LOST × moveDeal concorrentes DE VERDADE: serializados pelo mesmo lock (retrofit deste PR)", async () => {
+  it("C (hotfix final, item 2): cron LOST vence — COMMITA durante o lock enquanto moveDeal já está bloqueado nele — Deal continua LOST, moveDeal falha fechado (nunca reanima)", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const renegociacao = stages.get("renegociacao")!;
+    const perdido = stages.get("perdido")!;
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const deal = await createDealAtStage(
+      renegociacao.id,
+      renegociacao.pipelineId,
+      renegociacao.category,
+      { proposalRecoveryDeadline: new Date(Date.now() - 1_000) },
+    );
+
+    // Segura o lock E, dentro da MESMA transação, aplica a transição REAL
+    // pra LOST (mesma escrita de `applyDealLostTransition`) — determinístico
+    // por construção: `moveDeal` só pode prosseguir DEPOIS que esta
+    // transação commitar (é o que o lock garante), então "quem vence"
+    // nunca depende de timing/fila do Postgres — ao contrário de simular
+    // com 2 chamadas reais em `Promise.all`, que não garantiriam qual
+    // ordem venceria.
+    let releaseAfterLost!: () => void;
+    const canCommit = new Promise<void>((resolve) => {
+      releaseAfterLost = resolve;
+    });
+    let cronLocked!: () => void;
+    const cronHasLocked = new Promise<void>((resolve) => {
+      cronLocked = resolve;
+    });
+    const cronTx = prisma.$transaction(async (tx) => {
+      const key = `crm-stage-transition:${TENANT_ID}:${SPACE}:${deal.id}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+      cronLocked();
+      await canCommit;
+      await tx.deal.update({
+        where: { id: deal.id },
+        data: {
+          stageId: perdido.id,
+          pipelineId: perdido.pipelineId,
+          stage: "LOST",
+          lostAt: new Date(),
+          lossReasonId: null,
+          lossReason: "Proposta expirada / sem retorno",
+          proposalRecoveryDeadline: null,
+        },
+      });
+    });
+    await cronHasLocked;
+
+    // Um humano arrasta o card enquanto o cron está no meio da transação
+    // — moveDeal fica bloqueado no MESMO lock, nunca corre por fora.
+    const movePromise = moveDeal(deal.id, propostaEnviada.id, 0);
+    movePromise.catch(() => {});
+
+    await new Promise((r) => setTimeout(r, 50));
+    releaseAfterLost();
+    await cronTx;
+
+    // Só agora moveDeal consegue o lock — releitura fresca vê LOST e
+    // recusa, nunca aplica a intenção antiga (arrastar pra Proposta
+    // Enviada) por cima do estado terminal já commitado.
+    await expect(movePromise).rejects.toThrow(/etapa final/i);
+
+    const reloaded = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloaded.stage).toBe("LOST");
+    expect(reloaded.stageId).toBe(perdido.id);
+  });
+
+  it("D (hotfix final, item 2): mesmo cenário do C, mas com updateDeal (PATCH genérico) no lugar do drag-and-drop", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const renegociacao = stages.get("renegociacao")!;
+    const perdido = stages.get("perdido")!;
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const deal = await createDealAtStage(
+      renegociacao.id,
+      renegociacao.pipelineId,
+      renegociacao.category,
+      { proposalRecoveryDeadline: new Date(Date.now() - 1_000) },
+    );
+
+    let releaseAfterLost!: () => void;
+    const canCommit = new Promise<void>((resolve) => {
+      releaseAfterLost = resolve;
+    });
+    let cronLocked!: () => void;
+    const cronHasLocked = new Promise<void>((resolve) => {
+      cronLocked = resolve;
+    });
+    const cronTx = prisma.$transaction(async (tx) => {
+      const key = `crm-stage-transition:${TENANT_ID}:${SPACE}:${deal.id}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+      cronLocked();
+      await canCommit;
+      await tx.deal.update({
+        where: { id: deal.id },
+        data: {
+          stageId: perdido.id,
+          pipelineId: perdido.pipelineId,
+          stage: "LOST",
+          lostAt: new Date(),
+          lossReasonId: null,
+          lossReason: "Proposta expirada / sem retorno",
+          proposalRecoveryDeadline: null,
+        },
+      });
+    });
+    await cronHasLocked;
+
+    const updatePromise = updateDeal(deal.id, { stageId: propostaEnviada.id });
+    updatePromise.catch(() => {});
+
+    await new Promise((r) => setTimeout(r, 50));
+    releaseAfterLost();
+    await cronTx;
+
+    await expect(updatePromise).rejects.toThrow(/etapa final/i);
+
+    const reloaded = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloaded.stage).toBe("LOST");
+    expect(reloaded.stageId).toBe(perdido.id);
+  });
+
+  it("E. moveDeal vence primeiro (sai de renegociação DURANTE o lock do cron): cron relê fresco depois e falha fechado, nunca perde por engano", async () => {
     const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
     const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
     const renegociacao = stages.get("renegociacao")!;
@@ -616,5 +742,197 @@ describe("Concorrência real: cron automático × sinais de recuperação/açõe
     });
     expect(afterSweep.stage).not.toBe("LOST");
     expect(afterSweep.stageId).toBe(propostaEnviada.id);
+  });
+
+  it("G (hotfix final, item 4): createProposal × cron LOST — recuperação vence: deadline reiniciado ATOMICAMENTE, cron sequencial depois NÃO perde", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const renegociacao = stages.get("renegociacao")!;
+    const client = await createTestClient();
+    const service = await createTestService();
+    const deal = await createDealAtStage(
+      renegociacao.id,
+      renegociacao.pipelineId,
+      renegociacao.category,
+      {
+        clientId: client.id,
+        proposalRecoveryDeadline: new Date(Date.now() - 1_000), // já vencido
+      },
+    );
+
+    // A criação da Proposal (o sinal) e o reset do deadline commitam
+    // ATOMICAMENTE dentro de `createProposal` (hotfix final, item 4) —
+    // por isso uma chamada sequencial já basta pra provar que não existe
+    // mais o "gap" entre os dois passos: assim que `createProposal`
+    // retorna, o deadline JÁ está seguro contra o cron.
+    const proposal = await createProposal({
+      title: "Proposta nova durante recuperação (G)",
+      clientId: client.id,
+      dealId: deal.id,
+      items: [{ kind: "service", refId: service.id }],
+    });
+    proposalIds.push(proposal.id);
+
+    await expireOverdueRecoveryDeals(TENANT_ID);
+
+    const reloaded = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloaded.stage).not.toBe("LOST");
+    expect(reloaded.proposalRecoveryDeadline).not.toBeNull();
+  });
+
+  it("G (hotfix final, item 4): createProposal × cron LOST — cron vence (commita DURANTE o lock enquanto createProposal já espera nele): Deal permanece LOST, createProposal ainda cria a Proposta mas NUNCA reanima o negócio", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const renegociacao = stages.get("renegociacao")!;
+    const perdido = stages.get("perdido")!;
+    const client = await createTestClient();
+    const service = await createTestService();
+    const deal = await createDealAtStage(
+      renegociacao.id,
+      renegociacao.pipelineId,
+      renegociacao.category,
+      {
+        clientId: client.id,
+        proposalRecoveryDeadline: new Date(Date.now() - 1_000),
+      },
+    );
+
+    let releaseAfterLost!: () => void;
+    const canCommit = new Promise<void>((resolve) => {
+      releaseAfterLost = resolve;
+    });
+    let cronLocked!: () => void;
+    const cronHasLocked = new Promise<void>((resolve) => {
+      cronLocked = resolve;
+    });
+    const cronTx = prisma.$transaction(async (tx) => {
+      const key = `crm-stage-transition:${TENANT_ID}:${SPACE}:${deal.id}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+      cronLocked();
+      await canCommit;
+      await tx.deal.update({
+        where: { id: deal.id },
+        data: {
+          stageId: perdido.id,
+          pipelineId: perdido.pipelineId,
+          stage: "LOST",
+          lostAt: new Date(),
+          lossReasonId: null,
+          lossReason: "Proposta expirada / sem retorno",
+          proposalRecoveryDeadline: null,
+        },
+      });
+    });
+    await cronHasLocked;
+
+    const createPromise = createProposal({
+      title: "Proposta nova concorrente com o cron (G2)",
+      clientId: client.id,
+      dealId: deal.id,
+      items: [{ kind: "service", refId: service.id }],
+    });
+    createPromise.catch(() => {});
+
+    await new Promise((r) => setTimeout(r, 50));
+    releaseAfterLost();
+    await cronTx;
+
+    // createProposal NÃO lança — criar a proposta em si é independente do
+    // stage do Deal; só o reset da janela (que roda sob o MESMO lock) é
+    // que corretamente vira no-op contra um Deal já LOST.
+    const proposal = await createPromise;
+    proposalIds.push(proposal.id);
+
+    const reloaded = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloaded.stage).toBe("LOST");
+    expect(reloaded.proposalRecoveryDeadline).toBeNull();
+    const resetEvents = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.recovery_window_reset" },
+    });
+    expect(resetEvents).toHaveLength(0);
+  });
+
+  it("H (hotfix final, item 4): completeDealFollowUp × cron LOST — cron vence (commita DURANTE o lock enquanto o follow-up já espera nele): Deal permanece LOST, follow-up ainda conclui mas NUNCA reanima o negócio", async () => {
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const renegociacao = stages.get("renegociacao")!;
+    const perdido = stages.get("perdido")!;
+    const deal = await createDealAtStage(
+      renegociacao.id,
+      renegociacao.pipelineId,
+      renegociacao.category,
+      { proposalRecoveryDeadline: new Date(Date.now() - 1_000) },
+    );
+    const task = await prisma.task.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: "Follow-up concorrente com o cron (H)",
+        dealId: deal.id,
+        type: "FOLLOW_UP",
+        status: "TODO",
+      },
+    });
+    taskIds.push(task.id);
+
+    let releaseAfterLost!: () => void;
+    const canCommit = new Promise<void>((resolve) => {
+      releaseAfterLost = resolve;
+    });
+    let cronLocked!: () => void;
+    const cronHasLocked = new Promise<void>((resolve) => {
+      cronLocked = resolve;
+    });
+    const cronTx = prisma.$transaction(async (tx) => {
+      const key = `crm-stage-transition:${TENANT_ID}:${SPACE}:${deal.id}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+      cronLocked();
+      await canCommit;
+      await tx.deal.update({
+        where: { id: deal.id },
+        data: {
+          stageId: perdido.id,
+          pipelineId: perdido.pipelineId,
+          stage: "LOST",
+          lostAt: new Date(),
+          lossReasonId: null,
+          lossReason: "Proposta expirada / sem retorno",
+          proposalRecoveryDeadline: null,
+        },
+      });
+    });
+    await cronHasLocked;
+
+    const completePromise = completeDealFollowUp(task.id, {
+      result: "RESPONDEU",
+    });
+    completePromise.catch(() => {});
+
+    await new Promise((r) => setTimeout(r, 50));
+    releaseAfterLost();
+    await cronTx;
+
+    // Concluir o follow-up em si NÃO lança — só o reset da janela (mesmo
+    // lock) vira no-op contra um Deal já LOST.
+    await completePromise;
+
+    const reloadedTask = await prisma.task.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(reloadedTask.status).toBe("DONE");
+
+    const reloadedDeal = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloadedDeal.stage).toBe("LOST");
+    expect(reloadedDeal.proposalRecoveryDeadline).toBeNull();
+    const resetEvents = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.recovery_window_reset" },
+    });
+    expect(resetEvents).toHaveLength(0);
   });
 });

@@ -94,6 +94,10 @@ export interface ProposalDTO
     | "realizedHours"
     | "realizedCost"
     | "acceptedAt"
+    // Hotfix final PR 8 (item 3): bookkeeping interno da expiração
+    // (nunca exposto a nenhum DTO — nem painel, nem link público; só lido
+    // direto da row do Prisma em expireProposalById).
+    | "expirationEffectsAppliedAt"
     | "createdAt"
     | "updatedAt"
     | "deletedAt"

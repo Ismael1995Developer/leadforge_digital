@@ -6,7 +6,7 @@
 
 import { prisma } from "@/lib/prisma";
 import type { Deal, Prisma } from "@prisma/client";
-import { NotFoundError, BadRequestError } from "@/lib/api";
+import { NotFoundError, BadRequestError, ConflictError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import { extractNeedsFromOnboarding, type NeedSignal } from "./necessidades";
@@ -58,6 +58,7 @@ import { sendMetaPurchaseForWonDeal } from "@/lib/tracking/crmPurchase";
 import { applyWonTransitionSideEffects } from "./wonTransition";
 import { logWarn } from "@/lib/observability/logger";
 import { RECOVERY_WINDOW_MS } from "./recovery-window";
+import { acquireStageTransitionLock } from "./stage-lock";
 
 type DealWithRelations = Deal & {
   client?: { companyName: string } | null;
@@ -545,10 +546,16 @@ export async function updateDeal(
           existing.space,
           id,
         );
-        // Releitura fresca só do necessário pra decidir se a janela de
-        // recuperação precisa ser zerada (item 8-D: qualquer saída manual
-        // de renegociação limpa o prazo) — o resto da escrita usa `input`/
-        // `placement` já resolvidos acima, mesmo comportamento de sempre.
+
+        // Hotfix final PR 8 (item 2): releitura COMPLETA sob o lock —
+        // `existing`/`placement`, acima, foram computados ANTES do lock;
+        // um WON/LOST concorrente (ex.: o sweep automático de LOST, ou o
+        // financial gate) pode ter acontecido nesse meio-tempo. Decidir a
+        // escrita com base no snapshot pré-lock reanimaria um Deal já
+        // terminal — a checagem AUTORITATIVA é sempre esta, feita AGORA,
+        // sob o lock, nunca a `entersWon`/`entersLost` calculada antes
+        // (que continuam valendo como rejeição rápida do caso óbvio, sem
+        // nem abrir a transação).
         const fresh = await tx.deal.findFirst({
           where: {
             id,
@@ -556,29 +563,88 @@ export async function updateDeal(
             space: existing.space,
             deletedAt: null,
           },
-          select: { stageId: true },
         });
-        const freshCurrentStage = fresh?.stageId
+        if (!fresh) {
+          throw new NotFoundError("Negócio não encontrado.");
+        }
+        if (fresh.stage === "WON" || fresh.stage === "LOST") {
+          throw new ConflictError(
+            "Este negócio já está em uma etapa final (Ganho ou Perdido) — a página foi recarregada com o estado atual.",
+          );
+        }
+        // `placement` foi resolvido a partir do `existing.pipelineId`/
+        // `existing.stageId` pré-lock — se a etapa/pipeline atual do Deal
+        // mudou nesse meio-tempo (outra ação concorrente moveu o card),
+        // a intenção antiga não pode ser aplicada cegamente sobre o
+        // estado novo: falha com conflito, nunca aplica por cima.
+        if (
+          fresh.stageId !== existing.stageId ||
+          fresh.pipelineId !== existing.pipelineId
+        ) {
+          throw new ConflictError(
+            "Este negócio foi alterado por outra ação enquanto você editava — recarregue e tente novamente.",
+          );
+        }
+
+        const freshCurrentStage = fresh.stageId
           ? await tx.pipelineStage.findFirst({
-              where: { id: fresh.stageId },
+              where: {
+                id: fresh.stageId,
+                pipelineId: fresh.pipelineId ?? undefined,
+                pipeline: {
+                  tenantId: existing.tenantId,
+                  space: existing.space,
+                },
+              },
               select: { slug: true },
             })
           : null;
         const leavesRenegotiation =
           freshCurrentStage?.slug === "renegociacao" &&
-          placement.stageId !== fresh?.stageId;
+          placement.stageId !== fresh.stageId;
+
+        // Etapa ALVO revalidada sob o lock: ativa, do MESMO pipeline
+        // esperado, do MESMO tenant/space — concorrência real (alguém
+        // desativou/moveu a etapa entre a resolução pré-lock e agora)
+        // nunca pode gravar o Deal numa etapa que já deixou de ser válida.
+        const targetStageFresh = await tx.pipelineStage.findFirst({
+          where: {
+            id: placement.stageId,
+            pipelineId: placement.pipelineId,
+            active: true,
+            pipeline: { tenantId: existing.tenantId, space: existing.space },
+          },
+        });
+        if (!targetStageFresh) {
+          throw new ConflictError(
+            "A etapa de destino não está mais disponível — recarregue e tente novamente.",
+          );
+        }
+        // Reafirma entersWon/entersLost com a categoria FRESCA da etapa
+        // alvo (nunca a `placement.stage` pré-lock) — mesmo espírito do
+        // guard de cima, mas contra o dado que realmente vai ser gravado.
+        if (targetStageFresh.category === "WON") {
+          throw new BadRequestError(
+            "Não é possível marcar este negócio como Ganho diretamente — isso acontece automaticamente depois da confirmação do pagamento.",
+          );
+        }
+        if (targetStageFresh.category === "LOST") {
+          throw new BadRequestError(
+            'Use a ação "Marcar como perdido" e informe o motivo.',
+          );
+        }
 
         return tx.deal.update({
           where: { id },
           data: {
             ...(toPrismaData(input) as Prisma.DealUncheckedUpdateInput),
-            pipelineId: placement.pipelineId,
-            stageId: placement.stageId,
-            stage: placement.stage,
+            pipelineId: targetStageFresh.pipelineId,
+            stageId: targetStageFresh.id,
+            stage: targetStageFresh.category,
             ...(lossReasonText !== undefined
               ? { lossReason: lossReasonText }
               : {}),
-            ...wonLostAtPatch(existing.stage, placement.stage),
+            ...wonLostAtPatch(fresh.stage, targetStageFresh.category),
             ...(leavesRenegotiation ? { proposalRecoveryDeadline: null } : {}),
           },
           include: dealInclude,
@@ -735,19 +801,6 @@ export async function moveDeal(
   const idx = Math.min(Math.max(0, position), ordered.length);
   ordered.splice(idx, 0, id);
 
-  // PR 8 (item 5): saber se o Deal está SAINDO de "renegociacao" por este
-  // move, pra zerar a janela de recuperação junto (item 8-D) — nunca
-  // resolvido por categoria (`stage`), que Negociação e Renegociação
-  // compartilham.
-  const currentStage = moved.stageId
-    ? await prisma.pipelineStage.findFirst({
-        where: { id: moved.stageId },
-        select: { slug: true },
-      })
-    : null;
-  const leavesRenegotiation =
-    currentStage?.slug === "renegociacao" && moved.stageId !== stageId;
-
   // PR 8 (item 5): lock adquirido como 1ª instrução da transação — nunca
   // WON aqui (rejeitado acima), LOST também não (rejeitado acima) — só
   // trava pra serializar contra o sweep automático/ações dedicadas que
@@ -755,13 +808,81 @@ export async function moveDeal(
   await prisma.$transaction(
     async (tx) => {
       await acquireStageTransitionLock(tx, tenantId, space, id);
+
+      // Hotfix final PR 8 (item 2): releitura COMPLETA sob o lock —
+      // `moved`/`targetStage`, acima, foram lidos ANTES do lock; um
+      // WON/LOST concorrente (sweep automático, financial gate) ou um
+      // outro move pro MESMO Deal pode ter acontecido nesse meio-tempo.
+      // Esta é a checagem AUTORITATIVA — nunca reanima um terminal fresco
+      // nem aplica cegamente uma intenção calculada sobre estado velho.
+      const fresh = await tx.deal.findFirst({
+        where: { id, tenantId, space, deletedAt: null },
+      });
+      if (!fresh) {
+        throw new NotFoundError("Negócio não encontrado.");
+      }
+      if (fresh.stage === "WON" || fresh.stage === "LOST") {
+        throw new ConflictError(
+          "Este negócio já está em uma etapa final (Ganho ou Perdido) — a página foi recarregada com o estado atual.",
+        );
+      }
+      if (
+        fresh.stageId !== moved.stageId ||
+        fresh.pipelineId !== moved.pipelineId
+      ) {
+        throw new ConflictError(
+          "Este negócio foi alterado por outra ação enquanto você arrastava o card — recarregue e tente novamente.",
+        );
+      }
+
+      // Etapa ALVO revalidada sob o lock: ativa, mesmo tenant/space —
+      // concorrência real (etapa desativada entre a leitura pré-lock e
+      // agora) nunca pode gravar o Deal numa etapa que já deixou de ser
+      // válida.
+      const targetStageFresh = await tx.pipelineStage.findFirst({
+        where: { id: stageId, active: true, pipeline: { tenantId, space } },
+      });
+      if (!targetStageFresh) {
+        throw new ConflictError(
+          "A etapa de destino não está mais disponível — recarregue e tente novamente.",
+        );
+      }
+      // Reafirma os bloqueios de WON/LOST com a categoria FRESCA da etapa
+      // alvo — mesmo espírito dos guards pré-lock acima, mas contra o
+      // dado que realmente vai ser gravado. `fresh.stage` já não pode ser
+      // WON/LOST aqui (rejeitado acima), então isto cobre só a ENTRADA.
+      if (targetStageFresh.category === "WON") {
+        throw new BadRequestError(
+          "Não é possível mover um negócio para Ganho diretamente — isso acontece automaticamente depois da confirmação do pagamento.",
+        );
+      }
+      if (targetStageFresh.category === "LOST") {
+        throw new BadRequestError(
+          'Use a ação "Marcar como perdido" e informe o motivo.',
+        );
+      }
+
+      // PR 8 (item 8-D): saber se o Deal está SAINDO de "renegociacao" —
+      // nunca resolvido por categoria (`stage`), que Negociação e
+      // Renegociação compartilham — sempre pela slug FRESCA da etapa
+      // atual, nunca a lida antes do lock.
+      const freshCurrentStage = fresh.stageId
+        ? await tx.pipelineStage.findFirst({
+            where: { id: fresh.stageId },
+            select: { slug: true },
+          })
+        : null;
+      const leavesRenegotiation =
+        freshCurrentStage?.slug === "renegociacao" &&
+        fresh.stageId !== targetStageFresh.id;
+
       await tx.deal.update({
         where: { id },
         data: {
-          stageId,
-          pipelineId: targetStage.pipelineId,
-          stage: targetStage.category,
-          ...wonLostAtPatch(moved.stage, targetStage.category),
+          stageId: targetStageFresh.id,
+          pipelineId: targetStageFresh.pipelineId,
+          stage: targetStageFresh.category,
+          ...wonLostAtPatch(fresh.stage, targetStageFresh.category),
           ...(leavesRenegotiation ? { proposalRecoveryDeadline: null } : {}),
         },
       });
@@ -807,25 +928,6 @@ export async function moveDeal(
       },
     );
   }
-}
-
-/**
- * Lock consultivo por Deal pras transições de etapa server-controlled (PR 5)
- * — mesmo idioma de `commercial-diagnosis.ts`/`clientes/identity.ts`
- * (`pg_advisory_xact_lock(hashtext(...)::bigint)`, 1ª linha dentro da
- * transação). Mesmo namespace serve tanto Concluir Diagnóstico quanto
- * Concluir Qualificação — são transições do MESMO Deal, então serializar
- * as duas contra a mesma chave também é correto (nunca rodam de fato ao
- * mesmo tempo pro mesmo negócio).
- */
-async function acquireStageTransitionLock(
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-  space: string,
-  dealId: string,
-): Promise<void> {
-  const key = `crm-stage-transition:${tenantId}:${space}:${dealId}`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
 }
 
 /** Posição no fim da coluna alvo — estas transições nunca inserem no meio
@@ -1256,6 +1358,15 @@ export interface MoveDealToRenegotiationOptions {
   proposalTitle: string;
   armRecoveryDeadline: boolean;
   requireCanonicalProposal: boolean;
+  /** Hotfix final PR 8 (item 1): caminho manual "Renegociar" — revalida
+   *  SOB O LOCK que `proposalId` ainda está REJECTED, ainda é a
+   *  `isCurrent` do Deal, e que não há mais de uma Proposal `isCurrent`
+   *  pro mesmo Deal (inconsistência de dado). Nunca confia só na checagem
+   *  pré-lock de `renegotiateRejectedProposal` (pode ter ficado
+   *  desatualizada entre a leitura e o lock ser adquirido) — mutuamente
+   *  exclusivo com `requireCanonicalProposal` na prática (automático usa
+   *  um, manual usa o outro). */
+  requireRejectedAndCurrent?: boolean;
   userId?: string;
 }
 
@@ -1315,6 +1426,22 @@ export async function moveDealToRenegotiation(
         const canonical = deriveCanonicalProposal(asOfExpiration).proposal;
         if (!canonical || canonical.id !== options.proposalId) {
           return { moved: false as const }; // não era a canônica — nunca move por uma alternativa
+        }
+      }
+
+      if (options.requireRejectedAndCurrent) {
+        const siblings = await tx.proposal.findMany({
+          where: { dealId, tenantId, space, deletedAt: null },
+          select: { id: true, status: true, isCurrent: true },
+        });
+        const current = siblings.filter((s) => s.isCurrent);
+        // Mais de uma `isCurrent` pro mesmo Deal é inconsistência de dado
+        // (nunca deveria acontecer — `setCurrentProposal` garante no
+        // máximo uma) — falha fechado em vez de confiar em qual delas.
+        if (current.length !== 1) return { moved: false as const };
+        const target = current[0];
+        if (target.id !== options.proposalId || target.status !== "REJECTED") {
+          return { moved: false as const }; // não é mais a REJECTED atual — nunca move por uma desatualizada
         }
       }
 

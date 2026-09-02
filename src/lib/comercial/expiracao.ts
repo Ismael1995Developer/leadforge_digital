@@ -53,21 +53,30 @@ export async function runExpirationSweep(
     errors: [],
   };
 
-  // (a) Propostas no ar (enviada/visualizada) com validade vencida. Delega
-  // pra `expireProposalById` — a MESMA regra autoritativa usada pela página
+  // (a) Propostas no ar (enviada/visualizada) com validade vencida, MAIS
+  // propostas já EXPIRED cujos efeitos críticos ainda não terminaram
+  // (hotfix final PR 8, item 3 — uma execução anterior pode ter marcado
+  // EXPIRED e falhado antes de cancelar follow-ups/mover o Deal; sem
+  // reprocessar essas, elas ficariam num limbo permanente). Delega pra
+  // `expireProposalById` — a MESMA regra autoritativa usada pela página
   // pública (`markExpiredIfPastDue`): claim condicional, cancela follow-ups,
   // loga `proposal.expired` exatamente uma vez, e move o Deal (se esta for a
   // Proposal canônica/atual) pra renegociação com a janela de 7 dias armada.
-  // Antes deste PR este loop escrevia `status` direto e nunca cancelava
-  // follow-ups — gap fechado ao convergir pro helper compartilhado.
+  // NUNCA seleciona EXPIRED já processadas (`expirationEffectsAppliedAt`
+  // não-nulo) — não varre indefinidamente o que já foi resolvido.
   const staleProposals = await prisma.proposal.findMany({
     where: {
       tenantId: TENANT_ID,
       deletedAt: null,
-      status: { in: ["SENT", "VIEWED"] },
-      validUntil: { not: null, lt: now },
+      OR: [
+        {
+          status: { in: ["SENT", "VIEWED"] },
+          validUntil: { not: null, lt: now },
+        },
+        { status: "EXPIRED", expirationEffectsAppliedAt: null },
+      ],
     },
-    select: { id: true, space: true },
+    select: { id: true, space: true, status: true },
   });
 
   for (const proposal of staleProposals) {
@@ -78,8 +87,11 @@ export async function runExpirationSweep(
         );
         continue;
       }
+      const wasAlreadyExpired = proposal.status === "EXPIRED";
       const expired = await expireProposalById(proposal.id, proposal.space);
-      if (expired?.status === "EXPIRED") result.expiredProposals++;
+      if (expired?.status === "EXPIRED" && !wasAlreadyExpired) {
+        result.expiredProposals++;
+      }
     } catch (err) {
       result.errors.push(`proposta ${proposal.id}: ${(err as Error).message}`);
     }

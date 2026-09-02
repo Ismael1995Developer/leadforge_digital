@@ -3,7 +3,8 @@ import type { FollowUpResult } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { FOLLOW_UP_RESULT_LABELS } from "@/lib/tarefas/types";
 import { logCommercialEvent } from "./eventos";
-import { resetProposalRecoveryDeadlineIfActive } from "@/lib/crm/recovery-window";
+import { resetProposalRecoveryDeadlineWithinLock } from "@/lib/crm/recovery-window";
+import { acquireStageTransitionLock } from "@/lib/crm/stage-lock";
 
 export interface FollowUpScheduleItem {
   sequence: number;
@@ -210,14 +211,41 @@ export async function completeDealFollowUp(
   });
   if (!task) throw new NotFoundError("Atividade não encontrada");
 
-  await prisma.task.update({
-    where: { id: taskId },
-    data: {
-      status: "DONE",
-      completedAt: new Date(),
-      followUpResult: input.result,
+  // Hotfix final PR 8 (item 4): a conclusão do follow-up (o SINAL de
+  // recuperação em si) e o reinício da janela de recuperação do Deal
+  // precisam commitar JUNTOS, sob o MESMO lock de stage do Deal — nunca
+  // em dois passos separados. Em dois passos existe uma corrida real: o
+  // follow-up já commitou DONE, mas se o sweep automático de LOST pegar o
+  // lock do Deal ANTES do reset rodar, ele vê o deadline ainda vencido e
+  // perde o negócio mesmo a recuperação já tendo, na prática, acontecido.
+  const recoveryReset = await prisma.$transaction(
+    async (tx) => {
+      if (task.dealId) {
+        await acquireStageTransitionLock(
+          tx,
+          task.tenantId,
+          task.space,
+          task.dealId,
+        );
+      }
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          status: "DONE",
+          completedAt: new Date(),
+          followUpResult: input.result,
+        },
+      });
+      if (!task.dealId) return false;
+      return resetProposalRecoveryDeadlineWithinLock(
+        tx,
+        task.dealId,
+        task.tenantId,
+        task.space,
+      );
     },
-  });
+    { timeout: 15_000 },
+  );
 
   let nextTaskId: string | null = null;
   if (input.nextFollowUpAt) {
@@ -279,18 +307,20 @@ export async function completeDealFollowUp(
       userId: input.userId,
     });
 
-    // PR 8 (item 8-B): follow-up comercial concluído é sinal de recuperação
-    // — se o Deal estiver numa janela de renegociação ativa, reinicia +7
-    // dias. No-op silencioso se não estiver (a própria função checa) —
-    // nunca pode derrubar a conclusão do follow-up já commitada.
-    try {
-      await resetProposalRecoveryDeadlineIfActive(
-        task.dealId,
-        task.tenantId,
-        task.space,
-      );
-    } catch {
-      // engolido de propósito — ver comentário acima.
+    // PR 8 (item 8-B) / hotfix final (item 4): o reset em si já commitou
+    // ATOMICAMENTE com a conclusão do follow-up, dentro da MESMA
+    // transação (ver acima) — aqui só loga o evento (best-effort,
+    // pós-commit, como todo `logCommercialEvent` deste módulo; o DADO que
+    // o cron lê pra decidir LOST já está seguro desde o commit).
+    if (recoveryReset) {
+      await logCommercialEvent({
+        tenantId: task.tenantId,
+        space: task.space,
+        type: "deal.recovery_window_reset",
+        message:
+          "Sinal de recuperação recebido — janela de renegociação reiniciada (+7 dias).",
+        dealId: task.dealId,
+      });
     }
   }
 

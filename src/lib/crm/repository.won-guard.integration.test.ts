@@ -265,6 +265,64 @@ describe("updateDeal — nunca ENTRA em WON pelo CRUD genérico (Fase 9-PR2, rev
     expect(updated.title).toBe("Título atualizado depois do Ganho");
     expect(updated.stage).toBe("WON");
   });
+
+  it("F (hotfix final PR 8, item 3): DealForm reenvia o MESMO stageId atual junto com outros campos — edição continua permitida, nunca bloqueada por 'reanimação'", async () => {
+    const { pipeline, newLead } = await createTestPipeline();
+    const client = await createTestClient();
+    const deal = await createDeal({
+      title: "Negócio de teste",
+      clientId: client.id,
+      pipelineId: pipeline.id,
+      stageId: newLead.id,
+    });
+    createdDealIds.push(deal.id);
+
+    await winDealLegitimately(client.id, deal.id);
+    const wonDeal = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(wonDeal.stage).toBe("WON");
+
+    // Exatamente o formato que o DealForm manda de verdade: `stageId`
+    // (o MESMO que o Deal já tem) junto com outros campos alterados —
+    // nunca uma transição de etapa real, só o formulário reenviando o
+    // valor atual do <select>.
+    const updated = await updateDeal(deal.id, {
+      title: "Título atualizado via DealForm",
+      stageId: wonDeal.stageId!,
+      pipelineId: wonDeal.pipelineId!,
+    });
+    expect(updated.title).toBe("Título atualizado via DealForm");
+    expect(updated.stage).toBe("WON");
+
+    const reloaded = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloaded.wonAt?.getTime()).toBe(wonDeal.wonAt?.getTime()); // intocado
+  });
+
+  it("G (hotfix final PR 8, item 3): tentar REALMENTE sair de WON (stageId diferente) continua bloqueado", async () => {
+    const { pipeline, newLead } = await createTestPipeline();
+    const client = await createTestClient();
+    const deal = await createDeal({
+      title: "Negócio de teste",
+      clientId: client.id,
+      pipelineId: pipeline.id,
+      stageId: newLead.id,
+    });
+    createdDealIds.push(deal.id);
+
+    await winDealLegitimately(client.id, deal.id);
+
+    await expect(updateDeal(deal.id, { stageId: newLead.id })).rejects.toThrow(
+      /etapa final/i,
+    );
+
+    const reloaded = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(reloaded.stage).toBe("WON"); // nunca reanimado
+  });
 });
 
 describe("moveDeal (drag-and-drop) — nunca ENTRA em WON pelo Kanban (Fase 9-PR2, revisão final)", () => {

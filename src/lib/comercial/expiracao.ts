@@ -24,7 +24,10 @@ import { prisma } from "@/lib/prisma";
 import type { SpaceId } from "@/lib/spaces/config";
 import { isSpaceId } from "@/lib/spaces/config";
 import { cancelContract } from "@/lib/contratos/repository";
-import { expireProposalById } from "@/lib/propostas/repository";
+import {
+  expireProposalById,
+  EXPIRATION_EFFECTS_LEASE_MS,
+} from "@/lib/propostas/repository";
 import { expireOverdueRecoveryDeals } from "@/lib/crm/repository";
 
 const TENANT_ID = "leadforge";
@@ -54,15 +57,17 @@ export async function runExpirationSweep(
   };
 
   // (a) Propostas no ar (enviada/visualizada) com validade vencida, MAIS
-  // propostas já EXPIRED cujos efeitos críticos ainda não terminaram
-  // (hotfix final PR 8, item 3 — uma execução anterior pode ter marcado
-  // EXPIRED e falhado antes de cancelar follow-ups/mover o Deal; sem
-  // reprocessar essas, elas ficariam num limbo permanente). Delega pra
-  // `expireProposalById` — a MESMA regra autoritativa usada pela página
-  // pública (`markExpiredIfPastDue`): claim condicional, cancela follow-ups,
-  // loga `proposal.expired` exatamente uma vez, e move o Deal (se esta for a
-  // Proposal canônica/atual) pra renegociação com a janela de 7 dias armada.
-  // NUNCA seleciona EXPIRED já processadas (`expirationEffectsAppliedAt`
+  // propostas já EXPIRED cujos efeitos críticos ainda não terminaram E cuja
+  // lease de claim está livre/vencida (hotfix final PR 8, itens 1/5 — uma
+  // execução anterior pode ter marcado EXPIRED e morrido antes de cancelar
+  // follow-ups/mover o Deal; sem reprocessar essas, elas ficariam num
+  // limbo permanente). Delega pra `expireProposalById` — a MESMA regra
+  // autoritativa usada pela página pública (`markExpiredIfPastDue`): a
+  // decisão FINAL de quem roda os efeitos continua sendo o claim
+  // condicional de lá, nunca esta seleção — este filtro aqui é só um
+  // candidato barato, pra não nem tentar chamar `expireProposalById` pra
+  // uma Proposal cuja lease outro worker ainda segura de verdade. NUNCA
+  // seleciona EXPIRED já processadas (`expirationEffectsAppliedAt`
   // não-nulo) — não varre indefinidamente o que já foi resolvido.
   const staleProposals = await prisma.proposal.findMany({
     where: {
@@ -73,7 +78,18 @@ export async function runExpirationSweep(
           status: { in: ["SENT", "VIEWED"] },
           validUntil: { not: null, lt: now },
         },
-        { status: "EXPIRED", expirationEffectsAppliedAt: null },
+        {
+          status: "EXPIRED",
+          expirationEffectsAppliedAt: null,
+          OR: [
+            { expirationEffectsClaimedAt: null },
+            {
+              expirationEffectsClaimedAt: {
+                lt: new Date(now.getTime() - EXPIRATION_EFFECTS_LEASE_MS),
+              },
+            },
+          ],
+        },
       ],
     },
     select: { id: true, space: true, status: true },

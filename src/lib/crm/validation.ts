@@ -84,6 +84,15 @@ export const moveDealSchema = z.object({
   position: z.number().int().nonnegative(),
 });
 
+/** PR 8 (item 6) — ação dedicada "Marcar como perdido": motivo sempre
+ *  obrigatório aqui (nunca opcional como em `dealObject.lossReasonId`,
+ *  onde é um PATCH genérico que não necessariamente está encerrando o
+ *  negócio). */
+export const markDealLostSchema = z.object({
+  lossReasonId: z.string().min(1, "Informe o motivo da perda"),
+});
+
 export type DealCreateInput = z.infer<typeof createDealSchema>;
 export type DealUpdateInput = z.infer<typeof updateDealSchema>;
 export type DealMoveInput = z.infer<typeof moveDealSchema>;
+export type MarkDealLostInput = z.infer<typeof markDealLostSchema>;

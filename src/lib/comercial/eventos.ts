@@ -39,6 +39,13 @@ export type CommercialEventType =
   // Qualificação comercial (PR 5) — só ao concluir (entrar em Negociação),
   // nunca "started": entrar no stage já é anunciado por deal.stage_changed.
   | "deal.qualification_completed"
+  // PR 8 (Rejeição/Expiração/Renegociação) — reset da janela de recuperação
+  // de 7 dias por um sinal real (nova Proposal criada, follow-up concluído)
+  // enquanto o Deal está em renegociação. A ENTRADA em renegociação e a
+  // saída pra "Perdido" (manual ou automática) continuam só
+  // `deal.stage_changed` (mesmo padrão já usado por toda troca de etapa) —
+  // este tipo é só pro reset em si, que não é uma troca de etapa.
+  | "deal.recovery_window_reset"
   // Proposta
   | "proposal.sent"
   // Revisão final PR #266/#267 (blocker "diferenciar email de send

@@ -103,6 +103,11 @@ describe("advanceDealOnProposalSent — allowlist de origem por SLUG real (nunca
     "diagnostico",
     "qualificacao",
     "negociacao",
+    // PR 8 (item 8-C): uma Proposal enviada a partir da Renegociação também
+    // avança pra Proposta Enviada agora, igual Negociação — ver o teste
+    // dedicado abaixo pra confirmação de que isso também zera
+    // `proposalRecoveryDeadline`.
+    "renegociacao",
   ])(
     "avança de '%s' pra proposta_enviada quando a Proposal SENT é a canônica",
     async (slug) => {
@@ -139,8 +144,48 @@ describe("advanceDealOnProposalSent — allowlist de origem por SLUG real (nunca
     },
   );
 
-  it.each(["renegociacao", "proposta_enviada", "fechado", "perdido"])(
-    "NUNCA avança a partir de '%s' (renegociação, já lá, WON ou LOST)",
+  it("PR 8 (item 8-C): avançar a partir de renegociação também zera proposalRecoveryDeadline", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    const { stages } = await setupPipeline(tenantId);
+    const renegociacao = stages.get("renegociacao")!;
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const deal = await prisma.deal.create({
+      data: {
+        tenantId,
+        space: "marketing",
+        title: `Deal teste avanço proposta ${randomUUID()}`,
+        pipelineId: renegociacao.pipelineId,
+        stageId: renegociacao.id,
+        stage: renegociacao.category as never,
+        // Janela de recuperação ativa (simula ter chegado à renegociação
+        // por expiração automática) — enviar uma Proposal nova de verdade
+        // a partir daqui precisa encerrar essa janela, nunca deixá-la
+        // "vazando" depois que o Deal já saiu de renegociação.
+        proposalRecoveryDeadline: new Date(
+          Date.now() + 3 * 24 * 60 * 60 * 1000,
+        ),
+      },
+    });
+    dealIds.push(deal.id);
+    const proposal = await createSentProposal(tenantId, "marketing", deal.id);
+
+    const result = await advanceDealOnProposalSent(
+      deal.id,
+      tenantId,
+      "marketing",
+      proposal.id,
+    );
+    expect(result.moved).toBe(true);
+
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(after.stageId).toBe(propostaEnviada.id);
+    expect(after.proposalRecoveryDeadline).toBeNull();
+  });
+
+  it.each(["proposta_enviada", "fechado", "perdido"])(
+    "NUNCA avança a partir de '%s' (já lá, WON ou LOST)",
     async (slug) => {
       const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
       const { stages } = await setupPipeline(tenantId);

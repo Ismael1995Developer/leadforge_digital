@@ -64,6 +64,7 @@ export interface DealDTO
     | "deletedAt"
     | "wonAt"
     | "lostAt"
+    | "proposalRecoveryDeadline"
   > {
   estimatedValue: number | null;
   /**
@@ -88,6 +89,9 @@ export interface DealDTO
   // CRM Fase 5: quando o negócio entrou na etapa WON/LOST atual.
   wonAt: string | null;
   lostAt: string | null;
+  /** PR 8: prazo da janela de recuperação (renegociação) — não-nulo só
+   *  enquanto o negócio está em `renegociacao` aguardando recuperação. */
+  proposalRecoveryDeadline: string | null;
   clientName?: string | null;
   /** Nome do contato principal vinculado (quando houver). */
   contactName?: string | null;

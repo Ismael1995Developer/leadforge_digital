@@ -177,10 +177,11 @@ describe("updateProposal({status:'SENT'}) — pacote completo de side effects (h
     expect(reloadedDeal.stageId).toBe(propostaEnviada.id);
   });
 
-  it("D. Deal em renegociação: SENT via updateProposal NUNCA regride/avança pra proposta_enviada", async () => {
+  it("D. Deal em renegociação: SENT via updateProposal AVANÇA pra proposta_enviada e encerra a janela de recuperação (PR 8, item 8-C)", async () => {
     const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
     const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
     const renegociacao = stages.get("renegociacao")!;
+    const propostaEnviada = stages.get("proposta_enviada")!;
 
     const client = await createTestClient();
     const deal = await createDealAtStage(
@@ -188,6 +189,16 @@ describe("updateProposal({status:'SENT'}) — pacote completo de side effects (h
       renegociacao.pipelineId,
       renegociacao.category,
     );
+    // Janela de recuperação ativa (como se tivesse chegado aqui por
+    // expiração automática) — enviar de verdade precisa encerrá-la.
+    await prisma.deal.update({
+      where: { id: deal.id },
+      data: {
+        proposalRecoveryDeadline: new Date(
+          Date.now() + 3 * 24 * 60 * 60 * 1000,
+        ),
+      },
+    });
     const proposal = await createTestProposal({
       clientId: client.id,
       dealId: deal.id,
@@ -204,12 +215,14 @@ describe("updateProposal({status:'SENT'}) — pacote completo de side effects (h
     const reloadedDeal = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
     });
-    expect(reloadedDeal.stageId).toBe(renegociacao.id); // intocado
+    // PR 8 (item 8-C): renegociação entrou na allowlist de
+    // `advanceDealOnProposalSent` — comportamento intencionalmente
+    // diferente do que este teste cobria antes do PR 8 (ver
+    // `crm/repository.proposal-sent-advance.integration.test.ts` pra
+    // cobertura exaustiva da allowlist em si).
+    expect(reloadedDeal.stageId).toBe(propostaEnviada.id);
+    expect(reloadedDeal.proposalRecoveryDeadline).toBeNull();
 
-    // O restante do pacote roda normalmente — só o avanço de stage é que
-    // não se aplica a partir de renegociação (mesma regra allowlist de
-    // `advanceDealOnProposalSent`, já exaustivamente coberta em
-    // `crm/repository.proposal-sent-advance.integration.test.ts`).
     const sentEvents = await prisma.commercialFlowEvent.findMany({
       where: { proposalId: proposal.id, type: "proposal.sent" },
     });

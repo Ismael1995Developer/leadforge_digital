@@ -1845,14 +1845,45 @@ const PROPOSAL_SEND_LOCK_WAIT_TIMEOUT_MS =
  *  final, e a próxima carga da página (ou um F5) já observa o commit dele.
  *  Nunca deixa a Proposal presa em DRAFT por engano: o e-mail em andamento,
  *  ao terminar, grava SENT normalmente por conta própria. */
-export async function markSentByShareToken(
+export type MarkSentByShareTokenOutcome =
+  | { kind: "transitioned"; proposal: ProposalDTO }
+  | { kind: "current"; proposal: ProposalDTO }
+  | { kind: "busy" }
+  | { kind: "not_applicable" };
+
+/**
+ * Versão detalhada de `markSentByShareToken` (hotfix final PR 7, item 3:
+ * "não confundir busy com not found") — o `null` genérico do wrapper legado
+ * não deixa a página pública distinguir "lock ocupado, tente de novo
+ * automaticamente" de "nada a fazer" (não encontrada, ou já não é mais
+ * DRAFT desde antes desta chamada nem virou nada agora). O union devolve:
+ * - `transitioned`: esta chamada fez DRAFT → SENT agora (efeitos disparados).
+ * - `current`: nada mudou por esta chamada, mas eis o estado atual (ex.:
+ *   quando conseguimos o lock mas outra transação já tinha commitado a
+ *   transição um instante antes).
+ * - `busy`: lock ocupado por um envio em andamento — quem chama decide o
+ *   que fazer (a página pública renderiza um estado de espera e re-tenta).
+ * - `not_applicable`: proposta não encontrada, ou (raríssimo) sumiu entre a
+ *   1ª leitura e a tentativa de lock.
+ *
+ * Nunca segura a página pública: usa `pg_try_advisory_xact_lock`
+ * (NÃO-bloqueante) — se o lock já estiver ocupado por um envio por e-mail
+ * em andamento pra esta MESMA Proposal, devolve `busy` imediatamente, sem
+ * esperar até `SEND_PROPOSAL_EMAIL_LOCK_TIMEOUT_MS` (até 40s). O e-mail em
+ * andamento é quem decide o resultado final — a próxima tentativa (ver
+ * `ProposalPreparing`, que faz `router.refresh()` a cada ~1s) observa o
+ * commit dele.
+ */
+export async function markSentByShareTokenDetailed(
   shareToken: string,
-): Promise<ProposalDTO | null> {
+): Promise<MarkSentByShareTokenOutcome> {
   const found = await prisma.proposal.findFirst({
     where: { shareToken, tenantId: TENANT_ID, deletedAt: null },
     select: { id: true, space: true, status: true },
   });
-  if (!found || found.status !== "DRAFT") return null;
+  if (!found || found.status !== "DRAFT") {
+    return { kind: "not_applicable" };
+  }
   const space = found.space as SpaceId;
 
   const outcome = await prisma.$transaction(
@@ -1864,36 +1895,54 @@ export async function markSentByShareToken(
       if (!lockRows[0]?.locked) {
         // Lock ocupado (envio por e-mail em andamento pra esta Proposal) —
         // não espera, não tenta claim nenhum.
-        return { dto: null, becameSent: false as const };
+        return { kind: "busy" as const };
       }
 
       const fresh = await tx.proposal.findFirst({
         where: { id: found.id, tenantId: TENANT_ID, space, deletedAt: null },
         include: includeRelations,
       });
-      if (!fresh) return { dto: null, becameSent: false as const };
+      if (!fresh) return { kind: "not_applicable" as const };
       if (fresh.status !== "DRAFT") {
-        return { dto: toProposalDTO(fresh), becameSent: false as const };
+        return { kind: "current" as const, proposal: toProposalDTO(fresh) };
       }
       validatedBillingPlanForProposal(toProposalDTO(fresh));
 
-      const claimed = await claimProposalSent(tx, TENANT_ID, space, found.id);
+      await claimProposalSent(tx, TENANT_ID, space, found.id);
       const after = await tx.proposal.findFirst({
         where: { id: found.id, tenantId: TENANT_ID, space, deletedAt: null },
         include: includeRelations,
       });
-      return { dto: toProposalDTO(after!), becameSent: claimed };
+      return {
+        kind: "transitioned" as const,
+        proposal: toProposalDTO(after!),
+      };
     },
     { timeout: 15_000 },
   );
 
-  if (!outcome.dto) return null;
-  if (outcome.becameSent) {
-    await runProposalSentSideEffects(outcome.dto, undefined, {
-      message: `Proposta "${outcome.dto.title}" enviada por link público.`,
+  if (outcome.kind === "transitioned") {
+    await runProposalSentSideEffects(outcome.proposal, undefined, {
+      message: `Proposta "${outcome.proposal.title}" enviada por link público.`,
     });
   }
-  return outcome.dto;
+  return outcome;
+}
+
+/** Transiciona DRAFT → SENT ao abrir o link público (idempotente).
+ *
+ *  Wrapper legado (hotfix final PR 7, item 3) — nunca quebra os callers
+ *  existentes que só precisam de `ProposalDTO | null`: `busy` e
+ *  `not_applicable` colapsam em `null`, igual ao comportamento anterior. A
+ *  página pública, que PRECISA distinguir "ocupado" pra decidir re-tentar,
+ *  usa `markSentByShareTokenDetailed` diretamente. */
+export async function markSentByShareToken(
+  shareToken: string,
+): Promise<ProposalDTO | null> {
+  const outcome = await markSentByShareTokenDetailed(shareToken);
+  return outcome.kind === "transitioned" || outcome.kind === "current"
+    ? outcome.proposal
+    : null;
 }
 
 /**
@@ -2101,22 +2150,36 @@ export interface SendProposalByEmailResult {
  * `markSentByShareToken` (link público), o `<select>` do painel e a rota
  * machine/N8N podem todos levar DRAFT→SENT sem nenhum SMTP. Por isso a
  * decisão sob o lock usa o marcador transacional `proposal.email_sent`
- * (`hasProposalEmailSentMarker`/`recordProposalEmailSentMarker`), nunca só
- * `intendedResend`/`status`:
+ * (`hasProposalEmailSentMarker`/`recordProposalEmailSentMarker`) — mas
+ * NUNCA a ausência dele como prova histórica (hotfix final PR 7, item 1):
+ * uma Proposal já SENT/VIEWED de ANTES desta requisição pode perfeitamente
+ * já ter recebido um e-mail de verdade num tempo anterior a este marcador
+ * ter passado a existir no sistema — inferir "nunca recebeu e-mail" só
+ * pela falta dele corromperia o reenvio de propostas legadas (mandaria o
+ * template de 1º envio pra um cliente que já tinha recebido a proposta
+ * antes). A intenção capturada ANTES do lock (`intendedResend`) é
+ * autoritativa só pra decidir SE isto é uma ação explícita de reenvio —
+ * nunca combinada com a ausência do marcador pra "provar" histórico:
  * - `fresh.status === "DRAFT"` → sempre `first_send` (1º e-mail de
  *   verdade), independente do que a leitura pré-lock achava.
- * - `fresh.status` SENT/VIEWED e o marcador NÃO existe → nenhum e-mail
- *   jamais saiu (status veio de outro canal) → `first_send_late`: manda o
- *   1º e-mail de verdade (template de 1º envio, não "reenvio"), grava o
- *   marcador, mas NÃO repete o claim/efeitos de SENT (já rodaram no canal
- *   que gerou o SENT).
- * - `fresh.status` SENT/VIEWED, o marcador EXISTE, e este chamador NÃO
- *   pretendia reenviar (`!intendedResend`, leu DRAFT antes do lock) → outra
- *   chamada de e-mail venceu a corrida enquanto esperávamos →
- *   `noop_duplicate`: sucesso idempotente, ZERO SMTP, ZERO evento novo.
- * - `fresh.status` SENT/VIEWED, o marcador EXISTE, e o chamador já sabia
- *   que era reenvio (`intendedResend`) → `resend` de verdade: manda outro
- *   e-mail, loga `proposal.email_resent`.
+ * - `fresh.status` SENT/VIEWED e `intendedResend` (o chamador já lia
+ *   SENT/VIEWED antes do lock — ação explícita de reenvio, ex.: clicou
+ *   "Reenviar e-mail" vendo esse status) → SEMPRE `resend`: manda o e-mail,
+ *   template de reenvio, loga `proposal.email_resent`, e se o marcador
+ *   ainda não existir (proposta legada, de antes deste marcador existir,
+ *   ou SENT por outro canal antes deste reenvio explícito) grava-o TAMBÉM
+ *   depois do sucesso, só pra estabelecer a baseline daqui pra frente —
+ *   nunca pra reclassificar ESTA chamada.
+ * - `fresh.status` SENT/VIEWED e `!intendedResend` (o chamador lia DRAFT
+ *   antes do lock — pretendia um 1º envio) → aqui sim a existência do
+ *   marcador decide, porque as DUAS alternativas aconteceram DURANTE esta
+ *   MESMA corrida (nunca antes dela): se existe, outra chamada de e-mail
+ *   venceu enquanto esperávamos → `noop_duplicate` (sucesso idempotente,
+ *   ZERO SMTP); se não existe, foi outro canal sem e-mail (link público,
+ *   `/enviar`, WhatsApp, machine/N8N) que venceu → `first_send_late`: manda
+ *   o 1º e-mail de verdade (template de 1º envio), grava o marcador, mas
+ *   NÃO repete o claim/efeitos de SENT (já rodaram no canal que gerou o
+ *   SENT).
  *
  * Falha de SMTP nunca marca SENT nem grava o marcador (a escrita só
  * acontece dentro do branch de sucesso, na mesma transação que ainda não
@@ -2181,24 +2244,30 @@ export async function sendProposalByEmail(
         );
       }
 
-      // Ver docstring da função — decide sob o lock, usando o marcador
-      // transacional, nunca só `status`/`intendedResend`.
+      // Ver docstring da função (hotfix final PR 7, item 1) — decide sob o
+      // lock; a ausência do marcador NUNCA é usada como prova de que uma
+      // Proposal que já estava SENT/VIEWED antes desta chamada nunca
+      // recebeu e-mail (proposta legada) — só decide entre `noop_duplicate`
+      // e `first_send_late` quando as duas alternativas são
+      // necessariamente recentes (aconteceram durante ESTA corrida).
       let mode: "first_send" | "first_send_late" | "resend" | "noop_duplicate";
       if (dto.status === "DRAFT") {
         mode = "first_send";
+      } else if (intendedResend) {
+        // Ação explícita de reenvio (o chamador já via SENT/VIEWED antes do
+        // lock) — sempre reenvia, nunca depende do marcador pra decidir.
+        mode = "resend";
       } else {
+        // Chamador pretendia um 1º envio (leu DRAFT antes do lock), mas a
+        // proposta já não é mais DRAFT — a mudança aconteceu DURANTE esta
+        // corrida, então o marcador aqui É prova válida de qual dos dois
+        // canais venceu.
         const emailAlreadySent = await hasProposalEmailSentMarker(
           tx,
           TENANT_ID,
           dto.id,
         );
-        if (!intendedResend && emailAlreadySent) {
-          mode = "noop_duplicate";
-        } else if (emailAlreadySent) {
-          mode = "resend";
-        } else {
-          mode = "first_send_late";
-        }
+        mode = emailAlreadySent ? "noop_duplicate" : "first_send_late";
       }
 
       if (mode === "noop_duplicate") {
@@ -2289,8 +2358,24 @@ export async function sendProposalByEmail(
 
       if (mode === "first_send" || mode === "first_send_late") {
         // Marcador transacional (revisão final PR #267) — grava DENTRO
-        // desta mesma transação, junto do sucesso do SMTP.
+        // desta mesma transação, junto do sucesso do SMTP. Nestes 2 modos
+        // ele nunca existe ainda (por construção do próprio `mode` acima).
         await recordProposalEmailSentMarker(tx, dto, opts.userId);
+      } else if (mode === "resend") {
+        // Hotfix final PR 7, item 1: reenvio explícito de uma Proposal que
+        // pode ser legada (SENT/VIEWED de antes do marcador existir, ou
+        // enviada por outro canal antes deste reenvio) — se o marcador
+        // ainda não existe, grava-o AGORA só pra estabelecer a baseline
+        // daqui pra frente; nunca reclassifica ESTA chamada (que já É
+        // `resend`, decidido pela intenção explícita, não pelo marcador).
+        const alreadyHasMarker = await hasProposalEmailSentMarker(
+          tx,
+          TENANT_ID,
+          dto.id,
+        );
+        if (!alreadyHasMarker) {
+          await recordProposalEmailSentMarker(tx, dto, opts.userId);
+        }
       }
 
       if (mode === "first_send") {

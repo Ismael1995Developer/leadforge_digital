@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProposalResponse } from "@/components/public/propostas/ProposalResponse";
+import { ProposalPreparing } from "@/components/public/propostas/ProposalPreparing";
 import {
   getProposalByShareToken,
-  markSentByShareToken,
+  markSentByShareTokenDetailed,
   markViewedByShareToken,
   markExpiredIfPastDue,
 } from "@/lib/propostas/repository";
@@ -36,9 +37,27 @@ export default async function PublicProposalPage({ params }: Params) {
   // SENT/VIEWED depois de vencer (§13).
   proposal = await markExpiredIfPastDue(proposal);
 
+  // Hotfix final PR 7 (item 2, "link público não pode depender de F5"): se
+  // um envio por e-mail estiver em andamento pra esta MESMA Proposal, o
+  // advisory lock está ocupado — `markSentByShareTokenDetailed` nunca
+  // segura esta requisição esperando (até 40s); devolve `busy` na hora, e a
+  // página responde IMEDIATAMENTE com o estado de espera abaixo, que
+  // re-tenta sozinho (`ProposalPreparing`) até o lock liberar.
   if (proposal.status === "DRAFT") {
-    const sent = await markSentByShareToken(token);
-    if (sent) proposal = sent;
+    const outcome = await markSentByShareTokenDetailed(token);
+    if (outcome.kind === "busy") {
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-gradient-to-b from-slate-100 via-slate-50 to-slate-100 px-3 py-5 sm:px-6 sm:py-8">
+          <ProposalPreparing />
+        </main>
+      );
+    }
+    if (outcome.kind === "transitioned" || outcome.kind === "current") {
+      proposal = outcome.proposal;
+    }
+    // "not_applicable" (raríssimo: sumiu entre as duas leituras) segue com
+    // o `proposal` já carregado acima, sem tentar nada — mesmo
+    // comportamento de antes.
   }
   if (proposal.status === "SENT") {
     const viewed = await markViewedByShareToken(token);

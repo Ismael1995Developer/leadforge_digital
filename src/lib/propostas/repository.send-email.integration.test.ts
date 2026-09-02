@@ -535,6 +535,120 @@ describe("sendProposalByEmail — reenvio (SENT/VIEWED)", () => {
   });
 });
 
+describe("sendProposalByEmail — compatibilidade com Proposals legadas (hotfix final PR 7, item 1)", () => {
+  it("Legacy SENT: Proposal já SENT SEM proposal.email_sent (de antes do marcador existir) — clicar reenviar manda o e-mail de verdade com template de reenvio, não trata como 1º envio", async () => {
+    mockSendEmailOnce({ success: true });
+    const { sendProposalByEmail } = await import("./repository");
+    const { sendEmail } = await import("@/lib/email/sender");
+
+    const client = await createTestClient();
+    // De propósito SEM seed de `proposal.email_sent` — simula uma Proposal
+    // que já estava SENT antes deste marcador ter passado a existir no
+    // sistema. A ausência dele NUNCA pode ser lida como "nunca recebeu
+    // e-mail" pra uma Proposal que já não é mais DRAFT desde ANTES desta
+    // chamada.
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+
+    const result = await sendProposalByEmail(proposal.id, {
+      spaceOverride: "marketing",
+    });
+
+    expect(result.sent).toBe(true);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    // Template de REENVIO, nunca de 1º envio, pra uma ação explícita de
+    // reenvio numa Proposal que já estava SENT antes desta chamada.
+    const sentCall = (sendEmail as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(sentCall.subject.toLowerCase()).toContain("reenvio");
+
+    const reloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(reloaded.status).toBe("SENT"); // nunca "promovido" de novo
+
+    const resentEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.email_resent" },
+    });
+    expect(resentEvents).toHaveLength(1);
+    const sentEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.sent" },
+    });
+    expect(sentEvents).toHaveLength(0); // não repete a transição/efeitos
+
+    // Baseline estabelecida DEPOIS do sucesso, só pra decisões futuras —
+    // nunca reclassificou ESTA chamada (que já foi decidida como resend
+    // pela intenção explícita, não pelo marcador).
+    const emailSentEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.email_sent" },
+    });
+    expect(emailSentEvents).toHaveLength(1);
+  });
+
+  it("Legacy VIEWED: mesma regra — reenvio de verdade mesmo sem proposal.email_sent prévio, preserva VIEWED", async () => {
+    mockSendEmailOnce({ success: true });
+    const { sendProposalByEmail } = await import("./repository");
+    const { sendEmail } = await import("@/lib/email/sender");
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "VIEWED",
+    });
+
+    const result = await sendProposalByEmail(proposal.id, {
+      spaceOverride: "marketing",
+    });
+
+    expect(result.sent).toBe(true);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    const sentCall = (sendEmail as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(sentCall.subject.toLowerCase()).toContain("reenvio");
+
+    const reloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(reloaded.status).toBe("VIEWED"); // nunca regride pra SENT
+
+    const resentEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.email_resent" },
+    });
+    expect(resentEvents).toHaveLength(1);
+    const emailSentEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.email_sent" },
+    });
+    expect(emailSentEvents).toHaveLength(1);
+  });
+
+  it("Legacy com marcador JÁ existente: reenvio não duplica o marcador (baseline gravada só uma vez)", async () => {
+    mockSendEmailOnce({ success: true });
+    const { sendProposalByEmail } = await import("./repository");
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    await prisma.commercialFlowEvent.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        type: "proposal.email_sent",
+        message: "1º e-mail confirmado (simulado).",
+        proposalId: proposal.id,
+      },
+    });
+
+    await sendProposalByEmail(proposal.id, { spaceOverride: "marketing" });
+
+    const emailSentEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.email_sent" },
+    });
+    expect(emailSentEvents).toHaveLength(1); // não duplicou o marcador já existente
+  });
+});
+
 describe("sendProposalByEmail — concorrência real (Promise.all, revisão final PR #266, blocker 4)", () => {
   it("13. 2 chamadas INITIAL concorrentes na MESMA Proposal DRAFT: exatamente 1 SMTP, exatamente 1 proposal.sent, ZERO proposal.email_resent", async () => {
     mockSendEmailOnce({ success: true });
@@ -901,6 +1015,109 @@ describe("timeouts do lock compartilhado (revisão final PR #267, P2)", () => {
     });
     expect(sentEvents).toHaveLength(1); // não duplicado pelo markSentByShareToken
   }, 15_000);
+});
+
+describe("markSentByShareTokenDetailed — link público não pode depender de F5 (hotfix final PR 7, item 2/3)", () => {
+  it("5. link público aberto DURANTE um envio por e-mail em andamento: 1ª tentativa devolve 'busy' (não confundido com 'não encontrada'), e uma tentativa POSTERIOR (após o lock liberar) já observa o estado final SENT sem esperar", async () => {
+    const SMTP_DELAY_MS = 500;
+    mockSendEmailOnce(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ success: true }), SMTP_DELAY_MS),
+        ),
+    );
+    const { sendProposalByEmail, markSentByShareTokenDetailed } = await import(
+      "./repository"
+    );
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      shareToken: randomUUID(),
+    });
+
+    const emailPromise = sendProposalByEmail(proposal.id, {
+      spaceOverride: "marketing",
+    });
+    // Dá tempo do envio já estar DENTRO da transação (lock adquirido) e no
+    // meio do SMTP lento.
+    await new Promise((r) => setTimeout(r, 50));
+
+    const start = Date.now();
+    const firstTry = await markSentByShareTokenDetailed(proposal.shareToken!);
+    const elapsed = Date.now() - start;
+
+    // "Busy" nunca é confundido com "not_applicable" (item 3) — e nunca
+    // espera o envio terminar (item 2): a página pública responde na hora.
+    expect(firstTry.kind).toBe("busy");
+    expect(elapsed).toBeLessThan(SMTP_DELAY_MS - 200);
+
+    const emailResult = await emailPromise;
+    expect(emailResult.sent).toBe(true);
+
+    // Simula o "refresh automático" (ProposalPreparing → router.refresh() →
+    // a página relê `getProposalByShareToken` do zero): depois do lock
+    // liberar, o estado já reflete SENT direto — a página real só chama
+    // `markSentByShareTokenDetailed` de novo quando `status === "DRAFT"`
+    // (ver `page.tsx`), então uma vez SENT ela nem tenta de novo.
+    const reloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(reloaded.status).toBe("SENT");
+  });
+
+  it("6. SMTP falha enquanto o link público está aberto: depois do lock liberar, o link público AINDA consegue fazer DRAFT→SENT sozinho, sem 500", async () => {
+    const SMTP_DELAY_MS = 300;
+    mockSendEmailOnce(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () => resolve({ success: false, error: "SMTP indisponível" }),
+            SMTP_DELAY_MS,
+          ),
+        ),
+    );
+    const { sendProposalByEmail, markSentByShareTokenDetailed } = await import(
+      "./repository"
+    );
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      shareToken: randomUUID(),
+    });
+
+    const emailPromise = sendProposalByEmail(proposal.id, {
+      spaceOverride: "marketing",
+    });
+    await new Promise((r) => setTimeout(r, 30));
+
+    const busyTry = await markSentByShareTokenDetailed(proposal.shareToken!);
+    expect(busyTry.kind).toBe("busy");
+
+    const emailResult = await emailPromise;
+    expect(emailResult.sent).toBe(false); // SMTP falhou, sem lançar/500
+
+    // Continua DRAFT — o link público consegue, sozinho, terminar o
+    // trabalho que o e-mail não conseguiu.
+    const stillDraft = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(stillDraft.status).toBe("DRAFT");
+
+    const afterFailure = await markSentByShareTokenDetailed(
+      proposal.shareToken!,
+    );
+    expect(afterFailure.kind).toBe("transitioned");
+    if (afterFailure.kind === "transitioned") {
+      expect(afterFailure.proposal.status).toBe("SENT");
+    }
+
+    const reloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(reloaded.status).toBe("SENT");
+  });
 });
 
 describe("markViewedByShareToken durante um reenvio (revisão final PR #267, item 4)", () => {

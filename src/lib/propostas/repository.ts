@@ -2660,6 +2660,48 @@ export async function expireProposalById(
     (fresh.status === "EXPIRED" && !fresh.expirationEffectsAppliedAt);
   if (!mightNeedEffects) return dto;
 
+  // Regra autoritativa de reparo (hotfix pós-#276) — a cadeia real de
+  // migrations (#274 backfill amplo → #275 reset amplo pós-rollout → #276
+  // restringiu só o CRITÉRIO de reabertura, mas exige `appliedAt IS NOT
+  // NULL`, e o #275 já zerou exatamente essas linhas antes) deixa, em
+  // qualquer deploy sequencial real, várias Proposals EXPIRED
+  // event-backed já com `appliedAt = NULL` — não existe mais SQL de
+  // migration capaz de distinguir com segurança "efeitos completos, marker
+  // só apagado pelo #275" de "crash depois de `proposal.expired` e antes
+  // de mover o Deal". A decisão final migrou pra cá, em runtime, na ÚNICA
+  // chamada que tem autoridade sobre isto.
+  //
+  // Só se aplica quando esta PRÓPRIA chamada NÃO foi quem transicionou pra
+  // EXPIRED agora (`claim.count !== 1`) — uma expiração nova de verdade
+  // nunca é bloqueada por esta regra; o worker atual sempre termina os
+  // próprios efeitos normalmente, mesmo que `proposal.expired` acabe
+  // sendo logado no meio do caminho por ELE MESMO.
+  if (claim.count !== 1) {
+    const alreadyLogged = await prisma.commercialFlowEvent.findFirst({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        proposalId,
+        type: "proposal.expired",
+      },
+      select: { id: true },
+    });
+    if (alreadyLogged) {
+      // Estado AMBÍGUO: o evento já existe, mas não há como provar se
+      // `moveDealToRenegotiation` terminou de rodar antes da interrupção
+      // (se houve alguma). Decidir sozinho — reabrir OU restaurar um
+      // valor por adivinhação — arriscaria mover um Deal legítimo pra
+      // trás. Fail closed: nunca reivindica a lease, nunca roda efeito
+      // nenhum, nunca toca o Deal, nunca marca appliedAt. Vira só uma
+      // candidata em `findAmbiguousExpirationEffectsCandidates`, pra
+      // revisão manual.
+      return dto;
+    }
+    // Sem evento: interrupção comprovada ANTES do log (o penúltimo passo
+    // de `applyExpirationEffects`) — reparo automático é seguro, segue
+    // pro claim de lease abaixo normalmente.
+  }
+
   // Reivindica a LEASE — mesmo idioma do claim de status acima
   // (`updateMany` condicional, nunca ler+decidir separado): 2 chamadas
   // concorrentes que ambas leem `appliedAt === null` não podem ambas
@@ -2758,7 +2800,6 @@ export interface AmbiguousExpirationEffectsCandidate {
   proposalId: string;
   dealId: string;
   updatedAt: Date;
-  expirationEffectsAppliedAt: Date;
   /** Slug da etapa ATUAL do Deal — sinal informativo (nunca um filtro): se
    *  não for "renegociacao", é um indício (não uma prova) de que
    *  `moveDealToRenegotiation` pode não ter rodado até o fim. */
@@ -2769,49 +2810,70 @@ export interface AmbiguousExpirationEffectsCandidate {
 }
 
 /**
- * Auditoria MANUAL, somente leitura (hotfix pós-#275, revisão do P1
- * restante) — NUNCA corrige nada sozinha, só lista candidatas: Proposal
- * EXPIRED pós-rollout com `expirationEffectsAppliedAt` preenchido e
- * `proposal.expired` já logado (prova que `cancelProposalFollowUps` e o log
- * terminaram — os 2 primeiros passos de `applyExpirationEffects`), mas cujo
- * appliedAt pode ter sido gravado tanto pela conclusão normal (comum, sem
- * problema — o 3º passo, mover o Deal, também terminou) quanto por uma
- * execução que ficou presa DEPOIS de logar o evento e ANTES de mover o
- * Deal. As duas situações são indistinguíveis com segurança só por SQL —
- * nunca dá pra saber, só pela Proposal, se um Deal que hoje não está em
- * "renegociacao" saiu de lá normalmente depois ou nunca chegou a entrar.
+ * Auditoria MANUAL, somente leitura (hotfix pós-#276) — NUNCA corrige nada
+ * sozinha, só lista candidatas. Definição revisada: a cadeia real de
+ * migrations (#274→#275→#276) já deixa toda Proposal EXPIRED pós-rollout
+ * event-backed com `expirationEffectsAppliedAt = NULL` (o #275 zerou; o
+ * #276 só restringiu o critério de reabertura FUTURA, nunca restaurou o
+ * que já tinha sido zerado) — por isso o candidato de hoje é
+ * `appliedAt IS NULL` (não mais `IS NOT NULL`, como uma versão anterior
+ * desta função supunha, antes de confirmarmos que o #275 já roda primeiro
+ * e mais amplo em qualquer aplicação sequencial real da cadeia).
  *
- * A migration corretiva (20260902184840_fix_proposal_expiration_backfill_
- * event_signal) DELIBERADAMENTE não mexe nestas linhas — reabrir (ou
- * "restaurar") automaticamente arriscaria mover um Deal legítimo pra trás;
- * a revisão é sempre manual, usando `dealStageSlug`/`dealCategory` como
- * contexto (nunca como filtro que decide sozinho).
+ * Critério: Proposal EXPIRED, pós-rollout, com Deal vinculado, com
+ * `proposal.expired` já logado (prova que `cancelProposalFollowUps` e o
+ * log terminaram — os 2 primeiros passos de `applyExpirationEffects`) MAS
+ * `expirationEffectsAppliedAt` ainda null. É exatamente "houve progresso
+ * até o evento, mas não dá pra provar se o Deal foi movido" — a mesma
+ * regra que `expireProposalById` usa pra travar o reparo automático (ver
+ * comentário lá). As duas explicações possíveis — conclusão normal com o
+ * marker só apagado pelo #275, ou crash de verdade entre o log e o move —
+ * são indistinguíveis com segurança só por SQL; a revisão é sempre manual,
+ * usando `dealStageSlug`/`dealCategory` como contexto (nunca como filtro
+ * que decide sozinho).
  *
  * Só considera Proposals COM Deal vinculado: sem Deal, não existe 3º passo
  * pra falhar — o evento já prova conclusão total, então não há nada
  * ambíguo pra reportar.
+ *
+ * Escopo SaaS obrigatório (tenant + space) — recebe os dois já resolvidos
+ * pelo chamador (nunca lidos de cookie/sessão aqui dentro, e nunca aceitos
+ * de origem não confiável como o corpo de uma futura rota): `Proposal` e
+ * `CommercialFlowEvent` filtram tenantId+space diretamente; `Deal` entra
+ * no JOIN já filtrado pelos dois (nunca WHERE solto, pra um Deal de outro
+ * tenant/space nunca vazar contexto, mesmo via LEFT JOIN); `PipelineStage`
+ * não tem colunas de tenant/space próprias — é alcançada só através do
+ * Deal já escopado, nunca filtrada sozinha.
  */
-export async function findAmbiguousExpirationEffectsCandidates(
-  rolloutAt: Date,
-): Promise<AmbiguousExpirationEffectsCandidate[]> {
+export async function findAmbiguousExpirationEffectsCandidates(params: {
+  tenantId: string;
+  space: SpaceId;
+  rolloutAt: Date;
+}): Promise<AmbiguousExpirationEffectsCandidate[]> {
+  const { tenantId, space, rolloutAt } = params;
   return prisma.$queryRaw<AmbiguousExpirationEffectsCandidate[]>`
     SELECT
       p.id AS "proposalId",
       p."dealId" AS "dealId",
       p."updatedAt" AS "updatedAt",
-      p."expirationEffectsAppliedAt" AS "expirationEffectsAppliedAt",
       ps."slug" AS "dealStageSlug",
       d."stage" AS "dealCategory"
     FROM "Proposal" p
-    LEFT JOIN "Deal" d ON d.id = p."dealId"
+    LEFT JOIN "Deal" d
+      ON d.id = p."dealId" AND d."tenantId" = ${tenantId} AND d."space" = ${space}
     LEFT JOIN "PipelineStage" ps ON ps.id = d."stageId"
-    WHERE p."status" = 'EXPIRED'
+    WHERE p."tenantId" = ${tenantId}
+      AND p."space" = ${space}
+      AND p."status" = 'EXPIRED'
       AND p."dealId" IS NOT NULL
-      AND p."expirationEffectsAppliedAt" IS NOT NULL
+      AND p."expirationEffectsAppliedAt" IS NULL
       AND p."updatedAt" >= ${rolloutAt}
       AND EXISTS (
         SELECT 1 FROM "CommercialFlowEvent" e
-        WHERE e."proposalId" = p.id AND e."type" = 'proposal.expired'
+        WHERE e."proposalId" = p.id
+          AND e."type" = 'proposal.expired'
+          AND e."tenantId" = ${tenantId}
+          AND e."space" = ${space}
       )
     ORDER BY p."updatedAt" DESC
   `;

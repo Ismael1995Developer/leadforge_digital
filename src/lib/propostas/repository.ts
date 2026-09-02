@@ -2753,6 +2753,70 @@ export async function expireProposalById(
   return after ? toProposalDTO(after) : dto;
 }
 
+/** Uma linha candidata a auditoria manual — ver `findAmbiguousExpirationEffectsCandidates`. */
+export interface AmbiguousExpirationEffectsCandidate {
+  proposalId: string;
+  dealId: string;
+  updatedAt: Date;
+  expirationEffectsAppliedAt: Date;
+  /** Slug da etapa ATUAL do Deal — sinal informativo (nunca um filtro): se
+   *  não for "renegociacao", é um indício (não uma prova) de que
+   *  `moveDealToRenegotiation` pode não ter rodado até o fim. */
+  dealStageSlug: string | null;
+  /** Categoria ATUAL do Deal — WON/LOST aqui explica de forma legítima por
+   *  que o Deal não está (mais) em renegociação, sem indicar problema. */
+  dealCategory: string | null;
+}
+
+/**
+ * Auditoria MANUAL, somente leitura (hotfix pós-#275, revisão do P1
+ * restante) — NUNCA corrige nada sozinha, só lista candidatas: Proposal
+ * EXPIRED pós-rollout com `expirationEffectsAppliedAt` preenchido e
+ * `proposal.expired` já logado (prova que `cancelProposalFollowUps` e o log
+ * terminaram — os 2 primeiros passos de `applyExpirationEffects`), mas cujo
+ * appliedAt pode ter sido gravado tanto pela conclusão normal (comum, sem
+ * problema — o 3º passo, mover o Deal, também terminou) quanto por uma
+ * execução que ficou presa DEPOIS de logar o evento e ANTES de mover o
+ * Deal. As duas situações são indistinguíveis com segurança só por SQL —
+ * nunca dá pra saber, só pela Proposal, se um Deal que hoje não está em
+ * "renegociacao" saiu de lá normalmente depois ou nunca chegou a entrar.
+ *
+ * A migration corretiva (20260902184840_fix_proposal_expiration_backfill_
+ * event_signal) DELIBERADAMENTE não mexe nestas linhas — reabrir (ou
+ * "restaurar") automaticamente arriscaria mover um Deal legítimo pra trás;
+ * a revisão é sempre manual, usando `dealStageSlug`/`dealCategory` como
+ * contexto (nunca como filtro que decide sozinho).
+ *
+ * Só considera Proposals COM Deal vinculado: sem Deal, não existe 3º passo
+ * pra falhar — o evento já prova conclusão total, então não há nada
+ * ambíguo pra reportar.
+ */
+export async function findAmbiguousExpirationEffectsCandidates(
+  rolloutAt: Date,
+): Promise<AmbiguousExpirationEffectsCandidate[]> {
+  return prisma.$queryRaw<AmbiguousExpirationEffectsCandidate[]>`
+    SELECT
+      p.id AS "proposalId",
+      p."dealId" AS "dealId",
+      p."updatedAt" AS "updatedAt",
+      p."expirationEffectsAppliedAt" AS "expirationEffectsAppliedAt",
+      ps."slug" AS "dealStageSlug",
+      d."stage" AS "dealCategory"
+    FROM "Proposal" p
+    LEFT JOIN "Deal" d ON d.id = p."dealId"
+    LEFT JOIN "PipelineStage" ps ON ps.id = d."stageId"
+    WHERE p."status" = 'EXPIRED'
+      AND p."dealId" IS NOT NULL
+      AND p."expirationEffectsAppliedAt" IS NOT NULL
+      AND p."updatedAt" >= ${rolloutAt}
+      AND EXISTS (
+        SELECT 1 FROM "CommercialFlowEvent" e
+        WHERE e."proposalId" = p.id AND e."type" = 'proposal.expired'
+      )
+    ORDER BY p."updatedAt" DESC
+  `;
+}
+
 /**
  * Transiciona para EXPIRED quando `validUntil` já passou (checado ao servir
  * o link público, mesmo padrão de validade do módulo de Cupons). Retorna a

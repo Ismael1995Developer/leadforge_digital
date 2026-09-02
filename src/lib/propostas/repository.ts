@@ -12,7 +12,7 @@ import {
   type ProposalStatus,
   type Recurrence,
 } from "@prisma/client";
-import { NotFoundError, BadRequestError } from "@/lib/api";
+import { NotFoundError, BadRequestError, ConflictError } from "@/lib/api";
 import {
   canTransition,
   computeFinalTotal,
@@ -28,7 +28,8 @@ import {
   advanceDealOnProposalSent,
   moveDealToRenegotiation,
 } from "@/lib/crm/repository";
-import { resetProposalRecoveryDeadlineIfActive } from "@/lib/crm/recovery-window";
+import { resetProposalRecoveryDeadlineWithinLock } from "@/lib/crm/recovery-window";
+import { acquireStageTransitionLock } from "@/lib/crm/stage-lock";
 import { createContract, sendContract } from "@/lib/contratos/repository";
 import { isValidContractEmail } from "@/lib/contratos/status";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
@@ -1145,10 +1146,29 @@ export async function createProposal(
   // atual sozinha (decisão 5 — nunca decide por "criada mais recente").
   // Serializado por advisory lock por Deal pra duas criações concorrentes
   // pro MESMO dealId novo nunca ambas se declararem "a primeira".
+  let recoveryReset = false;
   const p = await prisma.$transaction(
     async (tx) => {
-      if (dealId)
+      if (dealId) {
         await acquireProposalCurrentLock(tx, TENANT_ID, space, dealId);
+        // Hotfix final PR 8 (item 4): o sinal de recuperação (esta
+        // Proposal nova) e o reinício da janela de recuperação do Deal
+        // precisam commitar JUNTOS, sob o MESMO lock de stage do Deal —
+        // nunca em dois passos separados. Em dois passos, uma corrida
+        // real existe: esta Proposal já commitou, mas se o sweep
+        // automático de LOST pegar o lock do Deal ANTES do reset rodar,
+        // ele vê o deadline ainda vencido e perde o negócio mesmo a
+        // recuperação já tendo, na prática, acontecido. Ordem de locks
+        // proposal-current → stage-transition — nenhum caminho hoje
+        // adquire os dois na ordem inversa (auditado no hotfix final).
+        await acquireStageTransitionLock(tx, TENANT_ID, space, dealId);
+        recoveryReset = await resetProposalRecoveryDeadlineWithinLock(
+          tx,
+          dealId,
+          TENANT_ID,
+          space,
+        );
+      }
       const created = await tx.proposal.create({
         data: {
           tenantId: TENANT_ID,
@@ -1215,18 +1235,20 @@ export async function createProposal(
       message: `Proposta "${dto.title}" gerada.`,
       userId,
     });
-    // PR 8 (item 8-A): uma Proposal nova é sinal de recuperação — se o
-    // Deal estiver numa janela de renegociação ativa, reinicia +7 dias.
-    // No-op silencioso se não estiver (a própria função checa) — nunca
-    // pode derrubar a criação da proposta já commitada.
-    try {
-      await resetProposalRecoveryDeadlineIfActive(
-        dto.dealId,
-        dto.tenantId,
+    // PR 8 (item 8-A) / hotfix final (item 4): o reset em si já commitou
+    // ATOMICAMENTE com a criação da Proposal, dentro da MESMA transação
+    // (ver acima) — aqui só loga o evento (best-effort, pós-commit, como
+    // todo `logCommercialEvent` deste módulo; o DADO que o cron lê pra
+    // decidir LOST já está seguro desde o commit da transação).
+    if (recoveryReset) {
+      await logCommercialEvent({
+        tenantId: dto.tenantId,
         space,
-      );
-    } catch {
-      // engolido de propósito — ver comentário acima.
+        type: "deal.recovery_window_reset",
+        message:
+          "Sinal de recuperação recebido — janela de renegociação reiniciada (+7 dias).",
+        dealId: dto.dealId,
+      });
     }
   }
   return dto;
@@ -2484,15 +2506,88 @@ export async function markViewedByShareToken(
 }
 
 /**
+ * Efeitos críticos da expiração (PR 8, item 3 — hotfix final): cancelar
+ * follow-ups pendentes, logar `proposal.expired` exatamente uma vez, e
+ * mover o Deal pra renegociação quando esta é a Proposal canônica/atual.
+ * Chamada tanto por quem ACABOU de vencer o claim EXPIRED quanto por um
+ * REPARO tardio (Proposal já EXPIRED de uma execução anterior que falhou
+ * no meio) — idempotente por construção em todos os passos:
+ * `cancelProposalFollowUps` só mexe em follow-ups PENDING (já cancelados
+ * não mudam), o evento só é logado se ainda não existir um
+ * `proposal.expired` pra esta Proposal, e `moveDealToRenegotiation` já
+ * no-opa sozinha se o Deal já estiver em renegociação.
+ *
+ * NUNCA gerencia `expirationEffectsAppliedAt` sozinha — quem chama
+ * (`expireProposalById`) já reivindicou o direito de rodar isto via um
+ * claim ATÔMICO (`updateMany` condicional) ANTES de chamar, e desfaz o
+ * claim se isto lançar. Ver comentário lá: uma versão anterior fazia
+ * "ler o marker, decidir, rodar, só então setar o marker" — sob 2
+ * chamadas concorrentes que liam o marker `null` ao mesmo tempo, as DUAS
+ * decidiam rodar e duplicavam o evento (bug pego pelo teste de
+ * concorrência deste mesmo arquivo).
+ */
+async function applyExpirationEffects(
+  dto: ProposalDTO,
+  space: SpaceId,
+): Promise<void> {
+  const alreadyLogged = await prisma.commercialFlowEvent.findFirst({
+    where: { proposalId: dto.id, type: "proposal.expired" },
+    select: { id: true },
+  });
+
+  await cancelProposalFollowUps({
+    proposalId: dto.id,
+    reason: "proposta expirada",
+  });
+
+  if (!alreadyLogged) {
+    await logCommercialEvent({
+      tenantId: dto.tenantId,
+      space,
+      dealId: dto.dealId,
+      proposalId: dto.id,
+      type: "proposal.expired",
+      message: `Proposta "${dto.title}" expirou sem aceite.`,
+    });
+  }
+
+  if (dto.dealId) {
+    // Efeito secundário sobre o Deal — pode falhar (não-canônica é um
+    // {moved:false} normal, nunca lança; uma falha de infra REAL, sim,
+    // lança e propaga pro try/catch de `expireProposalById`, que desfaz o
+    // claim de propósito pra reprocessar depois).
+    await moveDealToRenegotiation(dto.dealId, dto.tenantId, space, {
+      proposalId: dto.id,
+      proposalTitle: dto.title,
+      armRecoveryDeadline: true,
+      requireCanonicalProposal: true,
+    });
+  }
+}
+
+/**
  * Único caminho autoritativo pra expirar UMA Proposal (PR 8, item 3) — a
  * página pública (`markExpiredIfPastDue`, abaixo) e o cron
  * (`runExpirationSweep`, `comercial/expiracao.ts`) usam esta MESMA regra;
  * antes cada um tinha sua própria escrita direta, e só um dos dois
  * cancelava follow-ups. Claim condicional (`status IN (SENT,VIEWED)` no
- * WHERE): só quem vence o `updateMany` roda os efeitos — mesmo idioma de
- * `claimProposalSent` (PR 7). Sempre, quando vence: cancela
- * ProposalFollowUps/Tasks pendentes, loga `proposal.expired` exatamente
- * uma vez.
+ * WHERE): só quem vence o `updateMany` PODE precisar rodar os efeitos —
+ * mesmo idioma de `claimProposalSent` (PR 7).
+ *
+ * Hotfix final PR 8 (item 3): o claim (`status → EXPIRED`) e os efeitos
+ * críticos (`applyExpirationEffects`) commitam em passos SEPARADOS de
+ * propósito — juntar tudo numa única transação exigiria segurar o lock do
+ * Deal (`acquireStageTransitionLock`, dentro de `moveDealToRenegotiation`)
+ * e escrever a Proposal na MESMA transação, um lock-order novo que a
+ * auditoria deste hotfix preferiu não introduzir sem necessidade (ver
+ * relatório). Em vez de "atômico", o design é "nunca perde o rastro":
+ * `expirationEffectsAppliedAt` (nullable) fica `null` até os efeitos
+ * terminarem de verdade — se a Proposal está EXPIRED com o marker ainda
+ * `null` (claim que venceu mas falhou no meio, ou um REPARO chegando
+ * tarde), esta função reprocessa os efeitos pendentes, idempotentemente,
+ * em vez de assumir "já foi" só porque `status` já é EXPIRED. Nunca lança
+ * pra quem chama (link público, cron) — falha nos efeitos fica só sem o
+ * marker setado, pronta pra próxima varredura repetir.
  *
  * Se a Proposal tem Deal: só afeta o Deal (move pra `renegociacao`, arma a
  * janela de 7 dias, cria o follow-up) quando esta Proposal é REALMENTE a
@@ -2500,8 +2595,7 @@ export async function markViewedByShareToken(
  * `advanceDealOnProposalSent` — checado sob o lock do Deal, dentro de
  * `moveDealToRenegotiation`). Uma alternativa antiga expirando nunca move
  * o Deal; ambiguidade (`deriveCanonicalProposal` sem vencedora) também
- * nunca move — fail closed, só a Proposal expira normalmente. Esse efeito
- * secundário nunca pode derrubar a expiração já commitada (`try/catch`).
+ * nunca move — fail closed, só a Proposal expira normalmente.
  */
 export async function expireProposalById(
   proposalId: string,
@@ -2524,39 +2618,54 @@ export async function expireProposalById(
   });
   if (!fresh) return null;
   const dto = toProposalDTO(fresh);
-  if (claim.count !== 1) {
-    // Perdeu a corrida (já não estava SENT/VIEWED quando este claim rodou —
-    // outra chamada já expirou, ou já foi respondida) — devolve o estado
-    // atual, nunca repete os efeitos.
+
+  // PODE precisar rodar os efeitos se: (a) venceu o claim agora, OU (b) já
+  // estava EXPIRED de uma execução anterior mas os efeitos ainda não
+  // terminaram (reparo tardio) — nunca se já foi totalmente processada, e
+  // nunca se nem sequer está EXPIRED (perdeu o claim pra outra transição
+  // de verdade, ex.: já foi aceita). "PODE" porque isto é só um filtro
+  // barato — quem decide de verdade é o 2º claim, abaixo.
+  const mightNeedEffects =
+    claim.count === 1 ||
+    (fresh.status === "EXPIRED" && !fresh.expirationEffectsAppliedAt);
+  if (!mightNeedEffects) return dto;
+
+  // 2º claim ATÔMICO — do DIREITO de rodar os efeitos, mesmo idioma do
+  // claim de status acima (`updateMany` condicional, nunca ler+decidir
+  // separado): 2 chamadas concorrentes que ambas leem
+  // `expirationEffectsAppliedAt === null` não podem ambas decidir rodar —
+  // só quem vence ESTE `updateMany` (count === 1) roda de fato.
+  const effectsClaim = await prisma.proposal.updateMany({
+    where: {
+      id: proposalId,
+      tenantId: TENANT_ID,
+      space,
+      status: "EXPIRED",
+      expirationEffectsAppliedAt: null,
+    },
+    data: { expirationEffectsAppliedAt: new Date() },
+  });
+  if (effectsClaim.count !== 1) return dto; // outra chamada já está cuidando (ou já cuidou)
+
+  try {
+    await applyExpirationEffects(dto, space);
+  } catch {
+    // Falhou DEPOIS de reivindicar — desfaz o claim pra uma execução
+    // futura poder reprocessar (nunca fica marcada "aplicada" à toa).
+    await prisma.proposal
+      .updateMany({
+        where: { id: proposalId, tenantId: TENANT_ID, space },
+        data: { expirationEffectsAppliedAt: null },
+      })
+      .catch(() => {});
     return dto;
   }
 
-  await cancelProposalFollowUps({
-    proposalId: dto.id,
-    reason: "proposta expirada",
+  const after = await prisma.proposal.findFirst({
+    where: { id: proposalId, tenantId: TENANT_ID, space, deletedAt: null },
+    include: includeRelations,
   });
-  await logCommercialEvent({
-    tenantId: dto.tenantId,
-    space,
-    dealId: dto.dealId,
-    proposalId: dto.id,
-    type: "proposal.expired",
-    message: `Proposta "${dto.title}" expirou sem aceite.`,
-  });
-
-  if (dto.dealId) {
-    try {
-      await moveDealToRenegotiation(dto.dealId, dto.tenantId, space, {
-        proposalId: dto.id,
-        proposalTitle: dto.title,
-        armRecoveryDeadline: true,
-        requireCanonicalProposal: true,
-      });
-    } catch {
-      // engolido de propósito — ver docstring acima.
-    }
-  }
-  return dto;
+  return after ? toProposalDTO(after) : dto;
 }
 
 /**
@@ -2611,6 +2720,32 @@ export async function renegotiateRejectedProposal(
       "Esta proposta não está vinculada a um negócio no CRM.",
     );
   }
+  // Hotfix final PR 8 (item 1): `deriveCanonicalProposal` nunca elege uma
+  // REJECTED como canônica (status terminal, por construção) — o estado
+  // persistido correto pra "esta é a Proposal atual deste Deal, mesmo
+  // rejeitada" é `isCurrent`, setado só no repositório (nunca inferido
+  // aqui nem confiado só da UI). Checagem rápida pro caso comum — a
+  // AUTORITATIVA (sob o lock do Deal, releitura fresca) acontece dentro
+  // de `moveDealToRenegotiation` via `requireRejectedAndCurrent`.
+  if (!proposal.isCurrent) {
+    throw new BadRequestError(
+      "Só é possível renegociar a proposta atual deste negócio.",
+    );
+  }
+  const currentSiblingsCount = await prisma.proposal.count({
+    where: {
+      dealId: proposal.dealId,
+      tenantId: proposal.tenantId,
+      space: proposal.space,
+      deletedAt: null,
+      isCurrent: true,
+    },
+  });
+  if (currentSiblingsCount !== 1) {
+    throw new ConflictError(
+      "Estado inconsistente das propostas deste negócio — recarregue e tente novamente.",
+    );
+  }
   return moveDealToRenegotiation(
     proposal.dealId,
     proposal.tenantId,
@@ -2620,6 +2755,7 @@ export async function renegotiateRejectedProposal(
       proposalTitle: proposal.title,
       armRecoveryDeadline: false,
       requireCanonicalProposal: false,
+      requireRejectedAndCurrent: true,
       userId,
     },
   );

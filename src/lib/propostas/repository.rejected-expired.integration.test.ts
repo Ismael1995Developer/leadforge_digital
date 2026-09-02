@@ -40,6 +40,7 @@ import {
   getProposal,
   getProposalByShareToken,
   EXPIRATION_EFFECTS_LEASE_MS,
+  findAmbiguousExpirationEffectsCandidates,
 } from "./repository";
 import { runExpirationSweep } from "@/lib/comercial/expiracao";
 
@@ -1222,5 +1223,438 @@ describe("Migration corretiva do backfill de expirationEffectsAppliedAt (hotfix 
       where: { id: proposal.id },
     });
     expect(afterTwice.expirationEffectsAppliedAt).toBeNull();
+  });
+});
+
+describe("Migration corretiva do sinal de evento (hotfix pós-#275, item 1 restante)", () => {
+  // Mesmo corte de rollout das migrations anteriores — reutilizado, nunca
+  // reinventado.
+  const ROLLOUT_MIGRATION =
+    "20260902142652_add_proposal_expiration_effects_applied_at";
+
+  async function getRolloutAt(): Promise<Date> {
+    const rows = await prisma.$queryRaw<{ finished_at: Date }[]>`
+      SELECT "finished_at" FROM "_prisma_migrations"
+      WHERE "migration_name" = ${ROLLOUT_MIGRATION}
+      ORDER BY "finished_at" ASC LIMIT 1
+    `;
+    if (!rows[0]) {
+      throw new Error(
+        `Migration de rollout "${ROLLOUT_MIGRATION}" não encontrada em _prisma_migrations — rode "npx prisma migrate deploy" antes deste teste.`,
+      );
+    }
+    return rows[0].finished_at;
+  }
+
+  // Reexecuta EXATAMENTE a SQL da migration
+  // 20260902184840_fix_proposal_expiration_backfill_event_signal — a NOVA
+  // migration aditiva (nunca edita a anterior, já mergeada em main).
+  async function runEventSignalBackfill(): Promise<void> {
+    await prisma.$executeRaw`
+      UPDATE "Proposal" AS p
+      SET "expirationEffectsAppliedAt" = NULL
+      WHERE p."status" = 'EXPIRED'
+        AND p."expirationEffectsAppliedAt" IS NOT NULL
+        AND p."updatedAt" >= (
+          SELECT "finished_at"
+          FROM "_prisma_migrations"
+          WHERE "migration_name" = ${ROLLOUT_MIGRATION}
+          ORDER BY "finished_at" ASC
+          LIMIT 1
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "CommercialFlowEvent" e
+          WHERE e."proposalId" = p.id
+            AND e."type" = 'proposal.expired'
+        )
+    `;
+  }
+
+  async function setUpdatedAt(
+    proposalId: string,
+    updatedAt: Date,
+  ): Promise<void> {
+    await prisma.$executeRaw`
+      UPDATE "Proposal" SET "updatedAt" = ${updatedAt} WHERE "id" = ${proposalId}
+    `;
+  }
+
+  async function logExpiredEvent(proposal: {
+    id: string;
+    dealId?: string | null;
+  }): Promise<void> {
+    await prisma.commercialFlowEvent.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        type: "proposal.expired",
+        proposalId: proposal.id,
+        dealId: proposal.dealId ?? null,
+        message: "Proposta expirou sem aceite.",
+      },
+    });
+  }
+
+  it("A. histórica (updatedAt ANTES do rollout): permanece applied, com ou sem evento", async () => {
+    const rolloutAt = await getRolloutAt();
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    const legacyAppliedAt = new Date(
+      rolloutAt.getTime() - 1000 * 60 * 60 * 24 * 30,
+    );
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { status: "EXPIRED", expirationEffectsAppliedAt: legacyAppliedAt },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() - 60_000));
+
+    await runEventSignalBackfill();
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(after.expirationEffectsAppliedAt?.getTime()).toBe(
+      legacyAppliedAt.getTime(),
+    );
+  });
+
+  it("B. pós-rollout COMPLETA (proposal.expired existe, sem Deal): permanece applied — a nova migration NUNCA reabre uma expiração já concluída", async () => {
+    const rolloutAt = await getRolloutAt();
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    const realAppliedAt = new Date(rolloutAt.getTime() + 1000 * 60 * 60);
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: "EXPIRED",
+        expirationEffectsAppliedAt: realAppliedAt,
+        expirationEffectsClaimedAt: null,
+      },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() + 60_000));
+    await logExpiredEvent(proposal);
+
+    await runEventSignalBackfill();
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    // Diferença chave em relação à migration anterior (20260902170424):
+    // com o evento presente, esta NUNCA reseta.
+    expect(after.expirationEffectsAppliedAt?.getTime()).toBe(
+      realAppliedAt.getTime(),
+    );
+  });
+
+  it("C. pós-rollout INTERROMPIDA (proposal.expired NÃO existe): appliedAt vira NULL, volta pra fila do sweep", async () => {
+    const rolloutAt = await getRolloutAt();
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: "EXPIRED",
+        expirationEffectsAppliedAt: new Date(rolloutAt.getTime() + 1000 * 60),
+        expirationEffectsClaimedAt: new Date(rolloutAt.getTime() + 1000 * 30),
+      },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() + 60_000));
+    // Nenhum evento 'proposal.expired' criado — é exatamente o sinal de
+    // que os efeitos não terminaram.
+
+    await runEventSignalBackfill();
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(after.expirationEffectsAppliedAt).toBeNull();
+  });
+
+  it("D. pós-rollout com evento existente MAS estado ambíguo (Deal com dealId vinculado, ainda na etapa pré-expiração): migration NÃO altera automaticamente — vira candidata de auditoria manual", async () => {
+    const rolloutAt = await getRolloutAt();
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+      isCurrent: true,
+    });
+    const realAppliedAt = new Date(rolloutAt.getTime() + 1000 * 60 * 60);
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: "EXPIRED",
+        expirationEffectsAppliedAt: realAppliedAt,
+        expirationEffectsClaimedAt: null,
+      },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() + 60_000));
+    await logExpiredEvent(proposal);
+    // O Deal NUNCA chegou a mover pra renegociação — sinal (não prova) de
+    // que `moveDealToRenegotiation` pode ter ficado pra trás.
+
+    await runEventSignalBackfill();
+
+    const afterProposal = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    // Não reabre — mesmo comportamento do caso B (SQL não distingue os
+    // dois, de propósito, ver comentário da migration).
+    expect(afterProposal.expirationEffectsAppliedAt?.getTime()).toBe(
+      realAppliedAt.getTime(),
+    );
+    const afterDeal = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(afterDeal.stageId).toBe(propostaEnviada.id); // migration nunca mexe no Deal
+
+    // E vira candidata na auditoria manual, com o sinal de contexto certo.
+    const candidates =
+      await findAmbiguousExpirationEffectsCandidates(rolloutAt);
+    const candidate = candidates.find((c) => c.proposalId === proposal.id);
+    expect(candidate).toBeDefined();
+    expect(candidate?.dealStageSlug).toBe("proposta_enviada");
+  });
+
+  it("E. idempotência: rodar a SQL 2x produz o mesmo resultado", async () => {
+    const rolloutAt = await getRolloutAt();
+    const client = await createTestClient();
+    const proposalNoEvent = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    const proposalWithEvent = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    for (const p of [proposalNoEvent, proposalWithEvent]) {
+      await prisma.proposal.update({
+        where: { id: p.id },
+        data: {
+          status: "EXPIRED",
+          expirationEffectsAppliedAt: new Date(rolloutAt.getTime() + 60_000),
+        },
+      });
+      await setUpdatedAt(p.id, new Date(rolloutAt.getTime() + 60_000));
+    }
+    await logExpiredEvent(proposalWithEvent);
+
+    await runEventSignalBackfill();
+    const firstPass = await prisma.proposal.findMany({
+      where: { id: { in: [proposalNoEvent.id, proposalWithEvent.id] } },
+    });
+
+    await runEventSignalBackfill();
+    const secondPass = await prisma.proposal.findMany({
+      where: { id: { in: [proposalNoEvent.id, proposalWithEvent.id] } },
+    });
+
+    for (const p of firstPass) {
+      const again = secondPass.find((s) => s.id === p.id)!;
+      expect(again.expirationEffectsAppliedAt?.getTime()).toBe(
+        p.expirationEffectsAppliedAt?.getTime(),
+      );
+    }
+  });
+});
+
+describe("findAmbiguousExpirationEffectsCandidates — auditoria manual, somente leitura (hotfix pós-#275, item 2)", () => {
+  const ROLLOUT_MIGRATION =
+    "20260902142652_add_proposal_expiration_effects_applied_at";
+
+  async function getRolloutAt(): Promise<Date> {
+    const rows = await prisma.$queryRaw<{ finished_at: Date }[]>`
+      SELECT "finished_at" FROM "_prisma_migrations"
+      WHERE "migration_name" = ${ROLLOUT_MIGRATION}
+      ORDER BY "finished_at" ASC LIMIT 1
+    `;
+    return rows[0].finished_at;
+  }
+
+  async function setUpdatedAt(
+    proposalId: string,
+    updatedAt: Date,
+  ): Promise<void> {
+    await prisma.$executeRaw`
+      UPDATE "Proposal" SET "updatedAt" = ${updatedAt} WHERE "id" = ${proposalId}
+    `;
+  }
+
+  async function logExpiredEvent(proposal: {
+    id: string;
+    dealId?: string | null;
+  }): Promise<void> {
+    await prisma.commercialFlowEvent.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        type: "proposal.expired",
+        proposalId: proposal.id,
+        dealId: proposal.dealId ?? null,
+        message: "Proposta expirou sem aceite.",
+      },
+    });
+  }
+
+  it("nunca lista Proposal sem Deal (evento já prova conclusão total — nada ambíguo sem um 3º passo pra falhar)", async () => {
+    const rolloutAt = await getRolloutAt();
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: "EXPIRED",
+        expirationEffectsAppliedAt: new Date(rolloutAt.getTime() + 60_000),
+      },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() + 60_000));
+    await logExpiredEvent(proposal);
+
+    const candidates =
+      await findAmbiguousExpirationEffectsCandidates(rolloutAt);
+    expect(candidates.some((c) => c.proposalId === proposal.id)).toBe(false);
+  });
+
+  it("nunca lista Proposal SEM evento (é a interrompida — já reaberta automaticamente pela migration, não é 'ambígua')", async () => {
+    const rolloutAt = await getRolloutAt();
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+    });
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: "EXPIRED",
+        expirationEffectsAppliedAt: new Date(rolloutAt.getTime() + 60_000),
+      },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() + 60_000));
+    // Sem evento de propósito.
+
+    const candidates =
+      await findAmbiguousExpirationEffectsCandidates(rolloutAt);
+    expect(candidates.some((c) => c.proposalId === proposal.id)).toBe(false);
+  });
+
+  it("nunca lista Proposal histórica (updatedAt antes do rollout), mesmo com Deal e evento", async () => {
+    const rolloutAt = await getRolloutAt();
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const client = await createTestClient();
+    const deal = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      status: "SENT",
+    });
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: "EXPIRED",
+        expirationEffectsAppliedAt: new Date(rolloutAt.getTime() - 60_000),
+      },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() - 60_000));
+    await logExpiredEvent(proposal);
+
+    const candidates =
+      await findAmbiguousExpirationEffectsCandidates(rolloutAt);
+    expect(candidates.some((c) => c.proposalId === proposal.id)).toBe(false);
+  });
+
+  it("lista Proposal pós-rollout com Deal + evento, com dealStageSlug/dealCategory como contexto informativo (nunca como filtro)", async () => {
+    const rolloutAt = await getRolloutAt();
+    const pipeline = await getDefaultPipeline(TENANT_ID, SPACE);
+    const stages = new Map(pipeline.stages.map((s) => [s.slug, s]));
+    const renegociacao = stages.get("renegociacao")!;
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const client = await createTestClient();
+
+    // Candidata 1: Deal JÁ em renegociação (parece bem resolvida — mesmo
+    // assim entra na lista, porque SQL não pode confirmar com certeza).
+    const dealMoved = await createDealAtStage(
+      renegociacao.id,
+      renegociacao.pipelineId,
+      renegociacao.category,
+    );
+    const proposalMoved = await createTestProposal({
+      clientId: client.id,
+      dealId: dealMoved.id,
+      status: "SENT",
+    });
+    // Candidata 2: Deal ainda na etapa pré-expiração (sinal de
+    // incompletude).
+    const dealStuck = await createDealAtStage(
+      propostaEnviada.id,
+      propostaEnviada.pipelineId,
+      propostaEnviada.category,
+    );
+    const proposalStuck = await createTestProposal({
+      clientId: client.id,
+      dealId: dealStuck.id,
+      status: "SENT",
+    });
+
+    for (const p of [proposalMoved, proposalStuck]) {
+      await prisma.proposal.update({
+        where: { id: p.id },
+        data: {
+          status: "EXPIRED",
+          expirationEffectsAppliedAt: new Date(rolloutAt.getTime() + 60_000),
+        },
+      });
+      await setUpdatedAt(p.id, new Date(rolloutAt.getTime() + 60_000));
+      await logExpiredEvent(p);
+    }
+
+    const candidates =
+      await findAmbiguousExpirationEffectsCandidates(rolloutAt);
+    const movedCandidate = candidates.find(
+      (c) => c.proposalId === proposalMoved.id,
+    );
+    const stuckCandidate = candidates.find(
+      (c) => c.proposalId === proposalStuck.id,
+    );
+    // As DUAS aparecem — a auditoria nunca filtra por esse sinal sozinha.
+    expect(movedCandidate).toBeDefined();
+    expect(stuckCandidate).toBeDefined();
+    expect(movedCandidate?.dealStageSlug).toBe("renegociacao");
+    expect(stuckCandidate?.dealStageSlug).toBe("proposta_enviada");
   });
 });

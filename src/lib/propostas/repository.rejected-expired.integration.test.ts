@@ -863,6 +863,133 @@ describe("expireProposalById — lease de claim dos efeitos (hotfix final PR 8, 
     });
     expect(reloadedDeal2.stageId).toBe(propostaEnviada.id);
   });
+
+  it("F (hotfix pós-#274, item 2): worker LENTO (não morto) cuja lease vence enquanto ainda roda nunca limpa nem completa a lease de um 2º worker que já assumiu", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+      validUntil: new Date(Date.now() - 60_000),
+    });
+
+    // Worker A: reivindica a lease pelo caminho normal e fica PRESO dentro
+    // de `applyExpirationEffects` (só falha depois de liberado) — nunca
+    // morto, só lento.
+    let enterA!: () => void;
+    const enteredA = new Promise<void>((r) => {
+      enterA = r;
+    });
+    let releaseA!: () => void;
+    const gateA = new Promise<void>((r) => {
+      releaseA = r;
+    });
+    vi.doMock("@/lib/comercial/follow-up", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/comercial/follow-up")>();
+      return {
+        ...actual,
+        cancelProposalFollowUps: vi.fn().mockImplementation(async () => {
+          enterA();
+          await gateA;
+          throw new Error("falha simulada — A é lento, não morto");
+        }),
+      };
+    });
+    // Mesmo motivo do teste D acima: sem resetar o registro de módulos
+    // ANTES do 1º import dinâmico, `vi.doMock` não teria efeito (o módulo
+    // já foi avaliado antes pelo import ESTÁTICO no topo do arquivo).
+    vi.resetModules();
+    const { expireProposalById: expireA } = await import("./repository");
+
+    const pendingA = expireA(proposal.id, SPACE);
+    await enteredA;
+
+    const claimedByA = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(claimedByA.status).toBe("EXPIRED");
+    expect(claimedByA.expirationEffectsClaimedAt).not.toBeNull();
+    const aClaimedAt = claimedByA.expirationEffectsClaimedAt!;
+
+    // A lease de A "envelhece" além dos 5 minutos ENQUANTO ele ainda está
+    // rodando (preso no gate) — simula exatamente o cenário que o token de
+    // propriedade (`myClaimedAt`) existe pra cobrir: worker lento, não
+    // morto, cuja lease um 2º worker já considera vencida.
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        expirationEffectsClaimedAt: new Date(
+          aClaimedAt.getTime() - EXPIRATION_EFFECTS_LEASE_MS - 5_000,
+        ),
+      },
+    });
+
+    // Worker B: reivindica de verdade (lease de A já parece vencida) e
+    // TAMBÉM fica preso — prova que a escrita tardia de A colide com uma
+    // lease de B ainda ATIVA, nunca uma já concluída.
+    let enterB!: () => void;
+    const enteredB = new Promise<void>((r) => {
+      enterB = r;
+    });
+    let releaseB!: () => void;
+    const gateB = new Promise<void>((r) => {
+      releaseB = r;
+    });
+    vi.doMock("@/lib/comercial/follow-up", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/comercial/follow-up")>();
+      return {
+        ...actual,
+        cancelProposalFollowUps: vi.fn().mockImplementation(async () => {
+          enterB();
+          await gateB;
+        }),
+      };
+    });
+    vi.resetModules();
+    const { expireProposalById: expireB } = await import("./repository");
+    const pendingB = expireB(proposal.id, SPACE);
+    await enteredB;
+
+    const claimedByB = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(claimedByB.expirationEffectsClaimedAt).not.toBeNull();
+    expect(claimedByB.expirationEffectsClaimedAt!.getTime()).not.toBe(
+      aClaimedAt.getTime(),
+    );
+    const bClaimedAt = claimedByB.expirationEffectsClaimedAt!;
+
+    // A finalmente "termina" (falha) — mas B é o dono de verdade agora, com
+    // a lease dele ainda ATIVA (ainda não terminou de rodar os efeitos).
+    releaseA();
+    await pendingA;
+
+    const afterALateFailure = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    // A não pode ter limpado a lease ATIVA de B nem marcado appliedAt em
+    // nome de ninguém — sua escrita de limpeza é condicionada a
+    // `expirationEffectsClaimedAt === myClaimedAt (o valor que A mesmo
+    // reivindicou)`, que já não bate mais com o valor atual (o de B).
+    expect(afterALateFailure.expirationEffectsClaimedAt?.getTime()).toBe(
+      bClaimedAt.getTime(),
+    );
+    expect(afterALateFailure.expirationEffectsAppliedAt).toBeNull();
+
+    // B conclui normalmente — só AGORA appliedAt é preenchido e a lease
+    // (a de B, nunca tocada por A) é liberada.
+    releaseB();
+    await pendingB;
+
+    const finalState = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(finalState.expirationEffectsAppliedAt).not.toBeNull();
+    expect(finalState.expirationEffectsClaimedAt).toBeNull();
+
+    vi.doUnmock("@/lib/comercial/follow-up");
+  });
 });
 
 describe("Privacidade do DTO — markers internos de expiração nunca vazam (hotfix final PR 8, item 4)", () => {
@@ -934,5 +1061,166 @@ describe("Privacidade do DTO — markers internos de expiração nunca vazam (ho
         "expirationEffectsClaimedAt",
       ),
     ).toBe(false);
+  });
+});
+
+describe("Migration corretiva do backfill de expirationEffectsAppliedAt (hotfix pós-#274, item 1)", () => {
+  // Nome exato da migration que introduziu a coluna — é o cutoff real de
+  // rollout que a migration corretiva usa (nunca um timestamp inventado).
+  const ROLLOUT_MIGRATION =
+    "20260902142652_add_proposal_expiration_effects_applied_at";
+
+  async function getRolloutAt(): Promise<Date> {
+    const rows = await prisma.$queryRaw<{ finished_at: Date }[]>`
+      SELECT "finished_at" FROM "_prisma_migrations"
+      WHERE "migration_name" = ${ROLLOUT_MIGRATION}
+      ORDER BY "finished_at" ASC LIMIT 1
+    `;
+    if (!rows[0]) {
+      throw new Error(
+        `Migration de rollout "${ROLLOUT_MIGRATION}" não encontrada em _prisma_migrations — rode "npx prisma migrate deploy" antes deste teste.`,
+      );
+    }
+    return rows[0].finished_at;
+  }
+
+  // Reexecuta EXATAMENTE a mesma UPDATE da migration
+  // 20260902170424_fix_proposal_expiration_backfill_cutoff — prova o
+  // comportamento da SQL de verdade contra fixtures controladas. Não recria
+  // um Postgres do zero pra este teste (sem precedente no projeto pra esse
+  // tipo de harness, e a aplicação sequencial real da cadeia de migrations
+  // já foi confirmada manualmente via `prisma migrate deploy` sobre o banco
+  // de desenvolvimento).
+  async function runCorrectiveBackfill(): Promise<void> {
+    await prisma.$executeRaw`
+      UPDATE "Proposal"
+      SET "expirationEffectsAppliedAt" = NULL
+      WHERE "status" = 'EXPIRED'
+        AND "expirationEffectsAppliedAt" IS NOT NULL
+        AND "updatedAt" >= (
+          SELECT "finished_at"
+          FROM "_prisma_migrations"
+          WHERE "migration_name" = ${ROLLOUT_MIGRATION}
+          ORDER BY "finished_at" ASC
+          LIMIT 1
+        )
+    `;
+  }
+
+  // `updatedAt` é `@updatedAt` (Prisma gerencia sozinho) — só dá pra forçar
+  // um valor arbitrário no passado/futuro via SQL bruto, nunca via
+  // `prisma.proposal.update`.
+  async function setUpdatedAt(
+    proposalId: string,
+    updatedAt: Date,
+  ): Promise<void> {
+    await prisma.$executeRaw`
+      UPDATE "Proposal" SET "updatedAt" = ${updatedAt} WHERE "id" = ${proposalId}
+    `;
+  }
+
+  it("histórica (updatedAt ANTES do rollout): appliedAt já preenchido continua preenchido — nunca reprocessada", async () => {
+    const rolloutAt = await getRolloutAt();
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    const legacyAppliedAt = new Date(
+      rolloutAt.getTime() - 1000 * 60 * 60 * 24 * 30,
+    );
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { status: "EXPIRED", expirationEffectsAppliedAt: legacyAppliedAt },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() - 60_000));
+
+    await runCorrectiveBackfill();
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(after.expirationEffectsAppliedAt?.getTime()).toBe(
+      legacyAppliedAt.getTime(),
+    );
+  });
+
+  it("nova PROCESSADA (updatedAt DEPOIS do rollout, efeitos já concluídos de verdade pelo mecanismo novo — claimedAt já null): reseta appliedAt mesmo assim, de volta pra fila do sweep", async () => {
+    const rolloutAt = await getRolloutAt();
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    // Simula uma expiração nova que terminou de verdade: `appliedAt`
+    // preenchido, `claimedAt` já de volta a null (mesmo estado final que o
+    // teste C, acima, comprova pro fluxo normal de sucesso).
+    const realAppliedAt = new Date(rolloutAt.getTime() + 1000 * 60 * 60);
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: "EXPIRED",
+        expirationEffectsAppliedAt: realAppliedAt,
+        expirationEffectsClaimedAt: null,
+      },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() + 60_000));
+
+    await runCorrectiveBackfill();
+
+    // A migration NÃO tenta distinguir "processada de verdade" de
+    // "interrompida" quando as duas são posteriores ao rollout (ver
+    // comentário da própria migration: reprocessar uma já concluída é
+    // seguro, os passos de `applyExpirationEffects` são idempotentes) — o
+    // ponto deste teste é travar esse comportamento deliberado, pra uma
+    // futura reescrita "mais esperta" da migration nunca introduzir uma
+    // condição que ACERTE este caso mas ERRE o caso realmente interrompido
+    // (indistinguível pela mesma SQL).
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(after.expirationEffectsAppliedAt).toBeNull();
+  });
+
+  it("nova INTERROMPIDA (updatedAt DEPOIS do rollout, processamento nunca terminou de verdade — claimedAt ainda preenchido): reseta appliedAt, volta pra fila do sweep", async () => {
+    const rolloutAt = await getRolloutAt();
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      status: "SENT",
+    });
+    // Simula exatamente o bug que esta migration corrige: o backfill AMPLO
+    // anterior marcou `appliedAt` mesmo com a lease ainda presa (efeitos
+    // nunca terminaram de rodar de verdade).
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: "EXPIRED",
+        expirationEffectsAppliedAt: new Date(rolloutAt.getTime() + 1000 * 60),
+        expirationEffectsClaimedAt: new Date(rolloutAt.getTime() + 1000 * 30),
+      },
+    });
+    await setUpdatedAt(proposal.id, new Date(rolloutAt.getTime() + 60_000));
+
+    await runCorrectiveBackfill();
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(after.expirationEffectsAppliedAt).toBeNull();
+    // A migration só mexe em `appliedAt` — nunca decide nada a partir de
+    // `claimedAt` (a Proposal volta pra fila do sweep normal, que já sabe
+    // reivindicar a lease de novo do jeito de sempre).
+    expect(after.expirationEffectsClaimedAt?.getTime()).toBe(
+      rolloutAt.getTime() + 1000 * 30,
+    );
+
+    // Idempotente (comentário da própria migration): rodar de novo não
+    // muda nada na 2ª vez.
+    await runCorrectiveBackfill();
+    const afterTwice = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(afterTwice.expirationEffectsAppliedAt).toBeNull();
   });
 });

@@ -31,6 +31,7 @@ vi.mock("@/lib/tenant/context", async (importOriginal) => {
 });
 
 import { prisma } from "@/lib/prisma";
+import { ConflictError } from "@/lib/api-errors";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import {
   concludeDiagnosis,
@@ -42,7 +43,41 @@ import {
   getDefaultPipeline,
   updateStage,
 } from "./pipelines/repository";
+import { acquireStageTransitionLock } from "./stage-lock";
 import type { CommercialDiagnosis } from "./commercial-diagnosis";
+
+/**
+ * Segura o MESMO lock advisory que `moveDeal` disputa e, AINDA segurando,
+ * commita a escrita que um 2º ator faria de verdade — técnica já usada em
+ * `repository.recovery-window.integration.test.ts` pra provar concorrência
+ * real (Postgres de verdade, sem mock) de forma determinística: quem chama
+ * `moveDeal` depois só consegue entrar DEPOIS do commit abaixo, nunca por
+ * coincidência de timing.
+ */
+function holdDealLockAndWrite(
+  tenantId: string,
+  space: string,
+  dealId: string,
+  write: (
+    tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  ) => Promise<unknown>,
+) {
+  let release!: () => void;
+  const canRelease = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let locked!: () => void;
+  const isLocked = new Promise<void>((resolve) => {
+    locked = resolve;
+  });
+  const held = prisma.$transaction(async (tx) => {
+    await acquireStageTransitionLock(tx, tenantId, space, dealId);
+    await write(tx);
+    locked();
+    await canRelease;
+  });
+  return { release, isLocked, held };
+}
 
 const dealIds: string[] = [];
 const clientIds: string[] = [];
@@ -527,6 +562,126 @@ describe("concorrência real (Promise.all contra Postgres, §10)", () => {
       where: { dealId: deal.id, type: "deal.stage_changed" },
     });
     expect(stageChangedEvents).toHaveLength(1);
+  });
+});
+
+describe("moveDeal — decide side effects só com estado FRESCO sob o lock (hotfix pós-#274, item 4/5)", () => {
+  it("13. A pedia Y; B já moveu X→Y e commitou enquanto A esperava o MESMO lock: A vê reorder/no-op, nunca duplica deal.stage_changed nem mexe na janela de recuperação", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const { stages } = await setupPipeline(tenantId);
+    const renegociacao = stages.get("renegociacao")!;
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const deal = await createDealAtStage(
+      tenantId,
+      "marketing",
+      renegociacao.id,
+      renegociacao.pipelineId,
+      renegociacao.category,
+    );
+    await prisma.deal.update({
+      where: { id: deal.id },
+      data: {
+        proposalRecoveryDeadline: new Date(Date.now() + 1000 * 60 * 60),
+      },
+    });
+
+    // B (simulado): sai de renegociação de verdade pra Y — inclusive o
+    // efeito colateral que o `moveDeal` real produziria (limpar a janela de
+    // recuperação) — e SÓ ENTÃO libera o lock.
+    const { release, isLocked, held } = holdDealLockAndWrite(
+      tenantId,
+      "marketing",
+      deal.id,
+      (tx) =>
+        tx.deal.update({
+          where: { id: deal.id },
+          data: {
+            stageId: propostaEnviada.id,
+            pipelineId: propostaEnviada.pipelineId,
+            stage: propostaEnviada.category as never,
+            proposalRecoveryDeadline: null,
+          },
+        }),
+    );
+    await isLocked;
+
+    // A pede o MESMO destino Y que B já alcançou — sua leitura pré-lock
+    // (`moved.stageId`) ainda captura X (renegociação), porque a escrita de
+    // B acima ainda não commitou (segue open, presa em `canRelease`).
+    const pendingA = moveDeal(deal.id, propostaEnviada.id, 0);
+
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    await held;
+    await expect(pendingA).resolves.toBeUndefined(); // nunca lança — reorder válido
+
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(after.stageId).toBe(propostaEnviada.id);
+    expect(after.proposalRecoveryDeadline).toBeNull(); // nunca reescrito por A
+
+    // Nem B (SQL bruto acima) nem A logaram evento — o ponto central: A
+    // especificamente NUNCA cria um 2º `deal.stage_changed` comparando o
+    // snapshot pré-lock (`moved.stageId=renegociação`) contra o alvo pedido
+    // (Y), que pareceria uma transição real mas sob o lock já é o estado
+    // atual (`fresh.stageId === stageId pedido` → no-op).
+    const events = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.stage_changed" },
+    });
+    expect(events).toHaveLength(0);
+  });
+
+  it("14. destinos DIFERENTES (B move X→Z de verdade; A pedia Y): conflito, falha fechado — nunca aplica a intenção de A sobre estado que já mudou", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const { stages } = await setupPipeline(tenantId);
+    const diagnostico = stages.get("diagnostico")!;
+    const propostaEnviada = stages.get("proposta_enviada")!;
+    const renegociacao = stages.get("renegociacao")!;
+    const deal = await createDealAtStage(
+      tenantId,
+      "marketing",
+      diagnostico.id,
+      diagnostico.pipelineId,
+      diagnostico.category,
+    );
+
+    // B (simulado): X → Z de verdade (renegociação), um destino DIFERENTE
+    // do que A vai pedir.
+    const { release, isLocked, held } = holdDealLockAndWrite(
+      tenantId,
+      "marketing",
+      deal.id,
+      (tx) =>
+        tx.deal.update({
+          where: { id: deal.id },
+          data: {
+            stageId: renegociacao.id,
+            pipelineId: renegociacao.pipelineId,
+            stage: renegociacao.category as never,
+          },
+        }),
+    );
+    await isLocked;
+
+    // A pedia proposta_enviada (Y) — sua leitura pré-lock ainda captura X
+    // (diagnóstico); precisa esperar o MESMO lock que B segura.
+    const pendingA = moveDeal(deal.id, propostaEnviada.id, 0);
+    const assertion = expect(pendingA).rejects.toThrow(ConflictError);
+
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    await held;
+    await assertion;
+
+    // Estado de B preservado — a tentativa fracassada de A nunca aplicou
+    // nada por cima (nem stageId, nem posição).
+    const after = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(after.stageId).toBe(renegociacao.id);
   });
 });
 

@@ -2667,9 +2667,21 @@ export async function expireProposalById(
   // reivindicada (`claimedAt IS NULL`) OU a lease anterior já venceu
   // (`claimedAt` mais velho que `EXPIRATION_EFFECTS_LEASE_MS` — o dono
   // original travou/morreu no meio e nunca liberou).
-  const now = new Date();
+  //
+  // Revisão pós-#274 (item 2): `claimedAt` guardado em `myClaimedAt` é o
+  // TOKEN DE PROPRIEDADE deste worker — TODA escrita seguinte (limpar no
+  // catch, marcar sucesso) precisa reconfirmar `expirationEffectsClaimedAt
+  // === myClaimedAt` no WHERE, nunca um `update({id})` incondicional. Sem
+  // isso: se este worker ficar LENTO (não morto) e sua lease vencer
+  // enquanto ainda está rodando, um 2º worker reivindica de verdade
+  // (`claimedAt` passa a ser dele); quando o 1º finalmente termina/falha,
+  // um `update({id})` sem essa condição limparia ou "completaria" por
+  // cima da lease do 2º worker, que ainda está ativo — dois workers
+  // rodando os mesmos efeitos ao mesmo tempo, e um deles podendo apagar o
+  // controle do outro no meio.
+  const myClaimedAt = new Date();
   const leaseExpiresBefore = new Date(
-    now.getTime() - EXPIRATION_EFFECTS_LEASE_MS,
+    myClaimedAt.getTime() - EXPIRATION_EFFECTS_LEASE_MS,
   );
   const leaseClaim = await prisma.proposal.updateMany({
     where: {
@@ -2683,7 +2695,7 @@ export async function expireProposalById(
         { expirationEffectsClaimedAt: { lt: leaseExpiresBefore } },
       ],
     },
-    data: { expirationEffectsClaimedAt: now },
+    data: { expirationEffectsClaimedAt: myClaimedAt },
   });
   if (leaseClaim.count !== 1) return dto; // outro worker já está cuidando (lease ainda válida)
 
@@ -2692,10 +2704,18 @@ export async function expireProposalById(
   } catch {
     // Falha NORMAL (o processo continua vivo pra rodar este catch) — libera
     // a lease imediatamente, sem esperar vencer, pra não atrasar um reparo
-    // que já poderia acontecer agora.
+    // que já poderia acontecer agora. SÓ libera se a lease ainda for a
+    // MESMA que este worker reivindicou (`myClaimedAt`) — se outro worker
+    // já assumiu (este ficou lento e o lease venceu enquanto ainda
+    // rodava), nunca mexe na lease de quem quer que seja dono agora.
     await prisma.proposal
       .updateMany({
-        where: { id: proposalId, tenantId: TENANT_ID, space },
+        where: {
+          id: proposalId,
+          tenantId: TENANT_ID,
+          space,
+          expirationEffectsClaimedAt: myClaimedAt,
+        },
         data: { expirationEffectsClaimedAt: null },
       })
       .catch(() => {});
@@ -2703,9 +2723,23 @@ export async function expireProposalById(
   }
 
   // Sucesso: marca "aplicado" (permanente) e libera a lease na MESMA
-  // escrita — nunca fica com a lease presa depois de terminar.
-  await prisma.proposal.update({
-    where: { id: proposalId },
+  // escrita — condicionado a `expirationEffectsClaimedAt === myClaimedAt`,
+  // mesmo raciocínio do catch acima. Se `count !== 1`, a lease já foi
+  // substituída enquanto os efeitos rodavam (este worker ficou lento
+  // demais) — os DADOS já foram corrigidos de verdade (follow-ups
+  // cancelados, Deal movido — idempotentes, sem problema terem rodado),
+  // mas ESTE worker não pode declarar completion "em nome" de quem for
+  // dono agora; o dono atual, ao processar (de novo, redundante mas
+  // seguro), vê tudo já feito e marca `appliedAt` corretamente ele mesmo.
+  await prisma.proposal.updateMany({
+    where: {
+      id: proposalId,
+      tenantId: TENANT_ID,
+      space,
+      expirationEffectsClaimedAt: myClaimedAt,
+      expirationEffectsAppliedAt: null,
+      status: "EXPIRED",
+    },
     data: {
       expirationEffectsAppliedAt: new Date(),
       expirationEffectsClaimedAt: null,

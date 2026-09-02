@@ -841,7 +841,20 @@ export async function moveDeal(
   // WON aqui (rejeitado acima), LOST também não (rejeitado acima) — só
   // trava pra serializar contra o sweep automático/ações dedicadas que
   // disputam a MESMA etapa deste Deal.
-  await prisma.$transaction(
+  //
+  // Hotfix pós-#274 (item 4): a transação PRECISA devolver explicitamente
+  // se a etapa REALMENTE mudou (`stageChanged`, decidido só com estado
+  // FRESCO sob o lock) — o código pós-transação, abaixo, nunca mais decide
+  // side effects (logar evento, cancelar follow-up, notificar automação)
+  // comparando `moved.stageId` (snapshot PRÉ-lock) contra `stageId`. Sem
+  // isso: se a Requisição B move o Deal pra `stageId=Y` e commita enquanto
+  // a Requisição A (que também pedia `Y`) esperava o MESMO lock, quando A
+  // finalmente entra, `fresh.stageId` já é `Y` — a escrita de A vira
+  // corretamente um no-op (`actualStageTransition=false`), mas o código
+  // pós-transação de A, comparando contra o `moved.stageId` (X, capturado
+  // ANTES do lock, antes de B mover), concluiria erroneamente que "mudou
+  // de X pra Y" e logaria um 2º `deal.stage_changed` falso.
+  const outcome = await prisma.$transaction(
     async (tx) => {
       await acquireStageTransitionLock(tx, tenantId, space, id);
 
@@ -932,6 +945,26 @@ export async function moveDeal(
             ...(leavesRenegotiation ? { proposalRecoveryDeadline: null } : {}),
           },
         });
+
+        await Promise.all(
+          ordered.map((dealId, i) =>
+            tx.deal.update({ where: { id: dealId }, data: { position: i } }),
+          ),
+        );
+
+        return {
+          stageChanged: true as const,
+          fromStageId: fresh.stageId,
+          fromCategory: fresh.stage,
+          // Alarga de volta pro tipo completo: os guards WON/LOST acima
+          // já rejeitaram esses dois valores nesta categoria fresca, mas
+          // o retorno precisa continuar tipado como `DealStage` completo
+          // (nunca a versão estreitada só pra este branch) — mesmo
+          // espírito de sempre tratar WON/LOST como alcançáveis em
+          // princípio nas checagens pós-transação, por simetria com o
+          // resto da função.
+          toCategory: targetStageFresh.category as DealStage,
+        };
       }
 
       await Promise.all(
@@ -939,10 +972,12 @@ export async function moveDeal(
           tx.deal.update({ where: { id: dealId }, data: { position: i } }),
         ),
       );
+      return { stageChanged: false as const };
     },
     { timeout: 15_000 },
   );
-  if (moved.stageId !== stageId) {
+
+  if (outcome.stageChanged) {
     await logCommercialEvent({
       tenantId,
       space,
@@ -950,23 +985,27 @@ export async function moveDeal(
       message: `Etapa alterada para "${targetStage.name}" (arrastar no Kanban).`,
       dealId: id,
       userId,
-      metadata: { from: moved.stageId, to: stageId },
-    });
-  }
-  if (targetStage.category === "WON" || targetStage.category === "LOST") {
-    await cancelProposalFollowUps({
-      dealId: id,
-      reason:
-        targetStage.category === "LOST" ? "negócio perdido" : "negócio ganho",
+      metadata: { from: outcome.fromStageId, to: stageId },
     });
   }
   if (
-    moved.stage !== targetStage.category &&
-    (targetStage.category === "WON" || targetStage.category === "LOST")
+    outcome.stageChanged &&
+    (outcome.toCategory === "WON" || outcome.toCategory === "LOST")
+  ) {
+    await cancelProposalFollowUps({
+      dealId: id,
+      reason:
+        outcome.toCategory === "LOST" ? "negócio perdido" : "negócio ganho",
+    });
+  }
+  if (
+    outcome.stageChanged &&
+    outcome.fromCategory !== outcome.toCategory &&
+    (outcome.toCategory === "WON" || outcome.toCategory === "LOST")
   ) {
     await notifyDealAutomation(
       space,
-      targetStage.category === "LOST"
+      outcome.toCategory === "LOST"
         ? DEAL_LOST_AUTOMATION_TYPE
         : DEAL_WON_AUTOMATION_TYPE,
       {

@@ -1563,16 +1563,15 @@ export async function updateProposal(
     existing.status !== "SENT" &&
     dto.status === "SENT";
   if (becameSent) {
-    await createProposalFollowUps(dto.id, { userId });
-    await logCommercialEvent({
-      tenantId: dto.tenantId,
-      space,
-      dealId: dto.dealId,
-      proposalId: dto.id,
-      type: "proposal.sent",
-      message: `Proposta "${dto.title}" enviada.`,
-      userId,
-    });
+    // Hotfix final PR 7 ("unificar side effects do update SENT"): antes
+    // duplicava aqui só `createProposalFollowUps`+`logCommercialEvent`,
+    // deixando de fora `freezeSentVersion`/`advanceDealOnProposalSent` —
+    // um comportamento DIFERENTE de `sendProposal`/`markSentByShareToken`/
+    // `sendProposalByEmail` pro MESMO evento de negócio ("esta Proposal
+    // acabou de ser enviada"). O `<select>` de status do painel é só mais
+    // um caminho que pode vencer essa transição — usa o MESMO helper
+    // compartilhado, nunca uma cópia parcial da lógica.
+    await runProposalSentSideEffects(dto, userId);
   }
 
   // Mesmo motivo do `becameSent` acima (blocker 2): só reage a uma

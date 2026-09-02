@@ -1120,6 +1120,120 @@ describe("markSentByShareTokenDetailed — link público não pode depender de F
   });
 });
 
+describe("markSentByShareTokenDetailed — preservar o resultado do claim (hotfix final PR 7, 'preservar resultado do claim SENT')", () => {
+  it("7. corrida determinística: um writer equivalente a updateProposal({status:'SENT'}) vence o claim ANTES do markSentByShareTokenDetailed — outcome.kind === 'current', ZERO efeitos desta chamada", async () => {
+    const { markSentByShareTokenDetailed } = await import("./repository");
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      shareToken: randomUUID(),
+    });
+
+    // "Writer" que segura um row lock real na linha (mesmo efeito de
+    // `updateProposal({status:"SENT"})` fazer seu próprio UPDATE) —
+    // controlado pelo teste pra criar a corrida de forma DETERMINÍSTICA
+    // (nunca via timing/sleep): o writer já tomou o lock da linha ANTES de
+    // `markSentByShareTokenDetailed` sequer começar, e só o libera quando o
+    // teste manda.
+    let releaseWriter!: () => void;
+    const writerCanCommit = new Promise<void>((resolve) => {
+      releaseWriter = resolve;
+    });
+    let writerHasLocked!: () => void;
+    const writerLocked = new Promise<void>((resolve) => {
+      writerHasLocked = resolve;
+    });
+
+    const writerPromise = prisma.$transaction(async (tx) => {
+      await tx.proposal.update({
+        where: { id: proposal.id },
+        data: { status: "SENT" },
+      });
+      writerHasLocked();
+      await writerCanCommit; // segura a transação aberta até o teste liberar
+    });
+
+    await writerLocked;
+
+    // `markSentByShareTokenDetailed` lê `status: "DRAFT"` (leituras normais
+    // nunca veem o UPDATE ainda não commitado do writer, por MVCC) — mas o
+    // próprio `claimProposalSent` (um UPDATE de verdade) fica PRESO
+    // esperando o row lock do writer.
+    const detailedPromise = markSentByShareTokenDetailed(proposal.shareToken!);
+
+    // Folga generosa pra garantir que markSentByShareTokenDetailed já
+    // executou suas leituras (status ainda DRAFT) e está com o claim
+    // bloqueado esperando o writer — não afeta o determinismo do
+    // resultado (Postgres serializa corretamente o UPDATE bloqueado
+    // independente de quando o writer commita), só evita que o writer
+    // libere ANTES da chamada nem ter começado.
+    await new Promise((r) => setTimeout(r, 50));
+    releaseWriter();
+    await writerPromise;
+
+    const outcome = await detailedPromise;
+
+    // Nunca assume que o estado final SENT prova que ESTA chamada causou
+    // a transição — o writer venceu o claim, então o resultado é `current`.
+    expect(outcome.kind).toBe("current");
+    if (outcome.kind === "current") {
+      expect(outcome.proposal.status).toBe("SENT");
+    }
+
+    const reloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(reloaded.status).toBe("SENT");
+
+    // ZERO efeitos colaterais desta chamada — nem evento, nem follow-up,
+    // nem (portanto) nenhuma unique constraint violation por duplicidade.
+    const sentEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.sent" },
+    });
+    expect(sentEvents).toHaveLength(0);
+    const followUps = await prisma.proposalFollowUp.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(followUps).toHaveLength(0);
+  });
+
+  it("8. corrida real (Promise.all) com o updateProposal de verdade: nunca duplica efeitos nem quebra, qualquer que seja o vencedor", async () => {
+    const { markSentByShareTokenDetailed, updateProposal } = await import(
+      "./repository"
+    );
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      shareToken: randomUUID(),
+    });
+
+    // Qualquer um dos dois pode vencer — o perdedor recua educadamente
+    // (`current`, ou `updateProposal` rejeitando com o erro de conflito já
+    // existente, `Promise.allSettled` tolera isso). O invariante que
+    // importa é o estado final, nunca qual dos dois "ganhou".
+    await Promise.allSettled([
+      markSentByShareTokenDetailed(proposal.shareToken!),
+      updateProposal(proposal.id, { status: "SENT" }, undefined, "marketing"),
+    ]);
+
+    const reloaded = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(reloaded.status).toBe("SENT");
+
+    const sentEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "proposal.sent" },
+    });
+    expect(sentEvents).toHaveLength(1); // nunca duplicado, seja quem for o vencedor
+    const followUps = await prisma.proposalFollowUp.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(followUps.length).toBeGreaterThan(0);
+  });
+});
+
 describe("markViewedByShareToken durante um reenvio (revisão final PR #267, item 4)", () => {
   it("F. link público aberto no meio de um resend por e-mail lento: sem erro/deadlock, termina VIEWED, resend manda exatamente 1 e-mail", async () => {
     const SMTP_DELAY_MS = 500;

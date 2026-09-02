@@ -188,6 +188,37 @@ export function DealDetail({
     }
   }
 
+  // PR 8 (item 6): "Marcar como perdido" agora é uma ação dedicada
+  // (`POST .../perder`, exige `lossReasonId` válido no servidor) — o PATCH
+  // genérico (`patchStage`, acima) bloqueia qualquer entrada nova em LOST
+  // desde este PR (`entersLost` em lib/crm.updateDeal), então este botão
+  // precisa do endpoint novo, nunca mais do PATCH.
+  async function markLost() {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/painel/crm/${dealId}/perder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lossReasonId }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || "Erro ao marcar como perdido");
+      }
+      setDeal(json.deal);
+      onChanged();
+      setConfirmingLost(false);
+      setLossReasonId("");
+    } catch (e) {
+      setActionError(
+        e instanceof Error ? e.message : "Erro ao marcar como perdido",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleDelete() {
     setBusy(true);
     setActionError(null);
@@ -397,6 +428,17 @@ export function DealDetail({
                   )}
                 </div>
 
+                {/* PR 8 (item 10): estado da janela de recuperação — só
+                    leitura, sem contador em tempo real (o prazo já vem
+                    calculado do servidor a cada carregamento). */}
+                {deal.stageSlug === "renegociacao" &&
+                  deal.proposalRecoveryDeadline && (
+                    <p className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
+                      Proposta expirada — em recuperação. Prazo até{" "}
+                      {fmtDate(deal.proposalRecoveryDeadline)}.
+                    </p>
+                  )}
+
                 {confirmingDuplicateProposal && (
                   <div className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
                     <p className="mb-2 flex items-center gap-2 text-xs text-amber-200">
@@ -453,7 +495,7 @@ export function DealDetail({
                       <button
                         type="button"
                         disabled={busy || !lossReasonId}
-                        onClick={() => patchStage("LOST", { lossReasonId })}
+                        onClick={markLost}
                         className="shrink-0 rounded-lg bg-red-500/20 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/30 disabled:opacity-50"
                       >
                         Confirmar
@@ -498,7 +540,15 @@ export function DealDetail({
                 {tab === "geral" && <VisaoGeralTab deal={deal} />}
                 {tab === "contatos" && <ContatosTab deal={deal} />}
                 {tab === "tarefas" && <TarefasTab deal={deal} />}
-                {tab === "propostas" && <PropostasTab deal={deal} />}
+                {tab === "propostas" && (
+                  <PropostasTab
+                    deal={deal}
+                    onDealChanged={() => {
+                      loadDeal();
+                      onChanged();
+                    }}
+                  />
+                )}
                 {tab === "diagnostico" && (
                   <DiagnosticoTab
                     dealId={deal.id}
@@ -1785,13 +1835,24 @@ function CompleteFollowUpForm({
   );
 }
 
-function PropostasTab({ deal }: { deal: DealDTO }) {
+function PropostasTab({
+  deal,
+  onDealChanged,
+}: {
+  deal: DealDTO;
+  /** PR 8 — "Renegociar" move o Deal de etapa (fora do escopo desta aba,
+   *  que só conhece Proposals); avisa o pai pra recarregar o Deal e o
+   *  Kanban. */
+  onDealChanged: () => void;
+}) {
   const [proposals, setProposals] = useState<ProposalPanelDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [settingCurrentId, setSettingCurrentId] = useState<string | null>(null);
   const [setCurrentError, setSetCurrentError] = useState<string | null>(null);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [sendEmailError, setSendEmailError] = useState<string | null>(null);
+  const [renegotiatingId, setRenegotiatingId] = useState<string | null>(null);
+  const [renegotiateError, setRenegotiateError] = useState<string | null>(null);
 
   const fetchProposals = useCallback(() => {
     return fetch(`/api/painel/propostas?dealId=${deal.id}`)
@@ -1862,6 +1923,42 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
     }
   }
 
+  // PR 8 (item 2) — "Renegociar": só a partir da Proposal REJECTED
+  // atual/canônica (ver `canonical` abaixo). Reabre o lado comercial sem
+  // armar o contador automático de 7 dias (decisão humana deliberada, não
+  // expiração) — ver lib/propostas.renegotiateRejectedProposal.
+  async function handleRenegotiate(proposalId: string) {
+    setRenegotiatingId(proposalId);
+    setRenegotiateError(null);
+    try {
+      const res = await fetch(
+        `/api/painel/propostas/${proposalId}/renegociar`,
+        { method: "POST" },
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(
+          data?.error ?? "Não foi possível iniciar a renegociação.",
+        );
+      }
+      if (!data?.moved) {
+        throw new Error(
+          "Não foi possível mover o negócio para renegociação — ele pode estar numa etapa terminal (Ganho/Perdido) ou o pipeline não tem essa etapa configurada.",
+        );
+      }
+      await fetchProposals();
+      onDealChanged();
+    } catch (err) {
+      setRenegotiateError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível iniciar a renegociação.",
+      );
+    } finally {
+      setRenegotiatingId(null);
+    }
+  }
+
   if (loading) return <p className="text-sm text-navy-100/40">Carregando...</p>;
   if (proposals.length === 0) {
     return (
@@ -1899,6 +1996,9 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
       )}
       {sendEmailError && (
         <p className="text-xs text-red-400">{sendEmailError}</p>
+      )}
+      {renegotiateError && (
+        <p className="text-xs text-red-400">{renegotiateError}</p>
       )}
       {proposals.map((p) => {
         const isCanonical = canonical?.id === p.id;
@@ -1957,6 +2057,16 @@ function PropostasTab({ deal }: { deal: DealDTO }) {
                 className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-1.5 text-xs font-semibold text-orange-300 transition-colors hover:bg-orange-500/20 disabled:opacity-50"
               >
                 {settingCurrentId === p.id ? "..." : "Definir como atual"}
+              </button>
+            )}
+            {isCanonical && p.status === "REJECTED" && (
+              <button
+                type="button"
+                disabled={renegotiatingId === p.id}
+                onClick={() => handleRenegotiate(p.id)}
+                className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-300 transition-colors hover:bg-sky-500/20 disabled:opacity-50"
+              >
+                {renegotiatingId === p.id ? "..." : "Renegociar"}
               </button>
             )}
           </div>

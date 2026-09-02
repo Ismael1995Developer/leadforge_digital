@@ -57,6 +57,7 @@ import {
 import { sendMetaPurchaseForWonDeal } from "@/lib/tracking/crmPurchase";
 import { applyWonTransitionSideEffects } from "./wonTransition";
 import { logWarn } from "@/lib/observability/logger";
+import { RECOVERY_WINDOW_MS } from "./recovery-window";
 
 type DealWithRelations = Deal & {
   client?: { companyName: string } | null;
@@ -95,6 +96,9 @@ export function toDealDTO(d: DealWithRelations): DealDTO {
     deletedAt: d.deletedAt ? d.deletedAt.toISOString() : null,
     wonAt: d.wonAt ? d.wonAt.toISOString() : null,
     lostAt: d.lostAt ? d.lostAt.toISOString() : null,
+    proposalRecoveryDeadline: d.proposalRecoveryDeadline
+      ? d.proposalRecoveryDeadline.toISOString()
+      : null,
     clientName: d.client?.companyName ?? null,
     contactName: d.contact?.name ?? null,
     assigneeName: d.assignee?.name ?? null,
@@ -515,40 +519,85 @@ export async function updateDeal(
       "Não é possível marcar este negócio como Ganho diretamente — isso acontece automaticamente depois da confirmação do pagamento.",
     );
   }
+  // PR 8 (item 6): Perdido só pode vir da ação dedicada
+  // `markDealLostWithReason` — exige motivo válido no servidor. O PATCH
+  // genérico nunca mais grava LOST (mesmo espírito do `entersWon` acima).
+  const entersLost = existing.stage !== "LOST" && targetStage === "LOST";
+  if (entersLost) {
+    throw new BadRequestError(
+      'Use a ação "Marcar como perdido" e informe o motivo.',
+    );
+  }
 
-  const dealUpdate = prisma.deal.update({
-    where: { id },
-    data: {
-      ...(toPrismaData(input) as Prisma.DealUncheckedUpdateInput),
-      ...(placement
-        ? {
+  // PR 8 (item 5): só participa do lock de transição de etapa quando há
+  // mudança de etapa de fato — um PATCH que só altera campos comuns (sem
+  // `placement`) continua o caminho rápido de sempre, sem travar nada. O
+  // lock existe pra serializar contra o sweep automático de LOST e as
+  // ações dedicadas (Renegociar/Marcar como perdido), que disputam o MESMO
+  // recurso (a etapa deste Deal).
+  let d: DealWithRelations;
+  if (placement) {
+    d = await prisma.$transaction(
+      async (tx) => {
+        await acquireStageTransitionLock(
+          tx,
+          existing.tenantId,
+          existing.space,
+          id,
+        );
+        // Releitura fresca só do necessário pra decidir se a janela de
+        // recuperação precisa ser zerada (item 8-D: qualquer saída manual
+        // de renegociação limpa o prazo) — o resto da escrita usa `input`/
+        // `placement` já resolvidos acima, mesmo comportamento de sempre.
+        const fresh = await tx.deal.findFirst({
+          where: {
+            id,
+            tenantId: existing.tenantId,
+            space: existing.space,
+            deletedAt: null,
+          },
+          select: { stageId: true },
+        });
+        const freshCurrentStage = fresh?.stageId
+          ? await tx.pipelineStage.findFirst({
+              where: { id: fresh.stageId },
+              select: { slug: true },
+            })
+          : null;
+        const leavesRenegotiation =
+          freshCurrentStage?.slug === "renegociacao" &&
+          placement.stageId !== fresh?.stageId;
+
+        return tx.deal.update({
+          where: { id },
+          data: {
+            ...(toPrismaData(input) as Prisma.DealUncheckedUpdateInput),
             pipelineId: placement.pipelineId,
             stageId: placement.stageId,
             stage: placement.stage,
-          }
-        : {}),
-      ...(lossReasonText !== undefined ? { lossReason: lossReasonText } : {}),
-      ...(placement ? wonLostAtPatch(existing.stage, placement.stage) : {}),
-    },
-    include: dealInclude,
-  });
-
-  const d = await dealUpdate;
+            ...(lossReasonText !== undefined
+              ? { lossReason: lossReasonText }
+              : {}),
+            ...wonLostAtPatch(existing.stage, placement.stage),
+            ...(leavesRenegotiation ? { proposalRecoveryDeadline: null } : {}),
+          },
+          include: dealInclude,
+        });
+      },
+      { timeout: 15_000 },
+    );
+  } else {
+    d = await prisma.deal.update({
+      where: { id },
+      data: {
+        ...(toPrismaData(input) as Prisma.DealUncheckedUpdateInput),
+        ...(lossReasonText !== undefined ? { lossReason: lossReasonText } : {}),
+      },
+      include: dealInclude,
+    });
+  }
 
   const [dto] = await attachCatalogNames([toDealDTO(d)]);
-  // entersWon já rejeitou acima — só LOST chega aqui de fato, mas a
-  // condição fica explícita (não assume que só existe um jeito de virar LOST).
-  if (existing.stage !== dto.stage && dto.stage === "LOST") {
-    await cancelProposalFollowUps({
-      dealId: dto.id,
-      reason: "negócio perdido",
-    });
-    await notifyDealAutomation(
-      dto.space as SpaceId,
-      DEAL_LOST_AUTOMATION_TYPE,
-      dto,
-    );
-  }
   await logDealChanges(existing, dto, userId);
   return dto;
 }
@@ -645,6 +694,13 @@ export async function moveDeal(
       "Não é possível mover um negócio para Ganho diretamente — isso acontece automaticamente depois da confirmação do pagamento.",
     );
   }
+  // PR 8 (item 6): mesmo bloqueio pra Perdido — só a ação dedicada
+  // `markDealLostWithReason` (exige motivo) pode gravar LOST.
+  if (moved.stage !== "LOST" && targetStage.category === "LOST") {
+    throw new BadRequestError(
+      'Use a ação "Marcar como perdido" e informe o motivo.',
+    );
+  }
 
   // PR 5 (revisão final #253, item 3): Qualificação e Negociação são
   // transições SERVER-CONTROLLED — só `concludeDiagnosis`/
@@ -679,23 +735,44 @@ export async function moveDeal(
   const idx = Math.min(Math.max(0, position), ordered.length);
   ordered.splice(idx, 0, id);
 
-  const dealOperations = [
-    prisma.deal.update({
-      where: { id },
-      data: {
-        stageId,
-        pipelineId: targetStage.pipelineId,
-        stage: targetStage.category,
-        ...wonLostAtPatch(moved.stage, targetStage.category),
-      },
-    }),
-    ...ordered.map((dealId, i) =>
-      prisma.deal.update({ where: { id: dealId }, data: { position: i } }),
-    ),
-  ];
-  // Nunca WON aqui (rejeitado acima) — LOST e qualquer outra etapa passam
-  // direto, sem side effects de transição comercial.
-  await prisma.$transaction(dealOperations);
+  // PR 8 (item 5): saber se o Deal está SAINDO de "renegociacao" por este
+  // move, pra zerar a janela de recuperação junto (item 8-D) — nunca
+  // resolvido por categoria (`stage`), que Negociação e Renegociação
+  // compartilham.
+  const currentStage = moved.stageId
+    ? await prisma.pipelineStage.findFirst({
+        where: { id: moved.stageId },
+        select: { slug: true },
+      })
+    : null;
+  const leavesRenegotiation =
+    currentStage?.slug === "renegociacao" && moved.stageId !== stageId;
+
+  // PR 8 (item 5): lock adquirido como 1ª instrução da transação — nunca
+  // WON aqui (rejeitado acima), LOST também não (rejeitado acima) — só
+  // trava pra serializar contra o sweep automático/ações dedicadas que
+  // disputam a MESMA etapa deste Deal.
+  await prisma.$transaction(
+    async (tx) => {
+      await acquireStageTransitionLock(tx, tenantId, space, id);
+      await tx.deal.update({
+        where: { id },
+        data: {
+          stageId,
+          pipelineId: targetStage.pipelineId,
+          stage: targetStage.category,
+          ...wonLostAtPatch(moved.stage, targetStage.category),
+          ...(leavesRenegotiation ? { proposalRecoveryDeadline: null } : {}),
+        },
+      });
+      await Promise.all(
+        ordered.map((dealId, i) =>
+          tx.deal.update({ where: { id: dealId }, data: { position: i } }),
+        ),
+      );
+    },
+    { timeout: 15_000 },
+  );
   if (moved.stageId !== stageId) {
     await logCommercialEvent({
       tenantId,
@@ -1018,6 +1095,13 @@ const ADVANCE_TO_PROPOSAL_SENT_SOURCE_SLUGS = new Set([
   "diagnostico",
   "qualificacao",
   "negociacao",
+  // PR 8 (item 8-C): uma Proposal nova enviada a partir da Renegociação
+  // também avança pra Proposta Enviada, igual já acontecia a partir de
+  // Negociação — e o próprio `tx.deal.update` abaixo zera
+  // `proposalRecoveryDeadline` nesta mesma escrita, encerrando a janela de
+  // recuperação (a proposta foi enviada de verdade, não é mais preciso
+  // "cobrar" retorno automático).
+  "renegociacao",
 ]);
 
 /**
@@ -1114,6 +1198,10 @@ export async function advanceDealOnProposalSent(
           pipelineId: targetStage.pipelineId,
           stage: targetStage.category,
           position,
+          // PR 8 (item 8-C): sempre zera — inofensivo quando já era `null`
+          // (o caso comum, vindo de fora da Renegociação), e é exatamente o
+          // "sair da janela de recuperação" quando vem de lá.
+          proposalRecoveryDeadline: null,
         },
       });
       return {
@@ -1136,6 +1224,416 @@ export async function advanceDealOnProposalSent(
     });
   }
   return { moved: outcome.moved };
+}
+
+/**
+ * Move o negócio pra "Renegociação" (PR 8, itens 2/3/4) — dois usos:
+ * - Automático (`armRecoveryDeadline: true`, `requireCanonicalProposal:
+ *   true`): chamado pela expiração de Proposal (`expireProposalById`,
+ *   `propostas/repository.ts`). Só move se a Proposal expirada for
+ *   REALMENTE a canônica/atual do Deal (`deriveCanonicalProposal`, mesmo
+ *   idioma de `advanceDealOnProposalSent`) — uma alternativa antiga
+ *   expirando nunca mexe no Deal. Arma `proposalRecoveryDeadline` (+7 dias).
+ * - Manual (`armRecoveryDeadline: false`, `requireCanonicalProposal:
+ *   false`): ação explícita "Renegociar" numa Proposal REJECTED específica
+ *   (validação de que é REJECTED fica em `propostas/repository.ts`, que
+ *   também resolve o `dealId`) — o operador já escolheu conscientemente
+ *   aquela proposta, então não se exige que seja a canônica; e como é uma
+ *   decisão humana deliberada de tentar de novo, NÃO arma o contador
+ *   automático de 7 dias (item 2: "proposalRecoveryDeadline permanece
+ *   null").
+ *
+ * Cria também 1 Task de follow-up (`type: FOLLOW_UP`) na MESMA transação —
+ * "criar Task FOLLOW_UP exatamente uma vez" fica garantido pelo lock: se
+ * o Deal já estiver em `renegociacao` (idempotente — outra chamada
+ * concorrente já venceu), não faz nada. Mesmo esqueleto de lock+releitura+
+ * resolução por slug de `advanceDealOnProposalSent`: nunca aceita
+ * `stageId` de fora, nunca busca slug globalmente, sempre dentro do
+ * `fresh.pipelineId`, nunca regride WON/LOST.
+ */
+export interface MoveDealToRenegotiationOptions {
+  proposalId: string;
+  proposalTitle: string;
+  armRecoveryDeadline: boolean;
+  requireCanonicalProposal: boolean;
+  userId?: string;
+}
+
+export async function moveDealToRenegotiation(
+  dealId: string,
+  tenantId: string,
+  space: string,
+  options: MoveDealToRenegotiationOptions,
+): Promise<{ moved: boolean }> {
+  const outcome = await prisma.$transaction(
+    async (tx) => {
+      await acquireStageTransitionLock(tx, tenantId, space, dealId);
+
+      const fresh = await tx.deal.findFirst({
+        where: { id: dealId, tenantId, space, deletedAt: null },
+      });
+      if (!fresh || !fresh.pipelineId || !fresh.stageId) {
+        return { moved: false as const };
+      }
+      if (fresh.stage === "WON" || fresh.stage === "LOST") {
+        return { moved: false as const }; // nunca regride um terminal
+      }
+
+      const currentStage = await tx.pipelineStage.findFirst({
+        where: {
+          id: fresh.stageId,
+          pipelineId: fresh.pipelineId,
+          pipeline: { tenantId, space },
+        },
+        select: { slug: true },
+      });
+      if (!currentStage) return { moved: false as const }; // inconsistente — fail closed
+      if (currentStage.slug === "renegociacao") {
+        return { moved: false as const }; // já lá — idempotente, nunca duplica a Task
+      }
+
+      if (options.requireCanonicalProposal) {
+        const siblings = await tx.proposal.findMany({
+          where: { dealId, tenantId, space, deletedAt: null },
+          select: { id: true, status: true, isCurrent: true },
+        });
+        // `options.proposalId` já foi transicionado pro status terminal
+        // (EXPIRED) por quem chamou, ANTES desta transação — de propósito
+        // (efeito colateral pós-commit, nunca aninhado na mesma transação
+        // do claim de expiração, pra nunca segurar o lock da Proposal e o
+        // lock do Deal ao mesmo tempo). `deriveCanonicalProposal`
+        // desqualifica qualquer status terminal de propósito (nunca podia
+        // achar uma canônica já encerrada) — sem restaurar o status de
+        // ANTES da transição aqui, NENHUMA expiração jamais passaria neste
+        // check. Substitui só o registro do próprio alvo pelo status que
+        // ele tinha no instante em que estava expirando (sempre SENT ou
+        // VIEWED — os únicos dois de onde `expireProposalById` expira) —
+        // os demais irmãos entram com o status REAL/atual deles.
+        const asOfExpiration = siblings.map((s) =>
+          s.id === options.proposalId ? { ...s, status: "SENT" as const } : s,
+        );
+        const canonical = deriveCanonicalProposal(asOfExpiration).proposal;
+        if (!canonical || canonical.id !== options.proposalId) {
+          return { moved: false as const }; // não era a canônica — nunca move por uma alternativa
+        }
+      }
+
+      const targetStage = await findUniqueActiveStageBySlug(
+        tenantId,
+        space,
+        "renegociacao",
+        fresh.pipelineId,
+        undefined,
+        tx,
+      );
+      if (!targetStage) return { moved: false as const }; // pipeline sem a etapa/inativa — fail closed
+
+      const position = await endOfColumnPosition(tx, targetStage.id);
+      await tx.deal.update({
+        where: { id: dealId },
+        data: {
+          stageId: targetStage.id,
+          pipelineId: targetStage.pipelineId,
+          stage: targetStage.category,
+          position,
+          proposalRecoveryDeadline: options.armRecoveryDeadline
+            ? new Date(Date.now() + RECOVERY_WINDOW_MS)
+            : null,
+        },
+      });
+
+      await tx.task.create({
+        data: {
+          tenantId,
+          space,
+          title: `Renegociar proposta "${options.proposalTitle}"`,
+          description: "Follow-up comercial: negócio movido para renegociação.",
+          dealId,
+          proposalId: options.proposalId,
+          type: "FOLLOW_UP",
+          status: "TODO",
+          priority: "HIGH",
+          dueDate: new Date(),
+          nextAction: "Retomar contato para renegociar a proposta",
+          nextActionAt: new Date(),
+          createdById: options.userId ?? null,
+        },
+      });
+
+      return {
+        moved: true as const,
+        fromStageId: fresh.stageId,
+        toStageId: targetStage.id,
+      };
+    },
+    { timeout: 15_000 },
+  );
+
+  if (outcome.moved) {
+    await logCommercialEvent({
+      tenantId,
+      space,
+      type: "deal.stage_changed",
+      message: 'Etapa alterada para "Renegociação".',
+      dealId,
+      metadata: { from: outcome.fromStageId, to: outcome.toStageId },
+    });
+  }
+  return { moved: outcome.moved };
+}
+
+/** Motivo textual fixo do LOST automático (PR 8, item 7) — nunca depende
+ *  do catálogo configurável: é o sistema decidindo, não um humano
+ *  escolhendo um item, então não faz sentido exigir um item pré-cadastrado
+ *  (`lossReasonId` fica `null` neste caso). */
+const AUTOMATIC_LOST_REASON_TEXT = "Proposta expirada / sem retorno";
+
+interface ApplyDealLostOptions {
+  /** `null` = motivo automático (texto fixo, sem catálogo). */
+  lossReasonId: string | null;
+  lossReasonText: string;
+  userId?: string;
+  /** Sweep automático: exige que o Deal ainda esteja em `renegociacao` com
+   *  o prazo REALMENTE vencido na releitura sob lock (pode ter mudado
+   *  entre a seleção do sweep e o lock — recuperação concorrente, saída
+   *  manual da etapa). Ação manual: não exige nada além de não ser
+   *  WON/LOST. */
+  requireOverdueRecoveryWindow: boolean;
+}
+
+/**
+ * Implementação compartilhada da transição pra "Perdido" (PR 8, item 6/7)
+ * — usada tanto pela ação manual (`markDealLostWithReason`) quanto pelo
+ * sweep automático dos 7 dias (`expireOverdueRecoveryDeals`). Mesmo
+ * esqueleto de lock+releitura+resolução por slug+claim condicional já
+ * usado no resto deste arquivo. Nunca regride WON/LOST. Devolve `null`
+ * quando nada mudou (perdeu a corrida, etapa "perdido" ausente/inativa,
+ * ou — no caso automático — a janela não está mais realmente vencida).
+ */
+async function applyDealLostTransition(
+  dealId: string,
+  tenantId: string,
+  space: string,
+  options: ApplyDealLostOptions,
+): Promise<DealDTO | null> {
+  const outcome = await prisma.$transaction(
+    async (tx) => {
+      await acquireStageTransitionLock(tx, tenantId, space, dealId);
+
+      const fresh = await tx.deal.findFirst({
+        where: { id: dealId, tenantId, space, deletedAt: null },
+      });
+      if (!fresh || !fresh.pipelineId || !fresh.stageId) {
+        return { changed: false as const };
+      }
+      if (fresh.stage === "WON" || fresh.stage === "LOST") {
+        return { changed: false as const }; // nunca regride um terminal
+      }
+
+      if (options.requireOverdueRecoveryWindow) {
+        if (
+          !fresh.proposalRecoveryDeadline ||
+          fresh.proposalRecoveryDeadline.getTime() > Date.now()
+        ) {
+          return { changed: false as const }; // recuperou (ou nunca venceu) entre a seleção do sweep e o lock
+        }
+        const currentStage = await tx.pipelineStage.findFirst({
+          where: {
+            id: fresh.stageId,
+            pipelineId: fresh.pipelineId,
+            pipeline: { tenantId, space },
+          },
+          select: { slug: true },
+        });
+        if (!currentStage || currentStage.slug !== "renegociacao") {
+          // Defesa em profundidade: um `proposalRecoveryDeadline` não-nulo
+          // fora de "renegociacao" seria um dado órfão/inconsistente —
+          // nunca perde um negócio por causa disso, fail closed.
+          return { changed: false as const };
+        }
+      }
+
+      const targetStage = await findUniqueActiveStageBySlug(
+        tenantId,
+        space,
+        "perdido",
+        fresh.pipelineId,
+        undefined,
+        tx,
+      );
+      if (!targetStage) return { changed: false as const }; // fail closed
+
+      const claim = await tx.deal.updateMany({
+        where: { id: dealId, tenantId, space, stageId: fresh.stageId },
+        data: {
+          stageId: targetStage.id,
+          pipelineId: targetStage.pipelineId,
+          stage: targetStage.category,
+          position: await endOfColumnPosition(tx, targetStage.id),
+          lostAt: new Date(),
+          lossReasonId: options.lossReasonId,
+          lossReason: options.lossReasonText,
+          proposalRecoveryDeadline: null,
+        },
+      });
+      if (claim.count !== 1) return { changed: false as const };
+
+      const updated = await tx.deal.findUniqueOrThrow({
+        where: { id: dealId },
+        include: dealInclude,
+      });
+      return {
+        changed: true as const,
+        dto: toDealDTO(updated),
+        fromStageId: fresh.stageId,
+        toStageId: targetStage.id,
+      };
+    },
+    { timeout: 15_000 },
+  );
+
+  if (!outcome.changed) return null;
+
+  await cancelProposalFollowUps({
+    dealId,
+    reason: "negócio perdido",
+    userId: options.userId,
+  });
+  await notifyDealAutomation(
+    space as SpaceId,
+    DEAL_LOST_AUTOMATION_TYPE,
+    outcome.dto,
+  );
+  await logCommercialEvent({
+    tenantId,
+    space,
+    type: "deal.stage_changed",
+    message: `Etapa alterada para "Perdido" (motivo: ${options.lossReasonText}).`,
+    dealId,
+    userId: options.userId,
+    metadata: {
+      from: outcome.fromStageId,
+      to: outcome.toStageId,
+      lossReasonId: options.lossReasonId,
+    },
+  });
+  const [dto] = await attachCatalogNames([outcome.dto]);
+  return dto;
+}
+
+/**
+ * Ação dedicada "Marcar como perdido" (PR 8, item 6) — única forma de
+ * gravar LOST no sistema agora (`updateDeal`/`moveDeal` bloqueiam a
+ * entrada, ver `entersLost`). Exige `lossReasonId` válido, ativo, do
+ * catálogo (`kind: LOSS_REASON`) do MESMO tenant/space — nunca aceita
+ * texto livre nem um item de outro espaço/tenant/inativo.
+ */
+export async function markDealLostWithReason(
+  dealId: string,
+  tenantId: string,
+  space: string,
+  lossReasonId: string,
+  userId?: string,
+): Promise<DealDTO> {
+  const catalogItem = await prisma.crmCatalogItem.findFirst({
+    where: {
+      id: lossReasonId,
+      tenantId,
+      space,
+      kind: "LOSS_REASON",
+      active: true,
+    },
+    select: { id: true, name: true },
+  });
+  if (!catalogItem) {
+    throw new BadRequestError(
+      "Motivo de perda inválido, inativo ou de outro espaço.",
+    );
+  }
+
+  const result = await applyDealLostTransition(dealId, tenantId, space, {
+    lossReasonId: catalogItem.id,
+    lossReasonText: catalogItem.name,
+    userId,
+    requireOverdueRecoveryWindow: false,
+  });
+  if (result) return result;
+
+  // Não mudou nada — relê pra devolver o erro certo (não encontrado, já
+  // WON, já LOST idempotente, ou perdeu uma corrida concorrente).
+  const current = await getDeal(dealId, space as SpaceId);
+  if (!current) throw new NotFoundError("Negócio não encontrado.");
+  if (current.stage === "WON") {
+    throw new BadRequestError(
+      "Negócio já ganho não pode ser marcado como perdido.",
+    );
+  }
+  if (current.stage === "LOST") return current; // idempotente
+  throw new BadRequestError(
+    'Não foi possível marcar como perdido — etapa "Perdido" ausente/inativa neste pipeline, ou o negócio foi alterado por outra requisição. Recarregue e tente novamente.',
+  );
+}
+
+/** Sweep automático dos 7 dias (PR 8, item 7) — worker de UM Deal, chamado
+ *  em loop por `expireOverdueRecoveryDeals`. */
+async function markDealLostAutomatically(
+  dealId: string,
+  tenantId: string,
+  space: string,
+): Promise<boolean> {
+  const result = await applyDealLostTransition(dealId, tenantId, space, {
+    lossReasonId: null,
+    lossReasonText: AUTOMATIC_LOST_REASON_TEXT,
+    requireOverdueRecoveryWindow: true,
+  });
+  return result !== null;
+}
+
+export interface ExpireOverdueRecoveryDealsResult {
+  movedToLost: number;
+  errors: string[];
+}
+
+/**
+ * Sweep do cron (PR 8, item 7/11) — chamado por `runExpirationSweep`
+ * (`comercial/expiracao.ts`, `/api/cron/comercial-expiracao`). Candidatos:
+ * qualquer Deal ativo (nunca WON/LOST) com `proposalRecoveryDeadline`
+ * vencido — o filtro aqui é deliberadamente amplo (não junta com
+ * `PipelineStage` pra confirmar o slug "renegociacao": ver
+ * `applyDealLostTransition`, que faz essa checagem final, fail-closed, SOB
+ * o lock — um `proposalRecoveryDeadline` órfão/vencido fora de
+ * "renegociacao" nunca perde um negócio por engano, só é ignorado). Sem
+ * `tenantId` implícito (não roda com sessão) — quem chama informa.
+ */
+export async function expireOverdueRecoveryDeals(
+  tenantId: string,
+  now: Date = new Date(),
+): Promise<ExpireOverdueRecoveryDealsResult> {
+  const candidates = await prisma.deal.findMany({
+    where: {
+      tenantId,
+      deletedAt: null,
+      proposalRecoveryDeadline: { not: null, lte: now },
+      stage: { notIn: ["WON", "LOST"] },
+    },
+    select: { id: true, space: true },
+  });
+
+  let movedToLost = 0;
+  const errors: string[] = [];
+  for (const candidate of candidates) {
+    try {
+      const moved = await markDealLostAutomatically(
+        candidate.id,
+        tenantId,
+        candidate.space,
+      );
+      if (moved) movedToLost++;
+    } catch (err) {
+      errors.push(`negócio ${candidate.id}: ${(err as Error).message}`);
+    }
+  }
+  return { movedToLost, errors };
 }
 
 /**

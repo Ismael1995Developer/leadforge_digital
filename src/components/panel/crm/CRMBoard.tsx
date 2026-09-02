@@ -32,6 +32,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
+import { Toast } from "@/components/shared/Toast";
 import { DealForm } from "./DealForm";
 import { DealCard } from "./DealCard";
 import { DealDetail } from "./DealDetail";
@@ -208,6 +209,12 @@ export function CRMBoard({
   const [onboardingId, setOnboardingId] = useState<string | null>(null);
   const [viewingOnboarding, setViewingOnboarding] = useState(false);
   const [viewingRecommendation, setViewingRecommendation] = useState(false);
+  // PR 8 (item 10): mensagem quando o servidor recusa um drop (ex.: soltar
+  // na coluna "Perdido" — bloqueado desde este PR, ver `entersLost` em
+  // lib/crm.moveDeal). `persistMove` já reverte a posição otimista
+  // recarregando o board; isto só avisa o motivo, que antes era engolido
+  // em silêncio.
+  const [moveError, setMoveError] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -365,8 +372,16 @@ export function CRMBoard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stageId, position }),
       });
-      if (!res.ok) throw new Error();
-    } catch {
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Não foi possível mover o negócio.");
+      }
+    } catch (err) {
+      setMoveError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível mover o negócio.",
+      );
       fetchBoard();
     }
   };
@@ -548,6 +563,14 @@ export function CRMBoard({
             setViewingDealId(null);
             fetchBoard();
           }}
+        />
+      )}
+
+      {moveError && (
+        <Toast
+          message={moveError}
+          type="error"
+          onClose={() => setMoveError(null)}
         />
       )}
 

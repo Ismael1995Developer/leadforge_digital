@@ -1469,6 +1469,15 @@ model Deal {
   // que muda em qualquer edição do negócio, não só troca de etapa.
   wonAt                     DateTime?
   lostAt                    DateTime?
+  // PR 8 (Rejeição/Expiração/Renegociação): não-nulo SOMENTE enquanto o
+  // negócio está na etapa "renegociacao" e aguardando recuperação — fonte
+  // da verdade da janela automática de 7 dias (nunca `updatedAt`, nunca
+  // timer em memória, nunca derivado de CommercialFlowEvent). Armado ao
+  // entrar em renegociação por expiração automática; reiniciado (+7 dias)
+  // por um sinal de recuperação real (nova Proposal criada, follow-up
+  // concluído); zerado ao sair da etapa por qualquer caminho (proposta
+  // enviada, saída manual, virar Perdido). Ver src/lib/crm/recovery-window.ts.
+  proposalRecoveryDeadline  DateTime?
   // ---- Precifica Fase 6: qualificação + recomendação por regras (§12) ----
   budgetMonthly             Decimal?           @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
   needsProfile              Json? // [{ areaId, reason }] — sinais de necessidade detectados, regenerável

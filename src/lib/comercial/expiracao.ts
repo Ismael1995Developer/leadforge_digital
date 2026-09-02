@@ -12,13 +12,20 @@
  *
  * Contrato sem `signatureDeadline` (anterior a esta regra) nunca é cancelado
  * aqui — ver `isSignatureExpired`.
+ *
+ * PR 8 (Rejeição/Expiração/Renegociação): esta é também a rotina que carrega
+ * (c) o sweep automático de "Perdido" — negócios em renegociação cuja janela
+ * de recuperação de 7 dias venceu sem sinal de recuperação. Nunca um
+ * scheduler paralelo: é a MESMA chamada de cron que já existia, só estendida
+ * (item 11 do pedido).
  */
 
 import { prisma } from "@/lib/prisma";
 import type { SpaceId } from "@/lib/spaces/config";
 import { isSpaceId } from "@/lib/spaces/config";
 import { cancelContract } from "@/lib/contratos/repository";
-import { logCommercialEvent } from "./eventos";
+import { expireProposalById } from "@/lib/propostas/repository";
+import { expireOverdueRecoveryDeals } from "@/lib/crm/repository";
 
 const TENANT_ID = "leadforge";
 
@@ -29,6 +36,9 @@ export interface ExpirationSweepResult {
   expiredContracts: number;
   /** Cobranças pendentes canceladas junto com os contratos acima. */
   cancelledInvoices: number;
+  /** PR 8: negócios movidos automaticamente pra "Perdido" (janela de
+   *  recuperação de 7 dias vencida sem recuperação). */
+  dealsMovedToLost: number;
   errors: string[];
 }
 
@@ -39,10 +49,17 @@ export async function runExpirationSweep(
     expiredProposals: 0,
     expiredContracts: 0,
     cancelledInvoices: 0,
+    dealsMovedToLost: 0,
     errors: [],
   };
 
-  // (a) Propostas no ar (enviada/visualizada) com validade vencida.
+  // (a) Propostas no ar (enviada/visualizada) com validade vencida. Delega
+  // pra `expireProposalById` — a MESMA regra autoritativa usada pela página
+  // pública (`markExpiredIfPastDue`): claim condicional, cancela follow-ups,
+  // loga `proposal.expired` exatamente uma vez, e move o Deal (se esta for a
+  // Proposal canônica/atual) pra renegociação com a janela de 7 dias armada.
+  // Antes deste PR este loop escrevia `status` direto e nunca cancelava
+  // follow-ups — gap fechado ao convergir pro helper compartilhado.
   const staleProposals = await prisma.proposal.findMany({
     where: {
       tenantId: TENANT_ID,
@@ -50,22 +67,19 @@ export async function runExpirationSweep(
       status: { in: ["SENT", "VIEWED"] },
       validUntil: { not: null, lt: now },
     },
-    select: { id: true, title: true, space: true },
+    select: { id: true, space: true },
   });
 
   for (const proposal of staleProposals) {
     try {
-      await prisma.proposal.update({
-        where: { id: proposal.id },
-        data: { status: "EXPIRED" },
-      });
-      result.expiredProposals++;
-      await logCommercialEvent({
-        space: proposal.space,
-        type: "proposal.expired",
-        message: `Proposta "${proposal.title}" expirou sem aceite. Processo encerrado: nenhum contrato ou cobrança foi gerado.`,
-        proposalId: proposal.id,
-      });
+      if (!isSpaceId(proposal.space)) {
+        result.errors.push(
+          `proposta ${proposal.id}: espaço "${proposal.space}" inválido — ignorada`,
+        );
+        continue;
+      }
+      const expired = await expireProposalById(proposal.id, proposal.space);
+      if (expired?.status === "EXPIRED") result.expiredProposals++;
     } catch (err) {
       result.errors.push(`proposta ${proposal.id}: ${(err as Error).message}`);
     }
@@ -95,6 +109,20 @@ export async function runExpirationSweep(
     } catch (err) {
       result.errors.push(`contrato ${contract.id}: ${(err as Error).message}`);
     }
+  }
+
+  // (c) PR 8 (item 7/11): negócios em renegociação com a janela de
+  // recuperação de 7 dias vencida sem sinal de recuperação → "Perdido"
+  // automático. `expireOverdueRecoveryDeals` já cuida de lock, releitura
+  // fresca e claim condicional por Deal — aqui só agrega o resultado.
+  try {
+    const swept = await expireOverdueRecoveryDeals(TENANT_ID, now);
+    result.dealsMovedToLost += swept.movedToLost;
+    result.errors.push(...swept.errors);
+  } catch (err) {
+    result.errors.push(
+      `sweep de negócios em renegociação: ${(err as Error).message}`,
+    );
   }
 
   return result;

@@ -23,7 +23,12 @@ import {
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace, isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
-import { createDeal, advanceDealOnProposalSent } from "@/lib/crm/repository";
+import {
+  createDeal,
+  advanceDealOnProposalSent,
+  moveDealToRenegotiation,
+} from "@/lib/crm/repository";
+import { resetProposalRecoveryDeadlineIfActive } from "@/lib/crm/recovery-window";
 import { createContract, sendContract } from "@/lib/contratos/repository";
 import { isValidContractEmail } from "@/lib/contratos/status";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
@@ -1210,6 +1215,19 @@ export async function createProposal(
       message: `Proposta "${dto.title}" gerada.`,
       userId,
     });
+    // PR 8 (item 8-A): uma Proposal nova é sinal de recuperação — se o
+    // Deal estiver numa janela de renegociação ativa, reinicia +7 dias.
+    // No-op silencioso se não estiver (a própria função checa) — nunca
+    // pode derrubar a criação da proposta já commitada.
+    try {
+      await resetProposalRecoveryDeadlineIfActive(
+        dto.dealId,
+        dto.tenantId,
+        space,
+      );
+    } catch {
+      // engolido de propósito — ver comentário acima.
+    }
   }
   return dto;
 }
@@ -2466,9 +2484,88 @@ export async function markViewedByShareToken(
 }
 
 /**
+ * Único caminho autoritativo pra expirar UMA Proposal (PR 8, item 3) — a
+ * página pública (`markExpiredIfPastDue`, abaixo) e o cron
+ * (`runExpirationSweep`, `comercial/expiracao.ts`) usam esta MESMA regra;
+ * antes cada um tinha sua própria escrita direta, e só um dos dois
+ * cancelava follow-ups. Claim condicional (`status IN (SENT,VIEWED)` no
+ * WHERE): só quem vence o `updateMany` roda os efeitos — mesmo idioma de
+ * `claimProposalSent` (PR 7). Sempre, quando vence: cancela
+ * ProposalFollowUps/Tasks pendentes, loga `proposal.expired` exatamente
+ * uma vez.
+ *
+ * Se a Proposal tem Deal: só afeta o Deal (move pra `renegociacao`, arma a
+ * janela de 7 dias, cria o follow-up) quando esta Proposal é REALMENTE a
+ * canônica/atual do Deal (`deriveCanonicalProposal`, mesmo idioma de
+ * `advanceDealOnProposalSent` — checado sob o lock do Deal, dentro de
+ * `moveDealToRenegotiation`). Uma alternativa antiga expirando nunca move
+ * o Deal; ambiguidade (`deriveCanonicalProposal` sem vencedora) também
+ * nunca move — fail closed, só a Proposal expira normalmente. Esse efeito
+ * secundário nunca pode derrubar a expiração já commitada (`try/catch`).
+ */
+export async function expireProposalById(
+  proposalId: string,
+  space: SpaceId,
+): Promise<ProposalDTO | null> {
+  const claim = await prisma.proposal.updateMany({
+    where: {
+      id: proposalId,
+      tenantId: TENANT_ID,
+      space,
+      deletedAt: null,
+      status: { in: ["SENT", "VIEWED"] },
+    },
+    data: { status: "EXPIRED" },
+  });
+
+  const fresh = await prisma.proposal.findFirst({
+    where: { id: proposalId, tenantId: TENANT_ID, space, deletedAt: null },
+    include: includeRelations,
+  });
+  if (!fresh) return null;
+  const dto = toProposalDTO(fresh);
+  if (claim.count !== 1) {
+    // Perdeu a corrida (já não estava SENT/VIEWED quando este claim rodou —
+    // outra chamada já expirou, ou já foi respondida) — devolve o estado
+    // atual, nunca repete os efeitos.
+    return dto;
+  }
+
+  await cancelProposalFollowUps({
+    proposalId: dto.id,
+    reason: "proposta expirada",
+  });
+  await logCommercialEvent({
+    tenantId: dto.tenantId,
+    space,
+    dealId: dto.dealId,
+    proposalId: dto.id,
+    type: "proposal.expired",
+    message: `Proposta "${dto.title}" expirou sem aceite.`,
+  });
+
+  if (dto.dealId) {
+    try {
+      await moveDealToRenegotiation(dto.dealId, dto.tenantId, space, {
+        proposalId: dto.id,
+        proposalTitle: dto.title,
+        armRecoveryDeadline: true,
+        requireCanonicalProposal: true,
+      });
+    } catch {
+      // engolido de propósito — ver docstring acima.
+    }
+  }
+  return dto;
+}
+
+/**
  * Transiciona para EXPIRED quando `validUntil` já passou (checado ao servir
  * o link público, mesmo padrão de validade do módulo de Cupons). Retorna a
- * proposta possivelmente atualizada — nunca lança.
+ * proposta possivelmente atualizada — nunca lança. Pré-checagem barata
+ * (`isExpired`/`canTransition`) evita bater no banco no caso comum (não
+ * venceu ainda); quando indica que expirou, delega pro claim autoritativo
+ * compartilhado (`expireProposalById`) — nunca uma escrita própria.
  */
 export async function markExpiredIfPastDue(
   proposal: ProposalDTO,
@@ -2479,25 +2576,53 @@ export async function markExpiredIfPastDue(
   ) {
     return proposal;
   }
-  const p = await prisma.proposal.update({
-    where: { id: proposal.id },
-    data: { status: "EXPIRED" },
-    include: includeRelations,
-  });
-  const dto = toProposalDTO(p);
-  await cancelProposalFollowUps({
-    proposalId: dto.id,
-    reason: "proposta expirada",
-  });
-  await logCommercialEvent({
-    tenantId: dto.tenantId,
-    space: dto.space,
-    dealId: dto.dealId,
-    proposalId: dto.id,
-    type: "proposal.expired",
-    message: `Proposta "${dto.title}" expirada.`,
-  });
-  return dto;
+  const expired = await expireProposalById(
+    proposal.id,
+    proposal.space as SpaceId,
+  );
+  return expired ?? proposal;
+}
+
+/**
+ * Ação dedicada "Renegociar" (PR 8, item 2) — única forma de reabrir uma
+ * Proposal REJECTED pro lado comercial: move o Deal vinculado pra
+ * "renegociacao" e cria o follow-up de recuperação (via
+ * `moveDealToRenegotiation`, mesmo lock+releitura de sempre). Deliberado
+ * `armRecoveryDeadline: false` — é uma decisão humana de tentar de novo,
+ * não uma expiração automática, então NUNCA arma o contador dos 7 dias
+ * (item 2: "proposalRecoveryDeadline permanece null"). Também não exige
+ * que seja a Proposal canônica/atual do Deal (`requireCanonicalProposal:
+ * false`): o operador já escolheu conscientemente ESTA proposta rejeitada
+ * pra renegociar, diferente do caminho automático de expiração.
+ */
+export async function renegotiateRejectedProposal(
+  proposalId: string,
+  userId?: string,
+): Promise<{ moved: boolean }> {
+  const proposal = await getProposal(proposalId);
+  if (!proposal) throw new NotFoundError("Proposta não encontrada");
+  if (proposal.status !== "REJECTED") {
+    throw new BadRequestError(
+      "Só é possível renegociar uma proposta recusada.",
+    );
+  }
+  if (!proposal.dealId) {
+    throw new BadRequestError(
+      "Esta proposta não está vinculada a um negócio no CRM.",
+    );
+  }
+  return moveDealToRenegotiation(
+    proposal.dealId,
+    proposal.tenantId,
+    proposal.space as SpaceId,
+    {
+      proposalId: proposal.id,
+      proposalTitle: proposal.title,
+      armRecoveryDeadline: false,
+      requireCanonicalProposal: false,
+      userId,
+    },
+  );
 }
 
 /**

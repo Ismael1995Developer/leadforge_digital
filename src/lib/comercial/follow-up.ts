@@ -3,6 +3,7 @@ import type { FollowUpResult } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { FOLLOW_UP_RESULT_LABELS } from "@/lib/tarefas/types";
 import { logCommercialEvent } from "./eventos";
+import { resetProposalRecoveryDeadlineIfActive } from "@/lib/crm/recovery-window";
 
 export interface FollowUpScheduleItem {
   sequence: number;
@@ -277,6 +278,20 @@ export async function completeDealFollowUp(
       },
       userId: input.userId,
     });
+
+    // PR 8 (item 8-B): follow-up comercial concluído é sinal de recuperação
+    // — se o Deal estiver numa janela de renegociação ativa, reinicia +7
+    // dias. No-op silencioso se não estiver (a própria função checa) —
+    // nunca pode derrubar a conclusão do follow-up já commitada.
+    try {
+      await resetProposalRecoveryDeadlineIfActive(
+        task.dealId,
+        task.tenantId,
+        task.space,
+      );
+    } catch {
+      // engolido de propósito — ver comentário acima.
+    }
   }
 
   return { taskId, nextTaskId };

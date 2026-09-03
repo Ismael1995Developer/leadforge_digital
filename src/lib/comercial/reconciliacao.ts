@@ -16,16 +16,28 @@
  * isto, nunca decide o que reparar).
  *
  * Hotfix pós-#283 (item 1/2): `limit` limita quantos REPAROS serão
- * tentados, nunca quantos registros históricos podem ser examinados. A
- * versão anterior fazia `findMany({take: limit})` direto — depois que os
- * primeiros `limit` registros ganhavam o artefato, o reconciliador ficava
- * pra sempre reexaminando os MESMOS `limit` no-ops antigos (starvation:
- * nenhum registro mais novo, que continua pendente de verdade, é
- * alcançado). Agora pagina internamente por keyset (`updatedAt, id`) em
- * páginas pequenas, classifica e busca artefatos em BATCH por página (sem
- * N+1), e só para de avançar o cursor quando acumular `limit` pendentes
- * REAIS ou a tabela acabar — só então tenta reparar, no máximo, esses
- * `limit`.
+ * tentados, nunca quantos registros históricos podem ser examinados. Os
+ * dois reconciliadores paginam internamente por keyset (`updatedAt, id`)
+ * em páginas pequenas, classificam e buscam artefatos/pré-requisitos em
+ * BATCH por página (sem N+1), e só param de avançar o cursor quando
+ * acumular `limit` REPARÁVEIS ou a tabela acabar.
+ *
+ * Hotfix pós-#284 (este arquivo): "pending" não bastava — uma Proposal sem
+ * artefato podia estar assim por um motivo NUNCA resolvível sozinho
+ * (e-mail inválido, CPF/CNPJ ausente, Client bloqueado, billing plan
+ * inválido) ou uma Invoice paga podia ter o financial gate genuinamente
+ * incompleto (outra cobrança inicial ainda PENDING/CANCELLED). Sem
+ * distinguir isso de "realmente reparável", um lote de registros
+ * unresolved/bloqueados antigos consumia o `limit` inteiro pra sempre,
+ * escondendo candidatos posteriores genuinamente reparáveis atrás deles —
+ * `limit` virava starvation disfarçada de proteção. Agora um
+ * classificador READ-ONLY (`classifyAcceptedProposalArtifact` /
+ * `isInitialChargeGateEligible`) decide, ainda na fase de scan, se cada
+ * candidato é `repairable` (só esses consomem o budget de `limit`) ou
+ * `unresolved`/`not_applicable` (contabilizados, mas o scan CONTINUA
+ * paginando). A escrita em si continua 100% autoritativa (fresh ACCEPTED
+ * gate, locks, `ArtifactOutcome`) — o classificador nunca cria nada,
+ * só decide quem entra na fila de tentativa.
  */
 
 import { prisma } from "@/lib/prisma";
@@ -33,11 +45,21 @@ import type { Prisma } from "@prisma/client";
 import type { SpaceId } from "@/lib/spaces/config";
 import type { ProposalItem } from "@/lib/propostas/types";
 import { hasAnyRecurringItem } from "@/lib/propostas/types";
+import { ProposalNotInExpectedStatusError } from "@/lib/propostas/status";
 import {
   getProposal,
   ensureAcceptedProposalArtifacts,
 } from "@/lib/propostas/repository";
-import { advanceDealAfterInitialChargeSettled } from "@/lib/crm/repository";
+import {
+  assertProposalReadyForContract,
+  assertClientDataReadyForContract,
+  type ProposalReadyForContractInput,
+} from "@/lib/contratos/repository";
+import { isValidContractEmail } from "@/lib/contratos/status";
+import {
+  advanceDealAfterInitialChargeSettled,
+  isInitialChargeGateEligible,
+} from "@/lib/crm/repository";
 import { logError } from "@/lib/observability/logger";
 
 const TENANT_ID = "leadforge";
@@ -84,19 +106,101 @@ async function safeLogError(input: Parameters<typeof logError>[0]) {
 }
 
 /**
- * Repara Proposal ACCEPTED sem Invoice/Contract — ver item 6 do PR9C.
+ * Hotfix pós-#284 (item 1): classificador READ-ONLY compartilhado —
+ * decide se uma Proposal ACCEPTED sem artefato ainda tem chance real de
+ * reparo, ou se está genuinamente bloqueada por um pré-requisito ausente.
+ * NUNCA cria nada. Reaproveita as MESMAS funções de validação do caminho
+ * real de criação (`assertProposalReadyForContract`,
+ * `assertClientDataReadyForContract`, `isValidContractEmail`) — nunca uma
+ * regra paralela que possa divergir.
+ */
+export type ArtifactReadiness =
+  | { kind: "existing" }
+  | { kind: "repairable" }
+  | { kind: "unresolved"; reason: string }
+  | { kind: "not_applicable" };
+
+interface ClassifyAcceptedProposalArtifactInput {
+  status: string;
+  deletedAt: Date | null;
+  recurring: boolean;
+  hasArtifact: boolean;
+  proposal: ProposalReadyForContractInput;
+  client: {
+    personType: string | null;
+    cpfCnpj: string | null;
+    billingBlocked: boolean;
+    email: string | null;
+  } | null;
+}
+
+export function classifyAcceptedProposalArtifact(
+  input: ClassifyAcceptedProposalArtifactInput,
+): ArtifactReadiness {
+  if (input.hasArtifact) return { kind: "existing" };
+  if (input.status !== "ACCEPTED" || input.deletedAt) {
+    return { kind: "not_applicable" };
+  }
+
+  if (!input.recurring) {
+    // One-time: `syncProposalInvoice`/`createInvoice` não tem checagem de
+    // CPF/CNPJ/e-mail/bloqueio — o único pré-requisito real é ter cliente
+    // vinculado (sem isso, `createInvoice` não tem pra quem faturar).
+    if (!input.proposal.clientId) {
+      return {
+        kind: "unresolved",
+        reason: "Essa proposta não tem cliente vinculado",
+      };
+    }
+    return { kind: "repairable" };
+  }
+
+  try {
+    assertProposalReadyForContract(input.proposal);
+  } catch (err) {
+    if (err instanceof ProposalNotInExpectedStatusError) {
+      return { kind: "not_applicable" };
+    }
+    return { kind: "unresolved", reason: (err as Error).message };
+  }
+
+  if (!input.client) {
+    return { kind: "unresolved", reason: "Cliente não encontrado" };
+  }
+  try {
+    assertClientDataReadyForContract(input.client);
+  } catch (err) {
+    return { kind: "unresolved", reason: (err as Error).message };
+  }
+  if (!isValidContractEmail(input.client.email)) {
+    return {
+      kind: "unresolved",
+      reason:
+        "Cliente sem e-mail válido cadastrado: o contrato não seria gerado nem enviado.",
+    };
+  }
+  return { kind: "repairable" };
+}
+
+/**
+ * Repara Proposal ACCEPTED sem Invoice/Contract — ver item 6 do PR9C,
+ * item 1/2/3/4 do hotfix pós-#284.
  *
- * Fase 1 (scan, sem escrever nada): pagina ACCEPTED por keyset, classifica
- * cada página com `hasAnyRecurringItem` e busca em BATCH (1 query de
- * `Contract` pros ids recorrentes da página + 1 de `Invoice` pros ids
- * avulsos) quais já têm o artefato — só os que NÃO têm entram na lista de
- * pendentes. Continua até acumular `limit` pendentes ou a tabela acabar.
+ * Fase 1 (scan, sem escrever nada): pagina ACCEPTED por keyset. Por
+ * página: classifica recorrente/avulsa, busca artefatos existentes em
+ * BATCH (1 query de `Contract` + 1 de `Invoice`), e — só pros candidatos
+ * SEM artefato — busca os Clients envolvidos em BATCH (1 query) pra rodar
+ * `classifyAcceptedProposalArtifact` inteiramente em memória. `unresolved`
+ * é contabilizado como `failed` IMEDIATAMENTE (nunca chega na fase 2) e o
+ * scan CONTINUA paginando — não consome o budget de `limit`. Só
+ * `repairable` entra na fila de tentativa; o scan para quando ela atinge
+ * `limit` ou a tabela acaba.
  *
- * Fase 2 (repair, só nos pendentes reais): chama
- * `ensureAcceptedProposalArtifacts` (que faz a própria releitura fresca sob
- * lock — a checagem da fase 1 é só triagem, nunca autoridade) e mapeia o
- * `ArtifactOutcome` pra contabilidade (item 8): created→repaired,
- * existing/not_applicable→noop, unresolved→failed + logError.
+ * Fase 2 (repair, só nos repairable): chama `ensureAcceptedProposalArtifacts`
+ * (que faz a própria releitura fresca sob lock — a classificação da fase 1
+ * é só triagem, nunca autoridade) e mapeia o `ArtifactOutcome`:
+ * created→repaired, existing/not_applicable→noop, unresolved→failed
+ * (uma condição nova, surgida DEPOIS do preflight).
  */
 export async function reconcileAcceptedProposals(
   params: ReconciliationParams,
@@ -104,12 +208,13 @@ export async function reconcileAcceptedProposals(
   const tenantId = params.tenantId ?? TENANT_ID;
   const { space, limit } = params;
 
-  const pendingIds: string[] = [];
+  const repairableIds: string[] = [];
   let scanned = 0;
+  let failed = 0;
   let cursor: KeysetCursor | null = null;
 
   for (;;) {
-    if (pendingIds.length >= limit) break;
+    if (repairableIds.length >= limit) break;
 
     const where: Prisma.ProposalWhereInput = {
       tenantId,
@@ -121,7 +226,21 @@ export async function reconcileAcceptedProposals(
 
     const page = await prisma.proposal.findMany({
       where,
-      select: { id: true, items: true, updatedAt: true },
+      select: {
+        id: true,
+        status: true,
+        deletedAt: true,
+        items: true,
+        updatedAt: true,
+        clientId: true,
+        billingPlanVersion: true,
+        contractTermMonths: true,
+        recurringCadenceMonths: true,
+        setupInstallmentCount: true,
+        setupInstallmentCadenceMonths: true,
+        commercialTermsSnapshot: true,
+        discount: true,
+      },
       orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
       take: RECONCILIATION_PAGE_SIZE,
     });
@@ -131,6 +250,7 @@ export async function reconcileAcceptedProposals(
     const last = page[page.length - 1];
     cursor = { updatedAt: last.updatedAt, id: last.id };
 
+    const rowById = new Map(page.map((row) => [row.id, row]));
     const recurringIds: string[] = [];
     const oneTimeIds: string[] = [];
     for (const row of page) {
@@ -161,11 +281,74 @@ export async function reconcileAcceptedProposals(
     const hasContract = new Set(contractedRows.map((c) => c.proposalId));
     const hasInvoice = new Set(invoicedRows.map((i) => i.proposalId));
 
-    for (const id of recurringIds) {
-      if (!hasContract.has(id)) pendingIds.push(id);
-    }
-    for (const id of oneTimeIds) {
-      if (!hasInvoice.has(id)) pendingIds.push(id);
+    // Só busca Client em BATCH pros recorrentes SEM Contract ainda — item
+    // 13 (sem N+1): nunca 1 `getClient` por Proposal candidata da página.
+    const missingRecurringIds = recurringIds.filter(
+      (id) => !hasContract.has(id),
+    );
+    const clientIdsToFetch = [
+      ...new Set(
+        missingRecurringIds
+          .map((id) => rowById.get(id)?.clientId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const clientRows = clientIdsToFetch.length
+      ? await prisma.client.findMany({
+          where: { id: { in: clientIdsToFetch }, tenantId, space },
+          select: {
+            id: true,
+            personType: true,
+            cpfCnpj: true,
+            billingBlocked: true,
+            email: true,
+          },
+        })
+      : [];
+    const clientById = new Map(clientRows.map((c) => [c.id, c]));
+
+    const classifyRow = (
+      id: string,
+      recurring: boolean,
+      hasArtifact: boolean,
+    ): ArtifactReadiness => {
+      const row = rowById.get(id);
+      if (!row) return { kind: "not_applicable" };
+      return classifyAcceptedProposalArtifact({
+        status: row.status,
+        deletedAt: row.deletedAt,
+        recurring,
+        hasArtifact,
+        proposal: row as unknown as ProposalReadyForContractInput,
+        client: row.clientId ? (clientById.get(row.clientId) ?? null) : null,
+      });
+    };
+
+    for (const [ids, recurring] of [
+      [recurringIds, true],
+      [oneTimeIds, false],
+    ] as const) {
+      for (const id of ids) {
+        const hasArtifact = recurring
+          ? hasContract.has(id)
+          : hasInvoice.has(id);
+        const outcome = classifyRow(id, recurring, hasArtifact);
+        if (outcome.kind === "repairable") {
+          repairableIds.push(id);
+        } else if (outcome.kind === "unresolved") {
+          failed++;
+          await safeLogError({
+            scope: "comercial",
+            action: "accepted-proposal-reconciliation",
+            message: `Proposta ${id} ACCEPTED sem artefato: ${outcome.reason}`,
+            tenantId,
+            space,
+            metadata: { proposalId: id },
+          });
+        }
+        // existing/not_applicable: nada a contabilizar aqui — não é um
+        // reparo tentado nem uma falha, e não bloqueia o scan.
+      }
     }
 
     if (page.length < RECONCILIATION_PAGE_SIZE) break; // última página
@@ -173,9 +356,8 @@ export async function reconcileAcceptedProposals(
 
   let repaired = 0;
   let noop = 0;
-  let failed = 0;
 
-  for (const proposalId of pendingIds.slice(0, limit)) {
+  for (const proposalId of repairableIds.slice(0, limit)) {
     try {
       const proposal = await getProposal(proposalId, space);
       if (!proposal) {
@@ -222,18 +404,24 @@ export async function reconcileAcceptedProposals(
 
 /**
  * Repara Invoice de cobrança inicial já PAID cujo Deal ficou preso antes de
- * WON — ver item 7 do PR9C.
+ * WON — ver item 7 do PR9C, item 7/8/9/10 do hotfix pós-#284.
  *
- * Fase 1 (scan): pagina Invoice candidata por keyset; por página, busca em
- * BATCH as Proposals (pra achar `dealId`) e os Deals correspondentes (pra
- * checar `stage`) — só entra na lista de pendentes quando existe Deal no
- * MESMO tenant/space e `stage !== "WON"`.
+ * Fase 1 (scan): pagina Invoice candidata (PAID, isInitialCharge) por
+ * keyset — é só a SEMENTE pra descobrir quais Proposals merecem avaliação,
+ * nunca a autoridade sobre o gate. Por página, resolve os proposalIds
+ * únicos, busca em BATCH: Proposals (dealId), Deals (stage), e TODAS as
+ * Invoices iniciais de cada Proposal (não só as desta página — o gate
+ * precisa ver o conjunto completo, ex.: uma 2ª cobrança inicial ainda
+ * PENDING que caiu numa página diferente). Usa `isInitialChargeGateEligible`
+ * (MESMA regra de `advanceDealAfterInitialChargeSettled`) pra decidir se o
+ * gate está completo. Só entra na fila de reparo quando: Deal existe no
+ * mesmo tenant/space, `stage !== "WON"`, E o gate está completo — dedupe
+ * por `proposalId` (item 9): uma Proposal com 2 Invoices iniciais PAID só
+ * é avaliada/adicionada UMA vez.
  *
- * Fase 2 (repair): chama `advanceDealAfterInitialChargeSettled` (idempotente
- * e fail-closed — nunca escreve `stage` diretamente) e RELÊ o Deal depois —
- * só conta `repaired++` se ele estiver `WON` agora; se o financial gate
- * ainda não permitiu (ex.: outra Invoice inicial da mesma Proposal ainda
- * não paga), conta `noop++` em vez de mascarar como reparado.
+ * Fase 2 (repair): chama `advanceDealAfterInitialChargeSettled` uma vez
+ * por Proposal (idempotente e fail-closed) e RELÊ o Deal depois — só conta
+ * `repaired++` se ele estiver `WON` agora.
  */
 export async function reconcilePaidInitialCharges(
   params: ReconciliationParams,
@@ -246,6 +434,7 @@ export async function reconcilePaidInitialCharges(
     dealId: string;
   }
   const pending: PendingCharge[] = [];
+  const seenProposalIds = new Set<string>();
   let scanned = 0;
   let cursor: KeysetCursor | null = null;
 
@@ -275,19 +464,45 @@ export async function reconcilePaidInitialCharges(
     const last = page[page.length - 1];
     cursor = { updatedAt: last.updatedAt, id: last.id };
 
-    const proposalIds = [
+    const candidateProposalIds = [
       ...new Set(
         page
           .map((row) => row.proposalId)
-          .filter((id): id is string => id !== null),
+          .filter((id): id is string => id !== null)
+          .filter((id) => !seenProposalIds.has(id)),
       ),
     ];
-    const proposals = proposalIds.length
-      ? await prisma.proposal.findMany({
-          where: { id: { in: proposalIds }, tenantId, space, deletedAt: null },
-          select: { id: true, dealId: true },
-        })
-      : [];
+    if (candidateProposalIds.length === 0) {
+      if (page.length < RECONCILIATION_PAGE_SIZE) break;
+      continue;
+    }
+
+    const [proposals, allInitialInvoices] = await Promise.all([
+      prisma.proposal.findMany({
+        where: {
+          id: { in: candidateProposalIds },
+          tenantId,
+          space,
+          deletedAt: null,
+        },
+        select: { id: true, dealId: true },
+      }),
+      // Item 7: TODAS as invoices iniciais de cada Proposal candidata —
+      // não só as vistas nesta página — pra avaliar o gate por completo
+      // numa BATCH única (item 8/13: sem N+1 por Proposal).
+      prisma.invoice.findMany({
+        where: {
+          tenantId,
+          space,
+          proposalId: { in: candidateProposalIds },
+          isInitialCharge: true,
+          deletedAt: null,
+          type: "RECEIVABLE",
+        },
+        select: { proposalId: true, status: true },
+      }),
+    ]);
+
     const dealIdByProposal = new Map(
       proposals
         .filter((p): p is { id: string; dealId: string } => p.dealId !== null)
@@ -302,13 +517,30 @@ export async function reconcilePaidInitialCharges(
       : [];
     const dealStageById = new Map(deals.map((d) => [d.id, d.stage]));
 
-    for (const row of page) {
-      if (!row.proposalId) continue;
-      const dealId = dealIdByProposal.get(row.proposalId);
+    const statusesByProposal = new Map<string, string[]>();
+    for (const invoice of allInitialInvoices) {
+      if (!invoice.proposalId) continue;
+      const list = statusesByProposal.get(invoice.proposalId) ?? [];
+      list.push(invoice.status);
+      statusesByProposal.set(invoice.proposalId, list);
+    }
+
+    for (const proposalId of candidateProposalIds) {
+      seenProposalIds.add(proposalId);
+
+      const dealId = dealIdByProposal.get(proposalId);
       if (!dealId) continue; // sem Deal em escopo — nada a reconciliar
       const stage = dealStageById.get(dealId);
       if (!stage || stage === "WON") continue; // já WON, ou Deal fora de escopo
-      pending.push({ proposalId: row.proposalId, dealId });
+
+      // Item 7: gate incompleto (outra cobrança inicial ainda PENDING/
+      // CANCELLED) → skip classificatório, NUNCA consome o budget de
+      // `limit` nem chama `advanceDealAfterInitialChargeSettled` só pra
+      // descobrir um no-op previsível.
+      const statuses = statusesByProposal.get(proposalId) ?? [];
+      if (!isInitialChargeGateEligible(statuses)) continue;
+
+      pending.push({ proposalId, dealId });
     }
 
     if (page.length < RECONCILIATION_PAGE_SIZE) break; // última página

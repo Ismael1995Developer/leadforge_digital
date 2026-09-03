@@ -163,6 +163,28 @@ export async function getContract(
  * atribuídas aos serviços da proposta (§15) e grava `title`/`totalValue`
  * como snapshot da proposta. Registra a v1 no histórico (ContractVersion).
  */
+/**
+ * Lock advisory pra serializar a CRIAÇÃO de Contract da mesma Proposal
+ * (PR9A — antes `createContract` só tinha um `findFirst` + `create` sem
+ * lock nem transação: 2 chamadas concorrentes — duplo aceite, ou o botão
+ * manual "gerar contrato" disputando com o pós-aceite automático — podiam
+ * ambas passar pela checagem de "já existe contrato ativo?" antes de
+ * qualquer uma commitar, criando 2 Contracts pra mesma proposta). Key
+ * namespaçada `contract-create:<tenant>:<space>:<proposalId>` — própria e
+ * isolada; `createContract` nunca adquire nenhum outro lock (
+ * `crm-stage-transition`/`proposal-current`/`proposal-send`) na mesma
+ * transação, preservando a ordem já auditada dos locks existentes.
+ */
+async function acquireContractCreateLock(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  proposalId: string,
+): Promise<void> {
+  const key = `contract-create:${tenantId}:${space}:${proposalId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
 export async function createContract(
   input: ContractCreateInput,
   userId?: string,
@@ -194,13 +216,14 @@ export async function createContract(
         })
       : null;
 
-  // Idempotência: a geração é disparada pelo aceite (link público, possivelmente
-  // repetido), pelo painel e por retentativa — sem isto, um duplo clique ou um
-  // reenvio do webhook criava dois contratos para a mesma proposta. Contrato
-  // cancelado não conta: aí gerar de novo é justamente o que se quer.
-  const active = await prisma.contract.findFirst({
+  // Checagem RÁPIDA, fora do lock — evita o trabalho caro abaixo (render de
+  // template, fetch de cliente/empresa) no caminho comum de retry onde o
+  // contrato já existe. NUNCA é a garantia final: só otimização. A garantia
+  // de verdade é a releitura sob o lock, mais abaixo (PR9A, item 5).
+  const activeEarly = await prisma.contract.findFirst({
     where: {
       tenantId: TENANT_ID,
+      space,
       proposalId: proposal.id,
       deletedAt: null,
       status: { in: ["DRAFT", "SENT", "SIGNED"] },
@@ -208,7 +231,7 @@ export async function createContract(
     include: includeClient,
     orderBy: { createdAt: "desc" },
   });
-  if (active) return toContractDTO(active);
+  if (activeEarly) return toContractDTO(activeEarly);
 
   await assertClientNotBlocked(proposal.clientId);
 
@@ -261,31 +284,61 @@ export async function createContract(
     });
   }
 
-  const c = await prisma.contract.create({
-    data: {
-      tenantId: TENANT_ID,
-      space,
-      clientId: client.id,
-      proposalId: proposal.id,
-      templateId,
-      shareToken: randomUUID(),
-      title: proposal.title,
-      duration: input.duration,
-      startDate,
-      endDate,
-      autoRenew: input.autoRenew ?? true,
-      totalValue: billingPlan
-        ? centsToDecimalString(billingPlan.contractTotalCents)
-        : proposal.total,
-      content,
-      renewalAdjustmentPct: input.renewalAdjustmentPct ?? null,
-      // Prazo de assinatura conta da geração (§ fluxo comercial): o contrato
-      // nasce já com a data limite, e é ela que a rotina de expiração lê.
-      signatureDeadline: computeSignatureDeadline(),
-      createdById: userId ?? null,
-    },
-    include: includeClient,
+  // PR9A — garantia FINAL contra 2 Contracts pra mesma Proposal: a
+  // checagem "rápida" acima é só otimização, nunca a autoridade. Sob o
+  // lock (1ª instrução da transação), relê o Contract ativo mais uma vez
+  // — se outra chamada venceu a corrida enquanto este processo montava o
+  // conteúdo/template, retorna o existente em vez de criar um 2º.
+  const outcome = await prisma.$transaction(async (tx) => {
+    await acquireContractCreateLock(tx, TENANT_ID, space, proposal.id);
+
+    const active = await tx.contract.findFirst({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        proposalId: proposal.id,
+        deletedAt: null,
+        status: { in: ["DRAFT", "SENT", "SIGNED"] },
+      },
+      include: includeClient,
+      orderBy: { createdAt: "desc" },
+    });
+    if (active) {
+      return { created: false as const, contract: active };
+    }
+
+    const created = await tx.contract.create({
+      data: {
+        tenantId: TENANT_ID,
+        space,
+        clientId: client.id,
+        proposalId: proposal.id,
+        templateId,
+        shareToken: randomUUID(),
+        title: proposal.title,
+        duration: input.duration,
+        startDate,
+        endDate,
+        autoRenew: input.autoRenew ?? true,
+        totalValue: billingPlan
+          ? centsToDecimalString(billingPlan.contractTotalCents)
+          : proposal.total,
+        content,
+        renewalAdjustmentPct: input.renewalAdjustmentPct ?? null,
+        // Prazo de assinatura conta da geração (§ fluxo comercial): o
+        // contrato nasce já com a data limite, e é ela que a rotina de
+        // expiração lê.
+        signatureDeadline: computeSignatureDeadline(),
+        createdById: userId ?? null,
+      },
+      include: includeClient,
+    });
+    return { created: true as const, contract: created };
   });
+
+  if (!outcome.created) return toContractDTO(outcome.contract);
+
+  const c = outcome.contract;
   let dto = toContractDTO(c);
   const version = await recordContractVersion(
     c.id,

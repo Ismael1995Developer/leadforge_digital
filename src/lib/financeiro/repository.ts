@@ -345,53 +345,95 @@ export async function softDeleteInvoice(id: string): Promise<void> {
   }
 }
 
+/** Resultado de `spawnNextOccurrence` — `created:false` quando outro worker
+ *  já reivindicou este seed (nunca um erro, um no-op esperado sob corrida). */
+type SpawnResult = { created: false } | { created: true; invoice: Invoice };
+
 /**
  * Cria a próxima ocorrência de `inv` (clona os campos, avança `dueDate`
  * conforme `recurrenceCadence` — mensal por padrão) e marca `inv` como já
- * gerada (`recurringSpawned: true`). Retorna a ocorrência recém-criada.
+ * gerada (`recurringSpawned: true`).
+ *
+ * PR9A (corrige duplicação sob concorrência real — cron × cron, cron ×
+ * "Gerar recorrentes" manual): a versão anterior fazia
+ * `create` + `update({where:{id}})` incondicional num array-transaction —
+ * as DUAS operações sempre rodavam juntas atomicamente, mas o `update` não
+ * tinha nenhuma condição, então 2 chamadas concorrentes pro MESMO seed
+ * (cada uma lendo `recurringSpawned:false` antes de qualquer commit)
+ * criavam 2 ocorrências duplicadas. Agora é uma transação INTERATIVA:
+ * primeiro reivindica o seed com um `updateMany` condicional (mesmo idioma
+ * de `claimContractSignature`/`claimProposalSent`) revalidando as MESMAS
+ * regras da seleção original (recurring/status/tenant/space/not-deleted) —
+ * nunca confia no objeto `inv` lido ANTES da transação como autoridade.
+ * Só quem vence o claim (`count===1`) recarrega o seed FRESCO sob a
+ * transação (cadência/valor/descrição podem ter mudado entre a leitura
+ * original e agora) e cria a próxima ocorrência a partir dele. Se o
+ * `create` falhar por qualquer motivo, a transação inteira reverte —
+ * `recurringSpawned` volta a `false` (nunca fica "meio feito").
  *
  * `proposalId` é copiado igual a `contractId`/`recurringGroupId` — sem isso,
  * ocorrências futuras de uma recorrente nascida de uma Proposta perdiam o
  * vínculo a partir da 2ª ocorrência em diante (a semente ficava correta, só
  * ela). `null` quando a origem não tem Proposta (despesa/receita recorrente
  * avulsa, ex.: ferramenta, salário) continua propagando `null` normalmente.
+ * Ocorrências novas NUNCA herdam `isInitialCharge` (sempre `false` — nunca
+ * setado no `data` abaixo, então fica no `@default(false)` do schema),
+ * preservado exatamente como antes.
  */
 async function spawnNextOccurrence(
   inv: Invoice,
   userId?: string,
-): Promise<Invoice> {
-  const [created] = await prisma.$transaction([
-    prisma.invoice.create({
-      data: {
+): Promise<SpawnResult> {
+  return prisma.$transaction(async (tx) => {
+    const claim = await tx.invoice.updateMany({
+      where: {
+        id: inv.id,
         tenantId: inv.tenantId,
         space: inv.space,
-        clientId: inv.clientId,
-        type: inv.type,
-        description: inv.description,
-        amount: inv.amount,
+        recurring: true,
+        recurringSpawned: false,
+        deletedAt: null,
+        status: { not: "CANCELLED" },
+      },
+      data: { recurringSpawned: true },
+    });
+    if (claim.count !== 1) {
+      return { created: false };
+    }
+
+    // Recarrega sob a transação — a leitura que decide o QUE clonar nunca
+    // é o snapshot pré-transação.
+    const fresh = await tx.invoice.findUniqueOrThrow({
+      where: { id: inv.id },
+    });
+
+    const invoice = await tx.invoice.create({
+      data: {
+        tenantId: fresh.tenantId,
+        space: fresh.space,
+        clientId: fresh.clientId,
+        type: fresh.type,
+        description: fresh.description,
+        amount: fresh.amount,
         dueDate: addMonths(
-          inv.dueDate,
-          monthsForCadence(inv.recurrenceCadence),
+          fresh.dueDate,
+          monthsForCadence(fresh.recurrenceCadence),
         ),
         status: "PENDING",
         recurring: true,
         recurringSpawned: false,
-        recurrenceCadence: inv.recurrenceCadence,
-        recurringGroupId: inv.recurringGroupId,
-        category: inv.category,
-        notes: inv.notes,
-        contractId: inv.contractId,
-        proposalId: inv.proposalId,
-        lineType: inv.lineType,
-        createdById: userId ?? inv.createdById,
+        recurrenceCadence: fresh.recurrenceCadence,
+        recurringGroupId: fresh.recurringGroupId,
+        category: fresh.category,
+        notes: fresh.notes,
+        contractId: fresh.contractId,
+        proposalId: fresh.proposalId,
+        lineType: fresh.lineType,
+        createdById: userId ?? fresh.createdById,
       },
-    }),
-    prisma.invoice.update({
-      where: { id: inv.id },
-      data: { recurringSpawned: true },
-    }),
-  ]);
-  return created;
+    });
+    return { created: true, invoice };
+  });
 }
 
 /**
@@ -415,7 +457,12 @@ async function materializeThroughYearEnd(
   while (true) {
     const nextDue = addMonths(current.dueDate, months);
     if (nextDue.getUTCFullYear() > year) break;
-    current = await spawnNextOccurrence(current, userId);
+    const result = await spawnNextOccurrence(current, userId);
+    // PR9A: outro worker já reivindicou este seed (corrida real) — nunca
+    // continua a cadeia por cima de um trabalho que já está em andamento
+    // em outro lugar.
+    if (!result.created) break;
+    current = result.invoice;
     count++;
   }
   return count;
@@ -440,7 +487,9 @@ async function materializeProposalYear(
   let current = seed;
   let count = 0;
   for (let i = 1; i < occurrencesPerYear; i++) {
-    current = await spawnNextOccurrence(current, userId);
+    const result = await spawnNextOccurrence(current, userId);
+    if (!result.created) break; // PR9A: outro worker já reivindicou o seed.
+    current = result.invoice;
     count++;
   }
   return count;

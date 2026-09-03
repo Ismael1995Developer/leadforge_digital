@@ -41,7 +41,11 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import type { SpaceId } from "@/lib/spaces/config";
-import { createInvoice, generateRecurringInvoices } from "./repository";
+import {
+  createInvoice,
+  generateRecurringInvoices,
+  materializeProposalYear,
+} from "./repository";
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -503,5 +507,270 @@ describe("spawnNextOccurrence (via createInvoice) — integração Postgres real
     expect(allForGroup[0].recurringSpawned).toBe(true);
     expect(allForGroup[1].id).toBe(nextOccurrenceId);
     expect(allForGroup[1].recurringSpawned).toBe(false);
+  });
+});
+
+describe("spawnNextOccurrence — 'existing' continua a cadeia em vez de parar (hotfix pós-#279)", () => {
+  function seedData(
+    dueDate: Date,
+    cadence: "MONTHLY" | "QUARTERLY",
+    recurringGroupId: string,
+    proposalId: string,
+    contractId: string,
+    clientId: string,
+  ) {
+    return {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      type: "RECEIVABLE" as const,
+      description: "Mensalidade de teste (existing continua a cadeia)",
+      amount: 500,
+      dueDate,
+      clientId,
+      recurring: true,
+      recurringSpawned: false,
+      recurrenceCadence: cadence,
+      recurringGroupId,
+      proposalId,
+      contractId,
+      lineType: "RECURRING_FEE" as const,
+      status: "PENDING" as const,
+    };
+  }
+
+  it("7. CRON ganha o claim do primeiro seed — materializeProposalYear (Proposal) perde essa 1ª tentativa mas CONTINUA a cadeia: 12 ocorrências completas, só a última recurringSpawned=false", async () => {
+    const client = await createTestClient();
+    const contract = await createTestSignedContract(client.id);
+    const proposalId = randomUUID();
+    const recurringGroupId = randomUUID();
+
+    const seed = await prisma.invoice.create({
+      data: seedData(
+        new Date("2020-04-15"),
+        "MONTHLY",
+        recurringGroupId,
+        proposalId,
+        contract.id,
+        client.id,
+      ),
+    });
+    createdRecurringGroupIds.push(recurringGroupId);
+
+    // "cron" vence o claim do 1º spawn (abril → maio) e cria de verdade,
+    // ainda dentro da transação (não commitada).
+    const { release, isLocked, held } = holdInvoiceClaimAndWrite(
+      seed.id,
+      async (tx) => {
+        await tx.invoice.create({
+          data: seedData(
+            new Date("2020-05-15"),
+            "MONTHLY",
+            recurringGroupId,
+            proposalId,
+            contract.id,
+            client.id,
+          ),
+        });
+      },
+    );
+    await isLocked;
+
+    // "Proposal" (front-load real, materializeProposalYear) — sua 1ª
+    // tentativa de spawnNextOccurrence(seed) precisa esperar o MESMO lock
+    // de linha que o "cron" já segura.
+    const pendingProposal = materializeProposalYear(seed, undefined);
+
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    await held;
+    const createdByProposal = await pendingProposal;
+
+    // Só as 10 ocorrências que a Proposal REALMENTE criou (junho..março) —
+    // maio (existing, criada pelo "cron") nunca conta como dela.
+    expect(createdByProposal).toBe(10);
+
+    const allForGroup = await prisma.invoice.findMany({
+      where: { recurringGroupId },
+      orderBy: { dueDate: "asc" },
+    });
+    // Semente + 11 ocorrências (12 meses completos) — nenhuma perdida por
+    // causa da corrida no 1º spawn.
+    expect(allForGroup).toHaveLength(12);
+
+    const dueDates = allForGroup.map((i) =>
+      i.dueDate.toISOString().slice(0, 10),
+    );
+    expect(dueDates).toEqual([
+      "2020-04-15",
+      "2020-05-15",
+      "2020-06-15",
+      "2020-07-15",
+      "2020-08-15",
+      "2020-09-15",
+      "2020-10-15",
+      "2020-11-15",
+      "2020-12-15",
+      "2021-01-15",
+      "2021-02-15",
+      "2021-03-15",
+    ]);
+    // Nenhuma dueDate duplicada.
+    expect(new Set(dueDates).size).toBe(dueDates.length);
+    for (const inv of allForGroup) {
+      expect(inv.recurringGroupId).toBe(recurringGroupId);
+    }
+    // Só a ÚLTIMA (março/2021) continua recurringSpawned=false — todas as
+    // outras (inclusive a maio, criada pelo "cron") já têm sucessor.
+    expect(allForGroup.slice(0, 11).every((i) => i.recurringSpawned)).toBe(
+      true,
+    );
+    expect(allForGroup[11].recurringSpawned).toBe(false);
+  });
+
+  it("8. PROPOSAL ganha o claim do primeiro seed — materializeThroughYearEnd (cron) perde essa 1ª tentativa mas CONTINUA a cadeia até o fim do ano civil, sem duplicar nem perder ocorrência", async () => {
+    const client = await createTestClient();
+    const contract = await createTestSignedContract(client.id);
+    const proposalId = randomUUID();
+    const recurringGroupId = randomUUID();
+
+    const seed = await prisma.invoice.create({
+      data: seedData(
+        new Date("2020-04-15"),
+        "MONTHLY",
+        recurringGroupId,
+        proposalId,
+        contract.id,
+        client.id,
+      ),
+    });
+    createdRecurringGroupIds.push(recurringGroupId);
+
+    // "Proposal" vence o claim do 1º spawn (abril → maio) e cria de
+    // verdade, ainda dentro da transação (não commitada).
+    const { release, isLocked, held } = holdInvoiceClaimAndWrite(
+      seed.id,
+      async (tx) => {
+        await tx.invoice.create({
+          data: seedData(
+            new Date("2020-05-15"),
+            "MONTHLY",
+            recurringGroupId,
+            proposalId,
+            contract.id,
+            client.id,
+          ),
+        });
+      },
+    );
+    await isLocked;
+
+    // "cron" (generateRecurringInvoices real) — sua seleção (findMany) roda
+    // ANTES do commit acima (só vê o seed original, ainda elegível), e sua
+    // 1ª tentativa de spawnNextOccurrence espera o MESMO lock de linha.
+    const pendingCron = generateRecurringInvoices(undefined, SPACE);
+
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    await held;
+    const createdByCron = await pendingCron;
+
+    // Só as 7 ocorrências que o cron REALMENTE criou (junho..dezembro) —
+    // maio (existing, criada pela "Proposal") nunca conta como dele.
+    expect(createdByCron).toBe(7);
+
+    const allForGroup = await prisma.invoice.findMany({
+      where: { recurringGroupId },
+      orderBy: { dueDate: "asc" },
+    });
+    // Semente + 8 ocorrências até dezembro/2020 (materializeThroughYearEnd
+    // para no fim do ano civil, nunca nos 12 meses corridos) — nenhuma
+    // perdida nem duplicada por causa da corrida no 1º spawn.
+    const dueDates = allForGroup.map((i) =>
+      i.dueDate.toISOString().slice(0, 10),
+    );
+    expect(dueDates).toEqual([
+      "2020-04-15",
+      "2020-05-15",
+      "2020-06-15",
+      "2020-07-15",
+      "2020-08-15",
+      "2020-09-15",
+      "2020-10-15",
+      "2020-11-15",
+      "2020-12-15",
+    ]);
+    expect(new Set(dueDates).size).toBe(dueDates.length);
+    for (const inv of allForGroup) {
+      expect(inv.recurringGroupId).toBe(recurringGroupId);
+    }
+    expect(allForGroup.slice(0, 8).every((i) => i.recurringSpawned)).toBe(true);
+    expect(allForGroup[8].recurringSpawned).toBe(false);
+  });
+
+  it("9. cadência TRIMESTRAL atravessando o ano: cron ganha o 1º claim, Proposal continua — 4 ocorrências no ciclo anual, sem duplicar", async () => {
+    const client = await createTestClient();
+    const contract = await createTestSignedContract(client.id);
+    const proposalId = randomUUID();
+    const recurringGroupId = randomUUID();
+
+    const seed = await prisma.invoice.create({
+      data: seedData(
+        new Date("2020-10-15"),
+        "QUARTERLY",
+        recurringGroupId,
+        proposalId,
+        contract.id,
+        client.id,
+      ),
+    });
+    createdRecurringGroupIds.push(recurringGroupId);
+
+    const { release, isLocked, held } = holdInvoiceClaimAndWrite(
+      seed.id,
+      async (tx) => {
+        await tx.invoice.create({
+          data: seedData(
+            new Date("2021-01-15"),
+            "QUARTERLY",
+            recurringGroupId,
+            proposalId,
+            contract.id,
+            client.id,
+          ),
+        });
+      },
+    );
+    await isLocked;
+
+    const pendingProposal = materializeProposalYear(seed, undefined);
+
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    await held;
+    const createdByProposal = await pendingProposal;
+
+    // Proposal só cria abril/2021 e julho/2021 — janeiro/2021 já existia
+    // (criada pelo "cron").
+    expect(createdByProposal).toBe(2);
+
+    const allForGroup = await prisma.invoice.findMany({
+      where: { recurringGroupId },
+      orderBy: { dueDate: "asc" },
+    });
+    const dueDates = allForGroup.map((i) =>
+      i.dueDate.toISOString().slice(0, 10),
+    );
+    expect(dueDates).toEqual([
+      "2020-10-15",
+      "2021-01-15",
+      "2021-04-15",
+      "2021-07-15",
+    ]);
+    expect(new Set(dueDates).size).toBe(4);
+    for (const inv of allForGroup) {
+      expect(inv.recurringGroupId).toBe(recurringGroupId);
+    }
+    expect(allForGroup.slice(0, 3).every((i) => i.recurringSpawned)).toBe(true);
+    expect(allForGroup[3].recurringSpawned).toBe(false);
   });
 });

@@ -345,9 +345,23 @@ export async function softDeleteInvoice(id: string): Promise<void> {
   }
 }
 
-/** Resultado de `spawnNextOccurrence` — `created:false` quando outro worker
- *  já reivindicou este seed (nunca um erro, um no-op esperado sob corrida). */
-type SpawnResult = { created: false } | { created: true; invoice: Invoice };
+/**
+ * Resultado de `spawnNextOccurrence`:
+ * - `created`: esta chamada venceu o claim e criou o sucessor agora.
+ * - `existing`: outro worker venceu o claim ANTES e já criou o sucessor
+ *   (identificado com segurança, nunca "o mais recente" — ver comentário
+ *   da função); quem perde a corrida ainda PRECISA continuar a cadeia a
+ *   partir dele, nunca parar como se nada tivesse acontecido (hotfix pós-
+ *   #279 — a versão anterior tratava "perdeu o claim" e "nunca mais tem o
+ *   que fazer" como a mesma coisa, cortando o front-load/materialização
+ *   pela metade sempre que perdia UMA corrida no meio do caminho).
+ * - `not_applicable`: o seed deixou de ser elegível de verdade (cancelado,
+ *   deixou de ser recorrente, ou foi apagado) — aí sim a cadeia para.
+ */
+type SpawnResult =
+  | { kind: "created"; invoice: Invoice }
+  | { kind: "existing"; invoice: Invoice }
+  | { kind: "not_applicable" };
 
 /**
  * Cria a próxima ocorrência de `inv` (clona os campos, avança `dueDate`
@@ -365,10 +379,21 @@ type SpawnResult = { created: false } | { created: true; invoice: Invoice };
  * de `claimContractSignature`/`claimProposalSent`) revalidando as MESMAS
  * regras da seleção original (recurring/status/tenant/space/not-deleted) —
  * nunca confia no objeto `inv` lido ANTES da transação como autoridade.
- * Só quem vence o claim (`count===1`) recarrega o seed FRESCO sob a
- * transação (cadência/valor/descrição podem ter mudado entre a leitura
- * original e agora) e cria a próxima ocorrência a partir dele. Se o
- * `create` falhar por qualquer motivo, a transação inteira reverte —
+ *
+ * Hotfix pós-#279: perder o claim NÃO significa "nada a fazer" — significa
+ * "outro worker pode já ter criado o sucessor, e quem chamou (front-load de
+ * uma Proposta nova, ou o cron mensal) ainda precisa da cadeia completa pra
+ * continuar a partir dele". Por isso, ao perder, relê o seed fresco: se
+ * ainda está elegível mas já `recurringSpawned`, resolve o sucessor EXATO
+ * (nunca "o mais recente") por `recurringGroupId` + a `dueDate` esperada
+ * (`addMonths(fresh.dueDate, monthsForCadence(fresh.recurrenceCadence))`,
+ * a MESMA conta que quem venceu usou pra criar) — exatamente 1 resultado
+ * esperado; 0 ou mais de 1 é estado inconsistente, nunca "escolhe
+ * arbitrariamente": falha fechado com erro observável. Só quando o seed
+ * genuinamente deixou de ser elegível (cancelado, não-recorrente, ou
+ * apagado) é que a cadeia realmente para (`not_applicable`).
+ *
+ * Se o `create` falhar por qualquer motivo, a transação inteira reverte —
  * `recurringSpawned` volta a `false` (nunca fica "meio feito").
  *
  * `proposalId` é copiado igual a `contractId`/`recurringGroupId` — sem isso,
@@ -397,42 +422,105 @@ async function spawnNextOccurrence(
       },
       data: { recurringSpawned: true },
     });
-    if (claim.count !== 1) {
-      return { created: false };
+
+    if (claim.count === 1) {
+      // Recarrega sob a transação — a leitura que decide o QUE clonar
+      // nunca é o snapshot pré-transação.
+      const fresh = await tx.invoice.findUniqueOrThrow({
+        where: { id: inv.id },
+      });
+
+      const invoice = await tx.invoice.create({
+        data: {
+          tenantId: fresh.tenantId,
+          space: fresh.space,
+          clientId: fresh.clientId,
+          type: fresh.type,
+          description: fresh.description,
+          amount: fresh.amount,
+          dueDate: addMonths(
+            fresh.dueDate,
+            monthsForCadence(fresh.recurrenceCadence),
+          ),
+          status: "PENDING",
+          recurring: true,
+          recurringSpawned: false,
+          recurrenceCadence: fresh.recurrenceCadence,
+          recurringGroupId: fresh.recurringGroupId,
+          category: fresh.category,
+          notes: fresh.notes,
+          contractId: fresh.contractId,
+          proposalId: fresh.proposalId,
+          lineType: fresh.lineType,
+          createdById: userId ?? fresh.createdById,
+        },
+      });
+      return { kind: "created", invoice };
     }
 
-    // Recarrega sob a transação — a leitura que decide o QUE clonar nunca
-    // é o snapshot pré-transação.
-    const fresh = await tx.invoice.findUniqueOrThrow({
-      where: { id: inv.id },
+    // Perdeu o claim — nunca assume por que sozinho. Relê o seed fresco
+    // pra decidir entre "outro worker já criou o sucessor" (existing) e
+    // "isto genuinamente não se aplica mais" (not_applicable).
+    const fresh = await tx.invoice.findFirst({
+      where: { id: inv.id, tenantId: inv.tenantId, space: inv.space },
     });
+    if (
+      !fresh ||
+      fresh.deletedAt ||
+      !fresh.recurring ||
+      fresh.status === "CANCELLED"
+    ) {
+      return { kind: "not_applicable" };
+    }
+    if (!fresh.recurringSpawned) {
+      // O claim falhou mas o seed continua elegível E ainda não marcado
+      // como gerado — não bate com nenhuma explicação segura (nem "outro
+      // worker venceu", nem "não se aplica mais"). Nunca finge sucesso.
+      throw new Error(
+        `spawnNextOccurrence: claim falhou pro seed ${inv.id}, mas o estado fresco não explica por quê (recurringSpawned ainda false, elegível). Estado inconsistente — falha fechado.`,
+      );
+    }
 
-    const invoice = await tx.invoice.create({
-      data: {
+    // Outro worker venceu — resolve o sucessor EXATO que ele criou, nunca
+    // "o mais recente". A dueDate esperada é a MESMA conta que
+    // `spawnNextOccurrence` usa pra criar (acima) — se o vencedor seguiu a
+    // mesma regra (sempre segue, é a única função que cria sucessores),
+    // bate exatamente.
+    if (!fresh.recurringGroupId) {
+      throw new Error(
+        `spawnNextOccurrence: seed ${fresh.id} perdeu o claim mas não tem recurringGroupId — impossível localizar o sucessor com segurança. Falha fechado.`,
+      );
+    }
+    const expectedDueDate = addMonths(
+      fresh.dueDate,
+      monthsForCadence(fresh.recurrenceCadence),
+    );
+    const candidates = await tx.invoice.findMany({
+      where: {
         tenantId: fresh.tenantId,
         space: fresh.space,
-        clientId: fresh.clientId,
-        type: fresh.type,
-        description: fresh.description,
-        amount: fresh.amount,
-        dueDate: addMonths(
-          fresh.dueDate,
-          monthsForCadence(fresh.recurrenceCadence),
-        ),
-        status: "PENDING",
-        recurring: true,
-        recurringSpawned: false,
-        recurrenceCadence: fresh.recurrenceCadence,
         recurringGroupId: fresh.recurringGroupId,
-        category: fresh.category,
-        notes: fresh.notes,
-        contractId: fresh.contractId,
+        dueDate: expectedDueDate,
+        deletedAt: null,
+        // Reforço de consistência (nunca o critério primário): um sucessor
+        // de verdade sempre copia estes campos do seed, idênticos.
         proposalId: fresh.proposalId,
+        contractId: fresh.contractId,
         lineType: fresh.lineType,
-        createdById: userId ?? fresh.createdById,
+        type: fresh.type,
       },
     });
-    return { created: true, invoice };
+    if (candidates.length === 1) {
+      return { kind: "existing", invoice: candidates[0] };
+    }
+    if (candidates.length === 0) {
+      throw new Error(
+        `spawnNextOccurrence: seed ${fresh.id} perdeu o claim (recurringSpawned já true) mas nenhum sucessor foi encontrado em ${expectedDueDate.toISOString()} — estado inconsistente. Falha fechado, nunca finge sucesso.`,
+      );
+    }
+    throw new Error(
+      `spawnNextOccurrence: seed ${fresh.id} tem ${candidates.length} sucessores candidatos em ${expectedDueDate.toISOString()} — duplicação ou inconsistência histórica. Falha fechado, nunca escolhe arbitrariamente.`,
+    );
   });
 }
 
@@ -458,12 +546,13 @@ async function materializeThroughYearEnd(
     const nextDue = addMonths(current.dueDate, months);
     if (nextDue.getUTCFullYear() > year) break;
     const result = await spawnNextOccurrence(current, userId);
-    // PR9A: outro worker já reivindicou este seed (corrida real) — nunca
-    // continua a cadeia por cima de um trabalho que já está em andamento
-    // em outro lugar.
-    if (!result.created) break;
+    // Hotfix pós-#279: "existing" (outro worker já criou o sucessor) TAMBÉM
+    // avança a cadeia — o índice do loop representa a progressão da
+    // ocorrência no calendário, não quantas ESTE worker criou. Só
+    // "not_applicable" (seed genuinamente não elegível mais) para de vez.
+    if (result.kind === "not_applicable") break;
     current = result.invoice;
-    count++;
+    if (result.kind === "created") count++;
   }
   return count;
 }
@@ -477,8 +566,13 @@ async function materializeThroughYearEnd(
  * semente + 3); anual → só a semente. A última ocorrência gerada fica com
  * `recurringSpawned: false`, então o motor existente (`generateRecurringInvoices`)
  * continua a cadeia pros anos seguintes, na mesma cadência.
+ *
+ * Exportada (hotfix pós-#279) só pra permitir teste determinístico de
+ * concorrência real (barreira de transação — nunca `Promise.all`
+ * aleatório) contra `generateRecurringInvoices`; nenhum outro chamador de
+ * produção usa isto fora de `createInvoice`.
  */
-async function materializeProposalYear(
+export async function materializeProposalYear(
   seed: Invoice,
   userId?: string,
 ): Promise<number> {
@@ -488,9 +582,12 @@ async function materializeProposalYear(
   let count = 0;
   for (let i = 1; i < occurrencesPerYear; i++) {
     const result = await spawnNextOccurrence(current, userId);
-    if (!result.created) break; // PR9A: outro worker já reivindicou o seed.
+    // Hotfix pós-#279: mesma regra de materializeThroughYearEnd — "existing"
+    // avança a cadeia sem contar como criada por ESTE worker; só
+    // "not_applicable" interrompe o front-load antes dos 12 meses completos.
+    if (result.kind === "not_applicable") break;
     current = result.invoice;
-    count++;
+    if (result.kind === "created") count++;
   }
   return count;
 }

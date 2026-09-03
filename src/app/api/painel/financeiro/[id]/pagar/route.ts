@@ -11,9 +11,11 @@ type Params = { params: Promise<{ id: string }> };
 /** POST /api/painel/financeiro/[id]/pagar — marca o lançamento como pago. */
 export async function POST(_req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    // PR9B: user.id é o ator persistido na trilha (invoice.paid_manually) —
+    // sempre resolvido da sessão aqui, nunca aceito do corpo da requisição.
+    const user = await requireAuth();
     const { id } = await params;
-    const invoice = await markPaid(id);
+    const invoice = await markPaid(id, user.id);
     return NextResponse.json({ invoice });
   } catch (error) {
     return handleApiError(error);

@@ -810,3 +810,303 @@ describe("hotfix pós-#283 — sem starvation, >50 registros (item 1/2/12)", () 
     expect(dealsAfter.every((d) => d.stage === "WON")).toBe(true);
   });
 });
+
+describe("hotfix pós-#284 — PENDING tem que significar REPARÁVEL (item 6/11)", () => {
+  it("55 Proposals recorrentes ACCEPTED unresolved (cliente sem e-mail/CPF-CNPJ) + 5 válidas depois: com limit << 55, o reconciliador atravessa as 55 unresolved e cria Contract SÓ nas 5 válidas, na MESMA execução", async () => {
+    const unresolvedCount = 55;
+    const validCount = 5;
+
+    const unresolvedClientIds = Array.from({ length: unresolvedCount }, () =>
+      randomUUID(),
+    );
+    const unresolvedProposalIds = unresolvedClientIds.map(() => randomUUID());
+    const validClientIds = Array.from({ length: validCount }, () =>
+      randomUUID(),
+    );
+    const validProposalIds = validClientIds.map(() => randomUUID());
+
+    // Clientes SEM e-mail válido e SEM CPF/CNPJ — os dois pré-requisitos
+    // que `assertClientDataReadyForContract`/`isValidContractEmail`
+    // exigem pra gerar contrato. Nenhum dos dois nunca vai se resolver
+    // sozinho — são o caso `unresolved` central deste hotfix.
+    await prisma.client.createMany({
+      data: unresolvedClientIds.map((id) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        companyName: `Cliente unresolved (starvation) ${id}`,
+        email: null,
+        personType: null,
+        cpfCnpj: null,
+      })),
+    });
+    await prisma.client.createMany({
+      data: validClientIds.map((id) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        companyName: `Cliente válido (starvation) ${id}`,
+        email: `valido-${id}@example.com`,
+        personType: "PJ",
+        cpfCnpj: "00000000000191",
+      })),
+    });
+    createdClientIds.push(...unresolvedClientIds, ...validClientIds);
+
+    const makeRecurringItem = (): Prisma.InputJsonValue =>
+      [
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Serviço de teste (starvation unresolved)",
+          price: 200,
+          billingType: "RECURRING",
+        } satisfies ProposalItem,
+      ] as unknown as Prisma.InputJsonValue;
+
+    await prisma.proposal.createMany({
+      data: unresolvedProposalIds.map((id, i) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: unresolvedClientIds[i],
+        shareToken: randomUUID(),
+        title: `Proposta unresolved ${id}`,
+        items: makeRecurringItem(),
+        total: 200,
+        status: "ACCEPTED" as const,
+      })),
+    });
+    await prisma.proposal.createMany({
+      data: validProposalIds.map((id, i) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: validClientIds[i],
+        shareToken: randomUUID(),
+        title: `Proposta válida ${id}`,
+        items: makeRecurringItem(),
+        total: 200,
+        status: "ACCEPTED" as const,
+      })),
+    });
+    createdProposalIds.push(...unresolvedProposalIds, ...validProposalIds);
+
+    // Backdate as 55 unresolved — determinístico, garante que ordenam
+    // ANTES das 5 válidas no keyset (updatedAt ASC, id ASC).
+    await prisma.$executeRawUnsafe(
+      `UPDATE "Proposal" SET "updatedAt" = NOW() - INTERVAL '1 hour' WHERE id = ANY($1::text[])`,
+      unresolvedProposalIds,
+    );
+
+    // `limit` bem menor que as 55 unresolved (prova que o bug antigo —
+    // `take(limit)` cru, sem triagem — teria zerado o repair aqui), mas
+    // com folga sobre as 5 válidas: sob paralelismo de arquivos de teste
+    // (Postgres de dev compartilhado), outra Proposal recorrente
+    // genuinamente reparável de OUTRO arquivo pode ocupar 1-2 vagas do
+    // mesmo scan tenant+space — a folga evita que isso empurre alguma das
+    // 5 válidas DESTE teste pra fora do lote nesta execução.
+    const summary = await reconcileAcceptedProposals({
+      space: SPACE,
+      limit: 20,
+    });
+    expect(summary.scanned).toBeGreaterThanOrEqual(
+      unresolvedCount + validCount,
+    );
+    // As 55 unresolved nunca "somem" — cada uma conta failed exatamente 1x
+    // durante o próprio scan (preflight), nunca escondidas atrás do limit.
+    expect(summary.failed).toBeGreaterThanOrEqual(unresolvedCount);
+    expect(summary.repaired).toBeGreaterThanOrEqual(validCount);
+
+    const unresolvedContracts = await prisma.contract.findMany({
+      where: { proposalId: { in: unresolvedProposalIds } },
+    });
+    expect(unresolvedContracts).toHaveLength(0);
+
+    const validContracts = await prisma.contract.findMany({
+      where: { proposalId: { in: validProposalIds } },
+    });
+    expect(validContracts).toHaveLength(5);
+
+    // Zero e-mail pras inválidas: `unresolvedContracts` vazio acima já
+    // prova isso estruturalmente — `generateAndSendContractForAccepted`
+    // só chama `sendContract`/`sendEmail` depois de `createContractWithOutcome`
+    // ter criado o Contract (nunca acontece pras 55 sem e-mail/CPF-CNPJ).
+    expect(sendEmailMock).toHaveBeenCalled();
+  });
+
+  it("55 Proposals com financial gate incompleto (2ª cobrança inicial PENDING ou CANCELLED) + 3 depois com gate completo: com limit=5, o reconciliador financeiro alcança e ganha as 3, nunca as 55 bloqueadas", async () => {
+    const blockedCount = 55;
+    const eligibleCount = 3;
+
+    const blockedClientId = (await createTestClient()).id;
+    const blockedDealIds = Array.from({ length: blockedCount }, () =>
+      randomUUID(),
+    );
+    const blockedProposalIds = blockedDealIds.map(() => randomUUID());
+    const blockedPaidInvoiceIds = blockedDealIds.map(() => randomUUID());
+    const blockedSecondInvoiceIds = blockedDealIds.map(() => randomUUID());
+
+    await prisma.deal.createMany({
+      data: blockedDealIds.map((id) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: `Deal bloqueado (starvation financeira) ${id}`,
+        clientId: blockedClientId,
+        stage: "PROPOSAL_SENT" as const,
+      })),
+    });
+    createdDealIds.push(...blockedDealIds);
+
+    const makeItem = (): Prisma.InputJsonValue =>
+      [
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Serviço de teste (starvation financeira)",
+          price: 300,
+          billingType: "ONE_TIME",
+        } satisfies ProposalItem,
+      ] as unknown as Prisma.InputJsonValue;
+
+    await prisma.proposal.createMany({
+      data: blockedProposalIds.map((id, i) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: blockedClientId,
+        dealId: blockedDealIds[i],
+        shareToken: randomUUID(),
+        title: `Proposta bloqueada ${id}`,
+        items: makeItem(),
+        total: 300,
+        status: "ACCEPTED" as const,
+      })),
+    });
+    createdProposalIds.push(...blockedProposalIds);
+
+    // A 1ª cobrança inicial de cada uma está PAID (é o que a torna
+    // candidata na semente do scan) — a 2ª alterna PENDING/CANCELLED
+    // (item 11: testar os dois), deixando o gate genuinamente incompleto.
+    await prisma.invoice.createMany({
+      data: blockedPaidInvoiceIds.map((id, i) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: blockedClientId,
+        proposalId: blockedProposalIds[i],
+        type: "RECEIVABLE" as const,
+        description: "Cobrança inicial paga (starvation financeira)",
+        amount: 150,
+        dueDate: new Date(),
+        status: "PAID" as const,
+        paidAt: new Date(),
+        shareToken: randomUUID(),
+        isInitialCharge: true,
+      })),
+    });
+    await prisma.invoice.createMany({
+      data: blockedSecondInvoiceIds.map((id, i) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: blockedClientId,
+        proposalId: blockedProposalIds[i],
+        type: "RECEIVABLE" as const,
+        description:
+          "2ª cobrança inicial ainda não paga (starvation financeira)",
+        amount: 150,
+        dueDate: new Date(),
+        status: i % 2 === 0 ? ("PENDING" as const) : ("CANCELLED" as const),
+        shareToken: randomUUID(),
+        isInitialCharge: true,
+      })),
+    });
+    createdInvoiceIds.push(
+      ...blockedPaidInvoiceIds,
+      ...blockedSecondInvoiceIds,
+    );
+
+    // Backdate as invoices PAID bloqueadas — determinístico, garante que
+    // ordenam ANTES das 3 elegíveis no keyset da semente do scan.
+    await prisma.$executeRawUnsafe(
+      `UPDATE "Invoice" SET "updatedAt" = NOW() - INTERVAL '1 hour' WHERE id = ANY($1::text[])`,
+      blockedPaidInvoiceIds,
+    );
+
+    const eligibleClientId = (await createTestClient()).id;
+    const eligibleDealIds = Array.from({ length: eligibleCount }, () =>
+      randomUUID(),
+    );
+    const eligibleProposalIds = eligibleDealIds.map(() => randomUUID());
+    const eligibleInvoiceIds = eligibleDealIds.map(() => randomUUID());
+
+    await prisma.deal.createMany({
+      data: eligibleDealIds.map((id) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: `Deal elegível (starvation financeira) ${id}`,
+        clientId: eligibleClientId,
+        stage: "PROPOSAL_SENT" as const,
+      })),
+    });
+    createdDealIds.push(...eligibleDealIds);
+
+    await prisma.proposal.createMany({
+      data: eligibleProposalIds.map((id, i) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: eligibleClientId,
+        dealId: eligibleDealIds[i],
+        shareToken: randomUUID(),
+        title: `Proposta elegível ${id}`,
+        items: makeItem(),
+        total: 300,
+        status: "ACCEPTED" as const,
+      })),
+    });
+    createdProposalIds.push(...eligibleProposalIds);
+
+    await prisma.invoice.createMany({
+      data: eligibleInvoiceIds.map((id, i) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: eligibleClientId,
+        proposalId: eligibleProposalIds[i],
+        type: "RECEIVABLE" as const,
+        description: "Cobrança inicial paga (elegível)",
+        amount: 300,
+        dueDate: new Date(),
+        status: "PAID" as const,
+        paidAt: new Date(),
+        shareToken: randomUUID(),
+        isInitialCharge: true,
+      })),
+    });
+    createdInvoiceIds.push(...eligibleInvoiceIds);
+
+    const summary = await reconcilePaidInitialCharges({
+      space: SPACE,
+      limit: 5,
+    });
+    expect(summary.scanned).toBeGreaterThanOrEqual(
+      blockedCount + eligibleCount,
+    );
+
+    const blockedDealsAfter = await prisma.deal.findMany({
+      where: { id: { in: blockedDealIds } },
+      select: { stage: true },
+    });
+    expect(blockedDealsAfter.every((d) => d.stage !== "WON")).toBe(true);
+
+    const eligibleDealsAfter = await prisma.deal.findMany({
+      where: { id: { in: eligibleDealIds } },
+      select: { stage: true },
+    });
+    expect(eligibleDealsAfter.every((d) => d.stage === "WON")).toBe(true);
+  });
+});

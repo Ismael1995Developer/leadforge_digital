@@ -6,7 +6,7 @@
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
 import type { Contract, ContractStatus, Prisma } from "@prisma/client";
-import { NotFoundError, BadRequestError } from "@/lib/api";
+import { NotFoundError, BadRequestError, ForbiddenError } from "@/lib/api";
 import {
   canTransition,
   computeSignatureDeadline,
@@ -28,10 +28,10 @@ import {
   syncInvoicesForSignedContract,
 } from "@/lib/propostas/repository";
 import { ProposalNotInExpectedStatusError } from "@/lib/propostas/status";
-import type { ProposalItem } from "@/lib/propostas/types";
+import type { ProposalItem, ProposalPanelDTO } from "@/lib/propostas/types";
 import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
 import { getClient } from "@/lib/clientes/repository";
-import { assertClientNotBlocked } from "@/lib/clientes/blocking";
+import type { ClientDTO } from "@/lib/clientes/types";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { buildContractContent } from "./template";
 import { renderTemplate } from "./template-render";
@@ -208,15 +208,32 @@ async function acquireContractCreateLock(
  * `ProposalNotInExpectedStatusError` (propostas/status.ts, compartilhada
  * com o gate equivalente de `syncProposalInvoice`) e NUNCA cria o Contract.
  */
-export async function createContractWithOutcome(
-  input: ContractCreateInput,
-  userId?: string,
-  spaceOverride?: SpaceId,
-): Promise<{ contract: ContractDTO; created: boolean }> {
-  const space = spaceOverride ?? (await getActiveSpaceId());
+/**
+ * Hotfix pós-#284 (item 2): extraído de `createContractWithOutcome` pra
+ * virar a ÚNICA fonte de verdade sobre "esta Proposal está pronta pra
+ * gerar contrato?" — reaproveitada tal e qual pelo classificador read-only
+ * do reconciliador (`comercial/reconciliacao.ts`), nunca uma validação
+ * paralela que possa divergir. Lança exatamente o que
+ * `createContractWithOutcome` já lançava pra cada caso; quem só quer
+ * classificar (sem criar nada) chama isto dentro de um try/catch.
+ */
+export type ProposalReadyForContractInput = Pick<
+  ProposalPanelDTO,
+  | "status"
+  | "clientId"
+  | "billingPlanVersion"
+  | "contractTermMonths"
+  | "recurringCadenceMonths"
+  | "setupInstallmentCount"
+  | "setupInstallmentCadenceMonths"
+  | "commercialTermsSnapshot"
+  | "items"
+  | "discount"
+>;
 
-  const proposal = await getProposal(input.proposalId, spaceOverride);
-  if (!proposal) throw new NotFoundError("Proposta não encontrada");
+export function assertProposalReadyForContract(
+  proposal: ProposalReadyForContractInput,
+) {
   if (proposal.status !== "ACCEPTED") {
     // Hotfix pós-#283 (item 3/9): MESMA classe de erro da releitura sob
     // lock mais abaixo — esta é só a checagem RÁPIDA (fora do lock, antes
@@ -229,19 +246,71 @@ export async function createContractWithOutcome(
   if (!proposal.clientId) {
     throw new BadRequestError("Essa proposta não tem cliente vinculado");
   }
-  const billingPlan =
-    proposal.billingPlanVersion === 2
-      ? validateProposalBillingPlanState({
-          billingPlanVersion: proposal.billingPlanVersion,
-          contractTermMonths: proposal.contractTermMonths,
-          recurringCadenceMonths: proposal.recurringCadenceMonths,
-          setupInstallmentCount: proposal.setupInstallmentCount,
-          setupInstallmentCadenceMonths: proposal.setupInstallmentCadenceMonths,
-          commercialTermsSnapshot: proposal.commercialTermsSnapshot,
-          items: proposal.items,
-          discountPercent: proposal.discount,
-        })
-      : null;
+  return proposal.billingPlanVersion === 2
+    ? validateProposalBillingPlanState({
+        billingPlanVersion: proposal.billingPlanVersion,
+        contractTermMonths: proposal.contractTermMonths,
+        recurringCadenceMonths: proposal.recurringCadenceMonths,
+        setupInstallmentCount: proposal.setupInstallmentCount,
+        setupInstallmentCadenceMonths: proposal.setupInstallmentCadenceMonths,
+        commercialTermsSnapshot: proposal.commercialTermsSnapshot,
+        items: proposal.items,
+        discountPercent: proposal.discount,
+      })
+    : null;
+}
+
+/**
+ * Hotfix pós-#284 (item 2): mesma extração, pro lado do Client — bloqueio,
+ * existência, e dados obrigatórios pro contrato (personType/cpfCnpj).
+ * Assim como `assertProposalReadyForContract`, é a MESMA função chamada
+ * pela criação real e pelo classificador read-only.
+ */
+/**
+ * Hotfix pós-#284 (item 2/13): checagens de CAMPO puras, sem acesso a
+ * banco — extraídas pra serem chamadas tanto sobre um `ClientDTO` já
+ * buscado (caminho real, um cliente por chamada) quanto sobre uma linha
+ * de `Client` pré-buscada EM BATCH pelo classificador do reconciliador
+ * (item 13: sem N+1 — nunca um `getClient`/`assertClientNotBlocked` por
+ * Proposal candidata numa página inteira).
+ */
+export function assertClientDataReadyForContract(client: {
+  personType: string | null;
+  cpfCnpj: string | null;
+  billingBlocked: boolean;
+}): void {
+  if (client.billingBlocked) {
+    throw new ForbiddenError(
+      "Cliente bloqueado por inadimplência. Regularize as faturas em atraso antes de criar novos lançamentos.",
+    );
+  }
+  if (!client.personType || !client.cpfCnpj) {
+    throw new BadRequestError(
+      "Preencha o tipo de pessoa e o CPF/CNPJ do cliente antes de gerar o contrato",
+    );
+  }
+}
+
+export async function assertClientReadyForContract(
+  clientId: string,
+  space: SpaceId,
+): Promise<ClientDTO> {
+  const client = await getClient(clientId, space);
+  if (!client) throw new NotFoundError("Cliente não encontrado");
+  assertClientDataReadyForContract(client);
+  return client;
+}
+
+export async function createContractWithOutcome(
+  input: ContractCreateInput,
+  userId?: string,
+  spaceOverride?: SpaceId,
+): Promise<{ contract: ContractDTO; created: boolean }> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
+
+  const proposal = await getProposal(input.proposalId, spaceOverride);
+  if (!proposal) throw new NotFoundError("Proposta não encontrada");
+  const billingPlan = assertProposalReadyForContract(proposal);
 
   // Checagem RÁPIDA, fora do lock — evita o trabalho caro abaixo (render de
   // template, fetch de cliente/empresa) no caminho comum de retry onde o
@@ -262,15 +331,7 @@ export async function createContractWithOutcome(
     return { contract: toContractDTO(activeEarly), created: false };
   }
 
-  await assertClientNotBlocked(proposal.clientId);
-
-  const client = await getClient(proposal.clientId, space);
-  if (!client) throw new NotFoundError("Cliente não encontrado");
-  if (!client.personType || !client.cpfCnpj) {
-    throw new BadRequestError(
-      "Preencha o tipo de pessoa e o CPF/CNPJ do cliente antes de gerar o contrato",
-    );
-  }
+  const client = await assertClientReadyForContract(proposal.clientId!, space);
 
   const company = await getCompanyInfo();
   const startDate = new Date(`${input.startDate}T00:00:00`);

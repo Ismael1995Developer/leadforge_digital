@@ -2012,6 +2012,58 @@ export interface AdvanceDealAfterInitialChargeSettledInput {
  * `markDealWon` (inclusive sob concorrência — ver updateMany condicional
  * acima): seguro chamar de novo em replay de webhook ou reprocessamento.
  */
+/**
+ * Hotfix pós-#284 (item 7/8): a REGRA em si ("elegível pra WON = existe
+ * pelo menos 1 initial charge E todas estão PAID") vive só aqui — nunca
+ * reimplementada no reconciliador comercial (`comercial/reconciliacao.ts`),
+ * que precisa da MESMA condição pra classificar em BATCH (várias Proposals
+ * de uma vez) sem reconsultar o banco por Proposal.
+ */
+export function isInitialChargeGateEligible(
+  initialChargeStatuses: string[],
+): boolean {
+  return (
+    initialChargeStatuses.length > 0 &&
+    initialChargeStatuses.every((status) => status === "PAID")
+  );
+}
+
+export interface InitialChargeGateEvaluation {
+  eligibleForWon: boolean;
+  reason?: "no_initial_charge" | "charges_not_all_paid";
+}
+
+/**
+ * Hotfix pós-#284 (item 7/8): extraído de `advanceDealAfterInitialChargeSettled`
+ * pra ser a ÚNICA fonte de verdade sobre "esta Proposal já satisfez a
+ * obrigação inicial?" — read-only (nunca escreve `Deal.stage`), reutilizada
+ * tanto aqui quanto no classificador do reconciliador financeiro.
+ */
+export async function evaluateInitialChargeGate(params: {
+  tenantId: string;
+  space: string;
+  proposalId: string;
+}): Promise<InitialChargeGateEvaluation> {
+  const initialInvoices = await prisma.invoice.findMany({
+    where: {
+      tenantId: params.tenantId,
+      space: params.space,
+      proposalId: params.proposalId,
+      isInitialCharge: true,
+      deletedAt: null,
+      type: "RECEIVABLE",
+    },
+    select: { status: true },
+  });
+  if (initialInvoices.length === 0) {
+    return { eligibleForWon: false, reason: "no_initial_charge" };
+  }
+  if (!isInitialChargeGateEligible(initialInvoices.map((i) => i.status))) {
+    return { eligibleForWon: false, reason: "charges_not_all_paid" };
+  }
+  return { eligibleForWon: true };
+}
+
 export async function advanceDealAfterInitialChargeSettled(
   input: AdvanceDealAfterInitialChargeSettledInput,
 ): Promise<void> {
@@ -2023,19 +2075,8 @@ export async function advanceDealAfterInitialChargeSettled(
   });
   if (!proposal?.dealId) return;
 
-  const initialInvoices = await prisma.invoice.findMany({
-    where: {
-      tenantId,
-      space,
-      proposalId,
-      isInitialCharge: true,
-      deletedAt: null,
-      type: "RECEIVABLE",
-    },
-    select: { status: true },
-  });
-  if (initialInvoices.length === 0) return;
-  if (!initialInvoices.every((i) => i.status === "PAID")) return;
+  const gate = await evaluateInitialChargeGate({ tenantId, space, proposalId });
+  if (!gate.eligibleForWon) return;
 
   // Confirma o soft-FK antes de ganhar — Proposal.dealId não tem @relation,
   // então nada impede (a nível de banco) que aponte pra um Deal de outro

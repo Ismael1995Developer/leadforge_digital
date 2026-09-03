@@ -1311,6 +1311,34 @@ async function handleProposalAccepted(
     userId,
   });
 
+  const { contractWarning } = await ensureAcceptedProposalArtifacts(
+    dto,
+    space,
+    userId,
+  );
+  return contractWarning;
+}
+
+/**
+ * Hotfix PR9C (item 2/5) — extraído de `handleProposalAccepted` pra virar
+ * reentrante: recebe uma Proposal que JÁ está ACCEPTED e garante o artefato
+ * obrigatório (Contract recorrente, ou Invoice avulsa one-time) sem NUNCA
+ * alterar o status da Proposal nem repetir a automação/evento de aceite
+ * (`notifyProposalEvent`/`proposal.accepted` continuam só em
+ * `handleProposalAccepted`, na transição real). Chamar de novo pra uma
+ * Proposal cujo artefato já existe é sempre um no-op seguro — é isso que
+ * torna o pós-aceite reparável por retry manual (`acceptOrDeclineProposal`)
+ * ou pelo reconciliador em lote (`comercial/reconciliacao.ts`).
+ *
+ * `repaired` indica se este call efetivamente criou algo (útil só pra
+ * contabilidade do reconciliador) — `false` sempre que o artefato já
+ * existia e nada foi tocado.
+ */
+export async function ensureAcceptedProposalArtifacts(
+  dto: ProposalDTO,
+  space: SpaceId,
+  userId?: string,
+): Promise<{ repaired: boolean; contractWarning?: string }> {
   // Proposta SEM NENHUM item recorrente é AVULSA (decisão 2026-07-23): não
   // gera contrato — só a cobrança de 24h. O serviço é liberado (e as tarefas
   // de atividade criadas) quando essa cobrança é paga online no prazo, no
@@ -1320,23 +1348,45 @@ async function handleProposalAccepted(
   // contrato, nunca como Invoice avulsa separada; ver splitProposalAmounts).
   const recurring = hasAnyRecurringItem(dto.items);
 
-  let contractWarning: string | undefined;
   if (recurring) {
+    // Checagem ANTES de gerar/enviar: `createContract` já é idempotente
+    // (PR9A, nunca duplica a linha), mas `sendContract` NÃO checa se o
+    // contrato já foi enviado — chamar de novo sem esse pré-check
+    // reenviaria o e-mail a cada reconciliação/retry. Mesma condição
+    // "ativo" já usada em `createContract`.
+    const activeContract = await prisma.contract.findFirst({
+      where: {
+        tenantId: dto.tenantId,
+        space,
+        proposalId: dto.id,
+        deletedAt: null,
+        status: { in: ["DRAFT", "SENT", "SIGNED"] },
+      },
+      select: { id: true },
+    });
+    if (activeContract) return { repaired: false };
+
     // Recorrente/híbrido: gera e envia o contrato. NENHUMA fatura nasce
     // aqui — a cobrança só é liberada na assinatura (ver
     // contratos/repository.releaseBillingForSignedContract). Antes desta
     // regra, o aceite já criava as faturas de implantação/mensalidade, e o
     // cliente podia ser cobrado sem nunca ter assinado nada.
-    contractWarning = await generateAndSendContractForAccepted(
+    const contractWarning = await generateAndSendContractForAccepted(
       dto,
       space,
       userId,
     );
-  } else {
-    await syncProposalInvoice(dto, userId, undefined, space);
+    return { repaired: true, contractWarning };
   }
 
-  return contractWarning;
+  const hasInvoice = await prisma.invoice.findFirst({
+    where: { proposalId: dto.id, deletedAt: null },
+    select: { id: true },
+  });
+  if (hasInvoice) return { repaired: false };
+
+  await syncProposalInvoice(dto, userId, undefined, space);
+  return { repaired: true };
 }
 
 export async function updateProposal(
@@ -1349,6 +1399,31 @@ export async function updateProposal(
   const space = spaceOverride ?? (await getActiveSpaceId());
   const existing = await getProposal(id, space);
   if (!existing) throw new NotFoundError("Proposta não encontrada");
+
+  // Hotfix PR9C (item 1): o PATCH genérico do painel historicamente
+  // conseguia escrever ACCEPTED a partir de QUALQUER status — inclusive
+  // terminais, onde reabrir pra ACCEPTED reprocessaria cobrança/contrato de
+  // uma proposta morta. Bloqueia só as 4 origens terminais listadas pelo
+  // hotfix (REJECTED/EXPIRED/CANCELLED/COMPLETED) — de propósito NÃO usa o
+  // `canTransition` genérico aqui: esse continua reservado aos fluxos
+  // público/semi-automático (ver docstring de status.ts) e já exclui DRAFT,
+  // que é uma origem administrativa legítima e testada (ex.: aceite direto
+  // pelo painel sem passar por SENT). Nenhuma outra correção administrativa
+  // de status é restringida por este guard.
+  const BLOCKED_SOURCES_FOR_ACCEPTED: ProposalStatus[] = [
+    "REJECTED",
+    "EXPIRED",
+    "CANCELLED",
+    "COMPLETED",
+  ];
+  if (
+    input.status === "ACCEPTED" &&
+    BLOCKED_SOURCES_FOR_ACCEPTED.includes(existing.status)
+  ) {
+    throw new BadRequestError(
+      "Esta proposta não pode ser marcada como aceita a partir do status atual.",
+    );
+  }
 
   // PR 6 (achado do revisor automático, item P2): reatribuir `dealId` por
   // PATCH carregava o `isCurrent` antigo pro Deal de destino sem reconciliar
@@ -3050,26 +3125,25 @@ export async function acceptOrDeclineProposal(
   const targetStatus: ProposalStatus =
     action === "ACCEPT" ? "ACCEPTED" : "REJECTED";
   if (!canTransition(proposal.status, targetStatus)) {
-    // Retry seguro (Fase 4.3B, item avulso): a proposta já está ACCEPTED,
-    // mas se a criação da fatura falhou na tentativa anterior (ver
-    // syncProposalInvoice, chamada sem proteção contra exceção), o estado
-    // não pode ficar irrecuperável — uma nova tentativa de aceite completa
-    // só o que faltou, sem reprocessar aprovação/CRM/eventos (já rodaram,
-    // ou são idempotentes e não precisam repetir).
+    // Retry seguro (Fase 4.3B, item avulso; PR9C item 5 só trocou a chamada
+    // interna por `ensureAcceptedProposalArtifacts`, mesmo comportamento):
+    // a proposta já está ACCEPTED, mas se a criação da Invoice avulsa falhou
+    // na tentativa anterior, o estado não pode ficar irrecuperável — um
+    // novo clique no link completa só o que faltou, sem reprocessar
+    // aprovação/CRM/eventos (já rodaram, ou são idempotentes). Escopo
+    // continua só ONE_TIME de propósito (PR9A, teste 8): o recorrente
+    // concorrente precisa que a 2ª chamada REJEITE (defesa em profundidade
+    // com o `contract-create` lock) — reparar um Contract recorrente
+    // faltante é papel do reconciliador em lote
+    // (`comercial/reconciliacao.ts`), nunca do 2º clique no link público.
     if (
       action === "ACCEPT" &&
       proposal.status === "ACCEPTED" &&
       !hasAnyRecurringItem(proposal.items)
     ) {
-      const hasInvoice = await prisma.invoice.findFirst({
-        where: { proposalId: proposal.id, deletedAt: null },
-        select: { id: true },
-      });
-      if (!hasInvoice) {
-        const space = isSpaceId(proposal.space) ? proposal.space : "marketing";
-        await syncProposalInvoice(proposal, undefined, undefined, space);
-        return proposal;
-      }
+      const space = isSpaceId(proposal.space) ? proposal.space : "marketing";
+      const result = await ensureAcceptedProposalArtifacts(proposal, space);
+      if (result.repaired) return proposal;
     }
     throw new BadRequestError(
       proposal.status === "EXPIRED"

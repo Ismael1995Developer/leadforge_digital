@@ -64,6 +64,7 @@ import {
   type InvoiceSettlementPayment,
 } from "./repository";
 import { resolveInvoiceCheckout } from "./gate";
+import { markPaid } from "@/lib/financeiro/repository";
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -403,7 +404,7 @@ describe("settleInvoiceFromApprovedPayment — validação e concorrência", () 
     ).toBe("PENDING");
   });
 
-  it("webhook duplicado e polling concorrente não duplicam a baixa nem os efeitos", async () => {
+  it("webhook duplicado e polling concorrente não duplicam a BAIXA (status/paidAt/paymentId 1x), mas cada tentativa REEXECUTA a orquestração pós-pagamento com segurança (PR9B, item 6)", async () => {
     const client = await createTestClient();
     const proposal = await createTestProposal(client.id);
     const invoice = await createTestInvoice({
@@ -422,7 +423,23 @@ describe("settleInvoiceFromApprovedPayment — validação e concorrência", () 
 
     expect(results).toEqual([true, true]);
     expect(replay).toBe(true);
-    expect(activateMock).toHaveBeenCalledTimes(1);
+
+    const finalInvoice = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(finalInvoice.status).toBe("PAID");
+    expect(finalInvoice.paymentId).toBe(payment.id);
+
+    // PR9B (item 6): replay/corrida perdida NÃO é mais um no-op silencioso —
+    // reexecuta a orquestração pós-pagamento (financial gate, liberação de
+    // serviço) pra poder reparar uma falha anterior sem tocar a baixa em
+    // si. `activateServicesForPaidProposal` já é idempotente por
+    // construção (checa `Task` existente antes de criar, contratos/
+    // repository.ts) — chamar de novo em cada uma das 3 tentativas (2
+    // concorrentes + 1 replay sequencial) é seguro e não duplica Task
+    // nenhuma; só o valor do mock (dublê da função real) reflete essas 3
+    // chamadas na contagem abaixo.
+    expect(activateMock).toHaveBeenCalledTimes(3);
     expect(logCriticalMock).not.toHaveBeenCalled();
   });
 
@@ -579,5 +596,262 @@ describe("resolveInvoiceCheckout — fonte canônica", () => {
     expect(
       await resolveInvoiceCheckout(`invoice:${invoice.id}`, invoice.shareToken),
     ).toMatchObject({ recognized: true, allowed: false, invoice: null });
+  });
+});
+
+describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicional e a MESMA orquestração pós-pagamento do webhook", () => {
+  it("manual × manual concorrentes na MESMA Invoice: só 1 vence o CAS, paidAt 1x, invoice.paid_manually 1x, financial gate efetivo 1x", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    const proposal = await createTestProposal(client.id, deal.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      isInitialCharge: true,
+    });
+    activateMock.mockResolvedValue(undefined);
+
+    const results = await Promise.allSettled([
+      markPaid(invoice.id, "user-a"),
+      markPaid(invoice.id, "user-b"),
+    ]);
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+
+    const finalInvoice = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(finalInvoice.status).toBe("PAID");
+    expect(finalInvoice.paymentId).toBeNull();
+
+    const paidEvents = await prisma.commercialFlowEvent.findMany({
+      where: { invoiceId: invoice.id, type: "invoice.paid_manually" },
+    });
+    expect(paidEvents).toHaveLength(1);
+
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).toBe("WON");
+    const stageChangedEvents = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.stage_changed" },
+    });
+    expect(stageChangedEvents).toHaveLength(1);
+  });
+
+  it("webhook vence primeiro; manual chega depois: no-op/conflito amigável, paidAt e paymentId nunca alterados, sem 2ª baixa (item 5, cenário A)", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+    });
+    const payment = await createTestPayment(invoice.id);
+    activateMock.mockResolvedValue(undefined);
+
+    expect(
+      await settleInvoiceFromApprovedPayment(payment, verifiedPayment(payment)),
+    ).toBe(true);
+    const afterGateway = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(afterGateway.status).toBe("PAID");
+    expect(afterGateway.paymentId).toBe(payment.id);
+
+    await expect(markPaid(invoice.id, "user-a")).rejects.toThrow(
+      /já está paga/,
+    );
+
+    const afterManual = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(afterManual.paidAt?.getTime()).toBe(afterGateway.paidAt?.getTime());
+    expect(afterManual.paymentId).toBe(payment.id);
+    const paidManuallyEvents = await prisma.commercialFlowEvent.findMany({
+      where: { invoiceId: invoice.id, type: "invoice.paid_manually" },
+    });
+    expect(paidManuallyEvents).toHaveLength(0);
+  });
+
+  it("manual vence primeiro; webhook (Payment aprovado) chega depois: Invoice nunca é sobrescrita, Payment fica registrado, conflito de reconciliação logado, sem 2ª baixa (item 5, cenário B)", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+    });
+    activateMock.mockResolvedValue(undefined);
+
+    const manualResult = await markPaid(invoice.id, "user-a");
+    expect(manualResult.status).toBe("PAID");
+    const afterManual = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(afterManual.paymentId).toBeNull();
+
+    // O Payment aprovado chega DEPOIS — já teria sido registrado por
+    // `recordPayment` antes desta chamada em produção; aqui só criamos a
+    // linha diretamente pra testar o settle.
+    const payment = await createTestPayment(invoice.id);
+    const settled = await settleInvoiceFromApprovedPayment(
+      payment,
+      verifiedPayment(payment),
+    );
+    expect(settled).toBe(false);
+
+    const afterWebhook = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    // Nunca sobrescrita: paidAt e paymentId continuam exatamente como a
+    // baixa manual deixou.
+    expect(afterWebhook.paidAt?.getTime()).toBe(afterManual.paidAt?.getTime());
+    expect(afterWebhook.paymentId).toBeNull();
+
+    // O Payment aprovado permanece registrado (nunca apagado/revertido).
+    const paymentRow = await prisma.payment.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    expect(paymentRow.status).toBe("approved");
+
+    const conflictEvents = await prisma.commercialFlowEvent.findMany({
+      where: {
+        invoiceId: invoice.id,
+        type: "payment.invoice_already_paid_manually",
+      },
+    });
+    expect(conflictEvents).toHaveLength(1);
+    // Nunca PII — só ids.
+    expect(JSON.stringify(conflictEvents[0].metadata)).not.toMatch(
+      /@|\d{3}\.\d{3}/,
+    );
+  });
+
+  it("replay do MESMO Payment repara 'Invoice PAID mas Deal ainda não WON' (falha simulada no financial gate na 1ª tentativa) sem alterar paidAt (item 6/11)", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    const proposal = await createTestProposal(client.id, deal.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      isInitialCharge: true,
+    });
+    const payment = await createTestPayment(invoice.id);
+    activateMock.mockResolvedValue(undefined);
+
+    vi.doMock("@/lib/crm/repository", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/crm/repository")>();
+      return {
+        ...actual,
+        advanceDealAfterInitialChargeSettled: vi
+          .fn()
+          .mockRejectedValueOnce(new Error("falha simulada no financial gate")),
+      };
+    });
+    // Mesmo motivo dos demais testes desta base que mockam via import
+    // dinâmico: sem resetar o registro de módulos ANTES do 1º import, o
+    // mock não teria efeito (`./repository` já está em cache pelo import
+    // ESTÁTICO no topo deste arquivo).
+    vi.resetModules();
+    const { settleInvoiceFromApprovedPayment: settleFirstAttempt } =
+      await import("./repository");
+
+    const firstResult = await settleFirstAttempt(
+      payment,
+      verifiedPayment(payment),
+    );
+    expect(firstResult).toBe(true); // a baixa em si NUNCA falha por isso
+
+    const afterFirst = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(afterFirst.status).toBe("PAID");
+    const dealAfterFirst = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfterFirst.stage).not.toBe("WON"); // gate falhou, Deal preso
+
+    // Replay real (sem mock) do MESMO Payment — repara o gate sem tocar a
+    // baixa em si.
+    vi.resetModules();
+    vi.doUnmock("@/lib/crm/repository");
+    const { settleInvoiceFromApprovedPayment: settleReplay } = await import(
+      "./repository"
+    );
+    const replayResult = await settleReplay(payment, verifiedPayment(payment));
+    expect(replayResult).toBe(true);
+
+    const afterReplay = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(afterReplay.paidAt?.getTime()).toBe(afterFirst.paidAt?.getTime());
+    expect(afterReplay.paymentId).toBe(payment.id);
+
+    const dealAfterReplay = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfterReplay.stage).toBe("WON");
+    const stageChangedEvents = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.stage_changed" },
+    });
+    expect(stageChangedEvents).toHaveLength(1); // WON exatamente 1x
+  });
+
+  it("manual nunca paga Invoice CANCELLED", async () => {
+    const client = await createTestClient();
+    const proposal = await createTestProposal(client.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+    });
+    await prisma.invoice.update({
+      where: { id: invoice.id },
+      data: { status: "CANCELLED" },
+    });
+
+    await expect(markPaid(invoice.id, "user-a")).rejects.toThrow(/cancelada/);
+    const after = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(after.status).toBe("CANCELLED");
+    expect(after.paidAt).toBeNull();
+  });
+
+  it("manual nunca alcança Invoice de outro espaço (fail closed via escopo, nunca confia em relação vinda do body)", async () => {
+    const client = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        companyName: `Teste Settlement outro espaço ${randomUUID()}`,
+        email: `cliente-${randomUUID()}@example.com`,
+        personType: "PJ",
+        cpfCnpj: "00000000000191",
+      },
+    });
+    createdClientIds.push(client.id);
+    const invoice = await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar", // getActiveSpaceId() está mockado pra "marketing" neste arquivo
+        clientId: client.id,
+        type: "RECEIVABLE",
+        description: "Fatura de teste (outro espaço)",
+        amount: 500,
+        dueDate: tomorrow(),
+        status: "PENDING",
+        shareToken: randomUUID(),
+      },
+    });
+    createdInvoiceIds.push(invoice.id);
+
+    await expect(markPaid(invoice.id, "user-a")).rejects.toThrow(
+      /não encontrado/,
+    );
+    const after = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(after.status).toBe("PENDING");
   });
 });

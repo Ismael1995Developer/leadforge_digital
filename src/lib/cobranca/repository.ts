@@ -307,6 +307,129 @@ async function logRejectedInvoiceSettlement(input: {
 }
 
 /**
+ * Contexto mínimo de uma Invoice liquidada — o suficiente pra
+ * `afterInvoiceSettled` decidir a orquestração pós-pagamento, nunca pra
+ * decidir COMO ela virou PAID (isso é sempre responsabilidade de quem
+ * chama: o claim condicional do webhook ou o de `markPaid`).
+ */
+export interface InvoiceSettledContext {
+  id: string;
+  tenantId: string;
+  space: string;
+  clientId: string | null;
+  proposalId: string | null;
+  dueDate: Date;
+}
+
+/**
+ * PR9B (settlement unificado) — "Parte B" do protocolo de baixa: o que
+ * acontece DEPOIS que uma Invoice já está PAID, compartilhado entre o
+ * webhook do Mercado Pago (`settleInvoiceFromApprovedPayment`) e a baixa
+ * manual (`markPaid`, financeiro/repository.ts). Nunca decide se/quando a
+ * Invoice vira PAID — isso é sempre "Parte A", específica de cada origem
+ * (claim condicional próprio, validado contra o gateway ou não).
+ *
+ * Sempre seguro de chamar de novo pra MESMA Invoice já liquidada (replay de
+ * webhook, ou reparo manual de uma falha anterior aqui dentro): nenhum dos
+ * 3 passos altera `Invoice.status`/`paidAt`/`paymentId` — só efeitos
+ * colaterais próprios, cada um já idempotente/fail-closed por construção
+ * (`advanceDealAfterInitialChargeSettled` só avança 1x; `reevaluateClient
+ * BillingBlock` e `activateServicesForPaidProposal` recalculam a partir do
+ * estado atual, nunca de um contador). Isso é o que permite reparar "Invoice
+ * PAID mas Deal ainda não WON" só reexecutando este passo, sem tocar a
+ * baixa em si.
+ */
+export async function afterInvoiceSettled(
+  inv: InvoiceSettledContext,
+  paidAt: Date,
+  /** Contexto extra só pra observabilidade (nunca decide comportamento) —
+   *  ex.: o id do pagamento externo do gateway, ausente na baixa manual. */
+  context: { paymentIdExterno?: string | null } = {},
+): Promise<void> {
+  await reevaluateClientBillingBlock(inv.clientId);
+
+  // Financial gate do Deal (Fase 9-PR2): irmã e INCONDICIONAL do bloco de
+  // liberação de serviço avulso abaixo — aquele é só
+  // `!hasAnyRecurringItem`+prazo de 24h; esta precisa rodar pra QUALQUER
+  // proposta (avulso e recorrente), já que é o RECURRING_FEE que carrega
+  // `isInitialCharge` no caso recorrente. Mesmo princípio de "nunca reverte a
+  // baixa": erro aqui não desfaz a fatura já paga.
+  if (inv.proposalId) {
+    try {
+      await advanceDealAfterInitialChargeSettled({
+        proposalId: inv.proposalId,
+        tenantId: inv.tenantId,
+        space: inv.space,
+      });
+    } catch (err) {
+      console.error(
+        `[cobranca] Falha ao avançar o Deal da proposta ${inv.proposalId}:`,
+        err,
+      );
+      try {
+        await logCritical({
+          scope: "pagamentos",
+          action: "deal-advance",
+          error: err,
+          message: `Fatura ${inv.id} liquidada, mas o Deal da proposta ${inv.proposalId} não pôde ser avançado.`,
+          space: isSpaceId(inv.space) ? inv.space : undefined,
+          metadata: { invoiceId: inv.id, proposalId: inv.proposalId },
+        });
+      } catch {
+        // logCritical não pode propagar — a baixa já aconteceu.
+      }
+    }
+  }
+
+  // Liberação do serviço avulso: a fatura veio de uma proposta SEM
+  // recorrência (não tem contrato) e foi paga dentro da validade de 24h →
+  // libera o serviço e cria as tarefas de atividade dos responsáveis. Fora
+  // do prazo (paidAt > dueDate) NÃO libera — a cobrança expirou (a equipe
+  // reenvia uma nova). Recorrente/híbrido não passam por aqui: são
+  // liberados na assinatura do contrato. Silencioso: erro na liberação não
+  // pode reverter a baixa da fatura.
+  if (inv.proposalId && isSpaceId(inv.space) && paidAt <= inv.dueDate) {
+    try {
+      const proposal = await getProposal(inv.proposalId, inv.space);
+      if (proposal && !hasAnyRecurringItem(proposal.items)) {
+        await activateServicesForPaidProposal(
+          inv.proposalId,
+          inv.space,
+          paidAt,
+        );
+      }
+    } catch (err) {
+      console.error(
+        `[cobranca] Falha ao liberar serviço avulso da proposta ${inv.proposalId}:`,
+        err,
+      );
+      // CRITICAL: a fatura JÁ foi liquidada — o cliente pagou e o sistema já
+      // reconhece o pagamento, mas o serviço/tarefas dele não saíram.
+      // Inconsistência financeira silenciosa se não ficar visível aqui
+      // (este catch, de propósito, nunca propaga — reverter a baixa da
+      // fatura por causa disso seria pior que a inconsistência).
+      try {
+        await logCritical({
+          scope: "pagamentos",
+          action: "payment-settlement",
+          error: err,
+          message: `Fatura ${inv.id} liquidada, mas a liberação do serviço da proposta ${inv.proposalId} falhou.`,
+          space: isSpaceId(inv.space) ? inv.space : undefined,
+          metadata: {
+            invoiceId: inv.id,
+            proposalId: inv.proposalId,
+            paymentIdExterno: context.paymentIdExterno ?? undefined,
+          },
+        });
+      } catch {
+        // logCritical não deveria lançar — se lançar, também não pode
+        // propagar (mesma regra do catch acima).
+      }
+    }
+  }
+}
+
+/**
  * Dá baixa somente com um Payment local e uma reconsulta autenticada do
  * Mercado Pago. A atualização PENDING → PAID é condicional e, portanto,
  * idempotente mesmo com webhook e polling concorrentes.
@@ -327,6 +450,7 @@ export async function settleInvoiceFromApprovedPayment(
       type: true,
       amount: true,
       paymentId: true,
+      paidAt: true,
       deletedAt: true,
       clientId: true,
       proposalId: true,
@@ -389,7 +513,45 @@ export async function settleInvoiceFromApprovedPayment(
   }
 
   if (inv.status === "PAID") {
-    if (inv.paymentId === payment.id) return true;
+    if (inv.paymentId === payment.id) {
+      // Replay seguro do MESMO Payment/Invoice (webhook duplicado, polling
+      // concorrente) — nunca reescreve status/paidAt/paymentId, mas
+      // REEXECUTA a orquestração pós-pagamento. Isso é o que permite
+      // reparar "Invoice PAID mas Deal ainda não WON" por uma falha
+      // anterior aqui dentro: um replay legítimo do mesmo pagamento sempre
+      // pode tentar de novo, sem duplicar nada (cada passo de
+      // `afterInvoiceSettled` já é idempotente).
+      await afterInvoiceSettled(inv, inv.paidAt ?? new Date(), {
+        paymentIdExterno: payment.externalId,
+      });
+      return true;
+    }
+    if (inv.paymentId === null) {
+      // PR9B (item 5, cenário B): uma baixa MANUAL já marcou esta Invoice
+      // PAID antes do Payment do gateway chegar. Nunca sobrescreve a
+      // origem manual silenciosamente — o Payment aprovado fica registrado
+      // (quem chamou já fez `recordPayment` antes desta função), mas a
+      // Invoice não é tocada. Conflito de reconciliação explícito, sem PII.
+      await logRejectedInvoiceSettlement({
+        reason: "invoice_already_paid_manually",
+        invoiceId,
+        payment,
+        providerResult,
+        expectedAmount,
+      });
+      await logCommercialEvent({
+        tenantId: inv.tenantId,
+        space: isSpaceId(inv.space) ? inv.space : "marketing",
+        type: "payment.invoice_already_paid_manually",
+        message:
+          "Pagamento aprovado no gateway chegou depois de uma baixa manual — Payment registrado, Invoice não alterada.",
+        invoiceId: inv.id,
+        metadata: { invoiceId: inv.id, paymentId: payment.id },
+      });
+      return false;
+    }
+    // Paga por um Payment DIFERENTE de verdade (não o cenário manual acima)
+    // — nunca deveria acontecer sem um bug em outro lugar; fail closed.
     await logRejectedInvoiceSettlement({
       reason: "invoice_already_paid_by_another_payment",
       invoiceId,
@@ -447,9 +609,16 @@ export async function settleInvoiceFromApprovedPayment(
   if (!claimed) {
     const current = await prisma.invoice.findUnique({
       where: { id: inv.id },
-      select: { status: true, paymentId: true },
+      select: { status: true, paymentId: true, paidAt: true },
     });
     if (current?.status === "PAID" && current.paymentId === payment.id) {
+      // Perdeu a corrida do claim pra OUTRA chamada deste MESMO Payment
+      // (concorrência real, não um replay sequencial) — reexecuta a
+      // orquestração pós-pagamento pelo mesmo motivo do replay acima: pode
+      // reparar uma falha da chamada vencedora, nunca duplica (idempotente).
+      await afterInvoiceSettled(inv, current.paidAt ?? paidAt, {
+        paymentIdExterno: payment.externalId,
+      });
       return true;
     }
     await logRejectedInvoiceSettlement({
@@ -462,88 +631,9 @@ export async function settleInvoiceFromApprovedPayment(
     return false;
   }
 
-  await reevaluateClientBillingBlock(inv.clientId);
-
-  // Financial gate do Deal (Fase 9-PR2): irmã e INCONDICIONAL do bloco de
-  // liberação de serviço avulso abaixo — aquele é só
-  // `!hasAnyRecurringItem`+prazo de 24h; esta precisa rodar pra QUALQUER
-  // proposta (avulso e recorrente), já que é o RECURRING_FEE que carrega
-  // `isInitialCharge` no caso recorrente. Mesmo princípio de "nunca reverte a
-  // baixa": erro aqui não desfaz a fatura já paga.
-  if (inv.proposalId) {
-    try {
-      await advanceDealAfterInitialChargeSettled({
-        proposalId: inv.proposalId,
-        tenantId: inv.tenantId,
-        space: inv.space,
-      });
-    } catch (err) {
-      console.error(
-        `[cobranca] Falha ao avançar o Deal da proposta ${inv.proposalId}:`,
-        err,
-      );
-      try {
-        await logCritical({
-          scope: "pagamentos",
-          action: "deal-advance",
-          error: err,
-          message: `Fatura ${inv.id} liquidada, mas o Deal da proposta ${inv.proposalId} não pôde ser avançado.`,
-          space: isSpaceId(inv.space) ? inv.space : undefined,
-          metadata: { invoiceId: inv.id, proposalId: inv.proposalId },
-        });
-      } catch {
-        // logCritical não pode propagar — a baixa já aconteceu.
-      }
-    }
-  }
-
-  // Liberação do serviço avulso: a fatura veio de uma proposta SEM
-  // recorrência (não tem contrato) e foi paga ONLINE dentro da validade de
-  // 24h → libera o serviço e cria as tarefas de atividade dos responsáveis.
-  // Fora do prazo (paidAt > dueDate) NÃO libera — a cobrança expirou (a
-  // equipe reenvia uma nova). Recorrente/híbrido não passam por aqui: são
-  // liberados na assinatura do contrato. Silencioso: erro na liberação não
-  // pode reverter a baixa da fatura (nunca devolvemos 5xx pro MP).
-  if (inv.proposalId && isSpaceId(inv.space) && paidAt <= inv.dueDate) {
-    try {
-      const proposal = await getProposal(inv.proposalId, inv.space);
-      if (proposal && !hasAnyRecurringItem(proposal.items)) {
-        await activateServicesForPaidProposal(
-          inv.proposalId,
-          inv.space,
-          paidAt,
-        );
-      }
-    } catch (err) {
-      console.error(
-        `[cobranca] Falha ao liberar serviço avulso da proposta ${inv.proposalId}:`,
-        err,
-      );
-      // CRITICAL: a fatura JÁ foi liquidada (linha acima) — o cliente pagou e
-      // o sistema já reconhece o pagamento, mas o serviço/tarefas dele não
-      // saíram. Inconsistência financeira silenciosa se não ficar visível
-      // aqui (este catch, de propósito, nunca propaga — reverter a baixa da
-      // fatura por causa disso seria pior que a inconsistência).
-      try {
-        await logCritical({
-          scope: "pagamentos",
-          action: "payment-settlement",
-          error: err,
-          message: `Fatura ${inv.id} liquidada, mas a liberação do serviço da proposta ${inv.proposalId} falhou.`,
-          space: isSpaceId(inv.space) ? inv.space : undefined,
-          metadata: {
-            invoiceId: inv.id,
-            proposalId: inv.proposalId,
-            paymentIdExterno: payment.externalId,
-          },
-        });
-      } catch {
-        // logCritical não deveria lançar — se lançar, também não pode
-        // propagar (mesma regra do catch acima: a baixa da fatura já
-        // aconteceu e não pode ser desfeita por causa de log).
-      }
-    }
-  }
+  await afterInvoiceSettled(inv, paidAt, {
+    paymentIdExterno: payment.externalId,
+  });
   return true;
 }
 

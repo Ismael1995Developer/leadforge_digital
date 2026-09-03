@@ -94,7 +94,19 @@ export type CommercialEventType =
   | "billing.emitted"
   | "billing.emission_failed"
   | "billing.cancelled"
-  | "billing.cancel_failed";
+  | "billing.cancel_failed"
+  // PR9B (settlement unificado webhook × manual): a baixa manual usa o
+  // MESMO claim condicional (PENDING → PAID) e a MESMA orquestração
+  // pós-pagamento do webhook (`afterInvoiceSettled`, cobranca/repository.ts)
+  // — mas precisa de um marcador PRÓPRIO na trilha (nunca reaproveitar
+  // `billing.emitted`, que é sobre EMITIR a cobrança, não sobre confirmar o
+  // pagamento). Nunca PII na mensagem/metadata (só ids + "manual").
+  | "invoice.paid_manually"
+  // Conflito de reconciliação: um Payment aprovado do gateway chegou depois
+  // de uma baixa manual já ter marcado a Invoice PAID (paymentId ainda
+  // null). O Payment fica registrado; a Invoice NUNCA é sobrescrita
+  // silenciosamente — este evento é o registro explícito do conflito.
+  | "payment.invoice_already_paid_manually";
 
 export interface CommercialEventInput {
   tenantId?: string;

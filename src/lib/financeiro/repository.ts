@@ -6,7 +6,7 @@
 import { prisma } from "@/lib/prisma";
 import { randomUUID } from "crypto";
 import type { Invoice, Prisma } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
@@ -17,8 +17,8 @@ import type { InvoiceDTO, InvoiceListFilters } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
 import { TENANT_ID } from "./shared";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
-import { logCritical, logError, logWarn } from "@/lib/observability/logger";
-import { advanceDealAfterInitialChargeSettled } from "@/lib/crm/repository";
+import { logError, logWarn } from "@/lib/observability/logger";
+import { logCommercialEvent } from "@/lib/comercial/eventos";
 
 // ---------------------------------------------------------------------------
 // Sincronização com o Precifica: as despesas recorrentes da EMPRESA (PAYABLE,
@@ -266,50 +266,98 @@ export async function updateInvoice(
   return toInvoiceDTO(i);
 }
 
-/** Marca como pago (status PAID + paidAt = agora). */
-export async function markPaid(id: string): Promise<InvoiceDTO> {
+/**
+ * Marca como pago MANUALMENTE (claim condicional PENDING → PAID).
+ *
+ * PR9B (settlement unificado webhook × manual): antes era um
+ * `prisma.invoice.update({where:{id}})` incondicional — sobrescrevia
+ * `paidAt` de uma Invoice já PAID, "rebaixava" reprocessamento silencioso,
+ * e não tinha nenhuma proteção contra concorrência (2 baixas manuais
+ * simultâneas, ou baixa manual correndo contra o webhook do gateway).
+ * Agora usa o MESMO idioma de claim condicional do webhook
+ * (`settleInvoiceFromApprovedPayment`, cobranca/repository.ts) — só quem
+ * vence o `updateMany` (`status:"PENDING", paymentId:null, deletedAt:null`)
+ * pode prosseguir; CANCELLED, deletada, de outro tenant/space, ou já PAGA
+ * (pelo gateway OU por outra baixa manual) nunca são sobrescritas — falha
+ * fechado com mensagem amigável.
+ *
+ * `userId` é sempre resolvido pelo CHAMADOR a partir da sessão (nunca vindo
+ * do corpo da requisição) — é o ator persistido na trilha comercial.
+ *
+ * `afterInvoiceSettled` (mesma orquestração pós-pagamento do webhook:
+ * financial gate, desbloqueio de inadimplência, liberação de serviço
+ * avulso) é importada DINAMICAMENTE só pra evitar um ciclo de módulos:
+ * `contratos/repository.ts` já importa `createInvoice` deste arquivo, e
+ * `cobranca/repository.ts` importa de `contratos/repository.ts` — um
+ * import estático de volta pra cá fecharia o ciclo. Como só é usada dentro
+ * do corpo da função (nunca no topo do módulo), o import tardio é seguro.
+ */
+export async function markPaid(
+  id: string,
+  userId?: string,
+): Promise<InvoiceDTO> {
   const existing = await getInvoice(id);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
-  const i = await prisma.invoice.update({
-    where: { id },
-    data: { status: "PAID", paidAt: new Date() },
-    include: includeClient,
-  });
-  // Baixa manual também pode zerar a inadimplência do cliente → desbloqueia.
-  await reevaluateClientBillingBlock(i.clientId);
 
-  // Financial gate do Deal (Fase 9-PR2): mesmo efeito colateral do settle
-  // automático do Mercado Pago (ver cobranca/repository.ts) — um operador
-  // dando baixa manual também precisa poder destravar um Deal preso
-  // esperando a obrigação inicial. Nunca desfaz a baixa já aplicada acima.
-  if (i.proposalId) {
-    try {
-      await advanceDealAfterInitialChargeSettled({
-        proposalId: i.proposalId,
-        tenantId: i.tenantId,
-        space: i.space,
-      });
-    } catch (err) {
-      console.error(
-        `[financeiro] Falha ao avançar o Deal da proposta ${i.proposalId}:`,
-        err,
+  const paidAt = new Date();
+  const claim = await prisma.invoice.updateMany({
+    where: {
+      id,
+      tenantId: TENANT_ID,
+      space: existing.space,
+      status: "PENDING",
+      paymentId: null,
+      deletedAt: null,
+    },
+    data: { status: "PAID", paidAt },
+  });
+
+  if (claim.count !== 1) {
+    // Não venceu — relê o estado atual só pra dar uma resposta amigável.
+    // Nunca "reverte"/sobrescreve o que já está lá (paidAt, paymentId), e
+    // nunca roda a orquestração pós-pagamento como se fosse uma baixa nova.
+    const current = await prisma.invoice.findFirst({
+      where: { id, tenantId: TENANT_ID, space: existing.space },
+      select: { status: true },
+    });
+    if (current?.status === "PAID") {
+      throw new BadRequestError(
+        "Esta fatura já está paga — a página será atualizada.",
       );
-      try {
-        await logCritical({
-          scope: "financeiro",
-          action: "deal-advance",
-          error: err,
-          message: `Fatura ${i.id} paga manualmente, mas o Deal da proposta ${i.proposalId} não pôde ser avançado.`,
-          space: i.space,
-          metadata: { invoiceId: i.id, proposalId: i.proposalId },
-        });
-      } catch {
-        // logCritical não pode propagar — a baixa já aconteceu.
-      }
     }
+    if (current?.status === "CANCELLED") {
+      throw new BadRequestError(
+        "Esta fatura foi cancelada e não pode receber uma baixa manual.",
+      );
+    }
+    throw new BadRequestError(
+      "Esta fatura não pode receber uma baixa manual agora.",
+    );
   }
 
-  return toInvoiceDTO(i);
+  const settled = await prisma.invoice.findUniqueOrThrow({
+    where: { id },
+    include: includeClient,
+  });
+
+  await logCommercialEvent({
+    tenantId: settled.tenantId,
+    space: settled.space,
+    type: "invoice.paid_manually",
+    message: "Fatura marcada como paga manualmente.",
+    invoiceId: settled.id,
+    userId,
+    metadata: {
+      invoiceId: settled.id,
+      userId: userId ?? null,
+      source: "manual",
+    },
+  });
+
+  const { afterInvoiceSettled } = await import("@/lib/cobranca/repository");
+  await afterInvoiceSettled(settled, paidAt);
+
+  return toInvoiceDTO(settled);
 }
 
 export async function postponeInvoice(id: string): Promise<InvoiceDTO> {

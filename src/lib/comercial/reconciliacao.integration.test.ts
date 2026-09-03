@@ -43,12 +43,19 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import type { ProposalItem } from "@/lib/propostas/types";
 import {
+  getProposal,
+  ensureAcceptedProposalArtifacts,
+} from "@/lib/propostas/repository";
+import { sendEmail } from "@/lib/email/sender";
+import {
   reconcileAcceptedProposals,
   reconcilePaidInitialCharges,
 } from "./reconciliacao";
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
+
+const sendEmailMock = sendEmail as unknown as ReturnType<typeof vi.fn>;
 
 const createdProposalIds: string[] = [];
 const createdClientIds: string[] = [];
@@ -177,6 +184,7 @@ async function cleanup() {
 }
 
 afterEach(async () => {
+  sendEmailMock.mockClear();
   await cleanup();
 });
 
@@ -261,11 +269,17 @@ describe("reconcileAcceptedProposals — PR9C item 6/12 (A/B/C)", () => {
       price: 3000,
     });
 
-    const results = await Promise.all([
+    // Não assertar `failed` agregado aqui: o scan é tenant+space inteiro
+    // (por design — é assim que o cron roda de verdade), então sob
+    // paralelismo de arquivos de teste (Postgres de dev compartilhado)
+    // outra Proposal ACCEPTED de OUTRO arquivo pode ser limpa pelo próprio
+    // `afterEach` dela bem no meio deste scan, contando como `failed`
+    // nesta execução sem nenhuma relação com o Contract sob teste. A
+    // asserção robusta é o desfecho da Proposal DESTE teste.
+    await Promise.all([
       reconcileAcceptedProposals({ space: SPACE, limit: 50 }),
       reconcileAcceptedProposals({ space: SPACE, limit: 50 }),
     ]);
-    expect(results.every((r) => r.failed === 0)).toBe(true);
 
     const contracts = await prisma.contract.findMany({
       where: { proposalId: proposal.id },
@@ -281,11 +295,11 @@ describe("reconcileAcceptedProposals — PR9C item 6/12 (A/B/C)", () => {
       price: 800,
     });
 
-    const results = await Promise.all([
+    // Mesma ressalva do teste C1 sobre o scan ser tenant+space inteiro.
+    await Promise.all([
       reconcileAcceptedProposals({ space: SPACE, limit: 50 }),
       reconcileAcceptedProposals({ space: SPACE, limit: 50 }),
     ]);
-    expect(results.every((r) => r.failed === 0)).toBe(true);
 
     const invoices = await prisma.invoice.findMany({
       where: { proposalId: proposal.id },
@@ -400,5 +414,399 @@ describe("reconcilePaidInitialCharges — PR9C item 7/12 (D/E)", () => {
       where: { dealId: deal.id, type: "deal.stage_changed" },
     });
     expect(stageChangedEvents).toHaveLength(1);
+  });
+});
+
+describe("hotfix pós-#283 — corrida ACCEPTED → CANCELLED nunca cria artefato (item 3/9)", () => {
+  it("one-time: Proposal cancelada CONCORRENTEMENTE (entre a seleção e o claim) nunca ganha Invoice, mesmo com um DTO obsoleto ainda dizendo ACCEPTED", async () => {
+    const client = await createTestClient();
+    const proposal = await createAcceptedProposal({
+      clientId: client.id,
+      billingType: "ONE_TIME",
+      price: 500,
+    });
+
+    // Simula a leitura do reconciliador (ou de qualquer chamador) ANTES do
+    // claim — snapshot legítimo, ACCEPTED no momento da leitura.
+    const staleDto = await getProposal(proposal.id, SPACE);
+    expect(staleDto?.status).toBe("ACCEPTED");
+
+    // "B: operador cancela a Proposal" — ENTRE a seleção acima e o claim
+    // abaixo, simulando exatamente a corrida do item 9.
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { status: "CANCELLED" },
+    });
+
+    // "A: reconciliador continua" — usa o DTO OBSOLETO (ainda ACCEPTED).
+    // A releitura fresca sob o lock (`syncProposalInvoice`) precisa
+    // detectar que não é mais ACCEPTED e recusar, mesmo com esse snapshot
+    // desatualizado como entrada.
+    const outcome = await ensureAcceptedProposalArtifacts(staleDto!, SPACE);
+    expect(outcome.kind).toBe("not_applicable");
+
+    const invoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(invoices).toHaveLength(0);
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(after.status).toBe("CANCELLED");
+  });
+
+  it("recurring: Proposal cancelada CONCORRENTEMENTE nunca ganha Contract, mesmo com um DTO obsoleto ainda dizendo ACCEPTED", async () => {
+    const client = await createTestClient({
+      personType: "PJ",
+      cpfCnpj: "00000000000191",
+    });
+    const proposal = await createAcceptedProposal({
+      clientId: client.id,
+      billingType: "RECURRING",
+      price: 2000,
+    });
+
+    const staleDto = await getProposal(proposal.id, SPACE);
+    expect(staleDto?.status).toBe("ACCEPTED");
+
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { status: "CANCELLED" },
+    });
+
+    const outcome = await ensureAcceptedProposalArtifacts(staleDto!, SPACE);
+    expect(outcome.kind).toBe("not_applicable");
+
+    const contracts = await prisma.contract.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(contracts).toHaveLength(0);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(after.status).toBe("CANCELLED");
+  });
+});
+
+describe("hotfix pós-#283 — e-mail exactly-once na criação do Contract (item 5/10)", () => {
+  it("2 reconciliadores simultâneos na MESMA Proposal recorrente ACCEPTED: Contract 1x, contract.generated 1x, envio inicial (transporte de e-mail) 1x — createContract NÃO é mockado", async () => {
+    const client = await createTestClient({
+      personType: "PJ",
+      cpfCnpj: "00000000000191",
+    });
+    const proposal = await createAcceptedProposal({
+      clientId: client.id,
+      billingType: "RECURRING",
+      price: 4000,
+    });
+
+    await Promise.all([
+      reconcileAcceptedProposals({ space: SPACE, limit: 50 }),
+      reconcileAcceptedProposals({ space: SPACE, limit: 50 }),
+    ]);
+
+    const contracts = await prisma.contract.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(contracts).toHaveLength(1);
+
+    const generatedEvents = await prisma.commercialFlowEvent.findMany({
+      where: { proposalId: proposal.id, type: "contract.generated" },
+    });
+    expect(generatedEvents).toHaveLength(1);
+
+    // Só o transporte de e-mail é mockado (topo do arquivo) — `createContract`
+    // roda REAL. Exatamente 1 chamada prova que só a chamada vencedora do
+    // lock `contract-create` envia; a perdedora vê `created:false` e nunca
+    // chama `sendContract`/`sendEmail` de novo.
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("hotfix pós-#283 — unresolved nunca é reportado como reparado (item 6/7/11)", () => {
+  it("Proposal recorrente ACCEPTED com cliente sem e-mail válido: Contract=0, repaired=0, failed=1 — corrigindo o e-mail e rodando de novo repara de verdade", async () => {
+    const client = await createTestClient({
+      personType: "PJ",
+      cpfCnpj: "00000000000191",
+      email: null,
+    });
+    const proposal = await createAcceptedProposal({
+      clientId: client.id,
+      billingType: "RECURRING",
+      price: 2500,
+    });
+
+    const firstRun = await reconcileAcceptedProposals({
+      space: SPACE,
+      limit: 50,
+    });
+    // `repaired`/`failed` agregados cobrem o tenant+space inteiro — sob
+    // paralelismo de arquivos outra Proposal podia legitimamente ser
+    // reparada na mesma janela. A asserção robusta e específica é o
+    // desfecho DESTA Proposal logo abaixo (nenhum Contract criado).
+    expect(firstRun.failed).toBeGreaterThanOrEqual(1);
+
+    const contractsAfterFirst = await prisma.contract.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(contractsAfterFirst).toHaveLength(0);
+
+    // Corrige o dado inválido — a Proposal continua ACCEPTED o tempo todo,
+    // nunca foi "marcada como resolvida" por engano na 1ª tentativa.
+    await prisma.client.update({
+      where: { id: client.id },
+      data: { email: `corrigido-${randomUUID()}@example.com` },
+    });
+
+    const secondRun = await reconcileAcceptedProposals({
+      space: SPACE,
+      limit: 50,
+    });
+    expect(secondRun.repaired).toBeGreaterThanOrEqual(1);
+
+    const contractsAfterSecond = await prisma.contract.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(contractsAfterSecond).toHaveLength(1);
+  });
+});
+
+describe("hotfix pós-#283 — sem starvation, >50 registros (item 1/2/12)", () => {
+  it("60 Proposals ACCEPTED (50 já com Invoice + 10 pendentes de verdade): com limit=5, o reconciliador atravessa os 50 no-ops e repara as 5 pendentes mais antigas dentre as 10", async () => {
+    const client = await createTestClient();
+    const doneIds = Array.from({ length: 50 }, () => randomUUID());
+    const pendingIds = Array.from({ length: 10 }, () => randomUUID());
+
+    const makeItem = (): Prisma.InputJsonValue =>
+      [
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Serviço de teste (starvation)",
+          price: 100,
+          billingType: "ONE_TIME",
+        } satisfies ProposalItem,
+      ] as unknown as Prisma.InputJsonValue;
+
+    await prisma.proposal.createMany({
+      data: doneIds.map((id) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: client.id,
+        shareToken: randomUUID(),
+        title: `Proposta done ${id}`,
+        items: makeItem(),
+        total: 100,
+        status: "ACCEPTED" as const,
+      })),
+    });
+    await prisma.proposal.createMany({
+      data: pendingIds.map((id) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: client.id,
+        shareToken: randomUUID(),
+        title: `Proposta pending ${id}`,
+        items: makeItem(),
+        total: 100,
+        status: "ACCEPTED" as const,
+      })),
+    });
+    createdProposalIds.push(...doneIds, ...pendingIds);
+
+    // Backdate os 50 "done" — garante ordenação determinística no keyset
+    // (updatedAt ASC, id ASC), sem depender de timing/velocidade de insert.
+    await prisma.$executeRawUnsafe(
+      `UPDATE "Proposal" SET "updatedAt" = NOW() - INTERVAL '1 hour' WHERE id = ANY($1::text[])`,
+      doneIds,
+    );
+
+    // Cada "done" já tem Invoice — nunca entra na lista de pendentes.
+    const doneInvoices = doneIds.map((proposalId) => ({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      clientId: client.id,
+      proposalId,
+      type: "RECEIVABLE" as const,
+      description: "Fatura já existente (starvation)",
+      amount: 100,
+      dueDate: new Date(),
+      status: "PENDING" as const,
+      shareToken: randomUUID(),
+      isInitialCharge: true,
+    }));
+    await prisma.invoice.createMany({ data: doneInvoices });
+    createdInvoiceIds.push(
+      ...(
+        await prisma.invoice.findMany({
+          where: { proposalId: { in: doneIds } },
+          select: { id: true },
+        })
+      ).map((i) => i.id),
+    );
+
+    // A versão ANTERIOR (`findMany({take: limit})` direto, sem paginação)
+    // nunca sairia dos primeiros 50 — sempre os mesmos "done", pra sempre.
+    const summary = await reconcileAcceptedProposals({
+      space: SPACE,
+      limit: 5,
+    });
+    expect(summary.scanned).toBeGreaterThanOrEqual(60);
+
+    // limit=5 tenta reparar só 5 dos 10 pendentes — QUAIS 5 depende do
+    // desempate por `id` no keyset (todos os 10 têm o mesmo `updatedAt`,
+    // criados no mesmo `createMany`; a identidade exata não é o que este
+    // teste prova). O invariante real é: exatamente 5 dos 10 pendentes
+    // ganharam Invoice (nem 0 — starvation nos 50 no-ops antigos — nem os
+    // 10 de uma vez, já que `limit` precisa realmente capar a tentativa).
+    const repairedInvoices = await prisma.invoice.findMany({
+      where: { proposalId: { in: pendingIds } },
+      select: { proposalId: true },
+    });
+    const repairedPendingIds = new Set(
+      repairedInvoices.map((i) => i.proposalId),
+    );
+    expect(repairedPendingIds.size).toBe(5);
+    for (const id of repairedPendingIds) {
+      expect(pendingIds).toContain(id);
+    }
+  });
+
+  it("50+ Invoices iniciais PAID cujo Deal já é WON + 3 mais novas com Deal preso: com limit=5, o reconciliador financeiro alcança e repara as 3 na MESMA execução", async () => {
+    const client = await createTestClient();
+
+    const wonCount = 50;
+    const stuckCount = 3;
+    const wonDealIds = Array.from({ length: wonCount }, () => randomUUID());
+    const stuckDealIds = Array.from({ length: stuckCount }, () => randomUUID());
+    const wonProposalIds = Array.from({ length: wonCount }, () => randomUUID());
+    const stuckProposalIds = Array.from({ length: stuckCount }, () =>
+      randomUUID(),
+    );
+
+    await prisma.deal.createMany({
+      data: [
+        ...wonDealIds.map((id) => ({
+          id,
+          tenantId: TENANT_ID,
+          space: SPACE,
+          title: `Deal WON (starvation) ${id}`,
+          clientId: client.id,
+          stage: "WON" as const,
+        })),
+        ...stuckDealIds.map((id) => ({
+          id,
+          tenantId: TENANT_ID,
+          space: SPACE,
+          title: `Deal preso (starvation) ${id}`,
+          clientId: client.id,
+          stage: "PROPOSAL_SENT" as const,
+        })),
+      ],
+    });
+    createdDealIds.push(...wonDealIds, ...stuckDealIds);
+
+    const makeItem = (): Prisma.InputJsonValue =>
+      [
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Serviço de teste (starvation financeira)",
+          price: 500,
+          billingType: "ONE_TIME",
+        } satisfies ProposalItem,
+      ] as unknown as Prisma.InputJsonValue;
+
+    await prisma.proposal.createMany({
+      data: [
+        ...wonProposalIds.map((id, i) => ({
+          id,
+          tenantId: TENANT_ID,
+          space: SPACE,
+          clientId: client.id,
+          dealId: wonDealIds[i],
+          shareToken: randomUUID(),
+          title: `Proposta WON ${id}`,
+          items: makeItem(),
+          total: 500,
+          status: "ACCEPTED" as const,
+        })),
+        ...stuckProposalIds.map((id, i) => ({
+          id,
+          tenantId: TENANT_ID,
+          space: SPACE,
+          clientId: client.id,
+          dealId: stuckDealIds[i],
+          shareToken: randomUUID(),
+          title: `Proposta presa ${id}`,
+          items: makeItem(),
+          total: 500,
+          status: "ACCEPTED" as const,
+        })),
+      ],
+    });
+    createdProposalIds.push(...wonProposalIds, ...stuckProposalIds);
+
+    const wonInvoiceIds = wonProposalIds.map(() => randomUUID());
+    const stuckInvoiceIds = stuckProposalIds.map(() => randomUUID());
+    await prisma.invoice.createMany({
+      data: [
+        ...wonInvoiceIds.map((id, i) => ({
+          id,
+          tenantId: TENANT_ID,
+          space: SPACE,
+          clientId: client.id,
+          proposalId: wonProposalIds[i],
+          type: "RECEIVABLE" as const,
+          description: "Fatura inicial já WON (starvation)",
+          amount: 500,
+          dueDate: new Date(),
+          status: "PAID" as const,
+          paidAt: new Date(),
+          shareToken: randomUUID(),
+          isInitialCharge: true,
+        })),
+        ...stuckInvoiceIds.map((id, i) => ({
+          id,
+          tenantId: TENANT_ID,
+          space: SPACE,
+          clientId: client.id,
+          proposalId: stuckProposalIds[i],
+          type: "RECEIVABLE" as const,
+          description: "Fatura inicial presa (starvation)",
+          amount: 500,
+          dueDate: new Date(),
+          status: "PAID" as const,
+          paidAt: new Date(),
+          shareToken: randomUUID(),
+          isInitialCharge: true,
+        })),
+      ],
+    });
+    createdInvoiceIds.push(...wonInvoiceIds, ...stuckInvoiceIds);
+
+    // Backdate as invoices "won" — determinístico, garante que ordenam
+    // ANTES das "stuck" no keyset (updatedAt ASC, id ASC).
+    await prisma.$executeRawUnsafe(
+      `UPDATE "Invoice" SET "updatedAt" = NOW() - INTERVAL '1 hour' WHERE id = ANY($1::text[])`,
+      wonInvoiceIds,
+    );
+
+    const summary = await reconcilePaidInitialCharges({
+      space: SPACE,
+      limit: 5,
+    });
+    expect(summary.scanned).toBeGreaterThanOrEqual(wonCount + stuckCount);
+
+    const dealsAfter = await prisma.deal.findMany({
+      where: { id: { in: stuckDealIds } },
+      select: { stage: true },
+    });
+    expect(dealsAfter.every((d) => d.stage === "WON")).toBe(true);
   });
 });

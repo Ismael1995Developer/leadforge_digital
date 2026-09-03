@@ -27,6 +27,7 @@ import {
   getProposal,
   syncInvoicesForSignedContract,
 } from "@/lib/propostas/repository";
+import { ProposalNotInExpectedStatusError } from "@/lib/propostas/status";
 import type { ProposalItem } from "@/lib/propostas/types";
 import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
 import { getClient } from "@/lib/clientes/repository";
@@ -185,19 +186,45 @@ async function acquireContractCreateLock(
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
 }
 
-export async function createContract(
+/**
+ * Hotfix pós-#283 (item 3/4/9, recorrente): extraído de `createContract`
+ * pra devolver TAMBÉM se esta chamada foi quem criou o Contract, ou se ele
+ * já existia (vencido por outra chamada/reconciliador) — sem essa
+ * distinção, `generateAndSendContractForAccepted` não tinha como decidir
+ * com segurança se deve enviar o e-mail (item 5: só a chamada que
+ * REALMENTE criou pode enviar; reenviar pra um Contract que já existia é
+ * papel exclusivo do botão "Reenviar" do painel).
+ *
+ * Também fecha o TOCTOU do item 3: a checagem "proposal.status ===
+ * ACCEPTED" original acontecia UMA vez, bem no início, fora de qualquer
+ * lock — nada impedia um operador cancelar a Proposal DEPOIS dessa
+ * checagem e ANTES do Contract.create (ex.: reconciliador demorado
+ * enquanto monta o template/conteúdo, que é trabalho caro e roda fora do
+ * lock de propósito). Agora, IMEDIATAMENTE depois de adquirir o lock
+ * `contract-create` (1ª instrução da transação) e ANTES de checar
+ * "já existe?"/criar, relê a Proposal com `SELECT ... FOR UPDATE` (mesmo
+ * idioma de `sendProposalByEmail`, propostas/repository.ts) — se ela não
+ * estiver mais ACCEPTED (cancelada, deletada, outro tenant/space), lança
+ * `ProposalNotInExpectedStatusError` (propostas/status.ts, compartilhada
+ * com o gate equivalente de `syncProposalInvoice`) e NUNCA cria o Contract.
+ */
+export async function createContractWithOutcome(
   input: ContractCreateInput,
   userId?: string,
   spaceOverride?: SpaceId,
-): Promise<ContractDTO> {
+): Promise<{ contract: ContractDTO; created: boolean }> {
   const space = spaceOverride ?? (await getActiveSpaceId());
 
   const proposal = await getProposal(input.proposalId, spaceOverride);
   if (!proposal) throw new NotFoundError("Proposta não encontrada");
   if (proposal.status !== "ACCEPTED") {
-    throw new BadRequestError(
-      "A proposta precisa estar Aceita para gerar contrato",
-    );
+    // Hotfix pós-#283 (item 3/9): MESMA classe de erro da releitura sob
+    // lock mais abaixo — esta é só a checagem RÁPIDA (fora do lock, antes
+    // do trabalho caro de template/cliente), nunca a autoridade final, mas
+    // precisa sinalizar exatamente o mesmo caso pra quem chama (ex.:
+    // `generateAndSendContractForAccepted` distingue isso de qualquer
+    // outro erro via `instanceof`).
+    throw new ProposalNotInExpectedStatusError("ACCEPTED");
   }
   if (!proposal.clientId) {
     throw new BadRequestError("Essa proposta não tem cliente vinculado");
@@ -231,7 +258,9 @@ export async function createContract(
     include: includeClient,
     orderBy: { createdAt: "desc" },
   });
-  if (activeEarly) return toContractDTO(activeEarly);
+  if (activeEarly) {
+    return { contract: toContractDTO(activeEarly), created: false };
+  }
 
   await assertClientNotBlocked(proposal.clientId);
 
@@ -292,6 +321,24 @@ export async function createContract(
   const outcome = await prisma.$transaction(async (tx) => {
     await acquireContractCreateLock(tx, TENANT_ID, space, proposal.id);
 
+    // Hotfix pós-#283 (item 3/9): trava a própria linha da Proposal pela
+    // duração inteira do claim — releitura logo abaixo via `tx.proposal`
+    // enxerga o estado FRESCO e committed, nunca o snapshot capturado antes
+    // do lock (o `proposal` de fora pode já estar obsoleto).
+    await tx.$queryRaw`SELECT id FROM "Proposal" WHERE id = ${proposal.id} FOR UPDATE`;
+    const freshProposal = await tx.proposal.findFirst({
+      where: {
+        id: proposal.id,
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+      },
+      select: { status: true },
+    });
+    if (!freshProposal || freshProposal.status !== "ACCEPTED") {
+      throw new ProposalNotInExpectedStatusError("ACCEPTED");
+    }
+
     const active = await tx.contract.findFirst({
       where: {
         tenantId: TENANT_ID,
@@ -336,7 +383,9 @@ export async function createContract(
     return { created: true as const, contract: created };
   });
 
-  if (!outcome.created) return toContractDTO(outcome.contract);
+  if (!outcome.created) {
+    return { contract: toContractDTO(outcome.contract), created: false };
+  }
 
   const c = outcome.contract;
   let dto = toContractDTO(c);
@@ -358,7 +407,25 @@ export async function createContract(
     metadata: { signatureDeadline: dto.signatureDeadline },
     userId,
   });
-  return dto;
+  return { contract: dto, created: true };
+}
+
+/** Wrapper compatível — todos os callers existentes continuam recebendo só
+ *  o `ContractDTO` (comportamento idêntico ao de antes do hotfix pós-#283).
+ *  Quem precisa saber se ESTA chamada criou o Contract (ou se já existia)
+ *  usa `createContractWithOutcome` diretamente — hoje só
+ *  `generateAndSendContractForAccepted`. */
+export async function createContract(
+  input: ContractCreateInput,
+  userId?: string,
+  spaceOverride?: SpaceId,
+): Promise<ContractDTO> {
+  const { contract } = await createContractWithOutcome(
+    input,
+    userId,
+    spaceOverride,
+  );
+  return contract;
 }
 
 /** Auditoria da assinatura interna (§15) — nunca vem de payload JSON

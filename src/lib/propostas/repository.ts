@@ -19,6 +19,7 @@ import {
   defaultValidUntil,
   isExpired,
   splitProposalAmounts,
+  ProposalNotInExpectedStatusError,
 } from "./status";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace, isSpaceId } from "@/lib/spaces/config";
@@ -30,7 +31,10 @@ import {
 } from "@/lib/crm/repository";
 import { resetProposalRecoveryDeadlineWithinLock } from "@/lib/crm/recovery-window";
 import { acquireStageTransitionLock } from "@/lib/crm/stage-lock";
-import { createContract, sendContract } from "@/lib/contratos/repository";
+import {
+  createContractWithOutcome,
+  sendContract,
+} from "@/lib/contratos/repository";
 import { isValidContractEmail } from "@/lib/contratos/status";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import {
@@ -891,17 +895,36 @@ function nextMonthStr(): string {
  */
 async function withProposalInvoiceLock<T>(
   proposalId: string,
-  fn: () => Promise<T>,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
   return prisma.$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${proposalId})::bigint)`;
-      return fn();
+      return fn(tx);
     },
     { timeout: 15_000 },
   );
 }
 
+/**
+ * Hotfix pós-#283 (item 3/9, one-time): antes, `syncProposalInvoice`
+ * confiava cegamente no `proposal: ProposalDTO` recebido — lido pelo
+ * CHAMADOR antes de adquirir o lock. Um reconciliador que demora pra
+ * chegar até aqui (ou uma corrida real ACCEPTED→CANCELLED) podia criar a
+ * Invoice de uma Proposal que já não estava mais no status esperado.
+ * Agora, dentro da MESMA transação/lock, trava a linha
+ * (`SELECT ... FOR UPDATE`, mesmo idioma de `sendProposalByEmail`) e relê o
+ * status fresco — só then chama `syncProposalInvoiceUnlocked` (que
+ * continua usando o `proposal` snapshot só pros VALORES/itens já
+ * congelados, nunca pra decidir se pode agir).
+ *
+ * `expectedStatus` é parametrizado (não fixo em "ACCEPTED") porque esta
+ * função também é chamada por `syncInvoicesForSignedContract` — nesse
+ * caminho a Proposal já foi movida pra COMPLETED (via
+ * `completeProposalAfterSignature`) ANTES desta chamada, de propósito
+ * (§ fluxo comercial); fixar em ACCEPTED quebraria a liberação de cobrança
+ * do contrato assinado.
+ */
 async function syncProposalInvoice(
   proposal: ProposalDTO,
   userId?: string,
@@ -911,10 +934,24 @@ async function syncProposalInvoice(
   // padrão (marketing) mesmo para propostas de outro espaço. Passar explícito
   // garante que a fatura (e a liberação avulsa por ela) fica no espaço certo.
   space?: SpaceId,
+  expectedStatus: ProposalStatus = "ACCEPTED",
 ): Promise<number> {
-  return withProposalInvoiceLock(proposal.id, () =>
-    syncProposalInvoiceUnlocked(proposal, userId, contractId, space),
-  );
+  return withProposalInvoiceLock(proposal.id, async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Proposal" WHERE id = ${proposal.id} FOR UPDATE`;
+    const fresh = await tx.proposal.findFirst({
+      where: {
+        id: proposal.id,
+        tenantId: proposal.tenantId,
+        space: space ?? proposal.space,
+        deletedAt: null,
+      },
+      select: { status: true },
+    });
+    if (!fresh || fresh.status !== expectedStatus) {
+      throw new ProposalNotInExpectedStatusError(expectedStatus);
+    }
+    return syncProposalInvoiceUnlocked(proposal, userId, contractId, space);
+  });
 }
 
 async function syncProposalInvoiceUnlocked(
@@ -1035,7 +1072,10 @@ export async function syncInvoicesForSignedContract(
 ): Promise<number> {
   const proposal = await getProposal(proposalId, space);
   if (!proposal) return 0;
-  return syncProposalInvoice(proposal, userId, contractId, space);
+  // A Proposal já foi movida ACCEPTED → COMPLETED por
+  // `completeProposalAfterSignature` antes desta chamada (ver
+  // `releaseBillingForSignedContract`) — expectedStatus reflete isso.
+  return syncProposalInvoice(proposal, userId, contractId, space, "COMPLETED");
 }
 
 /**
@@ -1311,13 +1351,30 @@ async function handleProposalAccepted(
     userId,
   });
 
-  const { contractWarning } = await ensureAcceptedProposalArtifacts(
-    dto,
-    space,
-    userId,
-  );
-  return contractWarning;
+  const outcome = await ensureAcceptedProposalArtifacts(dto, space, userId);
+  if (outcome.kind === "created") return outcome.warning;
+  if (outcome.kind === "unresolved") return outcome.reason;
+  return undefined;
 }
+
+/**
+ * Hotfix pós-#283 (item 6): resultado explícito do artifact-claim — antes
+ * um warning sem Contract virava `repaired:true` (mascarava ausência
+ * persistente do artefato). Semântica:
+ * - `created`: o artefato foi REALMENTE criado por esta chamada
+ *   (`warning` opcional: Contract criado mas e-mail falhou, por exemplo).
+ * - `existing`: o artefato já existia (outra chamada/reconciliador venceu).
+ * - `unresolved`: a Proposal segue ACCEPTED, mas o artefato obrigatório
+ *   continua faltando por dado inválido/falha esperada (sem e-mail válido,
+ *   sem CPF/CNPJ, erro na criação da Invoice).
+ * - `not_applicable`: a Proposal deixou de estar ACCEPTED (cancelada,
+ *   deletada, outro tenant/space) entre a seleção e o claim.
+ */
+export type ArtifactOutcome =
+  | { kind: "created"; warning?: string }
+  | { kind: "existing" }
+  | { kind: "unresolved"; reason: string }
+  | { kind: "not_applicable" };
 
 /**
  * Hotfix PR9C (item 2/5) — extraído de `handleProposalAccepted` pra virar
@@ -1330,15 +1387,17 @@ async function handleProposalAccepted(
  * torna o pós-aceite reparável por retry manual (`acceptOrDeclineProposal`)
  * ou pelo reconciliador em lote (`comercial/reconciliacao.ts`).
  *
- * `repaired` indica se este call efetivamente criou algo (útil só pra
- * contabilidade do reconciliador) — `false` sempre que o artefato já
- * existia e nada foi tocado.
+ * Hotfix pós-#283 (item 3): nenhuma checagem de "já existe?" feita AQUI
+ * (fora de lock) é usada como autoridade — `generateAndSendContractForAccepted`
+ * (via `createContractWithOutcome`) e `syncProposalInvoice` fazem a própria
+ * releitura fresca DENTRO do mecanismo que serializa a criação, então esta
+ * função só delega e traduz o resultado.
  */
 export async function ensureAcceptedProposalArtifacts(
   dto: ProposalDTO,
   space: SpaceId,
   userId?: string,
-): Promise<{ repaired: boolean; contractWarning?: string }> {
+): Promise<ArtifactOutcome> {
   // Proposta SEM NENHUM item recorrente é AVULSA (decisão 2026-07-23): não
   // gera contrato — só a cobrança de 24h. O serviço é liberado (e as tarefas
   // de atividade criadas) quando essa cobrança é paga online no prazo, no
@@ -1349,44 +1408,31 @@ export async function ensureAcceptedProposalArtifacts(
   const recurring = hasAnyRecurringItem(dto.items);
 
   if (recurring) {
-    // Checagem ANTES de gerar/enviar: `createContract` já é idempotente
-    // (PR9A, nunca duplica a linha), mas `sendContract` NÃO checa se o
-    // contrato já foi enviado — chamar de novo sem esse pré-check
-    // reenviaria o e-mail a cada reconciliação/retry. Mesma condição
-    // "ativo" já usada em `createContract`.
-    const activeContract = await prisma.contract.findFirst({
-      where: {
-        tenantId: dto.tenantId,
-        space,
-        proposalId: dto.id,
-        deletedAt: null,
-        status: { in: ["DRAFT", "SENT", "SIGNED"] },
-      },
-      select: { id: true },
-    });
-    if (activeContract) return { repaired: false };
-
     // Recorrente/híbrido: gera e envia o contrato. NENHUMA fatura nasce
     // aqui — a cobrança só é liberada na assinatura (ver
     // contratos/repository.releaseBillingForSignedContract). Antes desta
     // regra, o aceite já criava as faturas de implantação/mensalidade, e o
     // cliente podia ser cobrado sem nunca ter assinado nada.
-    const contractWarning = await generateAndSendContractForAccepted(
-      dto,
-      space,
-      userId,
-    );
-    return { repaired: true, contractWarning };
+    return generateAndSendContractForAccepted(dto, space, userId);
   }
 
-  const hasInvoice = await prisma.invoice.findFirst({
-    where: { proposalId: dto.id, deletedAt: null },
-    select: { id: true },
-  });
-  if (hasInvoice) return { repaired: false };
-
-  await syncProposalInvoice(dto, userId, undefined, space);
-  return { repaired: true };
+  try {
+    const created = await syncProposalInvoice(dto, userId, undefined, space);
+    return created > 0 ? { kind: "created" } : { kind: "existing" };
+  } catch (err) {
+    if (err instanceof ProposalNotInExpectedStatusError) {
+      return { kind: "not_applicable" };
+    }
+    // Falha genuína de dados/negócio (ex.: `createInvoice` lançando) —
+    // propaga, preservando o comportamento já testado desde a Fase 4.3B: a
+    // transição real de aceite (`handleProposalAccepted`, via
+    // `updateProposal`/`acceptOrDeclineProposal`) precisa REJEITAR pra
+    // avisar o chamador; é o retry manual (mesmo link, ver o bloco
+    // ONE_TIME de `acceptOrDeclineProposal`) que repara depois. O
+    // reconciliador em lote tem seu próprio try/catch (`comercial/
+    // reconciliacao.ts`) e conta isso como `failed`.
+    throw err;
+  }
 }
 
 export async function updateProposal(
@@ -1764,9 +1810,15 @@ export async function updateProposal(
 }
 
 /**
- * Gera e envia o contrato de uma proposta recém-aceita. Devolve um aviso
- * legível quando o contrato NÃO pôde ser gerado/enviado, ou `undefined` em
- * caso de sucesso.
+ * Gera e envia o contrato de uma proposta recém-aceita.
+ *
+ * Hotfix pós-#283 (item 5/6/7): antes retornava só `string | undefined`
+ * (aviso legível ou sucesso mudo), o que não dava pra distinguir "não criei
+ * nada" de "criei mas o e-mail falhou" — item 6/7 exige exatamente essa
+ * distinção pra contabilizar o reconciliador certo (`unresolved` nunca pode
+ * virar `repaired:true`) e pra decidir se pode enviar o e-mail (item 5: só
+ * a chamada que REALMENTE criou o Contract pode enviar — reenviar pra um
+ * Contract que já existia é papel exclusivo do botão "Reenviar" do painel).
  *
  * Nunca lança: o aceite é uma ação do cliente na página pública e sempre se
  * completa. O que falha aqui vira pendência registrada na trilha, para a
@@ -1777,7 +1829,7 @@ async function generateAndSendContractForAccepted(
   proposal: ProposalDTO,
   space: SpaceId,
   userId?: string,
-): Promise<string | undefined> {
+): Promise<ArtifactOutcome> {
   // E-mail é pré-requisito: é por ele que o contrato vai. Sem e-mail válido o
   // contrato NÃO é gerado — gerar um documento que ninguém recebe só criaria
   // um contrato órfão contando prazo de 48h contra o cliente.
@@ -1795,12 +1847,13 @@ async function generateAndSendContractForAccepted(
       metadata: { clientId: proposal.clientId, email: client?.email ?? null },
       userId,
     });
-    return message;
+    return { kind: "unresolved", reason: message };
   }
 
   let contractId: string;
+  let created: boolean;
   try {
-    const contract = await createContract(
+    const outcome = await createContractWithOutcome(
       {
         proposalId: proposal.id,
         duration: toInvoiceCadence(proposal.billingCadence) ?? "YEARLY",
@@ -1810,8 +1863,18 @@ async function generateAndSendContractForAccepted(
       userId,
       space,
     );
-    contractId = contract.id;
+    contractId = outcome.contract.id;
+    created = outcome.created;
   } catch (err) {
+    // A Proposal deixou de estar ACCEPTED ENTRE a seleção do reconciliador
+    // e o claim do artefato (a mesma releitura sob lock de
+    // `createContractWithOutcome` detectou isso) — não é dado inválido, é a
+    // Proposal ter saído do estado que justificava o reparo. Nunca
+    // registra `contract.generation_blocked` pra isso (não é uma falha
+    // real, é a corrida terminando do jeito certo).
+    if (err instanceof ProposalNotInExpectedStatusError) {
+      return { kind: "not_applicable" };
+    }
     // Dados internos incompletos (ex.: CPF/CNPJ do cliente ainda sem
     // cadastro) são comuns nesse momento — a equipe completa e gera
     // manualmente depois.
@@ -1823,7 +1886,14 @@ async function generateAndSendContractForAccepted(
       proposalId: proposal.id,
       userId,
     });
-    return message;
+    return { kind: "unresolved", reason: message };
+  }
+
+  if (!created) {
+    // O Contract já existia — outra chamada/reconciliador venceu a corrida
+    // antes desta. NUNCA reenvia o e-mail aqui (item 5): reenvio deliberado
+    // é só via o botão "Reenviar" do painel.
+    return { kind: "existing" };
   }
 
   const result = await sendContract(contractId, {
@@ -1835,10 +1905,14 @@ async function generateAndSendContractForAccepted(
   }));
   if (!result.sent) {
     // O contrato EXISTE e continua na aba de Contratos com link pra copiar e
-    // botão de reenviar — falha de e-mail não apaga documento gerado.
-    return `Contrato gerado, mas o e-mail não foi enviado: ${result.error ?? "erro no envio"} Use "Copiar link" ou "Reenviar" na aba Contratos.`;
+    // botão de reenviar — falha de e-mail não apaga documento gerado, e o
+    // artefato em si foi criado com sucesso (repaired:true).
+    return {
+      kind: "created",
+      warning: `Contrato gerado, mas o e-mail não foi enviado: ${result.error ?? "erro no envio"} Use "Copiar link" ou "Reenviar" na aba Contratos.`,
+    };
   }
-  return undefined;
+  return { kind: "created" };
 }
 
 export async function softDeleteProposal(id: string): Promise<void> {
@@ -3143,7 +3217,15 @@ export async function acceptOrDeclineProposal(
     ) {
       const space = isSpaceId(proposal.space) ? proposal.space : "marketing";
       const result = await ensureAcceptedProposalArtifacts(proposal, space);
-      if (result.repaired) return proposal;
+      if (result.kind === "created") return proposal;
+      // "unresolved" preserva o comportamento original (a chamada REJEITA
+      // — mesmo teste 3 de repository.accept.integration.test.ts, que
+      // espera um retry FALHAR antes de o mock de falha ser removido).
+      // "existing"/"not_applicable" caem no throw genérico abaixo (nada
+      // faltava de verdade, ou a corrida terminou de outro jeito).
+      if (result.kind === "unresolved") {
+        throw new BadRequestError(result.reason);
+      }
     }
     throw new BadRequestError(
       proposal.status === "EXPIRED"

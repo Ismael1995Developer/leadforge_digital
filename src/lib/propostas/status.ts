@@ -11,6 +11,7 @@ import {
   proposalItemLineTotal,
   type ProposalItem,
 } from "./types";
+import { BadRequestError } from "@/lib/api-errors";
 
 /**
  * Transições permitidas a partir de cada estado. Só se aplica aos fluxos
@@ -36,6 +37,25 @@ export function canTransition(
   to: ProposalStatus,
 ): boolean {
   return TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+/**
+ * Hotfix pós-#283 (item 3/9): sinaliza que uma releitura FRESCA da Proposal
+ * — feita sob lock/row-lock, no MESMO mecanismo que serializa a criação do
+ * artefato — encontrou um status diferente do que o chamador esperava
+ * (ex.: ACCEPTED virou CANCELLED entre a seleção do reconciliador e o
+ * claim do artefato). Usado por `contratos/repository.createContractWithOutcome`
+ * (recorrente) e `propostas/repository.syncProposalInvoice` (avulso) —
+ * ambos jogam essa classe (não uma `BadRequestError` genérica) pra que
+ * `ensureAcceptedProposalArtifacts` distinga essa corrida de status de
+ * qualquer outra falha de dados (email/CPF/CNPJ inválido), mapeando pra
+ * `{kind:"not_applicable"}` em vez de `{kind:"unresolved"}`.
+ */
+export class ProposalNotInExpectedStatusError extends BadRequestError {
+  constructor(expectedStatus: ProposalStatus) {
+    super(`A proposta não está mais no status esperado (${expectedStatus}).`);
+    this.name = "ProposalNotInExpectedStatusError";
+  }
 }
 
 /** Validade padrão de uma proposta nova: 7 dias corridos. */

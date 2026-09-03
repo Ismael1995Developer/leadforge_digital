@@ -600,7 +600,7 @@ describe("resolveInvoiceCheckout — fonte canônica", () => {
 });
 
 describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicional e a MESMA orquestração pós-pagamento do webhook", () => {
-  it("manual × manual concorrentes na MESMA Invoice: só 1 vence o CAS, paidAt 1x, invoice.paid_manually 1x, financial gate efetivo 1x", async () => {
+  it("manual × manual concorrentes na MESMA Invoice: 1 vence o CAS (PENDING→PAID), o outro vê PAID manual e entra no reparo — paidAt 1x, invoice.paid_manually 1x, financial gate efetivo 1x (hotfix pós-#281, item 6/10)", async () => {
     const client = await createTestClient();
     const deal = await createTestDeal(client.id);
     const proposal = await createTestProposal(client.id, deal.id);
@@ -615,10 +615,13 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
       markPaid(invoice.id, "user-a"),
       markPaid(invoice.id, "user-b"),
     ]);
+    // Hotfix pós-#281 (item 6): quem perde o CAS não é mais um "já está
+    // paga" genérico — vê PAID manual (paymentId null) e reexecuta a
+    // orquestração pós-pagamento (reparo), então as DUAS resolvem com
+    // sucesso agora. O CAS em si continua vencendo exatamente 1 vez (é o
+    // que a Invoice em si prova abaixo: paidAt/paymentId/evento 1x).
     const fulfilled = results.filter((r) => r.status === "fulfilled");
-    const rejected = results.filter((r) => r.status === "rejected");
-    expect(fulfilled).toHaveLength(1);
-    expect(rejected).toHaveLength(1);
+    expect(fulfilled).toHaveLength(2);
 
     const finalInvoice = await prisma.invoice.findUniqueOrThrow({
       where: { id: invoice.id },
@@ -629,12 +632,115 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
     const paidEvents = await prisma.commercialFlowEvent.findMany({
       where: { invoiceId: invoice.id, type: "invoice.paid_manually" },
     });
+    // A baixa em si (o CAS) só aconteceu 1x — o reparo do perdedor nunca
+    // cria um 2º evento de baixa manual.
     expect(paidEvents).toHaveLength(1);
 
     const dealAfter = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
     });
     expect(dealAfter.stage).toBe("WON");
+    const stageChangedEvents = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.stage_changed" },
+    });
+    // O financial gate é reexecutado pelas DUAS chamadas (vencedora + o
+    // reparo da perdedora) — idempotente por construção
+    // (`advanceDealAfterInitialChargeSettled` só transiciona WON 1x, ver
+    // NOT:{stage:"WON"} condicional) — WON exatamente 1 evento mesmo assim.
+    expect(stageChangedEvents).toHaveLength(1);
+  });
+
+  it("baixa manual: falha na reavaliação de bloqueio por inadimplência (item 8) NÃO desfaz o PAID; o retry manual (MESMA chamada) reexecuta a orquestração, desbloqueia o Client e completa o financial gate sem duplicar o evento (hotfix pós-#281, item 6/9)", async () => {
+    const client = await createTestClient();
+    await prisma.client.update({
+      where: { id: client.id },
+      data: { billingBlocked: true, billingBlockedAt: new Date() },
+    });
+    const deal = await createTestDeal(client.id);
+    const proposal = await createTestProposal(client.id, deal.id);
+    const invoice = await createTestInvoice({
+      clientId: client.id,
+      proposalId: proposal.id,
+      isInitialCharge: true,
+    });
+    activateMock.mockResolvedValue(undefined);
+
+    vi.doMock("@/lib/clientes/blocking", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/clientes/blocking")>();
+      return {
+        ...actual,
+        reevaluateClientBillingBlock: vi
+          .fn()
+          .mockRejectedValueOnce(
+            new Error("falha simulada na reavaliação de bloqueio"),
+          ),
+      };
+    });
+    // Mesmo motivo do teste de replay do gate financeiro: sem resetar o
+    // registro de módulos antes do 1º import, o mock não teria efeito (o
+    // import ESTÁTICO no topo deste arquivo já colocou `financeiro/
+    // repository` em cache).
+    vi.resetModules();
+    const { markPaid: markPaidFirstAttempt } = await import(
+      "@/lib/financeiro/repository"
+    );
+
+    await expect(markPaidFirstAttempt(invoice.id, "user-a")).rejects.toThrow(
+      /falha simulada/,
+    );
+
+    const afterFirst = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    // Item 7: a baixa em si (status/paidAt) já commitou ANTES da etapa que
+    // falhou — nunca é desfeita por uma falha na orquestração pós-commit.
+    expect(afterFirst.status).toBe("PAID");
+    expect(afterFirst.paymentId).toBeNull();
+    const paidAtFirst = afterFirst.paidAt?.getTime();
+    expect(paidAtFirst).toBeDefined();
+
+    const paidEventsAfterFirst = await prisma.commercialFlowEvent.findMany({
+      where: { invoiceId: invoice.id, type: "invoice.paid_manually" },
+    });
+    expect(paidEventsAfterFirst).toHaveLength(1);
+
+    const clientAfterFirst = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfterFirst.billingBlocked).toBe(true); // ainda bloqueado
+
+    // 2ª chamada — retry REAL (sem mock): mesma Invoice, já PAID manual.
+    vi.resetModules();
+    vi.doUnmock("@/lib/clientes/blocking");
+    const { markPaid: markPaidRetry } = await import(
+      "@/lib/financeiro/repository"
+    );
+    const retryResult = await markPaidRetry(invoice.id, "user-a");
+    expect(retryResult.status).toBe("PAID");
+
+    const afterRetry = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    // Nunca reescreve o que já estava lá.
+    expect(afterRetry.paidAt?.getTime()).toBe(paidAtFirst);
+    expect(afterRetry.paymentId).toBeNull();
+
+    const paidEventsAfterRetry = await prisma.commercialFlowEvent.findMany({
+      where: { invoiceId: invoice.id, type: "invoice.paid_manually" },
+    });
+    // O retry NUNCA cria um 2º evento de baixa manual.
+    expect(paidEventsAfterRetry).toHaveLength(1);
+
+    const clientAfterRetry = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfterRetry.billingBlocked).toBe(false); // reparado
+
+    const dealAfter = await prisma.deal.findUniqueOrThrow({
+      where: { id: deal.id },
+    });
+    expect(dealAfter.stage).toBe("WON"); // financial gate concluído no retry
     const stageChangedEvents = await prisma.commercialFlowEvent.findMany({
       where: { dealId: deal.id, type: "deal.stage_changed" },
     });

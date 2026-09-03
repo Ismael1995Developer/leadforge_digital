@@ -1225,6 +1225,33 @@ async function activateOneService(
 }
 
 /**
+ * Lock advisory dedicado (hotfix pós-#281, P1 "A") — `activateServices
+ * ForPaidProposal` fazia `Task.findFirst` (checagem de "já ativado?") e só
+ * DEPOIS criava `ContractedService`/`Task`, sem nenhuma exclusão mútua.
+ * Duas chamadas concorrentes (webhook × replay do MESMO Payment perdendo
+ * a corrida do claim, ou webhook × baixa manual reparando o mesmo gate)
+ * podiam ambas ver "nenhuma Task ainda" antes de qualquer uma criar,
+ * duplicando `ContractedService` e o conjunto inteiro de `Task` da
+ * proposta. Key própria, isolada — auditado (ver comentário na função
+ * abaixo): nenhuma função chamada por `activateServicesForPaidProposal`
+ * (via `activateOneService`) adquire NENHUM outro advisory lock nos
+ * caminhos realmente exercitados aqui (`createTask`/`updateTask` só
+ * travam em transição de status ou com `projectPlanId`, nenhum dos dois
+ * casos se aplica) — este lock roda ISOLADO, nunca combinado com
+ * `proposal-current`/`proposal-send`/`contract-create`/
+ * `crm-stage-transition` na mesma transação.
+ */
+async function acquireProposalServiceActivationLock(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  proposalId: string,
+): Promise<void> {
+  const key = `proposal-service-activation:${tenantId}:${space}:${proposalId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+/**
  * Libera os serviços de uma proposta AVULSA (sem recorrência) quando a
  * cobrança de 24h é paga online no prazo — mesmo motor de tarefas do
  * contrato, mas chaveado por proposta (não há contrato neste caminho).
@@ -1232,38 +1259,71 @@ async function activateOneService(
  * `startDate` = data do pagamento (o relógio das atividades começa quando o
  * serviço é efetivamente liberado). Silencioso: chamado do webhook de
  * pagamento, nunca pode derrubar a baixa da fatura.
+ *
+ * Hotfix pós-#281: TODA a decisão (reler estado, carregar a Proposal,
+ * resolver serviços, criar `ContractedService`/`Task`) roda dentro de UMA
+ * transação interativa que segura `acquireProposalServiceActivationLock`
+ * como 1ª instrução — só libera no fim (commit/rollback), serializando
+ * qualquer 2ª chamada concorrente pra MESMA proposta.
+ *
+ * Nota de arquitetura importante: `getProposal`/`resolveServiceIds`/
+ * `activateOneService` (e tudo que ela chama — `createContractedService`,
+ * `listActivityTemplates`, `createTask`, `updateTask`) continuam usando o
+ * client GLOBAL `prisma`, nunca o `tx` daqui — cada um abre sua própria
+ * conexão/transação interna. Isso é intencional e seguro: o `tx` externo
+ * só precisa continuar ABERTO (segurando a lock) enquanto esses awaits
+ * terminam, pra uma 2ª chamada concorrente bloquear no
+ * `pg_advisory_xact_lock` até esta transação inteira commitar — nunca
+ * precisa ser a MESMA conexão. O custo real é manter uma conexão do pool
+ * ociosa (só segurando a lock) durante todo o trabalho — aceitável na
+ * escala deste app, mesmo padrão já usado por `withProposalInvoiceLock`
+ * (propostas/repository.ts). Timeout generoso (30s) porque o trabalho
+ * pode envolver várias Tasks/dependências em sequência, bem acima do
+ * timeout padrão (5s) de uma transação interativa do Prisma.
  */
 export async function activateServicesForPaidProposal(
   proposalId: string,
   space: SpaceId,
   paidAt: Date,
 ): Promise<void> {
-  const alreadyActivated = await prisma.task.findFirst({
-    where: { proposalId, deletedAt: null },
-    select: { id: true },
-  });
-  if (alreadyActivated) return;
-
-  const proposal = await getProposal(proposalId, space);
-  if (!proposal || !proposal.clientId) return;
-
-  const serviceIds = await resolveServiceIds(proposal.items);
-  const ref: ServiceActivationRef = {
-    clientId: proposal.clientId,
-    space,
-    startDate: paidAt,
-    proposalId,
-  };
-  for (const serviceId of serviceIds) {
-    try {
-      await activateOneService(ref, serviceId);
-    } catch (err) {
-      console.error(
-        `[contratos] Falha ao liberar o serviço ${serviceId} da proposta avulsa ${proposalId}:`,
-        err,
+  await prisma.$transaction(
+    async (tx) => {
+      await acquireProposalServiceActivationLock(
+        tx,
+        TENANT_ID,
+        space,
+        proposalId,
       );
-    }
-  }
+
+      const alreadyActivated = await tx.task.findFirst({
+        where: { proposalId, deletedAt: null },
+        select: { id: true },
+      });
+      if (alreadyActivated) return;
+
+      const proposal = await getProposal(proposalId, space);
+      if (!proposal || !proposal.clientId) return;
+
+      const serviceIds = await resolveServiceIds(proposal.items);
+      const ref: ServiceActivationRef = {
+        clientId: proposal.clientId,
+        space,
+        startDate: paidAt,
+        proposalId,
+      };
+      for (const serviceId of serviceIds) {
+        try {
+          await activateOneService(ref, serviceId);
+        } catch (err) {
+          console.error(
+            `[contratos] Falha ao liberar o serviço ${serviceId} da proposta avulsa ${proposalId}:`,
+            err,
+          );
+        }
+      }
+    },
+    { timeout: 30_000 },
+  );
 }
 
 /**

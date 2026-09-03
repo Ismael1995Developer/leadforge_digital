@@ -346,7 +346,31 @@ export async function afterInvoiceSettled(
    *  ex.: o id do pagamento externo do gateway, ausente na baixa manual. */
   context: { paymentIdExterno?: string | null } = {},
 ): Promise<void> {
-  await reevaluateClientBillingBlock(inv.clientId);
+  // Hotfix pós-#281 (item 8): este é o único dos 3 passos SEM try/catch
+  // interno de propósito — uma falha aqui PRECISA propagar (nunca engolir
+  // silenciosamente deixando o Client bloqueado sem ninguém saber), mas
+  // primeiro loga CRITICAL pra ficar observável. Quem chama decide o que
+  // fazer com a falha: o webhook simplesmente deixa subir (o replay do
+  // MESMO Payment já repara depois, mesmo protocolo do financial gate);
+  // `markPaid` retorna o erro pro operador, mas o retry manual (mesmo
+  // comando, mesma Invoice já PAID) reexecuta este passo com segurança.
+  try {
+    await reevaluateClientBillingBlock(inv.clientId);
+  } catch (err) {
+    try {
+      await logCritical({
+        scope: "pagamentos",
+        action: "billing-block-reevaluation",
+        error: err,
+        message: `Fatura ${inv.id} liquidada, mas a reavaliação de bloqueio por inadimplência falhou.`,
+        space: isSpaceId(inv.space) ? inv.space : undefined,
+        metadata: { invoiceId: inv.id, clientId: inv.clientId },
+      });
+    } catch {
+      // logCritical não pode propagar por cima do erro original.
+    }
+    throw err;
+  }
 
   // Financial gate do Deal (Fase 9-PR2): irmã e INCONDICIONAL do bloco de
   // liberação de serviço avulso abaixo — aquele é só

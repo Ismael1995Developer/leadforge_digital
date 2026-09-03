@@ -39,8 +39,9 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 });
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import type { SpaceId } from "@/lib/spaces/config";
-import { createInvoice } from "./repository";
+import { createInvoice, generateRecurringInvoices } from "./repository";
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -83,6 +84,44 @@ async function createTestSignedContract(clientId: string) {
   });
   createdContractIds.push(contract.id);
   return contract;
+}
+
+/**
+ * Segura o MESMO claim condicional que `spawnNextOccurrence` faz
+ * (`updateMany({where:{id,recurringSpawned:false}}`) e, ainda dentro da
+ * transação (não commitada), executa `write` — mesma técnica já usada
+ * nesta base pra provar concorrência real e determinística (Postgres de
+ * verdade, sem mock, sem depender de timing de `Promise.all`): quem chama
+ * `generateRecurringInvoices` depois só consegue reivindicar o MESMO seed
+ * DEPOIS do commit abaixo, nunca por coincidência.
+ */
+function holdInvoiceClaimAndWrite(
+  seedId: string,
+  write: (tx: Prisma.TransactionClient) => Promise<unknown>,
+) {
+  let release!: () => void;
+  const canRelease = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let locked!: () => void;
+  const isLocked = new Promise<void>((resolve) => {
+    locked = resolve;
+  });
+  const held = prisma.$transaction(async (tx) => {
+    const claim = await tx.invoice.updateMany({
+      where: { id: seedId, recurringSpawned: false },
+      data: { recurringSpawned: true },
+    });
+    if (claim.count !== 1) {
+      throw new Error(
+        "seed já estava reivindicado antes do teste segurar o lock — fixture mal configurada",
+      );
+    }
+    await write(tx);
+    locked();
+    await canRelease;
+  });
+  return { release, isLocked, held };
 }
 
 async function cleanup() {
@@ -303,5 +342,166 @@ describe("spawnNextOccurrence (via createInvoice) — integração Postgres real
     });
     expect(initialForProposal).toHaveLength(1);
     expect(initialForProposal[0].id).toBe(seed.id);
+  });
+
+  it("6. PR9A — cron × cron sobre o MESMO seed: só 1 próxima Invoice, seed recurringSpawned=true, ocorrência nova recurringSpawned=false, mesmo recurringGroupId/dueDate", async () => {
+    const client = await createTestClient();
+    const contract = await createTestSignedContract(client.id);
+    const proposalId = randomUUID();
+    const recurringGroupId = randomUUID();
+
+    // Vencimento em novembro: materializeThroughYearEnd tenta EXATAMENTE 1
+    // spawn (dezembro) antes de parar sozinha na virada de ano — isola a
+    // corrida numa única tentativa de spawn, sem o front-load de várias
+    // ocorrências confundir a asserção "só 1 nova Invoice".
+    const seed = await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        type: "RECEIVABLE",
+        description: "Mensalidade de teste (cron x cron)",
+        amount: 500,
+        dueDate: new Date("2020-11-15"),
+        clientId: client.id,
+        recurring: true,
+        recurringSpawned: false,
+        recurrenceCadence: "MONTHLY",
+        recurringGroupId,
+        proposalId,
+        contractId: contract.id,
+        lineType: "RECURRING_FEE",
+        status: "PENDING",
+      },
+    });
+    createdRecurringGroupIds.push(recurringGroupId);
+
+    // "cron A" reivindica o seed e cria a próxima ocorrência de verdade,
+    // ainda dentro da transação (não commitada).
+    let nextOccurrenceId!: string;
+    const { release, isLocked, held } = holdInvoiceClaimAndWrite(
+      seed.id,
+      async (tx) => {
+        const created = await tx.invoice.create({
+          data: {
+            tenantId: TENANT_ID,
+            space: SPACE,
+            type: "RECEIVABLE",
+            description: seed.description,
+            amount: seed.amount,
+            dueDate: new Date("2020-12-15"),
+            status: "PENDING",
+            recurring: true,
+            recurringSpawned: false,
+            recurrenceCadence: "MONTHLY",
+            recurringGroupId,
+            contractId: contract.id,
+            proposalId,
+            lineType: "RECURRING_FEE",
+          },
+        });
+        nextOccurrenceId = created.id;
+      },
+    );
+    await isLocked;
+
+    // "cron B" — precisa esperar o MESMO lock de linha do Postgres que
+    // "cron A" já segura sobre a MESMA Invoice-semente.
+    const pendingB = generateRecurringInvoices(undefined, SPACE);
+
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    await held;
+    await pendingB;
+
+    const allForGroup = await prisma.invoice.findMany({
+      where: { recurringGroupId },
+      orderBy: { dueDate: "asc" },
+    });
+    // Semente + exatamente 1 próxima ocorrência — nunca duplicada por "cron B".
+    expect(allForGroup).toHaveLength(2);
+    expect(allForGroup[0].id).toBe(seed.id);
+    expect(allForGroup[0].recurringSpawned).toBe(true);
+    expect(allForGroup[1].id).toBe(nextOccurrenceId);
+    expect(allForGroup[1].recurringSpawned).toBe(false);
+    expect(allForGroup[1].recurringGroupId).toBe(recurringGroupId);
+    expect(allForGroup[1].dueDate.toISOString().slice(0, 10)).toBe(
+      "2020-12-15",
+    );
+  });
+
+  it('7. PR9A — cron × chamada manual ("Gerar recorrentes") sobre o MESMO seed: mesma proteção, nunca duplica', async () => {
+    const client = await createTestClient();
+    const contract = await createTestSignedContract(client.id);
+    const proposalId = randomUUID();
+    const recurringGroupId = randomUUID();
+
+    const seed = await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        type: "RECEIVABLE",
+        description: "Mensalidade de teste (cron x manual)",
+        amount: 700,
+        dueDate: new Date("2021-11-20"),
+        clientId: client.id,
+        recurring: true,
+        recurringSpawned: false,
+        recurrenceCadence: "MONTHLY",
+        recurringGroupId,
+        proposalId,
+        contractId: contract.id,
+        lineType: "RECURRING_FEE",
+        status: "PENDING",
+      },
+    });
+    createdRecurringGroupIds.push(recurringGroupId);
+
+    // "cron automático" (com spaceOverride, como o cron real chama) vence
+    // e cria a próxima ocorrência primeiro.
+    let nextOccurrenceId!: string;
+    const { release, isLocked, held } = holdInvoiceClaimAndWrite(
+      seed.id,
+      async (tx) => {
+        const created = await tx.invoice.create({
+          data: {
+            tenantId: TENANT_ID,
+            space: SPACE,
+            type: "RECEIVABLE",
+            description: seed.description,
+            amount: seed.amount,
+            dueDate: new Date("2021-12-20"),
+            status: "PENDING",
+            recurring: true,
+            recurringSpawned: false,
+            recurrenceCadence: "MONTHLY",
+            recurringGroupId,
+            contractId: contract.id,
+            proposalId,
+            lineType: "RECURRING_FEE",
+          },
+        });
+        nextOccurrenceId = created.id;
+      },
+    );
+    await isLocked;
+
+    // "clique manual" no botão "Gerar recorrentes" — sem spaceOverride,
+    // resolve o espaço pelo `getActiveSpaceId()` mockado (mesma rota que o
+    // botão do painel usa de verdade).
+    const pendingManual = generateRecurringInvoices(undefined);
+
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    await held;
+    await pendingManual;
+
+    const allForGroup = await prisma.invoice.findMany({
+      where: { recurringGroupId },
+      orderBy: { dueDate: "asc" },
+    });
+    expect(allForGroup).toHaveLength(2);
+    expect(allForGroup[0].recurringSpawned).toBe(true);
+    expect(allForGroup[1].id).toBe(nextOccurrenceId);
+    expect(allForGroup[1].recurringSpawned).toBe(false);
   });
 });

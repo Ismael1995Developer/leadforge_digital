@@ -313,17 +313,31 @@ export async function markPaid(
   });
 
   if (claim.count !== 1) {
-    // Não venceu — relê o estado atual só pra dar uma resposta amigável.
-    // Nunca "reverte"/sobrescreve o que já está lá (paidAt, paymentId), e
-    // nunca roda a orquestração pós-pagamento como se fosse uma baixa nova.
+    // Não venceu — relê o estado atual pra decidir a resposta certa. Nunca
+    // "reverte"/sobrescreve o que já está lá (status/paidAt/paymentId).
     const current = await prisma.invoice.findFirst({
       where: { id, tenantId: TENANT_ID, space: existing.space },
-      select: { status: true },
+      include: includeClient,
     });
     if (current?.status === "PAID") {
-      throw new BadRequestError(
-        "Esta fatura já está paga — a página será atualizada.",
-      );
+      if (current.paymentId) {
+        // Paga pelo GATEWAY — a baixa manual nunca pode alterar isso.
+        // Conflito amigável; o reparo desse caminho é o replay do próprio
+        // webhook/Payment (cobranca/repository.ts), nunca por aqui.
+        throw new BadRequestError(
+          "Esta fatura já está paga pelo gateway — a página será atualizada.",
+        );
+      }
+      // Hotfix pós-#281 (item 6/7): já paga MANUALMENTE antes (paymentId
+      // null) — nunca cria um 2º evento `invoice.paid_manually`, nunca
+      // reescreve status/paidAt, mas PERMITE reexecutar a orquestração
+      // pós-pagamento. É o que torna uma falha pós-commit da 1ª baixa
+      // manual (ex.: `reevaluateClientBillingBlock` lançando, item 8)
+      // reparável pelo MESMO comando manual, em vez de travar pra sempre
+      // atrás de um "já está paga" genérico.
+      const { afterInvoiceSettled } = await import("@/lib/cobranca/repository");
+      await afterInvoiceSettled(current, current.paidAt ?? paidAt);
+      return toInvoiceDTO(current);
     }
     if (current?.status === "CANCELLED") {
       throw new BadRequestError(

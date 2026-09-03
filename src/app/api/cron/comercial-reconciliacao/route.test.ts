@@ -1,0 +1,111 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { NextRequest } from "next/server";
+
+vi.mock("@/lib/comercial/reconciliacao", () => ({
+  reconcileAcceptedProposals: vi.fn(),
+  reconcilePaidInitialCharges: vi.fn(),
+}));
+
+import {
+  reconcileAcceptedProposals,
+  reconcilePaidInitialCharges,
+} from "@/lib/comercial/reconciliacao";
+import { SPACE_IDS } from "@/lib/spaces/config";
+import { POST } from "./route";
+
+const CRON_SECRET = "segredo-de-teste-nao-real";
+
+const acceptedMock = reconcileAcceptedProposals as unknown as ReturnType<
+  typeof vi.fn
+>;
+const paidMock = reconcilePaidInitialCharges as unknown as ReturnType<
+  typeof vi.fn
+>;
+
+function req(
+  headers: Record<string, string> = { "x-cron-secret": CRON_SECRET },
+): NextRequest {
+  return new NextRequest("http://localhost/api/cron/comercial-reconciliacao", {
+    method: "POST",
+    headers,
+  });
+}
+
+beforeEach(() => {
+  acceptedMock.mockReset();
+  paidMock.mockReset();
+  acceptedMock.mockResolvedValue({
+    scanned: 0,
+    repaired: 0,
+    noop: 0,
+    failed: 0,
+  });
+  paidMock.mockResolvedValue({ scanned: 0, repaired: 0, noop: 0, failed: 0 });
+  vi.stubEnv("CRON_SECRET", CRON_SECRET);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("POST /api/cron/comercial-reconciliacao (PR9C item 9)", () => {
+  it("sem CRON_SECRET configurado → 503, nenhum reconciliador chamado", async () => {
+    vi.stubEnv("CRON_SECRET", "");
+    const res = await POST(req());
+    expect(res.status).toBe(503);
+    expect(acceptedMock).not.toHaveBeenCalled();
+    expect(paidMock).not.toHaveBeenCalled();
+  });
+
+  it("secret ausente/errado → 401, nenhum reconciliador chamado", async () => {
+    const res = await POST(req({}));
+    expect(res.status).toBe(401);
+    expect(acceptedMock).not.toHaveBeenCalled();
+
+    const resWrong = await POST(req({ "x-cron-secret": "errado" }));
+    expect(resWrong.status).toBe(401);
+    expect(acceptedMock).not.toHaveBeenCalled();
+  });
+
+  it("secret correto → chama os 2 reconciliadores pra CADA space de SPACE_IDS, nunca recebe tenant/space do corpo", async () => {
+    const res = await POST(req());
+    expect(res.status).toBe(200);
+
+    expect(acceptedMock).toHaveBeenCalledTimes(SPACE_IDS.length);
+    expect(paidMock).toHaveBeenCalledTimes(SPACE_IDS.length);
+    for (const space of SPACE_IDS) {
+      expect(acceptedMock).toHaveBeenCalledWith({ space, limit: 50 });
+      expect(paidMock).toHaveBeenCalledWith({ space, limit: 50 });
+    }
+  });
+
+  it("agrega scanned/repaired/noop/failed de todos os spaces na resposta", async () => {
+    acceptedMock.mockImplementation(async ({ space }: { space: string }) =>
+      space === SPACE_IDS[0]
+        ? { scanned: 3, repaired: 1, noop: 2, failed: 0 }
+        : { scanned: 0, repaired: 0, noop: 0, failed: 0 },
+    );
+    paidMock.mockImplementation(async ({ space }: { space: string }) =>
+      space === SPACE_IDS[0]
+        ? { scanned: 5, repaired: 2, noop: 3, failed: 1 }
+        : { scanned: 0, repaired: 0, noop: 0, failed: 0 },
+    );
+
+    const res = await POST(req());
+    const body = await res.json();
+
+    expect(body.ok).toBe(true);
+    expect(body.acceptedProposals).toEqual({
+      scanned: 3,
+      repaired: 1,
+      noop: 2,
+      failed: 0,
+    });
+    expect(body.paidInitialCharges).toEqual({
+      scanned: 5,
+      repaired: 2,
+      noop: 3,
+      failed: 1,
+    });
+  });
+});

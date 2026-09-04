@@ -121,6 +121,55 @@ export interface CommercialEventInput {
   userId?: string | null;
 }
 
+/**
+ * Hotfix PR9D (item 5) — defesa central, NÃO sanitização mágica de texto:
+ * só bloqueia chaves de `metadata` com nomes óbvios de PII (comparação
+ * exata de chave, case-insensitive — nunca varre o CONTEÚDO de strings,
+ * isso exigiria heurística de regex sobre texto livre, exatamente o que
+ * este PR decidiu NÃO fazer). Rede de segurança pra um metadata futuro
+ * escrito às pressas (`metadata: { email: ... }`), nunca um substituto
+ * pra revisar o `message`/os campos passados em cada `logCommercialEvent`
+ * novo — isso continua sendo responsabilidade de quem escreve o caller.
+ */
+const BLOCKED_METADATA_KEYS = new Set([
+  "email",
+  "cpf",
+  "cpfcnpj",
+  "document",
+  "phone",
+  "telefone",
+  "whatsapp",
+  "ip",
+  "useragent",
+  "signedbydocument",
+  "signedbyname",
+]);
+
+function sanitizeMetadata(
+  metadata: Prisma.InputJsonValue | undefined,
+): Prisma.InputJsonValue | undefined {
+  if (
+    metadata === undefined ||
+    metadata === null ||
+    typeof metadata !== "object" ||
+    Array.isArray(metadata)
+  ) {
+    return metadata;
+  }
+  const entries = Object.entries(metadata as Record<string, unknown>);
+  const blockedKeys = entries
+    .map(([key]) => key)
+    .filter((key) => BLOCKED_METADATA_KEYS.has(key.toLowerCase()));
+  if (blockedKeys.length === 0) return metadata;
+
+  console.warn(
+    `[comercial] logCommercialEvent: chave(s) de metadata removida(s) por padrão de PII: ${blockedKeys.join(", ")}`,
+  );
+  return Object.fromEntries(
+    entries.filter(([key]) => !BLOCKED_METADATA_KEYS.has(key.toLowerCase())),
+  ) as Prisma.InputJsonValue;
+}
+
 /** Grava um evento da trilha. Best-effort: nunca lança. */
 export async function logCommercialEvent(
   input: CommercialEventInput,
@@ -137,7 +186,7 @@ export async function logCommercialEvent(
         proposalId: input.proposalId ?? null,
         contractId: input.contractId ?? null,
         invoiceId: input.invoiceId ?? null,
-        metadata: input.metadata,
+        metadata: sanitizeMetadata(input.metadata),
         createdById: input.userId ?? null,
       },
     });

@@ -2,7 +2,12 @@
  * Configuração do módulo de pagamentos. Lê as credenciais do ambiente.
  * - MERCADOPAGO_ACCESS_TOKEN: SECRETO, server-only (nunca vai ao navegador).
  * - NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY: público (usado pelo Payment Brick).
- * - MERCADOPAGO_WEBHOOK_SECRET: opcional; valida a assinatura do webhook.
+ * - MERCADOPAGO_WEBHOOK_SECRET: valida a assinatura do webhook. Opcional em
+ *   dev/preview (ver `verifyMercadoPagoWebhook`, fail-open sem ele) — mas
+ *   OBRIGATÓRIO em produção quando o gateway estiver configurado: sem ele,
+ *   `POST /api/pagamentos/webhook` recusa a notificação (503, fail-closed)
+ *   em vez de aceitar qualquer payload não-assinado como confirmação
+ *   financeira.
  *
  * Sem o access token, o gateway fica DESLIGADO (as rotas respondem erro claro
  * em vez de quebrar o resto do app).

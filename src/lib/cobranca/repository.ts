@@ -230,10 +230,11 @@ export async function sendChargeEmail(
     where: { id: invoiceId },
     data: { chargeSentAt: new Date(), chargeError: null },
   });
+  // Hotfix PR9D (PII): nunca o e-mail do cliente na timeline comercial.
   await logCommercialEvent({
     space: inv.space,
     type: "billing.emitted",
-    message: `Cobrança "${inv.description}" enviada para ${email}.`,
+    message: `Cobrança "${inv.description}" enviada.`,
     invoiceId,
     contractId: inv.contractId,
     proposalId: inv.proposalId,

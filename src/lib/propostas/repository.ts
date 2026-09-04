@@ -1850,12 +1850,16 @@ async function generateAndSendContractForAccepted(
   if (!isValidContractEmail(client?.email)) {
     const message =
       "Cliente sem e-mail válido cadastrado: o contrato não foi gerado nem enviado. Cadastre ou corrija o e-mail do cliente e gere o contrato pela aba Contratos.";
+    // Hotfix PR9D (PII): nunca persistir o e-mail do cliente na timeline
+    // comercial — a mensagem já diz o suficiente ("sem e-mail válido") sem
+    // guardar o endereço em si; `clientId` já é o bastante pra quem for
+    // investigar abrir o cadastro do cliente.
     await logCommercialEvent({
       space,
       type: "contract.generation_blocked",
       message,
       proposalId: proposal.id,
-      metadata: { clientId: proposal.clientId, email: client?.email ?? null },
+      metadata: { clientId: proposal.clientId },
       userId,
     });
     return { kind: "unresolved", reason: message };

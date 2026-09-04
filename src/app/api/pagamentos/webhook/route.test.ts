@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/pagamentos", () => ({
@@ -27,6 +27,7 @@ import {
   paymentsConfigured,
   updatePaymentByExternalId,
   verifyMercadoPagoWebhook,
+  mpWebhookSecret,
 } from "@/lib/pagamentos";
 import { settleInvoiceFromApprovedPayment } from "@/lib/cobranca";
 import { settleSitePackagePurchaseFromApprovedPayment } from "@/lib/sitePackages/checkout";
@@ -43,6 +44,9 @@ const updatePaymentMock = updatePaymentByExternalId as unknown as ReturnType<
   typeof vi.fn
 >;
 const verifyWebhookMock = verifyMercadoPagoWebhook as unknown as ReturnType<
+  typeof vi.fn
+>;
+const mpWebhookSecretMock = mpWebhookSecret as unknown as ReturnType<
   typeof vi.fn
 >;
 const settleInvoiceMock =
@@ -66,17 +70,23 @@ beforeEach(() => {
   paymentsConfiguredMock.mockReset();
   updatePaymentMock.mockReset();
   verifyWebhookMock.mockReset();
+  mpWebhookSecretMock.mockReset();
   settleInvoiceMock.mockReset();
   settleSitePackageMock.mockReset();
   logCriticalMock.mockReset();
 
   paymentsConfiguredMock.mockReturnValue(true);
   verifyWebhookMock.mockReturnValue(true);
+  mpWebhookSecretMock.mockReturnValue("segredo-de-teste");
   settleInvoiceMock.mockResolvedValue(true);
   settleSitePackageMock.mockResolvedValue(false);
   logCriticalMock.mockResolvedValue(undefined);
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("POST /api/pagamentos/webhook — regra HTTP preservada", () => {
@@ -230,5 +240,98 @@ describe("POST /api/pagamentos/webhook — contexto financeiro no log CRITICAL",
     expect(serialized).not.toContain("session=xyz");
     expect(serialized).not.toContain("authorization");
     expect(serialized).not.toContain("cookie");
+  });
+});
+
+describe("POST /api/pagamentos/webhook — fail-closed em produção sem secret (PR9D)", () => {
+  it("produção + pagamentos configurados + secret AUSENTE → 503, zero chamada ao gateway", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    mpWebhookSecretMock.mockReturnValue("");
+
+    const res = await POST(req({ data: { id: "mp-prod-no-secret" } }));
+
+    expect(res.status).toBe(503);
+    expect(getPaymentMock).not.toHaveBeenCalled();
+    expect(updatePaymentMock).not.toHaveBeenCalled();
+    expect(settleInvoiceMock).not.toHaveBeenCalled();
+    expect(verifyWebhookMock).not.toHaveBeenCalled();
+    // Configuração inválida é um incidente operacional, não um payload
+    // hostil — precisa ficar observável.
+    expect(logCriticalMock).toHaveBeenCalledTimes(1);
+    const input = logCriticalMock.mock.calls[0][0];
+    expect(input.scope).toBe("pagamentos");
+    expect(input.action).toBe("mercadopago-webhook-misconfigured");
+    // O log nunca inclui o valor do secret (nem haveria o quê — está vazio
+    // — mas o formato do log em si não referencia a env var por nome de
+    // valor, só reporta o incidente).
+    expect(JSON.stringify(input)).not.toContain("MERCADOPAGO_WEBHOOK_SECRET=");
+  });
+
+  it("produção + secret configurado + assinatura inválida → 401, zero chamada ao gateway (regra preservada)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    mpWebhookSecretMock.mockReturnValue("segredo-de-teste");
+    verifyWebhookMock.mockReturnValue(false);
+
+    const res = await POST(req({ id: "mp-prod-invalid-sig" }));
+
+    expect(res.status).toBe(401);
+    expect(getPaymentMock).not.toHaveBeenCalled();
+    expect(updatePaymentMock).not.toHaveBeenCalled();
+    expect(settleInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it("produção + secret configurado + assinatura válida → fluxo atual preservado (200, settlement chamado)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    mpWebhookSecretMock.mockReturnValue("segredo-de-teste");
+    verifyWebhookMock.mockReturnValue(true);
+    getPaymentMock.mockResolvedValue({
+      externalId: "mp-prod-ok",
+      status: "approved",
+    });
+    updatePaymentMock.mockResolvedValue({
+      id: "pay-prod-ok",
+      reference: "invoice:inv-prod-ok",
+      status: "approved",
+    });
+
+    const res = await POST(req({ data: { id: "mp-prod-ok" } }));
+
+    expect(res.status).toBe(200);
+    expect(settleInvoiceMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("pagamentos NÃO configurados em produção → comportamento atual preservado (200, skipped), mesmo sem secret", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    paymentsConfiguredMock.mockReturnValue(false);
+    mpWebhookSecretMock.mockReturnValue("");
+
+    const res = await POST(req({}));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, skipped: "not_configured" });
+    expect(logCriticalMock).not.toHaveBeenCalled();
+  });
+
+  it("fora de produção + secret vazio → comportamento atual preservado (fail-open deliberado de verifyMercadoPagoWebhook, nunca 503)", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    mpWebhookSecretMock.mockReturnValue("");
+    // `verifyMercadoPagoWebhook` é quem decide (mockado aqui pra simular seu
+    // próprio contrato fail-open já testado em mercadopago.test.ts) — a
+    // rota em si só bloqueia quando NODE_ENV === "production".
+    verifyWebhookMock.mockReturnValue(true);
+    getPaymentMock.mockResolvedValue({
+      externalId: "mp-dev-no-secret",
+      status: "approved",
+    });
+    updatePaymentMock.mockResolvedValue({
+      id: "pay-dev",
+      reference: "invoice:inv-dev",
+      status: "approved",
+    });
+
+    const res = await POST(req({ data: { id: "mp-dev-no-secret" } }));
+
+    expect(res.status).toBe(200);
+    expect(settleInvoiceMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -1028,3 +1028,52 @@ describe("Proposta com múltiplos itens (recorrente + avulso misturados) — int
     expect(Number(invoices[0].amount)).toBe(900);
   });
 });
+
+describe("hotfix PR9D — contract.signed nunca leva PII pra CommercialFlowEvent", () => {
+  it("assinar com nome/documento/IP/User-Agent reais: o Contract mantém a auditoria completa, mas o evento da timeline não contém nenhum desses valores", async () => {
+    const { signContractByShareToken } = await import("./repository");
+
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      price: 1800,
+    });
+    const contract = await createSentContract(proposal.id);
+
+    const pii = {
+      ip: "203.0.113.42",
+      userAgent: "Mozilla/5.0 (PII-hardening-test)",
+      signedByName: "João da Silva Pessoa",
+      signedByDocument: "12345678901",
+    };
+    const signed = await signContractByShareToken(
+      contract.shareToken as string,
+      pii,
+    );
+    expect(signed.status).toBe("SIGNED");
+
+    // Auditoria da assinatura preservada — continua no Contract, onde
+    // sempre viveu (item 3: nunca duplicada na timeline, nunca apagada).
+    const contractRow = await prisma.contract.findUniqueOrThrow({
+      where: { id: contract.id },
+    });
+    expect(contractRow.signedByName).toBe(pii.signedByName);
+    expect(contractRow.signedByDocument).toBe(pii.signedByDocument);
+    expect(contractRow.signedIp).toBe(pii.ip);
+    expect(contractRow.signedUserAgent).toBe(pii.userAgent);
+
+    const signedEvents = await prisma.commercialFlowEvent.findMany({
+      where: { contractId: contract.id, type: "contract.signed" },
+    });
+    expect(signedEvents).toHaveLength(1);
+
+    const serialized = JSON.stringify(signedEvents[0]);
+    expect(serialized).not.toContain(pii.ip);
+    expect(serialized).not.toContain(pii.userAgent);
+    expect(serialized).not.toContain(pii.signedByName);
+    expect(serialized).not.toContain(pii.signedByDocument);
+    expect(signedEvents[0].message).toBe(
+      `Contrato "${contract.title}" assinado pelo cliente.`,
+    );
+  });
+});

@@ -2,13 +2,23 @@
  * POST /api/pagamentos/webhook — notificação do Mercado Pago. NÃO confia no
  * corpo: pega o id do pagamento, RE-BUSCA no MP (com nosso access token) e
  * atualiza o Payment local pelo externalId. Valida a assinatura `x-signature`
- * se MERCADOPAGO_WEBHOOK_SECRET estiver setado. Responde 200 sempre (o MP
- * reenvia em erro; um 200 rápido evita retries desnecessários).
+ * se MERCADOPAGO_WEBHOOK_SECRET estiver setado. Responde 200 sempre que o
+ * processamento roda (o MP reenvia em erro; um 200 rápido evita retries
+ * desnecessários) — EXCETO no caso de configuração inválida abaixo, que
+ * responde 503 de propósito.
  *
  * Configurar no painel do Mercado Pago apontando para
  * https://leadforgedigital.com.br/api/pagamentos/webhook (eventos: Order +
  * Pagamentos). O painel gera uma "Assinatura secreta" — ela precisa ser
  * copiada pro MERCADOPAGO_WEBHOOK_SECRET do .env pra validação bater.
+ *
+ * Hotfix PR9D — fail-closed em produção: `MERCADOPAGO_WEBHOOK_SECRET` é
+ * tratado como "opcional" fora de produção (dev/preview sem o secret
+ * configurado ainda processam a notificação, sem checar assinatura — ver
+ * `verifyMercadoPagoWebhook`). Em PRODUÇÃO, com o gateway já configurado
+ * (`paymentsConfigured()`), o secret é OBRIGATÓRIO: sem ele, a rota recusa
+ * a notificação com 503 ANTES de qualquer chamada ao gateway/settlement,
+ * nunca aceitando um payload não-assinado como confirmação financeira.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -37,6 +47,37 @@ export async function POST(req: NextRequest) {
   try {
     if (!paymentsConfigured()) {
       return NextResponse.json({ ok: true, skipped: "not_configured" });
+    }
+
+    // Hotfix PR9D (fail-closed): `verifyMercadoPagoWebhook` fica fail-OPEN
+    // quando o secret está vazio (aceita QUALQUER payload sem checar
+    // assinatura — validação "opcional" por design, pra não travar quem
+    // ainda não configurou). Isso é aceitável em dev/preview, mas em
+    // PRODUÇÃO com o gateway já configurado (pagamentos reais entrando)
+    // NUNCA pode passar batido — sem o secret, não há como distinguir uma
+    // notificação real do MP de um POST forjado por qualquer um. Falha
+    // fechado ANTES de qualquer chamada ao gateway/settlement: nunca 200
+    // nesse estado de configuração inválida (não é um evento a ignorar,
+    // é a integração estar incompleta).
+    if (process.env.NODE_ENV === "production" && !mpWebhookSecret()) {
+      console.error(
+        "[pagamentos/webhook] MERCADOPAGO_WEBHOOK_SECRET ausente em produção com pagamentos configurados — recusando a notificação (fail-closed).",
+      );
+      try {
+        await logCritical({
+          scope: "pagamentos",
+          action: "mercadopago-webhook-misconfigured",
+          message:
+            "Webhook do Mercado Pago recebido em produção sem MERCADOPAGO_WEBHOOK_SECRET configurado — recusado (fail-closed), nenhuma reconsulta ao gateway foi feita.",
+        });
+      } catch {
+        // logCritical não deveria lançar — se lançar mesmo assim, a
+        // resposta de erro original não pode ser afetada por isso.
+      }
+      return NextResponse.json(
+        { error: "Webhook mal configurado." },
+        { status: 503 },
+      );
     }
 
     const { searchParams } = new URL(req.url);

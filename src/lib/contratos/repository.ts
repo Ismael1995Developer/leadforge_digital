@@ -701,10 +701,13 @@ export async function sendContract(
 
   const sent = await sendEmail({ to: email as string, subject, html });
   if (!sent.success) {
+    // Hotfix PR9D (PII): nunca o e-mail do cliente na timeline comercial —
+    // `contractId` já leva a quem quiser abrir o Contract e ver pra quem
+    // foi (o e-mail do cliente já está no cadastro dele).
     await logCommercialEvent({
       space: contract.space,
       type: "contract.send_failed",
-      message: `Falha ao enviar o contrato "${contract.title}" para ${email}: ${sent.error ?? "erro desconhecido"}. O contrato segue disponível para copiar o link ou reenviar.`,
+      message: `Falha ao enviar o contrato "${contract.title}": ${sent.error ?? "erro desconhecido"}. O contrato segue disponível para copiar o link ou reenviar.`,
       proposalId: contract.proposalId,
       contractId: contract.id,
       userId: opts.userId,
@@ -730,10 +733,11 @@ export async function sendContract(
     include: includeClient,
   });
 
+  // Hotfix PR9D (PII): idem — nunca o e-mail na timeline comercial.
   await logCommercialEvent({
     space: contract.space,
     type: "contract.sent",
-    message: `Contrato "${contract.title}" ${opts.resend ? "reenviado" : "enviado"} para ${email}.`,
+    message: `Contrato "${contract.title}" ${opts.resend ? "reenviado" : "enviado"}.`,
     proposalId: contract.proposalId,
     contractId: contract.id,
     userId: opts.userId,
@@ -858,13 +862,18 @@ export async function signContractByShareToken(
     throw new BadRequestError("Este contrato já foi assinado.");
   }
 
+  // Hotfix PR9D (PII): nome/IP/User-Agent/documento do signatário NUNCA na
+  // timeline comercial — já ficam integralmente no próprio Contract
+  // (signedByName/signedByDocument/signedIp/signedUserAgent/signedAt), que
+  // é o registro de auditoria da assinatura. A timeline só precisa saber
+  // QUE foi assinado e QUANDO.
   await logCommercialEvent({
     space,
     type: "contract.signed",
-    message: `Contrato "${signed.title}" assinado por ${audit.signedByName ?? "cliente"}.`,
+    message: `Contrato "${signed.title}" assinado pelo cliente.`,
     proposalId: signed.proposalId,
     contractId: signed.id,
-    metadata: { signedAt: signed.signedAt, ip: audit.ip },
+    metadata: { signedAt: signed.signedAt },
   });
 
   // Client Activation (Fase 9-PR2): assinatura do recorrente ativa o Client —

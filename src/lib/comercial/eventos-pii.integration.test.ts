@@ -44,9 +44,23 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import type { ProposalItem } from "@/lib/propostas/types";
 import { acceptOrDeclineProposal } from "@/lib/propostas/repository";
+import {
+  createContract,
+  markSentByShareToken,
+  sendContract,
+} from "@/lib/contratos/repository";
+import { sendChargeEmail } from "@/lib/cobranca/repository";
+import { sendEmail } from "@/lib/email/sender";
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
+
+const sendEmailMock = sendEmail as unknown as ReturnType<typeof vi.fn>;
+
+function todayStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 const createdProposalIds: string[] = [];
 const createdClientIds: string[] = [];
@@ -116,6 +130,15 @@ async function cleanup() {
 }
 
 afterEach(async () => {
+  // `mockResolvedValueOnce` fica na fila mesmo se o teste falhar ANTES de
+  // consumi-la (ex.: uma exceção antes do envio) — sem isso, o próximo
+  // teste que também espera um `sendEmail` falho herdaria o erro ERRADO
+  // (achado real ao escrever os testes de SMTP/PII deste arquivo).
+  sendEmailMock.mockReset();
+  sendEmailMock.mockResolvedValue({
+    success: false,
+    error: "sem SMTP em teste",
+  });
   await cleanup();
 });
 
@@ -194,5 +217,112 @@ describe("hotfix PR9D (item 9, C) — proposal.accepted preserva a auditoria na 
     const serialized = JSON.stringify(acceptedEvents[0]);
     expect(serialized).not.toContain(audit.ip);
     expect(serialized).not.toContain(audit.userAgent);
+  });
+});
+
+describe("hotfix PR9D (P2 remanescente) — contract.send_failed nunca leva o erro cru do SMTP pra timeline", () => {
+  it("SMTP recusa com o e-mail do destinatário embutido na própria mensagem de erro: a timeline nunca contém o e-mail nem o texto do provedor", async () => {
+    const recipientEmail = "segredo-cliente@example.com";
+    const smtpError = `550 Recipient rejected <${recipientEmail}>`;
+    sendEmailMock.mockResolvedValueOnce({ success: false, error: smtpError });
+
+    const client = await createTestClient({
+      email: recipientEmail,
+      personType: "PJ",
+      cpfCnpj: "00000000000191",
+    });
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      billingType: "RECURRING",
+      price: 1500,
+    });
+    // createContract exige ACCEPTED — createTestProposal cria SENT (pro
+    // caso de uso normal de acceptOrDeclineProposal dos testes A/C acima).
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { status: "ACCEPTED" },
+    });
+    const contract = await createContract(
+      {
+        proposalId: proposal.id,
+        duration: "MONTHLY",
+        startDate: todayStr(),
+        autoRenew: true,
+      },
+      undefined,
+      SPACE,
+    );
+    await markSentByShareToken(contract.shareToken as string);
+
+    const result = await sendContract(contract.id, { spaceOverride: SPACE });
+
+    // O detalhe continua exposto a quem chamou (comportamento preservado,
+    // item 3) — só não pode ser PERSISTIDO na timeline.
+    expect(result.sent).toBe(false);
+    expect(result.error).toBe(smtpError);
+
+    const events = await prisma.commercialFlowEvent.findMany({
+      where: { contractId: contract.id, type: "contract.send_failed" },
+    });
+    expect(events).toHaveLength(1);
+
+    const serialized = JSON.stringify(events[0]);
+    expect(serialized).not.toContain(recipientEmail);
+    expect(serialized).not.toContain("550 Recipient rejected");
+    expect(events[0].message).toBe(
+      `Falha ao enviar o contrato "${contract.title}". O contrato segue disponível para copiar o link ou reenviar.`,
+    );
+  });
+});
+
+describe("hotfix PR9D (P2 remanescente) — billing.emission_failed nunca leva o erro cru do SMTP pra timeline", () => {
+  it("SMTP recusa com o e-mail do destinatário embutido na própria mensagem de erro: a timeline nunca contém o e-mail nem o texto do provedor; a Invoice mantém o comportamento de falha correto", async () => {
+    const recipientEmail = "segredo-cobranca@example.com";
+    const smtpError = `550 Mailbox unavailable for ${recipientEmail}`;
+    sendEmailMock.mockResolvedValueOnce({ success: false, error: smtpError });
+
+    const client = await createTestClient({ email: recipientEmail });
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      billingType: "ONE_TIME",
+      price: 500,
+    });
+    const invoice = await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: client.id,
+        proposalId: proposal.id,
+        type: "RECEIVABLE",
+        description: "Fatura de teste (PII SMTP)",
+        amount: 500,
+        dueDate: new Date(),
+        status: "PENDING",
+        shareToken: randomUUID(),
+      },
+    });
+
+    await expect(sendChargeEmail(invoice.id)).rejects.toThrow(smtpError);
+
+    // A Invoice continua com o comportamento de falha correto (item 4 —
+    // fora de escopo alterar): `chargeError` guarda o detalhe pra
+    // diagnóstico do Financeiro, `chargeSentAt` nunca é setado.
+    const invoiceAfter = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    expect(invoiceAfter.chargeError).toBe(smtpError);
+    expect(invoiceAfter.chargeSentAt).toBeNull();
+
+    const events = await prisma.commercialFlowEvent.findMany({
+      where: { invoiceId: invoice.id, type: "billing.emission_failed" },
+    });
+    expect(events).toHaveLength(1);
+
+    const serialized = JSON.stringify(events[0]);
+    expect(serialized).not.toContain(recipientEmail);
+    expect(serialized).not.toContain("550 Mailbox unavailable");
+    expect(events[0].message).toBe(
+      `Falha ao enviar a cobrança "${invoice.description}".`,
+    );
   });
 });

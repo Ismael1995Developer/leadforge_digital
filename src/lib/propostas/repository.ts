@@ -989,8 +989,19 @@ async function syncProposalInvoiceUnlocked(
   // da RECURRING_FEE já ter sido criada) não pode bloquear pra sempre a
   // criação da que falta — reprocessar (ex.: syncInvoicesForSignedContract
   // chamada de novo) precisa criar só o que ainda não existe.
+  // Hotfix pós-#286 (P2 remanescente): `Invoice.proposalId` é soft-FK (sem
+  // @relation) — sem escopar tenantId/space, uma Invoice de OUTRO
+  // workspace com o MESMO proposalId (soft-FK inconsistente) contava como
+  // prova de que a linha já existia, e a Invoice certa nunca era criada no
+  // espaço da Proposal. Mesmo escopo já usado pelo readiness classifier do
+  // reconciliador (comercial/reconciliacao.ts).
   const existingLines = await prisma.invoice.findMany({
-    where: { proposalId: proposal.id, deletedAt: null },
+    where: {
+      tenantId: proposal.tenantId,
+      space: space ?? proposal.space,
+      proposalId: proposal.id,
+      deletedAt: null,
+    },
     select: { lineType: true },
   });
   const hasRecurringFee = existingLines.some(

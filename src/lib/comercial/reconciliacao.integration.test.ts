@@ -45,6 +45,7 @@ import type { ProposalItem } from "@/lib/propostas/types";
 import {
   getProposal,
   ensureAcceptedProposalArtifacts,
+  syncInvoicesForSignedContract,
 } from "@/lib/propostas/repository";
 import { sendEmail } from "@/lib/email/sender";
 import {
@@ -1339,5 +1340,167 @@ describe("hotfix pós-#285 — artifact lookup escopado + Client soft-deleted (i
       where: { proposalId: { in: validProposalIds } },
     });
     expect(validContracts).toHaveLength(5);
+  });
+});
+
+describe("hotfix pós-#286 — existingLines (syncProposalInvoiceUnlocked) escopado por tenant/space", () => {
+  it("Invoice SETUP em 'solar' com o MESMO proposalId de uma Proposal avulsa de 'marketing' nunca é contada como linha já existente: a SETUP correta é criada em 'marketing', a de 'solar' permanece intocada", async () => {
+    const client = await createTestClient();
+    const proposal = await createAcceptedProposal({
+      clientId: client.id,
+      billingType: "ONE_TIME",
+      price: 500,
+    });
+
+    // Diferente do teste cross-space do #286 (Invoice sem `lineType`, que
+    // não expunha este bug): aqui o `lineType` é "SETUP" de propósito —
+    // exatamente o campo que `existingLines`/`hasSetup` comparam pra
+    // decidir "já existe, não crio de novo".
+    const solarClient = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        companyName: `Cliente solar (existingLines) ${randomUUID()}`,
+        email: `solar-${randomUUID()}@example.com`,
+      },
+    });
+    createdClientIds.push(solarClient.id);
+    const solarInvoice = await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        clientId: solarClient.id,
+        proposalId: proposal.id,
+        type: "RECEIVABLE",
+        lineType: "SETUP",
+        description: "Fatura SETUP de outro espaço (existingLines)",
+        amount: 500,
+        dueDate: new Date(),
+        status: "PENDING",
+        shareToken: randomUUID(),
+        isInitialCharge: true,
+      },
+    });
+
+    await reconcileAcceptedProposals({ space: SPACE, limit: 50 });
+
+    // A Invoice de "solar" nunca é tocada.
+    const solarInvoiceAfter = await prisma.invoice.findUnique({
+      where: { id: solarInvoice.id },
+    });
+    expect(solarInvoiceAfter).not.toBeNull();
+    expect(solarInvoiceAfter?.space).toBe("solar");
+
+    // A SETUP certa, em "marketing", foi criada — `existingLines` nunca
+    // aceitou a de "solar" como prova de que a linha já existia.
+    const marketingSetupInvoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id, space: SPACE, lineType: "SETUP" },
+    });
+    expect(marketingSetupInvoices).toHaveLength(1);
+
+    // Exatamente 1 SETUP por espaço — nenhuma leitura cross-space duplicou
+    // nem impediu a criação.
+    const allSetupInvoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id, lineType: "SETUP" },
+    });
+    expect(allSetupInvoices).toHaveLength(2);
+  });
+
+  it("RECURRING_FEE em outro space não bloqueia syncInvoicesForSignedContract no space correto", async () => {
+    const client = await createTestClient({
+      personType: "PJ",
+      cpfCnpj: "00000000000191",
+    });
+    const proposal = await prisma.proposal.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: client.id,
+        shareToken: randomUUID(),
+        title: `Proposta recorrente COMPLETED (existingLines) ${randomUUID()}`,
+        items: [
+          {
+            kind: "service",
+            refId: randomUUID(),
+            name: "Serviço recorrente de teste",
+            price: 1000,
+            billingType: "RECURRING",
+          } satisfies ProposalItem,
+        ] as unknown as Prisma.InputJsonValue,
+        total: 1000,
+        status: "COMPLETED",
+      },
+    });
+    createdProposalIds.push(proposal.id);
+
+    const contract = await prisma.contract.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: client.id,
+        proposalId: proposal.id,
+        shareToken: randomUUID(),
+        title: "Contrato assinado (existingLines)",
+        duration: "YEARLY",
+        startDate: new Date(),
+        endDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+        totalValue: 1000,
+        content: "contrato de teste",
+        status: "SIGNED",
+      },
+    });
+
+    const solarClient = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        companyName: `Cliente solar (RECURRING_FEE) ${randomUUID()}`,
+        email: `solar-${randomUUID()}@example.com`,
+      },
+    });
+    createdClientIds.push(solarClient.id);
+    const solarInvoice = await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        clientId: solarClient.id,
+        proposalId: proposal.id,
+        type: "RECEIVABLE",
+        lineType: "RECURRING_FEE",
+        description: "RECURRING_FEE de outro espaço (existingLines)",
+        amount: 1000,
+        dueDate: new Date(),
+        status: "PENDING",
+        shareToken: randomUUID(),
+        isInitialCharge: true,
+      },
+    });
+
+    const created = await syncInvoicesForSignedContract(
+      proposal.id,
+      contract.id,
+      SPACE,
+    );
+    expect(created).toBeGreaterThanOrEqual(1);
+
+    // `createInvoice` front-loga a série recorrente (múltiplas ocorrências
+    // sob o mesmo `recurringGroupId`) — não é 1 linha lógica, então a
+    // asserção certa é "pelo menos 1 criada em marketing" (a linha
+    // RECURRING_FEE de "solar" nunca bloqueou a criação), não uma
+    // contagem exata.
+    const marketingRecurringFee = await prisma.invoice.findMany({
+      where: {
+        proposalId: proposal.id,
+        space: SPACE,
+        lineType: "RECURRING_FEE",
+      },
+    });
+    expect(marketingRecurringFee.length).toBeGreaterThanOrEqual(1);
+
+    const solarInvoiceAfter = await prisma.invoice.findUnique({
+      where: { id: solarInvoice.id },
+    });
+    expect(solarInvoiceAfter).not.toBeNull();
+    expect(solarInvoiceAfter?.space).toBe("solar");
   });
 });

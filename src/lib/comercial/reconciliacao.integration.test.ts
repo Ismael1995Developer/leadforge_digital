@@ -1110,3 +1110,234 @@ describe("hotfix pós-#284 — PENDING tem que significar REPARÁVEL (item 6/11)
     expect(eligibleDealsAfter.every((d) => d.stage === "WON")).toBe(true);
   });
 });
+
+describe("hotfix pós-#285 — artifact lookup escopado + Client soft-deleted (item 1/2/3/4/5)", () => {
+  it("cross-space Contract: um Contract em 'solar' com o MESMO proposalId (soft-FK inconsistente) nunca conta como artefato da Proposal recorrente de 'marketing'", async () => {
+    const client = await createTestClient({
+      personType: "PJ",
+      cpfCnpj: "00000000000191",
+    });
+    const proposal = await createAcceptedProposal({
+      clientId: client.id,
+      billingType: "RECURRING",
+      price: 2000,
+    });
+
+    // Cliente + Contract em OUTRO espaço, apontando pro MESMO proposalId —
+    // soft-FK inconsistente proposital (Contract.proposalId não tem
+    // @relation, nada no banco impede isso).
+    const solarClient = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        companyName: `Cliente solar (cross-space) ${randomUUID()}`,
+        email: `solar-${randomUUID()}@example.com`,
+      },
+    });
+    createdClientIds.push(solarClient.id);
+    const solarContract = await prisma.contract.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        clientId: solarClient.id,
+        proposalId: proposal.id,
+        shareToken: randomUUID(),
+        title: "Contrato de outro espaço (cross-space)",
+        duration: "YEARLY",
+        startDate: new Date(),
+        endDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+        totalValue: 2000,
+        content: "contrato de outro espaço",
+      },
+    });
+
+    await reconcileAcceptedProposals({ space: SPACE, limit: 50 });
+
+    // O Contract de "solar" nunca é tocado — não é dele que este
+    // reconciliador (escopado em "marketing") tem autoridade.
+    const solarContractAfter = await prisma.contract.findUnique({
+      where: { id: solarContract.id },
+    });
+    expect(solarContractAfter).not.toBeNull();
+    expect(solarContractAfter?.space).toBe("solar");
+
+    // O Contract CERTO, em "marketing", foi criado — o reconciliador nunca
+    // aceitou o de "solar" como prova de que esta Proposal já tinha
+    // artefato.
+    const marketingContracts = await prisma.contract.findMany({
+      where: { proposalId: proposal.id, space: SPACE },
+    });
+    expect(marketingContracts).toHaveLength(1);
+
+    // Nenhuma leitura cross-space duplicou nada: só existem os 2 Contracts
+    // esperados no total (1 de cada espaço).
+    const allContractsForProposal = await prisma.contract.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(allContractsForProposal).toHaveLength(2);
+  });
+
+  it("cross-space Invoice: uma Invoice em 'solar' com o MESMO proposalId nunca conta como artefato da Proposal avulsa de 'marketing'", async () => {
+    const client = await createTestClient();
+    const proposal = await createAcceptedProposal({
+      clientId: client.id,
+      billingType: "ONE_TIME",
+      price: 500,
+    });
+
+    const solarClient = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        companyName: `Cliente solar (cross-space) ${randomUUID()}`,
+        email: `solar-${randomUUID()}@example.com`,
+      },
+    });
+    createdClientIds.push(solarClient.id);
+    const solarInvoice = await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        clientId: solarClient.id,
+        proposalId: proposal.id,
+        type: "RECEIVABLE",
+        description: "Fatura de outro espaço (cross-space)",
+        amount: 500,
+        dueDate: new Date(),
+        status: "PENDING",
+        shareToken: randomUUID(),
+        isInitialCharge: true,
+      },
+    });
+
+    await reconcileAcceptedProposals({ space: SPACE, limit: 50 });
+
+    const solarInvoiceAfter = await prisma.invoice.findUnique({
+      where: { id: solarInvoice.id },
+    });
+    expect(solarInvoiceAfter).not.toBeNull();
+    expect(solarInvoiceAfter?.space).toBe("solar");
+
+    const marketingInvoices = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id, space: SPACE },
+    });
+    expect(marketingInvoices).toHaveLength(1);
+
+    const allInvoicesForProposal = await prisma.invoice.findMany({
+      where: { proposalId: proposal.id },
+    });
+    expect(allInvoicesForProposal).toHaveLength(2);
+  });
+
+  it("55 Proposals recorrentes ACCEPTED com Client soft-deleted + 5 válidas depois: as 55 nunca tentam createContract nem consomem o budget de repair, o scan alcança as 5 válidas", async () => {
+    const deletedCount = 55;
+    const validCount = 5;
+
+    const deletedClientIds = Array.from({ length: deletedCount }, () =>
+      randomUUID(),
+    );
+    const deletedProposalIds = deletedClientIds.map(() => randomUUID());
+    const validClientIds = Array.from({ length: validCount }, () =>
+      randomUUID(),
+    );
+    const validProposalIds = validClientIds.map(() => randomUUID());
+
+    // Clientes válidos em TODOS os campos, mas soft-deleted — exatamente o
+    // universo que `getClient` (e portanto `createContract`) nunca
+    // encontra. O classificador precisa concluir "Cliente não encontrado"
+    // (unresolved), nunca "repairable".
+    await prisma.client.createMany({
+      data: deletedClientIds.map((id) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        companyName: `Cliente soft-deleted (starvation) ${id}`,
+        email: `deletado-${id}@example.com`,
+        personType: "PJ",
+        cpfCnpj: "00000000000191",
+      })),
+    });
+    await prisma.client.updateMany({
+      where: { id: { in: deletedClientIds } },
+      data: { deletedAt: new Date() },
+    });
+    await prisma.client.createMany({
+      data: validClientIds.map((id) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        companyName: `Cliente válido (starvation) ${id}`,
+        email: `valido-${id}@example.com`,
+        personType: "PJ",
+        cpfCnpj: "00000000000191",
+      })),
+    });
+    createdClientIds.push(...deletedClientIds, ...validClientIds);
+
+    const makeRecurringItem = (): Prisma.InputJsonValue =>
+      [
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Serviço de teste (starvation Client deletado)",
+          price: 200,
+          billingType: "RECURRING",
+        } satisfies ProposalItem,
+      ] as unknown as Prisma.InputJsonValue;
+
+    await prisma.proposal.createMany({
+      data: deletedProposalIds.map((id, i) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: deletedClientIds[i],
+        shareToken: randomUUID(),
+        title: `Proposta com Client deletado ${id}`,
+        items: makeRecurringItem(),
+        total: 200,
+        status: "ACCEPTED" as const,
+      })),
+    });
+    await prisma.proposal.createMany({
+      data: validProposalIds.map((id, i) => ({
+        id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: validClientIds[i],
+        shareToken: randomUUID(),
+        title: `Proposta válida ${id}`,
+        items: makeRecurringItem(),
+        total: 200,
+        status: "ACCEPTED" as const,
+      })),
+    });
+    createdProposalIds.push(...deletedProposalIds, ...validProposalIds);
+
+    // Backdate as 55 com Client deletado — determinístico, garante que
+    // ordenam ANTES das 5 válidas no keyset (updatedAt ASC, id ASC).
+    await prisma.$executeRawUnsafe(
+      `UPDATE "Proposal" SET "updatedAt" = NOW() - INTERVAL '1 hour' WHERE id = ANY($1::text[])`,
+      deletedProposalIds,
+    );
+
+    // `limit` com folga sobre as 5 válidas (mesma ressalva de pollution
+    // entre arquivos de teste da suíte de starvation unresolved).
+    const summary = await reconcileAcceptedProposals({
+      space: SPACE,
+      limit: 20,
+    });
+    expect(summary.scanned).toBeGreaterThanOrEqual(deletedCount + validCount);
+    expect(summary.failed).toBeGreaterThanOrEqual(deletedCount);
+    expect(summary.repaired).toBeGreaterThanOrEqual(validCount);
+
+    const deletedClientContracts = await prisma.contract.findMany({
+      where: { proposalId: { in: deletedProposalIds } },
+    });
+    expect(deletedClientContracts).toHaveLength(0);
+
+    const validContracts = await prisma.contract.findMany({
+      where: { proposalId: { in: validProposalIds } },
+    });
+    expect(validContracts).toHaveLength(5);
+  });
+});

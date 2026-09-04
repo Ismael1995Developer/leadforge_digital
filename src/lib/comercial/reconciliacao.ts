@@ -260,10 +260,17 @@ export async function reconcileAcceptedProposals(
       else oneTimeIds.push(row.id);
     }
 
+    // Hotfix pós-#285 (item 1): `proposalId` é soft-FK (sem `@relation`) —
+    // sem escopar tenantId/space, um Contract/Invoice de OUTRO workspace
+    // com o MESMO proposalId (dado inconsistente, ou um id reciclado em
+    // outro tenant) contaria como "já reconciliado" pra esta Proposal, e
+    // nunca seria criado o artefato certo no espaço dela.
     const [contractedRows, invoicedRows] = await Promise.all([
       recurringIds.length
         ? prisma.contract.findMany({
             where: {
+              tenantId,
+              space,
               proposalId: { in: recurringIds },
               deletedAt: null,
               status: { in: ["DRAFT", "SENT", "SIGNED"] },
@@ -273,7 +280,12 @@ export async function reconcileAcceptedProposals(
         : Promise.resolve([]),
       oneTimeIds.length
         ? prisma.invoice.findMany({
-            where: { proposalId: { in: oneTimeIds }, deletedAt: null },
+            where: {
+              tenantId,
+              space,
+              proposalId: { in: oneTimeIds },
+              deletedAt: null,
+            },
             select: { proposalId: true },
           })
         : Promise.resolve([]),
@@ -293,9 +305,18 @@ export async function reconcileAcceptedProposals(
           .filter((id): id is string => Boolean(id)),
       ),
     ];
+    // Hotfix pós-#285 (item 2): mesmo universo de `getClient` (que sempre
+    // filtra `deletedAt: null`) — um Client soft-deleted não pode virar
+    // `repairable` por engano (createContract também não o encontraria,
+    // via `getClient` dentro de `assertClientReadyForContract`).
     const clientRows = clientIdsToFetch.length
       ? await prisma.client.findMany({
-          where: { id: { in: clientIdsToFetch }, tenantId, space },
+          where: {
+            id: { in: clientIdsToFetch },
+            tenantId,
+            space,
+            deletedAt: null,
+          },
           select: {
             id: true,
             personType: true,

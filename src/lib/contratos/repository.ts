@@ -701,13 +701,17 @@ export async function sendContract(
 
   const sent = await sendEmail({ to: email as string, subject, html });
   if (!sent.success) {
-    // Hotfix PR9D (PII): nunca o e-mail do cliente na timeline comercial —
-    // `contractId` já leva a quem quiser abrir o Contract e ver pra quem
-    // foi (o e-mail do cliente já está no cadastro dele).
+    // Hotfix PR9D (P2 remanescente): `sent.error` é o texto CRU devolvido
+    // pelo provedor SMTP (ex.: "550 Recipient rejected <email@...>") — pode
+    // conter o próprio e-mail do destinatário ou outro dado do provedor.
+    // Só removeu o e-mail explícito não bastava (o resto do #288): a
+    // mensagem da timeline agora é sempre genérica, nunca inclui
+    // `sent.error`. O detalhe continua disponível pra quem chamou, no
+    // retorno da própria função (`error` abaixo) — só não é PERSISTIDO.
     await logCommercialEvent({
       space: contract.space,
       type: "contract.send_failed",
-      message: `Falha ao enviar o contrato "${contract.title}": ${sent.error ?? "erro desconhecido"}. O contrato segue disponível para copiar o link ou reenviar.`,
+      message: `Falha ao enviar o contrato "${contract.title}". O contrato segue disponível para copiar o link ou reenviar.`,
       proposalId: contract.proposalId,
       contractId: contract.id,
       userId: opts.userId,

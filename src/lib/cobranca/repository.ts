@@ -216,10 +216,17 @@ export async function sendChargeEmail(
     await prisma.invoice
       .update({ where: { id: invoiceId }, data: { chargeError: reason } })
       .catch(() => undefined);
+    // Hotfix PR9D (P2 remanescente): `reason`/`sent.error` é o texto CRU
+    // devolvido pelo provedor SMTP (ex.: "550 Mailbox unavailable for
+    // <email@...>") — pode conter o próprio e-mail do destinatário. A
+    // timeline nunca persiste esse detalhe (mensagem genérica); `reason`
+    // continua indo pra `Invoice.chargeError` (diagnóstico de cobrança,
+    // item 4 — fora de escopo alterar) e pro erro lançado abaixo (o
+    // chamador — cron/painel — ainda recebe o detalhe de verdade).
     await logCommercialEvent({
       space: inv.space,
       type: "billing.emission_failed",
-      message: `Falha ao enviar cobrança "${inv.description}": ${reason}`,
+      message: `Falha ao enviar a cobrança "${inv.description}".`,
       invoiceId,
       contractId: inv.contractId,
       proposalId: inv.proposalId,

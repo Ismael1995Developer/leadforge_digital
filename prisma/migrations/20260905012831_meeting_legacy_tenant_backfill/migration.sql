@@ -33,17 +33,6 @@
 -- limpas por eles) — este backfill não corrige nenhuma linha real neste
 -- ambiente; é uma correção de predicado pra qualquer deploy real com
 -- histórico de mais de um tenant.
---
--- Hotfix de atomicidade (2026-09-05, revisão pós-#292, P1): este projeto
--- roda Prisma 5.22.0, não a geração mais recente — `BEGIN`/`COMMIT`
--- explícitos aqui não dependem de nenhuma suposição sobre como o Prisma
--- Migrate envolve (ou não) o arquivo numa transação implícita nesta
--- versão. Os dois UPDATEs e o assertion fail-closed abaixo rodam como uma
--- única unidade atômica: se o assertion disparar "division by zero", o
--- Postgres desfaz os dois UPDATEs também — nenhum backfill parcial fica
--- commitado quando existe um mismatch ambíguo não coberto pelo padrão
--- conhecido.
-BEGIN;
 
 -- 1. ProjectPlan (gerado pelo endMeeting legado, mesmo bug de tenant
 --    hardcoded) — realinhado ANTES da Meeting, usando o marcador
@@ -72,11 +61,11 @@ WHERE m."taskId" = t.id
 --    um padrão NÃO coberto por este backfill (ex.: space divergente entre
 --    Meeting e Task) — aborta a migration/deploy em vez de deixar passar
 --    silenciosamente ou "consertar" um caso ambíguo por adivinhação.
---    Sem bloco PL/pgSQL (DO $$/RAISE) de propósito: o corpo desta
---    migration (entre BEGIN/COMMIT) é lido e reexecutado nos testes de
---    integração dentro de um `prisma.$transaction(...)` real (ver
---    migration.integration.test.ts) — um `DO $$ ... $$` com `;` internos
---    quebraria o parser de statements do teste, que ainda separa por `;`.
+--    Sem bloco PL/pgSQL (DO $$/RAISE) de propósito: os testes de
+--    integração deste projeto validam migrations executando cada
+--    statement do arquivo individualmente via `$executeRawUnsafe` (ver
+--    repository.prospeccao-migration.integration.test.ts), o que quebraria
+--    um bloco com `;` internos.
 --    `1 / 0` (constante pura) NÃO funciona aqui — o planner do Postgres
 --    faz constant-folding de `1/0` e lança "division by zero" na hora de
 --    PLANEJAR a query, independente do resultado do EXISTS (confirmado
@@ -98,5 +87,3 @@ SELECT 1 / (
     ELSE 1
   END
 );
-
-COMMIT;

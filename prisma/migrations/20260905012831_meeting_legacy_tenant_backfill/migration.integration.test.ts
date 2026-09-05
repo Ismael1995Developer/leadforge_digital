@@ -10,31 +10,29 @@
  * fechado (aborta) quando encontra um padrão divergente que não sabe
  * corrigir sozinho (ex.: space divergente entre Meeting e Task).
  *
- * Hotfix de atomicidade (2026-09-05, revisão pós-#292, P1): o projeto roda
- * Prisma 5.22.0 — não confiamos em transação implícita do Prisma Migrate
- * nesta versão. O `.sql` real agora declara `BEGIN`/`COMMIT` explícitos
- * (ver migration.sql). Duas camadas de prova aqui:
+ * Revisão pós-#293 (correção final): a migration `.sql` já está aplicada
+ * no banco de dev e commitada na main — CLAUDE.md proíbe editar o
+ * conteúdo de uma migration já aplicada (mudaria o checksum). O arquivo
+ * aqui é BYTE-A-BYTE idêntico ao que já está em produção pendente/dev
+ * aplicado — nenhum `BEGIN`/`COMMIT` dentro dele. A garantia de atomicidade
+ * real passou pra `docker/entrypoint.sh` (predeploy via `prisma db
+ * execute`, que constrói `BEGIN; <conteúdo original> COMMIT;` em tempo de
+ * execução, fora do arquivo, sem tocar `_prisma_migrations`).
  *
- *   Camada A (estrutural) — lê o texto do `.sql` e afirma que `BEGIN`
- *   aparece antes do primeiro `UPDATE`, `COMMIT` aparece depois do
- *   assertion fail-closed, e nenhum `COMMIT` aparece antes dele.
- *
- *   Camada B (comportamento) — `runMigration()` lê os statements do
- *   arquivo real (mesma técnica de `crm/pipelines/repository.prospeccao-
- *   migration.integration.test.ts`), ignora APENAS os dois comandos de
- *   controle `BEGIN`/`COMMIT` (texto literal enviado via
- *   `$executeRawUnsafe` não garante conexão única através do pool do
- *   Prisma Client — não adianta nada), e roda o restante dentro de
- *   `prisma.$transaction(async (tx) => {...})`, que SIM garante uma única
- *   conexão/transação real pro teste, com rollback automático se qualquer
- *   statement do meio lançar. Os UPDATEs e o assertion nunca são
- *   reimplementados — sempre lidos do arquivo.
+ * Este teste prova a MESMA semântica que o predeploy depende dela ter:
+ * `runMigration()` lê os statements do arquivo real (mesma técnica de
+ * `crm/pipelines/repository.prospeccao-migration.integration.test.ts`) e
+ * roda dentro de `prisma.$transaction(async (tx) => {...})` — que garante
+ * uma única conexão/transação real, com rollback automático se qualquer
+ * statement do meio lançar. Os UPDATEs e o assertion nunca são
+ * reimplementados — sempre lidos do arquivo original, intocado.
  *
  * O teste decisivo é "ROLLBACK REAL" abaixo: cria uma fixture reparável
  * (que sozinha seria corrigida com sucesso) JUNTO com uma fixture ambígua
  * na MESMA execução — depois da rejeição esperada, a fixture reparável
  * precisa continuar EXATAMENTE como estava antes (nenhum UPDATE parcial
- * sobrevive). Só `rejects.toThrow()` não prova isso sozinho.
+ * sobrevive). Só `rejects.toThrow()` não prova isso sozinho. Essa é
+ * exatamente a garantia que o predeploy do entrypoint precisa ter.
  *
  * Como rodar localmente:
  *   docker compose -f docker-compose.dev.yml up -d postgres
@@ -66,13 +64,12 @@ function parseStatements(): string[] {
     .filter(Boolean);
 }
 
-/** Camada B (comportamento) — ver docstring do arquivo. Ignora só `BEGIN`/
- *  `COMMIT` (a transação de teste é fornecida pelo `prisma.$transaction`
- *  abaixo); os UPDATEs e o assertion continuam vindo do arquivo real. */
+/** Prova a semântica que `docker/entrypoint.sh` depende dela ter: os
+ *  statements do arquivo original (nunca reimplementados) rodando dentro
+ *  de uma transação real única — mesmo efeito que o predeploy consegue
+ *  com `BEGIN; <arquivo> COMMIT;` via `prisma db execute`. */
 async function runMigration(): Promise<void> {
-  const statements = parseStatements().filter(
-    (s) => !/^(BEGIN|COMMIT)$/i.test(s),
-  );
+  const statements = parseStatements();
   await prisma.$transaction(async (tx) => {
     for (const stmt of statements) {
       await tx.$executeRawUnsafe(stmt);
@@ -170,42 +167,20 @@ afterEach(async () => {
   }
 });
 
-describe("migration.sql — estrutura da transação explícita (Camada A, hotfix pós-#292)", () => {
-  it("BEGIN aparece antes do primeiro UPDATE; COMMIT aparece depois do assertion; nenhum COMMIT antes dele", () => {
-    const beginIndex = MIGRATION_SQL.search(/^\s*BEGIN\s*;/m);
-    const firstUpdateIndex = MIGRATION_SQL.search(/^\s*UPDATE\s/m);
-    const assertionIndex = MIGRATION_SQL.indexOf("SELECT 1 / (");
-    const commitIndex = MIGRATION_SQL.search(/^\s*COMMIT\s*;/m);
+describe("migration.sql — permanece byte-a-byte idêntico ao já aplicado (revisão pós-#293)", () => {
+  it("não contém BEGIN/COMMIT — a migration histórica nunca foi editada; atomicidade vem do predeploy do entrypoint, não do arquivo", () => {
+    expect(MIGRATION_SQL).not.toMatch(/^\s*BEGIN\s*;/m);
+    expect(MIGRATION_SQL).not.toMatch(/^\s*COMMIT\s*;/m);
 
-    expect(beginIndex).toBeGreaterThan(-1);
-    expect(firstUpdateIndex).toBeGreaterThan(-1);
-    expect(assertionIndex).toBeGreaterThan(-1);
-    expect(commitIndex).toBeGreaterThan(-1);
-
-    expect(beginIndex).toBeLessThan(firstUpdateIndex);
-    expect(assertionIndex).toBeGreaterThan(firstUpdateIndex);
-    expect(commitIndex).toBeGreaterThan(assertionIndex);
-
-    // Nenhum COMMIT entre BEGIN e o assertion — garante que os dois
-    // UPDATEs e o assertion estão TODOS dentro da mesma transação, nunca
-    // um COMMIT precoce no meio do backfill.
-    const bodyBeforeAssertion = MIGRATION_SQL.slice(beginIndex, assertionIndex);
-    expect(bodyBeforeAssertion).not.toMatch(/^\s*COMMIT\s*;/m);
-  });
-
-  it("statements de controle (BEGIN/COMMIT) aparecem exatamente 1 vez cada no arquivo real", () => {
     const statements = parseStatements();
-    const controlStatements = statements.filter((s) =>
-      /^(BEGIN|COMMIT)$/i.test(s),
-    );
-    expect(controlStatements.map((s) => s.toUpperCase())).toEqual([
-      "BEGIN",
-      "COMMIT",
-    ]);
+    expect(statements).toHaveLength(3); // UPDATE ProjectPlan, UPDATE Meeting, SELECT assertion
+    expect(statements[0]).toMatch(/^UPDATE "ProjectPlan"/);
+    expect(statements[1]).toMatch(/^UPDATE "Meeting"/);
+    expect(statements[2]).toMatch(/^SELECT 1 \//);
   });
 });
 
-describe("migration 20260905012831 — backfill de tenant legado de Meeting/ProjectPlan (Camada B)", () => {
+describe("migration 20260905012831 — backfill de tenant legado de Meeting/ProjectPlan", () => {
   it("Meeting+Task+ProjectPlan no padrão legado conhecido: repara os três pro tenant da Task, spaces preservados", async () => {
     const tenantB = `tenant-test-${randomUUID().slice(0, 8)}`;
     const { task, meeting, projectPlan } = await createLegacyFixture({

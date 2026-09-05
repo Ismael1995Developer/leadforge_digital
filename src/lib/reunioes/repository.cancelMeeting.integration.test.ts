@@ -26,6 +26,7 @@ vi.mock("@/lib/tenant/context", () => ({
 import { prisma } from "@/lib/prisma";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import * as spacesServer from "@/lib/spaces/server";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 import { cancelMeeting, endMeeting } from "./repository";
 import type { EndMeetingPayload, MeetingItem } from "./types";
 
@@ -57,10 +58,14 @@ async function createTestUser(spaces: SpaceId[] = [SPACE]) {
   return user;
 }
 
-async function createAnchorTask(space: SpaceId = SPACE, trackedSeconds = 120) {
+async function createAnchorTask(
+  space: SpaceId = SPACE,
+  trackedSeconds = 120,
+  tenantId: string = TENANT_ID,
+) {
   const task = await prisma.task.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       title: "Reunião: teste",
       trackedSeconds,
@@ -71,16 +76,18 @@ async function createAnchorTask(space: SpaceId = SPACE, trackedSeconds = 120) {
 }
 
 /** Cria o Meeting direto no banco (sem passar por startMeeting, que depende
- *  de cookie/sessão) já IN_PROGRESS com os itens informados. */
+ *  de cookie/sessão) já IN_PROGRESS com os itens informados. `tenantId`
+ *  opcional (hotfix pós-#290) — usado pelo teste de isolamento cross-tenant. */
 async function createMeeting(
   items: MeetingItem[],
   space: SpaceId = SPACE,
   trackedSeconds = 120,
+  tenantId: string = TENANT_ID,
 ) {
-  const anchor = await createAnchorTask(space, trackedSeconds);
+  const anchor = await createAnchorTask(space, trackedSeconds, tenantId);
   const meeting = await prisma.meeting.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       taskId: anchor.id,
       title: `Reunião de teste ${randomUUID()}`,
@@ -90,6 +97,19 @@ async function createMeeting(
   });
   createdMeetingIds.push(meeting.id);
   return { meeting, anchor };
+}
+
+const createdTenantIds: string[] = [];
+
+async function createTestTenant() {
+  const tenant = await prisma.tenant.create({
+    data: {
+      slug: `tenant-test-${randomUUID()}`,
+      name: "Tenant de teste (PR10 hotfix)",
+    },
+  });
+  createdTenantIds.push(tenant.id);
+  return tenant;
 }
 
 async function startActiveSession(
@@ -111,9 +131,17 @@ async function startActiveSession(
 }
 
 afterEach(async () => {
+  // Hotfix pós-#290: nenhum override de `getCurrentTenantId` de um teste
+  // cross-tenant pode vazar pro próximo teste do arquivo.
+  vi.mocked(getCurrentTenantId).mockResolvedValue(TENANT_ID);
+
   const meetingIds = createdMeetingIds.splice(0);
   const taskIds = createdTaskIds.splice(0);
   const userIds = createdUserIds.splice(0);
+  const tenantIds = createdTenantIds.splice(0);
+  if (tenantIds.length) {
+    await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
+  }
   if (meetingIds.length) {
     await prisma.projectPlan.deleteMany({
       where: { meetingId: { in: meetingIds } },
@@ -300,6 +328,24 @@ describe("cancelMeeting", () => {
       where: { id: meeting.id },
     });
     expect(meetingRow.status).toBe("IN_PROGRESS"); // intocada
+  });
+
+  it("7b. cross-tenant (hotfix pós-#290, P1): reunião de OUTRO tenant não é encontrada, mesmo no mesmo Space — nunca cancela nem toca a Task-âncora", async () => {
+    const { meeting, anchor } = await createMeeting([], SPACE);
+    const tenantB = await createTestTenant();
+    vi.mocked(getCurrentTenantId).mockResolvedValue(tenantB.id);
+
+    await expect(cancelMeeting(meeting.id)).rejects.toThrow(/não encontrada/);
+
+    vi.mocked(getCurrentTenantId).mockResolvedValue(TENANT_ID);
+    const meetingRow = await prisma.meeting.findUniqueOrThrow({
+      where: { id: meeting.id },
+    });
+    const anchorRow = await prisma.task.findUniqueOrThrow({
+      where: { id: anchor.id },
+    });
+    expect(meetingRow.status).toBe("IN_PROGRESS"); // intocada
+    expect(anchorRow.status).not.toBe("CANCELLED"); // Task-âncora intocada
   });
 
   it("8. funciona em outro Space com Reuniões (marketing, não só MyFamily) — feature genérica", async () => {

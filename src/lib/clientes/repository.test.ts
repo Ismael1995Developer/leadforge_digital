@@ -10,18 +10,26 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn(),
 }));
+vi.mock("@/lib/tenant/context", () => ({
+  getCurrentTenantId: vi.fn(),
+}));
 vi.mock("@/lib/prisma", () => ({
-  prisma: { client: { findFirst: vi.fn() } },
+  prisma: { client: { findFirst: vi.fn(), findMany: vi.fn() } },
 }));
 
 import { prisma } from "@/lib/prisma";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getClient } from "./repository";
+import { getCurrentTenantId } from "@/lib/tenant/context";
+import { getClient, listClientOptionsSearch } from "./repository";
 
 const findFirst = prisma.client.findFirst as unknown as ReturnType<
   typeof vi.fn
 >;
+const findMany = prisma.client.findMany as unknown as ReturnType<typeof vi.fn>;
 const activeSpaceId = getActiveSpaceId as unknown as ReturnType<typeof vi.fn>;
+const currentTenantId = getCurrentTenantId as unknown as ReturnType<
+  typeof vi.fn
+>;
 
 /** Shape mínimo que toClientDTO precisa (datas), além dos campos do teste. */
 function fakeClientRow(overrides: {
@@ -107,5 +115,45 @@ describe("getClient", () => {
       }),
     );
     expect(result).toBeNull();
+  });
+});
+
+describe("listClientOptionsSearch — hotfix pós-#290 (P1): tenant atual, nunca hardcoded", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("usa o tenant resolvido por getCurrentTenantId() no WHERE, não uma constante fixa", async () => {
+    activeSpaceId.mockResolvedValue("marketing");
+    currentTenantId.mockResolvedValue("tenant-b-de-teste");
+    findMany.mockResolvedValue([]);
+
+    await listClientOptionsSearch(undefined);
+
+    expect(currentTenantId).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          tenantId: "tenant-b-de-teste",
+          space: "marketing",
+          deletedAt: null,
+        }),
+      }),
+    );
+  });
+
+  it("tenant diferente muda o resultado do WHERE (nunca sempre 'leadforge')", async () => {
+    activeSpaceId.mockResolvedValue("marketing");
+    findMany.mockResolvedValue([]);
+
+    currentTenantId.mockResolvedValue("leadforge");
+    await listClientOptionsSearch(undefined);
+    currentTenantId.mockResolvedValue("outro-tenant");
+    await listClientOptionsSearch(undefined);
+
+    const tenantsUsed = findMany.mock.calls.map(
+      (c) => (c[0] as { where: { tenantId: string } }).where.tenantId,
+    );
+    expect(tenantsUsed).toEqual(["leadforge", "outro-tenant"]);
   });
 });

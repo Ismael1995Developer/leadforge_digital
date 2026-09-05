@@ -11,6 +11,7 @@ import type { Meeting, Prisma } from "@prisma/client";
 import { NotFoundError, BadRequestError, ConflictError } from "@/lib/api";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
 import {
   createTask,
@@ -41,8 +42,6 @@ import type {
   UpdateMeetingInput,
   TemplateInput,
 } from "./validation";
-
-const TENANT_ID = "leadforge";
 
 function newId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -121,10 +120,11 @@ function templateRowToDTO(row: {
 
 /** Todos os templates disponíveis no espaço ativo (built-in + customizados). */
 export async function listTemplates(): Promise<MeetingTemplateDTO[]> {
+  const tenantId = await getCurrentTenantId();
   const space = await getActiveSpaceId();
   const rows = await prisma.meetingTemplate.findMany({
     where: {
-      tenantId: TENANT_ID,
+      tenantId,
       active: true,
       deletedAt: null,
       OR: [{ space }, { space: null }],
@@ -136,17 +136,18 @@ export async function listTemplates(): Promise<MeetingTemplateDTO[]> {
 
 /** Resolve um template pela ref (slug built-in ou id do banco).
  *
- * `space` é obrigatório pra resolução usada por `startMeeting` (PR10,
- * hotfix de segurança): sem ela, um template customizado de OUTRO espaço
- * do mesmo tenant podia ser iniciado só por adivinhar/copiar o `id` —
- * `listTemplates` já escopava certo (`OR: [{space}, {space:null}]`), mas
- * esta função não. `active: true` também passa a ser exigido aqui, pelo
- * mesmo motivo que já vale pra listagem (template soft-deletado/inativo
- * nunca deveria poder ser iniciado, mesmo sabendo o id). Não amplia esse
- * escopo pro CRUD de template (`updateTemplate`/`softDeleteTemplate`
- * seguem sem filtro de `space` — dívida separada, ver auditoria PR10). */
+ * `tenantId`/`space` são obrigatórios pra resolução usada por `startMeeting`
+ * (PR10, hotfix de segurança): sem eles, um template customizado de OUTRO
+ * tenant/espaço podia ser iniciado só por adivinhar/copiar o `id` —
+ * `listTemplates` já escopava certo, mas esta função não. `active: true`
+ * também é exigido aqui, pelo mesmo motivo que já vale pra listagem
+ * (template soft-deletado/inativo nunca deveria poder ser iniciado, mesmo
+ * sabendo o id). Não amplia esse escopo pro CRUD de template
+ * (`softDeleteTemplate` segue sem filtro de `space` — dívida separada,
+ * `updateTemplate` ganhou o filtro no hotfix pós-#290, ver comentário lá). */
 export async function getTemplateByRef(
   ref: string,
+  tenantId: string,
   space: string,
 ): Promise<MeetingTemplateDTO | null> {
   const builtin = getBuiltin(ref);
@@ -154,7 +155,7 @@ export async function getTemplateByRef(
   const row = await prisma.meetingTemplate.findFirst({
     where: {
       id: ref,
-      tenantId: TENANT_ID,
+      tenantId,
       deletedAt: null,
       active: true,
       OR: [{ space }, { space: null }],
@@ -167,9 +168,10 @@ export async function createTemplate(
   input: TemplateInput,
   userId?: string,
 ): Promise<MeetingTemplateDTO> {
+  const tenantId = await getCurrentTenantId();
   const row = await prisma.meetingTemplate.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space: input.space ?? null,
       name: input.name,
       description: input.description ?? null,
@@ -182,12 +184,28 @@ export async function createTemplate(
   return templateRowToDTO(row);
 }
 
+/** Hotfix pós-#290 (P2 conhecido): antes só filtrava `tenantId` — um
+ *  usuário autenticado em QUALQUER espaço do tenant podia editar um
+ *  template de outro espaço. Agora exige que o template pertença ao espaço
+ *  ATIVO ou seja global (`space: null`), e rejeita `input.space` apontando
+ *  pra um espaço arbitrário diferente do ativo (nunca um espaço vindo do
+ *  body que o usuário nem está usando). */
 export async function updateTemplate(
   id: string,
   input: TemplateInput,
 ): Promise<MeetingTemplateDTO> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+  if (input.space != null && input.space !== space) {
+    throw new BadRequestError("Espaço inválido para este template.");
+  }
   const existing = await prisma.meetingTemplate.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
+    where: {
+      id,
+      tenantId,
+      deletedAt: null,
+      OR: [{ space }, { space: null }],
+    },
     select: { id: true },
   });
   if (!existing) throw new NotFoundError("Template não encontrado");
@@ -205,8 +223,15 @@ export async function updateTemplate(
 }
 
 export async function softDeleteTemplate(id: string): Promise<void> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
   const existing = await prisma.meetingTemplate.findFirst({
-    where: { id, tenantId: TENANT_ID, deletedAt: null },
+    where: {
+      id,
+      tenantId,
+      deletedAt: null,
+      OR: [{ space }, { space: null }],
+    },
     select: { id: true },
   });
   if (!existing) throw new NotFoundError("Template não encontrado");
@@ -259,15 +284,25 @@ async function resolveMeetingContext(
 
   if (!clientId) {
     // Deal sem Client (CASO C): dealId permanece, clientId fica null. Deal
-    // com Client (CASO B): deriva — mas só propaga se o Client apontado
-    // ainda existir escopado (createDeal não garante isso hoje, debt
-    // pré-existente; nunca propagar uma referência já quebrada pra Meeting).
+    // com Client (CASO B): deriva — e o Client APONTADO precisa existir
+    // escopado. Hotfix pós-#290 (P1): antes, um Client quebrado
+    // (soft-deletado ou fora do tenant/space — `createDeal` não garante
+    // consistência, debt pré-existente) fazia o código degradar
+    // silenciosamente pra `clientId: null`, permitindo `Meeting.dealId = X`
+    // com `Meeting.clientId = null` mesmo quando `Deal X` TEM cliente — uma
+    // Meeting mentindo sobre o próprio contexto. Agora rejeita: Deal→Client
+    // é autoridade, nunca degrada.
     if (!deal.clientId) return { clientId: null, dealId };
     const derivedClient = await prisma.client.findFirst({
       where: { id: deal.clientId, tenantId, space, deletedAt: null },
       select: { id: true },
     });
-    return { clientId: derivedClient ? deal.clientId : null, dealId };
+    if (!derivedClient) {
+      throw new BadRequestError(
+        "O cliente vinculado a este negócio não foi encontrado neste espaço.",
+      );
+    }
+    return { clientId: deal.clientId, dealId };
   }
 
   // Client também informado (CASOS D/E/F): nunca decidir arbitrariamente
@@ -298,8 +333,23 @@ export async function startMeeting(
   userId?: string,
   actor?: { name?: string | null; email?: string | null },
 ): Promise<{ meeting: MeetingDTO; anchorTaskId: string }> {
+  const tenantId = await getCurrentTenantId();
   const space = await getActiveSpace();
-  const template = await getTemplateByRef(input.templateRef, space.id);
+  const template = await getTemplateByRef(
+    input.templateRef,
+    tenantId,
+    space.id,
+  );
+  // Hotfix pós-#290 (fail-closed): antes, um `templateRef` inexistente,
+  // soft-deletado, inativo, ou de outro tenant/espaço simplesmente
+  // resultava numa reunião vazia (sem itens/perguntas) — silenciosamente.
+  // Um template inválido agora é um erro explícito, ANTES de qualquer
+  // escrita (mesma filosofia tudo-ou-nada de baixo).
+  if (!template) {
+    throw new BadRequestError(
+      "Modelo de reunião não encontrado ou indisponível neste espaço.",
+    );
+  }
 
   // Resolve variáveis dinâmicas (§8) ANTES de qualquer escrita no banco —
   // tudo-ou-nada: se alguma variável não resolver, nada é criado (nem a
@@ -336,7 +386,7 @@ export async function startMeeting(
   // Task-âncora). Nunca confia na combinação enviada pelo browser.
   const context = await resolveMeetingContext(
     { clientId: input.clientId, dealId: input.dealId },
-    TENANT_ID,
+    tenantId,
     space.id,
   );
 
@@ -369,7 +419,7 @@ export async function startMeeting(
 
   const meeting = await prisma.meeting.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space: space.id,
       taskId: anchor.id,
       templateRef: input.templateRef,
@@ -403,23 +453,35 @@ async function batchDealTitles(
   return new Map(deals.map((d) => [d.id, d.title]));
 }
 
-export async function getMeeting(id: string): Promise<MeetingDTO | null> {
-  const space = await getActiveSpaceId();
+/**
+ * `overrides` deixa `endMeeting`/`cancelMeeting` reaproveitarem o MESMO
+ * tenant/space já resolvido uma vez no início da operação (hotfix pós-#290,
+ * §2 — "resolver tenant uma vez por operação"), em vez de cada função
+ * resolver a sua própria fonte independente dentro da mesma chamada.
+ * Chamadores diretos (rotas) continuam sem passar nada, resolvendo aqui.
+ */
+export async function getMeeting(
+  id: string,
+  overrides?: { tenantId?: string; space?: string },
+): Promise<MeetingDTO | null> {
+  const tenantId = overrides?.tenantId ?? (await getCurrentTenantId());
+  const space = overrides?.space ?? (await getActiveSpaceId());
   const m = await prisma.meeting.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
     include: { client: { select: { companyName: true } } },
   });
   if (!m) return null;
   const dealTitles = m.dealId
-    ? await batchDealTitles([m.dealId], TENANT_ID, space)
+    ? await batchDealTitles([m.dealId], tenantId, space)
     : new Map<string, string>();
   return toMeetingDTO(m, dealTitles);
 }
 
 export async function listMeetings(): Promise<MeetingDTO[]> {
+  const tenantId = await getCurrentTenantId();
   const space = await getActiveSpaceId();
   const rows = await prisma.meeting.findMany({
-    where: { tenantId: TENANT_ID, space, deletedAt: null },
+    where: { tenantId, space, deletedAt: null },
     orderBy: [{ status: "asc" }, { startedAt: "desc" }],
     take: 100,
     include: { client: { select: { companyName: true } } },
@@ -427,7 +489,7 @@ export async function listMeetings(): Promise<MeetingDTO[]> {
   const dealIds = [
     ...new Set(rows.map((r) => r.dealId).filter(Boolean)),
   ] as string[];
-  const dealTitles = await batchDealTitles(dealIds, TENANT_ID, space);
+  const dealTitles = await batchDealTitles(dealIds, tenantId, space);
   return rows.map((r) => toMeetingDTO(r, dealTitles));
 }
 
@@ -480,7 +542,11 @@ export async function endMeeting(
   createdTasks: number;
   projectPlan: ProjectPlanDTO | null;
 }> {
-  const meeting = await getMeeting(id);
+  // Resolvidos UMA vez e reaproveitados em toda a operação — inclusive na
+  // releitura sob o advisory lock abaixo (hotfix pós-#290, §2/§3).
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+  const meeting = await getMeeting(id, { tenantId, space });
   if (!meeting) throw new NotFoundError("Reunião não encontrada");
   if (meeting.status === "CANCELLED") {
     throw new ConflictError("Reunião cancelada não pode ser encerrada.");
@@ -530,8 +596,12 @@ export async function endMeeting(
   // tarefas da 1ª chamada.
   const claim = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`meeting-end:${id}`})::bigint)`;
+    // Hotfix pós-#290 (§3): releitura sob o lock agora escopa por
+    // tenantId+space+deletedAt (não só id+tenantId) — mesmo escopo completo
+    // de qualquer outra leitura de Meeting do módulo. Lock key/protocolo
+    // inalterados.
     const fresh = await tx.meeting.findFirst({
-      where: { id, tenantId: TENANT_ID, deletedAt: null },
+      where: { id, tenantId, space, deletedAt: null },
     });
     if (!fresh) throw new NotFoundError("Reunião não encontrada");
     // Releitura sob o MESMO lock de `cancelMeeting` — se ela venceu a
@@ -577,7 +647,7 @@ export async function endMeeting(
   if (wantsProjectPlan && payload.projectPlan) {
     const created = await prisma.projectPlan.create({
       data: {
-        tenantId: TENANT_ID,
+        tenantId,
         space: meeting.space,
         meetingId: id,
         name: payload.projectPlan.name,
@@ -696,7 +766,11 @@ export async function cancelMeeting(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   userId?: string,
 ): Promise<{ meeting: MeetingDTO }> {
-  const meeting = await getMeeting(id);
+  // Resolvidos UMA vez e reaproveitados em toda a operação (hotfix pós-#290,
+  // §2/§3).
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+  const meeting = await getMeeting(id, { tenantId, space });
   if (!meeting) throw new NotFoundError("Reunião não encontrada");
 
   // Fora do lock: resposta rápida pros dois casos que não precisam dele —
@@ -709,8 +783,9 @@ export async function cancelMeeting(
 
   const claim = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`meeting-end:${id}`})::bigint)`;
+    // Hotfix pós-#290 (§3): mesmo escopo completo da releitura de `endMeeting`.
     const fresh = await tx.meeting.findFirst({
-      where: { id, tenantId: TENANT_ID, deletedAt: null },
+      where: { id, tenantId, space, deletedAt: null },
     });
     if (!fresh) throw new NotFoundError("Reunião não encontrada");
     if (fresh.status === "CANCELLED") {

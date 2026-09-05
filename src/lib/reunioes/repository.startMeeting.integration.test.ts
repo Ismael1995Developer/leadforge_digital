@@ -24,7 +24,18 @@ vi.mock("@/lib/tenant/context", () => ({
 import { prisma } from "@/lib/prisma";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import * as spacesServer from "@/lib/spaces/server";
-import { startMeeting } from "./repository";
+import { getCurrentTenantId } from "@/lib/tenant/context";
+import {
+  cancelMeeting,
+  createTemplate as createTemplateViaRepo,
+  endMeeting,
+  getMeeting,
+  listMeetings,
+  listTemplates,
+  softDeleteMeeting,
+  startMeeting,
+  updateMeeting,
+} from "./repository";
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -44,10 +55,11 @@ async function createTemplate(
   questions: { id: string; label: string; type: "text" }[],
   defaultItems: { text: string }[],
   space: string | null = null,
+  tenantId: string = TENANT_ID,
 ) {
   const template = await prisma.meetingTemplate.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       name: `Template de teste ${randomUUID()}`,
       questions: questions as unknown as object,
@@ -60,11 +72,17 @@ async function createTemplate(
 
 /** Helpers locais (PR10) — mesmo padrão de
  *  `crm/repository.deal-advance.integration.test.ts` (sem factory global no
- *  projeto, cada arquivo declara os seus). */
-async function createTestClient(opts?: { space?: SpaceId; deletedAt?: Date }) {
+ *  projeto, cada arquivo declara os seus). `tenantId` opcional (hotfix
+ *  pós-#290, §11) — default `TENANT_ID`, usado com um id de outro tenant
+ *  pelos testes de isolamento multi-tenant. */
+async function createTestClient(opts?: {
+  space?: SpaceId;
+  deletedAt?: Date;
+  tenantId?: string;
+}) {
   const client = await prisma.client.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId: opts?.tenantId ?? TENANT_ID,
       space: opts?.space ?? SPACE,
       companyName: `Cliente de teste ${randomUUID()}`,
       email: `cliente-${randomUUID()}@example.com`,
@@ -79,10 +97,11 @@ async function createTestDeal(opts?: {
   clientId?: string | null;
   space?: SpaceId;
   deletedAt?: Date;
+  tenantId?: string;
 }) {
   const deal = await prisma.deal.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId: opts?.tenantId ?? TENANT_ID,
       space: opts?.space ?? SPACE,
       title: `Negócio de teste ${randomUUID()}`,
       clientId: opts?.clientId ?? null,
@@ -93,12 +112,34 @@ async function createTestDeal(opts?: {
   return deal;
 }
 
+const createdTenantIds: string[] = [];
+
+/** Tenant secundário REAL (não só uma string de tenantId arbitrária) — o
+ *  briefing pede explicitamente um tenant de teste de verdade, mesmo
+ *  `Meeting`/`Client`/`Deal`/`MeetingTemplate` não terem FK pra `Tenant`
+ *  (tenantId é campo solto nesses modelos, confirmado no schema). */
+async function createTestTenant() {
+  const tenant = await prisma.tenant.create({
+    data: {
+      slug: `tenant-test-${randomUUID()}`,
+      name: "Tenant de teste (PR10 hotfix)",
+    },
+  });
+  createdTenantIds.push(tenant.id);
+  return tenant;
+}
+
 afterEach(async () => {
+  // Hotfix pós-#290: garante que nenhum override de `getCurrentTenantId`
+  // feito por um teste multi-tenant vaze pro próximo teste do arquivo.
+  vi.mocked(getCurrentTenantId).mockResolvedValue(TENANT_ID);
+
   const meetingIds = createdMeetingIds.splice(0);
   const taskIds = createdTaskIds.splice(0);
   const templateIds = createdTemplateIds.splice(0);
   const dealIds = createdDealIds.splice(0);
   const clientIds = createdClientIds.splice(0);
+  const tenantIds = createdTenantIds.splice(0);
   if (meetingIds.length) {
     await prisma.meeting.deleteMany({ where: { id: { in: meetingIds } } });
   }
@@ -115,6 +156,9 @@ afterEach(async () => {
   }
   if (clientIds.length) {
     await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
+  }
+  if (tenantIds.length) {
+    await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
   }
 });
 
@@ -387,30 +431,135 @@ describe("startMeeting — contexto opcional Client/Deal (PR10)", () => {
     ).rejects.toThrow(/Negócio inválido/);
   });
 
-  it("12. template customizado de OUTRO espaço — nunca resolve (hotfix de segurança do lookup): inicia sem herdar o conteúdo alheio", async () => {
-    // `startMeeting` já tolerava (antes do PR10) um `templateRef` inexistente
-    // — segue o mesmo caminho seguro (nenhum default item/pergunta) em vez de
-    // travar a reunião; o que o hotfix corrige é NUNCA mais resolver um
-    // template de OUTRO espaço (antes: `getTemplateByRef` sem filtro de
-    // `space` vazava esse conteúdo pra qualquer espaço que soubesse o id).
+  it("11b. Deal válido aponta pra Client soft-deletado — rejeita (Deal→Client é autoridade, hotfix pós-#290 P1): nunca cria Meeting.dealId=X com clientId=null quando o Deal TEM cliente", async () => {
+    const template = await createTemplate([], [{ text: "Item" }]);
+    const softDeletedClient = await createTestClient({
+      deletedAt: new Date(),
+    });
+    const deal = await createTestDeal({ clientId: softDeletedClient.id });
+
+    const tasksBefore = await prisma.task.count({
+      where: { tenantId: TENANT_ID },
+    });
+    const meetingsBefore = await prisma.meeting.count({
+      where: { tenantId: TENANT_ID },
+    });
+
+    await expect(
+      startMeeting({
+        templateRef: template.id,
+        title: "Reunião com Deal cujo Client foi soft-deletado",
+        dealId: deal.id,
+      }),
+    ).rejects.toThrow(/cliente vinculado a este negócio não foi encontrado/);
+
+    expect(await prisma.task.count({ where: { tenantId: TENANT_ID } })).toBe(
+      tasksBefore,
+    );
+    expect(await prisma.meeting.count({ where: { tenantId: TENANT_ID } })).toBe(
+      meetingsBefore,
+    );
+  });
+
+  it("11c. Deal válido aponta pra Client de OUTRO espaço — rejeita (mesma autoridade Deal→Client)", async () => {
+    const template = await createTemplate([], [{ text: "Item" }]);
+    const otherSpaceClient = await createTestClient({ space: OTHER_SPACE });
+    const deal = await createTestDeal({ clientId: otherSpaceClient.id });
+
+    await expect(
+      startMeeting({
+        templateRef: template.id,
+        title: "Reunião com Deal cujo Client é de outro espaço",
+        dealId: deal.id,
+      }),
+    ).rejects.toThrow(/cliente vinculado a este negócio não foi encontrado/);
+  });
+
+  it("12. template customizado de OUTRO espaço — rejeita fail-closed (hotfix pós-#290), zero Task/Meeting", async () => {
+    // Antes deste hotfix: um `templateRef` que não resolvia (inexistente,
+    // de outro espaço, soft-deletado, inativo) resultava numa reunião VAZIA
+    // silenciosa em vez de travar — §8 do hotfix corrige isso pra um erro
+    // explícito, ANTES de qualquer escrita (nunca mais zero itens
+    // silenciosos, nem vazamento de conteúdo de outro espaço).
     const otherSpaceTemplate = await createTemplate(
       [],
       [{ text: "Item de outro espaço" }],
       OTHER_SPACE,
     );
 
-    const result = await startMeeting({
-      templateRef: otherSpaceTemplate.id,
-      title: "Reunião com template de outro espaço",
+    const tasksBefore = await prisma.task.count({
+      where: { tenantId: TENANT_ID },
     });
-    createdMeetingIds.push(result.meeting.id);
-    createdTaskIds.push(result.anchorTaskId);
+    const meetingsBefore = await prisma.meeting.count({
+      where: { tenantId: TENANT_ID },
+    });
 
-    const meeting = await prisma.meeting.findUniqueOrThrow({
-      where: { id: result.meeting.id },
+    await expect(
+      startMeeting({
+        templateRef: otherSpaceTemplate.id,
+        title: "Reunião com template de outro espaço",
+      }),
+    ).rejects.toThrow(/não encontrado ou indisponível/);
+
+    expect(await prisma.task.count({ where: { tenantId: TENANT_ID } })).toBe(
+      tasksBefore,
+    );
+    expect(await prisma.meeting.count({ where: { tenantId: TENANT_ID } })).toBe(
+      meetingsBefore,
+    );
+  });
+
+  it("12b. templateRef inexistente — rejeita fail-closed, zero Task/Meeting", async () => {
+    const tasksBefore = await prisma.task.count({
+      where: { tenantId: TENANT_ID },
     });
-    const items = meeting.items as unknown as { text: string }[];
-    expect(items).toHaveLength(0);
+    const meetingsBefore = await prisma.meeting.count({
+      where: { tenantId: TENANT_ID },
+    });
+
+    await expect(
+      startMeeting({
+        templateRef: `tpl_inexistente_${randomUUID()}`,
+        title: "Reunião com template inexistente",
+      }),
+    ).rejects.toThrow(/não encontrado ou indisponível/);
+
+    expect(await prisma.task.count({ where: { tenantId: TENANT_ID } })).toBe(
+      tasksBefore,
+    );
+    expect(await prisma.meeting.count({ where: { tenantId: TENANT_ID } })).toBe(
+      meetingsBefore,
+    );
+  });
+
+  it("12c. template soft-deletado — rejeita fail-closed", async () => {
+    const softDeleted = await createTemplate([], [{ text: "Item" }]);
+    await prisma.meetingTemplate.update({
+      where: { id: softDeleted.id },
+      data: { deletedAt: new Date() },
+    });
+
+    await expect(
+      startMeeting({
+        templateRef: softDeleted.id,
+        title: "Reunião com template soft-deletado",
+      }),
+    ).rejects.toThrow(/não encontrado ou indisponível/);
+  });
+
+  it("12d. template inativo (active=false) — rejeita fail-closed", async () => {
+    const inactive = await createTemplate([], [{ text: "Item" }]);
+    await prisma.meetingTemplate.update({
+      where: { id: inactive.id },
+      data: { active: false },
+    });
+
+    await expect(
+      startMeeting({
+        templateRef: inactive.id,
+        title: "Reunião com template inativo",
+      }),
+    ).rejects.toThrow(/não encontrado ou indisponível/);
   });
 
   it("13. template global (space: null) — aceita normalmente em qualquer espaço", async () => {
@@ -448,5 +597,141 @@ describe("startMeeting — contexto opcional Client/Deal (PR10)", () => {
     });
     expect(anchor.clientId).toBe(client.id);
     expect(anchor.dealId).toBe(deal.id);
+  });
+});
+
+describe("startMeeting/getMeeting/listMeetings/listTemplates — isolamento multi-tenant (hotfix pós-#290, P1)", () => {
+  it("tenant secundário: Meeting, Task-âncora e contexto nascem TODOS no tenant B — nunca em leadforge", async () => {
+    const tenantB = await createTestTenant();
+    const clientB = await createTestClient({ tenantId: tenantB.id });
+    const dealB = await createTestDeal({
+      tenantId: tenantB.id,
+      clientId: clientB.id,
+    });
+    const templateB = await createTemplate(
+      [],
+      [{ text: "Item do tenant B" }],
+      null,
+      tenantB.id,
+    );
+
+    vi.mocked(getCurrentTenantId).mockResolvedValue(tenantB.id);
+
+    const result = await startMeeting({
+      templateRef: templateB.id,
+      title: "Reunião do tenant B",
+      dealId: dealB.id,
+    });
+    createdMeetingIds.push(result.meeting.id);
+    createdTaskIds.push(result.anchorTaskId);
+
+    const meeting = await prisma.meeting.findUniqueOrThrow({
+      where: { id: result.meeting.id },
+    });
+    const anchor = await prisma.task.findUniqueOrThrow({
+      where: { id: result.anchorTaskId },
+    });
+
+    // `createTask` resolve seu próprio tenant internamente (não foi
+    // alterado por este hotfix) — a prova de que ele bate com o tenant
+    // resolvido por `startMeeting` é exatamente isto: os dois batem com
+    // tenantB, nunca com "leadforge".
+    expect(meeting.tenantId).toBe(tenantB.id);
+    expect(anchor.tenantId).toBe(tenantB.id);
+    expect(meeting.clientId).toBe(clientB.id);
+    expect(meeting.dealId).toBe(dealB.id);
+    expect(meeting.tenantId).not.toBe(TENANT_ID);
+
+    // Nunca vaza pro tenant default.
+    const leakedInDefault = await prisma.meeting.findFirst({
+      where: { id: result.meeting.id, tenantId: TENANT_ID },
+    });
+    expect(leakedInDefault).toBeNull();
+  });
+
+  it("cross-tenant: getMeeting/listMeetings do tenant B nunca retornam Meeting criada no tenant A (leadforge)", async () => {
+    const template = await createTemplate([], [{ text: "Item" }]);
+    const resultA = await startMeeting({
+      templateRef: template.id,
+      title: "Reunião do tenant A (leadforge)",
+    });
+    createdMeetingIds.push(resultA.meeting.id);
+    createdTaskIds.push(resultA.anchorTaskId);
+
+    const tenantB = await createTestTenant();
+    vi.mocked(getCurrentTenantId).mockResolvedValue(tenantB.id);
+
+    await expect(getMeeting(resultA.meeting.id)).resolves.toBeNull();
+    const listB = await listMeetings();
+    expect(listB.find((m) => m.id === resultA.meeting.id)).toBeUndefined();
+  });
+
+  it("cross-tenant: update/end/cancel/delete não podem operar numa Meeting de outro tenant (IDOR)", async () => {
+    const template = await createTemplate([], [{ text: "Item" }]);
+    const resultA = await startMeeting({
+      templateRef: template.id,
+      title: "Reunião do tenant A (leadforge) — alvo de tentativa cross-tenant",
+    });
+    createdMeetingIds.push(resultA.meeting.id);
+    createdTaskIds.push(resultA.anchorTaskId);
+
+    const tenantB = await createTestTenant();
+    vi.mocked(getCurrentTenantId).mockResolvedValue(tenantB.id);
+
+    await expect(
+      updateMeeting(resultA.meeting.id, { notes: "invasão" }),
+    ).rejects.toThrow(/não encontrada/);
+    await expect(endMeeting(resultA.meeting.id, { specs: [] })).rejects.toThrow(
+      /não encontrada/,
+    );
+    await expect(cancelMeeting(resultA.meeting.id)).rejects.toThrow(
+      /não encontrada/,
+    );
+    await expect(softDeleteMeeting(resultA.meeting.id)).rejects.toThrow(
+      /não encontrada/,
+    );
+
+    // A Meeting do tenant A continua intacta (nada foi alterado por engano).
+    vi.mocked(getCurrentTenantId).mockResolvedValue(TENANT_ID);
+    const stillThere = await getMeeting(resultA.meeting.id);
+    expect(stillThere?.status).toBe("IN_PROGRESS");
+    expect(stillThere?.deletedAt).toBeNull();
+  });
+
+  it("templates: listTemplates/getTemplateByRef (via startMeeting) do tenant B nunca resolvem/listam template customizado do tenant A", async () => {
+    const templateA = await createTemplate(
+      [],
+      [{ text: "Item do tenant A" }],
+      null,
+    );
+
+    const tenantB = await createTestTenant();
+    vi.mocked(getCurrentTenantId).mockResolvedValue(tenantB.id);
+
+    const listB = await listTemplates();
+    expect(listB.some((t) => t.ref === templateA.id)).toBe(false);
+
+    await expect(
+      startMeeting({
+        templateRef: templateA.id,
+        title: "Tentativa de usar template do tenant A a partir do tenant B",
+      }),
+    ).rejects.toThrow(/não encontrado ou indisponível/);
+  });
+
+  it("createTemplate grava o tenant ATUAL (tenant B), nunca o default", async () => {
+    const tenantB = await createTestTenant();
+    vi.mocked(getCurrentTenantId).mockResolvedValue(tenantB.id);
+
+    const created = await createTemplateViaRepo({
+      name: "Template criado no tenant B",
+      questions: [],
+      defaultItems: [],
+    });
+    const row = await prisma.meetingTemplate.findUniqueOrThrow({
+      where: { id: created.ref },
+    });
+    createdTemplateIds.push(row.id);
+    expect(row.tenantId).toBe(tenantB.id);
   });
 });

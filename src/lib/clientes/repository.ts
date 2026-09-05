@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { NotFoundError, BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 import type { SpaceId } from "@/lib/spaces/config";
 import { saveUpload, deleteUpload } from "@/lib/uploads/storage";
 import { findOrCreateClientIdentity } from "./identity";
@@ -66,10 +67,15 @@ export async function listClientOptionsSearch(
   q: string | undefined,
   limit = 25,
 ): Promise<{ id: string; companyName: string }[]> {
+  // Hotfix pós-#290 (P1): esta função é NOVA do PR10 e não pode nascer com o
+  // mesmo debt do `TENANT_ID` hardcoded do resto do módulo (só ela é
+  // corrigida aqui — o restante de clientes/repository.ts fica com o debt
+  // antigo registrado separadamente, fora de escopo deste hotfix).
+  const tenantId = await getCurrentTenantId();
   const space = await getActiveSpaceId();
   return prisma.client.findMany({
     where: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       deletedAt: null,
       ...(q?.trim()

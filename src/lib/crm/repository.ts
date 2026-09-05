@@ -34,7 +34,6 @@ import {
 import {
   DEAL_STAGE_LABELS,
   DEAL_TEMPERATURE_LABELS,
-  TERMINAL_STAGES,
   type DealBoard,
   type DealDTO,
   type DealListFilters,
@@ -351,18 +350,35 @@ export async function getBoard(
  * client, nunca fonte de verdade — isso continua sendo resolvido no
  * servidor por `resolveMeetingContext`).
  */
+/**
+ * Hotfix pós-#290: `stage: { notIn: TERMINAL_STAGES }` foi removido — Deals
+ * WON/LOST também são contexto válido pra uma reunião (ex.: Kickoff do PR11
+ * acontece DEPOIS do fechamento; Meeting é contexto histórico/operacional,
+ * nunca uma transição comercial). `clientName` é resolvido em UMA query
+ * batch (nunca por Deal) e sempre escopado por tenant/space — nunca via
+ * `include`/relation, que vazaria um Client de outro tenant se `Deal.clientId`
+ * apontasse pra um id de fora do escopo (debt pré-existente de `createDeal`,
+ * não corrigido aqui, mas não deve ser propagado pra esta leitura nova).
+ * Total: no máximo 2 queries (Deal + Client em lote), nunca N+1.
+ */
 export async function listDealOptions(
   q: string | undefined,
   limit = 25,
-): Promise<{ id: string; title: string; clientId: string | null }[]> {
+): Promise<
+  {
+    id: string;
+    title: string;
+    clientId: string | null;
+    clientName: string | null;
+  }[]
+> {
   const space = await getActiveSpaceId();
   const tenantId = await getCurrentTenantId();
-  return prisma.deal.findMany({
+  const deals = await prisma.deal.findMany({
     where: {
       tenantId,
       space,
       deletedAt: null,
-      stage: { notIn: TERMINAL_STAGES },
       ...(q?.trim()
         ? { title: { contains: q.trim(), mode: "insensitive" } }
         : {}),
@@ -371,6 +387,26 @@ export async function listDealOptions(
     orderBy: { createdAt: "desc" },
     take: Math.min(Math.max(limit, 1), 30),
   });
+
+  const clientIds = [
+    ...new Set(deals.map((d) => d.clientId).filter(Boolean)),
+  ] as string[];
+  const clients = clientIds.length
+    ? await prisma.client.findMany({
+        where: { id: { in: clientIds }, tenantId, space, deletedAt: null },
+        select: { id: true, companyName: true },
+      })
+    : [];
+  const clientNameById = new Map(clients.map((c) => [c.id, c.companyName]));
+
+  return deals.map((d) => ({
+    id: d.id,
+    title: d.title,
+    clientId: d.clientId,
+    // Client fora do tenant/space (debt pré-existente de `createDeal`) nunca
+    // vaza aqui — o `clientId` continua indo pro caller, mas sem o nome.
+    clientName: d.clientId ? (clientNameById.get(d.clientId) ?? null) : null,
+  }));
 }
 
 export async function getDeal(

@@ -25,6 +25,7 @@ vi.mock("@/lib/tenant/context", () => ({
 import { prisma } from "@/lib/prisma";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import * as spacesServer from "@/lib/spaces/server";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 import { endMeeting } from "./repository";
 import type { EndMeetingPayload, MeetingItem } from "./types";
 
@@ -56,10 +57,13 @@ async function createTestUser(spaces: SpaceId[] = [SPACE]) {
   return user;
 }
 
-async function createAnchorTask(space: SpaceId = SPACE) {
+async function createAnchorTask(
+  space: SpaceId = SPACE,
+  tenantId: string = TENANT_ID,
+) {
   const task = await prisma.task.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       title: "Reunião: teste",
       trackedSeconds: 120,
@@ -73,16 +77,18 @@ async function createAnchorTask(space: SpaceId = SPACE) {
  *  de cookie/sessão) já IN_PROGRESS com os itens informados. `clientId`/
  *  `dealId` (PR10) simulam o contexto já RESOLVIDO/persistido no start —
  *  este arquivo testa só a propagação em `endMeeting`, não a resolução em
- *  si (coberta em repository.startMeeting.integration.test.ts). */
+ *  si (coberta em repository.startMeeting.integration.test.ts). `tenantId`
+ *  (hotfix pós-#290) usado só pelo teste de isolamento cross-tenant. */
 async function createMeeting(
   items: MeetingItem[],
   space: SpaceId = SPACE,
   context?: { clientId?: string; dealId?: string },
+  tenantId: string = TENANT_ID,
 ) {
-  const anchor = await createAnchorTask(space);
+  const anchor = await createAnchorTask(space, tenantId);
   const meeting = await prisma.meeting.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       taskId: anchor.id,
       title: `Reunião de teste ${randomUUID()}`,
@@ -94,6 +100,19 @@ async function createMeeting(
   });
   createdMeetingIds.push(meeting.id);
   return meeting;
+}
+
+const createdTenantIds: string[] = [];
+
+async function createTestTenant() {
+  const tenant = await prisma.tenant.create({
+    data: {
+      slug: `tenant-test-${randomUUID()}`,
+      name: "Tenant de teste (PR10 hotfix)",
+    },
+  });
+  createdTenantIds.push(tenant.id);
+  return tenant;
 }
 
 const createdClientIds: string[] = [];
@@ -128,11 +147,19 @@ async function createTestDeal(clientId: string | null, space: SpaceId = SPACE) {
 }
 
 afterEach(async () => {
+  // Hotfix pós-#290: nenhum override de `getCurrentTenantId` de um teste
+  // cross-tenant pode vazar pro próximo teste do arquivo.
+  vi.mocked(getCurrentTenantId).mockResolvedValue(TENANT_ID);
+
   const meetingIds = createdMeetingIds.splice(0);
   const taskIds = createdTaskIds.splice(0);
   const userIds = createdUserIds.splice(0);
   const dealIds = createdDealIds.splice(0);
   const clientIds = createdClientIds.splice(0);
+  const tenantIds = createdTenantIds.splice(0);
+  if (tenantIds.length) {
+    await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
+  }
   if (meetingIds.length) {
     await prisma.projectPlan.deleteMany({
       where: { meetingId: { in: meetingIds } },
@@ -582,5 +609,32 @@ describe("endMeeting — propagação de contexto Client/Deal pras tarefas gerad
       where: { meetingId: meeting.id },
     });
     expect(task.clientId).toBe(client.id);
+  });
+});
+
+describe("endMeeting — isolamento cross-tenant (hotfix pós-#290, P1)", () => {
+  it("17. reunião de OUTRO tenant não é encontrada, mesmo no mesmo Space — nunca encerra nem gera tarefas", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Item", done: false },
+    ]);
+    const tenantB = await createTestTenant();
+    vi.mocked(getCurrentTenantId).mockResolvedValue(tenantB.id);
+
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own" }],
+    };
+    await expect(endMeeting(meeting.id, payload)).rejects.toThrow(
+      /não encontrada/,
+    );
+
+    vi.mocked(getCurrentTenantId).mockResolvedValue(TENANT_ID);
+    const meetingRow = await prisma.meeting.findUniqueOrThrow({
+      where: { id: meeting.id },
+    });
+    expect(meetingRow.status).toBe("IN_PROGRESS");
+    const tasks = await prisma.task.count({
+      where: { meetingId: meeting.id },
+    });
+    expect(tasks).toBe(0); // só a Task-âncora, nenhuma gerada
   });
 });

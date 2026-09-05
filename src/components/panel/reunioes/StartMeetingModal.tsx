@@ -175,32 +175,44 @@ export function StartMeetingModal({
     if (!res.ok) return [];
     const j = await res.json();
     return (j.deals ?? []).map(
-      (d: { id: string; title: string; clientId: string | null }) => ({
+      (d: {
+        id: string;
+        title: string;
+        clientId: string | null;
+        clientName: string | null;
+      }) => ({
         id: d.id,
         label: d.title,
         clientId: d.clientId,
+        clientName: d.clientName,
       }),
     );
   }, []);
 
-  // Deal selecionado com Client vinculado → pré-seleciona visualmente
-  // (busca só esse cliente, nunca a lista inteira). O servidor decide de
-  // verdade em `resolveMeetingContext`; isto é só conveniência de UX.
-  const handleDealChange = async (
-    value: (ContextOption & { clientId?: string | null }) | null,
+  // Deal selecionado sincroniza o Cliente imediatamente (hotfix pós-#290):
+  // `listDealOptions` já traz `clientName` junto — nunca precisa de um
+  // fetch extra pra pré-selecionar (a versão anterior buscava
+  // `/api/painel/clientes/:id` depois, criando uma janela de estado
+  // obsoleto/corrida). Troca de Deal SEMPRE substitui o Client atual (nunca
+  // mantém o anterior); Deal sem Client limpa o Client. Limpar o próprio
+  // campo Deal (`value === null`) preserva o Client já escolhido — não é
+  // necessário inventar lógica de proveniência aqui. Servidor continua
+  // sendo a autoridade final (`resolveMeetingContext`).
+  const handleDealChange = (
+    value:
+      | (ContextOption & {
+          clientId?: string | null;
+          clientName?: string | null;
+        })
+      | null,
   ) => {
     setDeal(value);
-    if (space.showClients && value?.clientId && !client) {
-      try {
-        const res = await fetch(`/api/painel/clientes/${value.clientId}`);
-        if (res.ok) {
-          const j = await res.json();
-          setClient({ id: j.client.id, label: j.client.companyName });
-        }
-      } catch {
-        /* pré-seleção é só conveniência — falha aqui não bloqueia nada */
-      }
-    }
+    if (!value) return;
+    setClient(
+      value.clientId && value.clientName
+        ? { id: value.clientId, label: value.clientName }
+        : null,
+    );
   };
 
   const start = async () => {

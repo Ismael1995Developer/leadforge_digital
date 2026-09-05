@@ -138,16 +138,18 @@ describe("StartMeetingModal — contexto opcional Client/Deal (PR10)", () => {
     );
   });
 
-  it("selecionar um Negócio com clientId pré-seleciona visualmente o Cliente correspondente", async () => {
+  it("selecionar um Negócio com clientId+clientName pré-seleciona o Cliente sem fetch extra (hotfix pós-#290)", async () => {
     fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (url.startsWith("/api/painel/crm/options")) {
         return jsonResponse({
-          deals: [{ id: "deal_1", title: "Negócio Acme", clientId: "cli_1" }],
-        });
-      }
-      if (url.startsWith("/api/painel/clientes/cli_1")) {
-        return jsonResponse({
-          client: { id: "cli_1", companyName: "Acme Ltda" },
+          deals: [
+            {
+              id: "deal_1",
+              title: "Negócio Acme",
+              clientId: "cli_1",
+              clientName: "Acme Ltda",
+            },
+          ],
         });
       }
       return jsonResponse({ clients: [] });
@@ -171,6 +173,107 @@ describe("StartMeetingModal — contexto opcional Client/Deal (PR10)", () => {
       expect(screen.getByPlaceholderText("Buscar cliente…")).toHaveValue(
         "Acme Ltda",
       ),
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/api/painel/clientes/cli_1"),
+    );
+  });
+
+  it("trocar de Negócio (A→B) substitui o Cliente pré-selecionado, nunca mantém o anterior", async () => {
+    fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/painel/crm/options")) {
+        return jsonResponse({
+          deals: [
+            {
+              id: "deal_a",
+              title: "Negócio A",
+              clientId: "cli_a",
+              clientName: "Cliente A",
+            },
+            {
+              id: "deal_b",
+              title: "Negócio B",
+              clientId: "cli_b",
+              clientName: "Cliente B",
+            },
+          ],
+        });
+      }
+      return jsonResponse({ clients: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <StartMeetingModal
+        space={getSpace("marketing")}
+        templates={TEMPLATES}
+        onCancel={vi.fn()}
+        onStarted={vi.fn()}
+      />,
+    );
+
+    const dealInput = screen.getByPlaceholderText("Buscar negócio…");
+    fireEvent.focus(dealInput);
+    fireEvent.click(await screen.findByText("Negócio A"));
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("Buscar cliente…")).toHaveValue(
+        "Cliente A",
+      ),
+    );
+
+    fireEvent.focus(dealInput);
+    fireEvent.click(await screen.findByText("Negócio B"));
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("Buscar cliente…")).toHaveValue(
+        "Cliente B",
+      ),
+    );
+  });
+
+  it("trocar pra um Negócio SEM Cliente limpa o Cliente pré-selecionado", async () => {
+    fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/painel/crm/options")) {
+        return jsonResponse({
+          deals: [
+            {
+              id: "deal_a",
+              title: "Negócio A",
+              clientId: "cli_a",
+              clientName: "Cliente A",
+            },
+            {
+              id: "deal_sem_cliente",
+              title: "Negócio sem cliente",
+              clientId: null,
+              clientName: null,
+            },
+          ],
+        });
+      }
+      return jsonResponse({ clients: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <StartMeetingModal
+        space={getSpace("marketing")}
+        templates={TEMPLATES}
+        onCancel={vi.fn()}
+        onStarted={vi.fn()}
+      />,
+    );
+
+    const dealInput = screen.getByPlaceholderText("Buscar negócio…");
+    fireEvent.focus(dealInput);
+    fireEvent.click(await screen.findByText("Negócio A"));
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("Buscar cliente…")).toHaveValue(
+        "Cliente A",
+      ),
+    );
+
+    fireEvent.focus(dealInput);
+    fireEvent.click(await screen.findByText("Negócio sem cliente"));
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("Buscar cliente…")).toHaveValue(""),
     );
   });
 

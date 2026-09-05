@@ -10,10 +10,31 @@
  * fechado (aborta) quando encontra um padrão divergente que não sabe
  * corrigir sozinho (ex.: space divergente entre Meeting e Task).
  *
- * Mesma técnica de execução de `crm/pipelines/repository.prospeccao-
- * migration.integration.test.ts`: lê o arquivo real e roda cada statement
- * via `$executeRawUnsafe` (por isso a migration evita blocos PL/pgSQL com
- * `;` internos — ver comentário no próprio migration.sql).
+ * Hotfix de atomicidade (2026-09-05, revisão pós-#292, P1): o projeto roda
+ * Prisma 5.22.0 — não confiamos em transação implícita do Prisma Migrate
+ * nesta versão. O `.sql` real agora declara `BEGIN`/`COMMIT` explícitos
+ * (ver migration.sql). Duas camadas de prova aqui:
+ *
+ *   Camada A (estrutural) — lê o texto do `.sql` e afirma que `BEGIN`
+ *   aparece antes do primeiro `UPDATE`, `COMMIT` aparece depois do
+ *   assertion fail-closed, e nenhum `COMMIT` aparece antes dele.
+ *
+ *   Camada B (comportamento) — `runMigration()` lê os statements do
+ *   arquivo real (mesma técnica de `crm/pipelines/repository.prospeccao-
+ *   migration.integration.test.ts`), ignora APENAS os dois comandos de
+ *   controle `BEGIN`/`COMMIT` (texto literal enviado via
+ *   `$executeRawUnsafe` não garante conexão única através do pool do
+ *   Prisma Client — não adianta nada), e roda o restante dentro de
+ *   `prisma.$transaction(async (tx) => {...})`, que SIM garante uma única
+ *   conexão/transação real pro teste, com rollback automático se qualquer
+ *   statement do meio lançar. Os UPDATEs e o assertion nunca são
+ *   reimplementados — sempre lidos do arquivo.
+ *
+ * O teste decisivo é "ROLLBACK REAL" abaixo: cria uma fixture reparável
+ * (que sozinha seria corrigida com sucesso) JUNTO com uma fixture ambígua
+ * na MESMA execução — depois da rejeição esperada, a fixture reparável
+ * precisa continuar EXATAMENTE como estava antes (nenhum UPDATE parcial
+ * sobrevive). Só `rejects.toThrow()` não prova isso sozinho.
  *
  * Como rodar localmente:
  *   docker compose -f docker-compose.dev.yml up -d postgres
@@ -36,16 +57,27 @@ const MIGRATION_SQL = readFileSync(
   "utf8",
 );
 
-async function runMigration(): Promise<void> {
-  const statements = MIGRATION_SQL.split("\n")
+function parseStatements(): string[] {
+  return MIGRATION_SQL.split("\n")
     .filter((line) => !line.trim().startsWith("--"))
     .join("\n")
     .split(";")
     .map((s) => s.trim())
     .filter(Boolean);
-  for (const stmt of statements) {
-    await prisma.$executeRawUnsafe(stmt);
-  }
+}
+
+/** Camada B (comportamento) — ver docstring do arquivo. Ignora só `BEGIN`/
+ *  `COMMIT` (a transação de teste é fornecida pelo `prisma.$transaction`
+ *  abaixo); os UPDATEs e o assertion continuam vindo do arquivo real. */
+async function runMigration(): Promise<void> {
+  const statements = parseStatements().filter(
+    (s) => !/^(BEGIN|COMMIT)$/i.test(s),
+  );
+  await prisma.$transaction(async (tx) => {
+    for (const stmt of statements) {
+      await tx.$executeRawUnsafe(stmt);
+    }
+  });
 }
 
 const SPACE = "marketing";
@@ -138,7 +170,42 @@ afterEach(async () => {
   }
 });
 
-describe("migration 20260905012831 — backfill de tenant legado de Meeting/ProjectPlan", () => {
+describe("migration.sql — estrutura da transação explícita (Camada A, hotfix pós-#292)", () => {
+  it("BEGIN aparece antes do primeiro UPDATE; COMMIT aparece depois do assertion; nenhum COMMIT antes dele", () => {
+    const beginIndex = MIGRATION_SQL.search(/^\s*BEGIN\s*;/m);
+    const firstUpdateIndex = MIGRATION_SQL.search(/^\s*UPDATE\s/m);
+    const assertionIndex = MIGRATION_SQL.indexOf("SELECT 1 / (");
+    const commitIndex = MIGRATION_SQL.search(/^\s*COMMIT\s*;/m);
+
+    expect(beginIndex).toBeGreaterThan(-1);
+    expect(firstUpdateIndex).toBeGreaterThan(-1);
+    expect(assertionIndex).toBeGreaterThan(-1);
+    expect(commitIndex).toBeGreaterThan(-1);
+
+    expect(beginIndex).toBeLessThan(firstUpdateIndex);
+    expect(assertionIndex).toBeGreaterThan(firstUpdateIndex);
+    expect(commitIndex).toBeGreaterThan(assertionIndex);
+
+    // Nenhum COMMIT entre BEGIN e o assertion — garante que os dois
+    // UPDATEs e o assertion estão TODOS dentro da mesma transação, nunca
+    // um COMMIT precoce no meio do backfill.
+    const bodyBeforeAssertion = MIGRATION_SQL.slice(beginIndex, assertionIndex);
+    expect(bodyBeforeAssertion).not.toMatch(/^\s*COMMIT\s*;/m);
+  });
+
+  it("statements de controle (BEGIN/COMMIT) aparecem exatamente 1 vez cada no arquivo real", () => {
+    const statements = parseStatements();
+    const controlStatements = statements.filter((s) =>
+      /^(BEGIN|COMMIT)$/i.test(s),
+    );
+    expect(controlStatements.map((s) => s.toUpperCase())).toEqual([
+      "BEGIN",
+      "COMMIT",
+    ]);
+  });
+});
+
+describe("migration 20260905012831 — backfill de tenant legado de Meeting/ProjectPlan (Camada B)", () => {
   it("Meeting+Task+ProjectPlan no padrão legado conhecido: repara os três pro tenant da Task, spaces preservados", async () => {
     const tenantB = `tenant-test-${randomUUID().slice(0, 8)}`;
     const { task, meeting, projectPlan } = await createLegacyFixture({
@@ -261,5 +328,53 @@ describe("migration 20260905012831 — backfill de tenant legado de Meeting/Proj
     });
 
     await expect(runMigration()).rejects.toThrow(/division by zero/i);
+  });
+
+  it("ROLLBACK REAL: fixture reparável + fixture ambígua na MESMA execução — migration rejeita, e a reparável continua EXATAMENTE como estava (nenhum UPDATE parcial sobrevive)", async () => {
+    const tenantB = `tenant-test-${randomUUID().slice(0, 8)}`;
+    const tenantC = `tenant-test-${randomUUID().slice(0, 8)}`;
+
+    // A) reparável — padrão conhecido, com ProjectPlan legado. Sozinha,
+    // esta fixture seria corrigida com sucesso (já provado no 1º teste
+    // acima) — o que este teste prova é que ela NUNCA fica parcialmente
+    // corrigida quando outra linha, na MESMA execução, força o abort.
+    const {
+      task: taskA,
+      meeting: meetingA,
+      projectPlan: planA,
+    } = await createLegacyFixture({
+      meetingTenantId: LEADFORGE,
+      taskTenantId: tenantB,
+      withProjectPlan: true,
+    });
+
+    // B) ambígua — space divergente, fora do padrão conhecido, força o
+    // assertion fail-closed a abortar a transação inteira.
+    await createLegacyFixture({
+      meetingTenantId: LEADFORGE,
+      taskTenantId: tenantC,
+      meetingSpace: "marketing",
+      taskSpace: "solar",
+    });
+
+    await expect(runMigration()).rejects.toThrow(/division by zero/i);
+
+    const meetingAAfter = await prisma.meeting.findUniqueOrThrow({
+      where: { id: meetingA.id },
+    });
+    const planAAfter = await prisma.projectPlan.findUniqueOrThrow({
+      where: { id: planA!.id },
+    });
+    const taskAAfter = await prisma.task.findUniqueOrThrow({
+      where: { id: taskA.id },
+    });
+
+    // Prova de ROLLBACK real: a fixture A é exatamente o padrão que os
+    // testes acima provam que a migration CORRIGE com sucesso quando roda
+    // sozinha — aqui ela precisa continuar no tenant ORIGINAL, porque a
+    // transação inteira foi desfeita por causa da fixture B.
+    expect(meetingAAfter.tenantId).toBe(LEADFORGE); // NUNCA tenantB
+    expect(planAAfter.tenantId).toBe(LEADFORGE); // NUNCA tenantB
+    expect(taskAAfter.tenantId).toBe(tenantB); // Task nunca é alvo de UPDATE
   });
 });

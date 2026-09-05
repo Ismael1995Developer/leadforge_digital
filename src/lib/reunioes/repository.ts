@@ -164,11 +164,18 @@ export async function getTemplateByRef(
   return row ? templateRowToDTO(row) : null;
 }
 
+/** Hotfix pós-#291 (P2): mesma regra de `updateTemplate` — `input.space`
+ *  só pode ser `null` (global) ou o espaço ATIVO, nunca um espaço
+ *  arbitrário diferente de onde o usuário está. Validado ANTES do INSERT. */
 export async function createTemplate(
   input: TemplateInput,
   userId?: string,
 ): Promise<MeetingTemplateDTO> {
   const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+  if (input.space != null && input.space !== space) {
+    throw new BadRequestError("Espaço inválido para este template.");
+  }
   const row = await prisma.meetingTemplate.create({
     data: {
       tenantId,

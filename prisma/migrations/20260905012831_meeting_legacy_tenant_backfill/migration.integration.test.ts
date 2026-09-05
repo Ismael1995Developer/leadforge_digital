@@ -10,10 +10,29 @@
  * fechado (aborta) quando encontra um padrão divergente que não sabe
  * corrigir sozinho (ex.: space divergente entre Meeting e Task).
  *
- * Mesma técnica de execução de `crm/pipelines/repository.prospeccao-
- * migration.integration.test.ts`: lê o arquivo real e roda cada statement
- * via `$executeRawUnsafe` (por isso a migration evita blocos PL/pgSQL com
- * `;` internos — ver comentário no próprio migration.sql).
+ * Revisão pós-#293 (correção final): a migration `.sql` já está aplicada
+ * no banco de dev e commitada na main — CLAUDE.md proíbe editar o
+ * conteúdo de uma migration já aplicada (mudaria o checksum). O arquivo
+ * aqui é BYTE-A-BYTE idêntico ao que já está em produção pendente/dev
+ * aplicado — nenhum `BEGIN`/`COMMIT` dentro dele. A garantia de atomicidade
+ * real passou pra `docker/entrypoint.sh` (predeploy via `prisma db
+ * execute`, que constrói `BEGIN; <conteúdo original> COMMIT;` em tempo de
+ * execução, fora do arquivo, sem tocar `_prisma_migrations`).
+ *
+ * Este teste prova a MESMA semântica que o predeploy depende dela ter:
+ * `runMigration()` lê os statements do arquivo real (mesma técnica de
+ * `crm/pipelines/repository.prospeccao-migration.integration.test.ts`) e
+ * roda dentro de `prisma.$transaction(async (tx) => {...})` — que garante
+ * uma única conexão/transação real, com rollback automático se qualquer
+ * statement do meio lançar. Os UPDATEs e o assertion nunca são
+ * reimplementados — sempre lidos do arquivo original, intocado.
+ *
+ * O teste decisivo é "ROLLBACK REAL" abaixo: cria uma fixture reparável
+ * (que sozinha seria corrigida com sucesso) JUNTO com uma fixture ambígua
+ * na MESMA execução — depois da rejeição esperada, a fixture reparável
+ * precisa continuar EXATAMENTE como estava antes (nenhum UPDATE parcial
+ * sobrevive). Só `rejects.toThrow()` não prova isso sozinho. Essa é
+ * exatamente a garantia que o predeploy do entrypoint precisa ter.
  *
  * Como rodar localmente:
  *   docker compose -f docker-compose.dev.yml up -d postgres
@@ -36,16 +55,26 @@ const MIGRATION_SQL = readFileSync(
   "utf8",
 );
 
-async function runMigration(): Promise<void> {
-  const statements = MIGRATION_SQL.split("\n")
+function parseStatements(): string[] {
+  return MIGRATION_SQL.split("\n")
     .filter((line) => !line.trim().startsWith("--"))
     .join("\n")
     .split(";")
     .map((s) => s.trim())
     .filter(Boolean);
-  for (const stmt of statements) {
-    await prisma.$executeRawUnsafe(stmt);
-  }
+}
+
+/** Prova a semântica que `docker/entrypoint.sh` depende dela ter: os
+ *  statements do arquivo original (nunca reimplementados) rodando dentro
+ *  de uma transação real única — mesmo efeito que o predeploy consegue
+ *  com `BEGIN; <arquivo> COMMIT;` via `prisma db execute`. */
+async function runMigration(): Promise<void> {
+  const statements = parseStatements();
+  await prisma.$transaction(async (tx) => {
+    for (const stmt of statements) {
+      await tx.$executeRawUnsafe(stmt);
+    }
+  });
 }
 
 const SPACE = "marketing";
@@ -136,6 +165,19 @@ afterEach(async () => {
   if (clientIds.length) {
     await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   }
+});
+
+describe("migration.sql — permanece byte-a-byte idêntico ao já aplicado (revisão pós-#293)", () => {
+  it("não contém BEGIN/COMMIT — a migration histórica nunca foi editada; atomicidade vem do predeploy do entrypoint, não do arquivo", () => {
+    expect(MIGRATION_SQL).not.toMatch(/^\s*BEGIN\s*;/m);
+    expect(MIGRATION_SQL).not.toMatch(/^\s*COMMIT\s*;/m);
+
+    const statements = parseStatements();
+    expect(statements).toHaveLength(3); // UPDATE ProjectPlan, UPDATE Meeting, SELECT assertion
+    expect(statements[0]).toMatch(/^UPDATE "ProjectPlan"/);
+    expect(statements[1]).toMatch(/^UPDATE "Meeting"/);
+    expect(statements[2]).toMatch(/^SELECT 1 \//);
+  });
 });
 
 describe("migration 20260905012831 — backfill de tenant legado de Meeting/ProjectPlan", () => {
@@ -261,5 +303,53 @@ describe("migration 20260905012831 — backfill de tenant legado de Meeting/Proj
     });
 
     await expect(runMigration()).rejects.toThrow(/division by zero/i);
+  });
+
+  it("ROLLBACK REAL: fixture reparável + fixture ambígua na MESMA execução — migration rejeita, e a reparável continua EXATAMENTE como estava (nenhum UPDATE parcial sobrevive)", async () => {
+    const tenantB = `tenant-test-${randomUUID().slice(0, 8)}`;
+    const tenantC = `tenant-test-${randomUUID().slice(0, 8)}`;
+
+    // A) reparável — padrão conhecido, com ProjectPlan legado. Sozinha,
+    // esta fixture seria corrigida com sucesso (já provado no 1º teste
+    // acima) — o que este teste prova é que ela NUNCA fica parcialmente
+    // corrigida quando outra linha, na MESMA execução, força o abort.
+    const {
+      task: taskA,
+      meeting: meetingA,
+      projectPlan: planA,
+    } = await createLegacyFixture({
+      meetingTenantId: LEADFORGE,
+      taskTenantId: tenantB,
+      withProjectPlan: true,
+    });
+
+    // B) ambígua — space divergente, fora do padrão conhecido, força o
+    // assertion fail-closed a abortar a transação inteira.
+    await createLegacyFixture({
+      meetingTenantId: LEADFORGE,
+      taskTenantId: tenantC,
+      meetingSpace: "marketing",
+      taskSpace: "solar",
+    });
+
+    await expect(runMigration()).rejects.toThrow(/division by zero/i);
+
+    const meetingAAfter = await prisma.meeting.findUniqueOrThrow({
+      where: { id: meetingA.id },
+    });
+    const planAAfter = await prisma.projectPlan.findUniqueOrThrow({
+      where: { id: planA!.id },
+    });
+    const taskAAfter = await prisma.task.findUniqueOrThrow({
+      where: { id: taskA.id },
+    });
+
+    // Prova de ROLLBACK real: a fixture A é exatamente o padrão que os
+    // testes acima provam que a migration CORRIGE com sucesso quando roda
+    // sozinha — aqui ela precisa continuar no tenant ORIGINAL, porque a
+    // transação inteira foi desfeita por causa da fixture B.
+    expect(meetingAAfter.tenantId).toBe(LEADFORGE); // NUNCA tenantB
+    expect(planAAfter.tenantId).toBe(LEADFORGE); // NUNCA tenantB
+    expect(taskAAfter.tenantId).toBe(tenantB); // Task nunca é alvo de UPDATE
   });
 });

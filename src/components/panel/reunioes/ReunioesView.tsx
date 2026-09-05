@@ -115,6 +115,16 @@ export function ReunioesView({
   const templateFor = (m: MeetingDTO) =>
     templates.find((t) => t.ref === m.templateRef);
 
+  // Cliente/Negócio (PR10) — labels já vêm resolvidos em lote no DTO
+  // (`listMeetings`), zero fetch individual por reunião aqui.
+  const contextLabel = (m: MeetingDTO): string | null => {
+    const parts = [
+      m.clientName ? `Cliente: ${m.clientName}` : null,
+      m.dealTitle ? `Negócio: ${m.dealTitle}` : null,
+    ].filter((p): p is string => Boolean(p));
+    return parts.length > 0 ? parts.join(" · ") : null;
+  };
+
   const inProgress = meetings.filter((m) => m.status === "IN_PROGRESS");
   const ended = meetings.filter((m) => m.status !== "IN_PROGRESS");
 
@@ -175,6 +185,11 @@ export function ReunioesView({
                         Iniciada {fmtDateTime(m.startedAt)} · {m.items.length}{" "}
                         item(ns)
                       </p>
+                      {contextLabel(m) && (
+                        <p className="mt-0.5 truncate text-[11px] text-navy-100/40">
+                          {contextLabel(m)}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -227,6 +242,12 @@ export function ReunioesView({
                         </span>
                         <span>·</span>
                         <span>{m.items.length} item(ns)</span>
+                        {contextLabel(m) && (
+                          <>
+                            <span>·</span>
+                            <span className="truncate">{contextLabel(m)}</span>
+                          </>
+                        )}
                       </p>
                     </div>
                     <button

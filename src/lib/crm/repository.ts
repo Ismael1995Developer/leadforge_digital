@@ -34,6 +34,7 @@ import {
 import {
   DEAL_STAGE_LABELS,
   DEAL_TEMPERATURE_LABELS,
+  TERMINAL_STAGES,
   type DealBoard,
   type DealDTO,
   type DealListFilters,
@@ -338,6 +339,38 @@ export async function getBoard(
     if (dto.stageId && columns[dto.stageId]) columns[dto.stageId].push(dto);
   }
   return { pipeline, columns };
+}
+
+/**
+ * Lista LEVE e limitada de negócios pra busca em selects que não podem
+ * carregar o board inteiro (PR10 — StartMeetingModal; `getBoard` volta TODAS
+ * as colunas/deals do pipeline, pesado demais pra um `<select>` de
+ * contexto). Exclui etapas terminais (WON/LOST — negócio fechado não é
+ * contexto útil pra iniciar uma nova reunião) e não faz `include` nenhum
+ * além do necessário pro select (`clientId` só pra pré-seleção visual no
+ * client, nunca fonte de verdade — isso continua sendo resolvido no
+ * servidor por `resolveMeetingContext`).
+ */
+export async function listDealOptions(
+  q: string | undefined,
+  limit = 25,
+): Promise<{ id: string; title: string; clientId: string | null }[]> {
+  const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
+  return prisma.deal.findMany({
+    where: {
+      tenantId,
+      space,
+      deletedAt: null,
+      stage: { notIn: TERMINAL_STAGES },
+      ...(q?.trim()
+        ? { title: { contains: q.trim(), mode: "insensitive" } }
+        : {}),
+    },
+    select: { id: true, title: true, clientId: true },
+    orderBy: { createdAt: "desc" },
+    take: Math.min(Math.max(limit, 1), 30),
+  });
 }
 
 export async function getDeal(

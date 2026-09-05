@@ -401,6 +401,7 @@ model Client {
 
   tasks                 Task[]
   deals                 Deal[]
+  meetings              Meeting[]
   crmContacts           CrmContact[]
   proposals             Proposal[]
   invoices              Invoice[]
@@ -3385,7 +3386,20 @@ model Meeting {
   updatedAt       DateTime      @updatedAt
   deletedAt       DateTime? // soft delete
 
+  // Contexto comercial opcional (PR10) — resolvido/validado no servidor uma
+  // única vez em startMeeting e IMUTÁVEL depois (não exposto em
+  // updateMeetingSchema). clientId é FK real (mesmo padrão de Task.clientId
+  // — Client nunca é hard-deletado, então onDelete: SetNull raramente
+  // dispara na prática; o ganho é poder usar `include: { client }` sem
+  // query extra). dealId é soft-FK (mesmo padrão de Task.dealId — não
+  // trava exclusão do Deal nem o inverso).
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  dealId   String?
+
   @@index([tenantId, space, status])
+  @@index([tenantId, space, clientId])
+  @@index([tenantId, space, dealId])
 }
 
 enum MeetingStatus {

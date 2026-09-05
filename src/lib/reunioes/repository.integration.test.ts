@@ -70,8 +70,15 @@ async function createAnchorTask(space: SpaceId = SPACE) {
 }
 
 /** Cria o Meeting direto no banco (sem passar por startMeeting, que depende
- *  de cookie/sessão) já IN_PROGRESS com os itens informados. */
-async function createMeeting(items: MeetingItem[], space: SpaceId = SPACE) {
+ *  de cookie/sessão) já IN_PROGRESS com os itens informados. `clientId`/
+ *  `dealId` (PR10) simulam o contexto já RESOLVIDO/persistido no start —
+ *  este arquivo testa só a propagação em `endMeeting`, não a resolução em
+ *  si (coberta em repository.startMeeting.integration.test.ts). */
+async function createMeeting(
+  items: MeetingItem[],
+  space: SpaceId = SPACE,
+  context?: { clientId?: string; dealId?: string },
+) {
   const anchor = await createAnchorTask(space);
   const meeting = await prisma.meeting.create({
     data: {
@@ -81,16 +88,51 @@ async function createMeeting(items: MeetingItem[], space: SpaceId = SPACE) {
       title: `Reunião de teste ${randomUUID()}`,
       status: "IN_PROGRESS",
       items: items as unknown as object,
+      clientId: context?.clientId,
+      dealId: context?.dealId,
     },
   });
   createdMeetingIds.push(meeting.id);
   return meeting;
 }
 
+const createdClientIds: string[] = [];
+const createdDealIds: string[] = [];
+
+/** `clientId` é FK real em Meeting (PR10) — precisa de um Client de verdade
+ *  no banco, senão o `prisma.meeting.create` acima viola a FK. */
+async function createTestClient(space: SpaceId = SPACE) {
+  const client = await prisma.client.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      companyName: `Cliente de teste (endMeeting) ${randomUUID()}`,
+      email: `cliente-${randomUUID()}@example.com`,
+    },
+  });
+  createdClientIds.push(client.id);
+  return client;
+}
+
+async function createTestDeal(clientId: string | null, space: SpaceId = SPACE) {
+  const deal = await prisma.deal.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      title: `Negócio de teste (endMeeting) ${randomUUID()}`,
+      clientId,
+    },
+  });
+  createdDealIds.push(deal.id);
+  return deal;
+}
+
 afterEach(async () => {
   const meetingIds = createdMeetingIds.splice(0);
   const taskIds = createdTaskIds.splice(0);
   const userIds = createdUserIds.splice(0);
+  const dealIds = createdDealIds.splice(0);
+  const clientIds = createdClientIds.splice(0);
   if (meetingIds.length) {
     await prisma.projectPlan.deleteMany({
       where: { meetingId: { in: meetingIds } },
@@ -103,6 +145,12 @@ afterEach(async () => {
   }
   if (userIds.length) {
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  }
+  if (dealIds.length) {
+    await prisma.deal.deleteMany({ where: { id: { in: dealIds } } });
+  }
+  if (clientIds.length) {
+    await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   }
 });
 
@@ -435,5 +483,104 @@ describe("endMeeting — 'Gerar ações da reunião' (Evolução MyFamily)", () 
       where: { meetingId: meeting.id },
     });
     expect(plans).toBe(0);
+  });
+});
+
+describe("endMeeting — propagação de contexto Client/Deal pras tarefas geradas (PR10)", () => {
+  it("13. modo 'own' herda clientId/dealId da Meeting (nunca do payload, que não tem esses campos)", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    const meeting = await createMeeting(
+      [{ id: "it_1", text: "Item com contexto", done: false }],
+      SPACE,
+      { clientId: client.id, dealId: deal.id },
+    );
+
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own" }],
+    };
+    const result = await endMeeting(meeting.id, payload);
+    expect(result.createdTasks).toBe(1);
+
+    const task = await prisma.task.findFirstOrThrow({
+      where: { meetingId: meeting.id },
+    });
+    expect(task.clientId).toBe(client.id);
+    expect(task.dealId).toBe(deal.id);
+  });
+
+  it("14. modo 'group' também herda clientId/dealId da Meeting", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id);
+    const meeting = await createMeeting(
+      [
+        { id: "it_1", text: "Sub-item 1", done: false },
+        { id: "it_2", text: "Sub-item 2", done: false },
+      ],
+      SPACE,
+      { clientId: client.id, dealId: deal.id },
+    );
+
+    const payload: EndMeetingPayload = {
+      specs: [
+        { itemId: "it_1", mode: "group" },
+        { itemId: "it_2", mode: "group" },
+      ],
+      groupTitle: "Ações agrupadas",
+    };
+    const result = await endMeeting(meeting.id, payload);
+    expect(result.createdTasks).toBe(1);
+
+    const task = await prisma.task.findFirstOrThrow({
+      where: { meetingId: meeting.id },
+    });
+    expect(task.clientId).toBe(client.id);
+    expect(task.dealId).toBe(deal.id);
+  });
+
+  it("15. Meeting sem contexto (clientId/dealId null — reunião legada ou interna): tarefas geradas continuam sem client/deal, nenhuma regressão", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Item sem contexto", done: false },
+    ]);
+
+    const payload: EndMeetingPayload = {
+      specs: [{ itemId: "it_1", mode: "own" }],
+    };
+    await endMeeting(meeting.id, payload);
+
+    const task = await prisma.task.findFirstOrThrow({
+      where: { meetingId: meeting.id },
+    });
+    expect(task.clientId).toBeNull();
+    expect(task.dealId).toBeNull();
+  });
+
+  it("16. EndMeetingPayload não tem campo clientId/dealId por item — mesmo enviando um payload com campos extras (cast), o contexto da Meeting nunca é substituído", async () => {
+    const client = await createTestClient();
+    const otherClient = await createTestClient();
+    const meeting = await createMeeting(
+      [{ id: "it_1", text: "Item", done: false }],
+      SPACE,
+      { clientId: client.id },
+    );
+
+    // `EndMeetingPayload`/`GeneratedTaskSpec` não declaram `clientId`/`dealId`
+    // — o cast simula um chamador que tentasse forçar campos extras (bypass
+    // de tipo), provando que `endMeeting` ignora qualquer coisa além do que
+    // já está persistido na própria Meeting.
+    const payload = {
+      specs: [
+        { itemId: "it_1", mode: "own", clientId: otherClient.id } as Record<
+          string,
+          unknown
+        >,
+      ],
+    } as unknown as EndMeetingPayload;
+    await endMeeting(meeting.id, payload);
+
+    const task = await prisma.task.findFirstOrThrow({
+      where: { meetingId: meeting.id },
+    });
+    expect(task.clientId).toBe(client.id);
   });
 });

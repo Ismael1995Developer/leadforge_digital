@@ -54,6 +54,34 @@ export async function listClientOptions(): Promise<
   });
 }
 
+/**
+ * Lista LEVE e limitada de clientes pra busca em selects que não podem
+ * carregar todos os clientes do espaço de uma vez (PR10 — StartMeetingModal;
+ * ver `listClientOptions` acima, que É a lista completa e não deve ganhar
+ * mais usos novos, o sistema já apresenta lentidão com listas grandes
+ * carregadas de uma vez). `q` filtra por razão social; sem `q`, retorna os
+ * mais recentes até o limite — nunca a tabela inteira.
+ */
+export async function listClientOptionsSearch(
+  q: string | undefined,
+  limit = 25,
+): Promise<{ id: string; companyName: string }[]> {
+  const space = await getActiveSpaceId();
+  return prisma.client.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      deletedAt: null,
+      ...(q?.trim()
+        ? { companyName: { contains: q.trim(), mode: "insensitive" } }
+        : {}),
+    },
+    select: { id: true, companyName: true },
+    orderBy: { companyName: "asc" },
+    take: Math.min(Math.max(limit, 1), 30),
+  });
+}
+
 /** Lista paginada de clientes (não deletados) + estatísticas por status. */
 export async function listClients(
   filters: ClientListFilters,

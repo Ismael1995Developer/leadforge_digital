@@ -97,6 +97,11 @@ export interface MeetingDTO
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** Labels de exibição resolvidos em lote na leitura (PR10) — nunca
+   *  persistidos como snapshot; `null`/ausentes quando a Meeting não tem
+   *  contexto ou quando o Client/Deal não foi encontrado. */
+  clientName?: string | null;
+  dealTitle?: string | null;
 }
 
 /** Como um item deve ser tratado ao encerrar a reunião. */

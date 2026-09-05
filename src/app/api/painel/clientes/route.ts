@@ -4,6 +4,7 @@ import { handleApiError } from "@/lib/api";
 import {
   listClients,
   listClientOptions,
+  listClientOptionsSearch,
   createClient,
 } from "@/lib/clientes/repository";
 import { createClientSchema } from "@/lib/clientes/validation";
@@ -30,6 +31,13 @@ export async function GET(req: NextRequest) {
     // paginação — evita o bug de só a 1ª página aparecer no dropdown.
     if (searchParams.get("all") === "1") {
       const clients = await listClientOptions();
+      return NextResponse.json({ clients });
+    }
+    // Modo leve/limitado pra selects com busca (PR10) — nunca a lista
+    // inteira: `?options=1` sozinho já limita, `q` refina.
+    if (searchParams.get("options") === "1") {
+      const optionsQ = searchParams.get("q")?.trim() || undefined;
+      const clients = await listClientOptionsSearch(optionsQ);
       return NextResponse.json({ clients });
     }
     const q = searchParams.get("q")?.trim() || undefined;

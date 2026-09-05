@@ -163,6 +163,16 @@ export function MeetingRoomModal({
               <p className="truncate text-lg font-bold text-white">
                 {meeting.title}
               </p>
+              {(meeting.clientName || meeting.dealTitle) && (
+                <p className="truncate text-[11px] text-navy-100/40">
+                  {[
+                    meeting.clientName && `Cliente: ${meeting.clientName}`,
+                    meeting.dealTitle && `Negócio: ${meeting.dealTitle}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              )}
               <p className="flex items-center gap-1.5 font-mono text-sm tabular-nums text-emerald-300">
                 <Timer className="h-3.5 w-3.5" />
                 {fmtClock(seconds)}

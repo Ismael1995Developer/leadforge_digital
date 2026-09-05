@@ -1,14 +1,140 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import type { MeetingTemplateDTO } from "@/lib/reunioes/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
+interface ContextOption {
+  id: string;
+  label: string;
+}
+
+/**
+ * Combo de busca leve (PR10) — usado só aqui pros dois seletores de
+ * contexto (Cliente/Negócio). Não é infraestrutura genérica de
+ * autocomplete (não é exportado, não é reaproveitado fora deste arquivo):
+ * só evita duplicar a mesma lógica de debounce/dropdown duas vezes.
+ * Nunca carrega a lista inteira — `fetchOptions` já chega limitada
+ * (20-30 registros) do backend.
+ */
+function ContextSearchSelect({
+  label,
+  placeholder,
+  value,
+  onChange,
+  fetchOptions,
+}: {
+  label: string;
+  placeholder: string;
+  value: ContextOption | null;
+  onChange: (value: ContextOption | null) => void;
+  fetchOptions: (q: string) => Promise<ContextOption[]>;
+}) {
+  const [query, setQuery] = useState(value?.label ?? "");
+  const [options, setOptions] = useState<ContextOption[]>([]);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  // Sincroniza o texto exibido quando o valor muda de fora (ex.: Deal
+  // selecionado pré-preenche o Client correspondente).
+  useEffect(() => {
+    setQuery(value?.label ?? "");
+  }, [value]);
+
+  // Busca debounced (~300ms) — só dispara com o dropdown aberto, nunca a
+  // cada render. Sem `query`, busca os mais recentes (limite já vem do
+  // backend), nunca a lista inteira.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const results = await fetchOptions(query);
+        if (!cancelled) setOptions(results);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, open, fetchOptions]);
+
+  return (
+    <div className="relative">
+      <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-navy-100/50">
+        {label}
+      </label>
+      <input
+        type="text"
+        value={query}
+        placeholder={placeholder}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          if (value) onChange(null);
+        }}
+        className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 pr-14 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none focus:ring-2 focus:ring-emerald-400/40"
+      />
+      {value && (
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onChange(null);
+            setQuery("");
+          }}
+          className="absolute right-2 top-[34px] text-[11px] font-medium text-navy-100/40 hover:text-white"
+        >
+          limpar
+        </button>
+      )}
+      {open && (
+        <div className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-white/10 bg-navy-900 shadow-xl">
+          {loading && (
+            <p className="px-3 py-2 text-xs text-navy-100/40">Buscando…</p>
+          )}
+          {!loading && options.length === 0 && (
+            <p className="px-3 py-2 text-xs text-navy-100/40">
+              Nenhum resultado.
+            </p>
+          )}
+          {!loading &&
+            options.map((opt) => (
+              <button
+                type="button"
+                key={opt.id}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onChange(opt);
+                  setQuery(opt.label);
+                  setOpen(false);
+                }}
+                className="block w-full px-3 py-2 text-left text-sm text-white/90 hover:bg-white/10"
+              >
+                {opt.label}
+              </button>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * Passo 1: escolher o template e dar um título → inicia a reunião.
  * Ao iniciar, o cronômetro da reunião começa e pausa os demais (na sala).
+ *
+ * Contexto opcional (PR10): Cliente/Negócio, mostrados só quando o espaço
+ * tem `showClients`/`showCrm`. Buscas leves e limitadas (nunca a lista
+ * inteira nem o board completo) — o servidor é sempre a autoridade final
+ * sobre a combinação Client/Deal (`resolveMeetingContext`); a pré-seleção
+ * do Client ao escolher um Deal aqui é só UX.
  */
 export function StartMeetingModal({
   space,
@@ -25,8 +151,57 @@ export function StartMeetingModal({
   const [title, setTitle] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [client, setClient] = useState<ContextOption | null>(null);
+  const [deal, setDeal] = useState<ContextOption | null>(null);
 
   const selected = templates.find((t) => t.ref === templateRef);
+
+  const fetchClientOptions = useCallback(async (q: string) => {
+    const params = new URLSearchParams({ options: "1" });
+    if (q.trim()) params.set("q", q.trim());
+    const res = await fetch(`/api/painel/clientes?${params.toString()}`);
+    if (!res.ok) return [];
+    const j = await res.json();
+    return (j.clients ?? []).map((c: { id: string; companyName: string }) => ({
+      id: c.id,
+      label: c.companyName,
+    }));
+  }, []);
+
+  const fetchDealOptions = useCallback(async (q: string) => {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    const res = await fetch(`/api/painel/crm/options?${params.toString()}`);
+    if (!res.ok) return [];
+    const j = await res.json();
+    return (j.deals ?? []).map(
+      (d: { id: string; title: string; clientId: string | null }) => ({
+        id: d.id,
+        label: d.title,
+        clientId: d.clientId,
+      }),
+    );
+  }, []);
+
+  // Deal selecionado com Client vinculado → pré-seleciona visualmente
+  // (busca só esse cliente, nunca a lista inteira). O servidor decide de
+  // verdade em `resolveMeetingContext`; isto é só conveniência de UX.
+  const handleDealChange = async (
+    value: (ContextOption & { clientId?: string | null }) | null,
+  ) => {
+    setDeal(value);
+    if (space.showClients && value?.clientId && !client) {
+      try {
+        const res = await fetch(`/api/painel/clientes/${value.clientId}`);
+        if (res.ok) {
+          const j = await res.json();
+          setClient({ id: j.client.id, label: j.client.companyName });
+        }
+      } catch {
+        /* pré-seleção é só conveniência — falha aqui não bloqueia nada */
+      }
+    }
+  };
 
   const start = async () => {
     if (title.trim().length < 2) {
@@ -39,7 +214,12 @@ export function StartMeetingModal({
       const res = await fetch("/api/painel/reunioes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ templateRef, title: title.trim() }),
+        body: JSON.stringify({
+          templateRef,
+          title: title.trim(),
+          ...(client ? { clientId: client.id } : {}),
+          ...(deal ? { dealId: deal.id } : {}),
+        }),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -52,6 +232,8 @@ export function StartMeetingModal({
       setStarting(false);
     }
   };
+
+  const showContext = space.showClients || space.showCrm;
 
   return (
     <Modal title="Iniciar reunião" onClose={onCancel}>
@@ -69,6 +251,34 @@ export function StartMeetingModal({
             className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none focus:ring-2 focus:ring-emerald-400/40"
           />
         </div>
+
+        {showContext && (
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-navy-100/50">
+              Contexto da reunião (opcional)
+            </label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {space.showClients && (
+                <ContextSearchSelect
+                  label="Cliente"
+                  placeholder="Buscar cliente…"
+                  value={client}
+                  onChange={setClient}
+                  fetchOptions={fetchClientOptions}
+                />
+              )}
+              {space.showCrm && (
+                <ContextSearchSelect
+                  label="Negócio"
+                  placeholder="Buscar negócio…"
+                  value={deal}
+                  onChange={handleDealChange}
+                  fetchOptions={fetchDealOptions}
+                />
+              )}
+            </div>
+          </div>
+        )}
 
         <div>
           <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-navy-100/50">

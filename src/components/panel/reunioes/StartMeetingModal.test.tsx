@@ -1,0 +1,223 @@
+// @vitest-environment jsdom
+/**
+ * Contexto opcional Client/Deal no início da reunião (PR10) — cobre só o
+ * contrato do componente: gate por `space.showClients`/`showCrm`, busca
+ * leve (nunca `?all=1` nem o board inteiro), pré-seleção visual do Client
+ * ao escolher um Deal, e o payload final enviado ao `POST`. O fluxo
+ * completo de template/checklist já é implícito nos testes existentes
+ * deste módulo (`ReunioesView.test.tsx`, `MeetingRoomModal.test.tsx`).
+ */
+import { describe, it, expect, vi, afterEach } from "vitest";
+import "@testing-library/jest-dom/vitest";
+import {
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+  waitFor,
+} from "@testing-library/react";
+import { StartMeetingModal } from "./StartMeetingModal";
+import { getSpace } from "@/lib/spaces/config";
+import type { MeetingTemplateDTO } from "@/lib/reunioes/types";
+
+const TEMPLATES: MeetingTemplateDTO[] = [
+  {
+    ref: "tpl_1",
+    name: "Template padrão",
+    questions: [],
+    defaultItems: [],
+    builtin: true,
+  },
+];
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function jsonResponse(body: unknown) {
+  return { ok: true, json: async () => body };
+}
+
+describe("StartMeetingModal — contexto opcional Client/Deal (PR10)", () => {
+  it("space com showClients e showCrm (marketing): mostra os dois seletores", () => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <StartMeetingModal
+        space={getSpace("marketing")}
+        templates={TEMPLATES}
+        onCancel={vi.fn()}
+        onStarted={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText("Contexto da reunião (opcional)"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Cliente")).toBeInTheDocument();
+    expect(screen.getByText("Negócio")).toBeInTheDocument();
+  });
+
+  it("space só com showClients (solar): mostra só o seletor de Cliente", () => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <StartMeetingModal
+        space={getSpace("solar")}
+        templates={TEMPLATES}
+        onCancel={vi.fn()}
+        onStarted={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Cliente")).toBeInTheDocument();
+    expect(screen.queryByText("Negócio")).not.toBeInTheDocument();
+  });
+
+  it("space sem Client/CRM (myfamily): não mostra a seção de contexto", () => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <StartMeetingModal
+        space={getSpace("myfamily")}
+        templates={TEMPLATES}
+        onCancel={vi.fn()}
+        onStarted={vi.fn()}
+      />,
+    );
+    expect(
+      screen.queryByText("Contexto da reunião (opcional)"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("busca de Cliente: usa a rota leve (?options=1&q=), nunca ?all=1", async () => {
+    fetchMock = vi.fn().mockResolvedValue(jsonResponse({ clients: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <StartMeetingModal
+        space={getSpace("marketing")}
+        templates={TEMPLATES}
+        onCancel={vi.fn()}
+        onStarted={vi.fn()}
+      />,
+    );
+    const input = screen.getByPlaceholderText("Buscar cliente…");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "Acme" } });
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/api\/painel\/clientes\?options=1&q=Acme$/),
+      ),
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("all=1"),
+    );
+  });
+
+  it("busca de Negócio: usa /api/painel/crm/options, nunca o board completo (/api/painel/crm sem /options)", async () => {
+    fetchMock = vi.fn().mockResolvedValue(jsonResponse({ deals: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <StartMeetingModal
+        space={getSpace("marketing")}
+        templates={TEMPLATES}
+        onCancel={vi.fn()}
+        onStarted={vi.fn()}
+      />,
+    );
+    const input = screen.getByPlaceholderText("Buscar negócio…");
+    fireEvent.focus(input);
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/api\/painel\/crm\/options\?/),
+      ),
+    );
+  });
+
+  it("selecionar um Negócio com clientId pré-seleciona visualmente o Cliente correspondente", async () => {
+    fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/painel/crm/options")) {
+        return jsonResponse({
+          deals: [{ id: "deal_1", title: "Negócio Acme", clientId: "cli_1" }],
+        });
+      }
+      if (url.startsWith("/api/painel/clientes/cli_1")) {
+        return jsonResponse({
+          client: { id: "cli_1", companyName: "Acme Ltda" },
+        });
+      }
+      return jsonResponse({ clients: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <StartMeetingModal
+        space={getSpace("marketing")}
+        templates={TEMPLATES}
+        onCancel={vi.fn()}
+        onStarted={vi.fn()}
+      />,
+    );
+
+    const dealInput = screen.getByPlaceholderText("Buscar negócio…");
+    fireEvent.focus(dealInput);
+    const option = await screen.findByText("Negócio Acme");
+    fireEvent.click(option);
+
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("Buscar cliente…")).toHaveValue(
+        "Acme Ltda",
+      ),
+    );
+  });
+
+  it("iniciar reunião envia clientId/dealId escolhidos no payload do POST", async () => {
+    fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/painel/clientes?options")) {
+        return jsonResponse({
+          clients: [{ id: "cli_1", companyName: "Acme Ltda" }],
+        });
+      }
+      if (url === "/api/painel/reunioes") {
+        return jsonResponse({ meeting: { id: "m1" } });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onStarted = vi.fn();
+    render(
+      <StartMeetingModal
+        space={getSpace("marketing")}
+        templates={TEMPLATES}
+        onCancel={vi.fn()}
+        onStarted={onStarted}
+      />,
+    );
+
+    fireEvent.change(
+      screen.getByPlaceholderText(
+        "Ex.: Alinhamento semanal, Kickoff Cliente X…",
+      ),
+      { target: { value: "Reunião com contexto" } },
+    );
+
+    const clientInput = screen.getByPlaceholderText("Buscar cliente…");
+    fireEvent.focus(clientInput);
+    const option = await screen.findByText("Acme Ltda");
+    fireEvent.click(option);
+
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar reunião" }));
+
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("m1"));
+    const postCall = fetchMock.mock.calls.find(
+      (c) => c[0] === "/api/painel/reunioes",
+    );
+    expect(postCall).toBeDefined();
+    const body = JSON.parse(postCall![1].body);
+    expect(body.clientId).toBe("cli_1");
+    expect(body.dealId).toBeUndefined();
+  });
+});

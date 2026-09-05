@@ -48,19 +48,32 @@ function newId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function toMeetingDTO(m: Meeting): MeetingDTO {
+/** `dealTitles` é o mapa resolvido em lote por `batchDealTitles` (§12/§17 —
+ *  nunca uma query de Deal por Meeting). `client` só existe na linha quando
+ *  o caller já pediu `include: { client }` (getMeeting/listMeetings);
+ *  ausente nos demais usos (start/update/end/cancel), onde os labels não
+ *  são necessários e ficam `null`. */
+export function toMeetingDTO(
+  m: Meeting & { client?: { companyName: string } | null },
+  dealTitles?: Map<string, string>,
+): MeetingDTO {
+  const { client, ...row } = m;
   return {
-    ...m,
-    status: m.status as MeetingStatus,
-    answers: Array.isArray(m.answers)
-      ? (m.answers as unknown as MeetingAnswer[])
+    ...row,
+    status: row.status as MeetingStatus,
+    answers: Array.isArray(row.answers)
+      ? (row.answers as unknown as MeetingAnswer[])
       : [],
-    items: Array.isArray(m.items) ? (m.items as unknown as MeetingItem[]) : [],
-    startedAt: m.startedAt.toISOString(),
-    endedAt: m.endedAt ? m.endedAt.toISOString() : null,
-    createdAt: m.createdAt.toISOString(),
-    updatedAt: m.updatedAt.toISOString(),
-    deletedAt: m.deletedAt ? m.deletedAt.toISOString() : null,
+    items: Array.isArray(row.items)
+      ? (row.items as unknown as MeetingItem[])
+      : [],
+    startedAt: row.startedAt.toISOString(),
+    endedAt: row.endedAt ? row.endedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
+    clientName: client?.companyName ?? null,
+    dealTitle: row.dealId ? (dealTitles?.get(row.dealId) ?? null) : null,
   };
 }
 
@@ -121,14 +134,31 @@ export async function listTemplates(): Promise<MeetingTemplateDTO[]> {
   return [...BUILTIN_TEMPLATES, ...rows.map(templateRowToDTO)];
 }
 
-/** Resolve um template pela ref (slug built-in ou id do banco). */
+/** Resolve um template pela ref (slug built-in ou id do banco).
+ *
+ * `space` é obrigatório pra resolução usada por `startMeeting` (PR10,
+ * hotfix de segurança): sem ela, um template customizado de OUTRO espaço
+ * do mesmo tenant podia ser iniciado só por adivinhar/copiar o `id` —
+ * `listTemplates` já escopava certo (`OR: [{space}, {space:null}]`), mas
+ * esta função não. `active: true` também passa a ser exigido aqui, pelo
+ * mesmo motivo que já vale pra listagem (template soft-deletado/inativo
+ * nunca deveria poder ser iniciado, mesmo sabendo o id). Não amplia esse
+ * escopo pro CRUD de template (`updateTemplate`/`softDeleteTemplate`
+ * seguem sem filtro de `space` — dívida separada, ver auditoria PR10). */
 export async function getTemplateByRef(
   ref: string,
+  space: string,
 ): Promise<MeetingTemplateDTO | null> {
   const builtin = getBuiltin(ref);
   if (builtin) return builtin;
   const row = await prisma.meetingTemplate.findFirst({
-    where: { id: ref, tenantId: TENANT_ID, deletedAt: null },
+    where: {
+      id: ref,
+      tenantId: TENANT_ID,
+      deletedAt: null,
+      active: true,
+      OR: [{ space }, { space: null }],
+    },
   });
   return row ? templateRowToDTO(row) : null;
 }
@@ -190,6 +220,73 @@ export async function softDeleteTemplate(id: string): Promise<void> {
 // Reuniões
 // ---------------------------------------------------------------------------
 
+/** Resolve e valida o contexto comercial opcional (Client/Deal) de uma
+ *  Meeting (PR10) — nunca confia na combinação enviada pelo browser; se
+ *  `dealId` resolve um `clientId`, esse é sempre o que vale. Espelha a
+ *  filosofia de `assertProposalQualification` (propostas/repository.ts),
+ *  mas sem a parte de qualificação de negócio (exclusiva de Proposta —
+ *  Meeting não exige cliente). Filtra `deletedAt: null` nos dois lados
+ *  (mais estrito que `assertClientInSpace`, que hoje não filtra — não
+ *  herdamos essa fraqueza no código novo). */
+async function resolveMeetingContext(
+  input: { clientId?: string; dealId?: string },
+  tenantId: string,
+  space: string,
+): Promise<{ clientId: string | null; dealId: string | null }> {
+  const { clientId, dealId } = input;
+
+  if (!dealId) {
+    if (!clientId) return { clientId: null, dealId: null };
+    const client = await prisma.client.findFirst({
+      where: { id: clientId, tenantId, space, deletedAt: null },
+      select: { id: true },
+    });
+    if (!client) {
+      throw new BadRequestError(
+        "Cliente inválido: não pertence a este espaço.",
+      );
+    }
+    return { clientId, dealId: null };
+  }
+
+  const deal = await prisma.deal.findFirst({
+    where: { id: dealId, tenantId, space, deletedAt: null },
+    select: { id: true, clientId: true },
+  });
+  if (!deal) {
+    throw new BadRequestError("Negócio inválido: não pertence a este espaço.");
+  }
+
+  if (!clientId) {
+    // Deal sem Client (CASO C): dealId permanece, clientId fica null. Deal
+    // com Client (CASO B): deriva — mas só propaga se o Client apontado
+    // ainda existir escopado (createDeal não garante isso hoje, debt
+    // pré-existente; nunca propagar uma referência já quebrada pra Meeting).
+    if (!deal.clientId) return { clientId: null, dealId };
+    const derivedClient = await prisma.client.findFirst({
+      where: { id: deal.clientId, tenantId, space, deletedAt: null },
+      select: { id: true },
+    });
+    return { clientId: derivedClient ? deal.clientId : null, dealId };
+  }
+
+  // Client também informado (CASOS D/E/F): nunca decidir arbitrariamente
+  // qual prevalece — ou os dois concordam, ou é rejeitado.
+  if (deal.clientId !== clientId) {
+    throw new BadRequestError(
+      "O negócio informado ainda não está vinculado a este cliente.",
+    );
+  }
+  const client = await prisma.client.findFirst({
+    where: { id: clientId, tenantId, space, deletedAt: null },
+    select: { id: true },
+  });
+  if (!client) {
+    throw new BadRequestError("Cliente inválido: não pertence a este espaço.");
+  }
+  return { clientId, dealId };
+}
+
 /** Inicia uma reunião: cria a Task-âncora e o Meeting IN_PROGRESS.
  *
  * `actor` é o mesmo `{name, email}` que `requireAuth()` já resolveu na rota
@@ -202,7 +299,7 @@ export async function startMeeting(
   actor?: { name?: string | null; email?: string | null },
 ): Promise<{ meeting: MeetingDTO; anchorTaskId: string }> {
   const space = await getActiveSpace();
-  const template = await getTemplateByRef(input.templateRef);
+  const template = await getTemplateByRef(input.templateRef, space.id);
 
   // Resolve variáveis dinâmicas (§8) ANTES de qualquer escrita no banco —
   // tudo-ou-nada: se alguma variável não resolver, nada é criado (nem a
@@ -233,12 +330,25 @@ export async function startMeeting(
     resolvedQuestions.push({ id: q.id, label: result.text });
   }
 
-  // Tarefa-âncora que carrega o tempo cronometrado (→ Jornada).
+  // Contexto comercial opcional (Client/Deal, PR10) — resolvido/validado
+  // ANTES de qualquer escrita, mesma filosofia tudo-ou-nada de cima: se o
+  // Client/Deal for inválido ou incompatível, nada é criado (nem a
+  // Task-âncora). Nunca confia na combinação enviada pelo browser.
+  const context = await resolveMeetingContext(
+    { clientId: input.clientId, dealId: input.dealId },
+    TENANT_ID,
+    space.id,
+  );
+
+  // Tarefa-âncora que carrega o tempo cronometrado (→ Jornada). Propaga o
+  // contexto já RESOLVIDO no servidor acima — nunca o payload cru.
   const anchor = await createTask(
     {
       title: `Reunião: ${input.title}`,
       priority: "MEDIUM",
       ...(space.showAssignee && userId ? { assigneeId: userId } : {}),
+      ...(context.clientId ? { clientId: context.clientId } : {}),
+      ...(context.dealId ? { dealId: context.dealId } : {}),
     },
     userId,
   );
@@ -268,18 +378,42 @@ export async function startMeeting(
       answers: answers as unknown as Prisma.InputJsonValue,
       items: seededItems as unknown as Prisma.InputJsonValue,
       createdById: userId ?? null,
+      clientId: context.clientId,
+      dealId: context.dealId,
     },
   });
 
   return { meeting: toMeetingDTO(meeting), anchorTaskId: anchor.id };
 }
 
+/** Resolve `dealTitle` em lote pra uma página de reuniões — `dealId` é
+ *  soft-FK (sem `@relation`), então não dá pra usar `include` como se faz
+ *  com `client`; UMA query pra todos os `dealId` da página (nunca uma por
+ *  Meeting), sempre escopada por tenant/space (PR10, §12/§17). */
+async function batchDealTitles(
+  dealIds: string[],
+  tenantId: string,
+  space: string,
+): Promise<Map<string, string>> {
+  if (dealIds.length === 0) return new Map();
+  const deals = await prisma.deal.findMany({
+    where: { id: { in: dealIds }, tenantId, space },
+    select: { id: true, title: true },
+  });
+  return new Map(deals.map((d) => [d.id, d.title]));
+}
+
 export async function getMeeting(id: string): Promise<MeetingDTO | null> {
   const space = await getActiveSpaceId();
   const m = await prisma.meeting.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    include: { client: { select: { companyName: true } } },
   });
-  return m ? toMeetingDTO(m) : null;
+  if (!m) return null;
+  const dealTitles = m.dealId
+    ? await batchDealTitles([m.dealId], TENANT_ID, space)
+    : new Map<string, string>();
+  return toMeetingDTO(m, dealTitles);
 }
 
 export async function listMeetings(): Promise<MeetingDTO[]> {
@@ -288,8 +422,13 @@ export async function listMeetings(): Promise<MeetingDTO[]> {
     where: { tenantId: TENANT_ID, space, deletedAt: null },
     orderBy: [{ status: "asc" }, { startedAt: "desc" }],
     take: 100,
+    include: { client: { select: { companyName: true } } },
   });
-  return rows.map(toMeetingDTO);
+  const dealIds = [
+    ...new Set(rows.map((r) => r.dealId).filter(Boolean)),
+  ] as string[];
+  const dealTitles = await batchDealTitles(dealIds, TENANT_ID, space);
+  return rows.map((r) => toMeetingDTO(r, dealTitles));
 }
 
 /** Autosave da sala (respostas / itens / notas). */
@@ -475,6 +614,11 @@ export async function endMeeting(
         ...(includeInPlan && projectPlan
           ? { projectPlanId: projectPlan.id, projectName: projectPlan.name }
           : {}),
+        // Contexto herdado da própria Meeting (PR10) — nunca do payload, que
+        // não tem (nem deve ter) campo `clientId`/`dealId` por item: o
+        // browser nunca escolhe outro contexto no encerramento.
+        ...(meeting.clientId ? { clientId: meeting.clientId } : {}),
+        ...(meeting.dealId ? { dealId: meeting.dealId } : {}),
         meetingId: id,
       },
       userId,
@@ -506,6 +650,10 @@ export async function endMeeting(
         ...(projectPlan
           ? { projectPlanId: projectPlan.id, projectName: projectPlan.name }
           : {}),
+        // Contexto herdado da própria Meeting (PR10) — ver comentário
+        // equivalente no modo "own" acima.
+        ...(meeting.clientId ? { clientId: meeting.clientId } : {}),
+        ...(meeting.dealId ? { dealId: meeting.dealId } : {}),
         checklist,
         meetingId: id,
       },

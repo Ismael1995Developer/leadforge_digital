@@ -21,10 +21,14 @@ const optDate = z.preprocess(
 const priorityEnum = z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]);
 const complexityEnum = z.enum(["SIMPLE", "MEDIUM", "HIGH", "VERY_HIGH"]);
 
-/** Iniciar uma reunião: template + título. */
+/** Iniciar uma reunião: template + título + contexto comercial opcional
+ *  (Client/Deal, PR10) — resolvido/validado no servidor, nunca aceito por
+ *  combinação bruta (ver `resolveMeetingContext` em repository.ts). */
 export const startMeetingSchema = z.object({
   templateRef: z.string().trim().min(1).max(80),
   title: z.string().trim().min(2, "Informe um título").max(200),
+  clientId: z.preprocess(emptyToUndef, z.string().trim().max(40).optional()),
+  dealId: z.preprocess(emptyToUndef, z.string().trim().max(40).optional()),
 });
 
 const answerSchema = z.object({

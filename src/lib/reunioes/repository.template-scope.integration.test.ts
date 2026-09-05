@@ -11,6 +11,10 @@
  * ativo. Também cobre a remoção do `TENANT_ID` hardcoded (isolamento
  * multi-tenant) nas duas funções.
  *
+ * Hotfix pós-#291 (P2 adicional): `createTemplate` recebia `input.space`
+ * sem NENHUMA validação — mesma regra de `updateTemplate` passa a valer na
+ * criação, ANTES do INSERT.
+ *
  * Como rodar localmente:
  *   docker compose -f docker-compose.dev.yml up -d postgres
  *   npx prisma migrate deploy
@@ -29,7 +33,11 @@ import { prisma } from "@/lib/prisma";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import * as spacesServer from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
-import { softDeleteTemplate, updateTemplate } from "./repository";
+import {
+  createTemplate,
+  softDeleteTemplate,
+  updateTemplate,
+} from "./repository";
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -87,6 +95,75 @@ afterEach(async () => {
   if (tenantIds.length) {
     await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
   }
+});
+
+describe("createTemplate — escopo por espaço (hotfix pós-#291, P2 adicional)", () => {
+  it("active marketing + input.space marketing — cria normalmente", async () => {
+    const created = await createTemplate({
+      name: "Template do próprio espaço",
+      questions: [],
+      defaultItems: [],
+      space: SPACE,
+    });
+    createdTemplateIds.push(created.ref);
+
+    const row = await prisma.meetingTemplate.findUniqueOrThrow({
+      where: { id: created.ref },
+    });
+    expect(row.space).toBe(SPACE);
+  });
+
+  it("active marketing + input.space null — cria global", async () => {
+    const created = await createTemplate({
+      name: "Template global",
+      questions: [],
+      defaultItems: [],
+      space: null,
+    });
+    createdTemplateIds.push(created.ref);
+
+    const row = await prisma.meetingTemplate.findUniqueOrThrow({
+      where: { id: created.ref },
+    });
+    expect(row.space).toBeNull();
+  });
+
+  it("active marketing + input.space solar — rejeita, zero template criado", async () => {
+    const before = await prisma.meetingTemplate.count({
+      where: { tenantId: TENANT_ID },
+    });
+
+    await expect(
+      createTemplate({
+        name: "Tentativa de template de outro espaço",
+        questions: [],
+        defaultItems: [],
+        space: OTHER_SPACE,
+      }),
+    ).rejects.toThrow(/Espaço inválido/);
+
+    expect(
+      await prisma.meetingTemplate.count({ where: { tenantId: TENANT_ID } }),
+    ).toBe(before);
+  });
+
+  it("tenant B — template criado com tenant B (nunca leadforge)", async () => {
+    const tenantB = await createTestTenant();
+    vi.mocked(getCurrentTenantId).mockResolvedValue(tenantB.id);
+
+    const created = await createTemplate({
+      name: "Template do tenant B",
+      questions: [],
+      defaultItems: [],
+    });
+    createdTemplateIds.push(created.ref);
+
+    const row = await prisma.meetingTemplate.findUniqueOrThrow({
+      where: { id: created.ref },
+    });
+    expect(row.tenantId).toBe(tenantB.id);
+    expect(row.tenantId).not.toBe(TENANT_ID);
+  });
 });
 
 describe("updateTemplate — escopo por espaço (hotfix pós-#290, P2 conhecido)", () => {

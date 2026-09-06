@@ -357,3 +357,89 @@ describe("Fase 9 — idempotência sob concorrência (não duplica a próxima oc
     expect(occurrences).toHaveLength(2);
   });
 });
+
+describe("PR12 — recorrência preserva workContext e revalida o Client antes de clonar", () => {
+  const createdClientIds: string[] = [];
+
+  afterEach(async () => {
+    for (const clientId of createdClientIds.splice(0)) {
+      await prisma.client.delete({ where: { id: clientId } }).catch(() => {});
+    }
+  });
+
+  async function createTestClient(overrides: { deletedAt?: Date } = {}) {
+    const client = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        companyName: `Cliente recorrência ${randomUUID()}`,
+        deletedAt: overrides.deletedAt ?? null,
+      },
+    });
+    createdClientIds.push(client.id);
+    return client;
+  }
+
+  it("Task CLIENT_OPERATIONAL recorrente: a próxima ocorrência preserva workContext e clientId", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      minimalInput({
+        recurrence: "DAILY",
+        dueDate: "2026-08-17T07:00:00.000Z",
+        workContext: "CLIENT_OPERATIONAL",
+        clientId: client.id,
+      }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+
+    await moveTask(task.id, "DONE", 0);
+    const next = await findNextOccurrence(task.title, task.id);
+    expect(next).not.toBeNull();
+    expect(next!.workContext).toBe("CLIENT_OPERATIONAL");
+    expect(next!.clientId).toBe(client.id);
+  });
+
+  it("Client soft-deletado ANTES do spawn: a próxima ocorrência NÃO é criada (nunca perpetua um vínculo inválido)", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      minimalInput({
+        recurrence: "DAILY",
+        dueDate: "2026-08-17T07:00:00.000Z",
+        workContext: "CLIENT_OPERATIONAL",
+        clientId: client.id,
+      }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+
+    // Client fica inválido DEPOIS da Task criada, ANTES da conclusão que
+    // dispararia o spawn — cenário real: Client apagado entre uma
+    // ocorrência e outra de uma rotina recorrente.
+    await prisma.client.update({
+      where: { id: client.id },
+      data: { deletedAt: new Date() },
+    });
+
+    await moveTask(task.id, "DONE", 0);
+
+    // A conclusão em si NUNCA é bloqueada por isso (best-effort) — só a
+    // geração da próxima ocorrência é pulada.
+    const completed = await prisma.task.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(completed.status).toBe("DONE");
+
+    const next = await prisma.task.findFirst({
+      where: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: task.title,
+        id: { not: task.id },
+      },
+    });
+    expect(next).toBeNull();
+  });
+});

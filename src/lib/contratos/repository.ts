@@ -1439,6 +1439,14 @@ async function activateOneService(
         approvalType: template.approvalType,
         contractId: ref.contractId ?? undefined,
         proposalId: ref.proposalId ?? undefined,
+        // PR12: execução real pós-venda de um serviço vendido — sempre
+        // operacional. `contractId`, quando presente, já forçaria isso
+        // server-side (ver `resolveEffectiveWorkContext`), mas o caminho
+        // avulso (proposta paga sem contrato) só tem `proposalId` — por
+        // isso o valor precisa vir explícito aqui, nunca inferido de
+        // `proposalId` sozinho (auditoria PR12 §4: proposalId também
+        // aparece em follow-ups comerciais pré-venda).
+        workContext: "CLIENT_OPERATIONAL",
       },
       undefined,
       ref.space,

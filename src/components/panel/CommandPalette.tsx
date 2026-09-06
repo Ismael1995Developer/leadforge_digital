@@ -194,7 +194,10 @@ export function CommandPalette({
         const response = await fetch("/api/painel/tarefas", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title }),
+          // PR12: quick-add nunca tem contexto de Cliente/Negócio — sempre
+          // INTERNAL, pra nunca ficar bloqueado pela exigência de Client
+          // em espaços com a política ligada.
+          body: JSON.stringify({ title, workContext: "INTERNAL" }),
         });
         if (!response.ok) throw new Error("Não foi possível criar a tarefa.");
         close();

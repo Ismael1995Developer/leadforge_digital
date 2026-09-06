@@ -1641,6 +1641,9 @@ export async function moveDealToRenegotiation(
           nextAction: "Retomar contato para renegociar a proposta",
           nextActionAt: new Date(),
           createdById: options.userId ?? null,
+          // PR12: pré-venda (dealId+proposalId, sem clientId de propósito)
+          // — nunca operacional, mesmo carregando `proposalId`.
+          workContext: "COMMERCIAL",
         },
       });
 

@@ -123,6 +123,13 @@ const TASK_CATEGORY_VALUES = [
   "SUPORTE",
 ] as const;
 
+/** "Contexto da tarefa" (PR12 — espelha o enum TaskWorkContext). */
+const TASK_WORK_CONTEXT_VALUES = [
+  "INTERNAL",
+  "COMMERCIAL",
+  "CLIENT_OPERATIONAL",
+] as const;
+
 const taskObject = z.object({
   title: z.string().trim().min(2, "Informe um título").max(255),
   description: optStr(5000),
@@ -191,6 +198,16 @@ const taskObject = z.object({
       .nullable(),
   ),
   projectName: optStr(120),
+  // ---- PR12: Task operacional exige Client ----
+  // Opcional aqui de propósito — a exigência (space com
+  // requireClientForOperationalTasks + criação interativa) é reforçada na
+  // rota (`POST /api/painel/tarefas`), nunca no schema compartilhado: vários
+  // chamadores internos (Meeting, recorrência) não passam por essa rota e
+  // não devem ser bloqueados por um campo Zod obrigatório aqui.
+  workContext: z.preprocess(
+    emptyToUndef,
+    z.enum(TASK_WORK_CONTEXT_VALUES).optional().nullable(),
+  ),
 });
 
 // `projectPlanId` só existe no schema de CRIAÇÃO, nunca no de atualização —
@@ -206,7 +223,22 @@ const taskObject = z.object({
 export const createTaskSchema = taskObject.extend({
   projectPlanId: optStr(40),
 });
-export const updateTaskSchema = taskObject.partial();
+export const updateTaskSchema = taskObject.partial().extend({
+  // PR12: distingue "campo não enviado" (chave ausente = mantém o valor
+  // atual) de "quero remover o vínculo" (string vazia = limpa a coluna).
+  // `optStr`/`emptyToUndef` (usado pelo `clientId` de `taskObject` acima)
+  // trata os dois casos como iguais — sem esta exceção, nenhuma edição
+  // jamais conseguia limpar um `clientId` já setado, porque o formulário
+  // sempre reenvia o valor ATUAL do campo (inclusive `""` quando "Sem
+  // cliente" já está selecionado), nunca omite a chave. Só `clientId`:
+  // os demais campos com o mesmo padrão (`dealId`/`assigneeId`/...) não
+  // têm nenhuma regra de negócio hoje que dependa de removê-los via PATCH
+  // — fora de escopo generalizar aqui.
+  clientId: z.preprocess(
+    (v) => (v === "" ? null : v),
+    z.string().trim().max(40).optional().nullable(),
+  ),
+});
 
 /** Mover card no Kanban: troca de coluna + posição (drag-and-drop). */
 export const moveTaskSchema = z.object({

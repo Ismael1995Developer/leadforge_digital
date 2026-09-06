@@ -171,6 +171,12 @@ export async function ensureKickoffTask(
         priority: "MEDIUM",
         dueDate: computeDueDate(new Date(), 1).toISOString().slice(0, 10),
         clientId,
+        // PR12: primeira reunião pós-conversão — sempre operacional. O
+        // Kickoff já garante/revalida `clientId` ACTIVE sob lock; este
+        // valor explícito é a mesma classificação, nunca inferida do
+        // `type: "MEETING"` sozinho (auditoria PR12 §13 — Meetings podem
+        // ser internas ou comerciais também).
+        workContext: "CLIENT_OPERATIONAL",
         ...(resolvedDealId ? { dealId: resolvedDealId } : {}),
         ...(assigneeId ? { assigneeId } : {}),
         ...(origin.kind === "contract"

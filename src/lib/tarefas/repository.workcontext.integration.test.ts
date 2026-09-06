@@ -1,0 +1,373 @@
+/**
+ * Teste de INTEGRAÇÃO contra o Postgres real de desenvolvimento — mesma
+ * exceção documentada em `./repository.timer.integration.test.ts`.
+ *
+ * Cobre a política de Client obrigatório em Tasks operacionais (PR12):
+ * `workContext` explícito, o override estrutural de `contractId` (nunca
+ * burlável via PATCH), o estado FINAL avaliado em `updateTask` (nunca só o
+ * PATCH recebido), `assertClientInSpace` com `deletedAt: null`, e a
+ * consistência Deal↔Client quando os dois campos vêm juntos.
+ *
+ * Como rodar localmente:
+ *   docker compose -f docker-compose.dev.yml up -d postgres
+ *   npx prisma migrate deploy
+ *   npm run test -- repository.workcontext.integration
+ */
+
+import { randomUUID } from "crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/tenant/context", () => ({
+  getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
+}));
+
+import { prisma } from "@/lib/prisma";
+import { getSpace, type SpaceId } from "@/lib/spaces/config";
+import * as spacesServer from "@/lib/spaces/server";
+import { createTask, updateTask } from "./repository";
+import type { TaskCreateInput } from "./validation";
+
+vi.spyOn(spacesServer, "getActiveSpaceId").mockResolvedValue("marketing");
+vi.spyOn(spacesServer, "getActiveSpace").mockResolvedValue(
+  getSpace("marketing"),
+);
+
+const TENANT_ID = "leadforge";
+const SPACE: SpaceId = "marketing";
+const OTHER_SPACE: SpaceId = "solar";
+
+const createdTaskIds: string[] = [];
+const createdClientIds: string[] = [];
+const createdDealIds: string[] = [];
+
+async function createTestClient(
+  overrides: { space?: SpaceId; deletedAt?: Date | null } = {},
+) {
+  const client = await prisma.client.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: overrides.space ?? SPACE,
+      companyName: `Cliente workContext ${randomUUID()}`,
+      deletedAt: overrides.deletedAt ?? null,
+    },
+  });
+  createdClientIds.push(client.id);
+  return client;
+}
+
+async function createTestDeal(clientId: string | null) {
+  const deal = await prisma.deal.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      title: `Negócio workContext ${randomUUID()}`,
+      clientId,
+      stage: "PROPOSAL_SENT",
+    },
+  });
+  createdDealIds.push(deal.id);
+  return deal;
+}
+
+function minimalInput(
+  overrides: Partial<TaskCreateInput> = {},
+): TaskCreateInput {
+  return { title: `Tarefa workContext ${randomUUID()}`, ...overrides };
+}
+
+afterEach(async () => {
+  const taskIds = createdTaskIds.splice(0);
+  const dealIds = createdDealIds.splice(0);
+  const clientIds = createdClientIds.splice(0);
+  if (taskIds.length) {
+    await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
+  }
+  if (dealIds.length) {
+    await prisma.deal.deleteMany({ where: { id: { in: dealIds } } });
+  }
+  for (const clientId of clientIds) {
+    await prisma.client.delete({ where: { id: clientId } }).catch(() => {});
+  }
+});
+
+describe("createTask — política de Client obrigatório (PR12)", () => {
+  it("1. CLIENT_OPERATIONAL + Client → aceita, persiste workContext", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      minimalInput({ workContext: "CLIENT_OPERATIONAL", clientId: client.id }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    expect(task.workContext).toBe("CLIENT_OPERATIONAL");
+    expect(task.clientId).toBe(client.id);
+  });
+
+  it("2. CLIENT_OPERATIONAL sem Client → rejeita", async () => {
+    await expect(
+      createTask(
+        minimalInput({ workContext: "CLIENT_OPERATIONAL" }),
+        undefined,
+        SPACE,
+      ),
+    ).rejects.toThrow("Esta tarefa exige um cliente vinculado.");
+  });
+
+  it("3. contractId + workContext INTERNAL forjado + sem Client → rejeita (override nunca burlável)", async () => {
+    await expect(
+      createTask(
+        {
+          ...minimalInput({ workContext: "INTERNAL" }),
+          contractId: "contract-1",
+        },
+        undefined,
+        SPACE,
+      ),
+    ).rejects.toThrow("Esta tarefa exige um cliente vinculado.");
+  });
+
+  it("3b. contractId + workContext INTERNAL forjado + COM Client → aceita, mas persiste CLIENT_OPERATIONAL (nunca INTERNAL)", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      {
+        ...minimalInput({ workContext: "INTERNAL", clientId: client.id }),
+        contractId: "contract-2",
+      },
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    expect(task.workContext).toBe("CLIENT_OPERATIONAL");
+  });
+
+  it("4. comercial dealId-only, sem Client → aceita", async () => {
+    const deal = await createTestDeal(null);
+    const task = await createTask(
+      minimalInput({ workContext: "COMMERCIAL", dealId: deal.id }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    expect(task.clientId).toBeNull();
+    expect(task.workContext).toBe("COMMERCIAL");
+  });
+
+  it("5. interna, sem Client/Deal → aceita", async () => {
+    const task = await createTask(
+      minimalInput({ workContext: "INTERNAL" }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    expect(task.clientId).toBeNull();
+    expect(task.workContext).toBe("INTERNAL");
+  });
+
+  it("6. Client soft-deletado → rejeita", async () => {
+    const client = await createTestClient({ deletedAt: new Date() });
+    await expect(
+      createTask(
+        minimalInput({
+          workContext: "CLIENT_OPERATIONAL",
+          clientId: client.id,
+        }),
+        undefined,
+        SPACE,
+      ),
+    ).rejects.toThrow("Cliente inválido");
+  });
+
+  it("7. Client cross-tenant → rejeita", async () => {
+    const crossTenantClient = await prisma.client.create({
+      data: {
+        tenantId: "outro-tenant",
+        space: SPACE,
+        companyName: `Cliente cross-tenant ${randomUUID()}`,
+      },
+    });
+    try {
+      await expect(
+        createTask(
+          minimalInput({
+            workContext: "CLIENT_OPERATIONAL",
+            clientId: crossTenantClient.id,
+          }),
+          undefined,
+          SPACE,
+        ),
+      ).rejects.toThrow("Cliente inválido");
+    } finally {
+      await prisma.client.delete({ where: { id: crossTenantClient.id } });
+    }
+  });
+
+  it("8. Client cross-space → rejeita", async () => {
+    const otherSpaceClient = await createTestClient({ space: OTHER_SPACE });
+    await expect(
+      createTask(
+        minimalInput({
+          workContext: "CLIENT_OPERATIONAL",
+          clientId: otherSpaceClient.id,
+        }),
+        undefined,
+        SPACE,
+      ),
+    ).rejects.toThrow("Cliente inválido");
+  });
+
+  it("9. Deal.clientId diferente do Task.clientId → rejeita", async () => {
+    const client = await createTestClient();
+    const otherClient = await createTestClient();
+    const deal = await createTestDeal(otherClient.id);
+    await expect(
+      createTask(
+        minimalInput({
+          workContext: "CLIENT_OPERATIONAL",
+          clientId: client.id,
+          dealId: deal.id,
+        }),
+        undefined,
+        SPACE,
+      ),
+    ).rejects.toThrow("O negócio vinculado pertence a outro cliente.");
+  });
+
+  it("9b. Deal sem clientId (pré-venda, ainda não convertido) + Task.clientId → aceita, sem conflito", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(null);
+    const task = await createTask(
+      minimalInput({
+        workContext: "CLIENT_OPERATIONAL",
+        clientId: client.id,
+        dealId: deal.id,
+      }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    expect(task.clientId).toBe(client.id);
+  });
+});
+
+describe("updateTask — estado final (PR12)", () => {
+  it("10. remover Client de uma Task CLIENT_OPERATIONAL → rejeita", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      minimalInput({ workContext: "CLIENT_OPERATIONAL", clientId: client.id }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    await expect(
+      updateTask(task.id, { clientId: null }, SPACE),
+    ).rejects.toThrow("Esta tarefa exige um cliente vinculado.");
+  });
+
+  it("11. Task CLIENT_OPERATIONAL manual (sem contractId) → reclassificar pra INTERNAL e remover Client no MESMO update → aceita", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      minimalInput({ workContext: "CLIENT_OPERATIONAL", clientId: client.id }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    const updated = await updateTask(
+      task.id,
+      { workContext: "INTERNAL", clientId: null },
+      SPACE,
+    );
+    expect(updated.workContext).toBe("INTERNAL");
+    expect(updated.clientId).toBeNull();
+  });
+
+  it("12. Task com contractId: PATCH workContext=INTERNAL sem tocar clientId → persiste CLIENT_OPERATIONAL igual (override nunca sai)", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      { ...minimalInput({ clientId: client.id }), contractId: "contract-3" },
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    expect(task.workContext).toBe("CLIENT_OPERATIONAL");
+
+    const updated = await updateTask(
+      task.id,
+      { workContext: "INTERNAL", title: "Título editado" },
+      SPACE,
+    );
+    expect(updated.workContext).toBe("CLIENT_OPERATIONAL");
+    expect(updated.title).toBe("Título editado");
+  });
+
+  it("13. Task com contractId: PATCH clientId='' (tentar remover) → rejeita, mesmo sem tocar workContext", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      { ...minimalInput({ clientId: client.id }), contractId: "contract-4" },
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    await expect(
+      updateTask(task.id, { clientId: null }, SPACE),
+    ).rejects.toThrow("Esta tarefa exige um cliente vinculado.");
+  });
+
+  it("14. Task comercial (dealId-only) → PATCH de outro campo continua sem exigir Client", async () => {
+    const deal = await createTestDeal(null);
+    const task = await createTask(
+      minimalInput({ workContext: "COMMERCIAL", dealId: deal.id }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    const updated = await updateTask(
+      task.id,
+      { title: "Follow-up atualizado" },
+      SPACE,
+    );
+    expect(updated.clientId).toBeNull();
+    expect(updated.workContext).toBe("COMMERCIAL");
+  });
+
+  it("15. Task legada (workContext null, sem contractId, sem clientId) continua editável sem exigir Client", async () => {
+    // Simula dado legado: cria direto via prisma, sem passar por createTask
+    // (workContext null é o estado de qualquer Task anterior ao PR12).
+    const legacy = await prisma.task.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: "Task legada pré-PR12",
+        status: "BACKLOG",
+      },
+    });
+    createdTaskIds.push(legacy.id);
+    const updated = await updateTask(
+      legacy.id,
+      { title: "Task legada editada" },
+      SPACE,
+    );
+    expect(updated.clientId).toBeNull();
+    expect(updated.workContext).toBeNull();
+  });
+
+  it("16. Task legada com proposalId setado mas workContext null NÃO é tratada como operacional — continua editável sem Client", async () => {
+    const legacy = await prisma.task.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: "Follow-up legado pré-PR12",
+        status: "TODO",
+        proposalId: "proposal-legado-1",
+      },
+    });
+    createdTaskIds.push(legacy.id);
+    const updated = await updateTask(
+      legacy.id,
+      { title: "Follow-up legado editado" },
+      SPACE,
+    );
+    expect(updated.clientId).toBeNull();
+    expect(updated.workContext).toBeNull();
+  });
+});

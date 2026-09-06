@@ -41,6 +41,7 @@ import {
   maybeAdvanceProjectPlanToReview,
   acquireProjectPlanLock,
 } from "@/lib/planejamentos/repository";
+import { requiresClientForTask, resolveEffectiveWorkContext } from "./policy";
 
 type TaskWithClient = Task & {
   client?: { companyName: string } | null;
@@ -295,6 +296,46 @@ async function spawnNextTaskOccurrence(
 ): Promise<void> {
   if (!task.recurrence || !task.dueDate) return;
   const space = getSpace(task.space as SpaceId);
+
+  // PR12: revalida o Client ANTES de clonar — nunca perpetua um vínculo
+  // que ficou inválido (soft-deletado, ou fora do tenant/space) entre uma
+  // ocorrência e outra. `spawnNextTaskOccurrence` nunca copiou
+  // contractId/proposalId (só `workContext`, agora), então o override
+  // estrutural só entra em jogo se a Task já tinha `contractId` na
+  // ocorrência anterior. Best-effort: se o Client não é mais válido,
+  // simplesmente NÃO cria a próxima ocorrência (nunca "silenciosamente
+  // inválida") — mas nunca desfaz a conclusão que já aconteceu na MESMA
+  // transação (ver comentário da função que chama esta, acima).
+  const effectiveWorkContext = resolveEffectiveWorkContext(
+    task.workContext,
+    task.contractId,
+  );
+  if (
+    requiresClientForTask({
+      space: task.space as SpaceId,
+      workContext: effectiveWorkContext,
+      contractId: task.contractId,
+    })
+  ) {
+    const validClient = task.clientId
+      ? await tx.client.findFirst({
+          where: {
+            id: task.clientId,
+            tenantId: task.tenantId,
+            space: task.space,
+            deletedAt: null,
+          },
+          select: { id: true },
+        })
+      : null;
+    if (!validClient) {
+      console.error(
+        `[tarefas] Próxima ocorrência não gerada — Client inválido/ausente pra Task operacional recorrente ${task.id}.`,
+      );
+      return;
+    }
+  }
+
   const status = space.board.defaultStatus;
   const nextDue = addTaskRecurrence(
     task.dueDate,
@@ -336,6 +377,10 @@ async function spawnNextTaskOccurrence(
       departamento: task.departamento,
       projectName: task.projectName,
       estimatedMinutes: task.estimatedMinutes,
+      // PR12 — copiado igual às demais configurações acima (nunca
+      // recalculado; o override de contractId, se aplicável, já foi
+      // validado acima e continua o mesmo na próxima ocorrência).
+      workContext: task.workContext,
       checklist: resetChecklistForNextOccurrence(
         task.checklist,
       ) as unknown as Prisma.InputJsonValue,
@@ -508,7 +553,16 @@ async function assertExecutorInSpace(
   }
 }
 
-/** Mesma lógica de `assertAssigneeInSpace`, para o cliente vinculado. */
+/** Mesma lógica de `assertAssigneeInSpace`, para o cliente vinculado.
+ *  `deletedAt: null` (PR12, achado de auditoria P1): sem isso, um Client
+ *  soft-deletado passava nesta checagem — esvaziaria a garantia da
+ *  política de Client obrigatório (ver `requiresClientForTask`), que
+ *  depende de "clientId presente = vínculo válido". Nunca gateia por
+ *  `Client.status` (ACTIVE/PAUSED/...) — um Client pausado depois de a
+ *  Task já existir não pode invalidar histórico nem travar edição; isso é
+ *  diferente da checagem própria (e mais restrita) do PR11
+ *  `ensureKickoffTask`, que exige `status: "ACTIVE"` só pra decidir se
+ *  cria o Kickoff, não pro vínculo Task↔Client em geral. */
 async function assertClientInSpace(
   clientId: string | null | undefined,
   tenantId: string,
@@ -516,11 +570,37 @@ async function assertClientInSpace(
 ): Promise<void> {
   if (!clientId) return;
   const client = await prisma.client.findFirst({
-    where: { id: clientId, tenantId, space },
+    where: { id: clientId, tenantId, space, deletedAt: null },
     select: { id: true },
   });
   if (!client) {
     throw new BadRequestError("Cliente inválido: não pertence a este espaço.");
+  }
+}
+
+/**
+ * Consistência Deal↔Client (PR12, auditoria §10/§16) — `dealId` é soft-FK
+ * (sem `@relation`), então nada impede hoje `Task{clientId: A, dealId: B}`
+ * com `Deal(B).clientId = C ≠ A`. Só valida quando a Task tem AMBOS os
+ * campos preenchidos, e só quando o próprio Deal já tem um Client (um Deal
+ * sem `clientId` é legítimo — pré-venda ainda não convertida). Nunca busca
+ * "o último Deal" nem deriva nada — só compara o que já foi informado,
+ * mesmo princípio de defesa em profundidade já usado em `ensureKickoffTask`.
+ */
+async function assertDealClientConsistency(params: {
+  clientId: string | null | undefined;
+  dealId: string | null | undefined;
+  tenantId: string;
+  space: SpaceId;
+}): Promise<void> {
+  const { clientId, dealId, tenantId, space } = params;
+  if (!clientId || !dealId) return;
+  const deal = await prisma.deal.findFirst({
+    where: { id: dealId, tenantId, space, deletedAt: null },
+    select: { clientId: true },
+  });
+  if (deal?.clientId && deal.clientId !== clientId) {
+    throw new BadRequestError("O negócio vinculado pertence a outro cliente.");
   }
 }
 
@@ -700,6 +780,30 @@ export async function createTask(
   const tenantId = tenantOverride ?? (await getCurrentTenantId());
   await assertAssigneeInSpace(input.assigneeId, space.id);
   await assertClientInSpace(input.clientId, tenantId, space.id);
+  await assertDealClientConsistency({
+    clientId: input.clientId,
+    dealId: input.dealId,
+    tenantId,
+    space: space.id,
+  });
+  // PR12: `contractId` força CLIENT_OPERATIONAL server-side, independente
+  // do `workContext` recebido — nunca deixa o caller forjar INTERNAL numa
+  // Task de contrato pra escapar da exigência de Client. O valor efetivo
+  // (nunca o bruto) é o que persiste (ver `data` do INSERT abaixo).
+  const effectiveWorkContext = resolveEffectiveWorkContext(
+    input.workContext,
+    input.contractId,
+  );
+  if (
+    requiresClientForTask({
+      space: space.id,
+      workContext: effectiveWorkContext,
+      contractId: input.contractId,
+    }) &&
+    !input.clientId
+  ) {
+    throw new BadRequestError("Esta tarefa exige um cliente vinculado.");
+  }
   const status = input.status ?? space.board.defaultStatus;
   const { recurrenceBaseDate } = resolveRecurrenceAnchor(
     { recurrence: null, recurrenceBaseDate: null, dueDate: null },
@@ -733,6 +837,10 @@ export async function createTask(
         status,
         position: count,
         createdById: userId ?? null,
+        // PR12: sempre o valor EFETIVO (nunca o `workContext` bruto vindo
+        // do spread acima) — é o que faz o override de `contractId` valer
+        // de verdade no banco, não só na validação.
+        workContext: effectiveWorkContext,
         ...(recurrenceBaseDate !== undefined ? { recurrenceBaseDate } : {}),
         ...(space.board.doneStatuses.includes(status)
           ? { completedAt: new Date() }
@@ -790,6 +898,40 @@ export async function updateTask(
   if (input.clientId !== undefined) {
     await assertClientInSpace(input.clientId, tenantId, space.id);
   }
+
+  // PR12: avalia o ESTADO FINAL (existing mesclado com o PATCH), nunca só
+  // os campos que vieram nesta chamada — remover clientId de uma Task
+  // operacional, ou zerar contractId (nunca exposto no PATCH, então na
+  // prática `existing.contractId` é sempre o que vale) não podem escapar
+  // da regra. `contractId` não é exposto por `updateTaskSchema` — o valor
+  // final é sempre o já persistido, nunca vem de `input`.
+  const finalClientId =
+    input.clientId !== undefined ? input.clientId : existing.clientId;
+  const finalDealId =
+    input.dealId !== undefined ? input.dealId : existing.dealId;
+  const finalWorkContextInput =
+    input.workContext !== undefined ? input.workContext : existing.workContext;
+  const effectiveWorkContext = resolveEffectiveWorkContext(
+    finalWorkContextInput,
+    existing.contractId,
+  );
+  await assertDealClientConsistency({
+    clientId: finalClientId,
+    dealId: finalDealId,
+    tenantId,
+    space: space.id,
+  });
+  if (
+    requiresClientForTask({
+      space: space.id,
+      workContext: effectiveWorkContext,
+      contractId: existing.contractId,
+    }) &&
+    !finalClientId
+  ) {
+    throw new BadRequestError("Esta tarefa exige um cliente vinculado.");
+  }
+
   const { recurrenceBaseDate } = resolveRecurrenceAnchor(
     {
       recurrence: existing.recurrence,
@@ -852,6 +994,11 @@ export async function updateTask(
       where: { id },
       data: {
         ...(toPrismaData(input) as Prisma.TaskUncheckedUpdateInput),
+        // PR12: sempre o valor EFETIVO já calculado acima (nunca o
+        // `workContext` bruto do PATCH) — garante que uma Task com
+        // `contractId` nunca persiste como INTERNAL/COMMERCIAL, mesmo se
+        // este PATCH nem tocou em `workContext`/`clientId`.
+        workContext: effectiveWorkContext,
         ...(completedAt !== undefined ? { completedAt } : {}),
         ...(startedAt !== undefined ? { startedAt } : {}),
         ...(recurrenceBaseDate !== undefined ? { recurrenceBaseDate } : {}),

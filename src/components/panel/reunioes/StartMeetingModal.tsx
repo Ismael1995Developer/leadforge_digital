@@ -135,24 +135,50 @@ function ContextSearchSelect({
  * inteira nem o board completo) — o servidor é sempre a autoridade final
  * sobre a combinação Client/Deal (`resolveMeetingContext`); a pré-seleção
  * do Client ao escolher um Deal aqui é só UX.
+ *
+ * Valores iniciais (PR11): usados pelo botão "Iniciar Kickoff" (Task de
+ * agendamento → `TarefaForm`) pra pré-preencher o modelo/título/contexto a
+ * partir dos campos da própria Task — todos opcionais, sem efeito no fluxo
+ * normal (abrir o modal do zero). O servidor continua sendo a autoridade
+ * final via `resolveMeetingContext`; isto é só preenchimento de UX.
  */
 export function StartMeetingModal({
   space,
   templates,
   onCancel,
   onStarted,
+  initialTemplateRef,
+  initialTitle,
+  initialClientId,
+  initialClientLabel,
+  initialDealId,
+  initialDealLabel,
 }: {
   space: SpaceConfig;
   templates: MeetingTemplateDTO[];
   onCancel: () => void;
   onStarted: (meetingId: string) => void;
+  initialTemplateRef?: string;
+  initialTitle?: string;
+  initialClientId?: string;
+  initialClientLabel?: string;
+  initialDealId?: string;
+  initialDealLabel?: string;
 }) {
-  const [templateRef, setTemplateRef] = useState(templates[0]?.ref ?? "");
-  const [title, setTitle] = useState("");
+  const [templateRef, setTemplateRef] = useState(
+    initialTemplateRef ?? templates[0]?.ref ?? "",
+  );
+  const [title, setTitle] = useState(initialTitle ?? "");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [client, setClient] = useState<ContextOption | null>(null);
-  const [deal, setDeal] = useState<ContextOption | null>(null);
+  const [client, setClient] = useState<ContextOption | null>(
+    initialClientId
+      ? { id: initialClientId, label: initialClientLabel ?? "" }
+      : null,
+  );
+  const [deal, setDeal] = useState<ContextOption | null>(
+    initialDealId ? { id: initialDealId, label: initialDealLabel ?? "" } : null,
+  );
 
   const selected = templates.find((t) => t.ref === templateRef);
 

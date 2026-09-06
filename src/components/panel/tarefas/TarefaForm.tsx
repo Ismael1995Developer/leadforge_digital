@@ -54,6 +54,8 @@ import { EXECUTOR_META } from "./executors";
 import { LancarHorasModal } from "./LancarHorasModal";
 import { getSpace } from "@/lib/spaces/config";
 import type { KanbanColumn, SpaceAccent, SpaceId } from "@/lib/spaces/config";
+import { StartMeetingModal } from "@/components/panel/reunioes/StartMeetingModal";
+import type { MeetingDTO, MeetingTemplateDTO } from "@/lib/reunioes/types";
 
 interface ClientOption {
   id: string;
@@ -175,6 +177,18 @@ interface TarefaFormProps {
   accent?: SpaceAccent;
   onSuccess: (task: TaskDTO) => void;
   onCancel: () => void;
+  /** "Iniciar Kickoff" (PR11, correção pós-#294 item 14): chamado depois
+   *  que a Meeting é criada com sucesso, SEMPRE (independente do sucesso
+   *  da conclusão automática da Task de agendamento) — quem chama decide
+   *  como abrir a sala (`MeetingRoomModal`). Precisa viver no componente
+   *  PAI (ex.: `TarefasBoard`), nunca em estado local deste form: o
+   *  próprio `onSuccess` acima pode desmontar este componente ANTES desta
+   *  chamada acontecer (a Task concluiu, o modal de edição fechou), e a
+   *  sala precisa continuar aberta/rodando mesmo assim. */
+  onKickoffMeetingStarted?: (
+    meeting: MeetingDTO,
+    template: MeetingTemplateDTO | undefined,
+  ) => void;
 }
 
 const DEFAULT_ACCENT: SpaceAccent = {
@@ -207,6 +221,7 @@ export function TarefaForm({
   accent = DEFAULT_ACCENT,
   onSuccess,
   onCancel,
+  onKickoffMeetingStarted,
 }: TarefaFormProps) {
   const isEdit = Boolean(initial);
   // Somente-leitura após concluída é regra do MyFamily (Integridade da
@@ -228,6 +243,18 @@ export function TarefaForm({
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
   const [showLancarHoras, setShowLancarHoras] = useState(false);
+  // "Iniciar Kickoff" (PR11) — só pra Task de Kickoff (ver `isKickoffTask`
+  // abaixo). `kickoffTemplates` é carregado sob demanda (só quando o botão é
+  // clicado, nunca no load do formulário inteiro). `kickoffLocked` desabilita
+  // o botão pelo resto desta sessão do formulário depois de uma falha ao
+  // concluir a Task (a Meeting já foi criada — nunca tenta de novo, nunca
+  // desfaz; só a conclusão automática falhou e vira pendência manual).
+  const [showKickoffMeeting, setShowKickoffMeeting] = useState(false);
+  const [kickoffTemplates, setKickoffTemplates] = useState<
+    MeetingTemplateDTO[] | null
+  >(null);
+  const [kickoffWarning, setKickoffWarning] = useState<string | null>(null);
+  const [kickoffLocked, setKickoffLocked] = useState(false);
   // Tempo realizado é sempre backend-driven — após um lançamento manual,
   // reflete o total recalculado devolvido na resposta (Fase 8.7), sem
   // recarregar a tarefa inteira nem esperar o board reabrir o modal.
@@ -487,6 +514,94 @@ export function TarefaForm({
       setServerError(e instanceof Error ? e.message : "Erro ao concluir");
     } finally {
       setConcluding(false);
+    }
+  };
+
+  /**
+   * "Iniciar Kickoff" (PR11): só aparece na Task de agendamento que
+   * `ensureKickoffTask` cria — nunca por título (auditoria PR11 §10). A
+   * origem estruturada (`contractId`/`proposalId`) é a mesma âncora de
+   * idempotência do backend; uma Task MEETING manual sem essa origem nunca
+   * mostra este botão.
+   */
+  const isKickoffTask = Boolean(
+    initial &&
+      initial.type === "MEETING" &&
+      initial.clientId &&
+      (initial.contractId || initial.proposalId),
+  );
+  const showKickoffButton = isKickoffTask && !isConcluded && !isLocked;
+
+  const handleOpenKickoffMeeting = async () => {
+    setKickoffWarning(null);
+    if (!kickoffTemplates) {
+      try {
+        const res = await fetch("/api/painel/reunioes/templates");
+        const json = res.ok ? await res.json() : {};
+        setKickoffTemplates(json.templates ?? []);
+      } catch {
+        setKickoffTemplates([]);
+      }
+    }
+    setShowKickoffMeeting(true);
+  };
+
+  /**
+   * Ao suceder o início da Meeting (correção pós-#294, item 14): 1) trava
+   * o botão IMEDIATAMENTE — nunca inicia uma 2ª Meeting pra mesma Task,
+   * mesmo que a sala não abra ou a conclusão falhe; 2) tenta concluir a
+   * Task de agendamento no MESMO gesto (auditoria PR11 §11) — chamada
+   * separada e sequencial, nunca dentro da mesma transação da Meeting (que
+   * já commitou); 3) INDEPENDENTE do resultado da conclusão, abre a sala
+   * da Meeting via `onKickoffMeetingStarted` (item 14) — o callback vive
+   * no componente pai porque `onSuccess` (passo 2, se bem-sucedido) pode
+   * desmontar ESTE componente antes do passo 3 rodar, e a sala precisa
+   * continuar existindo mesmo assim. Se a conclusão falhar, NUNCA desfaz a
+   * Meeting: só avisa e deixa a conclusão manual disponível ("Concluir
+   * tarefa").
+   */
+  const handleKickoffMeetingStarted = async (meetingId: string) => {
+    setShowKickoffMeeting(false);
+    setKickoffLocked(true);
+
+    if (initial?.id && doneStatuses?.length) {
+      try {
+        const res = await fetch(`/api/painel/tarefas/${initial.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: doneStatuses[0] }),
+        });
+        if (res.status === 409) {
+          onSuccess(initial);
+        } else if (!res.ok) {
+          throw new Error("falha ao concluir a tarefa de kickoff");
+        } else {
+          const json = await res.json();
+          onSuccess(json.task);
+        }
+      } catch {
+        setKickoffWarning(
+          "Kickoff iniciado, mas a tarefa de agendamento não foi concluída automaticamente.",
+        );
+      }
+    }
+
+    if (onKickoffMeetingStarted) {
+      try {
+        const res = await fetch(`/api/painel/reunioes/${meetingId}`);
+        if (res.ok) {
+          const json = await res.json();
+          const meeting = json.meeting as MeetingDTO;
+          const template = kickoffTemplates?.find(
+            (t) => t.ref === meeting.templateRef,
+          );
+          onKickoffMeetingStarted(meeting, template);
+        }
+      } catch {
+        // Sala não abriu automaticamente — a Meeting já existe/está
+        // rodando no backend independente disso; o operador ainda
+        // consegue abri-la manualmente pela aba Reuniões.
+      }
     }
   };
 
@@ -1274,11 +1389,36 @@ export function TarefaForm({
             }}
           />
         )}
+
+        {showKickoffMeeting && space && kickoffTemplates && (
+          <StartMeetingModal
+            space={getSpace(space)}
+            templates={kickoffTemplates}
+            onCancel={() => setShowKickoffMeeting(false)}
+            onStarted={handleKickoffMeetingStarted}
+            initialTemplateRef="cliente"
+            initialTitle={
+              initial?.clientName
+                ? `Kickoff — ${initial.clientName}`
+                : "Kickoff"
+            }
+            initialClientId={initial?.clientId ?? undefined}
+            initialClientLabel={initial?.clientName ?? undefined}
+            initialDealId={initial?.dealId ?? undefined}
+            initialDealLabel={initial?.dealTitle ?? undefined}
+          />
+        )}
       </fieldset>
 
       {serverError && (
         <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">
           {serverError}
+        </p>
+      )}
+
+      {kickoffWarning && (
+        <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+          {kickoffWarning}
         </p>
       )}
 
@@ -1290,6 +1430,16 @@ export function TarefaForm({
         >
           {isLocked ? "Fechar" : "Cancelar"}
         </button>
+        {showKickoffButton && (
+          <button
+            type="button"
+            onClick={handleOpenKickoffMeeting}
+            disabled={kickoffLocked}
+            className="rounded-lg border border-sky-400/40 px-4 py-2 text-sm font-semibold text-sky-300 transition-colors hover:bg-sky-400/10 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Iniciar Kickoff
+          </button>
+        )}
         {/* SALVAR != CONCLUIR: duas ações explícitas e independentes — uma
          *  não substitui nem dispara a outra. Salvar nunca muda o status;
          *  Concluir nunca envia os campos editados no formulário. */}

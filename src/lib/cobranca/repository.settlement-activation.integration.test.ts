@@ -323,15 +323,29 @@ describe("hotfix pós-#281 — ativação REAL de serviço/tarefas sob concorrê
     });
     expect(contractedServices).toHaveLength(1);
 
+    // 2 Tasks dos ActivityTemplate do serviço + 1 Task de Kickoff (PR11,
+    // `ensureKickoffTaskAfterWon` via `markDealWon` — o Deal fica WON e o
+    // Client (LEAD por padrão) ativa nesta mesma liquidação). O replay
+    // concorrente do MESMO Payment não duplica nenhuma das duas origens:
+    // se duplicasse a Kickoff, este length seria 4, não 3.
     const tasks = await prisma.task.findMany({
       where: { proposalId: proposal.id, deletedAt: null },
     });
-    expect(tasks).toHaveLength(2);
+    expect(tasks).toHaveLength(3);
+
+    const kickoffTasks = tasks.filter((t) => t.type === "MEETING");
+    expect(kickoffTasks).toHaveLength(1);
+    expect(kickoffTasks[0].clientId).toBe(client.id);
+    expect(kickoffTasks[0].dealId).toBe(deal.id);
 
     const dealAfter = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
     });
     expect(dealAfter.stage).toBe("WON");
+    const clientAfter = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clientAfter.status).toBe("ACTIVE");
     const stageChangedEvents = await prisma.commercialFlowEvent.findMany({
       where: { dealId: deal.id, type: "deal.stage_changed" },
     });

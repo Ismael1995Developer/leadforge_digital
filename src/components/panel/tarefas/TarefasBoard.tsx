@@ -38,6 +38,8 @@ import { TarefaForm } from "./TarefaForm";
 import { TarefaCard } from "./TarefaCard";
 import { TarefasToolbar } from "./TarefasToolbar";
 import { ChecklistTemplateManager } from "./ChecklistTemplateManager";
+import { MeetingRoomModal } from "@/components/panel/reunioes/MeetingRoomModal";
+import type { MeetingDTO, MeetingTemplateDTO } from "@/lib/reunioes/types";
 import {
   applyTaskFilters,
   countActiveFilters,
@@ -298,6 +300,14 @@ export function TarefasBoard({
     space.board.defaultStatus,
   );
   const [editing, setEditing] = useState<TaskDTO | null>(null);
+  // Sala da Meeting de Kickoff (PR11, correção pós-#294 item 14) — vive
+  // AQUI, não dentro do TarefaForm: o próprio `onSuccess` do form (Task
+  // concluída) fecha o modal de edição e desmonta o form, mas a sala da
+  // Meeting precisa continuar aberta/rodando independente disso.
+  const [kickoffMeeting, setKickoffMeeting] = useState<{
+    meeting: MeetingDTO;
+    template: MeetingTemplateDTO | undefined;
+  } | null>(null);
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [showTemplateManager, setShowTemplateManager] = useState(false);
 
@@ -752,8 +762,25 @@ export function TarefasBoard({
               setEditing(null);
               fetchBoard();
             }}
+            onKickoffMeetingStarted={(meeting, template) =>
+              setKickoffMeeting({ meeting, template })
+            }
           />
         </Modal>
+      )}
+
+      {/* Sala da Meeting de Kickoff (PR11, correção pós-#294 item 14) */}
+      {kickoffMeeting && (
+        <MeetingRoomModal
+          space={space}
+          meeting={kickoffMeeting.meeting}
+          template={kickoffMeeting.template}
+          onClose={() => setKickoffMeeting(null)}
+          onEnded={() => {
+            setKickoffMeeting(null);
+            fetchBoard();
+          }}
+        />
       )}
 
       {/* Modelos de checklist */}

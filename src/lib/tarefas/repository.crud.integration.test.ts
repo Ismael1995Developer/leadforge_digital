@@ -122,6 +122,44 @@ describe("1. criação com novos campos (Fase 8.4)", () => {
   });
 });
 
+describe("1b. tenantOverride explícito (correção pós-#294, item 3) — webhook/cron/aceite público sem sessão", () => {
+  it("auth sem sessão + DEFAULT_TENANT_ID=leadforge + tenantOverride=tenant-B: Task criada com tenantId tenant-B, Client tenant-B aceito, zero Task em leadforge", async () => {
+    const otherTenantClient = await prisma.client.create({
+      data: {
+        tenantId: "tenant-B",
+        space: SPACE,
+        companyName: `Cliente tenant-B ${randomUUID()}`,
+      },
+    });
+    createdClientIds.push(otherTenantClient.id);
+
+    // `getCurrentTenantId` está mockado pra sempre devolver "leadforge"
+    // neste arquivo — se `createTask` ignorasse `tenantOverride`, a Task
+    // cairia em "leadforge" e `assertClientInSpace` rejeitaria o Client
+    // tenant-B (tenantId não bateria), lançando antes mesmo de chegar
+    // no INSERT.
+    const task = await createTask(
+      minimalInput({ clientId: otherTenantClient.id }),
+      undefined,
+      SPACE,
+      "tenant-B",
+    );
+    createdTaskIds.push(task.id);
+
+    expect(task.tenantId).toBe("tenant-B");
+
+    const rowInOtherTenant = await prisma.task.findUnique({
+      where: { id: task.id },
+    });
+    expect(rowInOtherTenant?.tenantId).toBe("tenant-B");
+
+    const tasksInLeadforge = await prisma.task.count({
+      where: { id: task.id, tenantId: "leadforge" },
+    });
+    expect(tasksInLeadforge).toBe(0);
+  });
+});
+
 describe("2. update com novos campos", () => {
   it("atualiza categoria/departamento/projeto de uma tarefa existente", async () => {
     const task = await createTask(minimalInput(), undefined, SPACE);
@@ -415,5 +453,51 @@ describe("10. Space isolation", () => {
 
     const stillOriginal = await getTask(task.id, SPACE);
     expect(stillOriginal?.title).toBe(task.title);
+  });
+});
+
+describe("11. dealTitle escopado por tenant/space (correção pós-#294, item 12)", () => {
+  it("Task com dealId apontando pra Deal de outro Space: dealTitle fica null, nunca vaza o título externo", async () => {
+    const foreignDeal = await prisma.deal.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: OTHER_SPACE,
+        title: "Negócio Sigiloso de Outro Espaço",
+        stage: "PROPOSAL_SENT",
+      },
+    });
+    const task = await createTask(
+      minimalInput({ dealId: foreignDeal.id }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+
+    const fetched = await getTask(task.id, SPACE);
+    expect(fetched?.dealTitle).toBeNull();
+
+    await prisma.deal.delete({ where: { id: foreignDeal.id } });
+  });
+
+  it("Task com dealId real no MESMO tenant/space: dealTitle resolve normalmente", async () => {
+    const deal = await prisma.deal.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: "Negócio Local de Teste",
+        stage: "PROPOSAL_SENT",
+      },
+    });
+    const task = await createTask(
+      minimalInput({ dealId: deal.id }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+
+    const fetched = await getTask(task.id, SPACE);
+    expect(fetched?.dealTitle).toBe("Negócio Local de Teste");
+
+    await prisma.deal.delete({ where: { id: deal.id } });
   });
 });

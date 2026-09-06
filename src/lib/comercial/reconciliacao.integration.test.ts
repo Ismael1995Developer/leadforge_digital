@@ -51,7 +51,9 @@ import { sendEmail } from "@/lib/email/sender";
 import {
   reconcileAcceptedProposals,
   reconcilePaidInitialCharges,
+  reconcileMissingKickoffTasks,
 } from "./reconciliacao";
+import { logCommercialEvent } from "./eventos";
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
@@ -62,6 +64,7 @@ const createdProposalIds: string[] = [];
 const createdClientIds: string[] = [];
 const createdDealIds: string[] = [];
 const createdInvoiceIds: string[] = [];
+const createdContractIds: string[] = [];
 
 async function createTestClient(
   overrides: Partial<Prisma.ClientCreateInput> = {},
@@ -156,13 +159,24 @@ async function cleanup() {
   const invoiceIds = createdInvoiceIds.splice(0);
   const dealIds = createdDealIds.splice(0);
   const clientIds = createdClientIds.splice(0);
+  const contractIds = createdContractIds.splice(0);
 
-  if (proposalIds.length || dealIds.length) {
+  if (proposalIds.length || dealIds.length || contractIds.length) {
     await prisma.commercialFlowEvent.deleteMany({
       where: {
-        OR: [{ proposalId: { in: proposalIds } }, { dealId: { in: dealIds } }],
+        OR: [
+          { proposalId: { in: proposalIds } },
+          { dealId: { in: dealIds } },
+          { contractId: { in: contractIds } },
+        ],
       },
     });
+  }
+  if (clientIds.length) {
+    await prisma.task.deleteMany({ where: { clientId: { in: clientIds } } });
+  }
+  if (contractIds.length) {
+    await prisma.contract.deleteMany({ where: { id: { in: contractIds } } });
   }
   if (invoiceIds.length) {
     await prisma.invoice.deleteMany({ where: { id: { in: invoiceIds } } });
@@ -1502,5 +1516,342 @@ describe("hotfix pós-#286 — existingLines (syncProposalInvoiceUnlocked) escop
     });
     expect(solarInvoiceAfter).not.toBeNull();
     expect(solarInvoiceAfter?.space).toBe("solar");
+  });
+});
+
+async function createTestContract(clientId: string, proposalId?: string) {
+  const now = new Date();
+  const contract = await prisma.contract.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      clientId,
+      proposalId: proposalId ?? null,
+      title: `Contrato de teste (reconciliação Kickoff) ${randomUUID()}`,
+      duration: "MONTHLY",
+      startDate: now,
+      endDate: now,
+      content: "Conteúdo de teste.",
+      status: "SIGNED",
+      totalValue: 500,
+    },
+  });
+  createdContractIds.push(contract.id);
+  return contract;
+}
+
+describe("reconcileMissingKickoffTasks — PR11 (marcador kickoffRequired/kickoffVersion)", () => {
+  it("contract.client_activated com marcador e Client ACTIVE, sem Task ainda: repara criando exatamente 1 Kickoff", async () => {
+    const client = await createTestClient({ status: "ACTIVE" });
+    const contract = await createTestContract(client.id);
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      type: "contract.client_activated",
+      message: "Cliente alterado para Ativo (contrato assinado).",
+      contractId: contract.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
+    });
+
+    // `result.repaired`/`failed` agregam TODOS os candidatos de
+    // tenant/space no escopo do scan — inclusive os de qualquer outra
+    // suíte de integração rodando em paralelo contra o mesmo Postgres de
+    // dev (ex.: `contratos/repository.sign.integration.test.ts` também
+    // dispara `promoteClientOnContractSignature` de verdade pra
+    // tenantId/space iguais). Asserir um valor EXATO nesses agregados é
+    // frágil sob paralelismo — a prova decisiva é sempre o estado real
+    // (a própria Task do Client sob teste), nunca o contador global.
+    const result = await reconcileMissingKickoffTasks({
+      space: SPACE,
+      limit: 50,
+    });
+    expect(result.repaired).toBeGreaterThanOrEqual(1);
+
+    const tasks = await prisma.task.findMany({
+      where: { clientId: client.id, type: "MEETING", deletedAt: null },
+    });
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].contractId).toBe(contract.id);
+  });
+
+  it("evento já reparado (Task com a mesma origem já existe): noop, nunca duplica", async () => {
+    const client = await createTestClient({ status: "ACTIVE" });
+    const contract = await createTestContract(client.id);
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      type: "contract.client_activated",
+      message: "Cliente alterado para Ativo (contrato assinado).",
+      contractId: contract.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
+    });
+
+    await reconcileMissingKickoffTasks({ space: SPACE, limit: 50 });
+    await reconcileMissingKickoffTasks({ space: SPACE, limit: 50 });
+
+    // Decisivo: a origem estruturada (contractId) garante que o SEGUNDO
+    // scan nunca cria uma 2ª Task pra esta origem, mesmo que o contador
+    // global `repaired` inclua candidatos de outras suítes rodando em
+    // paralelo (ver comentário acima).
+    const tasks = await prisma.task.findMany({
+      where: { clientId: client.id, type: "MEETING", deletedAt: null },
+    });
+    expect(tasks).toHaveLength(1);
+  });
+
+  it("evento SEM o marcador (legado, pré-PR11): nunca cria Kickoff retroativo", async () => {
+    const client = await createTestClient({ status: "ACTIVE" });
+    const contract = await createTestContract(client.id);
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      type: "contract.client_activated",
+      message: "Cliente alterado para Ativo (contrato assinado).",
+      contractId: contract.id,
+      // sem metadata — simula um evento gravado antes deste PR.
+    });
+
+    await reconcileMissingKickoffTasks({ space: SPACE, limit: 50 });
+
+    const tasks = await prisma.task.findMany({
+      where: { clientId: client.id, type: "MEETING", deletedAt: null },
+    });
+    expect(tasks).toHaveLength(0);
+  });
+
+  it("deal.client_activated com proposalId no campo PRÓPRIO do evento (correção pós-#294, item 9 — nunca em metadata): repara usando a origem 'proposal', Task ganha o dealId do próprio evento", async () => {
+    const client = await createTestClient({ status: "ACTIVE" });
+    const deal = await createTestDeal(client.id);
+    const proposal = await createAcceptedProposal({
+      clientId: client.id,
+      dealId: deal.id,
+      billingType: "ONE_TIME",
+      price: 500,
+    });
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      type: "deal.client_activated",
+      message: "Cliente alterado de Lead para Ativo (negócio ganho).",
+      dealId: deal.id,
+      proposalId: proposal.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
+    });
+
+    await reconcileMissingKickoffTasks({ space: SPACE, limit: 50 });
+
+    const tasks = await prisma.task.findMany({
+      where: { clientId: client.id, type: "MEETING", deletedAt: null },
+    });
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].proposalId).toBe(proposal.id);
+    expect(tasks[0].dealId).toBe(deal.id);
+  });
+
+  it("deal.client_activated com marcador mas SEM metadata.proposalId (evento não reconstrutível): não repara", async () => {
+    const client = await createTestClient({ status: "ACTIVE" });
+    const deal = await createTestDeal(client.id);
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      type: "deal.client_activated",
+      message: "Cliente alterado de Lead para Ativo (negócio ganho).",
+      dealId: deal.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
+    });
+
+    await reconcileMissingKickoffTasks({ space: SPACE, limit: 50 });
+
+    const tasks = await prisma.task.findMany({
+      where: { clientId: client.id, type: "MEETING", deletedAt: null },
+    });
+    expect(tasks).toHaveLength(0);
+  });
+
+  it("Client não está mais ACTIVE no momento do reparo (revertido/pausado): não cria Kickoff", async () => {
+    const client = await createTestClient({ status: "PAUSED" });
+    const contract = await createTestContract(client.id);
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      type: "contract.client_activated",
+      message: "Cliente alterado para Ativo (contrato assinado).",
+      contractId: contract.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
+    });
+
+    await reconcileMissingKickoffTasks({ space: SPACE, limit: 50 });
+
+    const tasks = await prisma.task.findMany({
+      where: { clientId: client.id, type: "MEETING", deletedAt: null },
+    });
+    expect(tasks).toHaveLength(0);
+  });
+});
+
+describe("reconcileMissingKickoffTasks — correção pós-#294 (itens 7/10/11)", () => {
+  it("item 7 — starvation: mais eventos já reparados do que o limit + 1 evento posterior genuinamente sem Kickoff → o posterior É encontrado e reparado na MESMA execução", async () => {
+    const satisfiedClientIds: string[] = [];
+    const satisfiedContractIds: string[] = [];
+    // 22 eventos marcados cujo Client JÁ tem o Kickoff — atravessa mais de
+    // 1 página de scan (RECONCILIATION_PAGE_SIZE=20).
+    for (let i = 0; i < 22; i++) {
+      const client = await createTestClient({ status: "ACTIVE" });
+      satisfiedClientIds.push(client.id);
+      const contract = await createTestContract(client.id);
+      satisfiedContractIds.push(contract.id);
+      await prisma.task.create({
+        data: {
+          tenantId: TENANT_ID,
+          space: SPACE,
+          title: `Agendar Kickoff — ${client.companyName}`,
+          type: "MEETING",
+          priority: "MEDIUM",
+          status: "BACKLOG",
+          clientId: client.id,
+          contractId: contract.id,
+        },
+      });
+      await logCommercialEvent({
+        tenantId: TENANT_ID,
+        space: SPACE,
+        type: "contract.client_activated",
+        message: "Cliente alterado para Ativo (contrato assinado).",
+        contractId: contract.id,
+        metadata: { kickoffRequired: true, kickoffVersion: 1 },
+      });
+    }
+
+    // O 23º evento, criado por ÚLTIMO (keyset por createdAt ASC — entra
+    // numa página posterior às 22 já satisfeitas), genuinamente sem Kickoff.
+    const neededClient = await createTestClient({ status: "ACTIVE" });
+    const neededContract = await createTestContract(neededClient.id);
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      type: "contract.client_activated",
+      message: "Cliente alterado para Ativo (contrato assinado).",
+      contractId: neededContract.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
+    });
+
+    // limit BEM menor que os 22 já satisfeitos — antes da correção, os 22
+    // consumiam o budget inteiro (contados como "repairable" no scan) e o
+    // 23º nunca era alcançado nesta execução.
+    const result = await reconcileMissingKickoffTasks({
+      space: SPACE,
+      limit: 5,
+    });
+    expect(result.scanned).toBeGreaterThanOrEqual(23);
+
+    const neededTasks = await prisma.task.findMany({
+      where: { clientId: neededClient.id, type: "MEETING", deletedAt: null },
+    });
+    expect(neededTasks).toHaveLength(1);
+    expect(neededTasks[0].contractId).toBe(neededContract.id);
+
+    // As 22 já satisfeitas continuam com exatamente 1 Task cada (nunca
+    // duplicadas por essa execução).
+    const satisfiedTasks = await prisma.task.findMany({
+      where: {
+        clientId: { in: satisfiedClientIds },
+        type: "MEETING",
+        deletedAt: null,
+      },
+    });
+    expect(satisfiedTasks).toHaveLength(22);
+  });
+
+  it("item 10 — multi-tenant: reconciler recebendo tenantId explícito de outro tenant cria o Kickoff NESSE tenant, nunca em leadforge", async () => {
+    const client = await prisma.client.create({
+      data: {
+        tenantId: "tenant-B",
+        space: SPACE,
+        companyName: `Cliente tenant-B ${randomUUID()}`,
+        status: "ACTIVE",
+      },
+    });
+    const contract = await prisma.contract.create({
+      data: {
+        tenantId: "tenant-B",
+        space: SPACE,
+        clientId: client.id,
+        title: `Contrato tenant-B ${randomUUID()}`,
+        duration: "MONTHLY",
+        startDate: new Date(),
+        endDate: new Date(),
+        content: "Conteúdo de teste.",
+        status: "SIGNED",
+        totalValue: 500,
+      },
+    });
+    await logCommercialEvent({
+      tenantId: "tenant-B",
+      space: SPACE,
+      type: "contract.client_activated",
+      message: "Cliente alterado para Ativo (contrato assinado).",
+      contractId: contract.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
+    });
+
+    await reconcileMissingKickoffTasks({
+      tenantId: "tenant-B",
+      space: SPACE,
+      limit: 50,
+    });
+
+    const tenantBTasks = await prisma.task.findMany({
+      where: { clientId: client.id, tenantId: "tenant-B", type: "MEETING" },
+    });
+    expect(tenantBTasks).toHaveLength(1);
+    const leadforgeTasks = await prisma.task.findMany({
+      where: { clientId: client.id, tenantId: TENANT_ID, type: "MEETING" },
+    });
+    expect(leadforgeTasks).toHaveLength(0);
+
+    await prisma.commercialFlowEvent.deleteMany({
+      where: { contractId: contract.id },
+    });
+    await prisma.task.deleteMany({ where: { clientId: client.id } });
+    await prisma.contract.deleteMany({ where: { id: contract.id } });
+    await prisma.client.deleteMany({ where: { id: client.id } });
+  });
+
+  it("item 11 — Contract SEM proposalId nunca pega o Deal de uma Proposal arbitrária do mesmo tenant/space: Kickoff fica client-only", async () => {
+    const client = await createTestClient({ status: "ACTIVE" });
+    // Contract SEM proposalId (origem "contract", proposalId null).
+    const contract = await createTestContract(client.id);
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      type: "contract.client_activated",
+      message: "Cliente alterado para Ativo (contrato assinado).",
+      contractId: contract.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
+    });
+
+    // "Isca": uma Proposal TOTALMENTE não relacionada, no MESMO tenant/space,
+    // com um Deal real — o bug antigo (`id: origin.proposalId ?? undefined`)
+    // deixava o Prisma casar QUALQUER Proposal quando o filtro de id "some".
+    const baitDeal = await createTestDeal(client.id);
+    const baitProposal = await createAcceptedProposal({
+      clientId: client.id,
+      dealId: baitDeal.id,
+      billingType: "ONE_TIME",
+      price: 999,
+    });
+
+    await reconcileMissingKickoffTasks({ space: SPACE, limit: 50 });
+
+    const tasks = await prisma.task.findMany({
+      where: { clientId: client.id, type: "MEETING", deletedAt: null },
+    });
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].contractId).toBe(contract.id);
+    // Decisivo: NUNCA herda o dealId da Proposal isca.
+    expect(tasks[0].dealId).toBeNull();
+    expect(tasks[0].proposalId).toBeNull();
+
+    void baitProposal;
   });
 });

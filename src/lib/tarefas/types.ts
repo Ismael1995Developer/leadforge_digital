@@ -272,6 +272,9 @@ export interface TaskDTO
   blockedByDependency?: boolean;
   /** Nome do contato do CRM vinculado (quando houver). */
   contactName?: string | null;
+  /** Título do negócio do CRM vinculado (quando houver) — PR11, botão
+   *  "Iniciar Kickoff" (só exibição, mesmo padrão de clientName). */
+  dealTitle?: string | null;
 }
 
 export interface TaskListFilters {

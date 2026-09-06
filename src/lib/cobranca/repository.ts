@@ -380,12 +380,15 @@ export async function afterInvoiceSettled(
     throw err;
   }
 
-  // Financial gate do Deal (Fase 9-PR2): irmã e INCONDICIONAL do bloco de
-  // liberação de serviço avulso abaixo — aquele é só
-  // `!hasAnyRecurringItem`+prazo de 24h; esta precisa rodar pra QUALQUER
-  // proposta (avulso e recorrente), já que é o RECURRING_FEE que carrega
-  // `isInitialCharge` no caso recorrente. Mesmo princípio de "nunca reverte a
-  // baixa": erro aqui não desfaz a fatura já paga.
+  // Financial gate do Deal (Fase 9-PR2): irmã do bloco de liberação de
+  // serviço avulso abaixo — esta precisa rodar pra QUALQUER proposta
+  // (avulso e recorrente), já que é o RECURRING_FEE que carrega
+  // `isInitialCharge` no caso recorrente. Mesmo princípio de "nunca reverte
+  // a baixa": erro aqui não desfaz a fatura já paga. Ordem restaurada
+  // (correção pós-#294, item 2): o guard de `activateServicesForPaidProposal`
+  // agora exclui `type: "MEETING"` (item 1), então a Task de Kickoff (criada
+  // aqui dentro, via `markDealWon`) nunca é confundida com prova de
+  // liberação operacional — a ordem entre os dois deixou de importar.
   if (inv.proposalId) {
     try {
       await advanceDealAfterInitialChargeSettled({

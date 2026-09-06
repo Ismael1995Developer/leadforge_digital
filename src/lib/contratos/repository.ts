@@ -32,6 +32,7 @@ import type { ProposalItem, ProposalPanelDTO } from "@/lib/propostas/types";
 import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
 import { getClient } from "@/lib/clientes/repository";
 import type { ClientDTO } from "@/lib/clientes/types";
+import { ensureKickoffTask } from "@/lib/clientes/kickoff";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { buildContractContent } from "./template";
 import { renderTemplate } from "./template-render";
@@ -881,9 +882,9 @@ export async function signContractByShareToken(
   });
 
   // Client Activation (Fase 9-PR2): assinatura do recorrente ativa o Client —
-  // ACCEPTED não ativa mais (ver handleProposalAccepted). Best-effort, mesmo
-  // princípio do bloco abaixo: um contrato já assinado nunca é desfeito por
-  // causa de um efeito colateral que falhou.
+  // ACCEPTED não ativa mais (ver handleProposalAccepted). Best-effort: um
+  // contrato já assinado nunca é desfeito por causa de um efeito colateral
+  // que falhou.
   try {
     await promoteClientOnContractSignature(signed, space);
   } catch (err) {
@@ -917,7 +918,12 @@ export async function signContractByShareToken(
   // partir dos templates de execução. Nunca bloqueia a assinatura — o
   // cliente já assinou, um template ausente/erro num serviço específico
   // não pode desfazer isso (mesmo princípio do hook de auto-geração de
-  // contrato na Fase 8: a ação do cliente sempre se completa).
+  // contrato na Fase 8: a ação do cliente sempre se completa). Ordem
+  // restaurada (correção pós-#294, item 2): o guard de
+  // `activateClientFromContract` agora exclui `type: "MEETING"` (item 1),
+  // então a Task de Kickoff (criada acima, dentro de
+  // `promoteClientOnContractSignature`) nunca é confundida com prova de
+  // ativação operacional — a ordem entre os dois deixou de importar.
   try {
     await activateClientFromContract(signed, space);
   } catch (err) {
@@ -1240,13 +1246,82 @@ export async function promoteClientOnContractSignature(
     data: { status: "ACTIVE" },
   });
   if (result.count > 0) {
+    // metadata.kickoffRequired/kickoffVersion (PR11): marcador NÃO sensível
+    // que a reconciliação (comercial/reconciliacao.ts) usa pra saber quais
+    // eventos de ativação precisam de um Kickoff — eventos antigos (sem o
+    // marcador) são ignorados de propósito, nunca reparados retroativamente
+    // por adivinhação de corte de data.
+    // tenantId explícito (correção pós-#294, item 8): o aceite público
+    // (assinatura via link, sem sessão) não pode depender de
+    // `logCommercialEvent` resolver `getCurrentTenantId()` sozinho — o
+    // Contract já tem o tenant autoritativo em mãos.
     await logCommercialEvent({
+      tenantId: contract.tenantId,
       space,
       type: "contract.client_activated",
       message: "Cliente alterado para Ativo (contrato assinado).",
       proposalId: contract.proposalId,
       contractId: contract.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
     });
+
+    // Kickoff (PR11): efeito pós-ativação, best-effort — nunca desfaz o
+    // Client já ACTIVE se falhar (try/catch próprio, separado do bloco que
+    // chama esta função em signContractByShareToken). Deal derivado só
+    // via Contract.proposalId → Proposal.dealId (nunca "o último Deal do
+    // Client"), revalidado no MESMO tenant/space antes de confiar nele —
+    // mesmo princípio de advanceDealAfterInitialChargeSettled.
+    try {
+      let dealId: string | null = null;
+      if (contract.proposalId) {
+        const proposal = await prisma.proposal.findFirst({
+          where: {
+            id: contract.proposalId,
+            tenantId: contract.tenantId,
+            space,
+            deletedAt: null,
+          },
+          select: { dealId: true },
+        });
+        if (proposal?.dealId) {
+          const deal = await prisma.deal.findFirst({
+            where: {
+              id: proposal.dealId,
+              tenantId: contract.tenantId,
+              space,
+              deletedAt: null,
+            },
+            select: { id: true },
+          });
+          dealId = deal?.id ?? null;
+        }
+      }
+      await ensureKickoffTask({
+        tenantId: contract.tenantId,
+        space,
+        clientId: contract.clientId,
+        dealId,
+        origin: {
+          kind: "contract",
+          contractId: contract.id,
+          proposalId: contract.proposalId,
+        },
+      });
+    } catch (err) {
+      try {
+        await logCritical({
+          scope: "clientes",
+          action: "kickoff-task",
+          error: err,
+          message: `Cliente ${contract.clientId} ativado, mas a criação da Task de Kickoff falhou.`,
+          tenantId: contract.tenantId,
+          space,
+          metadata: { clientId: contract.clientId, contractId: contract.id },
+        });
+      } catch {
+        // logCritical nunca pode propagar — a ativação já aconteceu.
+      }
+    }
   }
 }
 
@@ -1256,15 +1331,30 @@ export async function promoteClientOnContractSignature(
  * usado na composição de cláusulas), cria um ContractedService por serviço
  * (idempotente) e gera as Tasks a partir dos ActivityTemplate de cada
  * serviço. Idempotente no nível do contrato inteiro: se já existe QUALQUER
- * Task com este `contractId`, não reprocessa (mesmo princípio de
- * syncProposalInvoice em propostas/repository.ts).
+ * Task OPERACIONAL (gerada por `ActivityTemplate`) com este `contractId`,
+ * não reprocessa (mesmo princípio de syncProposalInvoice em
+ * propostas/repository.ts).
+ *
+ * Correção pós-#294 (item 1, P1): a Task de Kickoff (PR11,
+ * `ensureKickoffTask`, `type: "MEETING"`) também carrega `contractId` como
+ * origem/rastreabilidade — mas ela NÃO é prova de que a ativação
+ * operacional (`ContractedService` + Tasks do `ActivityTemplate`) já
+ * aconteceu. `ActivityTemplate` sempre gera Task com `type` default
+ * (`TASK`), nunca `MEETING` — por isso o guard exclui `type: "MEETING"`
+ * explicitamente, em vez de continuar tratando "existe qualquer Task com
+ * este contractId" como prova de ativação completa.
  */
 export async function activateClientFromContract(
   contract: ContractDTO,
   spaceOverride?: SpaceId,
 ): Promise<void> {
   const alreadyActivated = await prisma.task.findFirst({
-    where: { contractId: contract.id, deletedAt: null },
+    where: {
+      contractId: contract.id,
+      tenantId: contract.tenantId,
+      type: { not: "MEETING" },
+      deletedAt: null,
+    },
     select: { id: true },
   });
   if (alreadyActivated) return;
@@ -1436,8 +1526,19 @@ export async function activateServicesForPaidProposal(
         proposalId,
       );
 
+      // Correção pós-#294 (item 1, P1): exclui `type: "MEETING"` do guard —
+      // a Task de Kickoff (PR11, `ensureKickoffTask`) também carrega
+      // `proposalId` como origem/rastreabilidade, mas não é prova de que a
+      // liberação operacional (`ContractedService` + Tasks do
+      // `ActivityTemplate`, sempre `type` default `TASK`) já aconteceu.
       const alreadyActivated = await tx.task.findFirst({
-        where: { proposalId, deletedAt: null },
+        where: {
+          proposalId,
+          tenantId: TENANT_ID,
+          space,
+          type: { not: "MEETING" },
+          deletedAt: null,
+        },
         select: { id: true },
       });
       if (alreadyActivated) return;

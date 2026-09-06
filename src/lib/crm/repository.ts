@@ -56,7 +56,8 @@ import {
 } from "@/lib/automacoes/types";
 import { sendMetaPurchaseForWonDeal } from "@/lib/tracking/crmPurchase";
 import { applyWonTransitionSideEffects } from "./wonTransition";
-import { logWarn } from "@/lib/observability/logger";
+import { logWarn, logCritical } from "@/lib/observability/logger";
+import { ensureKickoffTask } from "@/lib/clientes/kickoff";
 import { RECOVERY_WINDOW_MS } from "./recovery-window";
 import { acquireStageTransitionLock } from "./stage-lock";
 
@@ -1920,14 +1921,64 @@ export async function expireOverdueRecoveryDeals(
 }
 
 /**
+ * Kickoff (PR11): efeito pós-ativação do Deal Ganho, best-effort — nunca
+ * desfaz a transição WON já commitada se falhar. `proposalId` vem do
+ * ÚNICO chamador real de `markDealWon` hoje
+ * (`advanceDealAfterInitialChargeSettled`, que já tem o `proposalId` em
+ * mãos) — sem ele, não há origem estruturada pra ancorar a idempotência
+ * (§3 da auditoria PR11), então o Kickoff simplesmente não é disparado
+ * (nunca um erro: só não há o que fazer sem uma origem).
+ */
+async function ensureKickoffTaskAfterWon(
+  deal: {
+    id: string;
+    tenantId: string;
+    space: string;
+    clientId: string | null;
+  },
+  proposalId: string | undefined,
+): Promise<void> {
+  if (!deal.clientId || !proposalId) return;
+  try {
+    await ensureKickoffTask({
+      tenantId: deal.tenantId,
+      space: deal.space as SpaceId,
+      clientId: deal.clientId,
+      dealId: deal.id,
+      origin: { kind: "proposal", proposalId },
+    });
+  } catch (err) {
+    try {
+      await logCritical({
+        scope: "crm",
+        action: "kickoff-task",
+        error: err,
+        message: `Deal ${deal.id} ganho e cliente ativado, mas a criação da Task de Kickoff falhou.`,
+        tenantId: deal.tenantId,
+        space: deal.space,
+        metadata: { clientId: deal.clientId, dealId: deal.id, proposalId },
+      });
+    } catch {
+      // logCritical nunca pode propagar — o Deal já ganhou, o cliente já ativou.
+    }
+  }
+}
+
+/**
  * Move o negócio pra etapa "Ganho" (categoria WON) do pipeline atual, ao
  * final da coluna — mesmo cuidado do `moveDeal`, mas derivando o espaço do
  * próprio negócio (não do cookie da requisição), pra poder rodar também no
  * aceite público da proposta (sem sessão). No-op se já estiver numa etapa WON.
+ *
+ * `proposalId` (PR11, opcional): repassado pelo chamador que já tem a
+ * Proposal em mãos (`advanceDealAfterInitialChargeSettled`) — usado
+ * somente pra disparar o Kickoff se esta chamada realmente ativar o
+ * Client; nunca afeta a regra de negócio que decide WON.
  */
 export async function markDealWon(
   dealId: string,
   userId?: string,
+  proposalId?: string,
 ): Promise<void> {
   const deal = await prisma.deal.findFirst({
     where: { id: dealId, deletedAt: null },
@@ -1960,7 +2011,7 @@ export async function markDealWon(
     // efeitos colaterais abaixo (log, automação). O Deal converge pro mesmo
     // estado de qualquer forma — isso evita é o duplo disparo do que não é
     // idempotente por si só (notifyDealAutomation).
-    const results = await applyWonTransitionSideEffects({
+    const wonResult = await applyWonTransitionSideEffects({
       tenantId: deal.tenantId,
       space: deal.space as SpaceId,
       dealId: deal.id,
@@ -1973,8 +2024,9 @@ export async function markDealWon(
         }),
       ],
       userId,
+      proposalId,
     });
-    const claimed = (results[0] as Prisma.BatchPayload).count > 0;
+    const claimed = (wonResult.results[0] as Prisma.BatchPayload).count > 0;
     if (!claimed) return;
     await notifyDealAutomation(
       deal.space as SpaceId,
@@ -1985,6 +2037,9 @@ export async function markDealWon(
         clientName: deal.client?.companyName,
       },
     );
+    if (wonResult.clientActivated) {
+      await ensureKickoffTaskAfterWon(deal, proposalId);
+    }
     return;
   }
 
@@ -2000,7 +2055,7 @@ export async function markDealWon(
   // redundante numa corrida rara perdida (cosmético, sem risco financeiro);
   // o que a claim realmente impede é duplicar log/automação abaixo quando
   // duas chamadas quase simultâneas disputam a mesma transição.
-  const results = await applyWonTransitionSideEffects({
+  const wonResult = await applyWonTransitionSideEffects({
     tenantId: deal.tenantId,
     space: deal.space as SpaceId,
     dealId: deal.id,
@@ -2021,8 +2076,9 @@ export async function markDealWon(
       ),
     ],
     userId,
+    proposalId,
   });
-  const claimed = (results[0] as Prisma.BatchPayload).count > 0;
+  const claimed = (wonResult.results[0] as Prisma.BatchPayload).count > 0;
   if (!claimed) return;
   await logCommercialEvent({
     tenantId: deal.tenantId,
@@ -2042,6 +2098,9 @@ export async function markDealWon(
     title: deal.title,
     clientName: deal.client?.companyName,
   });
+  if (wonResult.clientActivated) {
+    await ensureKickoffTaskAfterWon(deal, proposalId);
+  }
 }
 
 export interface AdvanceDealAfterInitialChargeSettledInput {
@@ -2172,7 +2231,10 @@ export async function advanceDealAfterInitialChargeSettled(
     return;
   }
 
-  await markDealWon(deal.id);
+  // proposalId repassado explicitamente (PR11) — é o único chamador de
+  // markDealWon hoje, e o único que sabe qual Proposal causou esta
+  // ativação (necessário pra ancorar a idempotência do Kickoff).
+  await markDealWon(deal.id, undefined, proposalId);
 }
 
 /** Timeline completa do negócio (proposta/contrato/cobrança + eventos próprios do CRM). */

@@ -36,6 +36,18 @@ export interface EnsureKickoffTaskInput {
 }
 
 /**
+ * Outcome estruturado (correção pós-#294) — mesmo idioma de `ArtifactOutcome`
+ * (`propostas/repository.ts`). Chamadores ao vivo (`promoteClientOnContractSignature`,
+ * `ensureKickoffTaskAfterWon`) ignoram o retorno — quem precisa dele é a
+ * reconciliação, pra distinguir `repaired` de `noop` mesmo sob corrida
+ * (outra execução cria a Task entre o preflight do scan e esta chamada).
+ */
+export type EnsureKickoffTaskOutcome =
+  | { kind: "created"; taskId: string }
+  | { kind: "existing" }
+  | { kind: "not_applicable" };
+
+/**
  * Lock dedicado, mesmo idioma de `acquireProposalServiceActivationLock`
  * (`contratos/repository.ts`) — key isolada por Client, nunca combinada
  * com `crm-stage-transition`/`contract-create`/`proposal-service-activation`/
@@ -54,25 +66,34 @@ async function acquireClientKickoffLock(
 }
 
 /**
- * Idempotência (auditoria PR11 §3 — ajuste obrigatório): NUNCA só
- * `clientId + type`, porque o formulário normal de Tarefas já permite
- * criar uma Task manual `MEETING` pra um Client sem ligação nenhuma com
- * uma ativação — essa Task manual não pode bloquear o Kickoff de
- * verdade nem ser confundida com ele. A âncora real é o campo de origem
- * estruturado (`contractId` ou `proposalId`), que só EXISTE numa Task
- * criada por este próprio helper.
+ * Idempotência (correção pós-#294, item 5 — regra de negócio final: **1
+ * Kickoff INICIAL por Client**, não 1 por Contract/Proposal). A âncora
+ * continua sendo a origem estruturada (nunca `clientId+type` sozinho — o
+ * formulário normal de Tarefas permite criar uma Task manual `MEETING`
+ * pra um Client sem ligação nenhuma com uma ativação, e essa Task manual
+ * NUNCA pode bloquear ou ser confundida com o Kickoff real), mas o
+ * critério agora é "já existe QUALQUER Task de Kickoff estruturada deste
+ * Client" — `contractId IS NOT NULL OR proposalId IS NOT NULL` — em vez
+ * de casar o valor exato da origem atual. Um Client que já ganhou seu
+ * Kickoff via Contract nunca ganha um segundo via Deal Ganho depois (ou
+ * vice-versa): a Task de agendamento é única na vida do Client, mesmo
+ * quando duas ativações reais acontecem em momentos diferentes.
+ * Escopado por tenant/space (correção pós-#294, item 4) — sem isso, uma
+ * Task de outro tenant/space com a MESMA origem bloquearia um Kickoff
+ * local por engano.
  */
 function idempotencyWhere(
+  tenantId: string,
+  space: string,
   clientId: string,
-  origin: KickoffOrigin,
 ): Prisma.TaskWhereInput {
   return {
+    tenantId,
+    space,
     clientId,
     type: "MEETING",
     deletedAt: null,
-    ...(origin.kind === "contract"
-      ? { contractId: origin.contractId }
-      : { proposalId: origin.proposalId }),
+    OR: [{ contractId: { not: null } }, { proposalId: { not: null } }],
   };
 }
 
@@ -80,23 +101,27 @@ function idempotencyWhere(
  * Cria a Task de Kickoff se, e somente se: (a) o Client revalidado sob o
  * lock ainda está ACTIVE no MESMO tenant/space (nunca confia num
  * snapshot de antes do lock — pode ter sido desativado/apagado entre a
- * ativação e esta chamada), e (b) nenhuma Task com a MESMA origem
- * estruturada já existe. Fail-open sem Deal (Kickoff client-only);
- * fail-closed se o Client não bater na revalidação (sem Kickoff).
+ * ativação e esta chamada), e (b) o Client ainda não tem NENHUM Kickoff
+ * estruturado anterior (item 5 — 1 por Client, não 1 por origem). Fail-open
+ * sem Deal (Kickoff client-only); fail-closed se o Client não bater na
+ * revalidação (sem Kickoff).
  *
  * `createTask` não participa de `$transaction` (usa o client global do
  * Prisma — mesmo motivo documentado em `activateServicesForPaidProposal`)
  * — roda FORA do `tx` que segura o lock, mas ainda sob a proteção dele
  * (a conexão do `tx` fica aberta até este callback terminar, serializando
  * qualquer chamada concorrente pro MESMO Client no `pg_advisory_xact_lock`).
+ * `tenantId` é repassado explicitamente a `createTask` (item 3 — nunca
+ * confia em `getCurrentTenantId()` internamente, que não tem sessão pra
+ * resolver em webhook/cron/aceite público).
  */
 export async function ensureKickoffTask(
   input: EnsureKickoffTaskInput,
-): Promise<void> {
+): Promise<EnsureKickoffTaskOutcome> {
   const { tenantId, space, clientId, origin } = input;
   const dealId = input.dealId ?? null;
 
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     await acquireClientKickoffLock(tx, tenantId, space, clientId);
 
     const client = await tx.client.findFirst({
@@ -109,23 +134,21 @@ export async function ensureKickoffTask(
       },
       select: { id: true, companyName: true },
     });
-    if (!client) return; // não está mais ACTIVE / fora de escopo / apagado
+    if (!client) return { kind: "not_applicable" }; // não está mais ACTIVE / fora de escopo / apagado
 
     const existing = await tx.task.findFirst({
-      where: idempotencyWhere(clientId, origin),
+      where: idempotencyWhere(tenantId, space, clientId),
       select: { id: true },
     });
-    if (existing) return;
+    if (existing) return { kind: "existing" };
 
     // Deal revalidado no MESMO tenant/space antes de emprestar o
     // assigneeId — nunca confia no dealId cru sem reler (mesmo princípio
-    // de advanceDealAfterInitialChargeSettled). Hotfix (revisão): a Task
-    // só recebe `dealId` quando a releitura CONFIRMA o Deal no mesmo
-    // escopo — antes, um `dealId` fora de escopo (nunca deveria acontecer
-    // hoje, já que todo chamador já resolve o Deal escopado antes de
-    // chamar `ensureKickoffTask`, mas isto é defesa em profundidade) só
-    // deixava de emprestar o `assigneeId`, e mesmo assim era gravado cru
-    // na Task — inconsistente com o resto do módulo (§16 da auditoria).
+    // de advanceDealAfterInitialChargeSettled). A Task só recebe `dealId`
+    // quando a releitura CONFIRMA o Deal no mesmo escopo — um `dealId`
+    // fora de escopo (nunca deveria acontecer hoje, já que todo chamador
+    // já resolve o Deal escopado antes de chamar `ensureKickoffTask`, mas
+    // isto é defesa em profundidade) nunca é gravado cru na Task.
     let assigneeId: string | undefined;
     let resolvedDealId: string | null = null;
     if (dealId) {
@@ -139,7 +162,7 @@ export async function ensureKickoffTask(
       }
     }
 
-    await createTask(
+    const created = await createTask(
       {
         title: `Agendar Kickoff — ${client.companyName}`,
         description:
@@ -159,6 +182,8 @@ export async function ensureKickoffTask(
       },
       undefined,
       space,
+      tenantId,
     );
+    return { kind: "created", taskId: created.id };
   });
 }

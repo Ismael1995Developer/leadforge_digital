@@ -37,8 +37,10 @@ export interface WonTransitionParams {
   dealOperations: Prisma.PrismaPromise<unknown>[];
   userId?: string;
   /** Proposta cuja cobrança inicial liquidada causou esta transição pra WON
-   *  (PR11, opcional — só quem tem em mãos, `markDealWon`, repassa). Vai no
-   *  `metadata` de `deal.client_activated` pra a reconciliação
+   *  (PR11, opcional — só quem tem em mãos, `markDealWon`, repassa). Grava
+   *  no campo PRÓPRIO `proposalId` de `deal.client_activated` (correção
+   *  pós-#294, item 9 — `CommercialFlowEvent` já tem esse campo estruturado,
+   *  nunca duplicar dentro de `metadata`) pra a reconciliação
    *  (`comercial/reconciliacao.ts`) conseguir reconstruir a MESMA origem
    *  (`{kind:"proposal", proposalId}`) que o Kickoff ao vivo usaria — sem
    *  isso, um evento antigo não teria como ancorar o reparo. */
@@ -114,18 +116,19 @@ export async function applyWonTransitionSideEffects(
     // metadata.kickoffRequired/kickoffVersion (PR11): mesmo marcador de
     // `contract.client_activated` — ver comentário em
     // contratos/repository.ts (`promoteClientOnContractSignature`).
-    // `proposalId`, quando disponível, é o que permite à reconciliação
-    // reconstruir a origem exata do Kickoff (ver comentário no campo acima).
+    // `proposalId` vai no campo PRÓPRIO do evento (correção pós-#294, item
+    // 9), nunca dentro de `metadata` — é o que permite à reconciliação
+    // reconstruir a origem exata do Kickoff sem depender de um formato
+    // ad-hoc dentro do JSON.
     await logCommercialEvent({
       tenantId,
       space,
       type: "deal.client_activated",
       message: "Cliente alterado de Lead para Ativo (negócio ganho).",
       dealId,
+      proposalId,
       userId,
-      metadata: proposalId
-        ? { kickoffRequired: true, kickoffVersion: 1, proposalId }
-        : { kickoffRequired: true, kickoffVersion: 1 },
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
     });
   }
   return { results, clientActivated };

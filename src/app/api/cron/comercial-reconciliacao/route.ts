@@ -5,8 +5,11 @@
  * Invoice de cobrança inicial já PAID cujo Deal não avançou pra WON, e
  * Client ativado sem a Task de Kickoff correspondente. Roda em TODOS os
  * espaços (sem cookie/sessão pra resolver "o espaço ativo", por isso itera
- * SPACE_IDS explicitamente — nunca recebe tenant/space do corpo). Mesmo
- * padrão de segredo de `/api/cron/contratos-renovacao`.
+ * SPACE_IDS explicitamente — nunca recebe tenant/space do corpo). O
+ * reconciliador de Kickoff (correção pós-#294, item 10) TAMBÉM itera todos
+ * os tenants ativos (`listActiveTenantIds`) — os outros dois continuam de
+ * propósito assumindo o tenant único padrão. Mesmo padrão de segredo de
+ * `/api/cron/contratos-renovacao`.
  *
  * Sem CRON_SECRET configurado o endpoint fica desligado (503). Lotes
  * limitados por espaço (ver `RECONCILIATION_BATCH_LIMIT`) — nunca varre a
@@ -20,6 +23,7 @@ import {
   reconcileAcceptedProposals,
   reconcilePaidInitialCharges,
   reconcileMissingKickoffTasks,
+  listActiveTenantIds,
 } from "@/lib/comercial/reconciliacao";
 import { SPACE_IDS } from "@/lib/spaces/config";
 
@@ -68,15 +72,25 @@ export async function POST(req: NextRequest) {
       paidInitialCharges.repaired += invoicesResult.repaired;
       paidInitialCharges.noop += invoicesResult.noop;
       paidInitialCharges.failed += invoicesResult.failed;
+    }
 
-      const kickoffResult = await reconcileMissingKickoffTasks({
-        space,
-        limit: RECONCILIATION_BATCH_LIMIT,
-      });
-      missingKickoffTasks.scanned += kickoffResult.scanned;
-      missingKickoffTasks.repaired += kickoffResult.repaired;
-      missingKickoffTasks.noop += kickoffResult.noop;
-      missingKickoffTasks.failed += kickoffResult.failed;
+    // Multi-tenant (correção pós-#294, item 10) — SOMENTE o reconciliador de
+    // Kickoff itera tenants ativos; os dois de cima continuam assumindo o
+    // tenant único padrão de propósito (débito pré-existente e generalizado,
+    // fora de escopo deste PR — ver comentário em `listActiveTenantIds`).
+    const activeTenantIds = await listActiveTenantIds();
+    for (const tenantId of activeTenantIds) {
+      for (const space of SPACE_IDS) {
+        const kickoffResult = await reconcileMissingKickoffTasks({
+          tenantId,
+          space,
+          limit: RECONCILIATION_BATCH_LIMIT,
+        });
+        missingKickoffTasks.scanned += kickoffResult.scanned;
+        missingKickoffTasks.repaired += kickoffResult.repaired;
+        missingKickoffTasks.noop += kickoffResult.noop;
+        missingKickoffTasks.failed += kickoffResult.failed;
+      }
     }
 
     return NextResponse.json({

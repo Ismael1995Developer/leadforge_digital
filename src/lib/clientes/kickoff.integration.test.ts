@@ -229,7 +229,7 @@ describe("ensureKickoffTask — PR11 (idempotência, concorrência, fail-closed)
     expect(realKickoff).toBeDefined();
   });
 
-  it("origens diferentes (contract e proposal) pro MESMO Client: cada uma tem seu próprio Kickoff (nunca 'um só Kickoff por Client' bloqueia a segunda origem)", async () => {
+  it("origens diferentes (contract e depois proposal) pro MESMO Client: regra de negócio final é 1 Kickoff INICIAL por Client, não 1 por origem (correção pós-#294, item 5) — a segunda origem NUNCA cria um segundo Kickoff", async () => {
     const client = await createTestClient();
     const contract = await createTestContract(client.id);
     const deal = await createTestDeal(client.id);
@@ -247,23 +247,29 @@ describe("ensureKickoffTask — PR11 (idempotência, concorrência, fail-closed)
       },
     });
 
-    await ensureKickoffTask({
+    const first = await ensureKickoffTask({
       tenantId: TENANT_ID,
       space: SPACE,
       clientId: client.id,
       dealId: null,
       origin: { kind: "contract", contractId: contract.id, proposalId: null },
     });
-    await ensureKickoffTask({
+    const second = await ensureKickoffTask({
       tenantId: TENANT_ID,
       space: SPACE,
       clientId: client.id,
       dealId: deal.id,
       origin: { kind: "proposal", proposalId: proposal.id },
     });
+    expect(first.kind).toBe("created");
+    expect(second.kind).toBe("existing");
 
+    // Continua exatamente 1 — a Task criada pela primeira origem (contract)
+    // preserva seu contractId real, nunca é sobrescrita pela segunda.
     const tasks = await findKickoffTasks(client.id);
-    expect(tasks).toHaveLength(2);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].contractId).toBe(contract.id);
+    expect(tasks[0].proposalId).toBeNull();
 
     await prisma.proposal.delete({ where: { id: proposal.id } });
   });
@@ -315,6 +321,85 @@ describe("ensureKickoffTask — PR11 (idempotência, concorrência, fail-closed)
     const tasks = await findKickoffTasks(client.id);
     expect(tasks).toHaveLength(1);
     expect(tasks[0].dealId).toBeNull();
+  });
+
+  it("Task de outro TENANT com o mesmo clientId e origem estruturada NÃO bloqueia o Kickoff local (idempotência cross-tenant, correção pós-#294 item 4)", async () => {
+    const client = await createTestClient();
+    const contract = await createTestContract(client.id);
+
+    // Dado inconsistente de propósito (nunca deveria existir na prática,
+    // mas `idempotencyWhere` precisa escopar por tenant mesmo assim):
+    // mesma clientId, MEETING, com origem estruturada, tenant DIFERENTE.
+    await prisma.task.create({
+      data: {
+        tenantId: "tenant-B",
+        space: SPACE,
+        title: "Kickoff de outro tenant (dado inconsistente)",
+        type: "MEETING",
+        priority: "MEDIUM",
+        status: "BACKLOG",
+        clientId: client.id,
+        contractId: "contract-de-outro-tenant",
+      },
+    });
+
+    const outcome = await ensureKickoffTask({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      clientId: client.id,
+      dealId: null,
+      origin: { kind: "contract", contractId: contract.id, proposalId: null },
+    });
+    expect(outcome.kind).toBe("created");
+
+    const localTasks = await prisma.task.findMany({
+      where: {
+        clientId: client.id,
+        tenantId: TENANT_ID,
+        type: "MEETING",
+        deletedAt: null,
+      },
+    });
+    expect(localTasks).toHaveLength(1);
+    expect(localTasks[0].contractId).toBe(contract.id);
+  });
+
+  it("Task de outro SPACE com o mesmo clientId e origem estruturada NÃO bloqueia o Kickoff local (idempotência cross-space, correção pós-#294 item 4)", async () => {
+    const client = await createTestClient();
+    const contract = await createTestContract(client.id);
+
+    await prisma.task.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "solar",
+        title: "Kickoff de outro espaço (dado inconsistente)",
+        type: "MEETING",
+        priority: "MEDIUM",
+        status: "BACKLOG",
+        clientId: client.id,
+        contractId: "contract-de-outro-espaco",
+      },
+    });
+
+    const outcome = await ensureKickoffTask({
+      tenantId: TENANT_ID,
+      space: SPACE,
+      clientId: client.id,
+      dealId: null,
+      origin: { kind: "contract", contractId: contract.id, proposalId: null },
+    });
+    expect(outcome.kind).toBe("created");
+
+    const localTasks = await prisma.task.findMany({
+      where: {
+        clientId: client.id,
+        space: SPACE,
+        type: "MEETING",
+        deletedAt: null,
+      },
+    });
+    expect(localTasks).toHaveLength(1);
+    expect(localTasks[0].contractId).toBe(contract.id);
   });
 
   it("dealId fora do tenant/space (nunca deveria acontecer hoje, mas é defesa em profundidade): a Task NUNCA grava esse dealId cru, fica client-only", async () => {

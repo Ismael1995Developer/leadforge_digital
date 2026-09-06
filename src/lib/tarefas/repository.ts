@@ -146,14 +146,22 @@ async function attachContactNames(tasks: TaskDTO[]): Promise<TaskDTO[]> {
 }
 
 /** Resolve `dealTitle` em lote (PR11 — mesmo padrão de `attachContactNames`;
- *  `Task.dealId` é soft-FK, sem `@relation`, então nunca vem de um `include`). */
-async function attachDealTitles(tasks: TaskDTO[]): Promise<TaskDTO[]> {
+ *  `Task.dealId` é soft-FK, sem `@relation`, então nunca vem de um `include`).
+ *  Escopado por tenant/space (correção pós-#294, item 12): sem isso, um
+ *  `dealId` inconsistente apontando pra um Deal de outro tenant/espaço
+ *  vazaria o título dele — mesmo princípio de defesa em profundidade já
+ *  aplicado em `ensureKickoffTask` pro próprio `dealId`. */
+async function attachDealTitles(
+  tasks: TaskDTO[],
+  tenantId: string,
+  space: string,
+): Promise<TaskDTO[]> {
   const dealIds = [
     ...new Set(tasks.map((t) => t.dealId).filter(Boolean)),
   ] as string[];
   if (dealIds.length === 0) return tasks;
   const deals = await prisma.deal.findMany({
-    where: { id: { in: dealIds } },
+    where: { id: { in: dealIds }, tenantId, space, deletedAt: null },
     select: { id: true, title: true },
   });
   const titleById = new Map(deals.map((d) => [d.id, d.title]));
@@ -374,6 +382,8 @@ export async function getBoard(
     await attachContactNames(
       await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
     ),
+    tenantId,
+    space.id,
   );
   for (const row of enriched) board[row.status]?.push(row);
   return board;
@@ -394,6 +404,8 @@ export async function getTask(
     await attachContactNames(
       await attachRoleAndDependencyInfo([toTaskDTO(t)], getSpace(space)),
     ),
+    tenantId,
+    space,
   );
   return enriched;
 }
@@ -676,11 +688,16 @@ export async function createTask(
     >,
   userId?: string,
   spaceOverride?: SpaceId,
+  /** Tenant autoritativo já resolvido pelo chamador (PR11 — webhook/cron/
+   *  aceite público não têm sessão pra `getCurrentTenantId()` resolver
+   *  corretamente). Ausente = comportamento idêntico a antes (resolve pela
+   *  sessão/fallback), nenhum callsite existente é afetado. */
+  tenantOverride?: string,
 ): Promise<TaskDTO> {
   const space = spaceOverride
     ? getSpace(spaceOverride)
     : await getActiveSpace();
-  const tenantId = await getCurrentTenantId();
+  const tenantId = tenantOverride ?? (await getCurrentTenantId());
   await assertAssigneeInSpace(input.assigneeId, space.id);
   await assertClientInSpace(input.clientId, tenantId, space.id);
   const status = input.status ?? space.board.defaultStatus;

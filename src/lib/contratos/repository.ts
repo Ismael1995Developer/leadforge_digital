@@ -881,34 +881,10 @@ export async function signContractByShareToken(
     metadata: { signedAt: signed.signedAt },
   });
 
-  // Ativação automática (§17-19): gera serviços contratados + tarefas a
-  // partir dos templates de execução. Nunca bloqueia a assinatura — o
-  // cliente já assinou, um template ausente/erro num serviço específico
-  // não pode desfazer isso (mesmo princípio do hook de auto-geração de
-  // contrato na Fase 8: a ação do cliente sempre se completa).
-  //
-  // ORDEM IMPORTA (PR11): precisa rodar ANTES de
-  // `promoteClientOnContractSignature`. A idempotência de
-  // `activateClientFromContract` é "existe QUALQUER Task com este
-  // contractId?" — e a Task de Kickoff (criada dentro de
-  // `promoteClientOnContractSignature`, ver abaixo) também carrega
-  // `contractId` como origem/rastreabilidade. Se o Kickoff nascesse
-  // primeiro, `activateClientFromContract` veria essa Task e concluiria
-  // (errado) que o contrato já foi ativado, pulando a geração real dos
-  // serviços/tarefas do ActivityTemplate.
-  try {
-    await activateClientFromContract(signed, space);
-  } catch (err) {
-    console.error(
-      `[contratos] Falha na ativação automática do contrato ${signed.id}:`,
-      err,
-    );
-  }
-
   // Client Activation (Fase 9-PR2): assinatura do recorrente ativa o Client —
-  // ACCEPTED não ativa mais (ver handleProposalAccepted). Best-effort, mesmo
-  // princípio do bloco acima: um contrato já assinado nunca é desfeito por
-  // causa de um efeito colateral que falhou.
+  // ACCEPTED não ativa mais (ver handleProposalAccepted). Best-effort: um
+  // contrato já assinado nunca é desfeito por causa de um efeito colateral
+  // que falhou.
   try {
     await promoteClientOnContractSignature(signed, space);
   } catch (err) {
@@ -936,6 +912,25 @@ export async function signContractByShareToken(
     } catch {
       // logCritical não pode propagar — a assinatura já aconteceu.
     }
+  }
+
+  // Ativação automática (§17-19): gera serviços contratados + tarefas a
+  // partir dos templates de execução. Nunca bloqueia a assinatura — o
+  // cliente já assinou, um template ausente/erro num serviço específico
+  // não pode desfazer isso (mesmo princípio do hook de auto-geração de
+  // contrato na Fase 8: a ação do cliente sempre se completa). Ordem
+  // restaurada (correção pós-#294, item 2): o guard de
+  // `activateClientFromContract` agora exclui `type: "MEETING"` (item 1),
+  // então a Task de Kickoff (criada acima, dentro de
+  // `promoteClientOnContractSignature`) nunca é confundida com prova de
+  // ativação operacional — a ordem entre os dois deixou de importar.
+  try {
+    await activateClientFromContract(signed, space);
+  } catch (err) {
+    console.error(
+      `[contratos] Falha na ativação automática do contrato ${signed.id}:`,
+      err,
+    );
   }
 
   // Só agora a cobrança pode existir. Mesmo princípio da ativação: uma falha
@@ -1256,7 +1251,12 @@ export async function promoteClientOnContractSignature(
     // eventos de ativação precisam de um Kickoff — eventos antigos (sem o
     // marcador) são ignorados de propósito, nunca reparados retroativamente
     // por adivinhação de corte de data.
+    // tenantId explícito (correção pós-#294, item 8): o aceite público
+    // (assinatura via link, sem sessão) não pode depender de
+    // `logCommercialEvent` resolver `getCurrentTenantId()` sozinho — o
+    // Contract já tem o tenant autoritativo em mãos.
     await logCommercialEvent({
+      tenantId: contract.tenantId,
       space,
       type: "contract.client_activated",
       message: "Cliente alterado para Ativo (contrato assinado).",
@@ -1331,15 +1331,30 @@ export async function promoteClientOnContractSignature(
  * usado na composição de cláusulas), cria um ContractedService por serviço
  * (idempotente) e gera as Tasks a partir dos ActivityTemplate de cada
  * serviço. Idempotente no nível do contrato inteiro: se já existe QUALQUER
- * Task com este `contractId`, não reprocessa (mesmo princípio de
- * syncProposalInvoice em propostas/repository.ts).
+ * Task OPERACIONAL (gerada por `ActivityTemplate`) com este `contractId`,
+ * não reprocessa (mesmo princípio de syncProposalInvoice em
+ * propostas/repository.ts).
+ *
+ * Correção pós-#294 (item 1, P1): a Task de Kickoff (PR11,
+ * `ensureKickoffTask`, `type: "MEETING"`) também carrega `contractId` como
+ * origem/rastreabilidade — mas ela NÃO é prova de que a ativação
+ * operacional (`ContractedService` + Tasks do `ActivityTemplate`) já
+ * aconteceu. `ActivityTemplate` sempre gera Task com `type` default
+ * (`TASK`), nunca `MEETING` — por isso o guard exclui `type: "MEETING"`
+ * explicitamente, em vez de continuar tratando "existe qualquer Task com
+ * este contractId" como prova de ativação completa.
  */
 export async function activateClientFromContract(
   contract: ContractDTO,
   spaceOverride?: SpaceId,
 ): Promise<void> {
   const alreadyActivated = await prisma.task.findFirst({
-    where: { contractId: contract.id, deletedAt: null },
+    where: {
+      contractId: contract.id,
+      tenantId: contract.tenantId,
+      type: { not: "MEETING" },
+      deletedAt: null,
+    },
     select: { id: true },
   });
   if (alreadyActivated) return;
@@ -1511,8 +1526,19 @@ export async function activateServicesForPaidProposal(
         proposalId,
       );
 
+      // Correção pós-#294 (item 1, P1): exclui `type: "MEETING"` do guard —
+      // a Task de Kickoff (PR11, `ensureKickoffTask`) também carrega
+      // `proposalId` como origem/rastreabilidade, mas não é prova de que a
+      // liberação operacional (`ContractedService` + Tasks do
+      // `ActivityTemplate`, sempre `type` default `TASK`) já aconteceu.
       const alreadyActivated = await tx.task.findFirst({
-        where: { proposalId, deletedAt: null },
+        where: {
+          proposalId,
+          tenantId: TENANT_ID,
+          space,
+          type: { not: "MEETING" },
+          deletedAt: null,
+        },
         select: { id: true },
       });
       if (alreadyActivated) return;

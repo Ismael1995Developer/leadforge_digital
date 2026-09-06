@@ -83,7 +83,7 @@ describe("applyWonTransitionSideEffects", () => {
     );
   });
 
-  it("repassa proposalId (quando o chamador tem) no metadata do evento — âncora que a reconciliação usa pra reconstruir a origem do Kickoff", async () => {
+  it("repassa proposalId (quando o chamador tem) no campo PRÓPRIO do evento (nunca dentro de metadata, correção pós-#294 item 9) — âncora que a reconciliação usa pra reconstruir a origem do Kickoff", async () => {
     updateMany.mockResolvedValue({ count: 1 });
 
     await applyWonTransitionSideEffects(
@@ -93,16 +93,13 @@ describe("applyWonTransitionSideEffects", () => {
     expect(logEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "deal.client_activated",
-        metadata: {
-          kickoffRequired: true,
-          kickoffVersion: 1,
-          proposalId: "proposal-1",
-        },
+        proposalId: "proposal-1",
+        metadata: { kickoffRequired: true, kickoffVersion: 1 },
       }),
     );
   });
 
-  it("sem proposalId, o metadata do evento não ganha o campo (nunca grava proposalId undefined/null)", async () => {
+  it("sem proposalId, o campo do evento fica undefined (nunca grava um valor inventado)", async () => {
     updateMany.mockResolvedValue({ count: 1 });
 
     await applyWonTransitionSideEffects(baseParams());
@@ -110,6 +107,7 @@ describe("applyWonTransitionSideEffects", () => {
     expect(logEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "deal.client_activated",
+        proposalId: undefined,
         metadata: { kickoffRequired: true, kickoffVersion: 1 },
       }),
     );

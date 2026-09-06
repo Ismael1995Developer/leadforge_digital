@@ -380,6 +380,42 @@ export async function afterInvoiceSettled(
     throw err;
   }
 
+  // Financial gate do Deal (Fase 9-PR2): irmã do bloco de liberação de
+  // serviço avulso abaixo — esta precisa rodar pra QUALQUER proposta
+  // (avulso e recorrente), já que é o RECURRING_FEE que carrega
+  // `isInitialCharge` no caso recorrente. Mesmo princípio de "nunca reverte
+  // a baixa": erro aqui não desfaz a fatura já paga. Ordem restaurada
+  // (correção pós-#294, item 2): o guard de `activateServicesForPaidProposal`
+  // agora exclui `type: "MEETING"` (item 1), então a Task de Kickoff (criada
+  // aqui dentro, via `markDealWon`) nunca é confundida com prova de
+  // liberação operacional — a ordem entre os dois deixou de importar.
+  if (inv.proposalId) {
+    try {
+      await advanceDealAfterInitialChargeSettled({
+        proposalId: inv.proposalId,
+        tenantId: inv.tenantId,
+        space: inv.space,
+      });
+    } catch (err) {
+      console.error(
+        `[cobranca] Falha ao avançar o Deal da proposta ${inv.proposalId}:`,
+        err,
+      );
+      try {
+        await logCritical({
+          scope: "pagamentos",
+          action: "deal-advance",
+          error: err,
+          message: `Fatura ${inv.id} liquidada, mas o Deal da proposta ${inv.proposalId} não pôde ser avançado.`,
+          space: isSpaceId(inv.space) ? inv.space : undefined,
+          metadata: { invoiceId: inv.id, proposalId: inv.proposalId },
+        });
+      } catch {
+        // logCritical não pode propagar — a baixa já aconteceu.
+      }
+    }
+  }
+
   // Liberação do serviço avulso: a fatura veio de uma proposta SEM
   // recorrência (não tem contrato) e foi paga dentro da validade de 24h →
   // libera o serviço e cria as tarefas de atividade dos responsáveis. Fora
@@ -387,17 +423,6 @@ export async function afterInvoiceSettled(
   // reenvia uma nova). Recorrente/híbrido não passam por aqui: são
   // liberados na assinatura do contrato. Silencioso: erro na liberação não
   // pode reverter a baixa da fatura.
-  //
-  // ORDEM IMPORTA (PR11): precisa rodar ANTES do "financial gate do Deal"
-  // abaixo. A idempotência de `activateServicesForPaidProposal` é "existe
-  // QUALQUER Task com este proposalId?" — e a Task de Kickoff (criada
-  // best-effort dentro de `advanceDealAfterInitialChargeSettled` → `markDealWon`,
-  // ver abaixo) também carrega `proposalId` como origem/rastreabilidade.
-  // Se o Kickoff nascesse primeiro, `activateServicesForPaidProposal`
-  // veria essa Task e concluiria (errado) que a proposta avulsa já foi
-  // ativada, pulando a geração real dos serviços/tarefas do
-  // ActivityTemplate — mesmo cuidado de ordem já aplicado em
-  // `signContractByShareToken` (contratos/repository.ts).
   if (inv.proposalId && isSpaceId(inv.space) && paidAt <= inv.dueDate) {
     try {
       const proposal = await getProposal(inv.proposalId, inv.space);
@@ -434,40 +459,6 @@ export async function afterInvoiceSettled(
       } catch {
         // logCritical não deveria lançar — se lançar, também não pode
         // propagar (mesma regra do catch acima).
-      }
-    }
-  }
-
-  // Financial gate do Deal (Fase 9-PR2): irmã e INCONDICIONAL do bloco de
-  // liberação de serviço avulso acima — aquele é só
-  // `!hasAnyRecurringItem`+prazo de 24h; esta precisa rodar pra QUALQUER
-  // proposta (avulso e recorrente), já que é o RECURRING_FEE que carrega
-  // `isInitialCharge` no caso recorrente. Mesmo princípio de "nunca reverte a
-  // baixa": erro aqui não desfaz a fatura já paga. Roda DEPOIS do bloco
-  // acima de propósito (PR11, ver comentário lá).
-  if (inv.proposalId) {
-    try {
-      await advanceDealAfterInitialChargeSettled({
-        proposalId: inv.proposalId,
-        tenantId: inv.tenantId,
-        space: inv.space,
-      });
-    } catch (err) {
-      console.error(
-        `[cobranca] Falha ao avançar o Deal da proposta ${inv.proposalId}:`,
-        err,
-      );
-      try {
-        await logCritical({
-          scope: "pagamentos",
-          action: "deal-advance",
-          error: err,
-          message: `Fatura ${inv.id} liquidada, mas o Deal da proposta ${inv.proposalId} não pôde ser avançado.`,
-          space: isSpaceId(inv.space) ? inv.space : undefined,
-          metadata: { invoiceId: inv.id, proposalId: inv.proposalId },
-        });
-      } catch {
-        // logCritical não pode propagar — a baixa já aconteceu.
       }
     }
   }

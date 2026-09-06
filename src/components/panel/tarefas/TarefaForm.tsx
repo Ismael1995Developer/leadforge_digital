@@ -55,7 +55,7 @@ import { LancarHorasModal } from "./LancarHorasModal";
 import { getSpace } from "@/lib/spaces/config";
 import type { KanbanColumn, SpaceAccent, SpaceId } from "@/lib/spaces/config";
 import { StartMeetingModal } from "@/components/panel/reunioes/StartMeetingModal";
-import type { MeetingTemplateDTO } from "@/lib/reunioes/types";
+import type { MeetingDTO, MeetingTemplateDTO } from "@/lib/reunioes/types";
 
 interface ClientOption {
   id: string;
@@ -177,6 +177,18 @@ interface TarefaFormProps {
   accent?: SpaceAccent;
   onSuccess: (task: TaskDTO) => void;
   onCancel: () => void;
+  /** "Iniciar Kickoff" (PR11, correção pós-#294 item 14): chamado depois
+   *  que a Meeting é criada com sucesso, SEMPRE (independente do sucesso
+   *  da conclusão automática da Task de agendamento) — quem chama decide
+   *  como abrir a sala (`MeetingRoomModal`). Precisa viver no componente
+   *  PAI (ex.: `TarefasBoard`), nunca em estado local deste form: o
+   *  próprio `onSuccess` acima pode desmontar este componente ANTES desta
+   *  chamada acontecer (a Task concluiu, o modal de edição fechou), e a
+   *  sala precisa continuar aberta/rodando mesmo assim. */
+  onKickoffMeetingStarted?: (
+    meeting: MeetingDTO,
+    template: MeetingTemplateDTO | undefined,
+  ) => void;
 }
 
 const DEFAULT_ACCENT: SpaceAccent = {
@@ -209,6 +221,7 @@ export function TarefaForm({
   accent = DEFAULT_ACCENT,
   onSuccess,
   onCancel,
+  onKickoffMeetingStarted,
 }: TarefaFormProps) {
   const isEdit = Boolean(initial);
   // Somente-leitura após concluída é regra do MyFamily (Integridade da
@@ -534,35 +547,61 @@ export function TarefaForm({
   };
 
   /**
-   * Ao suceder o início da Meeting, conclui a Task de agendamento no MESMO
-   * gesto (auditoria PR11 §11) — chamada separada e sequencial, nunca dentro
-   * da mesma transação da Meeting (que já commitou). Se a Meeting foi
-   * criada mas esta conclusão falhar, NUNCA desfaz a Meeting nem tenta
-   * iniciar uma segunda: só avisa e deixa a conclusão manual (botão
-   * "Concluir tarefa" continua disponível).
+   * Ao suceder o início da Meeting (correção pós-#294, item 14): 1) trava
+   * o botão IMEDIATAMENTE — nunca inicia uma 2ª Meeting pra mesma Task,
+   * mesmo que a sala não abra ou a conclusão falhe; 2) tenta concluir a
+   * Task de agendamento no MESMO gesto (auditoria PR11 §11) — chamada
+   * separada e sequencial, nunca dentro da mesma transação da Meeting (que
+   * já commitou); 3) INDEPENDENTE do resultado da conclusão, abre a sala
+   * da Meeting via `onKickoffMeetingStarted` (item 14) — o callback vive
+   * no componente pai porque `onSuccess` (passo 2, se bem-sucedido) pode
+   * desmontar ESTE componente antes do passo 3 rodar, e a sala precisa
+   * continuar existindo mesmo assim. Se a conclusão falhar, NUNCA desfaz a
+   * Meeting: só avisa e deixa a conclusão manual disponível ("Concluir
+   * tarefa").
    */
-  const handleKickoffMeetingStarted = async () => {
+  const handleKickoffMeetingStarted = async (meetingId: string) => {
     setShowKickoffMeeting(false);
-    if (!initial?.id) return;
-    if (!doneStatuses?.length) return;
-    try {
-      const res = await fetch(`/api/painel/tarefas/${initial.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: doneStatuses[0] }),
-      });
-      if (res.status === 409) {
-        onSuccess(initial);
-        return;
+    setKickoffLocked(true);
+
+    if (initial?.id && doneStatuses?.length) {
+      try {
+        const res = await fetch(`/api/painel/tarefas/${initial.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: doneStatuses[0] }),
+        });
+        if (res.status === 409) {
+          onSuccess(initial);
+        } else if (!res.ok) {
+          throw new Error("falha ao concluir a tarefa de kickoff");
+        } else {
+          const json = await res.json();
+          onSuccess(json.task);
+        }
+      } catch {
+        setKickoffWarning(
+          "Kickoff iniciado, mas a tarefa de agendamento não foi concluída automaticamente.",
+        );
       }
-      if (!res.ok) throw new Error("falha ao concluir a tarefa de kickoff");
-      const json = await res.json();
-      onSuccess(json.task);
-    } catch {
-      setKickoffWarning(
-        "Kickoff iniciado, mas a tarefa de agendamento não foi concluída automaticamente.",
-      );
-      setKickoffLocked(true);
+    }
+
+    if (onKickoffMeetingStarted) {
+      try {
+        const res = await fetch(`/api/painel/reunioes/${meetingId}`);
+        if (res.ok) {
+          const json = await res.json();
+          const meeting = json.meeting as MeetingDTO;
+          const template = kickoffTemplates?.find(
+            (t) => t.ref === meeting.templateRef,
+          );
+          onKickoffMeetingStarted(meeting, template);
+        }
+      } catch {
+        // Sala não abriu automaticamente — a Meeting já existe/está
+        // rodando no backend independente disso; o operador ainda
+        // consegue abri-la manualmente pela aba Reuniões.
+      }
     }
   };
 
@@ -1358,7 +1397,11 @@ export function TarefaForm({
             onCancel={() => setShowKickoffMeeting(false)}
             onStarted={handleKickoffMeetingStarted}
             initialTemplateRef="cliente"
-            initialTitle={initial?.title}
+            initialTitle={
+              initial?.clientName
+                ? `Kickoff — ${initial.clientName}`
+                : "Kickoff"
+            }
             initialClientId={initial?.clientId ?? undefined}
             initialClientLabel={initial?.clientName ?? undefined}
             initialDealId={initial?.dealId ?? undefined}

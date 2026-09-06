@@ -84,29 +84,46 @@ function jsonResponse(body: unknown, ok = true, status = 200) {
   return { ok, status, json: async () => body };
 }
 
+const TEMPLATES_RESPONSE = {
+  templates: [
+    {
+      ref: "cliente",
+      name: "Reunião com Cliente / Kickoff",
+      questions: [],
+      defaultItems: [],
+      builtin: true,
+    },
+  ],
+};
+
+const FULL_MEETING = {
+  id: "meeting-1",
+  title: "Kickoff — Acme Ltda",
+  templateRef: "cliente",
+  taskId: "anchor-task-1",
+  status: "IN_PROGRESS",
+};
+
+function defaultFetchImpl(url: string) {
+  if (url === "/api/painel/reunioes/templates") {
+    return jsonResponse(TEMPLATES_RESPONSE);
+  }
+  if (url === "/api/painel/reunioes") {
+    return jsonResponse({ meeting: { id: "meeting-1" } });
+  }
+  if (url === "/api/painel/reunioes/meeting-1") {
+    return jsonResponse({ meeting: FULL_MEETING });
+  }
+  if (url === "/api/painel/tarefas/task-1") {
+    return jsonResponse({ task: makeInitial({ status: "DONE" }) });
+  }
+  return jsonResponse({});
+}
+
 beforeEach(() => {
-  fetchMock = vi.fn().mockImplementation(async (url: string) => {
-    if (url === "/api/painel/reunioes/templates") {
-      return jsonResponse({
-        templates: [
-          {
-            ref: "cliente",
-            name: "Reunião com Cliente / Kickoff",
-            questions: [],
-            defaultItems: [],
-            builtin: true,
-          },
-        ],
-      });
-    }
-    if (url === "/api/painel/reunioes") {
-      return jsonResponse({ meeting: { id: "meeting-1" } });
-    }
-    if (url === "/api/painel/tarefas/task-1") {
-      return jsonResponse({ task: makeInitial({ status: "DONE" }) });
-    }
-    return jsonResponse({});
-  });
+  fetchMock = vi
+    .fn()
+    .mockImplementation(async (url: string) => defaultFetchImpl(url));
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -189,7 +206,7 @@ describe("TarefaForm — botão 'Iniciar Kickoff' (PR11)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("clique abre o StartMeetingModal pré-preenchido (templateRef cliente, título/cliente/negócio da própria Task)", async () => {
+  it("clique abre o StartMeetingModal pré-preenchido (templateRef cliente, título 'Kickoff — Cliente' — nunca o título da Task — e cliente/negócio da própria Task)", async () => {
     render(
       <TarefaForm
         initial={makeInitial()}
@@ -209,18 +226,20 @@ describe("TarefaForm — botão 'Iniciar Kickoff' (PR11)", () => {
         screen.getByRole("heading", { name: "Iniciar reunião" }),
       ).toBeInTheDocument(),
     );
-    // "Agendar Kickoff — Acme Ltda" aparece 2x (Título da Task no formulário
-    // de fundo + Título pré-preenchido no modal da Meeting) — a presença
-    // dos dois confirma o pré-preenchimento sem depender de qual é qual.
+    // Título da Task de agendamento ("Agendar Kickoff — Acme Ltda") continua
+    // só no formulário de fundo; o título da Meeting (correção pós-#294,
+    // item 15) é derivado de clientName, nunca o título bruto da Task.
     expect(
       screen.getAllByDisplayValue("Agendar Kickoff — Acme Ltda"),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
+    expect(screen.getByDisplayValue("Kickoff — Acme Ltda")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Acme Ltda")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Negócio Acme")).toBeInTheDocument();
   });
 
-  it("ao iniciar a Meeting com sucesso, conclui a Task no mesmo gesto (PATCH status=DONE) e fecha o formulário", async () => {
+  it("ao iniciar a Meeting com sucesso, conclui a Task no mesmo gesto (PATCH status=DONE), fecha o formulário E abre a MeetingRoom (correção pós-#294, item 14)", async () => {
     const onSuccess = vi.fn();
+    const onKickoffMeetingStarted = vi.fn();
     render(
       <TarefaForm
         initial={makeInitial()}
@@ -230,6 +249,7 @@ describe("TarefaForm — botão 'Iniciar Kickoff' (PR11)", () => {
         showClients
         onSuccess={onSuccess}
         onCancel={vi.fn()}
+        onKickoffMeetingStarted={onKickoffMeetingStarted}
       />,
     );
 
@@ -255,33 +275,28 @@ describe("TarefaForm — botão 'Iniciar Kickoff' (PR11)", () => {
     expect(onSuccess).toHaveBeenCalledWith(
       expect.objectContaining({ status: "DONE" }),
     );
+
+    // Independente do onSuccess já ter fechado o formulário, a sala da
+    // Meeting é aberta via callback do componente pai (item 14) — nunca
+    // dependeria de estado local que teria sido desmontado junto.
+    await waitFor(() =>
+      expect(onKickoffMeetingStarted).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "meeting-1", templateRef: "cliente" }),
+        expect.objectContaining({ ref: "cliente" }),
+      ),
+    );
   });
 
-  it("Meeting inicia mas a conclusão automática falha: mostra o aviso exato, nunca desfaz a Meeting, trava novos cliques", async () => {
+  it("Meeting inicia mas a conclusão automática falha: mostra o aviso exato, nunca desfaz a Meeting, ABRE a MeetingRoom mesmo assim, trava novos cliques", async () => {
     fetchMock = vi.fn().mockImplementation(async (url: string) => {
-      if (url === "/api/painel/reunioes/templates") {
-        return jsonResponse({
-          templates: [
-            {
-              ref: "cliente",
-              name: "Reunião com Cliente / Kickoff",
-              questions: [],
-              defaultItems: [],
-              builtin: true,
-            },
-          ],
-        });
-      }
-      if (url === "/api/painel/reunioes") {
-        return jsonResponse({ meeting: { id: "meeting-1" } });
-      }
       if (url === "/api/painel/tarefas/task-1") {
         return jsonResponse({ error: "falha simulada" }, false, 500);
       }
-      return jsonResponse({});
+      return defaultFetchImpl(url);
     });
     vi.stubGlobal("fetch", fetchMock);
     const onSuccess = vi.fn();
+    const onKickoffMeetingStarted = vi.fn();
 
     render(
       <TarefaForm
@@ -292,6 +307,7 @@ describe("TarefaForm — botão 'Iniciar Kickoff' (PR11)", () => {
         showClients
         onSuccess={onSuccess}
         onCancel={vi.fn()}
+        onKickoffMeetingStarted={onKickoffMeetingStarted}
       />,
     );
 
@@ -312,6 +328,11 @@ describe("TarefaForm — botão 'Iniciar Kickoff' (PR11)", () => {
     );
     // Nunca desfaz/reverte a Meeting nem fecha o formulário via onSuccess.
     expect(onSuccess).not.toHaveBeenCalled();
+    // Item 14 — a sala abre INDEPENDENTE da conclusão da Task ter falhado.
+    expect(onKickoffMeetingStarted).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "meeting-1" }),
+      expect.anything(),
+    );
     // O botão "Iniciar Kickoff" fica desabilitado pelo resto da sessão —
     // nunca tenta iniciar uma segunda Meeting pra mesma Task.
     expect(
@@ -321,5 +342,18 @@ describe("TarefaForm — botão 'Iniciar Kickoff' (PR11)", () => {
     expect(
       screen.getByRole("button", { name: "Concluir tarefa" }),
     ).toBeInTheDocument();
+
+    // Nenhum segundo start: o botão travado não reabre o modal nem chama a
+    // rota de criação de Meeting de novo.
+    const meetingPostCallsBefore = fetchMock.mock.calls.filter(
+      ([url, opts]) =>
+        url === "/api/painel/reunioes" && opts?.method === "POST",
+    ).length;
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar Kickoff" }));
+    const meetingPostCallsAfter = fetchMock.mock.calls.filter(
+      ([url, opts]) =>
+        url === "/api/painel/reunioes" && opts?.method === "POST",
+    ).length;
+    expect(meetingPostCallsAfter).toBe(meetingPostCallsBefore);
   });
 });

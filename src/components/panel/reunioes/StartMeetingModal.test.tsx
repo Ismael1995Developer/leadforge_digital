@@ -323,4 +323,56 @@ describe("StartMeetingModal — contexto opcional Client/Deal (PR10)", () => {
     expect(body.clientId).toBe("cli_1");
     expect(body.dealId).toBeUndefined();
   });
+
+  it("valores iniciais (PR11, botão 'Iniciar Kickoff'): pré-preenche template/título/cliente/negócio e envia tudo no POST", async () => {
+    const templates: MeetingTemplateDTO[] = [
+      ...TEMPLATES,
+      {
+        ref: "cliente",
+        name: "Reunião com Cliente / Kickoff",
+        questions: [],
+        defaultItems: [],
+        builtin: true,
+      },
+    ];
+    fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === "/api/painel/reunioes") {
+        return jsonResponse({ meeting: { id: "m2" } });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onStarted = vi.fn();
+    render(
+      <StartMeetingModal
+        space={getSpace("marketing")}
+        templates={templates}
+        onCancel={vi.fn()}
+        onStarted={onStarted}
+        initialTemplateRef="cliente"
+        initialTitle="Kickoff — Acme Ltda"
+        initialClientId="cli_1"
+        initialClientLabel="Acme Ltda"
+        initialDealId="deal_1"
+        initialDealLabel="Negócio Acme"
+      />,
+    );
+
+    expect(screen.getByDisplayValue("Kickoff — Acme Ltda")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Acme Ltda")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Negócio Acme")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar reunião" }));
+
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("m2"));
+    const postCall = fetchMock.mock.calls.find(
+      (c) => c[0] === "/api/painel/reunioes",
+    );
+    expect(postCall).toBeDefined();
+    const body = JSON.parse(postCall![1].body);
+    expect(body.templateRef).toBe("cliente");
+    expect(body.title).toBe("Kickoff — Acme Ltda");
+    expect(body.clientId).toBe("cli_1");
+    expect(body.dealId).toBe("deal_1");
+  });
 });

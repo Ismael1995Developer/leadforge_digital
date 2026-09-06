@@ -36,6 +36,30 @@ export interface WonTransitionParams {
    *  atualização do Deal + qualquer reordenação de posição do Kanban). */
   dealOperations: Prisma.PrismaPromise<unknown>[];
   userId?: string;
+  /** Proposta cuja cobrança inicial liquidada causou esta transição pra WON
+   *  (PR11, opcional — só quem tem em mãos, `markDealWon`, repassa). Vai no
+   *  `metadata` de `deal.client_activated` pra a reconciliação
+   *  (`comercial/reconciliacao.ts`) conseguir reconstruir a MESMA origem
+   *  (`{kind:"proposal", proposalId}`) que o Kickoff ao vivo usaria — sem
+   *  isso, um evento antigo não teria como ancorar o reparo. */
+  proposalId?: string;
+}
+
+/**
+ * Retorno estruturado (PR11) — antes disto, o chamador precisava
+ * interpretar a POSIÇÃO de `Prisma.BatchPayload` dentro de um
+ * `unknown[]` pra saber se o Client realmente ativou (`results[results.
+ * length-1] as Prisma.BatchPayload`, frágil a qualquer mudança na ordem
+ * das `dealOperations`). `clientActivated` é a MESMA condição que já
+ * decide se `deal.client_activated` é logado — só exposta de forma
+ * nomeada e estável pro chamador decidir se dispara o Kickoff (PR11) sem
+ * reimplementar nem adivinhar.
+ */
+export interface WonTransitionResult {
+  /** Resultados das `dealOperations`, na mesma ordem em que foram
+   *  passadas — nunca inclui a atualização do Client (que é interna). */
+  results: unknown[];
+  clientActivated: boolean;
 }
 
 /**
@@ -46,7 +70,7 @@ export interface WonTransitionParams {
  */
 export async function applyWonTransitionSideEffects(
   params: WonTransitionParams,
-): Promise<unknown[]> {
+): Promise<WonTransitionResult> {
   const {
     tenantId,
     space,
@@ -55,6 +79,7 @@ export async function applyWonTransitionSideEffects(
     clientId,
     dealOperations,
     userId,
+    proposalId,
   } = params;
 
   if (!clientId) {
@@ -67,10 +92,10 @@ export async function applyWonTransitionSideEffects(
       dealId,
       userId,
     });
-    return results;
+    return { results, clientActivated: false };
   }
 
-  const results = await prisma.$transaction([
+  const allResults = await prisma.$transaction([
     ...dealOperations,
     prisma.client.updateMany({
       where: {
@@ -82,8 +107,15 @@ export async function applyWonTransitionSideEffects(
       data: { status: "ACTIVE" },
     }),
   ]);
-  const clientResult = results[results.length - 1] as Prisma.BatchPayload;
-  if (clientResult.count > 0) {
+  const results = allResults.slice(0, dealOperations.length);
+  const clientResult = allResults[allResults.length - 1] as Prisma.BatchPayload;
+  const clientActivated = clientResult.count > 0;
+  if (clientActivated) {
+    // metadata.kickoffRequired/kickoffVersion (PR11): mesmo marcador de
+    // `contract.client_activated` — ver comentário em
+    // contratos/repository.ts (`promoteClientOnContractSignature`).
+    // `proposalId`, quando disponível, é o que permite à reconciliação
+    // reconstruir a origem exata do Kickoff (ver comentário no campo acima).
     await logCommercialEvent({
       tenantId,
       space,
@@ -91,7 +123,10 @@ export async function applyWonTransitionSideEffects(
       message: "Cliente alterado de Lead para Ativo (negócio ganho).",
       dealId,
       userId,
+      metadata: proposalId
+        ? { kickoffRequired: true, kickoffVersion: 1, proposalId }
+        : { kickoffRequired: true, kickoffVersion: 1 },
     });
   }
-  return results;
+  return { results, clientActivated };
 }

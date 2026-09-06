@@ -72,11 +72,45 @@ describe("applyWonTransitionSideEffects", () => {
       },
       data: { status: "ACTIVE" },
     });
-    expect(results[0]).toBe(dealUpdateResult);
+    expect(results.results[0]).toBe(dealUpdateResult);
+    expect(results.clientActivated).toBe(true);
     expect(logEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "deal.client_activated",
         dealId: "deal-1",
+        metadata: { kickoffRequired: true, kickoffVersion: 1 },
+      }),
+    );
+  });
+
+  it("repassa proposalId (quando o chamador tem) no metadata do evento — âncora que a reconciliação usa pra reconstruir a origem do Kickoff", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+
+    await applyWonTransitionSideEffects(
+      baseParams({ proposalId: "proposal-1" }),
+    );
+
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "deal.client_activated",
+        metadata: {
+          kickoffRequired: true,
+          kickoffVersion: 1,
+          proposalId: "proposal-1",
+        },
+      }),
+    );
+  });
+
+  it("sem proposalId, o metadata do evento não ganha o campo (nunca grava proposalId undefined/null)", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+
+    await applyWonTransitionSideEffects(baseParams());
+
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "deal.client_activated",
+        metadata: { kickoffRequired: true, kickoffVersion: 1 },
       }),
     );
   });
@@ -95,14 +129,15 @@ describe("applyWonTransitionSideEffects", () => {
     );
   });
 
-  it("cliente já Ativo permanece Ativo — nenhuma linha afetada, nenhum evento de ativação", async () => {
+  it("cliente já Ativo permanece Ativo — nenhuma linha afetada, nenhum evento de ativação, clientActivated=false", async () => {
     // O `where` não bate com um cliente já ACTIVE — a query real devolveria
     // count: 0 sem levantar erro.
     updateMany.mockResolvedValue({ count: 0 });
 
-    await applyWonTransitionSideEffects(baseParams());
+    const result = await applyWonTransitionSideEffects(baseParams());
 
     expect(updateMany).toHaveBeenCalled();
+    expect(result.clientActivated).toBe(false);
     expect(logEvent).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "deal.client_activated" }),
     );
@@ -132,7 +167,8 @@ describe("applyWonTransitionSideEffects", () => {
     // Sem client update, a transação roda só com as operações do Deal.
     const [ops] = transaction.mock.calls[0] as [unknown[]];
     expect(ops).toHaveLength(1);
-    expect(results[0]).toBe(dealUpdateResult);
+    expect(results.results[0]).toBe(dealUpdateResult);
+    expect(results.clientActivated).toBe(false);
 
     expect(logEvent).toHaveBeenCalledWith(
       expect.objectContaining({

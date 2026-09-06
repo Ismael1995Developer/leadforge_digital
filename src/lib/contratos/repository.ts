@@ -32,6 +32,7 @@ import type { ProposalItem, ProposalPanelDTO } from "@/lib/propostas/types";
 import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
 import { getClient } from "@/lib/clientes/repository";
 import type { ClientDTO } from "@/lib/clientes/types";
+import { ensureKickoffTask } from "@/lib/clientes/kickoff";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { buildContractContent } from "./template";
 import { renderTemplate } from "./template-render";
@@ -880,9 +881,33 @@ export async function signContractByShareToken(
     metadata: { signedAt: signed.signedAt },
   });
 
+  // Ativação automática (§17-19): gera serviços contratados + tarefas a
+  // partir dos templates de execução. Nunca bloqueia a assinatura — o
+  // cliente já assinou, um template ausente/erro num serviço específico
+  // não pode desfazer isso (mesmo princípio do hook de auto-geração de
+  // contrato na Fase 8: a ação do cliente sempre se completa).
+  //
+  // ORDEM IMPORTA (PR11): precisa rodar ANTES de
+  // `promoteClientOnContractSignature`. A idempotência de
+  // `activateClientFromContract` é "existe QUALQUER Task com este
+  // contractId?" — e a Task de Kickoff (criada dentro de
+  // `promoteClientOnContractSignature`, ver abaixo) também carrega
+  // `contractId` como origem/rastreabilidade. Se o Kickoff nascesse
+  // primeiro, `activateClientFromContract` veria essa Task e concluiria
+  // (errado) que o contrato já foi ativado, pulando a geração real dos
+  // serviços/tarefas do ActivityTemplate.
+  try {
+    await activateClientFromContract(signed, space);
+  } catch (err) {
+    console.error(
+      `[contratos] Falha na ativação automática do contrato ${signed.id}:`,
+      err,
+    );
+  }
+
   // Client Activation (Fase 9-PR2): assinatura do recorrente ativa o Client —
   // ACCEPTED não ativa mais (ver handleProposalAccepted). Best-effort, mesmo
-  // princípio do bloco abaixo: um contrato já assinado nunca é desfeito por
+  // princípio do bloco acima: um contrato já assinado nunca é desfeito por
   // causa de um efeito colateral que falhou.
   try {
     await promoteClientOnContractSignature(signed, space);
@@ -911,20 +936,6 @@ export async function signContractByShareToken(
     } catch {
       // logCritical não pode propagar — a assinatura já aconteceu.
     }
-  }
-
-  // Ativação automática (§17-19): gera serviços contratados + tarefas a
-  // partir dos templates de execução. Nunca bloqueia a assinatura — o
-  // cliente já assinou, um template ausente/erro num serviço específico
-  // não pode desfazer isso (mesmo princípio do hook de auto-geração de
-  // contrato na Fase 8: a ação do cliente sempre se completa).
-  try {
-    await activateClientFromContract(signed, space);
-  } catch (err) {
-    console.error(
-      `[contratos] Falha na ativação automática do contrato ${signed.id}:`,
-      err,
-    );
   }
 
   // Só agora a cobrança pode existir. Mesmo princípio da ativação: uma falha
@@ -1240,13 +1251,77 @@ export async function promoteClientOnContractSignature(
     data: { status: "ACTIVE" },
   });
   if (result.count > 0) {
+    // metadata.kickoffRequired/kickoffVersion (PR11): marcador NÃO sensível
+    // que a reconciliação (comercial/reconciliacao.ts) usa pra saber quais
+    // eventos de ativação precisam de um Kickoff — eventos antigos (sem o
+    // marcador) são ignorados de propósito, nunca reparados retroativamente
+    // por adivinhação de corte de data.
     await logCommercialEvent({
       space,
       type: "contract.client_activated",
       message: "Cliente alterado para Ativo (contrato assinado).",
       proposalId: contract.proposalId,
       contractId: contract.id,
+      metadata: { kickoffRequired: true, kickoffVersion: 1 },
     });
+
+    // Kickoff (PR11): efeito pós-ativação, best-effort — nunca desfaz o
+    // Client já ACTIVE se falhar (try/catch próprio, separado do bloco que
+    // chama esta função em signContractByShareToken). Deal derivado só
+    // via Contract.proposalId → Proposal.dealId (nunca "o último Deal do
+    // Client"), revalidado no MESMO tenant/space antes de confiar nele —
+    // mesmo princípio de advanceDealAfterInitialChargeSettled.
+    try {
+      let dealId: string | null = null;
+      if (contract.proposalId) {
+        const proposal = await prisma.proposal.findFirst({
+          where: {
+            id: contract.proposalId,
+            tenantId: contract.tenantId,
+            space,
+            deletedAt: null,
+          },
+          select: { dealId: true },
+        });
+        if (proposal?.dealId) {
+          const deal = await prisma.deal.findFirst({
+            where: {
+              id: proposal.dealId,
+              tenantId: contract.tenantId,
+              space,
+              deletedAt: null,
+            },
+            select: { id: true },
+          });
+          dealId = deal?.id ?? null;
+        }
+      }
+      await ensureKickoffTask({
+        tenantId: contract.tenantId,
+        space,
+        clientId: contract.clientId,
+        dealId,
+        origin: {
+          kind: "contract",
+          contractId: contract.id,
+          proposalId: contract.proposalId,
+        },
+      });
+    } catch (err) {
+      try {
+        await logCritical({
+          scope: "clientes",
+          action: "kickoff-task",
+          error: err,
+          message: `Cliente ${contract.clientId} ativado, mas a criação da Task de Kickoff falhou.`,
+          tenantId: contract.tenantId,
+          space,
+          metadata: { clientId: contract.clientId, contractId: contract.id },
+        });
+      } catch {
+        // logCritical nunca pode propagar — a ativação já aconteceu.
+      }
+    }
   }
 }
 

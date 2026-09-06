@@ -1,11 +1,12 @@
 /**
- * POST /api/cron/comercial-reconciliacao — repara em lote os dois pontos
- * onde um efeito pós-commit pode ficar pendente sem travar nada (PR9C):
- * Proposal ACCEPTED sem o artefato obrigatório (Invoice avulsa/Contract), e
- * Invoice de cobrança inicial já PAID cujo Deal não avançou pra WON. Roda
- * em TODOS os espaços (sem cookie/sessão pra resolver "o espaço ativo", por
- * isso itera SPACE_IDS explicitamente — nunca recebe tenant/space do
- * corpo). Mesmo padrão de segredo de `/api/cron/contratos-renovacao`.
+ * POST /api/cron/comercial-reconciliacao — repara em lote os pontos onde um
+ * efeito pós-commit pode ficar pendente sem travar nada (PR9C + PR11):
+ * Proposal ACCEPTED sem o artefato obrigatório (Invoice avulsa/Contract),
+ * Invoice de cobrança inicial já PAID cujo Deal não avançou pra WON, e
+ * Client ativado sem a Task de Kickoff correspondente. Roda em TODOS os
+ * espaços (sem cookie/sessão pra resolver "o espaço ativo", por isso itera
+ * SPACE_IDS explicitamente — nunca recebe tenant/space do corpo). Mesmo
+ * padrão de segredo de `/api/cron/contratos-renovacao`.
  *
  * Sem CRON_SECRET configurado o endpoint fica desligado (503). Lotes
  * limitados por espaço (ver `RECONCILIATION_BATCH_LIMIT`) — nunca varre a
@@ -18,6 +19,7 @@ import { handleApiError } from "@/lib/api";
 import {
   reconcileAcceptedProposals,
   reconcilePaidInitialCharges,
+  reconcileMissingKickoffTasks,
 } from "@/lib/comercial/reconciliacao";
 import { SPACE_IDS } from "@/lib/spaces/config";
 
@@ -46,6 +48,7 @@ export async function POST(req: NextRequest) {
 
     const acceptedProposals = { scanned: 0, repaired: 0, noop: 0, failed: 0 };
     const paidInitialCharges = { scanned: 0, repaired: 0, noop: 0, failed: 0 };
+    const missingKickoffTasks = { scanned: 0, repaired: 0, noop: 0, failed: 0 };
 
     for (const space of SPACE_IDS) {
       const proposalsResult = await reconcileAcceptedProposals({
@@ -65,12 +68,22 @@ export async function POST(req: NextRequest) {
       paidInitialCharges.repaired += invoicesResult.repaired;
       paidInitialCharges.noop += invoicesResult.noop;
       paidInitialCharges.failed += invoicesResult.failed;
+
+      const kickoffResult = await reconcileMissingKickoffTasks({
+        space,
+        limit: RECONCILIATION_BATCH_LIMIT,
+      });
+      missingKickoffTasks.scanned += kickoffResult.scanned;
+      missingKickoffTasks.repaired += kickoffResult.repaired;
+      missingKickoffTasks.noop += kickoffResult.noop;
+      missingKickoffTasks.failed += kickoffResult.failed;
     }
 
     return NextResponse.json({
       ok: true,
       acceptedProposals,
       paidInitialCharges,
+      missingKickoffTasks,
     });
   } catch (error) {
     return handleApiError(error);

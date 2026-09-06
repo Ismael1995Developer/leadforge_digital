@@ -7,13 +7,16 @@
  *    obrigatório (Invoice avulsa one-time, ou Contract recorrente).
  * 2. `reconcilePaidInitialCharges` — Invoice de cobrança inicial já PAID
  *    cujo Deal ainda não avançou pra WON.
+ * 3. `reconcileMissingKickoffTasks` (PR11) — Client ativado
+ *    (`contract.client_activated`/`deal.client_activated`) cujo Kickoff
+ *    best-effort falhou (ou nunca rodou, ex.: PATCH manual de reativação).
  *
- * Os dois só chamam os MESMOS caminhos idempotentes já usados no fluxo
+ * Os três só chamam os MESMOS caminhos idempotentes já usados no fluxo
  * normal (`ensureAcceptedProposalArtifacts`,
- * `advanceDealAfterInitialChargeSettled`) — nunca escrevem Contract/
- * Invoice/Deal.stage diretamente, nunca decidem regra de negócio nova.
- * Não confiam em nenhum sinal externo (n8n só pode CHAMAR o cron que usa
- * isto, nunca decide o que reparar).
+ * `advanceDealAfterInitialChargeSettled`, `ensureKickoffTask`) — nunca
+ * escrevem Contract/Invoice/Deal.stage/Task diretamente, nunca decidem
+ * regra de negócio nova. Não confiam em nenhum sinal externo (n8n só pode
+ * CHAMAR o cron que usa isto, nunca decide o que reparar).
  *
  * Hotfix pós-#283 (item 1/2): `limit` limita quantos REPAROS serão
  * tentados, nunca quantos registros históricos podem ser examinados. Os
@@ -61,6 +64,7 @@ import {
   isInitialChargeGateEligible,
 } from "@/lib/crm/repository";
 import { logError } from "@/lib/observability/logger";
+import { ensureKickoffTask, type KickoffOrigin } from "@/lib/clientes/kickoff";
 
 const TENANT_ID = "leadforge";
 
@@ -594,6 +598,326 @@ export async function reconcilePaidInitialCharges(
         tenantId,
         space,
         metadata: { proposalId: charge.proposalId, dealId: charge.dealId },
+      });
+    }
+  }
+
+  return { scanned, repaired, noop, failed };
+}
+
+/**
+ * Hotfix pós-#284, item de marcador (PR11): decide se um evento de
+ * ativação de Client carrega o marcador que a reconciliação exige pra
+ * disparar um Kickoff retroativo. Eventos SEM o marcador (ex.: gravados
+ * antes deste PR) são ignorados de propósito — nunca reparados por
+ * adivinhação de corte de data (ver comentário em
+ * `promoteClientOnContractSignature`, contratos/repository.ts).
+ */
+function hasKickoffMarker(metadata: Prisma.JsonValue | null): boolean {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    return false;
+  }
+  const m = metadata as Record<string, unknown>;
+  return m.kickoffRequired === true && m.kickoffVersion === 1;
+}
+
+interface KickoffEventRow {
+  id: string;
+  type: string;
+  contractId: string | null;
+  proposalId: string | null;
+  dealId: string | null;
+  metadata: Prisma.JsonValue | null;
+}
+
+/**
+ * Reconstrói a MESMA origem estruturada que o Kickoff ao vivo usaria —
+ * nunca inventa uma nova. `contract.client_activated` carrega
+ * `contractId`/`proposalId` como campos próprios do evento;
+ * `deal.client_activated` não tem `proposalId` como campo do evento (só
+ * `dealId`), por isso depende do `metadata.proposalId` que
+ * `wonTransition.ts` grava quando o chamador (`markDealWon`) tem a
+ * Proposal em mãos — sem ele, este evento não tem como ser reconciliado
+ * (fail-closed: não adivinha "a última Proposal deste Deal").
+ */
+function resolveKickoffOriginFromEvent(
+  row: KickoffEventRow,
+): KickoffOrigin | null {
+  if (row.type === "contract.client_activated") {
+    return row.contractId
+      ? {
+          kind: "contract",
+          contractId: row.contractId,
+          proposalId: row.proposalId,
+        }
+      : null;
+  }
+  if (row.type === "deal.client_activated") {
+    const metadata = row.metadata as Record<string, unknown> | null;
+    const proposalId =
+      typeof metadata?.proposalId === "string" ? metadata.proposalId : null;
+    return proposalId ? { kind: "proposal", proposalId } : null;
+  }
+  return null;
+}
+
+/**
+ * Repara Client ativado (`contract.client_activated`/`deal.client_activated`,
+ * só os que carregam o marcador `kickoffRequired`/`kickoffVersion`, ver
+ * `hasKickoffMarker`) sem a Task de Kickoff correspondente — auditoria
+ * PR11 §14/§15.
+ *
+ * Fase 1 (scan, sem escrever nada): pagina `CommercialFlowEvent` dos dois
+ * tipos por keyset (`createdAt, id` — este modelo não tem `updatedAt`).
+ * Por página: descarta eventos sem o marcador (não contam como `failed`,
+ * só não entram na fila — mesmo idioma de "unresolved nunca é isso" dos
+ * outros dois reconciliadores, aqui é "not_applicable" mesmo). Resolve a
+ * origem (`resolveKickoffOriginFromEvent`) e busca em BATCH os
+ * Contracts/Proposals referenciados (escopados por tenant/space — mesmo
+ * cuidado de soft-FK dos outros reconciliadores) pra descobrir o
+ * `clientId` e confirmar que o Client ainda está ACTIVE no mesmo escopo.
+ * Só entra na fila quem resolve origem + Client ACTIVE em escopo.
+ *
+ * Fase 2 (repair): por candidato, RELÊ o evento fresco (a classificação da
+ * fase 1 é só triagem) e chama `ensureKickoffTask` — que já é 100%
+ * idempotente e fail-closed por si só (revalida o Client sob lock, nunca
+ * duplica por causa da mesma origem estruturada). `repaired` só conta
+ * quando a Task não existia antes da chamada; do contrário `noop`.
+ */
+export async function reconcileMissingKickoffTasks(
+  params: ReconciliationParams,
+): Promise<ReconciliationSummary> {
+  const tenantId = params.tenantId ?? TENANT_ID;
+  const { space, limit } = params;
+
+  const repairableEventIds: string[] = [];
+  let scanned = 0;
+  let cursor: { createdAt: Date; id: string } | null = null;
+
+  for (;;) {
+    if (repairableEventIds.length >= limit) break;
+
+    const where: Prisma.CommercialFlowEventWhereInput = {
+      tenantId,
+      space,
+      type: { in: ["contract.client_activated", "deal.client_activated"] },
+    };
+    if (cursor) {
+      where.OR = [
+        { createdAt: { gt: cursor.createdAt } },
+        { createdAt: cursor.createdAt, id: { gt: cursor.id } },
+      ];
+    }
+
+    const page = await prisma.commercialFlowEvent.findMany({
+      where,
+      select: {
+        id: true,
+        type: true,
+        contractId: true,
+        proposalId: true,
+        dealId: true,
+        metadata: true,
+        createdAt: true,
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: RECONCILIATION_PAGE_SIZE,
+    });
+    if (page.length === 0) break;
+
+    scanned += page.length;
+    const last = page[page.length - 1];
+    cursor = { createdAt: last.createdAt, id: last.id };
+
+    const marked = page.filter((row) => hasKickoffMarker(row.metadata));
+    const withOrigin = marked
+      .map((row) => ({ row, origin: resolveKickoffOriginFromEvent(row) }))
+      .filter(
+        (c): c is { row: (typeof marked)[number]; origin: KickoffOrigin } =>
+          c.origin !== null,
+      );
+
+    const contractIds = [
+      ...new Set(
+        withOrigin
+          .filter((c) => c.origin.kind === "contract")
+          .map((c) => (c.origin as { contractId: string }).contractId),
+      ),
+    ];
+    const proposalIds = [
+      ...new Set(
+        withOrigin
+          .filter((c) => c.origin.kind === "proposal")
+          .map((c) => (c.origin as { proposalId: string }).proposalId),
+      ),
+    ];
+
+    // Hotfix pós-#285 (item 1, reaplicado aqui): `contractId`/`proposalId`
+    // são soft-FK — sem escopar tenantId/space, um id reciclado em outro
+    // tenant nunca pode ceder um `clientId` de outro workspace.
+    const [contracts, proposals] = await Promise.all([
+      contractIds.length
+        ? prisma.contract.findMany({
+            where: {
+              id: { in: contractIds },
+              tenantId,
+              space,
+              deletedAt: null,
+            },
+            select: { id: true, clientId: true },
+          })
+        : Promise.resolve([]),
+      proposalIds.length
+        ? prisma.proposal.findMany({
+            where: {
+              id: { in: proposalIds },
+              tenantId,
+              space,
+              deletedAt: null,
+            },
+            select: { id: true, clientId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const contractById = new Map(contracts.map((c) => [c.id, c]));
+    const proposalById = new Map(proposals.map((p) => [p.id, p]));
+
+    const clientIdByEventId = new Map<string, string>();
+    for (const { row, origin } of withOrigin) {
+      const clientId =
+        origin.kind === "contract"
+          ? contractById.get(origin.contractId)?.clientId
+          : proposalById.get(origin.proposalId)?.clientId;
+      if (clientId) clientIdByEventId.set(row.id, clientId);
+    }
+
+    const candidateClientIds = [...new Set(clientIdByEventId.values())];
+    const activeClients = candidateClientIds.length
+      ? await prisma.client.findMany({
+          where: {
+            id: { in: candidateClientIds },
+            tenantId,
+            space,
+            deletedAt: null,
+            status: "ACTIVE",
+          },
+          select: { id: true },
+        })
+      : [];
+    const activeClientIds = new Set(activeClients.map((c) => c.id));
+
+    for (const { row } of withOrigin) {
+      const clientId = clientIdByEventId.get(row.id);
+      // Sem clientId resolvido (Contract/Proposal fora de escopo, ou sem
+      // clientId), ou Client não mais ACTIVE (revertido, pausado, apagado
+      // desde a ativação): not_applicable — nunca conta como failed, só
+      // não entra na fila.
+      if (!clientId || !activeClientIds.has(clientId)) continue;
+      repairableEventIds.push(row.id);
+    }
+
+    if (page.length < RECONCILIATION_PAGE_SIZE) break; // última página
+  }
+
+  let repaired = 0;
+  let noop = 0;
+  let failed = 0;
+
+  for (const eventId of repairableEventIds.slice(0, limit)) {
+    try {
+      const event = await prisma.commercialFlowEvent.findFirst({
+        where: { id: eventId, tenantId, space },
+        select: {
+          id: true,
+          type: true,
+          contractId: true,
+          proposalId: true,
+          dealId: true,
+          metadata: true,
+        },
+      });
+      if (!event || !hasKickoffMarker(event.metadata)) {
+        noop++;
+        continue;
+      }
+      const origin = resolveKickoffOriginFromEvent(event);
+      if (!origin) {
+        noop++;
+        continue;
+      }
+
+      const clientId =
+        origin.kind === "contract"
+          ? (
+              await prisma.contract.findFirst({
+                where: {
+                  id: origin.contractId,
+                  tenantId,
+                  space,
+                  deletedAt: null,
+                },
+                select: { clientId: true },
+              })
+            )?.clientId
+          : (
+              await prisma.proposal.findFirst({
+                where: {
+                  id: origin.proposalId,
+                  tenantId,
+                  space,
+                  deletedAt: null,
+                },
+                select: { clientId: true },
+              })
+            )?.clientId;
+      if (!clientId) {
+        noop++;
+        continue;
+      }
+
+      const dealId =
+        origin.kind === "proposal"
+          ? event.dealId
+          : ((
+              await prisma.proposal.findFirst({
+                where: {
+                  id: origin.proposalId ?? undefined,
+                  tenantId,
+                  space,
+                  deletedAt: null,
+                },
+                select: { dealId: true },
+              })
+            )?.dealId ?? null);
+
+      const existing = await prisma.task.findFirst({
+        where: {
+          clientId,
+          type: "MEETING",
+          deletedAt: null,
+          ...(origin.kind === "contract"
+            ? { contractId: origin.contractId }
+            : { proposalId: origin.proposalId }),
+        },
+        select: { id: true },
+      });
+      if (existing) {
+        noop++;
+        continue;
+      }
+
+      await ensureKickoffTask({ tenantId, space, clientId, dealId, origin });
+      repaired++;
+    } catch (err) {
+      failed++;
+      await safeLogError({
+        scope: "comercial",
+        action: "kickoff-task-reconciliation",
+        error: err,
+        message: `Falha ao reconciliar a Task de Kickoff do evento ${eventId}.`,
+        tenantId,
+        space,
+        metadata: { eventId },
       });
     }
   }

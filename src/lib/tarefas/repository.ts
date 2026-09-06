@@ -145,6 +145,24 @@ async function attachContactNames(tasks: TaskDTO[]): Promise<TaskDTO[]> {
   }));
 }
 
+/** Resolve `dealTitle` em lote (PR11 — mesmo padrão de `attachContactNames`;
+ *  `Task.dealId` é soft-FK, sem `@relation`, então nunca vem de um `include`). */
+async function attachDealTitles(tasks: TaskDTO[]): Promise<TaskDTO[]> {
+  const dealIds = [
+    ...new Set(tasks.map((t) => t.dealId).filter(Boolean)),
+  ] as string[];
+  if (dealIds.length === 0) return tasks;
+  const deals = await prisma.deal.findMany({
+    where: { id: { in: dealIds } },
+    select: { id: true, title: true },
+  });
+  const titleById = new Map(deals.map((d) => [d.id, d.title]));
+  return tasks.map((t) => ({
+    ...t,
+    dealTitle: t.dealId ? (titleById.get(t.dealId) ?? null) : null,
+  }));
+}
+
 /** Converte a entrada validada no shape do Prisma (datas + checklist JSON). */
 function toPrismaData(input: TaskCreateInput | TaskUpdateInput) {
   const { dueDate, nextActionAt, checklist, ...rest } = input;
@@ -352,8 +370,10 @@ export async function getBoard(
     space.board.columns.map((c) => [c.status, [] as TaskDTO[]]),
   ) as TaskBoard;
   // Só agrupa em colunas conhecidas do espaço (status fora do board é ignorado).
-  const enriched = await attachContactNames(
-    await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
+  const enriched = await attachDealTitles(
+    await attachContactNames(
+      await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
+    ),
   );
   for (const row of enriched) board[row.status]?.push(row);
   return board;
@@ -370,8 +390,10 @@ export async function getTask(
     include: includeClient,
   });
   if (!t) return null;
-  const [enriched] = await attachContactNames(
-    await attachRoleAndDependencyInfo([toTaskDTO(t)], getSpace(space)),
+  const [enriched] = await attachDealTitles(
+    await attachContactNames(
+      await attachRoleAndDependencyInfo([toTaskDTO(t)], getSpace(space)),
+    ),
   );
   return enriched;
 }

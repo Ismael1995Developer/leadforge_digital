@@ -4,11 +4,13 @@ import { NextRequest } from "next/server";
 vi.mock("@/lib/comercial/reconciliacao", () => ({
   reconcileAcceptedProposals: vi.fn(),
   reconcilePaidInitialCharges: vi.fn(),
+  reconcileMissingKickoffTasks: vi.fn(),
 }));
 
 import {
   reconcileAcceptedProposals,
   reconcilePaidInitialCharges,
+  reconcileMissingKickoffTasks,
 } from "@/lib/comercial/reconciliacao";
 import { SPACE_IDS } from "@/lib/spaces/config";
 import { POST } from "./route";
@@ -19,6 +21,9 @@ const acceptedMock = reconcileAcceptedProposals as unknown as ReturnType<
   typeof vi.fn
 >;
 const paidMock = reconcilePaidInitialCharges as unknown as ReturnType<
+  typeof vi.fn
+>;
+const kickoffMock = reconcileMissingKickoffTasks as unknown as ReturnType<
   typeof vi.fn
 >;
 
@@ -34,6 +39,7 @@ function req(
 beforeEach(() => {
   acceptedMock.mockReset();
   paidMock.mockReset();
+  kickoffMock.mockReset();
   acceptedMock.mockResolvedValue({
     scanned: 0,
     repaired: 0,
@@ -41,6 +47,12 @@ beforeEach(() => {
     failed: 0,
   });
   paidMock.mockResolvedValue({ scanned: 0, repaired: 0, noop: 0, failed: 0 });
+  kickoffMock.mockResolvedValue({
+    scanned: 0,
+    repaired: 0,
+    noop: 0,
+    failed: 0,
+  });
   vi.stubEnv("CRON_SECRET", CRON_SECRET);
 });
 
@@ -61,25 +73,29 @@ describe("POST /api/cron/comercial-reconciliacao (PR9C item 9)", () => {
     const res = await POST(req({}));
     expect(res.status).toBe(401);
     expect(acceptedMock).not.toHaveBeenCalled();
+    expect(kickoffMock).not.toHaveBeenCalled();
 
     const resWrong = await POST(req({ "x-cron-secret": "errado" }));
     expect(resWrong.status).toBe(401);
     expect(acceptedMock).not.toHaveBeenCalled();
+    expect(kickoffMock).not.toHaveBeenCalled();
   });
 
-  it("secret correto → chama os 2 reconciliadores pra CADA space de SPACE_IDS, nunca recebe tenant/space do corpo", async () => {
+  it("secret correto → chama os 3 reconciliadores pra CADA space de SPACE_IDS, nunca recebe tenant/space do corpo", async () => {
     const res = await POST(req());
     expect(res.status).toBe(200);
 
     expect(acceptedMock).toHaveBeenCalledTimes(SPACE_IDS.length);
     expect(paidMock).toHaveBeenCalledTimes(SPACE_IDS.length);
+    expect(kickoffMock).toHaveBeenCalledTimes(SPACE_IDS.length);
     for (const space of SPACE_IDS) {
       expect(acceptedMock).toHaveBeenCalledWith({ space, limit: 50 });
       expect(paidMock).toHaveBeenCalledWith({ space, limit: 50 });
+      expect(kickoffMock).toHaveBeenCalledWith({ space, limit: 50 });
     }
   });
 
-  it("agrega scanned/repaired/noop/failed de todos os spaces na resposta", async () => {
+  it("agrega scanned/repaired/noop/failed de todos os spaces na resposta (inclusive missingKickoffTasks, PR11)", async () => {
     acceptedMock.mockImplementation(async ({ space }: { space: string }) =>
       space === SPACE_IDS[0]
         ? { scanned: 3, repaired: 1, noop: 2, failed: 0 }
@@ -88,6 +104,11 @@ describe("POST /api/cron/comercial-reconciliacao (PR9C item 9)", () => {
     paidMock.mockImplementation(async ({ space }: { space: string }) =>
       space === SPACE_IDS[0]
         ? { scanned: 5, repaired: 2, noop: 3, failed: 1 }
+        : { scanned: 0, repaired: 0, noop: 0, failed: 0 },
+    );
+    kickoffMock.mockImplementation(async ({ space }: { space: string }) =>
+      space === SPACE_IDS[0]
+        ? { scanned: 7, repaired: 4, noop: 3, failed: 0 }
         : { scanned: 0, repaired: 0, noop: 0, failed: 0 },
     );
 
@@ -106,6 +127,12 @@ describe("POST /api/cron/comercial-reconciliacao (PR9C item 9)", () => {
       repaired: 2,
       noop: 3,
       failed: 1,
+    });
+    expect(body.missingKickoffTasks).toEqual({
+      scanned: 7,
+      repaired: 4,
+      noop: 3,
+      failed: 0,
     });
   });
 });

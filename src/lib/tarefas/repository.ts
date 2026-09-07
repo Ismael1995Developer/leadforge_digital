@@ -976,6 +976,7 @@ export async function updateTask(
             clientId: true,
             dealId: true,
             contractId: true,
+            proposalId: true,
             workContext: true,
           },
         })
@@ -985,6 +986,7 @@ export async function updateTask(
           clientId: existing.clientId,
           dealId: existing.dealId,
           contractId: existing.contractId,
+          proposalId: existing.proposalId,
           workContext: existing.workContext,
         };
 
@@ -998,30 +1000,69 @@ export async function updateTask(
       );
     }
 
-    // PR12 (correção pós-#295, item 1/7): só valida/revalida quando o
-    // VÍNCULO de fato muda nesta chamada — o form sempre reenvia o valor
-    // ATUAL do campo, então comparar contra `current` (nunca `existing`)
-    // evita travar uma edição de outro campo só porque o Client/Deal já
-    // vinculado ficou inválido/inconsistente DEPOIS de já vinculado.
+    // PR12 (correção pós-#295, item 1/7): só valida/revalida vínculo quando
+    // ele de fato muda nesta chamada — o form sempre reenvia o valor ATUAL
+    // do campo, então comparar contra `current` (nunca `existing`) evita
+    // travar uma edição de outro campo só porque o Client/Deal já vinculado
+    // ficou inválido/inconsistente DEPOIS de já vinculado (ver também a
+    // transição `becomingOperational` abaixo, item 4/5 da correção
+    // seguinte — a outra situação em que revalidar é obrigatório mesmo sem
+    // o vínculo em si ter mudado).
     const clientChanged =
       input.clientId !== undefined && input.clientId !== current.clientId;
     const dealChanged =
       input.dealId !== undefined && input.dealId !== current.dealId;
 
-    if (clientChanged) {
-      await assertClientInSpace(input.clientId, tenantId, space.id, tx);
-    }
+    // PR12 (correção final #2, item 1): `current.workContext` já é o valor
+    // EFETIVO (sempre gravado via este mesmo cálculo em toda escrita
+    // anterior) — reavaliar contra ele diz se a Task JÁ exigia Client antes
+    // deste PATCH, sem precisar resolver de novo.
+    const currentRequiresClient = requiresClientForTask({
+      space: space.id,
+      workContext: current.workContext,
+      contractId: current.contractId,
+    });
 
     const finalClientId = clientChanged ? input.clientId : current.clientId;
     const finalDealId = dealChanged ? input.dealId : current.dealId;
     const finalWorkContextInput =
       input.workContext !== undefined ? input.workContext : current.workContext;
+    // Item 1: `contractId` continua o override mais forte (sempre
+    // CLIENT_OPERATIONAL). Mais fraco que ele, `proposalId` + um
+    // `workContext` JÁ persistido (não-nulo) trava o contexto contra
+    // reclassificação arbitrária pelo PATCH — protege ProposalFollowUp
+    // (COMMERCIAL) e ActivityTemplate/Kickoff avulsos de proposta
+    // (CLIENT_OPERATIONAL) de virarem outra coisa só porque o caller
+    // reenviou um `workContext` diferente. Task legada com `proposalId` e
+    // `workContext` ainda `null` continua livre pra ser classificada.
     const effectiveWorkContext = resolveEffectiveWorkContext(
       finalWorkContextInput,
       current.contractId,
+      {
+        proposalId: current.proposalId,
+        currentWorkContext: current.workContext,
+      },
     );
+    const finalRequiresClient = requiresClientForTask({
+      space: space.id,
+      workContext: effectiveWorkContext,
+      contractId: current.contractId,
+    });
+    // Item 4: transição NÃO-operacional → operacional. Mesmo que o
+    // `clientId` em si não tenha mudado nesta chamada, o vínculo já
+    // existente nunca foi validado sob a exigência de Client (ele só
+    // precisava ser válido enquanto a Task era INTERNAL/COMMERCIAL) —
+    // reabrir essa validação agora é o que pega um Client soft-deletado
+    // entre o momento em que foi vinculado e o momento em que a Task virou
+    // operacional. Uma edição não relacionada numa Task que JÁ era
+    // operacional (currentRequiresClient também true) nunca cai aqui.
+    const becomingOperational = !currentRequiresClient && finalRequiresClient;
 
-    if (clientChanged || dealChanged) {
+    if (clientChanged || becomingOperational) {
+      await assertClientInSpace(finalClientId, tenantId, space.id, tx);
+    }
+
+    if (clientChanged || dealChanged || becomingOperational) {
       await assertDealClientConsistency(
         {
           clientId: finalClientId,
@@ -1033,14 +1074,7 @@ export async function updateTask(
       );
     }
 
-    if (
-      requiresClientForTask({
-        space: space.id,
-        workContext: effectiveWorkContext,
-        contractId: current.contractId,
-      }) &&
-      !finalClientId
-    ) {
+    if (finalRequiresClient && !finalClientId) {
       throw new BadRequestError("Esta tarefa exige um cliente vinculado.");
     }
 

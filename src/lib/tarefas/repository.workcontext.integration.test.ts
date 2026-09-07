@@ -579,3 +579,131 @@ describe("updateTask — corrida real (correção pós-#295, item 2/3)", () => {
     expect(final.clientId).toBeNull();
   });
 });
+
+describe("updateTask — origem server-side imutável (correção final #2, item 1/4/5)", () => {
+  it("25. [A] proposta avulsa operacional (proposalId + CLIENT_OPERATIONAL + Client): PATCH tentando INTERNAL+clientId=null é rejeitado, contexto permanece operacional", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      {
+        ...minimalInput({
+          workContext: "CLIENT_OPERATIONAL",
+          clientId: client.id,
+        }),
+        proposalId: "proposal-avulsa-1",
+      },
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    expect(task.workContext).toBe("CLIENT_OPERATIONAL");
+
+    await expect(
+      updateTask(task.id, { workContext: "INTERNAL", clientId: null }, SPACE),
+    ).rejects.toThrow("Esta tarefa exige um cliente vinculado.");
+
+    const unchanged = await prisma.task.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(unchanged.workContext).toBe("CLIENT_OPERATIONAL");
+    expect(unchanged.clientId).toBe(client.id);
+  });
+
+  it("26. [B] Kickoff avulso (type MEETING + proposalId + CLIENT_OPERATIONAL + Client): mesma proteção contra reclassificação", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      {
+        ...minimalInput({
+          workContext: "CLIENT_OPERATIONAL",
+          clientId: client.id,
+          type: "MEETING",
+        }),
+        proposalId: "proposal-kickoff-1",
+      },
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+
+    await expect(
+      updateTask(task.id, { workContext: "INTERNAL", clientId: null }, SPACE),
+    ).rejects.toThrow("Esta tarefa exige um cliente vinculado.");
+
+    const unchanged = await prisma.task.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(unchanged.workContext).toBe("CLIENT_OPERATIONAL");
+    expect(unchanged.clientId).toBe(client.id);
+  });
+
+  it("27. [C] ProposalFollowUp (proposalId + COMMERCIAL): tentativa de reclassificar não converte pra CLIENT_OPERATIONAL nem INTERNAL", async () => {
+    const task = await createTask(
+      {
+        ...minimalInput({ workContext: "COMMERCIAL" }),
+        proposalId: "proposal-followup-1",
+      },
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+    expect(task.workContext).toBe("COMMERCIAL");
+
+    const attempt1 = await updateTask(
+      task.id,
+      { workContext: "CLIENT_OPERATIONAL" },
+      SPACE,
+    );
+    expect(attempt1.workContext).toBe("COMMERCIAL");
+
+    const attempt2 = await updateTask(
+      task.id,
+      { workContext: "INTERNAL" },
+      SPACE,
+    );
+    expect(attempt2.workContext).toBe("COMMERCIAL");
+  });
+
+  it("28. [E] INTERNAL + Client válido → mudar para CLIENT_OPERATIONAL sem tocar clientId → aceita (revalida o vínculo já existente sob a nova exigência)", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      minimalInput({ workContext: "INTERNAL", clientId: client.id }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+
+    const updated = await updateTask(
+      task.id,
+      { workContext: "CLIENT_OPERATIONAL" },
+      SPACE,
+    );
+    expect(updated.workContext).toBe("CLIENT_OPERATIONAL");
+    expect(updated.clientId).toBe(client.id);
+  });
+
+  it("29. [F] INTERNAL + Client já soft-deletado → mudar para CLIENT_OPERATIONAL sem tocar clientId → rejeita (transição reabre a validação do vínculo já existente)", async () => {
+    const client = await createTestClient();
+    const task = await createTask(
+      minimalInput({ workContext: "INTERNAL", clientId: client.id }),
+      undefined,
+      SPACE,
+    );
+    createdTaskIds.push(task.id);
+
+    await prisma.client.update({
+      where: { id: client.id },
+      data: { deletedAt: new Date() },
+    });
+
+    await expect(
+      updateTask(task.id, { workContext: "CLIENT_OPERATIONAL" }, SPACE),
+    ).rejects.toThrow("Cliente inválido");
+  });
+
+  // [D] Task manual sem origem (CLIENT_OPERATIONAL → INTERNAL + remove Client
+  // no mesmo update) já coberto pelo teste 11 acima — sem contractId/
+  // proposalId, `origin` nunca trava, comportamento inalterado por esta
+  // correção. [G] unrelated edit numa Task já operacional cujo Client foi
+  // soft-deletado depois já coberto pelo teste 17 — `becomingOperational`
+  // exige uma transição false→true; uma Task que já era operacional
+  // (`currentRequiresClient` true) nunca cai nessa revalidação.
+});

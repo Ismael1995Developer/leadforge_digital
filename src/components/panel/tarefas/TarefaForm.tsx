@@ -563,6 +563,20 @@ export function TarefaForm({
   );
   const showKickoffButton = isKickoffTask && !isConcluded && !isLocked;
 
+  /**
+   * Correção final #2, item 6: contexto travado server-side (`contractId`
+   * sempre, `proposalId` + `workContext` já persistido — ver
+   * `resolveEffectiveWorkContext`) nunca é reclassificável via PATCH, então
+   * o seletor nem deveria sugerir que é. Puramente cosmético — o backend
+   * continua sendo a autoridade real mesmo se este cálculo divergir dele.
+   */
+  const workContextLocked = Boolean(
+    isEdit &&
+      initial &&
+      (initial.contractId || initial.proposalId) &&
+      initial.workContext,
+  );
+
   const handleOpenKickoffMeeting = async () => {
     setKickoffWarning(null);
     if (!kickoffTemplates) {
@@ -883,6 +897,7 @@ export function TarefaForm({
             <select
               id="workContext"
               className={inputCls}
+              disabled={workContextLocked}
               {...register("workContext")}
             >
               <option value="" className="bg-navy-950">
@@ -894,10 +909,16 @@ export function TarefaForm({
                 </option>
               ))}
             </select>
-            {errors.workContext && (
-              <p className="mt-1 text-xs text-red-400">
-                {errors.workContext.message}
+            {workContextLocked ? (
+              <p className="mt-1 text-xs text-white/50">
+                Contexto definido pela origem da tarefa.
               </p>
+            ) : (
+              errors.workContext && (
+                <p className="mt-1 text-xs text-red-400">
+                  {errors.workContext.message}
+                </p>
+              )
             )}
           </div>
         )}

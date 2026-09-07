@@ -118,4 +118,48 @@ describe("resolveEffectiveWorkContext — PR12", () => {
       "CLIENT_OPERATIONAL",
     );
   });
+
+  describe("origin (correção pós-#295, item 1) — trava contexto de Task com proposalId", () => {
+    it("proposalId + workContext já persistido (não-nulo): ignora o valor recebido, preserva o persistido", () => {
+      expect(
+        resolveEffectiveWorkContext("INTERNAL", null, {
+          proposalId: "prop-1",
+          currentWorkContext: "CLIENT_OPERATIONAL",
+        }),
+      ).toBe("CLIENT_OPERATIONAL");
+      expect(
+        resolveEffectiveWorkContext("CLIENT_OPERATIONAL", null, {
+          proposalId: "prop-1",
+          currentWorkContext: "COMMERCIAL",
+        }),
+      ).toBe("COMMERCIAL");
+    });
+
+    it("proposalId + workContext persistido ainda null (legado): não trava, usa o valor recebido", () => {
+      expect(
+        resolveEffectiveWorkContext("CLIENT_OPERATIONAL", null, {
+          proposalId: "prop-1",
+          currentWorkContext: null,
+        }),
+      ).toBe("CLIENT_OPERATIONAL");
+    });
+
+    it("sem proposalId: origin não tem efeito, mesmo com currentWorkContext setado", () => {
+      expect(
+        resolveEffectiveWorkContext("INTERNAL", null, {
+          proposalId: null,
+          currentWorkContext: "CLIENT_OPERATIONAL",
+        }),
+      ).toBe("INTERNAL");
+    });
+
+    it("contractId continua o override mais forte — vence mesmo com proposalId+currentWorkContext setados", () => {
+      expect(
+        resolveEffectiveWorkContext("COMMERCIAL", "contract-1", {
+          proposalId: "prop-1",
+          currentWorkContext: "COMMERCIAL",
+        }),
+      ).toBe("CLIENT_OPERATIONAL");
+    });
+  });
 });

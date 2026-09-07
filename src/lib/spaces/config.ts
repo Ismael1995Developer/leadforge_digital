@@ -109,6 +109,14 @@ export interface SpaceConfig {
    *  planejamento de projeto. Default `false`/ausente — o campo continua só
    *  o `<input type="date">` de sempre nos demais espaços. */
   showTaskDateShortcuts?: boolean;
+  /** PR12 — exige `Task.clientId` sempre que o `workContext` efetivo da
+   *  tarefa for `CLIENT_OPERATIONAL` (ou a tarefa tiver `contractId`, que
+   *  força esse contexto server-side). NUNCA usar `showClients` sozinho
+   *  pra essa decisão — `solar` também tem `showClients:true`, mas usa
+   *  `ProjectPlan`/Project como unidade de execução principal, não o
+   *  padrão Task-por-ActivityTemplate de marketing (ver auditoria PR12).
+   *  Default `false`/ausente — nenhum outro espaço muda de comportamento. */
+  requireClientForOperationalTasks?: boolean;
   /** Exibe, na tela de encerrar reunião, a ação "Gerar ações da reunião"
    *  (criar tarefas / planejamento de projeto / ambos — com atalhos de
    *  prazo, responsável e observação por item). Default `false`/ausente —
@@ -181,6 +189,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showFiles: true,
     showMeetings: true,
     showAssignee: true,
+    requireClientForOperationalTasks: true,
     segments: [
       "beleza",
       "advocacia",

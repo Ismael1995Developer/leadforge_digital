@@ -41,6 +41,8 @@ import {
   TASK_RECURRENCE_LABELS,
   TASK_CATEGORIES,
   TASK_CATEGORY_LABELS,
+  TASK_WORK_CONTEXTS,
+  TASK_WORK_CONTEXT_LABELS,
   type TaskStatus,
   type Priority,
   type TaskDTO,
@@ -48,6 +50,7 @@ import {
   type Executor,
   type TaskType,
   type TaskCategory,
+  type TaskWorkContext,
 } from "@/lib/tarefas/types";
 import { DEPARTAMENTOS, DEPARTAMENTO_LABELS } from "@/lib/vinculos/types";
 import { EXECUTOR_META } from "./executors";
@@ -89,6 +92,7 @@ interface FormValues {
   category: TaskCategory | "";
   departamento: string;
   projectName: string;
+  workContext: TaskWorkContext | "";
 }
 
 function dtoToForm(t: TaskDTO): FormValues {
@@ -113,6 +117,7 @@ function dtoToForm(t: TaskDTO): FormValues {
     category: t.category ?? "",
     departamento: t.departamento ?? "",
     projectName: t.projectName ?? "",
+    workContext: t.workContext ?? "",
   };
 }
 
@@ -135,6 +140,7 @@ const EMPTY: FormValues = {
   category: "",
   departamento: "",
   projectName: "",
+  workContext: "",
 };
 
 interface TarefaFormProps {
@@ -150,6 +156,13 @@ interface TarefaFormProps {
    *  do campo "Prazo". Default `false` — o campo continua só o date picker
    *  nos demais espaços. */
   showTaskDateShortcuts?: boolean;
+  /** PR12 — exibe o seletor "Contexto da tarefa" (Interna/Comercial/
+   *  Cliente) e o torna obrigatório na CRIAÇÃO; "Cliente" também torna o
+   *  campo Client obrigatório. Espelha `space.requireClientForOperationalTasks`
+   *  — passado pelo componente pai (`TarefasBoard`), nunca inferido daqui
+   *  (o backend continua a autoridade real, isto é só UX). Default `false`
+   *  — nenhum outro espaço muda de comportamento. */
+  requireWorkContext?: boolean;
   /** Usuário logado — vira o responsável padrão ao criar (ex.: MyFamily, onde
    *  o responsável é sempre quem está operando). */
   currentUserId?: string;
@@ -211,6 +224,7 @@ export function TarefaForm({
   showAssignee = false,
   showTaskCategoryFields = true,
   showTaskDateShortcuts = false,
+  requireWorkContext = false,
   currentUserId,
   currentUserName,
   space,
@@ -401,6 +415,22 @@ export function TarefaForm({
       });
       return;
     }
+    // PR12: "Contexto da tarefa" é obrigatório na CRIAÇÃO nos espaços com a
+    // política ligada; "Cliente" torna o Client também obrigatório. Checagem
+    // client-side só poupa o round-trip — `createTask`/`updateTask`
+    // continuam a autoridade real (ver `requiresClientForTask`).
+    if (requireWorkContext && !isEdit && !values.workContext) {
+      setError("workContext", {
+        message: "Selecione o contexto da tarefa.",
+      });
+      return;
+    }
+    if (values.workContext === "CLIENT_OPERATIONAL" && !values.clientId) {
+      setError("clientId", {
+        message: "Selecione o cliente para uma tarefa operacional.",
+      });
+      return;
+    }
     // Recorrência ativa: combina Prazo + Horário numa data+hora só (Fase 9).
     // Sem recorrência, `dueDate` continua exatamente como antes (data pura,
     // meia-noite) — nenhuma tarefa não-recorrente muda de comportamento.
@@ -428,6 +458,7 @@ export function TarefaForm({
       category: values.category,
       departamento: values.departamento,
       projectName: values.projectName,
+      workContext: values.workContext || undefined,
       // Só na CRIAÇÃO — updateTaskSchema não aceita projectPlanId (ver
       // lib/tarefas/validation.ts). O backend deriva projectName de
       // ProjectPlan.name de qualquer forma; o que foi digitado acima é
@@ -531,6 +562,20 @@ export function TarefaForm({
       (initial.contractId || initial.proposalId),
   );
   const showKickoffButton = isKickoffTask && !isConcluded && !isLocked;
+
+  /**
+   * Correção final #2, item 6: contexto travado server-side (`contractId`
+   * sempre, `proposalId` + `workContext` já persistido — ver
+   * `resolveEffectiveWorkContext`) nunca é reclassificável via PATCH, então
+   * o seletor nem deveria sugerir que é. Puramente cosmético — o backend
+   * continua sendo a autoridade real mesmo se este cálculo divergir dele.
+   */
+  const workContextLocked = Boolean(
+    isEdit &&
+      initial &&
+      (initial.contractId || initial.proposalId) &&
+      initial.workContext,
+  );
 
   const handleOpenKickoffMeeting = async () => {
     setKickoffWarning(null);
@@ -843,6 +888,41 @@ export function TarefaForm({
           </div>
         )}
 
+        {requireWorkContext && (
+          <div>
+            <label className={labelCls} htmlFor="workContext">
+              Contexto da tarefa
+              {!isEdit && <span className="text-red-400"> *</span>}
+            </label>
+            <select
+              id="workContext"
+              className={inputCls}
+              disabled={workContextLocked}
+              {...register("workContext")}
+            >
+              <option value="" className="bg-navy-950">
+                Selecione…
+              </option>
+              {TASK_WORK_CONTEXTS.map((wc) => (
+                <option key={wc} value={wc} className="bg-navy-950">
+                  {TASK_WORK_CONTEXT_LABELS[wc]}
+                </option>
+              ))}
+            </select>
+            {workContextLocked ? (
+              <p className="mt-1 text-xs text-white/50">
+                Contexto definido pela origem da tarefa.
+              </p>
+            ) : (
+              errors.workContext && (
+                <p className="mt-1 text-xs text-red-400">
+                  {errors.workContext.message}
+                </p>
+              )
+            )}
+          </div>
+        )}
+
         <div
           className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${showClients && showAssignee ? "lg:grid-cols-3" : ""}`}
         >
@@ -865,6 +945,11 @@ export function TarefaForm({
                   </option>
                 ))}
               </select>
+              {errors.clientId && (
+                <p className="mt-1 text-xs text-red-400">
+                  {errors.clientId.message}
+                </p>
+              )}
             </div>
           )}
           {showAssignee && (

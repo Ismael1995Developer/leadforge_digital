@@ -58,6 +58,31 @@ describe("updateTaskSchema", () => {
   it("permite atualização parcial", () => {
     expect(updateTaskSchema.safeParse({ status: "DONE" }).success).toBe(true);
   });
+
+  it("PR12 — chave clientId AUSENTE do body: continua undefined (campo intocado, nunca limpa o valor atual)", () => {
+    const parsed = updateTaskSchema.safeParse({ status: "DONE" });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.clientId).toBeUndefined();
+      expect("clientId" in parsed.data).toBe(false);
+    }
+  });
+
+  it('PR12 — clientId enviado como string vazia ("Sem cliente" no form): vira null explícito (limpa o vínculo), nunca undefined', () => {
+    const parsed = updateTaskSchema.safeParse({ clientId: "" });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.clientId).toBeNull();
+    }
+  });
+
+  it("PR12 — clientId com um id real: passa normalmente", () => {
+    const parsed = updateTaskSchema.safeParse({ clientId: "cli_123" });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.clientId).toBe("cli_123");
+    }
+  });
 });
 
 describe("tags", () => {

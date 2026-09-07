@@ -11,6 +11,7 @@ import type {
   FollowUpResult,
   TaskRecurrence,
   TaskCategory,
+  TaskWorkContext,
   TimeEntryOrigin,
 } from "@prisma/client";
 
@@ -22,6 +23,7 @@ export type {
   FollowUpResult,
   TaskRecurrence,
   TaskCategory,
+  TaskWorkContext,
   TimeEntryOrigin,
 };
 
@@ -59,6 +61,20 @@ export const TASK_CATEGORY_LABELS: Record<TaskCategory, string> = {
   ADMINISTRATIVO: "Administrativo",
   REUNIAO: "Reunião",
   SUPORTE: "Suporte",
+};
+
+/** "Contexto da tarefa" (PR12) — para quem/qual contexto é o trabalho,
+ *  distinto de `category` (que tipo de trabalho). Ver Task.workContext. */
+export const TASK_WORK_CONTEXTS: TaskWorkContext[] = [
+  "INTERNAL",
+  "COMMERCIAL",
+  "CLIENT_OPERATIONAL",
+];
+
+export const TASK_WORK_CONTEXT_LABELS: Record<TaskWorkContext, string> = {
+  INTERNAL: "Interna",
+  COMMERCIAL: "Comercial",
+  CLIENT_OPERATIONAL: "Cliente",
 };
 
 /** Tipos de atividade (briefing CRM §9). */

@@ -91,6 +91,11 @@ export async function createProposalFollowUps(
           position: position + index,
           proposalId: proposal.id,
           createdById: options.userId ?? null,
+          // PR12: cadência de nutrição pré-venda — nunca operacional,
+          // mesmo com `proposalId` e (às vezes) `clientId` incidental. Uma
+          // Proposal que era SENT quando este follow-up nasceu e depois
+          // virou ACCEPTED não reclassifica a Task histórica.
+          workContext: "COMMERCIAL",
         },
       });
       await tx.proposalFollowUp.create({
@@ -274,6 +279,10 @@ export async function completeDealFollowUp(
         nextActionAt: input.nextFollowUpAt,
         position,
         createdById: input.userId ?? null,
+        // PR12: continuação de uma cadeia de follow-up comercial — sempre
+        // COMMERCIAL, nunca herdado de `task.workContext` (a Task que está
+        // sendo fechada aqui É um follow-up, então já era COMMERCIAL).
+        workContext: "COMMERCIAL",
       },
     });
     nextTaskId = nextTask.id;

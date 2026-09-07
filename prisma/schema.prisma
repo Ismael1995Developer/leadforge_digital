@@ -748,6 +748,17 @@ model Task {
   // MyFamily), soft-FK igual às demais origens automáticas acima. Não
   // único: uma reunião pode gerar N tarefas (itens "own"/"group").
   meetingId           String?
+  // PR12 — classificação explícita de PARA QUEM/QUAL CONTEXTO é o trabalho
+  // (distinta de `category`, que responde "que TIPO de trabalho"):
+  // INTERNAL (sem cliente), COMMERCIAL (pré-venda, ligado a um Deal/Proposal
+  // ainda não convertido) ou CLIENT_OPERATIONAL (execução real pós-venda —
+  // exige `clientId` nos espaços com `requireClientForOperationalTasks`).
+  // Nullable de propósito: dado legado nunca é reclassificado
+  // retroativamente (ver auditoria) — `null` continua uma Task válida e
+  // editável. Uma Task com `contractId` é SEMPRE tratada como
+  // CLIENT_OPERATIONAL no código (server-side), independente do valor
+  // aqui — nunca confiar neste campo sozinho pra Tasks de contrato.
+  workContext         TaskWorkContext?
   // Quando a tarefa efetivamente entrou em andamento pela 1ª vez (saiu do
   // status inicial do Kanban do espaço) — nunca sobrescrito depois (mesmo
   // padrão de won't-overwrite do checklist.completedAt). null = nunca saiu
@@ -802,6 +813,14 @@ enum TaskCategory {
   ADMINISTRATIVO
   REUNIAO
   SUPORTE
+}
+
+// PR12 — "para quem/qual contexto" é o trabalho de uma Task, distinto de
+// TaskCategory ("que tipo de trabalho"). Ver comentário em Task.workContext.
+enum TaskWorkContext {
+  INTERNAL
+  COMMERCIAL
+  CLIENT_OPERATIONAL
 }
 
 // Vocabulário fixo de resultado de follow-up comercial (briefing §10).

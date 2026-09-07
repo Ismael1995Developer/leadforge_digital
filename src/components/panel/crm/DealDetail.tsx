@@ -1573,6 +1573,10 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
           clientId: deal.clientId || undefined,
           dueDate: dueDate || undefined,
           assigneeId: assigneeId || undefined,
+          // PR12: atividade comercial do Deal — sempre COMMERCIAL, mesmo
+          // quando o Deal já tem clientId (isso não vira operacional
+          // automaticamente; ver auditoria PR12 §9).
+          workContext: "COMMERCIAL",
         }),
       });
       if (res.ok) {

@@ -5,6 +5,7 @@ import { getBoard, createTask } from "@/lib/tarefas/repository";
 import { createTaskSchema } from "@/lib/tarefas/validation";
 import type { Priority } from "@/lib/tarefas/types";
 import { listTaskTags } from "@/lib/tarefas/tags/repository";
+import { getActiveSpace } from "@/lib/spaces/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,6 +48,22 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Dados inválidos.", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+
+    // PR12: criação interativa (esta rota — form manual, "add activity" do
+    // Deal, quick-add) exige `workContext` explícito nos espaços com a
+    // política ligada. Chamadores internos (ActivityTemplate, Kickoff,
+    // Meeting, recorrência) usam `createTask()` diretamente e nunca passam
+    // por aqui — não são afetados por esta checagem.
+    const space = await getActiveSpace();
+    if (space.requireClientForOperationalTasks && !parsed.data.workContext) {
+      return NextResponse.json(
+        {
+          error:
+            "Selecione o contexto da tarefa (Interna, Comercial ou Cliente).",
+        },
         { status: 400 },
       );
     }

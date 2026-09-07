@@ -135,6 +135,9 @@ describe("ensureKickoffTask — PR11 (idempotência, concorrência, fail-closed)
     expect(tasks[0].priority).toBe("MEDIUM");
     expect(tasks[0].contractId).toBe(contract.id);
     expect(tasks[0].dealId).toBeNull();
+    // PR12: Kickoff é sempre CLIENT_OPERATIONAL, nunca inferido de
+    // type=MEETING sozinho.
+    expect(tasks[0].workContext).toBe("CLIENT_OPERATIONAL");
   });
 
   it("replay com a MESMA origem (contract): idempotente, nunca duplica", async () => {

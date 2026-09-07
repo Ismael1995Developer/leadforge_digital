@@ -205,6 +205,10 @@ describe("activateClientFromContract — guard exclui Task de Kickoff (correçã
       },
     });
     expect(operationalTasks).toHaveLength(2);
+    // PR12: Tasks de ActivityTemplate (ativação real) sempre CLIENT_OPERATIONAL.
+    for (const t of operationalTasks) {
+      expect(t.workContext).toBe("CLIENT_OPERATIONAL");
+    }
 
     const kickoffTasks = await prisma.task.findMany({
       where: { contractId: contract.id, type: "MEETING", deletedAt: null },
@@ -286,6 +290,10 @@ describe("activateServicesForPaidProposal — guard exclui Task de Kickoff (corr
       },
     });
     expect(operationalTasks).toHaveLength(2);
+    // PR12: Tasks de ActivityTemplate (ativação real) sempre CLIENT_OPERATIONAL.
+    for (const t of operationalTasks) {
+      expect(t.workContext).toBe("CLIENT_OPERATIONAL");
+    }
 
     const kickoffTasks = await prisma.task.findMany({
       where: { proposalId: proposal.id, type: "MEETING", deletedAt: null },

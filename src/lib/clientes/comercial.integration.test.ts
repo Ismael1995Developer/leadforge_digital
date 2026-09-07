@@ -199,6 +199,7 @@ async function createTestContract(
     signedByName: string;
     signedByDocument: string;
     totalValue: number;
+    createdAt: Date;
   }> = {},
 ) {
   const contract = await prisma.contract.create({
@@ -221,6 +222,12 @@ async function createTestContract(
     },
   });
   createdContractIds.push(contract.id);
+  if (overrides.createdAt) {
+    await prisma.contract.update({
+      where: { id: contract.id },
+      data: { createdAt: overrides.createdAt },
+    });
+  }
   return contract;
 }
 
@@ -252,7 +259,7 @@ async function createTestInvoice(
 async function createTestTask(
   clientId: string | null,
   overrides: Partial<{
-    status: "BACKLOG" | "TODO" | "IN_PROGRESS" | "DONE";
+    status: "BACKLOG" | "TODO" | "IN_PROGRESS" | "DONE" | "CANCELLED";
     workContext: "INTERNAL" | "COMMERCIAL" | "CLIENT_OPERATIONAL" | null;
     dueDate: Date | null;
     createdAt: Date;
@@ -373,11 +380,11 @@ describe("getClientOverview — Client como âncora (auditoria §4/§6/§29)", (
     );
   });
 
-  it("22. Space sem showCrm (solar, mesmo com showClients=true) → 404 uniforme, nunca expõe a ficha comercial", async () => {
+  it("22. Space sem showCrm (solar, mesmo com showClients=true) → mesmo 404 genérico, nunca expõe a ficha comercial nem distingue o motivo (correção pós-#296, item 12)", async () => {
     const client = await createTestClient({ space: OTHER_SPACE });
     useSpace(OTHER_SPACE);
     await expect(getClientOverview(client.id)).rejects.toThrow(
-      "Área comercial não disponível",
+      "Cliente não encontrado",
     );
   });
 });
@@ -452,6 +459,43 @@ describe("getClientOverview — Negócio atual (auditoria §7/§10, item 31)", (
     const overview = await getClientOverview(client.id);
     expect(overview.deal.current?.commercialValue).toBe(900);
   });
+
+  it("5. WON legado (wonAt=null) nunca vence um WON mais novo com wonAt real, mesmo que o legado tenha updatedAt mais recente (sem backfill da migration)", async () => {
+    const client = await createTestClient();
+    const legacyWon = await createTestDeal(client.id, {
+      stage: "WON",
+      // updatedAt ADVERSARIAL: mais recente que o Deal com wonAt real — sem
+      // o fix (`nulls: "last"`), o NULL venceria por ORDER BY ... DESC do
+      // Postgres colocar NULL primeiro.
+      updatedAt: new Date(),
+    });
+    const datedWon = await createTestDeal(client.id, {
+      stage: "WON",
+      wonAt: new Date(Date.now() - 60_000),
+      updatedAt: new Date(Date.now() - 60_000),
+    });
+    const overview = await getClientOverview(client.id);
+    expect(overview.deal.kind).toBe("WON");
+    expect(overview.deal.current?.id).toBe(datedWon.id);
+    void legacyWon;
+  });
+
+  it("5b. mesma robustez pra LOST legado (lostAt=null)", async () => {
+    const client = await createTestClient();
+    const legacyLost = await createTestDeal(client.id, {
+      stage: "LOST",
+      updatedAt: new Date(),
+    });
+    const datedLost = await createTestDeal(client.id, {
+      stage: "LOST",
+      lostAt: new Date(Date.now() - 60_000),
+      updatedAt: new Date(Date.now() - 60_000),
+    });
+    const overview = await getClientOverview(client.id);
+    expect(overview.deal.kind).toBe("LOST");
+    expect(overview.deal.current?.id).toBe(datedLost.id);
+    void legacyLost;
+  });
 });
 
 describe("getClientOverview — Proposta atual (auditoria §8/§12, item 32)", () => {
@@ -512,6 +556,21 @@ describe("getClientOverview — Proposta atual (auditoria §8/§12, item 32)", (
     expect(overview.proposal.current).toBeNull();
   });
 
+  it("7. Deal×Client poisoning: Proposal.dealId aponta pro Deal do Client A mas Proposal.clientId=B → NÃO aparece na ficha de A (defesa em profundidade)", async () => {
+    const client = await createTestClient();
+    const otherClient = await createTestClient();
+    const deal = await createTestDeal(client.id, { stage: "NEGOTIATION" });
+    // Dado inconsistente: dealId é do Deal do Client A, mas clientId da
+    // Proposal aponta pro Client B — nunca deveria acontecer via
+    // createTask/createProposal normais, mas o filtro defensivo não pode
+    // depender disso.
+    await createTestProposal(otherClient.id, deal.id, { status: "ACCEPTED" });
+    const overview = await getClientOverview(client.id);
+    expect(overview.deal.current?.id).toBe(deal.id);
+    expect(overview.proposal.current).toBeNull();
+    expect(overview.deal.current?.commercialValue).toBeNull();
+  });
+
   it("Proposal avulsa (dealId=null) NUNCA vira 'atual' quando não há Deal atual", async () => {
     const client = await createTestClient();
     await createTestProposal(client.id, null, { status: "ACCEPTED" });
@@ -546,10 +605,27 @@ describe("getClientOverview — Contrato atual (auditoria §9/§13)", () => {
     const overview = await getClientOverview(client.id);
     expect(overview.contract.current).toBeNull();
   });
+
+  it("6. Contrato SIGNED legado (signedAt=null) nunca vence um SIGNED mais novo com signedAt real, mesmo com createdAt mais recente", async () => {
+    const client = await createTestClient();
+    const legacySigned = await createTestContract(client.id, {
+      status: "SIGNED",
+      signedAt: null,
+      createdAt: new Date(),
+    });
+    const datedSigned = await createTestContract(client.id, {
+      status: "SIGNED",
+      signedAt: new Date(Date.now() - 60_000),
+      createdAt: new Date(Date.now() - 60_000),
+    });
+    const overview = await getClientOverview(client.id);
+    expect(overview.contract.current?.id).toBe(datedSigned.id);
+    void legacySigned;
+  });
 });
 
 describe("getClientOverview — Financeiro (auditoria §10/§14, item 33)", () => {
-  it("PENDING soma emAberto; vencida soma emAberto E vencido; PAID soma pagoAcumulado; CANCELLED/PAYABLE não somam; próxima cobrança correta", async () => {
+  it("PENDING soma emAberto; vencida soma emAberto E vencido; PAID soma pagoAcumulado; CANCELLED/PAYABLE não somam", async () => {
     const client = await createTestClient();
     const ontem = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const amanha = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -574,9 +650,41 @@ describe("getClientOverview — Financeiro (auditoria §10/§14, item 33)", () =
     expect(overview.financeiro.emAberto).toBe(150);
     expect(overview.financeiro.vencido).toBe(50);
     expect(overview.financeiro.pagoAcumulado).toBe(200);
+  });
+
+  it("4. Próxima cobrança é a próxima a VENCER (dueDate>=hoje), nunca uma PENDING já vencida — mesmo havendo uma vencida mais antiga", async () => {
+    const client = await createTestClient();
+    const ontem = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const amanha = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await createTestInvoice(client.id, {
+      status: "PENDING",
+      amount: 50,
+      dueDate: ontem,
+    });
+    const futura = await createTestInvoice(client.id, {
+      status: "PENDING",
+      amount: 100,
+      dueDate: amanha,
+    });
+    const overview = await getClientOverview(client.id);
+    expect(overview.financeiro.proximaCobranca?.id).toBe(futura.id);
     expect(overview.financeiro.proximaCobranca?.dueDate).toBe(
-      ontem.toISOString(),
+      amanha.toISOString(),
     );
+  });
+
+  it("4b. Só existem vencidas → proximaCobranca é null (vencidas continuam contabilizadas em emAberto/vencido)", async () => {
+    const client = await createTestClient();
+    const ontem = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    await createTestInvoice(client.id, {
+      status: "PENDING",
+      amount: 50,
+      dueDate: ontem,
+    });
+    const overview = await getClientOverview(client.id);
+    expect(overview.financeiro.proximaCobranca).toBeNull();
+    expect(overview.financeiro.emAberto).toBe(50);
+    expect(overview.financeiro.vencido).toBe(50);
   });
 
   it("Client sem nenhuma Invoice → todos os totais zerados, próxima cobrança null", async () => {
@@ -588,6 +696,35 @@ describe("getClientOverview — Financeiro (auditoria §10/§14, item 33)", () =
       pagoAcumulado: 0,
       proximaCobranca: null,
     });
+  });
+});
+
+describe("listClientInvoices — overdue derivado no servidor (correção pós-#296, item 2)", () => {
+  it("Invoice vencendo HOJE (dueDate = meia-noite de hoje) → overdue=false", async () => {
+    const client = await createTestClient();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    await createTestInvoice(client.id, { status: "PENDING", dueDate: today });
+    const page = await listClientInvoices(client.id);
+    expect(page.items[0].overdue).toBe(false);
+  });
+
+  it("Invoice vencida ontem → overdue=true", async () => {
+    const client = await createTestClient();
+    const ontem = new Date();
+    ontem.setHours(0, 0, 0, 0);
+    ontem.setDate(ontem.getDate() - 1);
+    await createTestInvoice(client.id, { status: "PENDING", dueDate: ontem });
+    const page = await listClientInvoices(client.id);
+    expect(page.items[0].overdue).toBe(true);
+  });
+
+  it("Invoice PAID vencida no passado → overdue sempre false (só PENDING pode estar vencida)", async () => {
+    const client = await createTestClient();
+    const ontem = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    await createTestInvoice(client.id, { status: "PAID", dueDate: ontem });
+    const page = await listClientInvoices(client.id);
+    expect(page.items[0].overdue).toBe(false);
   });
 });
 
@@ -617,6 +754,17 @@ describe("getClientOverview — Operacional: Tasks/Meetings (auditoria §11/§12
     await createTestTask(otherClient.id, {
       status: "TODO",
       dueDate: new Date(),
+    });
+    const overview = await getClientOverview(client.id);
+    expect(overview.operacional.tasksAbertas).toBe(0);
+    expect(overview.operacional.proximaTask).toBeNull();
+  });
+
+  it("1. Task CANCELLED com dueDate futura nunca conta como aberta nem vira próxima Task (marketing: doneStatuses só tem DONE, mas inactiveStatuses também tem CANCELLED)", async () => {
+    const client = await createTestClient();
+    await createTestTask(client.id, {
+      status: "CANCELLED",
+      dueDate: new Date(Date.now() + 60_000),
     });
     const overview = await getClientOverview(client.id);
     expect(overview.operacional.tasksAbertas).toBe(0);
@@ -701,6 +849,31 @@ describe("Seções paginadas — auditoria §18-21", () => {
     const page = await listClientMeetings(client.id, 1);
     expect(page.total).toBe(1);
     expect(page.items[0].dealTitle).toBe(deal.title);
+  });
+
+  it("8. Meeting.dealId inconsistente (Deal pertence a OUTRO Client) → dealTitle null (defesa em profundidade, não confia no soft-FK)", async () => {
+    const client = await createTestClient();
+    const otherClient = await createTestClient();
+    const otherDeal = await createTestDeal(otherClient.id, {
+      stage: "NEGOTIATION",
+    });
+    await createTestMeeting(client.id, { dealId: otherDeal.id });
+    const page = await listClientMeetings(client.id, 1);
+    expect(page.total).toBe(1);
+    expect(page.items[0].dealTitle).toBeNull();
+  });
+
+  it("8b. Meeting.dealId aponta pra um Deal soft-deletado → dealTitle null", async () => {
+    const client = await createTestClient();
+    const deal = await createTestDeal(client.id, { stage: "NEGOTIATION" });
+    await prisma.deal.update({
+      where: { id: deal.id },
+      data: { deletedAt: new Date() },
+    });
+    await createTestMeeting(client.id, { dealId: deal.id });
+    const page = await listClientMeetings(client.id, 1);
+    expect(page.total).toBe(1);
+    expect(page.items[0].dealTitle).toBeNull();
   });
 
   it("listClientDeals/listClientProposals/listClientContracts/listClientInvoices só retornam o Client correto", async () => {

@@ -95,6 +95,18 @@ describe("GET /api/painel/clientes/[id]/comercial", () => {
     }
   });
 
+  it("10. page acima do limite (resource abuse em paginação offset) → 400, nunca chama o serviço", async () => {
+    const res = await GET(req("?section=tasks&page=1001"), params);
+    expect(res.status).toBe(400);
+    expect(comercial.listClientTasks).not.toHaveBeenCalled();
+  });
+
+  it("10b. page no limite exato (1000) → aceito normalmente", async () => {
+    const res = await GET(req("?section=tasks&page=1000"), params);
+    expect(res.status).toBe(200);
+    expect(comercial.listClientTasks).toHaveBeenCalledWith("client-1", 1000);
+  });
+
   it("sem sessão autenticada → erro tratado, nunca chama o serviço", async () => {
     requireAuthMock.mockRejectedValue(new Error("Não autenticado"));
     const res = await GET(req(), params);

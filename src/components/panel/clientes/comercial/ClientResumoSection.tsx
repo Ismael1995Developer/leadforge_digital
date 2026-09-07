@@ -9,7 +9,7 @@ import { CONTRACT_STATUS_LABELS } from "@/lib/contratos/types";
 import { RECURRENCE_LABELS } from "@/lib/comercial/types";
 import { TASK_STATUS_LABELS } from "@/lib/tarefas/types";
 import { MEETING_STATUS_LABELS } from "@/lib/reunioes/types";
-import { brl } from "@/lib/financeiro/format";
+import { brl, fmtDate } from "@/lib/financeiro/format";
 import { useComercialSection } from "./useComercialSection";
 
 const CARD_CLS = "rounded-xl border border-white/10 bg-white/5 p-6";
@@ -22,6 +22,9 @@ const DEAL_KIND_LABELS = {
   LOST: "Perdido (histórico)",
 };
 
+/** Só pra TIMESTAMPS reais (billingBlockedAt/signedAt) — nunca pra campos
+ *  date-only (dueDate/validUntil), que usam `fmtDate` (UTC) abaixo
+ *  (correção pós-#296, item 3). */
 function dateLabel(iso: string) {
   return new Date(iso).toLocaleDateString("pt-BR");
 }
@@ -103,7 +106,7 @@ export function ClientResumoSection({ clientId }: { clientId: string }) {
             </p>
             {overview.proposal.current.validUntil && (
               <p className="text-navy-100/60">
-                Válida até {dateLabel(overview.proposal.current.validUntil)}
+                Válida até {fmtDate(overview.proposal.current.validUntil)}
               </p>
             )}
           </div>
@@ -163,7 +166,7 @@ export function ClientResumoSection({ clientId }: { clientId: string }) {
             <p className="text-xs text-navy-100/40">Próxima cobrança</p>
             <p className="font-medium text-white">
               {overview.financeiro.proximaCobranca
-                ? `${brl.format(overview.financeiro.proximaCobranca.amount)} em ${dateLabel(overview.financeiro.proximaCobranca.dueDate)}`
+                ? `${brl.format(overview.financeiro.proximaCobranca.amount)} em ${fmtDate(overview.financeiro.proximaCobranca.dueDate)}`
                 : "—"}
             </p>
           </div>
@@ -183,7 +186,7 @@ export function ClientResumoSection({ clientId }: { clientId: string }) {
               <p className="mt-1 text-navy-100/60">
                 Próxima: {overview.operacional.proximaTask.title}
                 {overview.operacional.proximaTask.dueDate
-                  ? ` — ${dateLabel(overview.operacional.proximaTask.dueDate)}`
+                  ? ` — ${fmtDate(overview.operacional.proximaTask.dueDate)}`
                   : ""}{" "}
                 ({TASK_STATUS_LABELS[overview.operacional.proximaTask.status]})
               </p>

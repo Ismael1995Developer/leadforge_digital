@@ -21,9 +21,14 @@ type Params = { params: Promise<{ id: string }> };
 // PR13 (auditoria §24): `section`/`page` sempre validados por
 // allowlist/Zod — nunca interpolados em nome de tabela/query. Switch
 // explícito abaixo cobre exatamente os 7 valores aceitos.
+// Correção pós-#296, item 10: `page` acima de um limite razoável é abuso de
+// recurso puro em paginação offset (força o Postgres a pular todas as
+// páginas anteriores) — nunca aceita `pageSize` do browser (sempre fixo em
+// `PAGE_SIZE`, `@/lib/clientes/comercial.ts`).
+const MAX_PAGE = 1000;
 const querySchema = z.object({
   section: z.enum(CLIENT_COMERCIAL_SECTIONS).default("overview"),
-  page: z.coerce.number().int().min(1).max(100000).default(1),
+  page: z.coerce.number().int().min(1).max(MAX_PAGE).default(1),
 });
 
 /**

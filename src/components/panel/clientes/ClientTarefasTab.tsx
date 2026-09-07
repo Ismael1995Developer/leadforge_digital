@@ -12,12 +12,17 @@ import {
   TASK_WORK_CONTEXT_LABELS,
   PRIORITY_LABELS,
 } from "@/lib/tarefas/types";
+import { fmtDate } from "@/lib/financeiro/format";
 import { useComercialSection } from "./comercial/useComercialSection";
 import { Pager } from "./comercial/Pager";
 
 /** Separação visual por workContext (auditoria PR13 §11/§16) — nenhuma
  *  inferência de contexto acontece aqui, só agrupamento do que já veio do
- *  backend (a policy de Client obrigatório do PR12 permanece intocada). */
+ *  backend (a policy de Client obrigatório do PR12 permanece intocada).
+ *  Correção pós-#296, item 11: INTERNAL é seu PRÓPRIO grupo ("Interna") —
+ *  nunca agrupado junto do `null` legado, que são coisas semanticamente
+ *  diferentes (INTERNAL é uma classificação explícita do PR12; `null` é
+ *  dado nunca classificado). */
 const GROUPS: {
   key: string;
   label: string;
@@ -34,10 +39,14 @@ const GROUPS: {
     match: (t) => t.workContext === "COMMERCIAL",
   },
   {
+    key: "INTERNAL",
+    label: "Interna",
+    match: (t) => t.workContext === "INTERNAL",
+  },
+  {
     key: "OTHER",
     label: "Sem contexto / legado",
-    match: (t) =>
-      t.workContext !== "CLIENT_OPERATIONAL" && t.workContext !== "COMMERCIAL",
+    match: (t) => t.workContext === null,
   },
 ];
 
@@ -93,7 +102,7 @@ export function ClientTarefasTab({ clientId }: { clientId: string }) {
                   </div>
                   {task.dueDate && (
                     <p className="shrink-0 text-xs text-navy-100/50">
-                      {new Date(task.dueDate).toLocaleDateString("pt-BR")}
+                      {fmtDate(task.dueDate)}
                     </p>
                   )}
                 </div>

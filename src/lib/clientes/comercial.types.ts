@@ -94,6 +94,10 @@ export interface ClientInvoiceSummaryDTO {
   paidAt: string | null;
   proposalId: string | null;
   contractId: string | null;
+  /** Derivado no SERVIDOR (`status === "PENDING" && dueDate < startOfDay()`)
+   *  — correção pós-#296, item 2: nunca recalcular no browser (fuso/relógio
+   *  do cliente não é autoridade). */
+  overdue: boolean;
 }
 
 export interface ClientTaskSummaryDTO {

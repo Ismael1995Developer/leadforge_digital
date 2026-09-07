@@ -7,13 +7,9 @@ import type {
   PaginatedResult,
 } from "@/lib/clientes/comercial.types";
 import { INVOICE_STATUS_LABELS } from "@/lib/financeiro/types";
-import { brl } from "@/lib/financeiro/format";
+import { brl, fmtDate } from "@/lib/financeiro/format";
 import { useComercialSection } from "./useComercialSection";
 import { Pager } from "./Pager";
-
-function isOverdue(invoice: ClientInvoiceSummaryDTO): boolean {
-  return invoice.status === "PENDING" && new Date(invoice.dueDate) < new Date();
-}
 
 export function ClientFinanceiroSection({ clientId }: { clientId: string }) {
   const [page, setPage] = useState(1);
@@ -45,19 +41,24 @@ export function ClientFinanceiroSection({ clientId }: { clientId: string }) {
           >
             <div className="min-w-0">
               <p className="text-sm font-medium text-white">
-                {isOverdue(invoice)
+                {/* PR13 (correção pós-#296, item 2): `overdue` já vem
+                    calculado do servidor — nunca recalcular pelo relógio/
+                    fuso do browser aqui. */}
+                {invoice.overdue
                   ? "Vencida"
                   : INVOICE_STATUS_LABELS[invoice.status]}
               </p>
               <p className="text-xs text-navy-100/50">
-                Vence em {new Date(invoice.dueDate).toLocaleDateString("pt-BR")}
+                {/* dueDate é date-only (meia-noite UTC) — `fmtDate` formata
+                    em UTC, nunca no fuso local (correção pós-#296, item 3). */}
+                Vence em {fmtDate(invoice.dueDate)}
                 {invoice.paidAt
                   ? ` · pago em ${new Date(invoice.paidAt).toLocaleDateString("pt-BR")}`
                   : ""}
               </p>
             </div>
             <p
-              className={`shrink-0 text-sm font-medium ${isOverdue(invoice) ? "text-red-300" : "text-white"}`}
+              className={`shrink-0 text-sm font-medium ${invoice.overdue ? "text-red-300" : "text-white"}`}
             >
               {brl.format(invoice.amount)}
             </p>

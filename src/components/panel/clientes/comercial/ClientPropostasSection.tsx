@@ -7,7 +7,7 @@ import type {
   PaginatedResult,
 } from "@/lib/clientes/comercial.types";
 import { PROPOSAL_STATUS_LABELS } from "@/lib/propostas/types";
-import { brl } from "@/lib/financeiro/format";
+import { brl, fmtDate } from "@/lib/financeiro/format";
 import { useComercialSection } from "./useComercialSection";
 import { Pager } from "./Pager";
 
@@ -47,8 +47,7 @@ export function ClientPropostasSection({ clientId }: { clientId: string }) {
               </p>
               {proposal.validUntil && (
                 <p className="text-xs text-navy-100/50">
-                  Válida até{" "}
-                  {new Date(proposal.validUntil).toLocaleDateString("pt-BR")}
+                  Válida até {fmtDate(proposal.validUntil)}
                 </p>
               )}
             </div>

@@ -28,10 +28,13 @@ import { ClientStatusBadge } from "./ClientStatusBadge";
 import { CalendarioEditorialTab } from "./calendario/CalendarioEditorialTab";
 import { IntegracoesTab } from "./integracoes/IntegracoesTab";
 import { PublicacoesTab } from "./publicacoes/PublicacoesTab";
+import { ClientComercialTab } from "./comercial/ClientComercialTab";
+import { ClientTarefasTab } from "./ClientTarefasTab";
+import { ClientReunioesTab } from "./ClientReunioesTab";
 import { CLIENT_PERSON_TYPE_LABELS } from "@/lib/clientes/types";
 import type { ClientDTO } from "@/lib/clientes/types";
 import { PanelPage } from "@/components/panel/PanelPage";
-import type { SpaceId } from "@/lib/spaces/config";
+import { getSpace, type SpaceId } from "@/lib/spaces/config";
 
 function Field({
   icon: Icon,
@@ -114,13 +117,31 @@ export function ClienteDetail({
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [tab, setTab] = useState<
-    "dados" | "calendario" | "publicacoes" | "integracoes"
-  >("dados");
+  type Tab =
+    | "dados"
+    | "comercial"
+    | "tarefas"
+    | "reunioes"
+    | "calendario"
+    | "publicacoes"
+    | "integracoes";
+  const [tab, setTab] = useState<Tab>("dados");
+  // PR13 (auditoria §23): Comercial/Tarefas/Reuniões carregam LAZY — só na
+  // primeira abertura — e ficam montadas (escondidas via CSS) depois disso,
+  // pra alternar entre tabs não refazer a request de cada seção.
+  const [openedTabs, setOpenedTabs] = useState<Set<Tab>>(new Set());
+  const goToTab = (t: Tab) => {
+    setTab(t);
+    setOpenedTabs((prev) => (prev.has(t) ? prev : new Set(prev).add(t)));
+  };
   const [togglingBlock, setTogglingBlock] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
   const showCalendario = spaceId === "marketing";
+  // PR13 (auditoria §2/§7): só `showCrm` habilita a área Comercial/Tarefas/
+  // Reuniões novas — nunca `showClients` sozinho (solar tem showClients=true
+  // mas showCrm=false, e não deve ganhar estas tabs nesta fase).
+  const showCrm = getSpace(spaceId).showCrm;
 
   const fetchClient = async () => {
     if (firstLoad.current) {
@@ -355,11 +376,11 @@ export function ClienteDetail({
         </div>
       )}
 
-      {showCalendario && (
-        <div className="mb-6 flex gap-2 border-b border-white/10">
+      {(showCalendario || showCrm) && (
+        <div className="mb-6 flex flex-wrap gap-2 border-b border-white/10">
           <button
             type="button"
-            onClick={() => setTab("dados")}
+            onClick={() => goToTab("dados")}
             className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
               tab === "dados"
                 ? "border-cyan-400 text-white"
@@ -368,39 +389,103 @@ export function ClienteDetail({
           >
             Dados
           </button>
-          <button
-            type="button"
-            onClick={() => setTab("calendario")}
-            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-              tab === "calendario"
-                ? "border-cyan-400 text-white"
-                : "border-transparent text-navy-100/50 hover:text-white"
-            }`}
-          >
-            Calendário Editorial
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("publicacoes")}
-            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-              tab === "publicacoes"
-                ? "border-cyan-400 text-white"
-                : "border-transparent text-navy-100/50 hover:text-white"
-            }`}
-          >
-            Publicações
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("integracoes")}
-            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-              tab === "integracoes"
-                ? "border-cyan-400 text-white"
-                : "border-transparent text-navy-100/50 hover:text-white"
-            }`}
-          >
-            Integrações
-          </button>
+          {showCrm && (
+            <button
+              type="button"
+              onClick={() => goToTab("comercial")}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "comercial"
+                  ? "border-cyan-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-white"
+              }`}
+            >
+              Comercial
+            </button>
+          )}
+          {showCrm && (
+            <button
+              type="button"
+              onClick={() => goToTab("tarefas")}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "tarefas"
+                  ? "border-cyan-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-white"
+              }`}
+            >
+              Tarefas
+            </button>
+          )}
+          {showCrm && (
+            <button
+              type="button"
+              onClick={() => goToTab("reunioes")}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "reunioes"
+                  ? "border-cyan-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-white"
+              }`}
+            >
+              Reuniões
+            </button>
+          )}
+          {showCalendario && (
+            <button
+              type="button"
+              onClick={() => goToTab("calendario")}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "calendario"
+                  ? "border-cyan-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-white"
+              }`}
+            >
+              Calendário Editorial
+            </button>
+          )}
+          {showCalendario && (
+            <button
+              type="button"
+              onClick={() => goToTab("publicacoes")}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "publicacoes"
+                  ? "border-cyan-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-white"
+              }`}
+            >
+              Publicações
+            </button>
+          )}
+          {showCalendario && (
+            <button
+              type="button"
+              onClick={() => goToTab("integracoes")}
+              className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "integracoes"
+                  ? "border-cyan-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-white"
+              }`}
+            >
+              Integrações
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* PR13: Comercial/Tarefas/Reuniões ficam montadas (hidden via CSS)
+          independente de qual outra tab (inclusive "Dados") está ativa —
+          nunca refazem a request de overview/lista ao alternar de volta. */}
+      {showCrm && openedTabs.has("comercial") && (
+        <div className={tab === "comercial" ? "" : "hidden"}>
+          <ClientComercialTab clientId={client.id} />
+        </div>
+      )}
+      {showCrm && openedTabs.has("tarefas") && (
+        <div className={tab === "tarefas" ? "" : "hidden"}>
+          <ClientTarefasTab clientId={client.id} />
+        </div>
+      )}
+      {showCrm && openedTabs.has("reunioes") && (
+        <div className={tab === "reunioes" ? "" : "hidden"}>
+          <ClientReunioesTab clientId={client.id} />
         </div>
       )}
 
@@ -418,7 +503,7 @@ export function ClienteDetail({
         <PublicacoesTab clientId={client.id} />
       ) : tab === "integracoes" && showCalendario ? (
         <IntegracoesTab clientId={client.id} />
-      ) : (
+      ) : tab === "dados" ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Contato */}
           <div className="rounded-xl border border-white/10 bg-white/5 p-6">
@@ -582,7 +667,7 @@ export function ClienteDetail({
             )}
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Modal de edição */}
       {editing && (

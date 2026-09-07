@@ -442,4 +442,52 @@ describe("PR12 — recorrência preserva workContext e revalida o Client antes d
     });
     expect(next).toBeNull();
   });
+
+  it("Task legada recorrente (contractId setado, workContext ainda null): a próxima ocorrência corrige workContext pra CLIENT_OPERATIONAL, preserva clientId, e continua NUNCA copiando contractId (correção pós-#295, item 4/5)", async () => {
+    const client = await createTestClient();
+    // Dado legado: criada direto via prisma (não por createTask), como uma
+    // Task teria ficado ANTES do PR12 existir — contractId presente,
+    // workContext ainda null.
+    const legacy = await prisma.task.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: `Task legada recorrente ${randomUUID()}`,
+        status: "BACKLOG",
+        recurrence: "DAILY",
+        dueDate: new Date("2026-08-17T07:00:00.000Z"),
+        recurrenceBaseDate: new Date("2026-08-17T07:00:00.000Z"),
+        clientId: client.id,
+        contractId: "contract-legado-1",
+        workContext: null,
+      },
+    });
+    createdTaskIds.push(legacy.id);
+
+    await moveTask(legacy.id, "DONE", 0);
+    const next = await findNextOccurrence(legacy.title, legacy.id);
+    expect(next).not.toBeNull();
+    // Nunca começa a copiar contractId/proposalId — só workContext.
+    expect(next!.contractId).toBeNull();
+    expect(next!.workContext).toBe("CLIENT_OPERATIONAL");
+    expect(next!.clientId).toBe(client.id);
+
+    // Agora o Client fica inválido ANTES da 2ª geração — mesmo a próxima
+    // ocorrência (sem contractId, mas com workContext CLIENT_OPERATIONAL
+    // já corrigido) precisa continuar respeitando a revalidação.
+    await prisma.client.update({
+      where: { id: client.id },
+      data: { deletedAt: new Date() },
+    });
+    await moveTask(next!.id, "DONE", 0);
+    const secondNext = await prisma.task.findFirst({
+      where: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: legacy.title,
+        id: { notIn: [legacy.id, next!.id] },
+      },
+    });
+    expect(secondNext).toBeNull();
+  });
 });

@@ -377,10 +377,13 @@ async function spawnNextTaskOccurrence(
       departamento: task.departamento,
       projectName: task.projectName,
       estimatedMinutes: task.estimatedMinutes,
-      // PR12 — copiado igual às demais configurações acima (nunca
-      // recalculado; o override de contractId, se aplicável, já foi
-      // validado acima e continua o mesmo na próxima ocorrência).
-      workContext: task.workContext,
+      // PR12 (correção pós-#295, item 4) — sempre o valor EFETIVO já
+      // calculado acima pra revalidar o Client (nunca `task.workContext`
+      // bruto): se a Task original tinha `contractId` mas um
+      // `workContext` legado/inconsistente (`null`, ou algo diferente de
+      // CLIENT_OPERATIONAL), a próxima ocorrência precisa nascer já
+      // corrigida, igual `createTask`/`updateTask` fazem.
+      workContext: effectiveWorkContext,
       checklist: resetChecklistForNextOccurrence(
         task.checklist,
       ) as unknown as Prisma.InputJsonValue,
@@ -563,17 +566,24 @@ async function assertExecutorInSpace(
  *  diferente da checagem própria (e mais restrita) do PR11
  *  `ensureKickoffTask`, que exige `status: "ACTIVE"` só pra decidir se
  *  cria o Kickoff, não pro vínculo Task↔Client em geral. */
+/** Cliente Prisma genérico (global ou de dentro de uma `$transaction`) — as
+ *  duas validações abaixo (PR12) precisam rodar sob o MESMO `tx` que
+ *  `updateTask` usa pra reler o estado atual sob lock (correção pós-#295,
+ *  item 2), pra nunca decidir com uma leitura de fora da transação. */
+type QueryClient = typeof prisma | Prisma.TransactionClient;
+
 async function assertClientInSpace(
   clientId: string | null | undefined,
   tenantId: string,
   space: SpaceId,
+  client: QueryClient = prisma,
 ): Promise<void> {
   if (!clientId) return;
-  const client = await prisma.client.findFirst({
+  const found = await client.client.findFirst({
     where: { id: clientId, tenantId, space, deletedAt: null },
     select: { id: true },
   });
-  if (!client) {
+  if (!found) {
     throw new BadRequestError("Cliente inválido: não pertence a este espaço.");
   }
 }
@@ -586,20 +596,33 @@ async function assertClientInSpace(
  * sem `clientId` é legítimo — pré-venda ainda não convertida). Nunca busca
  * "o último Deal" nem deriva nada — só compara o que já foi informado,
  * mesmo princípio de defesa em profundidade já usado em `ensureKickoffTask`.
+ *
+ * Correção pós-#295 (item 6, P2): antes, um `dealId` que não resolvia em
+ * escopo nenhum (cross-tenant, cross-space, ou id inexistente) era
+ * SILENCIOSAMENTE aceito — `deal` vinha `null`, `deal?.clientId` virava
+ * `undefined`, e a condição de mismatch nunca disparava. Agora, com
+ * `clientId` presente, o Deal referenciado PRECISA existir no mesmo
+ * tenant/space — fail-closed.
  */
-async function assertDealClientConsistency(params: {
-  clientId: string | null | undefined;
-  dealId: string | null | undefined;
-  tenantId: string;
-  space: SpaceId;
-}): Promise<void> {
+async function assertDealClientConsistency(
+  params: {
+    clientId: string | null | undefined;
+    dealId: string | null | undefined;
+    tenantId: string;
+    space: SpaceId;
+  },
+  client: QueryClient = prisma,
+): Promise<void> {
   const { clientId, dealId, tenantId, space } = params;
   if (!clientId || !dealId) return;
-  const deal = await prisma.deal.findFirst({
+  const deal = await client.deal.findFirst({
     where: { id: dealId, tenantId, space, deletedAt: null },
     select: { clientId: true },
   });
-  if (deal?.clientId && deal.clientId !== clientId) {
+  if (!deal) {
+    throw new BadRequestError("Negócio inválido: não pertence a este espaço.");
+  }
+  if (deal.clientId && deal.clientId !== clientId) {
     throw new BadRequestError("O negócio vinculado pertence a outro cliente.");
   }
 }
@@ -891,45 +914,12 @@ export async function updateTask(
     : await getActiveSpace();
   const tenantId = await getCurrentTenantId();
   // Só valida quando o campo está de fato sendo alterado (updateTaskSchema é
-  // parcial) — não recheca um assigneeId/clientId antigo que não mudou.
+  // parcial) — não recheca um assigneeId antigo que não mudou. `clientId`
+  // NÃO entra aqui (correção pós-#295, item 1) — precisa do valor ATUAL
+  // (relido sob lock abaixo) pra saber se o vínculo de fato mudou, nunca
+  // do `existing` obsoleto lido antes da transação.
   if (input.assigneeId !== undefined) {
     await assertAssigneeInSpace(input.assigneeId, space.id);
-  }
-  if (input.clientId !== undefined) {
-    await assertClientInSpace(input.clientId, tenantId, space.id);
-  }
-
-  // PR12: avalia o ESTADO FINAL (existing mesclado com o PATCH), nunca só
-  // os campos que vieram nesta chamada — remover clientId de uma Task
-  // operacional, ou zerar contractId (nunca exposto no PATCH, então na
-  // prática `existing.contractId` é sempre o que vale) não podem escapar
-  // da regra. `contractId` não é exposto por `updateTaskSchema` — o valor
-  // final é sempre o já persistido, nunca vem de `input`.
-  const finalClientId =
-    input.clientId !== undefined ? input.clientId : existing.clientId;
-  const finalDealId =
-    input.dealId !== undefined ? input.dealId : existing.dealId;
-  const finalWorkContextInput =
-    input.workContext !== undefined ? input.workContext : existing.workContext;
-  const effectiveWorkContext = resolveEffectiveWorkContext(
-    finalWorkContextInput,
-    existing.contractId,
-  );
-  await assertDealClientConsistency({
-    clientId: finalClientId,
-    dealId: finalDealId,
-    tenantId,
-    space: space.id,
-  });
-  if (
-    requiresClientForTask({
-      space: space.id,
-      workContext: effectiveWorkContext,
-      contractId: existing.contractId,
-    }) &&
-    !finalClientId
-  ) {
-    throw new BadRequestError("Esta tarefa exige um cliente vinculado.");
   }
 
   const { recurrenceBaseDate } = resolveRecurrenceAnchor(
@@ -951,26 +941,51 @@ export async function updateTask(
   // transição a tempo (TOCTOU). Outros Spaces preservam o comportamento
   // anterior — reabrir/editar uma tarefa concluída continua permitido.
   const isMyFamily = space.id === "myfamily";
+  // PR12 (correção pós-#295, item 2): o invariant "CLIENT_OPERATIONAL exige
+  // clientId" não pode ser decidido com `existing` lido ANTES da transação
+  // — duas chamadas concorrentes na MESMA Task (ex.: uma reclassificando
+  // pra INTERNAL+removendo o Client, outra só editando o título) podiam
+  // cada uma calcular `effectiveWorkContext` a partir do próprio snapshot
+  // obsoleto e a que committasse por último SOBRESCREVIA de volta o
+  // `workContext` da outra — produzindo `CLIENT_OPERATIONAL` com
+  // `clientId: null` persistido. Todo espaço com essa política liga o
+  // MESMO lock por Task (nunca um namespace paralelo) mesmo sem mudança de
+  // status, e todo o cálculo do invariant migra pra DEPOIS da releitura
+  // sob lock, usando sempre `current` (nunca `existing`).
+  const requiresInvariantLock = space.requireClientForOperationalTasks === true;
 
   const t = await prisma.$transaction(async (tx) => {
     // Lock quando o status está de fato mudando (Fase 9) OU sempre no
-    // MyFamily (ver nota acima) — sem ele, duas requisições concorrentes
-    // (duplo clique, mover 2x rápido) podem ler o status ainda não-concluído
-    // ao mesmo tempo e cada uma gerar sua própria próxima ocorrência. Ver
-    // acquireTaskStatusLock.
-    const lockNeeded = statusChanging || isMyFamily;
+    // MyFamily (ver nota acima) OU sempre que o espaço exige Client em
+    // Tasks operacionais (ver nota acima) — sem ele, duas requisições
+    // concorrentes (duplo clique, mover 2x rápido, ou duas edições
+    // distintas quase simultâneas) podem ler o estado ainda desatualizado
+    // ao mesmo tempo. Ver acquireTaskStatusLock.
+    const lockNeeded = statusChanging || isMyFamily || requiresInvariantLock;
     if (lockNeeded) await acquireTaskStatusLock(tx, tenantId, id);
-    // Sob lock, relê o status/startedAt ATUAIS (não os de `existing`, lidos
-    // antes da transação — podem já estar obsoletos) para decidir
-    // completedAt/startedAt com segurança.
+    // Sob lock, relê o estado ATUAL completo (não o de `existing`, lido
+    // antes da transação — pode já estar obsoleto) — inclui todos os
+    // campos que participam do invariant de Client obrigatório (PR12),
+    // nunca só status/startedAt.
     const current = lockNeeded
       ? await tx.task.findUniqueOrThrow({
           where: { id },
-          select: { status: true, startedAt: true },
+          select: {
+            status: true,
+            startedAt: true,
+            clientId: true,
+            dealId: true,
+            contractId: true,
+            workContext: true,
+          },
         })
       : {
           status: existing.status,
           startedAt: existing.startedAt ? new Date(existing.startedAt) : null,
+          clientId: existing.clientId,
+          dealId: existing.dealId,
+          contractId: existing.contractId,
+          workContext: existing.workContext,
         };
 
     // Task concluída no MyFamily é somente leitura: nenhum update normal
@@ -981,6 +996,52 @@ export async function updateTask(
       throw new ConflictError(
         "Tarefa concluída é somente leitura — crie uma nova tarefa para trabalho adicional.",
       );
+    }
+
+    // PR12 (correção pós-#295, item 1/7): só valida/revalida quando o
+    // VÍNCULO de fato muda nesta chamada — o form sempre reenvia o valor
+    // ATUAL do campo, então comparar contra `current` (nunca `existing`)
+    // evita travar uma edição de outro campo só porque o Client/Deal já
+    // vinculado ficou inválido/inconsistente DEPOIS de já vinculado.
+    const clientChanged =
+      input.clientId !== undefined && input.clientId !== current.clientId;
+    const dealChanged =
+      input.dealId !== undefined && input.dealId !== current.dealId;
+
+    if (clientChanged) {
+      await assertClientInSpace(input.clientId, tenantId, space.id, tx);
+    }
+
+    const finalClientId = clientChanged ? input.clientId : current.clientId;
+    const finalDealId = dealChanged ? input.dealId : current.dealId;
+    const finalWorkContextInput =
+      input.workContext !== undefined ? input.workContext : current.workContext;
+    const effectiveWorkContext = resolveEffectiveWorkContext(
+      finalWorkContextInput,
+      current.contractId,
+    );
+
+    if (clientChanged || dealChanged) {
+      await assertDealClientConsistency(
+        {
+          clientId: finalClientId,
+          dealId: finalDealId,
+          tenantId,
+          space: space.id,
+        },
+        tx,
+      );
+    }
+
+    if (
+      requiresClientForTask({
+        space: space.id,
+        workContext: effectiveWorkContext,
+        contractId: current.contractId,
+      }) &&
+      !finalClientId
+    ) {
+      throw new BadRequestError("Esta tarefa exige um cliente vinculado.");
     }
 
     const completedAt = resolveCompletedAt(space, current.status, input.status);
@@ -994,10 +1055,11 @@ export async function updateTask(
       where: { id },
       data: {
         ...(toPrismaData(input) as Prisma.TaskUncheckedUpdateInput),
-        // PR12: sempre o valor EFETIVO já calculado acima (nunca o
-        // `workContext` bruto do PATCH) — garante que uma Task com
-        // `contractId` nunca persiste como INTERNAL/COMMERCIAL, mesmo se
-        // este PATCH nem tocou em `workContext`/`clientId`.
+        // PR12: sempre o valor EFETIVO já calculado acima (a partir do
+        // `current` relido sob lock, nunca do `existing` obsoleto) —
+        // garante que uma Task com `contractId` nunca persiste como
+        // INTERNAL/COMMERCIAL, mesmo se este PATCH nem tocou em
+        // `workContext`/`clientId`.
         workContext: effectiveWorkContext,
         ...(completedAt !== undefined ? { completedAt } : {}),
         ...(startedAt !== undefined ? { startedAt } : {}),

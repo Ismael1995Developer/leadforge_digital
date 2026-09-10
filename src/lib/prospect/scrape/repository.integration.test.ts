@@ -55,13 +55,16 @@ function empresa(
   } as ScrapeResultInput;
 }
 
-async function seedJob() {
+async function seedJob(
+  overrides: Partial<{ city: string; state: string }> = {},
+) {
   const job = await createScrapeJob({
     keyword: `keyword-${randomUUID()}`,
     city: "Recife",
     maxResults: 10,
     skipEmails: false,
     timeoutSeconds: 900,
+    ...overrides,
   });
   createdJobIds.push(job.id);
   createdSearchIds.push(job.searchId);
@@ -179,6 +182,30 @@ describe("claimScrapeJob — claim atômico", () => {
     expect(claimed?.status).toBe("PROCESSANDO");
     expect(claimed?.keyword).toBeTruthy();
     expect(claimed?.city).toBe("Recife");
+  });
+
+  it("busca com Estado — city do claim vem como 'Cidade - UF' (query inequívoca)", async () => {
+    const job = await seedJob({ city: "Caxias do Sul", state: "RS" });
+    const claimed = await claimScrapeJob({ workerId: "worker-uf" });
+    expect(claimed?.id).toBe(job.id);
+    expect(claimed?.city).toBe("Caxias do Sul - RS");
+    expect(claimed?.state).toBe("RS");
+  });
+
+  it("modo manual (sem state, cidade livre fora do Brasil) — city do claim vem sem sufixo", async () => {
+    const job = await seedJob({ city: "Miami, FL" });
+    const claimed = await claimScrapeJob({ workerId: "worker-manual" });
+    expect(claimed?.id).toBe(job.id);
+    expect(claimed?.city).toBe("Miami, FL");
+    expect(claimed?.state).toBeNull();
+  });
+
+  it("pesquisa antiga sem state (criada antes do seletor de UF) continua com city puro", async () => {
+    const job = await seedJob({ city: "Recife" });
+    const claimed = await claimScrapeJob({ workerId: "worker-legado" });
+    expect(claimed?.id).toBe(job.id);
+    expect(claimed?.city).toBe("Recife");
+    expect(claimed?.state).toBeNull();
   });
 
   it("duas reivindicações concorrentes nunca pegam o mesmo job", async () => {

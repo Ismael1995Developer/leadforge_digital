@@ -27,6 +27,19 @@ services:
       - wpp_sessions:/app/sessions
     restart: unless-stopped
 
+  prospect-scraper-worker:
+    build:
+      context: ./workers/google-maps-scraper
+    container_name: leadforge_prospect_worker_dev
+    env_file:
+      - ./workers/google-maps-scraper/.env
+    environment:
+      LEADFORGE_API_BASE_URL: http://host.docker.internal:3000
+      PROSPECT_WORKER_CONCURRENCY: "1"
+    # Sem `ports:` — este worker não expõe servidor HTTP nenhum, só faz
+    # requisições de saída (Google Maps, sites coletados, API interna).
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   wpp_sessions:

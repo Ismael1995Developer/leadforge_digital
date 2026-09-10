@@ -63,16 +63,22 @@ model User {
 // Tenant é a fronteira de isolamento dos dados. O tenant legado é criado pela
 // migration da Fase 1 e os usuários atuais recebem membership nele.
 model Tenant {
-  id                  String   @id @default(cuid())
-  slug                String   @unique
-  name                String
-  active              Boolean  @default(true)
+  id                                String   @id @default(cuid())
+  slug                              String   @unique
+  name                              String
+  active                            Boolean  @default(true)
   // IA é sempre opt-in. Resposta automática exige uma segunda autorização.
-  aiEnabled           Boolean  @default(false)
-  aiAutoReplyEnabled  Boolean  @default(false)
-  aiMonthlyLimitCents Int?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  aiEnabled                         Boolean  @default(false)
+  aiAutoReplyEnabled                Boolean  @default(false)
+  aiMonthlyLimitCents               Int?
+  // Prospecção por scraping (Google Maps) — kill switch e limites mensais por
+  // tenant, mesmo padrão dos campos de IA acima. Job protege tempo de
+  // worker/CPU da VPS; Company protege volume de dado entregue.
+  prospectScrapeEnabled             Boolean  @default(true)
+  prospectScrapeMonthlyJobLimit     Int?
+  prospectScrapeMonthlyCompanyLimit Int?
+  createdAt                         DateTime @default(now())
+  updatedAt                         DateTime @updatedAt
 
   memberships     TenantMembership[]
   channelAccounts ChannelAccount[]
@@ -3981,6 +3987,7 @@ enum ProspectSource {
   GOOGLE_PLACES
   CSV_IMPORT
   MANUAL
+  GOOGLE_MAPS_SCRAPER
 }
 
 /// Estágio do processamento assíncrono de uma empresa.
@@ -4032,7 +4039,8 @@ model ProspectSearch {
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
-  companies ProspectCompany[]
+  companies  ProspectCompany[]
+  scrapeJobs ProspectScrapeJob[]
 
   @@index([tenantId, space, deletedAt])
 }
@@ -4073,6 +4081,8 @@ model ProspectCompany {
   phone     String?
   whatsapp  String?
   email     String?
+  /// E-mails adicionais encontrados no site, além do principal em `email`.
+  emails    String[] @default([])
   website   String?
   /// Host normalizado do site (sem protocolo/www) — chave de deduplicação.
   domain    String?
@@ -4234,4 +4244,78 @@ model ProspectEvent {
   company ProspectCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId, createdAt])
+}
+
+/// Estágio da execução assíncrona de um ProspectScrapeJob pelo worker.
+enum ProspectScrapeJobStatus {
+  AGENDADO
+  PROCESSANDO
+  CONCLUIDO
+  FALHA
+  CANCELADO
+}
+
+/// Execução assíncrona de uma ProspectSearch via worker de scraping (ex.:
+/// Google Maps). A pesquisa (keyword/city/filtros) já mora em ProspectSearch
+/// — este model guarda só o que é EXECUÇÃO: status, claim atômico do worker,
+/// cancelamento e progresso. Claim segue o mesmo padrão de
+/// SocialPublicationJob (FOR UPDATE SKIP LOCKED via $queryRaw no
+/// repositório), mas sem porta pública: só rotas internas autenticadas por
+/// segredo próprio do worker.
+///
+model ProspectScrapeJob {
+  id       String @id @default(cuid())
+  tenantId String
+  space    String
+
+  searchId String
+  search   ProspectSearch @relation(fields: [searchId], references: [id])
+
+  status ProspectScrapeJobStatus @default(AGENDADO)
+
+  maxResults     Int
+  skipEmails     Boolean @default(false)
+  timeoutSeconds Int     @default(900)
+
+  /// Preenchidos só durante PROCESSANDO (claim atômico) — ver repository.ts.
+  claimedAt DateTime?
+  claimedBy String?
+
+  /// Usuário pediu cancelamento; o worker confere isso a cada heartbeat entre
+  /// empresas e interrompe a coleta — nunca é forçado do lado do servidor.
+  cancelRequestedAt DateTime?
+  cancelledAt       DateTime?
+
+  resultCount      Int       @default(0)
+  lastErrorMessage String?
+  startedAt        DateTime?
+  completedAt      DateTime?
+
+  requestedById String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  events ProspectScrapeJobEvent[]
+
+  @@index([tenantId, space, status])
+  @@index([status, createdAt])
+  @@index([searchId])
+}
+
+/// Trilha de auditoria do job — mesmo padrão de ProspectEvent (per-empresa) e
+/// SocialPublicationJobEvent (per-job de publicação).
+model ProspectScrapeJobEvent {
+  id    String            @id @default(cuid())
+  jobId String
+  job   ProspectScrapeJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  /// created | claimed | heartbeat | results_appended | completed | failed |
+  /// cancel_requested | cancelled
+  type    String
+  message String?
+  payload Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([jobId, createdAt])
 }

@@ -22,6 +22,9 @@ const eslintConfig = [
       "src/app/_dev/**",
       // Serviço wpp-gateway: projeto Node separado, com tsconfig/lint próprios.
       "gateway/**",
+      // Worker de prospecção: projeto Python separado — o .venv local carrega
+      // JS vendorizado (driver Node do Playwright) que não é nosso código.
+      "workers/**",
     ],
   },
   {

@@ -131,6 +131,9 @@ export interface SpaceConfig {
   /** Exibe o cadastro de Cartões de Crédito e o vínculo de cartão nas
    *  Ferramentas/Assinaturas (espaço Particular). */
   showCreditCards?: boolean;
+  /** Exibe o módulo Prospecção (busca de empresas via Google Maps, com
+   *  importação manual pro CRM). Só faz sentido em espaço com `showCrm`. */
+  showProspecting?: boolean;
   /** Sugestões de segmento para o cadastro de cliente neste espaço. */
   segments: string[];
   /** Sugestões de categoria de lançamento no Financeiro (mesmo padrão de
@@ -185,6 +188,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showAccessVault: true,
     showAutomations: true,
     showCampaigns: true,
+    showProspecting: true,
     showJourney: true,
     showFiles: true,
     showMeetings: true,

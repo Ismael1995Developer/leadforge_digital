@@ -28,3 +28,6 @@ docs/
 
 # Serviço wpp-gateway — projeto Node separado (formatação própria)
 gateway/
+
+# Worker de prospecção — projeto Python separado, sem parser Prettier pra .py
+workers/

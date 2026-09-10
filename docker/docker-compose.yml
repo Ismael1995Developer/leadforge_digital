@@ -114,6 +114,29 @@ services:
     networks:
       - db_internal
 
+  # Worker de prospecção (Google Maps). Container próprio; NÃO expõe portas
+  # nem fica no npm_default — só faz requisições de SAÍDA (Google Maps, sites
+  # coletados, e a API interna do website pela rede privada db_internal).
+  # `--disable-dev-shm-usage` (args de launch do Chromium em worker.py) evita
+  # o crash comum de Playwright em container sem precisar de shm_size maior.
+  prospect-scraper-worker:
+    image: ismaelcodedev/leadforge-prospect-worker:latest
+    container_name: prospect_scraper_worker
+    restart: unless-stopped
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+    # PROSPECT_WORKER_KEY (idêntico ao LEADFORGE_PROSPECT_WORKER_KEY do
+    # website) vem do .env compartilhado.
+    env_file:
+      - .env
+    environment:
+      - LEADFORGE_API_BASE_URL=http://website:3000
+      - PROSPECT_WORKER_CONCURRENCY=1
+    mem_limit: 512m
+    cpus: "0.50"
+    networks:
+      - db_internal
+
 networks:
   npm_default:
     external: true

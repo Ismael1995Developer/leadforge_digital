@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { DataTable } from "@/components/ui/DataTable";
+import { LocationField } from "./LocationField";
 
 interface ScrapeJobDTO {
   id: string;
@@ -62,7 +63,7 @@ const IN_FLIGHT = new Set(["AGENDADO", "PROCESSANDO"]);
 const initialForm = {
   keyword: "",
   city: "",
-  state: "",
+  state: null as string | null,
   maxResults: 60,
   skipEmails: false,
 };
@@ -325,15 +326,10 @@ export function GoogleMapsProspectingView() {
             required
           />
         </div>
-        <div className="lg:col-span-2">
-          <Label htmlFor="city">Cidade</Label>
-          <Input
-            id="city"
-            placeholder="ex.: Recife"
-            value={form.city}
-            onChange={(e) => setForm({ ...form, city: e.target.value })}
-            maxLength={120}
-            required
+        <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
+          <LocationField
+            value={{ city: form.city, state: form.state }}
+            onChange={({ city, state }) => setForm({ ...form, city, state })}
           />
         </div>
         <div>

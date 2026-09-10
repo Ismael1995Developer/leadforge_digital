@@ -320,10 +320,20 @@ export async function claimScrapeJob(input: {
     message: `Reivindicado por ${input.workerId}.`,
   });
 
+  // Cidade + UF na mesma string evita ambiguidade na busca (há cidade
+  // homônima em mais de um estado) — só quando veio do seletor estruturado.
+  // Modo manual (state null, ex.: busca fora do Brasil) e pesquisas antigas
+  // sem state mantêm exatamente o comportamento de sempre: só a cidade.
+  // Composto aqui (não em worker.py/scraper.py) para não tocar a lógica do
+  // scraper nem a mecânica da fila — só o valor de um campo do DTO.
+  const cityForQuery = search.state
+    ? `${search.city ?? ""} - ${search.state}`
+    : (search.city ?? "");
+
   return {
     ...toScrapeJobDTO(job),
     keyword: search.keyword ?? "",
-    city: search.city ?? "",
+    city: cityForQuery,
     state: search.state,
     segment: search.segment,
     category: search.category,

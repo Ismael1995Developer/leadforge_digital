@@ -125,13 +125,23 @@ services:
     restart: unless-stopped
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
-    # PROSPECT_WORKER_KEY (idêntico ao LEADFORGE_PROSPECT_WORKER_KEY do
-    # website) vem do .env compartilhado.
-    env_file:
-      - .env
+    # SEM `env_file: .env` de propósito — esse arquivo compartilhado carrega
+    # DATABASE_URL, POSTGRES_PASSWORD e todo o resto dos segredos do website,
+    # que este worker nunca usa (ele não fala com o Postgres). Um browser
+    # automatizado navegando em sites de terceiro (extração de e-mail) é
+    # superfície de mais risco que os outros serviços — não deve carregar
+    # segredo nenhum além do que precisa. Cada variável abaixo é explícita;
+    # `${VAR}` é a substituição do PRÓPRIO Compose (lê o `.env` do diretório
+    # do compose só pra resolver o valor), bem diferente de `env_file:`, que
+    # injetaria o arquivo INTEIRO no ambiente do container.
     environment:
+      - PROSPECT_WORKER_KEY=${PROSPECT_WORKER_KEY}
       - LEADFORGE_API_BASE_URL=http://website:3000
       - PROSPECT_WORKER_CONCURRENCY=1
+      - PROSPECT_WORKER_POLL_INTERVAL_SECONDS=${PROSPECT_WORKER_POLL_INTERVAL_SECONDS:-5}
+      - PROSPECT_WORKER_HEADLESS=${PROSPECT_WORKER_HEADLESS:-true}
+      - PROSPECT_WORKER_BATCH_SIZE=${PROSPECT_WORKER_BATCH_SIZE:-10}
+      - PROSPECT_WORKER_LOG_LEVEL=${PROSPECT_WORKER_LOG_LEVEL:-INFO}
     mem_limit: 512m
     cpus: "0.50"
     networks:

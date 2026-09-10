@@ -233,7 +233,11 @@ export function PanelShell({
     },
     {
       href: "/dashboard/prospeccao/google-maps",
-      label: "Prospecção",
+      // "Prospecção" sozinho colide com o pipeline padrão do CRM (renomeado
+      // de "Comercial" pra "Prospecção" em crm_prospeccao_aquisicao_digital)
+      // — nome mais específico aqui só pra desambiguar no menu, sem mudar
+      // URL/rota/estrutura interna nenhuma.
+      label: "Prospecção Google Maps",
       icon: MapPin,
       show: Boolean(space.showProspecting),
     },

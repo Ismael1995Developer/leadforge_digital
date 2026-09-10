@@ -30,6 +30,7 @@ nunca lança erro se o N8N estiver fora do ar.
 | Atividade de Tarefas | `POST /api/cron/tarefas-atividade` | 4 varreduras: colaborador em jornada sem atividade, meta semanal, auto-pausa do cronômetro pela jornada, e lembrete diário de tarefas atrasadas (Space MyFamily) | A cada 5 minutos | `*/5 * * * *` | [`workflows/tarefas-atividade.json`](workflows/tarefas-atividade.json) |
 | Recálculo de Preços | `POST /api/cron/precos-recalculo` | Recalcula os 3 preços de todos os serviços ativos e grava nova versão quando mudar — nunca afeta proposta/contrato já emitido (snapshot próprio) | Mensal (ou quando o custo/hora variar) | *a definir* | *ainda não criada* |
 | Renovação de Contratos | `POST /api/cron/contratos-renovacao` | Renova contratos com `autoRenew` ligado cujo vencimento entrou na janela de aviso, em todos os espaços | Diária | *a definir* | *ainda não criada* |
+| Prospecção — Reaper de jobs | `POST /api/cron/prospect-scrape-reaper` | Libera jobs de scraping (`ProspectScrapeJob`) travados em `PROCESSANDO` cujo worker não respondeu além do timeout configurado + margem — vira `CANCELADO` (se o usuário já tinha pedido cancelamento) ou `FALHA`, nunca fica preso bloqueando o teto de concorrência do tenant | A cada 10 min — intervalo conservador: o timeout padrão de um job é 15 min, então um job travado é liberado entre 10-20 min depois do prazo, sem varredura agressiva pra uma operação rara (worker crashou/container morreu) | `*/10 * * * *` | [`workflows/prospect-scrape-reaper.json`](workflows/prospect-scrape-reaper.json) |
 
 Todas usam o mesmo header `x-cron-secret`/`CRON_SECRET`. As 7 primeiras já têm workflow `.json`
 pronta pra importar (domínio de produção `https://leadforgedigital.com.br` embutido); as 2 últimas
@@ -73,7 +74,7 @@ ativar as workflows — o teste do passo 4 vai confirmar isso.
 
 ## Passo 2 — Importar as workflows
 
-Para cada um dos 6 arquivos em [`workflows/`](workflows/):
+Para cada um dos 7 arquivos em [`workflows/`](workflows/):
 
 1. No N8N: **Workflows → Import from File** → selecione o arquivo `.json`.
 2. A workflow importa **desativada** (`active: false`) de propósito — só ative depois de validar.
@@ -82,7 +83,7 @@ Para cada um dos 6 arquivos em [`workflows/`](workflows/):
 
 Cada workflow tem só dois nós: **Agendamento** → **Chamar /api/cron/...**. Abra o nó HTTP Request
 de cada uma e, na aba **Headers**, troque o valor de `x-cron-secret` — hoje está com o placeholder
-`SUBSTITUA_PELO_CRON_SECRET` — pelo valor real gerado no Passo 1 (o mesmo em todas as 6).
+`SUBSTITUA_PELO_CRON_SECRET` — pelo valor real gerado no Passo 1 (o mesmo em todas as 7).
 
 > As workflows não trazem o segredo real de propósito — nunca comitar um segredo de verdade num
 > arquivo versionado no git, nem como placeholder de "exemplo real".

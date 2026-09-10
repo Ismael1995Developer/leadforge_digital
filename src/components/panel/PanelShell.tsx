@@ -16,6 +16,7 @@ import {
   Megaphone,
   Timer,
   Crosshair,
+  MapPin,
   Presentation,
   Ticket,
   FolderArchive,
@@ -229,6 +230,12 @@ export function PanelShell({
       label: "Tráfego",
       icon: Megaphone,
       show: Boolean(space.showCampaigns),
+    },
+    {
+      href: "/dashboard/prospeccao/google-maps",
+      label: "Prospecção",
+      icon: MapPin,
+      show: Boolean(space.showProspecting),
     },
     {
       href: "/dashboard/jornada",

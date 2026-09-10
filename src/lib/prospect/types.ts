@@ -43,6 +43,8 @@ export interface EmpresaColetada {
   phone?: string | null;
   whatsapp?: string | null;
   email?: string | null;
+  /** E-mails adicionais, além do principal em `email`. */
+  emails?: string[] | null;
   website?: string | null;
   instagram?: string | null;
   facebook?: string | null;

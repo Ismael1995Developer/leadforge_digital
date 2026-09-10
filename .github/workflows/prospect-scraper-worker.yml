@@ -1,0 +1,59 @@
+name: CD - Build & Push prospect-scraper-worker
+
+# Deploy manual do worker de prospecção (Google Maps). Mesmo padrão
+# pull-based dos outros serviços sibling: publica a imagem :latest no Docker
+# Hub e o Watchtower na VPS redeploya em ~2 min.
+
+on:
+  workflow_dispatch:
+
+env:
+  IMAGE_NAME: ismaelcodedev/leadforge-prospect-worker
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: workers/google-maps-scraper/requirements-dev.txt
+
+      - name: Instalar dependências
+        run: pip install -r requirements-dev.txt
+        working-directory: workers/google-maps-scraper
+
+      - name: Rodar testes (SSRF guard + parsing puro — sem browser, sem rede)
+        run: python -m pytest tests/ -v
+        working-directory: workers/google-maps-scraper
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build & Push da imagem
+        uses: docker/build-push-action@v5
+        with:
+          context: ./workers/google-maps-scraper
+          file: ./workers/google-maps-scraper/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:latest
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
+          cache-to: type=inline
+
+      - name: Resumo
+        run: echo "✅ Imagem prospect-scraper-worker publicada. Watchtower fará o redeploy em ~2 min."

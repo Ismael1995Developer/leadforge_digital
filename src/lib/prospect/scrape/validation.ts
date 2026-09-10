@@ -8,6 +8,7 @@
  */
 
 import { z } from "zod";
+import { BR_UF_CODES } from "./br-locations";
 
 // null é aceito e tratado como ausente: o worker Python serializa campo
 // ausente do dict como `null` no JSON, não omite a chave nem manda "".
@@ -29,12 +30,29 @@ const optNum = (min: number, max: number, int = false) =>
       .optional(),
   );
 
+// UF inválida degrada pra "sem estado" (.catch) em vez de rejeitar a busca
+// inteira — o seletor da UI nunca manda valor fora da lista, então isso só
+// protege contra chamada direta da API com lixo no campo.
+const optUf = z.preprocess(
+  emptyToUndef,
+  z.enum(BR_UF_CODES).optional().catch(undefined),
+);
+
+// Cidade nunca aceita `<`/`>` — nem o seletor (IBGE) nem o modo manual
+// deveriam produzir isso; bloqueado na borda por padrão.
+const noHtml = (value: string) => !/[<>]/.test(value);
+
 export const createScrapeJobSchema = z.object({
   /** Reusa uma ProspectSearch existente em vez de criar outra igual. */
   searchId: optStr(40),
   keyword: z.string().trim().min(2, "Informe a palavra-chave").max(120),
-  city: z.string().trim().min(2, "Informe a cidade").max(120),
-  state: optStr(10),
+  city: z
+    .string()
+    .trim()
+    .min(2, "Informe a cidade")
+    .max(120)
+    .refine(noHtml, "Cidade não pode conter os caracteres < ou >."),
+  state: optUf,
   segment: optStr(120),
   category: optStr(120),
   maxResults: z.coerce.number().int().min(1).max(200).default(60),

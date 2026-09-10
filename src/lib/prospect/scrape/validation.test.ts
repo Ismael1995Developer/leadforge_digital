@@ -42,6 +42,42 @@ describe("createScrapeJobSchema", () => {
     ).toThrow();
   });
 
+  it("pesquisa antiga (só keyword+city, sem state — formulário de antes do seletor) continua funcionando", () => {
+    const parsed = createScrapeJobSchema.parse({
+      keyword: "pizzaria",
+      city: "Recife",
+    });
+    expect(parsed.city).toBe("Recife");
+    expect(parsed.state).toBeUndefined();
+  });
+
+  it("aceita UF válida e devolve em maiúsculas", () => {
+    const parsed = createScrapeJobSchema.parse({
+      keyword: "pizzaria",
+      city: "Caxias do Sul",
+      state: "RS",
+    });
+    expect(parsed.state).toBe("RS");
+  });
+
+  it("UF inválida degrada pra ausente em vez de rejeitar a busca inteira", () => {
+    const parsed = createScrapeJobSchema.parse({
+      keyword: "pizzaria",
+      city: "Caxias do Sul",
+      state: "XX",
+    });
+    expect(parsed.state).toBeUndefined();
+  });
+
+  it("cidade rejeita < e > (sem HTML)", () => {
+    expect(() =>
+      createScrapeJobSchema.parse({
+        keyword: "pizzaria",
+        city: "<script>alert(1)</script>",
+      }),
+    ).toThrow();
+  });
+
   it("trata string vazia e null em campo opcional como ausente", () => {
     const parsed = createScrapeJobSchema.parse({
       keyword: "pizzaria",

@@ -205,6 +205,7 @@ e registrados na trilha.
 | **Tarefas/Jornada** | `src/lib/tarefas`, `src/lib/jornada` | Kanban de tarefas com SLA, dependências, checklists e apontamento de tempo; jornada de trabalho e relatórios |
 | **WhatsApp** | `src/lib/whatsapp` | inbox multiatendimento, departamentos, respostas rápidas, fluxos, sincronização com o gateway |
 | **Campanhas** | `src/lib/campanhas` | tráfego pago: orçamento, metas, diário, monitoramento e relatório |
+| **Analytics** | `src/lib/analytics` | tráfego do site do cliente via Umami self-hosted isolado (provider desacoplado); aba Analytics dentro de Campanhas — ver `docs/architecture/umami-analytics.md` |
 | **Calendário Editorial** | `src/lib/calendario-editorial`, `src/lib/planejamento-editorial`, `src/lib/social-publications` | planejamento de conteúdo, geração assistida, mídias e publicação agendada |
 | **Pagamentos** | `src/lib/pagamentos` | gateway provider-agnóstico (hoje Mercado Pago): criação, webhook, cancelamento |
 | **Tracking** | `src/lib/tracking` | Meta Pixel + Conversions API com hash, atribuição, eventos de compra do CRM |

@@ -8,6 +8,7 @@ import {
   CalendarDays,
   FileText,
   HeartPulse,
+  BarChart3,
 } from "lucide-react";
 import { MONTHS } from "@/lib/campanhas/constants";
 import { DashboardTrafego } from "./DashboardTrafego";
@@ -15,6 +16,7 @@ import { CampanhasTabela } from "./CampanhasTabela";
 import { DiarioView } from "./DiarioView";
 import { RelatorioView } from "./RelatorioView";
 import { MonitoramentoView } from "./MonitoramentoView";
+import { AnalyticsView } from "./AnalyticsView";
 import { PanelPage } from "@/components/panel/PanelPage";
 
 interface ClientOption {
@@ -22,7 +24,13 @@ interface ClientOption {
   companyName: string;
 }
 
-type View = "resumo" | "campanhas" | "diario" | "relatorio" | "monitoramento";
+type View =
+  | "resumo"
+  | "campanhas"
+  | "analytics"
+  | "diario"
+  | "relatorio"
+  | "monitoramento";
 
 const now = new Date();
 const YEARS = [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
@@ -62,6 +70,7 @@ export function CampanhasView() {
   const tabs: { id: View; label: string; icon: React.ElementType }[] = [
     { id: "resumo", label: "Dashboard", icon: LayoutDashboard },
     { id: "campanhas", label: "Campanhas", icon: Table2 },
+    { id: "analytics", label: "Analytics", icon: BarChart3 },
     { id: "diario", label: "Diário", icon: CalendarDays },
     { id: "relatorio", label: "Relatório", icon: FileText },
     { id: "monitoramento", label: "Monitoramento", icon: HeartPulse },
@@ -171,6 +180,13 @@ export function CampanhasView() {
         />
       ) : view === "monitoramento" ? (
         <MonitoramentoView clientId={clientId} refreshKey={refreshKey} />
+      ) : view === "analytics" ? (
+        <AnalyticsView
+          clientId={clientId}
+          year={year}
+          month={month}
+          refreshKey={refreshKey}
+        />
       ) : view === "campanhas" ? (
         <CampanhasTabela
           clientId={clientId}

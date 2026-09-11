@@ -7,6 +7,7 @@ import {
   Instagram,
   Store,
   Megaphone,
+  BarChart3,
   Loader2,
   Check,
   Trash2,
@@ -28,6 +29,7 @@ const PLATFORM_ICON: Record<IntegrationPlatform, React.ElementType> = {
   INSTAGRAM: Instagram,
   GOOGLE_BUSINESS: Store,
   GOOGLE_ADS: Megaphone,
+  UMAMI: BarChart3,
 };
 
 const STATUS_STYLE: Record<IntegrationStatus, string> = {

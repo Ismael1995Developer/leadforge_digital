@@ -18,6 +18,7 @@ export const integrationUpsertSchema = z.object({
     "INSTAGRAM",
     "GOOGLE_BUSINESS",
     "GOOGLE_ADS",
+    "UMAMI",
   ]),
   externalId: optStr(255),
   externalName: optStr(255),

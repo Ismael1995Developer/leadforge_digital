@@ -43,6 +43,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   INSTAGRAM: "Instagram",
   GOOGLE_BUSINESS: "Google Negócio",
   GOOGLE_ADS: "Google Ads",
+  UMAMI: "Umami Analytics",
 };
 
 function hoursSince(date: Date | null): number | null {

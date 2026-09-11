@@ -20,6 +20,7 @@ export const INTEGRATION_PLATFORMS: IntegrationPlatform[] = [
   "INSTAGRAM",
   "GOOGLE_BUSINESS",
   "GOOGLE_ADS",
+  "UMAMI",
 ];
 
 export interface IntegrationPlatformMeta {
@@ -71,6 +72,12 @@ export const INTEGRATION_PLATFORM_META: Record<
     idLabel: "ID do cliente (customer id)",
     placeholder: "123-456-7890",
     hint: "Canto superior direito da conta do Google Ads.",
+  },
+  UMAMI: {
+    label: "Umami Analytics",
+    idLabel: "ID do site no Umami (website id)",
+    placeholder: "3c1b1e2a-6f4d-4b8a-9c2e-8a1f0d7e5b3c",
+    hint: "Umami → Configurações → Sites → Editar (o id aparece na URL). Use o apelido abaixo para o domínio do site.",
   },
 };
 

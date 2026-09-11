@@ -91,6 +91,7 @@ export interface ScrapeJobDTO {
   status: ProspectScrapeJobStatus;
   maxResults: number;
   skipEmails: boolean;
+  enrich: boolean;
   timeoutSeconds: number;
   claimedAt: string | null;
   claimedBy: string | null;
@@ -114,6 +115,7 @@ function toScrapeJobDTO(job: ProspectScrapeJob): ScrapeJobDTO {
     status: job.status,
     maxResults: job.maxResults,
     skipEmails: job.skipEmails,
+    enrich: job.enrich,
     timeoutSeconds: job.timeoutSeconds,
     claimedAt: job.claimedAt?.toISOString() ?? null,
     claimedBy: job.claimedBy,
@@ -252,6 +254,7 @@ export async function createScrapeJob(
       searchId: resolvedSearch.id,
       maxResults,
       skipEmails: input.skipEmails,
+      enrich: input.enrich,
       timeoutSeconds: input.timeoutSeconds,
       requestedById: userId ?? null,
     },
@@ -370,6 +373,58 @@ async function requireClaimedJob(
 // Resultados — worker envia em lote via .../scrape-jobs/:id/results
 // ---------------------------------------------------------------------------
 
+/** Campos que participam de proveniência (seção 3 do plano) — os únicos
+ *  nomes que `appendScrapeResults` reconhece; uma chave desconhecida em
+ *  `empresa.sources` (o worker manda um payload não confiado cegamente) é
+ *  simplesmente ignorada, nunca rejeita o lote. */
+const PROVENANCE_FIELDS = [
+  "name",
+  "address",
+  "mapsUrl",
+  "website",
+  "phone",
+  "email",
+  "whatsapp",
+  "cnpj",
+  "instagram",
+  "facebook",
+  "linkedin",
+  "youtube",
+  "legalName",
+  "tradeName",
+  "description",
+  "street",
+  "city",
+  "state",
+  "zipCode",
+] as const;
+
+/**
+ * Proveniência por campo pro `ProspectEvent.payload.sources` — só inclui um
+ * campo quando ele: (a) tem valor final não-vazio (nunca grava source pra
+ * campo null); e (b) mudou de ausente pra presente NESTA operação — numa
+ * criação, `previous` é `null` então qualquer campo preenchido conta; num
+ * merge, só conta se `previous[field]` estava vazio (nunca reatribui
+ * proveniência de um dado que já existia e não foi sobrescrito, mesmo que
+ * o worker tenha mandado uma origem pra ele).
+ */
+function provenanceFromSources(
+  finalValues: Record<string, unknown>,
+  previousValues: Record<string, unknown> | null,
+  sources: Record<string, string> | undefined,
+): Record<string, string> {
+  if (!sources) return {};
+  const result: Record<string, string> = {};
+  for (const field of PROVENANCE_FIELDS) {
+    const hasFinalValue = Boolean(finalValues[field]);
+    const isNew = previousValues ? !previousValues[field] : true;
+    if (hasFinalValue && isNew && sources[field]) {
+      result[field] = sources[field];
+    }
+  }
+  return result;
+}
+
 export async function appendScrapeResults(
   jobId: string,
   workerId: string,
@@ -422,30 +477,64 @@ export async function appendScrapeResults(
     }
 
     if (existing) {
-      await prisma.prospectCompany.update({
+      const updated = await prisma.prospectCompany.update({
         where: { id: existing.id },
         data: {
           // Só complementa campos vazios — nunca sobrescreve dado já
           // presente (mesmo espírito de findOrCreatePublicClient).
+          legalName: existing.legalName ?? empresa.legalName ?? undefined,
+          tradeName: existing.tradeName ?? empresa.tradeName ?? undefined,
+          cnpj: existing.cnpj ?? cnpj ?? undefined,
+          category: existing.category ?? empresa.category ?? undefined,
+          description: existing.description ?? empresa.description ?? undefined,
+          mapsUrl: existing.mapsUrl ?? empresa.mapsUrl ?? undefined,
           address: existing.address ?? empresa.address ?? undefined,
+          street: existing.street ?? empresa.street ?? undefined,
+          number: existing.number ?? empresa.number ?? undefined,
+          complement: existing.complement ?? empresa.complement ?? undefined,
+          neighborhood:
+            existing.neighborhood ?? empresa.neighborhood ?? undefined,
           city: existing.city ?? empresa.city ?? undefined,
           state: existing.state ?? empresa.state ?? undefined,
           zipCode: existing.zipCode ?? empresa.zipCode ?? undefined,
+          latitude: existing.latitude ?? empresa.latitude ?? undefined,
+          longitude: existing.longitude ?? empresa.longitude ?? undefined,
           phone: existing.phone ?? phone ?? undefined,
+          // whatsapp só vem preenchido do worker quando confirmado (link
+          // wa.me) — o mesmo "não sobrescreve" vale aqui.
+          whatsapp: existing.whatsapp ?? empresa.whatsapp ?? undefined,
           email: existing.email ?? email ?? undefined,
           website: existing.website ?? empresa.website ?? undefined,
           domain: existing.domain ?? domain ?? undefined,
+          instagram: existing.instagram ?? empresa.instagram ?? undefined,
+          facebook: existing.facebook ?? empresa.facebook ?? undefined,
+          linkedin: existing.linkedin ?? empresa.linkedin ?? undefined,
+          youtube: existing.youtube ?? empresa.youtube ?? undefined,
           rating: existing.rating ?? empresa.rating ?? undefined,
           reviewCount: existing.reviewCount ?? empresa.reviewCount ?? undefined,
+          openingHours: existing.openingHours
+            ? undefined
+            : ((empresa.openingHours ?? undefined) as
+                | Prisma.InputJsonValue
+                | undefined),
           emails: {
             set: mergeEmails(existing.emails, email, empresa.emails ?? []),
           },
         },
       });
+      const mergeProvenance = provenanceFromSources(
+        updated,
+        existing,
+        empresa.sources,
+      );
       await logCompanyEvent({
         companyId: existing.id,
         type: "scrape_merged",
         message: `Encontrada novamente via job de scraping ${job.id}.`,
+        payload:
+          Object.keys(mergeProvenance).length > 0
+            ? { sources: mergeProvenance }
+            : undefined,
       });
       merged += 1;
     } else {
@@ -461,17 +550,28 @@ export async function appendScrapeResults(
           tradeName: empresa.tradeName ?? null,
           cnpj: cnpj,
           category: empresa.category ?? null,
+          description: empresa.description ?? null,
+          mapsUrl: empresa.mapsUrl ?? null,
           address: empresa.address ?? null,
+          street: empresa.street ?? null,
+          number: empresa.number ?? null,
+          complement: empresa.complement ?? null,
+          neighborhood: empresa.neighborhood ?? null,
           city: empresa.city ?? null,
           state: empresa.state ?? null,
           zipCode: empresa.zipCode ?? null,
           latitude: empresa.latitude ?? null,
           longitude: empresa.longitude ?? null,
           phone,
+          whatsapp: empresa.whatsapp ?? null,
           email,
           emails: mergeEmails([], email, empresa.emails ?? []),
           website: empresa.website ?? null,
           domain,
+          instagram: empresa.instagram ?? null,
+          facebook: empresa.facebook ?? null,
+          linkedin: empresa.linkedin ?? null,
+          youtube: empresa.youtube ?? null,
           rating: empresa.rating ?? null,
           reviewCount: empresa.reviewCount ?? null,
           openingHours: (empresa.openingHours ?? undefined) as
@@ -480,10 +580,19 @@ export async function appendScrapeResults(
           status: "COLETADA",
         },
       });
+      const createProvenance = provenanceFromSources(
+        company,
+        null,
+        empresa.sources,
+      );
       await logCompanyEvent({
         companyId: company.id,
         type: "coletada",
         message: `Coletada via Google Maps (job ${job.id}).`,
+        payload:
+          Object.keys(createProvenance).length > 0
+            ? { sources: createProvenance }
+            : undefined,
       });
       created += 1;
     }
@@ -698,17 +807,35 @@ export interface ScrapeCompanyDTO {
   id: string;
   searchId: string | null;
   name: string;
+  legalName: string | null;
+  tradeName: string | null;
   cnpj: string | null;
   category: string | null;
+  description: string | null;
+  mapsUrl: string | null;
   address: string | null;
+  street: string | null;
+  number: string | null;
+  complement: string | null;
+  neighborhood: string | null;
   city: string | null;
   state: string | null;
+  zipCode: string | null;
+  latitude: number | null;
+  longitude: number | null;
   phone: string | null;
+  /** Só preenchido quando confirmado (link wa.me) — ver import.ts. */
+  whatsapp: string | null;
   email: string | null;
   emails: string[];
   website: string | null;
+  instagram: string | null;
+  facebook: string | null;
+  linkedin: string | null;
+  youtube: string | null;
   rating: number | null;
   reviewCount: number | null;
+  openingHours: unknown;
   status: string;
   convertedClientId: string | null;
   createdAt: string;
@@ -747,17 +874,34 @@ export async function listScrapeCompanies(filters: {
     id: c.id,
     searchId: c.searchId,
     name: c.name,
+    legalName: c.legalName,
+    tradeName: c.tradeName,
     cnpj: c.cnpj,
     category: c.category,
+    description: c.description,
+    mapsUrl: c.mapsUrl,
     address: c.address,
+    street: c.street,
+    number: c.number,
+    complement: c.complement,
+    neighborhood: c.neighborhood,
     city: c.city,
     state: c.state,
+    zipCode: c.zipCode,
+    latitude: c.latitude ? Number(c.latitude) : null,
+    longitude: c.longitude ? Number(c.longitude) : null,
     phone: c.phone,
+    whatsapp: c.whatsapp,
     email: c.email,
     emails: c.emails,
     website: c.website,
+    instagram: c.instagram,
+    facebook: c.facebook,
+    linkedin: c.linkedin,
+    youtube: c.youtube,
     rating: c.rating ? Number(c.rating) : null,
     reviewCount: c.reviewCount,
+    openingHours: c.openingHours,
     status: c.status,
     convertedClientId: c.convertedClientId,
     createdAt: c.createdAt.toISOString(),

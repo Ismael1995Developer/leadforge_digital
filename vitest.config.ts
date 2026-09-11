@@ -26,5 +26,11 @@ export default defineConfig({
   },
   test: {
     exclude: [...configDefaults.exclude, "gateway/**", "e2e/**"],
+    // Proteção fail-closed contra teste de integração rodando num banco
+    // que não é de teste — roda ANTES de qualquer teste, resolve
+    // TEST_DATABASE_URL/DATABASE_URL e aborta o processo inteiro se o
+    // banco não tiver um nome reconhecido como seguro. Ver
+    // vitest.setup.ts e test/guard-database.ts.
+    setupFiles: ["./vitest.setup.ts"],
   },
 });

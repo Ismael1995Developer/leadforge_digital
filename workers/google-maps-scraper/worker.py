@@ -147,6 +147,7 @@ def run_job(api: ApiClient, browser, job: Dict) -> None:
             city=job["city"],
             max_results=job.get("maxResults"),
             skip_emails=bool(job.get("skipEmails")),
+            enrich=bool(job.get("enrich")),
             timeout_seconds=int(job.get("timeoutSeconds") or 900),
             on_business=on_business,
             should_cancel=should_cancel,

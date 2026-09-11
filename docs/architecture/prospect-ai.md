@@ -207,3 +207,106 @@ sistema já integra com o n8n de verdade (`src/lib/n8n/`).
   virar multi-instância.
 - **Nenhum teste de carga.** O módulo se propõe a "processamento em larga
   escala"; isso ainda não foi verificado.
+
+---
+
+## Atualização — Enriquecimento por site + importação completa pro CRM
+
+**Estado real do módulo (correção deste documento):** ao contrário do que a
+seção acima descreve ("sem UI, sem persistência, sem fila"), a fila
+(`ProspectScrapeJob`/`ProspectScrapeJobEvent`), o worker Python
+(`workers/google-maps-scraper/`), 11 rotas internas/painel e a UI
+("Prospecção Google Maps") já estavam implementados e em uso antes desta
+rodada — a fonte de coleta de produção é o scraper Python
+(`GOOGLE_MAPS_SCRAPER`), não o `GooglePlacesConnector` (que segue existindo,
+testado, mas não plugado em nenhuma rota).
+
+Esta rodada:
+
+- **Enriquecimento por site (Fase B, opcional)** — `enrich: boolean` no job
+  (migration `20260911221355_prospect_scrape_job_enrich_flag`). A MESMA
+  visita ao site que já existia pra extrair e-mail (`worker.py`/`scraper.py`)
+  agora também extrai, só com código (regex/`json.loads`, sem IA): JSON-LD
+  `Organization`/`LocalBusiness` (`sameAs`, `PostalAddress`, `telephone`,
+  `description`), links de rede social (Instagram/Facebook/LinkedIn/
+  YouTube), link `wa.me`/`api.whatsapp.com` (única fonte tratada como
+  WhatsApp CONFIRMADO) e CNPJ em texto (com dígito verificador validado
+  antes de aceitar). Nenhuma página extra é visitada — mesmo limite de
+  sempre (home + até 2 páginas de contato/sobre).
+- **Campos novos em `ProspectCompany`** (migration
+  `20260911220703_prospect_enrichment_fields`, aditiva):
+  `description`, `mapsUrl`, `youtube`, `street`, `number`, `complement`,
+  `neighborhood`. Todo o resto do que a seção 2 pedia (legalName, tradeName,
+  cnpj, phone, whatsapp, email/emails, website/domain, instagram, facebook,
+  linkedin, category/segment, city/state/zipCode, lat/lng, rating,
+  reviewCount, openingHours) **já existia** — não recriado.
+- **Bug corrigido**: `scrape/import.ts` escrevia o telefone comum do Maps
+  direto em `Client.whatsapp`, sem nenhuma confirmação. `Client` ganhou um
+  campo `phone` próprio (mesma migration `20260911220703`, que também
+  adiciona `Client.linkedin`) — telefone comum vai lá; `Client.whatsapp` só
+  recebe `ProspectCompany.whatsapp`, que por sua vez só é preenchido pelo
+  worker quando um link wa.me/api.whatsapp.com foi encontrado de verdade.
+- **`findOrCreateClientIdentity`** (`src/lib/clientes/identity.ts`) ganhou
+  campos opcionais (`phone`, `website`, `instagram`, `facebook`, `linkedin`,
+  endereço estruturado) — todos fill-only (nunca sobrescrevem dado já
+  presente), nenhum novo participa da hierarquia de dedup (que continua
+  CPF/CNPJ → e-mail → WhatsApp confirmado). `scrape/import.ts` passou a
+  chamar esta função diretamente (não mais o wrapper `findOrCreatePublicClient`,
+  que mantém assinatura estreita pros outros ~3 callers existentes) e ganhou
+  isolamento de erro por empresa — uma empresa com CNPJ inválido no lote não
+  derruba a importação das demais selecionadas.
+- **`CnpjEnrichmentProvider`** (`src/lib/prospect/cnpj/`) — interface +
+  `NullCnpjEnrichmentProvider` (sempre "não configurado"). Nenhum serviço
+  pago conectado; extensão futura entra aqui sem tocar chamador nenhum.
+- **UI**: checkbox "Enriquecer dados da empresa" no formulário de busca;
+  "Ver detalhes" (modal) na tabela de resultados, mostrando tudo que o
+  backend já coleta e que a listagem principal — deliberadamente enxuta —
+  não mostra.
+
+**Fora desta rodada (deferido)**: rating/reviewCount/categoria a partir da
+página de detalhes do Maps (exigiria seletores novos e frágeis, não
+testáveis sem navegador real); provedor de CNPJ pago real; tela "Empresas"
+cross-job; UI de regras de score; `GooglePlacesConnector` em produção.
+
+### Auditoria final (antes de ir pro Git) — bugs reais corrigidos
+
+- **Dockerfile do worker corrigido de verdade**: bug real visto em produção
+  ("BrowserType.launch: Executable doesn't exist at
+  /home/worker/.cache/ms-playwright/...") — Chromium era instalado como
+  root (`playwright install --with-deps`, precisa de root pro `apt-get`) e
+  o processo em runtime rodava como `worker`, cujo `$HOME` nunca tinha o
+  cache populado. Corrigido com `ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`
+  (caminho fixo, `chmod 755`, nunca 777) — instalação e runtime agora
+  sempre apontam pro mesmo lugar. Smoke test novo
+  (`workers/google-maps-scraper/tests/docker_smoke_test.sh` +
+  `docker_smoke_check.py`) builda a imagem de verdade, confirma usuário
+  não-root e lança o Chromium — **comprovadamente pega essa exata
+  regressão** (testado contra o Dockerfile antigo, reproduziu o erro real
+  1:1). Wired no CI (`.github/workflows/prospect-scraper-worker.yml`) como
+  gate antes do push da imagem.
+- **Proteção fail-closed pro banco de testes** (`test/guard-database.ts` +
+  `vitest.setup.ts`): motivada por um quase-incidente real durante esta
+  implementação — um teste de integração usou um CNPJ "conhecido" que
+  coincidiu com uma cliente REAL do banco de dev, e o cleanup quase apagou
+  o registro dela (só uma FK de `Contract` impediu). Agora, ANTES de
+  qualquer teste rodar, o nome do banco resolvido (`TEST_DATABASE_URL` →
+  `DATABASE_URL` → `.env`) é validado contra uma lista de sufixos seguros
+  (`_test`/`_dev`/`_ci`); um nome sem sufixo reconhecido — o que inclui
+  "leadforge" puro, o nome de produção — aborta o processo de teste
+  inteiro, antes de qualquer query. Banco `leadforge_test` dedicado criado
+  (vazio, schema via `prisma migrate deploy`, sem cópia de dado real),
+  preferido via `TEST_DATABASE_URL`.
+- **Proveniência por campo implementada**: `scraper.py` agora rotula cada
+  campo com `GOOGLE_MAPS`/`WEBSITE`/`JSON_LD` conforme a fonte real; o
+  worker manda isso em `empresa.sources`; `appendScrapeResults` grava um
+  `ProspectEvent.payload.sources` filtrado — só campos com valor E que
+  realmente mudaram de ausente pra presente NESTA operação (nunca reatribui
+  proveniência de um dado que já existia e não foi sobrescrito).
+- **Importação parcial corrigida**: a UI contava `!alreadyConverted` como
+  "importada com sucesso", o que incluía quem tinha FALHADO — corrigido pra
+  3 categorias mutuamente exclusivas (importadas/já convertidas/falharam),
+  cada uma com sua própria mensagem. Mensagens de erro na tela agora só
+  usam classes de erro conhecidas (`BadRequestError`/`ConflictError`/...);
+  qualquer erro inesperado (Prisma cru, etc.) vira um texto genérico fixo —
+  o erro real só é logado no servidor (`logWarn`), nunca aparece pro
+  usuário.

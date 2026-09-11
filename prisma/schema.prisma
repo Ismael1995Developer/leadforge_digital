@@ -363,11 +363,17 @@ model Client {
   space              String            @default("marketing") // espaço de trabalho: marketing | solar
   companyName        String
   contactName        String?
+  // `whatsapp` é reservado pra número CONFIRMADO como WhatsApp (link wa.me/
+  // api.whatsapp.com identificado, ou informado manualmente) — nunca um
+  // telefone genérico assumido como WhatsApp. Telefone comum/não confirmado
+  // vai em `phone`. Ver src/lib/prospect/scrape/import.ts.
+  phone              String?
   whatsapp           String?
   email              String?
   website            String?
   instagram          String?
   facebook           String?
+  linkedin           String?
   segment            String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
   status             ClientStatus      @default(LEAD)
   startDate          DateTime?
@@ -4063,23 +4069,40 @@ model ProspectCompany {
   externalId String?
 
   // --- Identificação ---
-  name      String
-  legalName String?
-  tradeName String?
-  cnpj      String?
-  category  String?
-  segment   String?
+  name        String
+  legalName   String?
+  tradeName   String?
+  cnpj        String?
+  category    String?
+  segment     String?
+  description String?
+  /// Link da ficha no Google Maps (não é o website da empresa).
+  mapsUrl     String?
 
   // --- Localização ---
-  address   String?
-  city      String?
-  state     String?
-  zipCode   String?
-  latitude  Decimal? @db.Decimal(10, 7)
-  longitude Decimal? @db.Decimal(10, 7)
+  /// Endereço como veio da origem (texto livre — nem toda origem estrutura).
+  /// Preenchido em paralelo aos campos estruturados abaixo quando disponíveis;
+  /// serve de fallback na importação pro CRM se o parse não for confiável.
+  address      String?
+  /// Logradouro/número/complemento/bairro — estruturados quando a origem
+  /// permite parse confiável (ex.: JSON-LD PostalAddress do site). Vazio no
+  /// scraper de Maps hoje (que só extrai `address` livre); alimentados pelo
+  /// enriquecimento por site.
+  street       String?
+  number       String?
+  complement   String?
+  neighborhood String?
+  city         String?
+  state        String?
+  zipCode      String?
+  latitude     Decimal? @db.Decimal(10, 7)
+  longitude    Decimal? @db.Decimal(10, 7)
 
   // --- Contato e presença digital ---
   phone     String?
+  /// SÓ preenchido quando a origem confirma que é WhatsApp de verdade (ex.:
+  /// link wa.me/api.whatsapp.com encontrado no site) — nunca um telefone
+  /// genérico assumido como WhatsApp. Ver enriquecimento por site.
   whatsapp  String?
   email     String?
   /// E-mails adicionais encontrados no site, além do principal em `email`.
@@ -4090,6 +4113,7 @@ model ProspectCompany {
   instagram String?
   facebook  String?
   linkedin  String?
+  youtube   String?
 
   // --- Reputação pública ---
   rating       Decimal? @db.Decimal(2, 1)
@@ -4276,6 +4300,11 @@ model ProspectScrapeJob {
 
   maxResults     Int
   skipEmails     Boolean @default(false)
+  /// Fase B opcional (ver docs/architecture/prospect-ai.md): quando ligado,
+  /// o worker visita o site já coletado pra extrair JSON-LD, redes sociais,
+  /// link de WhatsApp confirmado e CNPJ em texto — além do e-mail (que já
+  /// era extraído independente deste flag). Desligado = só dados do Maps.
+  enrich         Boolean @default(false)
   timeoutSeconds Int     @default(900)
 
   /// Preenchidos só durante PROCESSANDO (claim atômico) — ver repository.ts.

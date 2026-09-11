@@ -61,7 +61,25 @@ export interface ClientIdentityInput {
    *  vira identidade canônica. */
   cpfCnpj?: string;
   email?: string;
+  /** Confirmado como WhatsApp de verdade pelo caller (ex.: link wa.me
+   *  encontrado) — nunca um telefone genérico. Único campo usado na
+   *  hierarquia de dedup (ver docstring do módulo); `phone` abaixo NUNCA
+   *  entra como sinal de identidade, só é preenchido quando ausente. */
   whatsapp?: string;
+  /** Telefone comum, sem confirmação de ser WhatsApp — não participa da
+   *  dedup, só completa `Client.phone` quando vazio. */
+  phone?: string;
+  website?: string;
+  instagram?: string;
+  facebook?: string;
+  linkedin?: string;
+  zipCode?: string;
+  streetName?: string;
+  streetNumber?: string;
+  complement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
   segment?: string;
   notes?: string;
   /** Só para log de conflito (§10) — identifica de onde veio a chamada
@@ -247,9 +265,23 @@ export async function findOrCreateClientIdentity(
           contactName: existing.contactName ?? input.nome,
           email: existing.email ?? email ?? undefined,
           whatsapp: existing.whatsapp ?? phone ?? undefined,
+          phone: existing.phone ?? input.phone ?? undefined,
           cpfCnpj: existing.cpfCnpj ?? doc?.masked ?? undefined,
           personType: existing.personType ?? input.personType ?? undefined,
           segment: existing.segment ?? input.segment ?? undefined,
+          website: existing.website ?? input.website ?? undefined,
+          instagram: existing.instagram ?? input.instagram ?? undefined,
+          facebook: existing.facebook ?? input.facebook ?? undefined,
+          linkedin: existing.linkedin ?? input.linkedin ?? undefined,
+          zipCode: existing.zipCode ?? input.zipCode ?? undefined,
+          streetName: existing.streetName ?? input.streetName ?? undefined,
+          streetNumber:
+            existing.streetNumber ?? input.streetNumber ?? undefined,
+          complement: existing.complement ?? input.complement ?? undefined,
+          neighborhood:
+            existing.neighborhood ?? input.neighborhood ?? undefined,
+          city: existing.city ?? input.city ?? undefined,
+          state: existing.state ?? input.state ?? undefined,
         },
       });
       return { client: toClientDTO(updated), created: false };
@@ -262,12 +294,24 @@ export async function findOrCreateClientIdentity(
         companyName: input.nome,
         contactName: input.nome,
         whatsapp: phone,
+        phone: input.phone ?? null,
         email,
         cpfCnpj: doc?.masked ?? null,
         personType: input.personType ?? null,
         segment: input.segment ?? null,
         status: "LEAD",
         notes: input.notes ?? null,
+        website: input.website ?? null,
+        instagram: input.instagram ?? null,
+        facebook: input.facebook ?? null,
+        linkedin: input.linkedin ?? null,
+        zipCode: input.zipCode ?? null,
+        streetName: input.streetName ?? null,
+        streetNumber: input.streetNumber ?? null,
+        complement: input.complement ?? null,
+        neighborhood: input.neighborhood ?? null,
+        city: input.city ?? null,
+        state: input.state ?? null,
       },
     });
     return { client: toClientDTO(created), created: true };

@@ -9,7 +9,11 @@ import {
   fireEvent,
   cleanup,
 } from "@testing-library/react";
-import { LocationField, type LocationValue } from "./LocationField";
+import {
+  LocationField,
+  LocationManualToggle,
+  type LocationValue,
+} from "./LocationField";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -24,10 +28,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Harness controlado — mesmo jeito que GoogleMapsProspectingView usa o campo. */
+/** Harness controlado — mesmo jeito que GoogleMapsProspectingView usa o campo
+ *  (o modo manual é estado do PAI, não de LocationField — ver seu comentário). */
 function Harness({ initial }: { initial: LocationValue }) {
   const [value, setValue] = useState<LocationValue>(initial);
-  return <LocationField value={value} onChange={setValue} />;
+  const [manual, setManual] = useState(false);
+  return (
+    <>
+      <LocationField value={value} onChange={setValue} manual={manual} />
+      <LocationManualToggle
+        manual={manual}
+        onToggle={(next) => {
+          setManual(next);
+          setValue({ city: "", state: null });
+        }}
+      />
+    </>
+  );
 }
 
 const municipiosRS = [

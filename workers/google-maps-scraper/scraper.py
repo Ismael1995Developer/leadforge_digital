@@ -321,15 +321,18 @@ def scrape(
     on_business: Callable[[Dict], None],
     should_cancel: Callable[[], bool],
 ) -> int:
-    """Coleta empresas do Google Maps para `{keyword} in {city}`, chamando
-    `on_business(empresa)` para cada uma encontrada (o worker.py acumula em
-    lote e envia pro backend). Levanta ScrapeCancelled se `should_cancel()`
-    virar True entre uma empresa e outra. Retorna o total processado.
+    """Coleta empresas do Google Maps para `{keyword}, {city}` (ex.:
+    "pizzaria, Caxias do Sul - RS" — `city` já vem composto com o UF pelo
+    backend quando a busca usa o seletor de Estado, ver claimScrapeJob em
+    repository.ts), chamando `on_business(empresa)` para cada uma encontrada
+    (o worker.py acumula em lote e envia pro backend). Levanta
+    ScrapeCancelled se `should_cancel()` virar True entre uma empresa e
+    outra. Retorna o total processado.
 
     `page` já vem de um browser/context abertos pelo chamador (worker.py) —
     esta função não gerencia o ciclo de vida do Playwright, só a navegação.
     """
-    query = f"{keyword} in {city}"
+    query = f"{keyword}, {city}"
     start_time = time.time()
 
     logger.info("Carregando Google Maps para: %s", query)

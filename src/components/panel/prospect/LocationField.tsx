@@ -6,6 +6,12 @@
  * estado escolhido). Alterna pra texto livre — "Digitar localização
  * manualmente" — pra busca fora do Brasil ou região especial, preservando o
  * comportamento de sempre do formulário (cidade como texto livre).
+ *
+ * O modo manual é controlado pelo componente PAI (`manual`/`onManualChange`)
+ * em vez de estado interno — o formulário precisa posicionar o link de
+ * alternância na linha inferior, junto do checkbox de e-mails, não solto no
+ * meio da grade de Estado/Cidade. `LocationManualToggle` é o link em si,
+ * exportado à parte pra quem renderiza o formulário decidir onde colocá-lo.
  */
 
 import { useCallback, useEffect, useId, useState } from "react";
@@ -27,14 +33,42 @@ export interface LocationValue {
   state: string | null;
 }
 
+/** Link que alterna entre seletor Estado/Cidade e texto livre — renderizado
+ *  pelo formulário na linha inferior, ao lado do checkbox de e-mails. */
+export function LocationManualToggle({
+  manual,
+  onToggle,
+  disabled,
+}: {
+  manual: boolean;
+  onToggle: (manual: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onToggle(!manual)}
+      className="text-xs text-navy-100/50 hover:text-orange-400 hover:underline disabled:pointer-events-none disabled:opacity-50"
+    >
+      {manual
+        ? "Usar seletor de Estado/Cidade"
+        : "Digitar localização manualmente (fora do Brasil ou região especial)"}
+    </button>
+  );
+}
+
 export function LocationField({
   value,
   onChange,
+  manual,
+  disabled,
 }: {
   value: LocationValue;
   onChange: (value: LocationValue) => void;
+  manual: boolean;
+  disabled?: boolean;
 }) {
-  const [manual, setManual] = useState(false);
   const [municipios, setMunicipios] = useState<Municipio[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -60,25 +94,16 @@ export function LocationField({
 
   if (manual) {
     return (
-      <div className="sm:col-span-2">
+      <div>
         <Label htmlFor="localizacao-manual">Localização</Label>
         <Input
           id="localizacao-manual"
           placeholder="ex.: Miami, FL ou Lisboa, Portugal"
           value={value.city}
+          disabled={disabled}
           onChange={(e) => onChange({ city: e.target.value, state: null })}
           maxLength={120}
         />
-        <button
-          type="button"
-          onClick={() => {
-            setManual(false);
-            onChange({ city: "", state: null });
-          }}
-          className="mt-1.5 text-xs text-orange-400 hover:underline"
-        >
-          Usar seletor de Estado/Cidade
-        </button>
       </div>
     );
   }
@@ -91,6 +116,7 @@ export function LocationField({
           id="estado"
           className={selectCls}
           value={uf}
+          disabled={disabled}
           onChange={(e) => {
             const next = e.target.value;
             setMunicipios([]);
@@ -112,7 +138,7 @@ export function LocationField({
         <Input
           id="cidade"
           list={uf ? datalistId : undefined}
-          disabled={!uf}
+          disabled={disabled || !uf}
           value={value.city}
           onChange={(e) => onChange({ city: e.target.value, state: uf })}
           placeholder={
@@ -144,19 +170,6 @@ export function LocationField({
             </button>
           </p>
         )}
-      </div>
-
-      <div className="sm:col-span-2">
-        <button
-          type="button"
-          onClick={() => {
-            setManual(true);
-            onChange({ city: "", state: null });
-          }}
-          className="text-xs text-navy-100/50 hover:text-orange-400 hover:underline"
-        >
-          Digitar localização manualmente (fora do Brasil ou região especial)
-        </button>
       </div>
     </>
   );

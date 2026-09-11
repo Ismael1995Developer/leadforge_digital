@@ -21,17 +21,20 @@ import { Badge } from "@/components/ui/Badge";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { DataTable } from "@/components/ui/DataTable";
-import { LocationField } from "./LocationField";
+import { LocationField, LocationManualToggle } from "./LocationField";
 
 interface ScrapeJobDTO {
   id: string;
-  searchId: string;
+  keyword: string;
+  city: string;
+  state: string | null;
   status: "AGENDADO" | "PROCESSANDO" | "CONCLUIDO" | "FALHA" | "CANCELADO";
   maxResults: number;
   resultCount: number;
   lastErrorMessage: string | null;
   cancelRequestedAt: string | null;
   createdAt: string;
+  completedAt: string | null;
 }
 
 interface ScrapeCompanyDTO {
@@ -60,6 +63,15 @@ const STATUS_BADGE: Record<
 
 const IN_FLIGHT = new Set(["AGENDADO", "PROCESSANDO"]);
 
+function fmtDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 const initialForm = {
   keyword: "",
   city: "",
@@ -72,6 +84,7 @@ export function GoogleMapsProspectingView() {
   const [jobs, setJobs] = useState<ScrapeJobDTO[]>([]);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [form, setForm] = useState(initialForm);
+  const [manual, setManual] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -122,11 +135,14 @@ export function GoogleMapsProspectingView() {
     [loadCompanies],
   );
 
+  const formValid =
+    form.keyword.trim().length >= 2 && form.city.trim().length >= 2;
+
   const createJob = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!form.keyword.trim() || !form.city.trim()) {
-        toast.error("Informe palavra-chave e cidade.");
+      if (!formValid) {
+        toast.error("Informe palavra-chave e localização (cidade).");
         return;
       }
       setCreating(true);
@@ -143,12 +159,13 @@ export function GoogleMapsProspectingView() {
         }
         toast.success("Busca enfileirada — o worker vai processá-la.");
         setForm(initialForm);
+        setManual(false);
         loadJobs();
       } finally {
         setCreating(false);
       }
     },
-    [form, loadJobs],
+    [form, formValid, loadJobs],
   );
 
   const cancelJob = useCallback(
@@ -292,6 +309,16 @@ export function GoogleMapsProspectingView() {
             <span className="text-xs text-navy-100/30">—</span>
           ),
       },
+      {
+        id: "origem",
+        header: "Origem",
+        enableSorting: false,
+        cell: () => (
+          <Badge variant="default" size="sm">
+            Google Maps
+          </Badge>
+        ),
+      },
     ],
     [importableCompanies, selectedCompanyIds, toggleAll, toggleCompany],
   );
@@ -313,57 +340,97 @@ export function GoogleMapsProspectingView() {
 
       <form
         onSubmit={createJob}
-        className="grid gap-4 rounded-2xl border border-white/10 bg-white/5 p-4 sm:grid-cols-2 lg:grid-cols-5 lg:items-end"
+        className="rounded-2xl border border-white/10 bg-white/5 p-4"
       >
-        <div className="lg:col-span-2">
-          <Label htmlFor="keyword">Palavra-chave</Label>
-          <Input
-            id="keyword"
-            placeholder="ex.: pizzaria"
-            value={form.keyword}
-            onChange={(e) => setForm({ ...form, keyword: e.target.value })}
-            maxLength={120}
-            required
-          />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
-          <LocationField
-            value={{ city: form.city, state: form.state }}
-            onChange={({ city, state }) => setForm({ ...form, city, state })}
-          />
-        </div>
-        <div>
-          <Label htmlFor="maxResults">Máx. resultados</Label>
-          <Input
-            id="maxResults"
-            type="number"
-            min={1}
-            max={200}
-            value={form.maxResults}
-            onChange={(e) =>
-              setForm({ ...form, maxResults: Number(e.target.value) || 1 })
-            }
-          />
-        </div>
-        <div className="flex items-center gap-2 lg:col-span-4">
-          <input
-            id="skipEmails"
-            type="checkbox"
-            checked={form.skipEmails}
-            onChange={(e) => setForm({ ...form, skipEmails: e.target.checked })}
-            className="h-4 w-4 rounded border-white/20 bg-transparent"
-          />
-          <Label htmlFor="skipEmails" className="!mb-0">
-            Não extrair e-mails dos sites (mais rápido)
-          </Label>
-        </div>
-        <Button type="submit" disabled={creating} className="lg:col-span-1">
-          {creating ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        {/* Linha principal: Palavra-chave | Estado | Cidade | Máx. | Buscar —
+            larguras proporcionais via grid-template-columns explícito (não
+            dá pra fazer isso só com col-span quando o modo manual funde
+            Estado+Cidade num único campo mais largo). */}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_2fr_0.8fr_auto] lg:items-end">
+          <div>
+            <Label htmlFor="keyword">Palavra-chave</Label>
+            <Input
+              id="keyword"
+              placeholder="ex.: pizzaria"
+              value={form.keyword}
+              disabled={creating}
+              onChange={(e) => setForm({ ...form, keyword: e.target.value })}
+              maxLength={120}
+              required
+            />
+          </div>
+
+          {manual ? (
+            <div className="sm:col-span-2 lg:col-span-2">
+              <LocationField
+                value={{ city: form.city, state: form.state }}
+                onChange={({ city, state }) =>
+                  setForm({ ...form, city, state })
+                }
+                manual={manual}
+                disabled={creating}
+              />
+            </div>
           ) : (
-            "Buscar"
+            <LocationField
+              value={{ city: form.city, state: form.state }}
+              onChange={({ city, state }) => setForm({ ...form, city, state })}
+              manual={manual}
+              disabled={creating}
+            />
           )}
-        </Button>
+
+          <div>
+            <Label htmlFor="maxResults">Máx. resultados</Label>
+            <Input
+              id="maxResults"
+              type="number"
+              min={1}
+              max={200}
+              value={form.maxResults}
+              disabled={creating}
+              onChange={(e) =>
+                setForm({ ...form, maxResults: Number(e.target.value) || 1 })
+              }
+            />
+          </div>
+
+          <Button type="submit" disabled={creating || !formValid}>
+            {creating ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              "Buscar"
+            )}
+          </Button>
+        </div>
+
+        {/* Linha inferior: checkbox de e-mails + alternância de localização
+            manual, lado a lado (mesma linha, alinhados verticalmente). */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+          <div className="flex items-center gap-2">
+            <input
+              id="skipEmails"
+              type="checkbox"
+              checked={form.skipEmails}
+              disabled={creating}
+              onChange={(e) =>
+                setForm({ ...form, skipEmails: e.target.checked })
+              }
+              className="h-4 w-4 rounded border-white/20 bg-transparent"
+            />
+            <Label htmlFor="skipEmails" className="!mb-0">
+              Não extrair e-mails dos sites (mais rápido)
+            </Label>
+          </div>
+          <LocationManualToggle
+            manual={manual}
+            disabled={creating}
+            onToggle={(next) => {
+              setManual(next);
+              setForm((f) => ({ ...f, city: "", state: null }));
+            }}
+          />
+        </div>
       </form>
 
       <div>
@@ -378,18 +445,21 @@ export function GoogleMapsProspectingView() {
           <div className="grid gap-2">
             {jobs.map((job) => {
               const badge = STATUS_BADGE[job.status];
+              const location = job.state
+                ? `${job.city} - ${job.state}`
+                : job.city;
               return (
                 <button
                   key={job.id}
                   type="button"
                   onClick={() => selectJob(job)}
-                  className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
                     selectedJobId === job.id
                       ? "border-orange-400/50 bg-orange-500/10"
                       : "border-white/10 bg-white/5 hover:bg-white/10"
                   }`}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1">
                     <Badge variant={badge.variant} size="sm">
                       {job.status === "PROCESSANDO" && (
                         <Loader2
@@ -399,8 +469,20 @@ export function GoogleMapsProspectingView() {
                       )}
                       {badge.label}
                     </Badge>
-                    <span className="text-sm text-white">
-                      {job.resultCount} empresa(s) coletada(s)
+                    <span className="text-sm font-medium text-white">
+                      {job.keyword || "—"}
+                      {location && (
+                        <span className="font-normal text-navy-100/50">
+                          {" "}
+                          em {location}
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-sm text-navy-100/70">
+                      {job.resultCount} de até {job.maxResults} empresa(s)
+                    </span>
+                    <span className="text-xs text-navy-100/40">
+                      {fmtDateTime(job.createdAt)}
                     </span>
                     {job.lastErrorMessage && (
                       <span className="text-xs text-red-300">

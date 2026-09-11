@@ -314,12 +314,6 @@ export async function claimScrapeJob(input: {
     },
   });
 
-  await logJobEvent({
-    jobId: job.id,
-    type: "claimed",
-    message: `Reivindicado por ${input.workerId}.`,
-  });
-
   // Cidade + UF na mesma string evita ambiguidade na busca (há cidade
   // homônima em mais de um estado) — só quando veio do seletor estruturado.
   // Modo manual (state null, ex.: busca fora do Brasil) e pesquisas antigas
@@ -329,6 +323,20 @@ export async function claimScrapeJob(input: {
   const cityForQuery = search.state
     ? `${search.city ?? ""} - ${search.state}`
     : (search.city ?? "");
+
+  // Loga a query real (útil pra diagnosticar "job roda mas não acha nada"
+  // sem precisar ir atrás do log stdout do worker) — nunca contém segredo,
+  // só palavra-chave/cidade que o próprio usuário digitou no formulário.
+  await logJobEvent({
+    jobId: job.id,
+    type: "claimed",
+    message: `Reivindicado por ${input.workerId} — query: "${search.keyword} ${cityForQuery}".`,
+    payload: {
+      workerId: input.workerId,
+      keyword: search.keyword,
+      city: cityForQuery,
+    },
+  });
 
   return {
     ...toScrapeJobDTO(job),
@@ -646,11 +654,20 @@ export async function getScrapeJob(id: string): Promise<ScrapeJobDTO | null> {
   return job ? toScrapeJobDTO(job) : null;
 }
 
+/** DTO da listagem (painel) — inclui keyword/cidade/UF da ProspectSearch via
+ *  join, pra lista de buscas não mostrar só status + contagem (a pesquisa em
+ *  si não muda depois de criada, então isto é sempre a mesma que gerou o job). */
+export interface ScrapeJobListItemDTO extends ScrapeJobDTO {
+  keyword: string;
+  city: string;
+  state: string | null;
+}
+
 export async function listScrapeJobs(
   filters: {
     searchId?: string;
   } = {},
-): Promise<ScrapeJobDTO[]> {
+): Promise<ScrapeJobListItemDTO[]> {
   const tenantId = await getCurrentTenantId();
   const space = await getActiveSpaceId();
   const jobs = await prisma.prospectScrapeJob.findMany({
@@ -661,8 +678,16 @@ export async function listScrapeJobs(
     },
     orderBy: { createdAt: "desc" },
     take: 50,
+    include: {
+      search: { select: { keyword: true, city: true, state: true } },
+    },
   });
-  return jobs.map(toScrapeJobDTO);
+  return jobs.map((job) => ({
+    ...toScrapeJobDTO(job),
+    keyword: job.search.keyword ?? "",
+    city: job.search.city ?? "",
+    state: job.search.state,
+  }));
 }
 
 // ---------------------------------------------------------------------------

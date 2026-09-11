@@ -124,10 +124,12 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
 - Nunca use `--no-verify` nem pule hooks/assinatura para "fazer passar".
 - Antes de qualquer comando que descarte trabalho (`checkout`, `restore`,
   `reset`, `clean`, `rm -rf`), rode `git status` e preserve o que houver.
-- O CI roda automaticamente em Pull Request contra a `main` (valida antes do
-  merge) e também em push direto na `main`. Fluxo: PR aberto → CI →
-  review → merge humano → deploy continua manual e separado (`main.yml`,
-  `workflow_dispatch`, nunca disparado por PR).
+- O CI roda automaticamente só em push direto na `main` (merge de PR ou push
+  direto) — não em Pull Request, pra não duplicar a execução do mesmo commit.
+  A barreira antes do merge é o `make check`/`make ship` local. Fluxo: PR
+  aberto → `make check` local → review → merge humano → CI confirma em main
+  → deploy continua manual e separado (`main.yml`, `workflow_dispatch`,
+  nunca disparado por push nem por PR).
 
 ## Divisão de trabalho entre modelos
 

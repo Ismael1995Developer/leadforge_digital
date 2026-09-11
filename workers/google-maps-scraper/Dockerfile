@@ -14,6 +14,17 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Caminho compartilhado e explícito pro Chromium — bug real já visto em
+# produção sem isso: `playwright install` roda como root (abaixo, precisa
+# de root pro --with-deps rodar apt-get) e, SEM esta variável, grava o
+# browser em /root/.cache/ms-playwright; em runtime o processo já troca
+# pro usuário `worker` (não-root, mais abaixo) e o Playwright procura em
+# /home/worker/.cache/ms-playwright — diretório que nunca existiu. Erro
+# visto: "BrowserType.launch: Executable doesn't exist at
+# /home/worker/.cache/ms-playwright/...". Com o caminho fixo, instalação
+# (como root) e runtime (como worker) sempre apontam pro mesmo lugar.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
 # --with-deps instala as libs de sistema que o Chromium headless precisa
 # (fontes, libnss, etc.) — sem isso o browser falha ao iniciar no container.
 RUN playwright install --with-deps chromium
@@ -21,8 +32,12 @@ RUN playwright install --with-deps chromium
 COPY scraper.py ssrf_guard.py worker.py ./
 
 # Usuário não-root — o processo só faz requisições de saída, não precisa de
-# privilégio nenhum.
-RUN useradd --create-home --shell /bin/bash worker
+# privilégio nenhum. O Chromium foi instalado como root (acima); libera
+# leitura/execução de /ms-playwright pro usuário `worker` sem torná-lo
+# gravável por todo mundo (755, nunca 777 — o binário do Chromium só
+# precisa ser lido e executado em runtime, nunca escrito).
+RUN useradd --create-home --shell /bin/bash worker \
+    && chmod -R 755 /ms-playwright
 USER worker
 
 CMD ["python", "worker.py"]

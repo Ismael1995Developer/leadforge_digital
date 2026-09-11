@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, Loader2, X, Download, RefreshCw } from "lucide-react";
+import { MapPin, Loader2, X, Download, RefreshCw, Eye } from "lucide-react";
 import { toast } from "sonner";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/Button";
@@ -22,6 +22,10 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { DataTable } from "@/components/ui/DataTable";
 import { LocationField, LocationManualToggle } from "./LocationField";
+import {
+  CompanyDetailsModal,
+  type ScrapeCompanyDetailDTO,
+} from "./CompanyDetailsModal";
 
 interface ScrapeJobDTO {
   id: string;
@@ -37,18 +41,10 @@ interface ScrapeJobDTO {
   completedAt: string | null;
 }
 
-interface ScrapeCompanyDTO {
-  id: string;
-  name: string;
-  address: string | null;
-  city: string | null;
-  phone: string | null;
-  email: string | null;
-  emails: string[];
-  website: string | null;
+type ScrapeCompanyDTO = ScrapeCompanyDetailDTO & {
   status: string;
   convertedClientId: string | null;
-}
+};
 
 const STATUS_BADGE: Record<
   ScrapeJobDTO["status"],
@@ -78,6 +74,7 @@ const initialForm = {
   state: null as string | null,
   maxResults: 60,
   skipEmails: false,
+  enrich: false,
 };
 
 export function GoogleMapsProspectingView() {
@@ -94,6 +91,9 @@ export function GoogleMapsProspectingView() {
     new Set(),
   );
   const [importing, setImporting] = useState(false);
+  const [detailsCompany, setDetailsCompany] = useState<ScrapeCompanyDTO | null>(
+    null,
+  );
 
   const firstLoad = useRef(true);
 
@@ -222,12 +222,41 @@ export function GoogleMapsProspectingView() {
         return;
       }
       const payload = (await response.json()) as {
-        results: { alreadyConverted: boolean }[];
+        results: {
+          companyName: string;
+          alreadyConverted: boolean;
+          error?: string;
+        }[];
       };
-      const created = payload.results.filter((r) => !r.alreadyConverted).length;
-      toast.success(
-        `${created} empresa(s) importada(s) para o CRM (Cliente + Negócio).`,
+      // Nunca conta "não alreadyConverted" como sucesso — isso incluiria
+      // quem falhou. As 3 categorias são mutuamente exclusivas: falhou
+      // (error presente) > já estava convertida > importada agora.
+      const failed = payload.results.filter((r) => r.error);
+      const alreadyConverted = payload.results.filter(
+        (r) => !r.error && r.alreadyConverted,
       );
+      const imported = payload.results.filter(
+        (r) => !r.error && !r.alreadyConverted,
+      );
+
+      if (imported.length > 0) {
+        toast.success(
+          `${imported.length} empresa(s) importada(s) para o CRM (Cliente + Negócio).`,
+        );
+      }
+      if (alreadyConverted.length > 0) {
+        toast.info(
+          `${alreadyConverted.length} empresa(s) já estavam importadas.`,
+        );
+      }
+      if (failed.length > 0) {
+        // Motivo da primeira falha ajuda sem virar uma parede de texto —
+        // o usuário pode conferir cada uma em "Ver detalhes"/no histórico.
+        toast.error(
+          `${failed.length} empresa(s) não foram importadas: ${failed[0].error}` +
+            (failed.length > 1 ? ` (e mais ${failed.length - 1}).` : "."),
+        );
+      }
       if (selectedJobId) loadCompanies(selectedJobId);
     } finally {
       setImporting(false);
@@ -319,6 +348,21 @@ export function GoogleMapsProspectingView() {
           </Badge>
         ),
       },
+      {
+        id: "detalhes",
+        header: "",
+        enableSorting: false,
+        cell: ({ row }) => (
+          <button
+            type="button"
+            onClick={() => setDetailsCompany(row.original)}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-navy-100/50 hover:bg-white/10 hover:text-white"
+          >
+            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+            Ver detalhes
+          </button>
+        ),
+      },
     ],
     [importableCompanies, selectedCompanyIds, toggleAll, toggleCompany],
   );
@@ -407,20 +451,39 @@ export function GoogleMapsProspectingView() {
         {/* Linha inferior: checkbox de e-mails + alternância de localização
             manual, lado a lado (mesma linha, alinhados verticalmente). */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-          <div className="flex items-center gap-2">
-            <input
-              id="skipEmails"
-              type="checkbox"
-              checked={form.skipEmails}
-              disabled={creating}
-              onChange={(e) =>
-                setForm({ ...form, skipEmails: e.target.checked })
-              }
-              className="h-4 w-4 rounded border-white/20 bg-transparent"
-            />
-            <Label htmlFor="skipEmails" className="!mb-0">
-              Não extrair e-mails dos sites (mais rápido)
-            </Label>
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2">
+              <input
+                id="skipEmails"
+                type="checkbox"
+                checked={form.skipEmails}
+                disabled={creating}
+                onChange={(e) =>
+                  setForm({ ...form, skipEmails: e.target.checked })
+                }
+                className="h-4 w-4 rounded border-white/20 bg-transparent"
+              />
+              <Label htmlFor="skipEmails" className="!mb-0">
+                Não extrair e-mails dos sites (mais rápido)
+              </Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                id="enrich"
+                type="checkbox"
+                checked={form.enrich}
+                disabled={creating}
+                onChange={(e) => setForm({ ...form, enrich: e.target.checked })}
+                className="h-4 w-4 rounded border-white/20 bg-transparent"
+              />
+              <Label
+                htmlFor="enrich"
+                className="!mb-0"
+                title="Visita o site já coletado pra buscar CNPJ, redes sociais e WhatsApp confirmado — mesma visita da extração de e-mail, um pouco mais lenta por empresa."
+              >
+                Enriquecer dados da empresa (CNPJ, redes sociais, WhatsApp)
+              </Label>
+            </div>
           </div>
           <LocationManualToggle
             manual={manual}
@@ -563,6 +626,13 @@ export function GoogleMapsProspectingView() {
             />
           )}
         </div>
+      )}
+
+      {detailsCompany && (
+        <CompanyDetailsModal
+          company={detailsCompany}
+          onClose={() => setDetailsCompany(null)}
+        />
       )}
     </div>
   );

@@ -408,6 +408,76 @@ describe("findOrCreateClientIdentity — hierarquia e dedup", () => {
     expect(reused.id).toBe(created.id);
     expect(reused.status).toBe("ACTIVE"); // não regrediu pra LEAD nem mudou por conta própria
   });
+
+  it("17. `phone` (telefone comum) NUNCA vira `whatsapp` e não participa da dedup — só WhatsApp confirmado entra na hierarquia", async () => {
+    const email = uniqueEmail();
+    const commonPhone = uniquePhone();
+    const { client } = await call({
+      space: SPACE,
+      nome: "Empresa Prospectada",
+      email,
+      phone: commonPhone,
+      // whatsapp ausente de propósito — não foi confirmado.
+    });
+
+    expect(client.phone).toBe(commonPhone);
+    expect(client.whatsapp).toBeNull();
+
+    // Uma segunda chamada com o MESMO `phone` mas e-mail DIFERENTE não deve
+    // encontrar este Client — phone nunca é sinal de identidade.
+    const second = await call({
+      space: SPACE,
+      nome: "Outra Empresa",
+      email: uniqueEmail(),
+      phone: commonPhone,
+    });
+    expect(second.client.id).not.toBe(client.id);
+  });
+
+  it("18. website/instagram/facebook/linkedin e endereço estruturado são gravados na criação e só completam campo vazio no reuso", async () => {
+    const email = uniqueEmail();
+    const { client: created } = await call({
+      space: SPACE,
+      nome: "Empresa com presença digital",
+      email,
+      website: "https://empresa.com.br",
+      instagram: "https://instagram.com/empresa",
+      facebook: "https://facebook.com/empresa",
+      linkedin: "https://linkedin.com/company/empresa",
+      city: "Recife",
+      state: "PE",
+      zipCode: "50000-000",
+      streetName: "Rua das Flores",
+      streetNumber: "123",
+      neighborhood: "Centro",
+    });
+
+    expect(created.website).toBe("https://empresa.com.br");
+    expect(created.instagram).toBe("https://instagram.com/empresa");
+    expect(created.facebook).toBe("https://facebook.com/empresa");
+    expect(created.linkedin).toBe("https://linkedin.com/company/empresa");
+    expect(created.city).toBe("Recife");
+    expect(created.state).toBe("PE");
+    expect(created.streetName).toBe("Rua das Flores");
+    expect(created.streetNumber).toBe("123");
+    expect(created.neighborhood).toBe("Centro");
+
+    // Reuso (mesmo e-mail) com um website DIFERENTE não sobrescreve o já
+    // gravado, mas completa um campo que ainda estava vazio (linkedin já
+    // veio preenchido na criação, então serve de controle negativo — e
+    // instagram, deixado vazio de propósito no segundo payload, confirma
+    // que "não sobrescrever" não é o mesmo que "sempre completar").
+    const { client: reused } = await call({
+      space: SPACE,
+      nome: "Empresa com presença digital",
+      email,
+      website: "https://outro-dominio.com.br",
+      linkedin: "https://linkedin.com/company/empresa-2",
+    });
+    expect(reused.website).toBe("https://empresa.com.br"); // não sobrescreveu
+    expect(reused.linkedin).toBe("https://linkedin.com/company/empresa"); // idem
+    expect(reused.instagram).toBe("https://instagram.com/empresa"); // preservado
+  });
 });
 
 describe("findOrCreatePublicClient — wrapper fino (callers migrados continuam funcionando)", () => {

@@ -9,9 +9,11 @@ import {
   Trash2,
   Mail,
   Phone,
+  PhoneCall,
   Globe,
   Instagram,
   Facebook,
+  Linkedin,
   Lock,
   Unlock,
   Image as ImageIcon,
@@ -263,6 +265,11 @@ export function ClienteDetail({
     ? client.facebook.startsWith("http")
       ? client.facebook
       : `https://facebook.com/${client.facebook.replace(/^@/, "")}`
+    : undefined;
+  const liLink = client.linkedin
+    ? client.linkedin.startsWith("http")
+      ? client.linkedin
+      : `https://linkedin.com/company/${client.linkedin.replace(/^@/, "")}`
     : undefined;
   const siteLink = client.website
     ? client.website.startsWith("http")
@@ -516,6 +523,12 @@ export function ClienteDetail({
               copyValue={client.whatsapp}
             />
             <Field
+              icon={PhoneCall}
+              label="Telefone"
+              value={client.phone}
+              copyValue={client.phone}
+            />
+            <Field
               icon={Mail}
               label="E-mail"
               value={client.email}
@@ -542,6 +555,13 @@ export function ClienteDetail({
               value={client.facebook}
               href={fbLink}
               copyValue={client.facebook}
+            />
+            <Field
+              icon={Linkedin}
+              label="LinkedIn"
+              value={client.linkedin}
+              href={liLink}
+              copyValue={client.linkedin}
             />
             {client.contactName && (
               <Field

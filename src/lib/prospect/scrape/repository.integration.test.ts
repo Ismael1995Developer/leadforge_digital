@@ -63,6 +63,7 @@ async function seedJob(
     city: "Recife",
     maxResults: 10,
     skipEmails: false,
+    enrich: false,
     timeoutSeconds: 900,
     ...overrides,
   });
@@ -131,6 +132,7 @@ describe("createScrapeJob", () => {
         city: "Recife",
         maxResults: 60,
         skipEmails: false,
+        enrich: false,
         timeoutSeconds: 900,
       });
       createdJobIds.push(job.id);
@@ -162,6 +164,7 @@ describe("createScrapeJob", () => {
           city: "Recife",
           maxResults: 10,
           skipEmails: false,
+          enrich: false,
           timeoutSeconds: 900,
         }),
       ).rejects.toThrow();
@@ -292,6 +295,164 @@ describe("appendScrapeResults — deduplicação em camadas", () => {
     await expect(
       appendScrapeResults(job.id, "worker-impostor", [empresa()]),
     ).rejects.toThrow();
+  });
+});
+
+describe("appendScrapeResults — proveniência por campo (ProspectEvent.payload.sources)", () => {
+  it("criação: grava a proveniência só dos campos que o worker rotulou E que de fato têm valor", async () => {
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-prov-1" });
+    const e = empresa({
+      address: "Rua das Flores, 123",
+      phone: "8199998888",
+      website: "https://empresa.com.br",
+      cnpj: "11222333000181",
+      instagram: "https://instagram.com/empresa",
+      legalName: "Empresa Ltda",
+      sources: {
+        name: "GOOGLE_MAPS",
+        address: "GOOGLE_MAPS",
+        phone: "GOOGLE_MAPS",
+        website: "GOOGLE_MAPS",
+        cnpj: "WEBSITE",
+        instagram: "WEBSITE",
+        legalName: "JSON_LD",
+      },
+    });
+
+    await appendScrapeResults(job.id, "worker-prov-1", [e]);
+
+    const company = await prisma.prospectCompany.findUniqueOrThrow({
+      where: {
+        tenantId_source_externalId: {
+          tenantId: TENANT_ID,
+          source: "GOOGLE_MAPS_SCRAPER",
+          externalId: e.externalId,
+        },
+      },
+    });
+    createdCompanyIds.push(company.id);
+
+    const event = await prisma.prospectEvent.findFirstOrThrow({
+      where: { companyId: company.id, type: "coletada" },
+    });
+    expect(event.payload).toEqual({
+      sources: {
+        name: "GOOGLE_MAPS",
+        address: "GOOGLE_MAPS",
+        phone: "GOOGLE_MAPS",
+        website: "GOOGLE_MAPS",
+        cnpj: "WEBSITE",
+        instagram: "WEBSITE",
+        legalName: "JSON_LD",
+      },
+    });
+  });
+
+  it("criação: campo sem valor (mesmo rotulado em sources) nunca aparece na proveniência", async () => {
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-prov-2" });
+    const e = empresa({
+      // "instagram" ausente de propósito, mas o worker mandou um source
+      // pra ele mesmo assim (não deveria acontecer na prática, mas prova
+      // que o backend não confia cegamente nisso).
+      sources: { name: "GOOGLE_MAPS", instagram: "WEBSITE" },
+    });
+
+    await appendScrapeResults(job.id, "worker-prov-2", [e]);
+
+    const company = await prisma.prospectCompany.findUniqueOrThrow({
+      where: {
+        tenantId_source_externalId: {
+          tenantId: TENANT_ID,
+          source: "GOOGLE_MAPS_SCRAPER",
+          externalId: e.externalId,
+        },
+      },
+    });
+    createdCompanyIds.push(company.id);
+
+    const event = await prisma.prospectEvent.findFirstOrThrow({
+      where: { companyId: company.id, type: "coletada" },
+    });
+    expect(event.payload).toEqual({ sources: { name: "GOOGLE_MAPS" } });
+  });
+
+  it("merge: só grava proveniência dos campos NOVOS — nunca reatribui a de um campo que já existia e não foi sobrescrito", async () => {
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-prov-3" });
+    const website = `https://www.empresa-${randomUUID()}.com.br`;
+
+    // 1ª rodada: cria com website+phone, ambos GOOGLE_MAPS.
+    await appendScrapeResults(job.id, "worker-prov-3", [
+      empresa({
+        website,
+        phone: "8199998888",
+        sources: { website: "GOOGLE_MAPS", phone: "GOOGLE_MAPS" },
+      }),
+    ]);
+
+    // 2ª rodada: mesmo domínio (Camada 2 dedup) — manda um instagram NOVO
+    // (fill-only, entra) e um "phone" DIFERENTE do já existente (fill-only,
+    // ignorado — o já existente vence) rotulado como WEBSITE.
+    const result = await appendScrapeResults(job.id, "worker-prov-3", [
+      empresa({
+        website: website.replace("https://www.", "http://"),
+        phone: "8100001111", // diferente do já existente — não deveria entrar
+        instagram: "https://instagram.com/empresa",
+        sources: { phone: "WEBSITE", instagram: "WEBSITE" },
+      }),
+    ]);
+    expect(result).toEqual({ created: 0, merged: 1 });
+
+    const company = await prisma.prospectCompany.findFirstOrThrow({
+      where: {
+        domain: { not: null },
+        tenantId: TENANT_ID,
+        phone: "8199998888",
+      },
+    });
+    createdCompanyIds.push(company.id);
+    expect(company.phone).toBe("8199998888"); // preservado, não sobrescrito
+
+    const mergeEvent = await prisma.prospectEvent.findFirstOrThrow({
+      where: { companyId: company.id, type: "scrape_merged" },
+    });
+    // "phone" NÃO aparece (já existia, não foi sobrescrito) — só "instagram",
+    // que era realmente novo.
+    expect(mergeEvent.payload).toEqual({
+      sources: { instagram: "WEBSITE" },
+    });
+  });
+
+  it("merge: nenhum campo novo preenchido → evento sem payload de proveniência", async () => {
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-prov-4" });
+    const e = empresa({
+      phone: "8199998888",
+      sources: { phone: "GOOGLE_MAPS" },
+    });
+
+    await appendScrapeResults(job.id, "worker-prov-4", [e]);
+    await appendScrapeResults(job.id, "worker-prov-4", [
+      { ...e, sources: { phone: "GOOGLE_MAPS" } }, // mesmo phone, nada novo
+    ]);
+
+    const company = await prisma.prospectCompany.findUniqueOrThrow({
+      where: {
+        tenantId_source_externalId: {
+          tenantId: TENANT_ID,
+          source: "GOOGLE_MAPS_SCRAPER",
+          externalId: e.externalId,
+        },
+      },
+    });
+    createdCompanyIds.push(company.id);
+
+    const mergeEvent = await prisma.prospectEvent.findFirstOrThrow({
+      where: { companyId: company.id, type: "scrape_merged" },
+    });
+    expect(mergeEvent.payload).toBeNull();
   });
 });
 

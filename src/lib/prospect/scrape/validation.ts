@@ -8,6 +8,7 @@
  */
 
 import { z } from "zod";
+import { isValidCnpj } from "@/utils/documento";
 import { BR_UF_CODES } from "./br-locations";
 
 // null é aceito e tratado como ausente: o worker Python serializa campo
@@ -57,25 +58,48 @@ export const createScrapeJobSchema = z.object({
   category: optStr(120),
   maxResults: z.coerce.number().int().min(1).max(200).default(60),
   skipEmails: z.coerce.boolean().default(false),
+  /** Fase B opcional: worker visita o site (já coletado) pra JSON-LD, redes
+   *  sociais, WhatsApp confirmado e CNPJ. Ver `docs/architecture/prospect-ai.md`. */
+  enrich: z.coerce.boolean().default(false),
   timeoutSeconds: z.coerce.number().int().min(60).max(3600).default(900),
 });
 
 export type CreateScrapeJobInput = z.infer<typeof createScrapeJobSchema>;
+
+// CNPJ é chave de dedup (ProspectCompany.cnpj) — um valor com 14 dígitos mas
+// dígito verificador errado (regex "achou algo parecido" numa página de
+// terceiro) NUNCA deve virar identidade: normaliza pra dígitos e descarta
+// silenciosamente (vira ausente, não erro) se o checksum não bater.
+const optCnpj = z
+  .preprocess(emptyToUndef, z.string().trim().max(30).optional())
+  .transform((v) => {
+    if (!v) return undefined;
+    const digits = v.replace(/\D/g, "");
+    return isValidCnpj(digits) ? digits : undefined;
+  });
 
 const scrapedEmpresaSchema = z.object({
   externalId: z.string().trim().min(1).max(300),
   name: z.string().trim().min(1).max(300),
   legalName: optStr(300),
   tradeName: optStr(300),
-  cnpj: optStr(30),
+  cnpj: optCnpj,
   category: optStr(120),
+  description: optStr(2000),
+  mapsUrl: optStr(500),
   address: optStr(400),
+  street: optStr(200),
+  number: optStr(20),
+  complement: optStr(200),
+  neighborhood: optStr(150),
   city: optStr(120),
   state: optStr(10),
   zipCode: optStr(20),
   latitude: optNum(-90, 90),
   longitude: optNum(-180, 180),
   phone: optStr(40),
+  /** Só preenchido pelo worker quando um link wa.me/api.whatsapp.com foi
+   *  encontrado de verdade — nunca o telefone comum do Maps. */
   whatsapp: optStr(40),
   email: z.preprocess(
     emptyToUndef,
@@ -90,9 +114,19 @@ const scrapedEmpresaSchema = z.object({
   instagram: optStr(300),
   facebook: optStr(300),
   linkedin: optStr(300),
+  youtube: optStr(300),
   rating: optNum(0, 5),
   reviewCount: optNum(0, Number.MAX_SAFE_INTEGER, true),
   openingHours: z.unknown().optional(),
+  /** Proveniência por campo — de onde o worker tirou cada valor (ver
+   *  `docs/architecture/prospect-ai.md`). Nunca confiado cegamente quanto
+   *  ao NOME do campo: `appendScrapeResults` só grava a proveniência dos
+   *  campos que ele mesmo reconhece e que de fato foram gravados nesta
+   *  chamada — uma chave desconhecida aqui só é ignorada, não rejeita o
+   *  lote inteiro. */
+  sources: z
+    .record(z.string().max(60), z.enum(["GOOGLE_MAPS", "WEBSITE", "JSON_LD"]))
+    .optional(),
 });
 
 export const appendScrapeResultsSchema = z.object({

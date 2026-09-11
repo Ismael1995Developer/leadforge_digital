@@ -1,7 +1,9 @@
 /**
  * POST /api/painel/prospect/companies/import — importa empresas selecionadas
- * (resultado de scraping) pro CRM, usando as regras EXISTENTES de dedup
- * (findOrCreatePublicClient + createDeal — ver scrape/import.ts).
+ * (resultado de scraping/enriquecimento) pro CRM, usando as regras
+ * EXISTENTES de dedup (findOrCreateClientIdentity + createDeal — ver
+ * scrape/import.ts). Uma empresa com dado inválido no lote não derruba as
+ * demais — ver `ImportResult.error`.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";

@@ -1,9 +1,11 @@
 """
-Bloqueio de SSRF para a navegação a sites de terceiro (extração de e-mail).
+Bloqueio de SSRF para a navegação a sites de terceiro (extração de e-mail e
+enriquecimento opcional).
 
 O scraper coleta um `website` de cada empresa listada no Google Maps e o
 navegador (Playwright) NAVEGA de verdade até essa URL para ler o HTML em
-busca de e-mails (ver scraper.py, extract_emails_from_website). Isso é uma
+busca de e-mails e, opcionalmente, dados de enriquecimento (ver scraper.py,
+visit_website). Isso é uma
 superfície de SSRF: nada impede, a priori, que o campo "site" de uma listagem
 do Maps aponte para `http://169.254.169.254/...` (metadado de nuvem),
 `http://localhost:PORTA/admin` ou um IP da rede interna do host que roda o

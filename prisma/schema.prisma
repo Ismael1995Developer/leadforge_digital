@@ -465,6 +465,7 @@ enum IntegrationPlatform {
   INSTAGRAM // perfil do Instagram (postagem orgânica)
   GOOGLE_BUSINESS // perfil do Google Meu Negócio
   GOOGLE_ADS // conta do Google Ads (customer id)
+  UMAMI // site do cliente rastreado no Umami Analytics (self-hosted, isolado) — externalId = website id do Umami
 }
 
 enum IntegrationStatus {

@@ -1,72 +1,58 @@
 /**
  * Roda ANTES de qualquer arquivo de teste (ver `test.setupFiles` em
- * `vitest.config.ts`) — é o ponto de proteção fail-closed contra teste de
- * integração rodando (mesmo que só leitura de dedup, ou o cleanup do
- * `afterEach`) contra um banco que não é de teste. Ver `test/guard-database.ts`
- * pro raciocínio completo e o incidente real que motivou isso.
+ * `vitest.config.ts`). Ver `test/guard-database.ts` pro raciocínio completo
+ * e o incidente real que motivou isso — aqui só a parte GLOBAL da proteção.
  *
- * Ordem de resolução (a mesma que o app real usa, pra este guard validar o
- * valor EFETIVO — nunca um valor diferente do que o Prisma vai realmente
- * usar):
- *   1. `TEST_DATABASE_URL` já setada no processo (preferido — banco de
- *      teste dedicado, ex.: .../leadforge_test, criado vazio via
- *      `prisma migrate deploy`, nunca copiado de dado real);
- *   2. `DATABASE_URL` já setada no processo (ex.: `DATABASE_URL=... npm test`,
- *      convenção já usada por toda a suíte de integração deste repo);
- *   3. `DATABASE_URL` lida direto de `.env`/`.env.local` na raiz do projeto —
- *      é o que aconteceria de qualquer forma quando `@/lib/prisma` importa
- *      `@prisma/client` (o Prisma Client carrega `.env` sozinho em runtime);
- *      resolvendo aqui ANTES, o teste normal (`npm test`, sem nada
- *      exportado na env) continua funcionando exatamente como sempre
- *      funcionou, só que agora VALIDADO antes de qualquer query rodar.
+ * Duas camadas, deliberadamente diferentes:
  *
- * O valor resolvido é escrito de volta em `process.env.DATABASE_URL` — é
- * assim que o Prisma Client passa a enxergar o banco certo (ou o de teste,
- * se `TEST_DATABASE_URL` foi usado), sem precisar mudar nenhum arquivo de
- * teste existente.
+ * 1. GLOBAL (este arquivo): roda pra TODOS os ~275 arquivos de teste deste
+ *    repo, a maioria puramente unitária (nunca toca Prisma). Por isso NÃO
+ *    pode abortar a suíte inteira só porque `TEST_DATABASE_URL` está
+ *    ausente — isso quebraria todo teste unitário à toa. O que ele faz:
+ *      - se `TEST_DATABASE_URL` estiver setada: valida contra a allowlist
+ *        (`_test`/`_ci` — NUNCA `_dev`/produção/staging) e ABORTA a suíte
+ *        inteira se for insegura (um valor errado configurado de propósito
+ *        merece parar tudo, não só a suíte que o usaria); se válida, grava
+ *        em `process.env.DATABASE_URL` (é o que o Prisma Client lê) — todo
+ *        teste, inclusive os antigos, passa a usar o banco de teste.
+ *      - se `TEST_DATABASE_URL` estiver AUSENTE: NÃO resolve nem valida
+ *        `DATABASE_URL`/`.env` — isso seria exatamente o fallback
+ *        "conveniente" que criou o incidente real (ver guard-database.ts).
+ *        `process.env.DATABASE_URL` fica como está; qualquer suíte antiga
+ *        que dependa dela (via `.env` = leadforge_dev, ainda sem migração
+ *        pra `leadforge_test` — dívida técnica documentada) roda por conta
+ *        própria, SEM a proteção deste guard. Um aviso é impresso uma vez.
  *
- * Se o nome do banco resolvido não tiver um sufixo reconhecido como seguro
- * (_test/_dev/_ci) — o que inclui o nome de produção, "leadforge" sem
- * sufixo — o processo de teste inteiro para aqui, antes de qualquer query.
+ * 2. ESTRITA, por arquivo (`requireTestDatabaseUrl()`, chamada no TOPO de
+ *    cada suíte de integração desta feature — `repository.integration.test.ts`,
+ *    `import.integration.test.ts`, `identity.integration.test.ts`): exige
+ *    `TEST_DATABASE_URL` de verdade, sem fallback nenhum, e aborta ANTES de
+ *    qualquer query se estiver ausente ou inválida. É o gate que garante
+ *    que as suítes que este trabalho introduziu/estendeu nunca rodam sem a
+ *    proteção — mesmo que alguém rode só esse arquivo sozinho, sem passar
+ *    pelo setup global antes.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import {
   assertSafeTestDatabaseUrl,
   maskDatabaseUrl,
 } from "./test/guard-database";
 
-/** Leitura mínima de `KEY=VALUE`, sem dependência nova (não existe dotenv
- *  neste projeto) — só o suficiente pra achar DATABASE_URL, igual o Prisma
- *  Client faz sozinho em runtime (ver comentário do módulo). */
-function readDatabaseUrlFromDotenv(): string | undefined {
-  for (const filename of [".env.local", ".env"]) {
-    const path = resolve(process.cwd(), filename);
-    if (!existsSync(path)) continue;
-    const content = readFileSync(path, "utf-8");
-    for (const line of content.split("\n")) {
-      const match = line.match(/^\s*DATABASE_URL\s*=\s*(.*)\s*$/);
-      if (match) {
-        return match[1].trim().replace(/^["']|["']$/g, "");
-      }
-    }
-  }
-  return undefined;
-}
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
-const resolvedUrl =
-  process.env.TEST_DATABASE_URL ||
-  process.env.DATABASE_URL ||
-  readDatabaseUrlFromDotenv();
-
-assertSafeTestDatabaseUrl(resolvedUrl);
-
-if (resolvedUrl) {
-  process.env.DATABASE_URL = resolvedUrl;
-  if (process.env.TEST_DATABASE_URL) {
-    console.log(
-      `[test-db-guard] usando TEST_DATABASE_URL: ${maskDatabaseUrl(resolvedUrl)}`,
-    );
-  }
+if (testDatabaseUrl) {
+  assertSafeTestDatabaseUrl(testDatabaseUrl);
+  process.env.DATABASE_URL = testDatabaseUrl;
+  console.log(
+    `[test-db-guard] usando TEST_DATABASE_URL: ${maskDatabaseUrl(testDatabaseUrl)}`,
+  );
+} else {
+  console.warn(
+    "[test-db-guard] TEST_DATABASE_URL não configurada — nenhuma proteção de banco " +
+      "ativa nesta execução. Suítes de integração desta feature (prospect/clientes " +
+      "identity/import) exigem TEST_DATABASE_URL explicitamente e vão abortar sozinhas " +
+      "se tentarem rodar sem ela. Suítes de integração PRÉ-EXISTENTES fora desta feature " +
+      "ainda dependem de DATABASE_URL/.env (leadforge_dev) sem esta proteção — dívida " +
+      "técnica conhecida, ver test/guard-database.ts.",
+  );
 }

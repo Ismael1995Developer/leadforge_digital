@@ -14,14 +14,19 @@
  * gera um CNPJ com dígito verificador válido a partir de dígitos
  * aleatórios, praticamente impossível de colidir com um CNPJ real.
  *
- * Como rodar localmente:
+ * Como rodar localmente (exige TEST_DATABASE_URL — ver
+ * `requireTestDatabaseUrl()`/`test/guard-database.ts`, nunca cai pra
+ * DATABASE_URL/.env):
  *   docker compose -f docker-compose.dev.yml up -d postgres
- *   npx prisma migrate deploy
- *   npm run test -- prospect/scrape/import.integration
+ *   TEST_DATABASE_URL=postgresql://.../leadforge_test npx prisma migrate deploy
+ *   TEST_DATABASE_URL=postgresql://.../leadforge_test npm run test -- prospect/scrape/import.integration
  */
 
 import { randomUUID } from "crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { requireTestDatabaseUrl } from "../../../../test/guard-database";
+
+requireTestDatabaseUrl();
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/spaces/server", async (importOriginal) => {

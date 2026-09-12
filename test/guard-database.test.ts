@@ -1,19 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertSafeTestDatabaseUrl,
   maskDatabaseUrl,
+  requireTestDatabaseUrl,
   UnsafeTestDatabaseError,
 } from "./guard-database";
 
 describe("assertSafeTestDatabaseUrl", () => {
-  it("aceita banco de dev (_dev)", () => {
-    expect(() =>
-      assertSafeTestDatabaseUrl(
-        "postgresql://user:pass@localhost:5432/leadforge_dev",
-      ),
-    ).not.toThrow();
-  });
-
   it("aceita banco de teste dedicado (_test)", () => {
     expect(() =>
       assertSafeTestDatabaseUrl(
@@ -38,6 +31,22 @@ describe("assertSafeTestDatabaseUrl", () => {
     ).toThrow(UnsafeTestDatabaseError);
   });
 
+  it("ABORTA para leadforge_dev — provado que guarda dado real, não é descartável", () => {
+    expect(() =>
+      assertSafeTestDatabaseUrl(
+        "postgresql://user:pass@localhost:5432/leadforge_dev",
+      ),
+    ).toThrow(UnsafeTestDatabaseError);
+  });
+
+  it("ABORTA para leadforge_staging", () => {
+    expect(() =>
+      assertSafeTestDatabaseUrl(
+        "postgresql://user:pass@localhost:5432/leadforge_staging",
+      ),
+    ).toThrow(UnsafeTestDatabaseError);
+  });
+
   it("ABORTA para um banco desconhecido, mesmo que pareça inofensivo", () => {
     expect(() =>
       assertSafeTestDatabaseUrl(
@@ -46,7 +55,7 @@ describe("assertSafeTestDatabaseUrl", () => {
     ).toThrow(UnsafeTestDatabaseError);
   });
 
-  it("ABORTA quando DATABASE_URL está ausente", () => {
+  it("ABORTA quando a URL está ausente", () => {
     expect(() => assertSafeTestDatabaseUrl(undefined)).toThrow(
       UnsafeTestDatabaseError,
     );
@@ -61,11 +70,11 @@ describe("assertSafeTestDatabaseUrl", () => {
     );
   });
 
-  it("não é enganado por um nome que só CONTÉM 'dev'/'test' sem ser sufixo real (ex.: 'leadforge_developer' não é 'leadforge_dev')", () => {
-    // Termina com "_developer", não com "_dev" — não deve casar por engano.
+  it("não é enganado por um nome que só CONTÉM 'test' sem ser sufixo real (ex.: 'leadforge_testable' não é 'leadforge_test')", () => {
+    // Termina com "_testable", não com "_test" — não deve casar por engano.
     expect(() =>
       assertSafeTestDatabaseUrl(
-        "postgresql://user:pass@localhost:5432/leadforge_developer",
+        "postgresql://user:pass@localhost:5432/leadforge_testable",
       ),
     ).toThrow(UnsafeTestDatabaseError);
   });
@@ -90,11 +99,82 @@ describe("assertSafeTestDatabaseUrl", () => {
 describe("maskDatabaseUrl", () => {
   it("remove usuário e senha, preserva host/porta/nome do banco", () => {
     expect(
-      maskDatabaseUrl("postgresql://user:pass@localhost:5432/leadforge_dev"),
-    ).toBe("postgresql://localhost:5432/leadforge_dev");
+      maskDatabaseUrl("postgresql://user:pass@localhost:5432/leadforge_test"),
+    ).toBe("postgresql://localhost:5432/leadforge_test");
   });
 
   it("devolve um placeholder seguro pra URL malformada, sem lançar", () => {
     expect(maskDatabaseUrl("não é url")).toBe("<DATABASE_URL malformada>");
+  });
+});
+
+describe("requireTestDatabaseUrl — gate estrito pra suítes de integração destrutivas", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("PERMITIDO: TEST_DATABASE_URL apontando pra leadforge_test", () => {
+    vi.stubEnv(
+      "TEST_DATABASE_URL",
+      "postgresql://user:pass@localhost:5432/leadforge_test",
+    );
+    expect(() => requireTestDatabaseUrl()).not.toThrow();
+    expect(process.env.DATABASE_URL).toBe(
+      "postgresql://user:pass@localhost:5432/leadforge_test",
+    );
+  });
+
+  it("PERMITIDO: TEST_DATABASE_URL apontando pra leadforge_ci", () => {
+    vi.stubEnv(
+      "TEST_DATABASE_URL",
+      "postgresql://user:pass@localhost:5432/leadforge_ci",
+    );
+    expect(() => requireTestDatabaseUrl()).not.toThrow();
+  });
+
+  it("BLOQUEADO: TEST_DATABASE_URL ausente — ABORTA antes de qualquer query, mesmo com DATABASE_URL setada", () => {
+    vi.stubEnv("TEST_DATABASE_URL", "");
+    vi.stubEnv(
+      "DATABASE_URL",
+      "postgresql://user:pass@localhost:5432/leadforge_dev",
+    );
+    expect(() => requireTestDatabaseUrl()).toThrow(UnsafeTestDatabaseError);
+  });
+
+  it("BLOQUEADO: TEST_DATABASE_URL ausente NUNCA cai pra DATABASE_URL, mesmo essa sendo segura (_test)", () => {
+    // Prova explícita de "não fazer fallback silencioso": mesmo que
+    // DATABASE_URL já aponte pra um banco de teste válido, a ausência de
+    // TEST_DATABASE_URL ainda aborta — o fallback em si é que é proibido,
+    // não só o destino inseguro dele.
+    vi.stubEnv("TEST_DATABASE_URL", "");
+    vi.stubEnv(
+      "DATABASE_URL",
+      "postgresql://user:pass@localhost:5432/leadforge_test",
+    );
+    expect(() => requireTestDatabaseUrl()).toThrow(UnsafeTestDatabaseError);
+  });
+
+  it("BLOQUEADO: TEST_DATABASE_URL apontando pra leadforge_dev", () => {
+    vi.stubEnv(
+      "TEST_DATABASE_URL",
+      "postgresql://user:pass@localhost:5432/leadforge_dev",
+    );
+    expect(() => requireTestDatabaseUrl()).toThrow(UnsafeTestDatabaseError);
+  });
+
+  it("BLOQUEADO: TEST_DATABASE_URL apontando pra produção (leadforge)", () => {
+    vi.stubEnv(
+      "TEST_DATABASE_URL",
+      "postgresql://user:pass@prod-host:5432/leadforge",
+    );
+    expect(() => requireTestDatabaseUrl()).toThrow(UnsafeTestDatabaseError);
+  });
+
+  it("BLOQUEADO: TEST_DATABASE_URL apontando pra leadforge_staging", () => {
+    vi.stubEnv(
+      "TEST_DATABASE_URL",
+      "postgresql://user:pass@localhost:5432/leadforge_staging",
+    );
+    expect(() => requireTestDatabaseUrl()).toThrow(UnsafeTestDatabaseError);
   });
 });

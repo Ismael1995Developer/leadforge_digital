@@ -7,14 +7,19 @@
  * merge automático em conflito, isolamento por tenant/space, idempotência e
  * concorrência real com advisory lock.
  *
- * Como rodar localmente:
+ * Como rodar localmente (exige TEST_DATABASE_URL — ver
+ * `requireTestDatabaseUrl()`/`test/guard-database.ts`, nunca cai pra
+ * DATABASE_URL/.env):
  *   docker compose -f docker-compose.dev.yml up -d postgres
- *   npx prisma migrate deploy
- *   npm run test -- clientes/identity.integration
+ *   TEST_DATABASE_URL=postgresql://.../leadforge_test npx prisma migrate deploy
+ *   TEST_DATABASE_URL=postgresql://.../leadforge_test npm run test -- clientes/identity.integration
  */
 
 import { randomUUID } from "crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { requireTestDatabaseUrl } from "../../../test/guard-database";
+
+requireTestDatabaseUrl();
 
 // `./repository` importa `getActiveSpaceId` (spaces/server), que puxa
 // next/headers + @/auth — mesmo problema documentado em repository.test.ts.

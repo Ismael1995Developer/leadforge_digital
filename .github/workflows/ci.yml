@@ -49,6 +49,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://leadforge:leadforge_ci_pass@localhost:5432/leadforge_ci
+      TEST_DATABASE_URL: postgresql://leadforge:leadforge_ci_pass@localhost:5432/leadforge_ci
 
     steps:
       - name: Checkout código
@@ -81,4 +82,8 @@ jobs:
           NEXT_TELEMETRY_DISABLED: 1
 
       - name: Rodar testes (Vitest)
-        run: npm test
+        # As suítes de integração compartilham o Postgres efêmero deste job.
+        # Um worker evita contenção entre limpezas/fixtures concorrentes; o
+        # paralelismo dentro de cada suíte continua coberto pelos testes que
+        # exercitam corridas de propósito.
+        run: npm run test:gate

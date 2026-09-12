@@ -98,8 +98,12 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
   Makefile, nunca só um pedaço dela.
 - Lógica pura (cálculo, máquina de estados, mapeamento) tem teste unitário
   Vitest ao lado do arquivo (`*.test.ts`).
-- Teste de integração usa Postgres real, não mock: suba
-  `docker compose -f docker-compose.dev.yml up -d postgres` antes de rodar.
+- Teste de integração usa Postgres real e dedicado, não mock: configure
+  `TEST_DATABASE_URL` com banco `_test`/`_ci` e schema aplicado antes de rodar
+  suítes ou `make check`. Confira `vitest.setup.ts` e `test/guard-database.ts`.
+  `leadforge_dev` contém dados reais e não é descartável; subir o Postgres de
+  `docker-compose.dev.yml` sozinho não atende a esse requisito. Não contorne
+  a proteção nem use fallback para `.env`/`DATABASE_URL` nos testes.
 - Ao corrigir bug em fluxo crítico, o teste que reproduz o bug vem junto.
 - Mudança de UI não se dá por concluída sem ver funcionando no navegador; se
   não deu para testar, diga isso explicitamente em vez de afirmar sucesso.

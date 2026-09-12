@@ -160,7 +160,7 @@ describe("repair de produção — idempotência geral", () => {
       where: { tenantId: "leadforge", userId: user.id },
     });
     expect(membershipCountAfterSecond).toBe(1); // não duplicou na 2ª chamada
-  });
+  }, 15_000);
 
   it("2. Tenant 'leadforge' reparado previamente não duplica", async () => {
     await prisma.tenant.upsert({

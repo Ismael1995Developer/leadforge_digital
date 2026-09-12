@@ -106,4 +106,70 @@ describe("GoogleMapsProspectingView — payload de criação do job com Estado/C
       expect(body.state).toBeNull();
     });
   });
+
+  it("mantém a linha resumida e mostra métricas e motivo sob demanda", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/painel/prospect/scrape-jobs") {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            jobs: [
+              {
+                id: "job-metrics",
+                keyword: "pet shop",
+                city: "Goiânia",
+                state: "GO",
+                status: "CONCLUIDO",
+                maxResults: 10,
+                resultCount: 4,
+                metrics: {
+                  requested: 10,
+                  discoveredCount: 12,
+                  processedCount: 9,
+                  validCount: 4,
+                  skippedCount: 2,
+                  failedCount: 2,
+                  duplicateCount: 1,
+                  persistedCount: 4,
+                  createdCount: 3,
+                  mergedCount: 1,
+                  terminationReason: "END_OF_RESULTS",
+                  elapsedSeconds: 42.5,
+                },
+                lastErrorMessage: null,
+                cancelRequestedAt: null,
+                createdAt: "2026-09-12T12:00:00.000Z",
+                completedAt: "2026-09-12T12:00:42.500Z",
+              },
+            ],
+          }),
+        });
+      }
+      if (url.includes("/companies")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ companies: [] }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    });
+
+    render(<GoogleMapsProspectingView />);
+    const row = await screen.findByText("pet shop");
+
+    expect(screen.getByText("4 de até 10 empresa(s)")).toBeInTheDocument();
+    expect(screen.queryByText("Descobertas: 12")).not.toBeInTheDocument();
+
+    fireEvent.click(row.closest("button")!);
+
+    expect(await screen.findByText("Detalhes da execução")).toBeInTheDocument();
+    expect(screen.getByText("Descobertas: 12")).toBeInTheDocument();
+    expect(screen.getByText("Válidas: 4")).toBeInTheDocument();
+    expect(screen.getByText("Persistidas: 4")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Motivo: Fim dos resultados disponíveis no Google Maps.",
+      ),
+    ).toBeInTheDocument();
+  });
 });

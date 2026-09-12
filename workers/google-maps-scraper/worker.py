@@ -24,7 +24,7 @@ from typing import Dict, List, Optional
 import httpx
 from playwright.sync_api import sync_playwright
 
-from scraper import ScrapeCancelled, scrape
+from scraper import ScrapeCancelled, ScrapeMetrics, scrape
 
 logging.basicConfig(
     level=os.environ.get("PROSPECT_WORKER_LOG_LEVEL", "INFO"),
@@ -32,12 +32,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger("prospect_worker")
 
-API_BASE_URL = os.environ.get("LEADFORGE_API_BASE_URL", "http://localhost:3000").rstrip("/")
+API_BASE_URL = os.environ.get("LEADFORGE_API_BASE_URL", "http://localhost:3000").rstrip(
+    "/"
+)
 WORKER_KEY = os.environ.get("PROSPECT_WORKER_KEY", "")
 CONCURRENCY = max(1, int(os.environ.get("PROSPECT_WORKER_CONCURRENCY", "1")))
-POLL_INTERVAL_SECONDS = float(os.environ.get("PROSPECT_WORKER_POLL_INTERVAL_SECONDS", "5"))
+POLL_INTERVAL_SECONDS = float(
+    os.environ.get("PROSPECT_WORKER_POLL_INTERVAL_SECONDS", "5")
+)
 HEADLESS = os.environ.get("PROSPECT_WORKER_HEADLESS", "true").lower() != "false"
-RESULTS_BATCH_SIZE = int(os.environ.get("PROSPECT_WORKER_BATCH_SIZE", "10"))
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -72,14 +75,15 @@ class ApiClient:
         resp.raise_for_status()
         return resp.json().get("job")
 
-    def send_results(self, job_id: str, empresas: List[Dict]) -> None:
+    def send_results(self, job_id: str, empresas: List[Dict]) -> Dict:
         if not empresas:
-            return
+            return {"created": 0, "merged": 0}
         resp = self._client.post(
             f"/api/internal/prospect/scrape-jobs/{job_id}/results",
             json={"workerId": self.worker_id, "empresas": empresas},
         )
         resp.raise_for_status()
+        return resp.json()
 
     def heartbeat(self, job_id: str) -> bool:
         resp = self._client.post(
@@ -89,10 +93,10 @@ class ApiClient:
         resp.raise_for_status()
         return bool(resp.json().get("cancelRequested"))
 
-    def complete_job(self, job_id: str) -> None:
+    def complete_job(self, job_id: str, metrics: Dict) -> None:
         resp = self._client.post(
             f"/api/internal/prospect/scrape-jobs/{job_id}/complete",
-            json={"workerId": self.worker_id},
+            json={"workerId": self.worker_id, "metrics": metrics},
         )
         resp.raise_for_status()
 
@@ -103,28 +107,40 @@ class ApiClient:
         )
         resp.raise_for_status()
 
-    def cancel_job(self, job_id: str) -> None:
+    def cancel_job(self, job_id: str, metrics: Dict) -> None:
         resp = self._client.post(
             f"/api/internal/prospect/scrape-jobs/{job_id}/cancelled",
-            json={"workerId": self.worker_id},
+            json={"workerId": self.worker_id, "metrics": metrics},
         )
         resp.raise_for_status()
 
 
 def run_job(api: ApiClient, browser, job: Dict) -> None:
     job_id = job["id"]
-    pending: List[Dict] = []
+    created_count = 0
+    merged_count = 0
 
-    def flush() -> None:
-        nonlocal pending
-        if pending:
-            api.send_results(job_id, pending)
-            pending = []
+    def metrics_payload(metrics: ScrapeMetrics) -> Dict:
+        payload = metrics.to_payload()
+        payload.update(
+            {
+                "createdCount": created_count,
+                "mergedCount": merged_count,
+                "persistedCount": created_count + merged_count,
+            }
+        )
+        return payload
 
-    def on_business(empresa: Dict) -> None:
-        pending.append(empresa)
-        if len(pending) >= RESULTS_BATCH_SIZE:
-            flush()
+    def on_business(empresa: Dict) -> bool:
+        nonlocal created_count, merged_count
+        # A candidata só consome maxResults após a identidade autoritativa do
+        # backend confirmar que ela ainda não foi contada neste job.
+        result = api.send_results(job_id, [empresa])
+        created = int(result.get("created") or 0)
+        merged = int(result.get("merged") or 0)
+        created_count += created
+        merged_count += merged
+        return created + merged > 0
 
     def should_cancel() -> bool:
         try:
@@ -141,7 +157,7 @@ def run_job(api: ApiClient, browser, job: Dict) -> None:
     )
     try:
         page = context.new_page()
-        scrape(
+        metrics = scrape(
             page=page,
             keyword=job["keyword"],
             city=job["city"],
@@ -152,29 +168,24 @@ def run_job(api: ApiClient, browser, job: Dict) -> None:
             on_business=on_business,
             should_cancel=should_cancel,
         )
-        flush()
-        api.complete_job(job_id)
-        logger.info("Job %s concluído.", job_id)
-    except ScrapeCancelled:
-        _safe_flush(flush, job_id)
-        _safe_call(lambda: api.cancel_job(job_id), "cancelar", job_id)
-        logger.info("Job %s cancelado.", job_id)
+        api.complete_job(job_id, metrics_payload(metrics))
+        logger.info(
+            "Job %s concluído: %s",
+            job_id,
+            metrics_payload(metrics),
+        )
+    except ScrapeCancelled as exc:
+        payload = metrics_payload(exc.metrics)
+        _safe_call(lambda: api.cancel_job(job_id, payload), "cancelar", job_id)
+        logger.info("Job %s cancelado: %s", job_id, payload)
     except Exception as exc:  # noqa: BLE001 — job individual não pode matar o worker
         logger.exception("Job %s falhou", job_id)
-        _safe_flush(flush, job_id)
-        _safe_call(lambda: api.fail_job(job_id, str(exc)), "reportar falha de", job_id)
+        error_message = str(exc)
+        _safe_call(
+            lambda: api.fail_job(job_id, error_message), "reportar falha de", job_id
+        )
     finally:
         context.close()
-
-
-def _safe_flush(flush, job_id: str) -> None:
-    """flush() nunca pode propagar aqui dentro — já estamos tratando uma
-    falha/cancelamento; se o POST de resultados falhar de novo, perdemos
-    esse lote (ele fica só no log), mas o worker segue vivo pro próximo job."""
-    try:
-        flush()
-    except httpx.HTTPError:
-        logger.exception("Falha ao enviar último lote de resultados do job %s", job_id)
 
 
 def _safe_call(action, verb: str, job_id: str) -> None:
@@ -190,7 +201,10 @@ def worker_loop(worker_id: str) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             headless=HEADLESS,
-            args=["--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
+            args=[
+                "--disable-dev-shm-usage",
+                "--disable-blink-features=AutomationControlled",
+            ],
         )
         try:
             while True:
@@ -205,7 +219,10 @@ def worker_loop(worker_id: str) -> None:
                     continue
 
                 logger.info(
-                    "Job %s reivindicado — %s em %s", job["id"], job["keyword"], job["city"]
+                    "Job %s reivindicado — %s em %s",
+                    job["id"],
+                    job["keyword"],
+                    job["city"],
                 )
                 try:
                     run_job(api, browser, job)
@@ -220,7 +237,9 @@ def main() -> None:
     threads = []
     for i in range(CONCURRENCY):
         worker_id = f"{hostname}-{uuid.uuid4().hex[:8]}-{i}"
-        t = threading.Thread(target=worker_loop, args=(worker_id,), name=f"worker-{i}", daemon=True)
+        t = threading.Thread(
+            target=worker_loop, args=(worker_id,), name=f"worker-{i}", daemon=True
+        )
         t.start()
         threads.append(t)
 

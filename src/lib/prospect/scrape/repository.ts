@@ -29,7 +29,12 @@ import {
   countTenantJobsThisMonth,
   countTenantScrapedCompaniesThisMonth,
 } from "./policy";
-import type { CreateScrapeJobInput, ScrapeResultInput } from "./validation";
+import {
+  scrapeMetricsSchema,
+  type CreateScrapeJobInput,
+  type ScrapeMetrics,
+  type ScrapeResultInput,
+} from "./validation";
 
 const MAX_CONCURRENT_JOBS_PER_TENANT = Math.max(
   1,
@@ -98,6 +103,7 @@ export interface ScrapeJobDTO {
   cancelRequestedAt: string | null;
   cancelledAt: string | null;
   resultCount: number;
+  metrics: ScrapeMetrics | null;
   lastErrorMessage: string | null;
   startedAt: string | null;
   completedAt: string | null;
@@ -106,7 +112,15 @@ export interface ScrapeJobDTO {
   updatedAt: string;
 }
 
-function toScrapeJobDTO(job: ProspectScrapeJob): ScrapeJobDTO {
+function metricsFromPayload(payload: Prisma.JsonValue | null | undefined) {
+  const parsed = scrapeMetricsSchema.safeParse(payload);
+  return parsed.success ? parsed.data : null;
+}
+
+function toScrapeJobDTO(
+  job: ProspectScrapeJob,
+  metrics: ScrapeMetrics | null = null,
+): ScrapeJobDTO {
   return {
     id: job.id,
     tenantId: job.tenantId,
@@ -122,6 +136,7 @@ function toScrapeJobDTO(job: ProspectScrapeJob): ScrapeJobDTO {
     cancelRequestedAt: job.cancelRequestedAt?.toISOString() ?? null,
     cancelledAt: job.cancelledAt?.toISOString() ?? null,
     resultCount: job.resultCount,
+    metrics,
     lastErrorMessage: job.lastErrorMessage,
     startedAt: job.startedAt?.toISOString() ?? null,
     completedAt: job.completedAt?.toISOString() ?? null,
@@ -393,7 +408,15 @@ const PROVENANCE_FIELDS = [
   "legalName",
   "tradeName",
   "description",
+  "category",
+  "rating",
+  "reviewCount",
+  "openingHours",
+  "latitude",
+  "longitude",
   "street",
+  "number",
+  "neighborhood",
   "city",
   "state",
   "zipCode",
@@ -437,6 +460,23 @@ export async function appendScrapeResults(
 
   let created = 0;
   let merged = 0;
+  const companyIds: string[] = [];
+  // Dois place ids podem cair na mesma identidade de negócio por domínio,
+  // CNPJ, telefone ou e-mail. Só a primeira associação dentro deste job
+  // conta para maxResults/resultCount.
+  const previousResultEvents = await prisma.prospectScrapeJobEvent.findMany({
+    where: { jobId: job.id, type: "results_appended" },
+    select: { payload: true },
+  });
+  const knownJobCompanyIds = new Set(
+    previousResultEvents.flatMap((event) => {
+      if (!event.payload || typeof event.payload !== "object") return [];
+      const value = (event.payload as Record<string, unknown>).companyIds;
+      return Array.isArray(value)
+        ? value.filter((id): id is string => typeof id === "string")
+        : [];
+    }),
+  );
 
   for (const empresa of empresas) {
     const domain = normalizeDomain(empresa.website);
@@ -536,7 +576,11 @@ export async function appendScrapeResults(
             ? { sources: mergeProvenance }
             : undefined,
       });
-      merged += 1;
+      if (!knownJobCompanyIds.has(existing.id)) {
+        knownJobCompanyIds.add(existing.id);
+        companyIds.push(existing.id);
+        merged += 1;
+      }
     } else {
       const company = await prisma.prospectCompany.create({
         data: {
@@ -594,19 +638,23 @@ export async function appendScrapeResults(
             ? { sources: createProvenance }
             : undefined,
       });
+      companyIds.push(company.id);
+      knownJobCompanyIds.add(company.id);
       created += 1;
     }
   }
 
-  await prisma.prospectScrapeJob.update({
-    where: { id: job.id },
-    data: { resultCount: { increment: created + merged } },
-  });
+  if (created + merged > 0) {
+    await prisma.prospectScrapeJob.update({
+      where: { id: job.id },
+      data: { resultCount: { increment: created + merged } },
+    });
+  }
   await logJobEvent({
     jobId: job.id,
     type: "results_appended",
     message: `${created} nova(s), ${merged} já conhecida(s).`,
-    payload: { created, merged },
+    payload: { created, merged, companyIds },
   });
 
   return { created, merged };
@@ -642,6 +690,7 @@ async function finishSearchStats(searchId: string, resultCount: number) {
 export async function completeScrapeJob(
   jobId: string,
   workerId: string,
+  metrics?: ScrapeMetrics,
 ): Promise<ScrapeJobDTO> {
   const job = await requireClaimedJob(jobId, workerId);
   if (!canTransitionScrapeJobStatus(job.status, "complete")) {
@@ -652,8 +701,8 @@ export async function completeScrapeJob(
     data: { status: "CONCLUIDO", completedAt: new Date() },
   });
   await finishSearchStats(job.searchId, updated.resultCount);
-  await logJobEvent({ jobId: job.id, type: "completed" });
-  return toScrapeJobDTO(updated);
+  await logJobEvent({ jobId: job.id, type: "completed", payload: metrics });
+  return toScrapeJobDTO(updated, metrics ?? null);
 }
 
 export async function failScrapeJob(
@@ -681,6 +730,7 @@ export async function failScrapeJob(
 export async function acknowledgeCancelScrapeJob(
   jobId: string,
   workerId: string,
+  metrics?: ScrapeMetrics,
 ): Promise<ScrapeJobDTO> {
   const job = await requireClaimedJob(jobId, workerId);
   if (!canTransitionScrapeJobStatus(job.status, "cancel")) {
@@ -695,8 +745,8 @@ export async function acknowledgeCancelScrapeJob(
     },
   });
   await finishSearchStats(job.searchId, updated.resultCount);
-  await logJobEvent({ jobId: job.id, type: "cancelled" });
-  return toScrapeJobDTO(updated);
+  await logJobEvent({ jobId: job.id, type: "cancelled", payload: metrics });
+  return toScrapeJobDTO(updated, metrics ?? null);
 }
 
 // ---------------------------------------------------------------------------
@@ -759,8 +809,18 @@ export async function getScrapeJob(id: string): Promise<ScrapeJobDTO | null> {
   const space = await getActiveSpaceId();
   const job = await prisma.prospectScrapeJob.findFirst({
     where: { id, tenantId, space },
+    include: {
+      events: {
+        where: { type: { in: ["completed", "cancelled"] } },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { payload: true },
+      },
+    },
   });
-  return job ? toScrapeJobDTO(job) : null;
+  return job
+    ? toScrapeJobDTO(job, metricsFromPayload(job.events[0]?.payload))
+    : null;
 }
 
 /** DTO da listagem (painel) — inclui keyword/cidade/UF da ProspectSearch via
@@ -789,10 +849,16 @@ export async function listScrapeJobs(
     take: 50,
     include: {
       search: { select: { keyword: true, city: true, state: true } },
+      events: {
+        where: { type: { in: ["completed", "cancelled"] } },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { payload: true },
+      },
     },
   });
   return jobs.map((job) => ({
-    ...toScrapeJobDTO(job),
+    ...toScrapeJobDTO(job, metricsFromPayload(job.events[0]?.payload)),
     keyword: job.search.keyword ?? "",
     city: job.search.city ?? "",
     state: job.search.state,
@@ -849,6 +915,7 @@ export async function listScrapeCompanies(filters: {
   const space = await getActiveSpaceId();
 
   let searchId = filters.searchId;
+  let jobCompanyIds: string[] | null = null;
   if (filters.jobId) {
     const job = await prisma.prospectScrapeJob.findFirst({
       where: { id: filters.jobId, tenantId, space },
@@ -856,6 +923,20 @@ export async function listScrapeCompanies(filters: {
     });
     if (!job) throw new NotFoundError("Job não encontrado.");
     searchId = job.searchId;
+
+    const events = await prisma.prospectScrapeJobEvent.findMany({
+      where: { jobId: filters.jobId, type: "results_appended" },
+      orderBy: { createdAt: "asc" },
+      select: { payload: true },
+    });
+    const ids = events.flatMap((event) => {
+      if (!event.payload || typeof event.payload !== "object") return [];
+      const value = (event.payload as Record<string, unknown>).companyIds;
+      return Array.isArray(value)
+        ? value.filter((id): id is string => typeof id === "string")
+        : [];
+    });
+    if (ids.length > 0) jobCompanyIds = Array.from(new Set(ids));
   }
 
   const companies = await prisma.prospectCompany.findMany({
@@ -864,7 +945,11 @@ export async function listScrapeCompanies(filters: {
       space,
       deletedAt: null,
       source: "GOOGLE_MAPS_SCRAPER",
-      ...(searchId ? { searchId } : {}),
+      ...(jobCompanyIds
+        ? { id: { in: jobCompanyIds } }
+        : searchId
+          ? { searchId }
+          : {}),
     },
     orderBy: { createdAt: "desc" },
     take: 500,

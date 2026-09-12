@@ -33,10 +33,11 @@ import {
   createScrapeJob,
   failScrapeJob,
   heartbeatScrapeJob,
+  listScrapeCompanies,
   reapStaleScrapeJobs,
   requestCancelScrapeJob,
 } from "./repository";
-import type { ScrapeResultInput } from "./validation";
+import type { ScrapeMetrics, ScrapeResultInput } from "./validation";
 
 vi.spyOn(spacesServer, "getActiveSpaceId").mockResolvedValue("marketing");
 vi.spyOn(spacesServer, "getActiveSpace").mockResolvedValue(
@@ -49,6 +50,24 @@ const SPACE = "marketing";
 const createdJobIds: string[] = [];
 const createdSearchIds: string[] = [];
 const createdCompanyIds: string[] = [];
+
+function metrics(overrides: Partial<ScrapeMetrics> = {}): ScrapeMetrics {
+  return {
+    requested: 10,
+    discoveredCount: 10,
+    processedCount: 10,
+    validCount: 10,
+    skippedCount: 0,
+    failedCount: 0,
+    duplicateCount: 0,
+    persistedCount: 10,
+    createdCount: 10,
+    mergedCount: 0,
+    terminationReason: "TARGET_REACHED",
+    elapsedSeconds: 30,
+    ...overrides,
+  };
+}
 
 function empresa(
   overrides: Partial<ScrapeResultInput> = {},
@@ -247,7 +266,7 @@ describe("appendScrapeResults — deduplicação em camadas", () => {
     const second = await appendScrapeResults(job.id, "worker-dedup-1", [
       { ...e, emails: ["outro@empresa-dedup.com"] },
     ]);
-    expect(second).toEqual({ created: 0, merged: 1 });
+    expect(second).toEqual({ created: 0, merged: 0 });
 
     const companies = await prisma.prospectCompany.findMany({
       where: { externalId: e.externalId, tenantId: TENANT_ID },
@@ -256,6 +275,10 @@ describe("appendScrapeResults — deduplicação em camadas", () => {
     expect(companies[0].emails.sort()).toEqual(
       ["contato@empresa-dedup.com", "outro@empresa-dedup.com"].sort(),
     );
+    const storedJob = await prisma.prospectScrapeJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+    expect(storedJob.resultCount).toBe(1);
   });
 
   it("externalId diferente mas mesmo domínio mergeia em vez de criar duplicata", async () => {
@@ -267,7 +290,7 @@ describe("appendScrapeResults — deduplicação em camadas", () => {
     const result = await appendScrapeResults(job.id, "worker-dedup-2", [
       empresa({ website: website.replace("https://www.", "http://") }),
     ]);
-    expect(result).toEqual({ created: 0, merged: 1 });
+    expect(result).toEqual({ created: 0, merged: 0 });
   });
 
   it("não mergeia empresas de tenants diferentes com o mesmo telefone", async () => {
@@ -293,6 +316,41 @@ describe("appendScrapeResults — deduplicação em camadas", () => {
       empresa({ phone }),
     ]);
     expect(result).toEqual({ created: 1, merged: 0 });
+  });
+
+  it("resultado merged conta como persistido e aparece no job atual sem mover a pesquisa original", async () => {
+    const firstJob = await seedJob();
+    await claimScrapeJob({ workerId: "worker-merge-first" });
+    const e = empresa();
+    await appendScrapeResults(firstJob.id, "worker-merge-first", [e]);
+    await completeScrapeJob(
+      firstJob.id,
+      "worker-merge-first",
+      metrics({
+        requested: 1,
+        validCount: 1,
+        persistedCount: 1,
+        createdCount: 1,
+      }),
+    );
+
+    const secondJob = await seedJob();
+    await claimScrapeJob({ workerId: "worker-merge-second" });
+    const merged = await appendScrapeResults(
+      secondJob.id,
+      "worker-merge-second",
+      [e],
+    );
+    expect(merged).toEqual({ created: 0, merged: 1 });
+
+    const listed = await listScrapeCompanies({ jobId: secondJob.id });
+    expect(listed.map((company) => company.name)).toEqual([e.name]);
+
+    const stored = await prisma.prospectCompany.findFirstOrThrow({
+      where: { tenantId: TENANT_ID, externalId: e.externalId },
+    });
+    createdCompanyIds.push(stored.id);
+    expect(stored.searchId).toBe(firstJob.searchId);
   });
 
   it("rejeita resultados de um worker diferente do que reivindicou o job", async () => {
@@ -409,7 +467,7 @@ describe("appendScrapeResults — proveniência por campo (ProspectEvent.payload
         sources: { phone: "WEBSITE", instagram: "WEBSITE" },
       }),
     ]);
-    expect(result).toEqual({ created: 0, merged: 1 });
+    expect(result).toEqual({ created: 0, merged: 0 });
 
     const company = await prisma.prospectCompany.findFirstOrThrow({
       where: {
@@ -487,7 +545,11 @@ describe("heartbeat + cancelamento", () => {
     const heartbeat = await heartbeatScrapeJob(job.id, "worker-hb-2");
     expect(heartbeat.cancelRequested).toBe(true);
 
-    const acked = await acknowledgeCancelScrapeJob(job.id, "worker-hb-2");
+    const acked = await acknowledgeCancelScrapeJob(
+      job.id,
+      "worker-hb-2",
+      metrics({ terminationReason: "CANCELLED" }),
+    );
     expect(acked.status).toBe("CANCELADO");
   });
 });
@@ -498,7 +560,16 @@ describe("complete / fail — transições e idempotência", () => {
     await claimScrapeJob({ workerId: "worker-complete" });
     await appendScrapeResults(job.id, "worker-complete", [empresa()]);
 
-    const completed = await completeScrapeJob(job.id, "worker-complete");
+    const completed = await completeScrapeJob(
+      job.id,
+      "worker-complete",
+      metrics({
+        requested: 1,
+        validCount: 1,
+        persistedCount: 1,
+        createdCount: 1,
+      }),
+    );
     expect(completed.status).toBe("CONCLUIDO");
     expect(completed.resultCount).toBe(1);
 
@@ -512,9 +583,9 @@ describe("complete / fail — transições e idempotência", () => {
   it("completar duas vezes o mesmo job falha na segunda (idempotência)", async () => {
     const job = await seedJob();
     await claimScrapeJob({ workerId: "worker-idempotente" });
-    await completeScrapeJob(job.id, "worker-idempotente");
+    await completeScrapeJob(job.id, "worker-idempotente", metrics());
     await expect(
-      completeScrapeJob(job.id, "worker-idempotente"),
+      completeScrapeJob(job.id, "worker-idempotente", metrics()),
     ).rejects.toThrow();
   });
 

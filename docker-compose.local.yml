@@ -1,0 +1,89 @@
+name: leadforge-prospect-local
+
+services:
+  postgres-local:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: leadforge_local
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - prospect_postgres_local_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d leadforge_local"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  postgres-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: leadforge_test
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:55433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d leadforge_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  website-local:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    env_file:
+      - .env.prospect.local
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-local:5432/leadforge_local
+      NODE_ENV: production
+      DOCKER: "true"
+    command: ["sh", "/app/entrypoint.local.sh"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./docker/entrypoint.local.sh:/app/entrypoint.local.sh:ro
+      - prospect_uploads:/app/uploads
+    depends_on:
+      postgres-local:
+        condition: service_healthy
+    healthcheck:
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+  prospect-worker-local:
+    build:
+      context: ./workers/google-maps-scraper
+    environment:
+      PROSPECT_WORKER_KEY: ${PROSPECT_WORKER_KEY}
+      LEADFORGE_API_BASE_URL: http://website-local:3000
+      PROSPECT_WORKER_CONCURRENCY: "1"
+      PROSPECT_WORKER_POLL_INTERVAL_SECONDS: "2"
+      PROSPECT_WORKER_HEADLESS: "true"
+      PROSPECT_WORKER_LOG_LEVEL: INFO
+    depends_on:
+      website-local:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+
+volumes:
+  prospect_postgres_local_data:
+  prospect_uploads:

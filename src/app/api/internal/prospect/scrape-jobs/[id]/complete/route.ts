@@ -8,12 +8,14 @@ import { z } from "zod";
 import { handleApiError } from "@/lib/api";
 import { requireProspectWorkerAuth } from "@/lib/security/prospect-worker-auth";
 import { completeScrapeJob } from "@/lib/prospect/scrape/repository";
+import { scrapeMetricsSchema } from "@/lib/prospect/scrape/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   workerId: z.string().trim().min(1).max(120),
+  metrics: scrapeMetricsSchema.optional(),
 });
 
 export async function POST(
@@ -25,7 +27,7 @@ export async function POST(
     const { id } = await params;
     const body = bodySchema.parse(await req.json());
 
-    const job = await completeScrapeJob(id, body.workerId);
+    const job = await completeScrapeJob(id, body.workerId, body.metrics);
     return NextResponse.json({ job });
   } catch (err) {
     return handleApiError(err);

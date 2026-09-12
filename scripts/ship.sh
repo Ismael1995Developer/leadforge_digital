@@ -20,6 +20,15 @@ fi
 REPORT_DIR=".make-reports"
 REPORT_FILE="$REPORT_DIR/erros.md"
 
+# O pipeline inclui integração destrutiva. Reutilizar o guard existente ANTES
+# de formatar, gerar Prisma ou executar qualquer teste; nunca usar .env como fallback.
+if ! npx --no-install tsx -e 'import { requireTestDatabaseUrl } from "./test/guard-database"; requireTestDatabaseUrl();'; then
+  mkdir -p "$REPORT_DIR"
+  printf '%s\n' '# Verificação não iniciada' '' 'Configure TEST_DATABASE_URL para um banco dedicado _test/_ci com schema aplicado. O guard de test/guard-database.ts recusou o ambiente; nenhuma etapa do pipeline foi executada.' > "$REPORT_FILE"
+  echo "Pré-requisito de banco não atendido. Consulte $REPORT_FILE."
+  exit 1
+fi
+
 # Passos na ordem: mais rápido/barato primeiro, build por último.
 # prisma generate vem primeiro: sem ele, o typecheck acusa erro falso sempre
 # que o schema.prisma mudou e o client local ficou desatualizado (o "npm run
@@ -32,7 +41,7 @@ STEPS=(
   "Prettier (format)|npm run format"
   "TypeScript (typecheck)|npm run typecheck"
   "ESLint (lint)|npm run lint"
-  "Testes (vitest)|npm test"
+  "Testes (vitest, gate serial)|npm run test:gate"
   "Build (next build)|npm run build"
 )
 

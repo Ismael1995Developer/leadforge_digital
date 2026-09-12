@@ -32,7 +32,7 @@ def check_non_root() -> None:
     if user == "root":
         raise AssertionError(f"processo rodando como usuário root ({user})")
     if uid == 0:
-        raise AssertionError(f"processo rodando com uid 0 (root), esperado não-root")
+        raise AssertionError("processo rodando com uid 0 (root), esperado não-root")
     print(f"[1/4] usuário não-root confirmado: {user} (uid={uid})")
 
 

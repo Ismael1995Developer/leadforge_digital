@@ -263,9 +263,24 @@ Esta rodada:
   backend já coleta e que a listagem principal — deliberadamente enxuta —
   não mostra.
 
-**Fora desta rodada (deferido)**: rating/reviewCount/categoria a partir da
-página de detalhes do Maps (exigiria seletores novos e frágeis, não
-testáveis sem navegador real); provedor de CNPJ pago real; tela "Empresas"
+**Complemento local de 2026-09-12**: a coleta do Maps agora continua
+descobrindo e processando cards até obter `maxResults` empresas válidas ou
+atingir uma condição de parada explícita. Falhas, fichas sem nome e duplicatas
+do mesmo `externalId` não consomem a meta. A rolagem preserva o feed numa página
+e abre detalhes em outra, mede URLs novas e altura do painel e é limitada por
+tempo, tentativas, ciclos totais e ciclos sem progresso. O job persiste no
+evento terminal as métricas e o motivo (`TARGET_REACHED`, `END_OF_RESULTS`,
+`TIMEOUT`, `CANCELLED`, `NO_RESULTS` ou `ATTEMPT_LIMIT`), exibidos no painel.
+Também passou a extrair rating, quantidade de avaliações, categoria, horários,
+coordenadas e endereço brasileiro estruturado com seletores alternativos e
+parsers cobertos por fixtures. Resultados mesclados continuam associados ao
+job atual por seus eventos, sem trocar a busca original da empresa.
+
+O ambiente reproduzível está em `docker-compose.local.yml`, com bancos
+separados `leadforge_local` e `leadforge_test`, credenciais locais geradas e
+worker sem acesso ao banco. Veja `docs/prospect-local.md`.
+
+**Fora desta rodada (deferido)**: provedor de CNPJ pago real; tela "Empresas"
 cross-job; UI de regras de score; `GooglePlacesConnector` em produção.
 
 ### Auditoria final (antes de ir pro Git) — bugs reais corrigidos

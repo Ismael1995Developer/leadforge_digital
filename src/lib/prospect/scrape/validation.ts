@@ -142,6 +142,32 @@ export const failScrapeJobSchema = z.object({
   message: z.string().trim().min(1).max(2000),
 });
 
+export const scrapeTerminationReasonSchema = z.enum([
+  "TARGET_REACHED",
+  "END_OF_RESULTS",
+  "TIMEOUT",
+  "CANCELLED",
+  "NO_RESULTS",
+  "ATTEMPT_LIMIT",
+]);
+
+export const scrapeMetricsSchema = z.object({
+  requested: z.number().int().min(1).max(200),
+  discoveredCount: z.number().int().nonnegative(),
+  processedCount: z.number().int().nonnegative(),
+  validCount: z.number().int().nonnegative(),
+  skippedCount: z.number().int().nonnegative(),
+  failedCount: z.number().int().nonnegative(),
+  duplicateCount: z.number().int().nonnegative(),
+  persistedCount: z.number().int().nonnegative(),
+  createdCount: z.number().int().nonnegative(),
+  mergedCount: z.number().int().nonnegative(),
+  terminationReason: scrapeTerminationReasonSchema,
+  elapsedSeconds: z.number().nonnegative().max(86_400),
+});
+
+export type ScrapeMetrics = z.infer<typeof scrapeMetricsSchema>;
+
 export const importScrapeCompaniesSchema = z.object({
   companyIds: z.array(z.string().trim().min(1)).min(1).max(200),
 });

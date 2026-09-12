@@ -37,7 +37,9 @@ import json
 import logging
 import re
 import time
-from typing import Callable, Dict, List, Optional, Set
+from collections import deque
+from dataclasses import asdict, dataclass
+from typing import Callable, Deque, Dict, List, Optional, Set
 from urllib.parse import urlparse
 
 from playwright.sync_api import Page
@@ -86,12 +88,66 @@ DELAY_BETWEEN_BUSINESS = 2.5
 DELAY_BETWEEN_SCROLL = 2
 DELAY_AFTER_EMAIL_EXTRACTION = 2
 
+MAX_SCROLL_CYCLES = 100
+MAX_STALLED_SCROLL_CYCLES = 5
+
 FEATURE_ID_PATTERN = re.compile(r"!1s(0x[0-9a-fA-F]+:0x[0-9a-fA-F]+)")
 EMAIL_PATTERN = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
+COORDINATES_PATTERN = re.compile(r"/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)")
+REVIEW_COUNT_PATTERN = re.compile(
+    r"([\d.,]+)\s*(?:reviews?|avalia(?:ç|c)(?:ões|oes))", re.IGNORECASE
+)
+RATING_PATTERN = re.compile(
+    r"(?:rated|classificado|avalia(?:ç|c)(?:ão|ao))?\s*([0-5](?:[.,]\d)?)",
+    re.IGNORECASE,
+)
+CEP_PATTERN = re.compile(r"\b(\d{5})-?(\d{3})\b")
+BRAZIL_ADDRESS_PATTERN = re.compile(
+    r"^(?P<street>[^,]+),\s*(?P<number>\d+[A-Za-z]?|s/?n)"
+    r"(?:\s*[-–—]\s*(?P<neighborhood>[^,]+))?,\s*"
+    r"(?P<city>[^,]+?)\s*[-–—]\s*(?P<state>[A-Za-z]{2})"
+    r"(?:,\s*(?P<zip>\d{5}-?\d{3}))?$",
+    re.IGNORECASE,
+)
+
+TERMINATION_REASONS = {
+    "TARGET_REACHED",
+    "END_OF_RESULTS",
+    "TIMEOUT",
+    "CANCELLED",
+    "NO_RESULTS",
+    "ATTEMPT_LIMIT",
+}
+
+
+@dataclass
+class ScrapeMetrics:
+    requested: int
+    discoveredCount: int = 0
+    processedCount: int = 0
+    validCount: int = 0
+    skippedCount: int = 0
+    failedCount: int = 0
+    duplicateCount: int = 0
+    terminationReason: str = "END_OF_RESULTS"
+    elapsedSeconds: float = 0.0
+
+    def to_payload(self) -> Dict:
+        payload = asdict(self)
+        payload["elapsedSeconds"] = round(self.elapsedSeconds, 2)
+        return payload
 
 
 class ScrapeCancelled(Exception):
     """Levantada quando should_cancel() retorna True entre empresas."""
+
+    def __init__(self, metrics: ScrapeMetrics):
+        super().__init__("Coleta cancelada pelo usuário.")
+        self.metrics = metrics
+
+
+class CandidateSkipped(Exception):
+    """Candidato sem dados mínimos; não é falha transitória do browser."""
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +202,82 @@ def normalize_phone(phone: Optional[str]) -> Optional[str]:
         return None
     digits = re.sub(r"[^\d+]", "", phone)
     return digits or None
+
+
+def parse_localized_number(value: Optional[str]) -> Optional[float]:
+    if not value:
+        return None
+    normalized = value.strip().replace(" ", "")
+    if not normalized:
+        return None
+    if "," in normalized and "." in normalized:
+        if normalized.rfind(",") > normalized.rfind("."):
+            normalized = normalized.replace(".", "").replace(",", ".")
+        else:
+            normalized = normalized.replace(",", "")
+    elif "," in normalized:
+        tail = normalized.rsplit(",", 1)[-1]
+        normalized = normalized.replace(",", "." if len(tail) <= 2 else "")
+    elif normalized.count(".") == 1 and len(normalized.rsplit(".", 1)[-1]) == 3:
+        normalized = normalized.replace(".", "")
+    try:
+        return float(normalized)
+    except ValueError:
+        return None
+
+
+def parse_rating(value: Optional[str]) -> Optional[float]:
+    if not value:
+        return None
+    match = RATING_PATTERN.search(value)
+    rating = parse_localized_number(match.group(1)) if match else None
+    return rating if rating is not None and 0 <= rating <= 5 else None
+
+
+def parse_review_count(value: Optional[str]) -> Optional[int]:
+    if not value:
+        return None
+    match = REVIEW_COUNT_PATTERN.search(value)
+    parsed = parse_localized_number(match.group(1)) if match else None
+    return int(parsed) if parsed is not None and parsed >= 0 else None
+
+
+def extract_coordinates_from_url(url: str) -> tuple[Optional[float], Optional[float]]:
+    match = COORDINATES_PATTERN.search(url)
+    if not match:
+        return None, None
+    latitude, longitude = float(match.group(1)), float(match.group(2))
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return None, None
+    return latitude, longitude
+
+
+def parse_brazilian_address(address: Optional[str]) -> Dict[str, str]:
+    """Estrutura apenas o formato brasileiro completo e inequívoco.
+
+    Endereços parciais continuam somente em `address`, sem inferências.
+    """
+    if not address:
+        return {}
+    cleaned = re.sub(
+        r"^Address:\s*|^Endereço:\s*", "", address.strip(), flags=re.IGNORECASE
+    )
+    match = BRAZIL_ADDRESS_PATTERN.match(cleaned)
+    if not match:
+        return {}
+    result = {
+        "street": match.group("street").strip(),
+        "number": match.group("number").strip(),
+        "city": match.group("city").strip(),
+        "state": match.group("state").upper(),
+    }
+    if match.group("neighborhood"):
+        result["neighborhood"] = match.group("neighborhood").strip()
+    if match.group("zip"):
+        zip_match = CEP_PATTERN.search(match.group("zip"))
+        if zip_match:
+            result["zipCode"] = f"{zip_match.group(1)}-{zip_match.group(2)}"
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -266,8 +398,7 @@ def extract_jsonld_organization(html: str) -> Dict[str, Optional[str]]:
             raw_types = item.get("@type")
             type_list = raw_types if isinstance(raw_types, list) else [raw_types]
             if not any(
-                isinstance(t, str) and t.strip().lower() in ORG_TYPES
-                for t in type_list
+                isinstance(t, str) and t.strip().lower() in ORG_TYPES for t in type_list
             ):
                 continue
 
@@ -331,42 +462,79 @@ def get_selector(page: Page, selectors: List[str]):
     return None
 
 
-def scroll_results_panel(
-    page: Page, results_panel, timeout: int, start_time: float
-) -> int:
+def scroll_results_panel(page: Page, results_panel) -> bool:
+    """Executa um único scroll; o loop bounded fica em `collect_until_target`.
+
+    O retorno indica mudança de altura, mas a decisão de progresso também usa
+    URLs novas. Assim, altura estável por um ciclo não encerra a busca.
+    """
     if not results_panel:
-        return 0
-    prev_height = 0
-    scroll_count = 0
-    no_change_count = 0
-    for _ in range(100):
-        if time.time() - start_time > timeout:
-            logger.warning("Timeout global atingido durante o scroll (%ss)", timeout)
-            break
+        return False
+    try:
+        before = page.evaluate("(panel) => panel.scrollHeight", results_panel)
+        page.evaluate("(panel) => panel.scrollTo(0, panel.scrollHeight)", results_panel)
+        time.sleep(DELAY_BETWEEN_SCROLL)
+        after = page.evaluate("(panel) => panel.scrollHeight", results_panel)
+        return after != before
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Erro no scroll: %s", exc)
+        return False
+
+
+def discover_business_hrefs(page: Page) -> List[str]:
+    hrefs: List[str] = []
+    for card in page.query_selector_all(BUSINESS_CARD_SELECTOR):
         try:
-            page.evaluate("(panel) => panel.scrollTo(0, panel.scrollHeight)", results_panel)
-            time.sleep(DELAY_BETWEEN_SCROLL)
-            curr_height = page.evaluate("(panel) => panel.scrollHeight", results_panel)
-            if curr_height == prev_height:
-                no_change_count += 1
-                if no_change_count >= 3:
-                    break
-            else:
-                no_change_count = 0
-                scroll_count += 1
-            prev_height = curr_height
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Erro no scroll: %s", exc)
-            break
-    return scroll_count
+            href = card.get_attribute("href")
+            if href:
+                hrefs.append(href)
+        except Exception:  # noqa: BLE001
+            continue
+    return hrefs
 
 
-def extract_business_data(page: Page) -> Optional[Dict]:
-    business: Dict[str, Optional[str]] = {
+def has_end_of_results(page: Page) -> bool:
+    markers = (
+        "You've reached the end of the list.",
+        "You've reached the end of the list",
+        "Você chegou ao final da lista.",
+        "Você chegou ao final da lista",
+    )
+    for marker in markers:
+        try:
+            if page.get_by_text(marker, exact=False).count() > 0:
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def first_text_or_label(page: Page, selectors: tuple[str, ...]) -> Optional[str]:
+    for selector in selectors:
+        try:
+            element = page.query_selector(selector)
+            if not element:
+                continue
+            value = element.get_attribute("aria-label") or element.inner_text()
+            if value and value.strip():
+                return value.strip()
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def extract_business_data(page: Page, maps_url: Optional[str] = None) -> Optional[Dict]:
+    business: Dict = {
         "name": None,
         "address": None,
         "phone": None,
         "website": None,
+        "category": None,
+        "rating": None,
+        "reviewCount": None,
+        "openingHours": None,
+        "latitude": None,
+        "longitude": None,
     }
 
     name_el = get_selector(page, BUSINESS_NAME_SELECTORS)
@@ -389,16 +557,33 @@ def extract_business_data(page: Page) -> Optional[Dict]:
         for btn in buttons:
             try:
                 aria = btn.get_attribute("aria-label")
+                item_id = (btn.get_attribute("data-item-id") or "").lower()
                 if not aria:
                     continue
                 aria_lower = aria.lower()
-                if "address:" in aria_lower or "located at" in aria_lower:
+                if (
+                    item_id == "address"
+                    or "address:" in aria_lower
+                    or "endereço:" in aria_lower
+                    or "located at" in aria_lower
+                ):
                     business["address"] = aria.split(":", 1)[-1].strip()
-                elif "phone:" in aria_lower or "call" in aria_lower:
+                elif (
+                    item_id.startswith("phone")
+                    or "phone:" in aria_lower
+                    or "telefone:" in aria_lower
+                    or "call" in aria_lower
+                    or "ligar" in aria_lower
+                ):
                     phone_match = re.search(r"[\d\s\-\(\)\+]+", aria)
                     if phone_match:
                         business["phone"] = phone_match.group().strip()
-                elif "website:" in aria_lower or aria.startswith("http"):
+                elif (
+                    "authority" in item_id
+                    or "website:" in aria_lower
+                    or "site:" in aria_lower
+                    or aria.startswith("http")
+                ):
                     website_match = re.search(r"https?://[^\s]+", aria)
                     if website_match:
                         business["website"] = website_match.group().strip()
@@ -428,6 +613,50 @@ def extract_business_data(page: Page) -> Optional[Dict]:
                 if website_match:
                     business["website"] = website_match.group()
                     break
+
+    business["category"] = first_text_or_label(
+        page,
+        (
+            'button[jsaction*="pane.rating.category"]',
+            "button.DkEaL",
+            "div.DkEaL",
+        ),
+    )
+    rating_text = first_text_or_label(
+        page,
+        (
+            'div.F7nice span[aria-hidden="true"]',
+            "span.ceNzKf[aria-label]",
+            "div.fontDisplayLarge",
+        ),
+    )
+    review_text = first_text_or_label(
+        page,
+        (
+            'button[jsaction*="pane.reviewChart.moreReviews"]',
+            'div.F7nice span[aria-label*="review"]',
+            'div.F7nice span[aria-label*="avalia"]',
+        ),
+    )
+    business["rating"] = parse_rating(rating_text)
+    business["reviewCount"] = parse_review_count(review_text)
+
+    hours_text = first_text_or_label(
+        page,
+        (
+            'button[data-item-id="oh"]',
+            'div[aria-label*="hours"]',
+            'div[aria-label*="Horário"]',
+        ),
+    )
+    if hours_text:
+        business["openingHours"] = {"summary": hours_text}
+
+    resolved_maps_url = maps_url or page.url
+    latitude, longitude = extract_coordinates_from_url(resolved_maps_url)
+    business["latitude"] = latitude
+    business["longitude"] = longitude
+    business.update(parse_brazilian_address(business["address"]))
 
     return business
 
@@ -468,7 +697,9 @@ def visit_website(
 
     new_page = page.context.new_page()
     try:
-        new_page.goto(website, timeout=WEBSITE_LOAD_TIMEOUT, wait_until="domcontentloaded")
+        new_page.goto(
+            website, timeout=WEBSITE_LOAD_TIMEOUT, wait_until="domcontentloaded"
+        )
         time.sleep(2)
         html_pages = [new_page.content()]
 
@@ -477,7 +708,11 @@ def visit_website(
         for link in contact_links[:2]:
             try:
                 href = link.get_attribute("href")
-                if not href or href.startswith("javascript:") or href.startswith("mailto:"):
+                if (
+                    not href
+                    or href.startswith("javascript:")
+                    or href.startswith("mailto:")
+                ):
                     continue
                 if not href.startswith("http"):
                     href = website.rstrip("/") + "/" + href.lstrip("/")
@@ -534,6 +769,135 @@ def visit_website(
 # ---------------------------------------------------------------------------
 
 
+def collect_until_target(
+    *,
+    max_results: int,
+    timeout_seconds: int,
+    discover_candidates: Callable[[], List[str]],
+    process_candidate: Callable[[str], Optional[Dict]],
+    scroll_once: Callable[[], bool],
+    reached_end: Callable[[], bool],
+    on_business: Callable[[Dict], Optional[bool]],
+    should_cancel: Callable[[], bool],
+    max_scroll_cycles: int = MAX_SCROLL_CYCLES,
+    max_stalled_cycles: int = MAX_STALLED_SCROLL_CYCLES,
+    max_attempts: Optional[int] = None,
+    clock: Callable[[], float] = time.time,
+    started_at: Optional[float] = None,
+) -> ScrapeMetrics:
+    """Descobre e processa candidatos até obter `max_results` válidos.
+
+    URLs repetidas já vistas na mesma listagem não inflam `duplicateCount`;
+    esse contador representa URLs novas que apontam para um externalId já
+    visto. Todas as condições de parada são explícitas e bounded.
+    """
+    target = max(1, max_results)
+    attempt_limit = max_attempts or max(50, target * 10)
+    metrics = ScrapeMetrics(requested=target)
+    pending: Deque[str] = deque()
+    seen_urls: Set[str] = set()
+    seen_external_ids: Set[str] = set()
+    start_time = started_at if started_at is not None else clock()
+    scroll_cycles = 0
+    stalled_cycles = 0
+
+    def finish(reason: str) -> ScrapeMetrics:
+        if reason not in TERMINATION_REASONS:
+            raise ValueError(f"Motivo de término inválido: {reason}")
+        metrics.terminationReason = reason
+        metrics.elapsedSeconds = max(0.0, clock() - start_time)
+        return metrics
+
+    while True:
+        if clock() - start_time >= timeout_seconds:
+            return finish("TIMEOUT")
+        if should_cancel():
+            raise ScrapeCancelled(finish("CANCELLED"))
+
+        added = 0
+        for href in discover_candidates():
+            if not href or href in seen_urls:
+                continue
+            seen_urls.add(href)
+            metrics.discoveredCount += 1
+            external_id = extract_feature_id(href)
+            if external_id in seen_external_ids:
+                metrics.duplicateCount += 1
+                continue
+            seen_external_ids.add(external_id)
+            pending.append(href)
+            added += 1
+
+        if added:
+            stalled_cycles = 0
+            logger.info(
+                "Descoberta: %s URL(s) única(s), %s pendente(s).",
+                metrics.discoveredCount,
+                len(pending),
+            )
+        elif scroll_cycles > 0:
+            stalled_cycles += 1
+
+        while pending and metrics.validCount < target:
+            if clock() - start_time >= timeout_seconds:
+                return finish("TIMEOUT")
+            if should_cancel():
+                raise ScrapeCancelled(finish("CANCELLED"))
+            if metrics.processedCount >= attempt_limit:
+                return finish("ATTEMPT_LIMIT")
+
+            href = pending.popleft()
+            metrics.processedCount += 1
+            try:
+                business = process_candidate(href)
+            except CandidateSkipped:
+                metrics.skippedCount += 1
+                continue
+            except Exception as exc:  # noqa: BLE001 — falha de um card não encerra o job
+                metrics.failedCount += 1
+                logger.warning(
+                    "Candidato %s falhou (%s/%s): %s",
+                    metrics.processedCount,
+                    metrics.failedCount,
+                    attempt_limit,
+                    exc,
+                )
+                continue
+
+            if not business:
+                metrics.skippedCount += 1
+                continue
+            # O backend é a autoridade final de identidade. Dois place ids
+            # diferentes ainda podem representar a mesma empresa por domínio,
+            # CNPJ, telefone ou e-mail. Repetições rejeitadas pelo callback não
+            # consomem uma vaga de maxResults.
+            accepted = on_business(business)
+            if accepted is False:
+                metrics.duplicateCount += 1
+                continue
+            metrics.validCount += 1
+            logger.info(
+                "Válida %s/%s — %s",
+                metrics.validCount,
+                target,
+                business.get("name", "empresa sem nome no log"),
+            )
+
+        if metrics.validCount >= target:
+            return finish("TARGET_REACHED")
+        if metrics.processedCount >= attempt_limit:
+            return finish("ATTEMPT_LIMIT")
+        if reached_end():
+            return finish("END_OF_RESULTS" if metrics.discoveredCount else "NO_RESULTS")
+        if stalled_cycles >= max_stalled_cycles:
+            return finish("END_OF_RESULTS" if metrics.discoveredCount else "NO_RESULTS")
+        if scroll_cycles >= max_scroll_cycles:
+            return finish("END_OF_RESULTS" if metrics.discoveredCount else "NO_RESULTS")
+
+        scroll_once()
+        scroll_cycles += 1
+
+
 def scrape(
     page: Page,
     keyword: str,
@@ -544,14 +908,14 @@ def scrape(
     timeout_seconds: int,
     on_business: Callable[[Dict], None],
     should_cancel: Callable[[], bool],
-) -> int:
+) -> ScrapeMetrics:
     """Coleta empresas do Google Maps para `{keyword}, {city}` (ex.:
     "pizzaria, Caxias do Sul - RS" — `city` já vem composto com o UF pelo
     backend quando a busca usa o seletor de Estado, ver claimScrapeJob em
     repository.ts), chamando `on_business(empresa)` para cada uma encontrada
     (o worker.py acumula em lote e envia pro backend). Levanta
     ScrapeCancelled se `should_cancel()` virar True entre uma empresa e
-    outra. Retorna o total processado.
+    outra. Retorna métricas completas da execução.
 
     `enrich=True` ativa a Fase B opcional: a mesma visita ao site (que já
     acontece quando `skip_emails=False`) também extrai JSON-LD, redes
@@ -564,7 +928,9 @@ def scrape(
     start_time = time.time()
 
     logger.info("Carregando Google Maps para: %s", query)
-    page.goto("https://www.google.com/maps", timeout=60_000, wait_until="domcontentloaded")
+    page.goto(
+        "https://www.google.com/maps", timeout=60_000, wait_until="domcontentloaded"
+    )
 
     if not wait_for_selector(page, SEARCH_BOX_SELECTORS, 30_000):
         raise RuntimeError("Caixa de busca do Google Maps não apareceu.")
@@ -586,54 +952,35 @@ def scrape(
         if not wait_for_selector(page, [BUSINESS_CARD_SELECTOR], 10_000):
             raise RuntimeError("Nenhum resultado encontrado para esta busca.")
 
-    results_panel = get_selector(page, RESULTS_PANEL_SELECTORS)
-    if not results_panel:
+    def locate_results_panel():
+        panel = get_selector(page, RESULTS_PANEL_SELECTORS)
+        if panel:
+            return panel
         first_card = page.query_selector(BUSINESS_CARD_SELECTOR)
-        if first_card:
-            results_panel = page.evaluate(
-                '(card) => card.closest(\'div[role="feed"]\') || card.closest(\'div[role="list"]\')',
-                first_card,
-            )
-    time.sleep(2)
+        if not first_card:
+            return None
+        return page.evaluate(
+            "(card) => card.closest('div[role=\"feed\"]') || card.closest('div[role=\"list\"]')",
+            first_card,
+        )
 
-    scroll_count = scroll_results_panel(page, results_panel, timeout_seconds, start_time)
-    logger.info("Scroll concluído (%s scrolls)", scroll_count)
-    time.sleep(2)
+    detail_page = page.context.new_page()
 
-    all_cards = page.query_selector_all(BUSINESS_CARD_SELECTOR)
-    business_hrefs: List[str] = []
-    for card in all_cards:
-        try:
-            href = card.get_attribute("href")
-            if href:
-                business_hrefs.append(href)
-        except Exception:  # noqa: BLE001
-            continue
-
-    if max_results:
-        business_hrefs = business_hrefs[:max_results]
-
-    logger.info("Total de empresas encontradas: %s", len(business_hrefs))
-
-    processed = 0
-    for index, href in enumerate(business_hrefs):
-        if time.time() - start_time > timeout_seconds:
-            logger.warning("Timeout global atingido, encerrando coleta.")
-            break
-        if should_cancel():
-            raise ScrapeCancelled()
-
+    def process_candidate(href: str) -> Dict:
         try:
             time.sleep(DELAY_BETWEEN_BUSINESS)
-            page.goto(href, timeout=BUSINESS_LOAD_TIMEOUT)
-            if not wait_for_selector(page, BUSINESS_NAME_SELECTORS, BUSINESS_LOAD_TIMEOUT):
-                logger.warning("Detalhes não carregaram para o item %s, pulando.", index + 1)
-                continue
+            detail_page.goto(
+                href, timeout=BUSINESS_LOAD_TIMEOUT, wait_until="domcontentloaded"
+            )
+            if not wait_for_selector(
+                detail_page, BUSINESS_NAME_SELECTORS, BUSINESS_LOAD_TIMEOUT
+            ):
+                raise RuntimeError("Detalhes do Maps não carregaram.")
             time.sleep(1.5)
 
-            business = extract_business_data(page)
+            business = extract_business_data(detail_page, href)
             if not business:
-                continue
+                raise CandidateSkipped("Ficha sem nome válido.")
 
             visited: Dict = {"emails": set()}
             website = business.get("website")
@@ -643,7 +990,7 @@ def scrape(
             # própria página da empresa em nenhum dos dois sentidos.
             if website and not should_skip_email_extraction(website):
                 visited = visit_website(
-                    page,
+                    detail_page,
                     website,
                     want_emails=not skip_emails,
                     want_enrichment=enrich,
@@ -663,13 +1010,42 @@ def scrape(
                 "website": website,
                 "email": maps_email,
                 "emails": sorted(emails) if emails else [],
+                "category": business.get("category"),
+                "rating": business.get("rating"),
+                "reviewCount": business.get("reviewCount"),
+                "openingHours": business.get("openingHours"),
+                "latitude": business.get("latitude"),
+                "longitude": business.get("longitude"),
+                "street": business.get("street"),
+                "number": business.get("number"),
+                "neighborhood": business.get("neighborhood"),
+                "city": business.get("city"),
+                "state": business.get("state"),
+                "zipCode": business.get("zipCode"),
             }
             # Proveniência: campos de origem fixa (sempre veio do Maps,
             # nunca do site) primeiro. `email`/`phone` são resolvidos abaixo
             # (o Maps pode ter dado o telefone; e-mail nunca vem do Maps).
             visited_sources: Dict[str, str] = visited.get("_sources", {})
             sources: Dict[str, str] = {}
-            for field in ("name", "address", "mapsUrl", "website"):
+            for field in (
+                "name",
+                "address",
+                "mapsUrl",
+                "website",
+                "category",
+                "rating",
+                "reviewCount",
+                "openingHours",
+                "latitude",
+                "longitude",
+                "street",
+                "number",
+                "neighborhood",
+                "city",
+                "state",
+                "zipCode",
+            ):
                 if empresa.get(field):
                     sources[field] = "GOOGLE_MAPS"
             if maps_phone:
@@ -692,10 +1068,10 @@ def scrape(
                 empresa["legalName"] = visited.get("legalName")
                 empresa["tradeName"] = visited.get("tradeName")
                 empresa["description"] = visited.get("description")
-                empresa["street"] = visited.get("street")
-                empresa["city"] = visited.get("city")
-                empresa["state"] = visited.get("state")
-                empresa["zipCode"] = visited.get("zipCode")
+                empresa["street"] = empresa.get("street") or visited.get("street")
+                empresa["city"] = empresa.get("city") or visited.get("city")
+                empresa["state"] = empresa.get("state") or visited.get("state")
+                empresa["zipCode"] = empresa.get("zipCode") or visited.get("zipCode")
 
                 if not maps_phone and empresa["phone"]:
                     sources["phone"] = visited_sources.get("phone", "WEBSITE")
@@ -716,18 +1092,41 @@ def scrape(
                     "state",
                     "zipCode",
                 ):
-                    if empresa.get(field):
+                    if empresa.get(field) and field not in sources:
                         sources[field] = visited_sources.get(field, "WEBSITE")
 
             empresa["sources"] = sources
-            on_business(empresa)
-            processed += 1
-            logger.info("[%s/%s] %s", index + 1, len(business_hrefs), business["name"])
-        except ScrapeCancelled:
+            return empresa
+        except CandidateSkipped:
             raise
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Falha no item %s: %s", index + 1, exc)
-            continue
 
-    logger.info("Coleta concluída — %s empresa(s) processada(s).", processed)
-    return processed
+    try:
+        metrics = collect_until_target(
+            max_results=max_results or 200,
+            timeout_seconds=timeout_seconds,
+            discover_candidates=lambda: discover_business_hrefs(page),
+            process_candidate=process_candidate,
+            scroll_once=lambda: scroll_results_panel(page, locate_results_panel()),
+            reached_end=lambda: has_end_of_results(page),
+            on_business=on_business,
+            should_cancel=should_cancel,
+            clock=time.time,
+            started_at=start_time,
+        )
+    finally:
+        detail_page.close()
+
+    metrics.elapsedSeconds = max(metrics.elapsedSeconds, time.time() - start_time)
+    logger.info(
+        "Coleta encerrada: reason=%s discovered=%s processed=%s valid=%s "
+        "skipped=%s failed=%s duplicates=%s elapsed=%.2fs",
+        metrics.terminationReason,
+        metrics.discoveredCount,
+        metrics.processedCount,
+        metrics.validCount,
+        metrics.skippedCount,
+        metrics.failedCount,
+        metrics.duplicateCount,
+        metrics.elapsedSeconds,
+    )
+    return metrics

@@ -4,6 +4,7 @@ import {
   createScrapeJobSchema,
   failScrapeJobSchema,
   importScrapeCompaniesSchema,
+  scrapeMetricsSchema,
 } from "./validation";
 
 describe("createScrapeJobSchema", () => {
@@ -231,5 +232,38 @@ describe("failScrapeJobSchema / importScrapeCompaniesSchema", () => {
       importScrapeCompaniesSchema.parse({ companyIds: ["id1", "id2"] })
         .companyIds,
     ).toEqual(["id1", "id2"]);
+  });
+});
+
+describe("scrapeMetricsSchema", () => {
+  const validMetrics = {
+    requested: 10,
+    discoveredCount: 18,
+    processedCount: 15,
+    validCount: 10,
+    skippedCount: 2,
+    failedCount: 3,
+    duplicateCount: 1,
+    persistedCount: 10,
+    createdCount: 8,
+    mergedCount: 2,
+    terminationReason: "TARGET_REACHED",
+    elapsedSeconds: 42.5,
+  };
+
+  it("aceita métricas completas produzidas pelo worker", () => {
+    expect(scrapeMetricsSchema.parse(validMetrics)).toEqual(validMetrics);
+  });
+
+  it("rejeita contadores negativos e motivo desconhecido", () => {
+    expect(() =>
+      scrapeMetricsSchema.parse({ ...validMetrics, failedCount: -1 }),
+    ).toThrow();
+    expect(() =>
+      scrapeMetricsSchema.parse({
+        ...validMetrics,
+        terminationReason: "DESCONHECIDO",
+      }),
+    ).toThrow();
   });
 });

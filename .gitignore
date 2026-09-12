@@ -84,3 +84,6 @@ next-env.d.ts
 
 # Uploads locais (volume em produção)
 /uploads/
+
+# Resultados e cache da orquestração local (não versionar material do código)
+/.agent-cache/

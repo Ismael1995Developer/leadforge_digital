@@ -47,6 +47,10 @@ Ordem das ferramentas:
 2. **`local_ask` / `local_digest`** — só quando a leitura direta sairia mais
    cara (acima de ~5 k tokens), e com moderação.
 
+Aplicar o orçamento e fallback do `AGENTS.md`: índice ausente ou geração lenta
+não bloqueia a auditoria por leitura direta. Informar quando o Ollama não foi
+usado ou quando cobriu apenas parte do material.
+
 **Arquivos muito grandes:** não jogue o arquivo inteiro no agente local.
 Localize a função ou o símbolo primeiro (`local_search`, Grep) e leia só o
 trecho relevante (`Read` com `offset`/`limit`). Arquivos densos estouram o
@@ -99,6 +103,13 @@ vira anotação para depois, não linha no diff desta etapa.
 
 Sempre em duas camadas, nesta ordem:
 
+Antes de comandos que incluam integração (inclusive `make check`), confirmar
+`TEST_DATABASE_URL` explícita para banco dedicado `_test`/`_ci`, com schema
+aplicado. Verificar `vitest.setup.ts` e `test/guard-database.ts`; parte das suítes
+antigas ainda não exige o guard por arquivo. Não assumir proteção global se a
+variável estiver ausente. Sem esse ambiente, executar somente verificações
+seguras e declarar a validação completa pendente.
+
 **Primeiro, testes direcionados** — rápidos, focados no que você mexeu:
 
     npx vitest run src/lib/<dominio>/<arquivo>.test.ts
@@ -122,12 +133,14 @@ Valide, conforme se aplicar à mudança:
 | testes de integração | tocou repositório/banco | exigem Postgres real no ar |
 | E2E | tocou fluxo de interface | `npm run test:e2e` |
 
-Os testes de integração precisam do banco de verdade:
+Os testes de integração precisam de banco de teste real e dedicado. O comando:
 
     docker compose -f docker-compose.dev.yml up -d postgres
 
-Sem ele, falham por conexão — isso é infraestrutura ausente, não bug. Diga isso
-explicitamente em vez de reportar a suíte como quebrada.
+sobe `leadforge_dev`, que contém dados reais: isso **não** o torna um banco de
+teste. É necessário provisionar o banco dedicado e configurar
+`TEST_DATABASE_URL` antes das suítes. Conexão indisponível ou variável ausente
+são limitações de ambiente; falhas de asserção exigem diagnóstico próprio.
 
 ### 5. Segurança
 
@@ -152,15 +165,25 @@ Item que não se aplica, diga que não se aplica.
 
 ### 6. Revisão do diff
 
-Execute **`local_git_review`** antes de qualquer commit.
+Execute **`make agent-review FILES="<caminhos>"`** para recortes limitados ou
+**`local_git_review`** antes de qualquer commit. O comando do projeto aplica o
+modelo e orçamento de `scripts/local-agent.config.json`, cache e limite de
+saída. Ambos fazem triagem; a revisão final continua com o modelo principal.
+Ver `docs/orquestracao-local.md` para roteamento e fallback.
 
 **Diff grande estoura o agente local** (`fetch failed`) — acontece bem antes do
 que parece. Quando acontecer, **não repita a chamada completa indefinidamente**.
 Divida a revisão:
 
-1. por **módulo** — `local_git_review` com o escopo de um domínio por vez;
-2. por **arquivo** — quando o módulo sozinho ainda é grande;
-3. por **grupo de arquivos relacionados** — o que muda pela mesma razão.
+1. obter localmente `git diff HEAD -- <caminhos>` por **módulo**;
+2. reduzir por **arquivo** ou **grupo relacionado** quando necessário;
+3. revisar o material selecionado diretamente ou com `local_ask`, quando a
+   geração compensar o custo e respeitar o orçamento do `AGENTS.md`.
+
+O `local_git_review` instalado não oferece filtro de caminhos; mudar o `cwd`
+não segmenta o diff. Não embutir caminhos/opções no parâmetro `base`.
+Arquivos novos não rastreados precisam de leitura explícita. Diff truncado
+ou arquivo omitido exige revisão complementar, não aprovação automática.
 
 Depois das partes, faça a **revisão final com o modelo principal**, olhando o
 conjunto: coerência entre as partes, efeito cruzado, o que só aparece quando se

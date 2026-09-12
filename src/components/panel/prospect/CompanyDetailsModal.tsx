@@ -51,6 +51,18 @@ export interface ScrapeCompanyDetailDTO {
   youtube: string | null;
   rating: number | null;
   reviewCount: number | null;
+  openingHours: unknown;
+}
+
+function formatOpeningHours(value: unknown): string | null {
+  if (!value) return null;
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.filter(Boolean).join(" · ");
+  if (typeof value === "object" && "summary" in value) {
+    const summary = (value as { summary?: unknown }).summary;
+    return typeof summary === "string" ? summary : null;
+  }
+  return null;
 }
 
 function Row({
@@ -207,6 +219,11 @@ export function CompanyDetailsModal({
                 }`
               : null
           }
+        />
+        <Row
+          icon={Star}
+          label="Horário de funcionamento"
+          value={formatOpeningHours(company.openingHours)}
         />
         {company.description && (
           <div className="mt-3 rounded-lg border border-white/10 bg-navy-950/30 p-3">

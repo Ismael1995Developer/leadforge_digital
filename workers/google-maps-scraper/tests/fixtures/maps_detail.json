@@ -1,0 +1,19 @@
+{
+  "category": "Pet shop",
+  "rating": "4,7",
+  "reviews": "1.234 avaliações",
+  "url": "https://www.google.com/maps/place/Pet/@-16.6868912,-49.2647943,17z/data=!4m6!1s0x935ef0aa:0x1234",
+  "address": "Avenida T-10, 123 - Setor Bueno, Goiânia - GO, 74223-060",
+  "expected": {
+    "rating": 4.7,
+    "reviewCount": 1234,
+    "latitude": -16.6868912,
+    "longitude": -49.2647943,
+    "street": "Avenida T-10",
+    "number": "123",
+    "neighborhood": "Setor Bueno",
+    "city": "Goiânia",
+    "state": "GO",
+    "zipCode": "74223-060"
+  }
+}

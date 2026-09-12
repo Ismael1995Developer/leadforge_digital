@@ -3,7 +3,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 # tools for some native deps if needed
-RUN apk add --no-cache python3 make g++ bash
+RUN apk add --no-cache python3 make g++ bash openssl
 
 # copy lockfiles first for caching
 COPY package*.json ./

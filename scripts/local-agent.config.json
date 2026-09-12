@@ -1,0 +1,10 @@
+{
+  "model": "qwen3.5:4b",
+  "context": 4096,
+  "outputTokens": 256,
+  "timeoutMs": 60000,
+  "maxChars": 6000,
+  "maxFiles": 2,
+  "cacheHours": 24,
+  "benchmarkModels": ["qwen3.5:4b", "qwen2.5-coder:7b"]
+}

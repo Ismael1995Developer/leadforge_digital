@@ -14,15 +14,35 @@ Os outros documentos de governança, para não procurar no lugar errado:
 
 Nenhum deles é repetido aqui.
 
+## Skill obrigatória neste repositório
+
+Em toda tarefa de desenvolvimento, correção, refatoração, revisão ou auditoria,
+aplique a Skill
+[`leadforge-engineering`](.agents/skills/leadforge-engineering/SKILL.md).
+Leia seu `SKILL.md` antes de alterar código, mesmo que ela não apareça no seletor
+de Skills. Ela organiza a aplicação dos documentos acima, sem substituí-los.
+Não releia instruções que já estejam disponíveis no contexto da sessão.
+
 ## Máquina e modelos
 
 Ryzen 5700G, 15 GB RAM, **sem GPU dedicada** → tudo roda em CPU. Isso define
 todos os limites abaixo.
 
-| Modelo                  | Papel      | Tamanho | Velocidade em CPU          |
-| ----------------------- | ---------- | ------- | -------------------------- |
-| `nomic-embed-text`      | embeddings | 274 MB  | ~4 s por busca             |
-| `deepseek-coder-v2:16b` | geração    | 8,9 GB  | ~10 tok/s (~60 s/resposta) |
+| Modelo                  | Papel      | Tamanho | Velocidade em CPU            |
+| ----------------------- | ---------- | ------- | ---------------------------- |
+| `nomic-embed-text`      | embeddings | 274 MB  | ~4 s por busca               |
+| `deepseek-coder-v2:16b` | geração    | 8,9 GB  | ~10 tok/s (~60 s/resposta)   |
+| `qwen2.5-coder:7b`      | geração    | 4,7 GB  | medir na chamada real        |
+| `qwen3.5:4b`            | triagem    | 3,4 GB  | padrão do comando do projeto |
+
+Consulte `local_status` para saber qual modelo está ativo; não presuma que é o
+DeepSeek. Em 2026-09-12, esta sessão retornou `qwen2.5-coder:7b` como padrão.
+Tamanhos e tempos são referências, não garantia de desempenho.
+
+O MCP compartilhado continua em `qwen2.5-coder:7b`. O orquestrador deste projeto
+usa `qwen3.5:4b` para resumo e revisão: na amostra registrada em
+`docs/orquestracao-local.md`, teve os mesmos acertos (2/3) com menor carga e
+tempo aquecido. O resultado não autoriza arquitetura ou edição pelo modelo local.
 
 `deepseek-coder-v2:16b` é MoE (~2,4 B parâmetros ativos por token) — por isso
 roda em CPU, mas não é interativo. Com o modelo carregado a RAM livre cai
@@ -34,6 +54,10 @@ compartilhado por todos os projetos desta máquina**, registrado no `.mcp.json`
 deste repositório. As ferramentas leem os arquivos localmente e devolvem só a
 resposta: o conteúdo bruto **não entra no contexto do modelo pago**. É daí que
 vem a economia de tokens.
+
+A inferência local não usa tokens de uma API paga. Porém, instruções, chamadas
+e respostas que voltam ao agente principal consomem contexto. Peça saídas curtas
+e leia apenas os trechos necessários para confirmar os achados.
 
 ## Preparar o ambiente
 
@@ -62,6 +86,48 @@ auditoria, plano, validação, segurança, microfases, Git — está em
 **`docs/engineering-workflow.md`**, que é a autoridade sobre as etapas; aqui
 está só o papel das ferramentas dentro delas.
 
+### Orquestração por tarefa
+
+Use o fluxo de [`docs/orquestracao-local.md`](docs/orquestracao-local.md): busca
+com o MCP existente, resumo/triagem local com `make agent-summary` e
+`make agent-review`, arquitetura/edição com o modelo principal e validação pelo
+Makefile. O modelo de geração e limites do comando do projeto ficam em
+`scripts/local-agent.config.json`; consulte `make agent-status` para o estado real.
+Essa configuração é do projeto e não altera o padrão do MCP compartilhado.
+
+Antes de pedir geração, verifique se `rg`, testes ou uma auditoria ainda válida
+já respondem. Não distribua a mesma pergunta entre vários modelos, nem inicie
+debates/novas gerações a partir da resposta local. Em falha, revisão direta.
+Use especialidades por tarefa; não invente um modelo diferente para cada pasta.
+
+### Orçamento de tempo e fallback
+
+- Comece com uma busca restrita e, se necessário, uma reformulação. Para símbolo
+  conhecido, use `rg`; para trecho pequeno, leia direto.
+- Faça uma geração local por vez, sem build/testes pesados concorrentes. Prefira
+  uma chamada curta por etapa; use uma segunda apenas para uma lacuna concreta.
+  Peça até 5 achados com `arquivo:linha`, sem reproduzir o material.
+- Use **60 s por geração e 120 s acumulados por etapa como orçamento desejado**,
+  incluindo carregamento do modelo. Não são timeouts garantidos pelo MCP.
+  Confira os argumentos disponíveis: a versão atual não expõe timeout por
+  chamada e o servidor desta sessão estava configurado para 900 s.
+  Se não houver cancelamento ou execução isolada com timeout efetivo, use
+  leitura direta quando esse tempo máximo for incompatível com a tarefa.
+- Em execução isolada do servidor existente, `OLLAMA_TIMEOUT_MS` pode limitar
+  a geração naquele processo. Não altere a configuração global para uma tarefa.
+  Um aviso ou `Promise.race` sozinho não cancela a inferência: não deixe trabalho
+  local pesado em segundo plano ao iniciar o build.
+- Após uma falha, consulte `local_status`. Servidor parado: tente iniciá-lo uma
+  vez (janela oculta no Windows). Servidor saudável: reduza o escopo ou leia
+  direto, sem repetir a mesma entrada nem aumentar o timeout por tentativa.
+- Índice ausente: estime o custo antes de `local_index`. Para tarefa pequena,
+  se a primeira indexação de todo o projeto ultrapassar o orçamento, use `rg`
+  e registre a indexação como pendência. Uma busca sem correspondência em índice
+  existente não exige reconstrução. Atualize incrementalmente quando compensar.
+- Em `local_digest`, comece com **até 2 arquivos pequenos**, respeitando o teto
+  absoluto de 8. Evite reler com o modelo principal tudo que já foi resumido;
+  confirme somente evidências e contratos relevantes.
+
 ## Ferramentas
 
 ### `local_search` — primeira opção, sempre
@@ -69,12 +135,13 @@ está só o papel das ferramentas dentro delas.
 Busca semântica no índice de embeddings **deste** projeto: encontra por
 significado, não por texto literal.
 
-- ~4 s por busca, **custo zero de token**
+- ~4 s por busca, **sem inferência paga para os embeddings**
 - Prefira a Grep e a abrir arquivos quando a pergunta for "onde está X?"
 - Devolve `arquivo:linha` — leia só o trecho que interessa
 - **Confie no top-1/top-2; a cauda é ruído.** Score não serve de corte
 - `path_filter` (regex) e `top_k` estreitam o resultado quando o tema é amplo
-- Não devolveu nada? O índice deste projeto ainda não existe → `local_index`
+- Sem resultado: diferencie ausência de índice de falta de correspondência.
+  Consulte `local_status` e aplique o orçamento acima antes de `local_index`.
 
 ### `local_index` — criar/atualizar o índice
 
@@ -110,6 +177,21 @@ Map-reduce local para reconhecer um módulo desconhecido. Uso **moderado**:
 Melhor custo-benefício do grupo de geração: triagem do diff e mensagem de
 commit. Fecha o fluxo padrão, antes do commit.
 
+Para revisão segmentada com timeout, cache e controle de saída, prefira
+`make agent-review FILES="caminho/do/arquivo.ts"`. É a alternativa local à revisão
+do MCP nesta máquina. As limitações abaixo descrevem a ferramenta MCP original.
+
+Na versão inspecionada em 2026-09-12, aceita apenas `cwd`, `base` e `mode`:
+**não há filtro por arquivo**. Mudar `cwd` para uma subpasta não restringe o
+`git diff HEAD --` executado pelo servidor. `base` é uma referência Git, não
+um lugar para embutir opções. Não invente parâmetros de filtragem.
+
+Inspecione `git diff --stat` e `git status --short` antes. Arquivos não
+rastreados não entram no diff; revise-os por caminho explícito. Para diff grande,
+obtenha `git diff HEAD -- <caminhos>` localmente e use somente o trecho necessário
+em uma chamada limitada de `local_ask` (quando compensar), ou faça revisão direta.
+Se houver truncamento, não declare revisão completa.
+
 ## O índice semântico
 
 Fica em `~/.claude/local-agent/index/`, com um par `.meta.json` + `.vec.bin`
@@ -140,13 +222,14 @@ como fato: confirme no código antes de agir.
 
 O Codex CLI lê a própria configuração de MCP em `~/.codex/config.toml` (formato
 TOML), não o `.mcp.json` do Claude Code (JSON) — são convenções diferentes.
-**Isto ainda não foi verificado nesta máquina** (o Codex CLI não estava
-instalado quando este arquivo foi criado). Para ativar o mesmo `local-agent`
-aqui, adicione ao `config.toml` do Codex algo equivalente a:
+Em 2026-09-12, as ferramentas `local-agent` estavam disponíveis nesta sessão e
+`local_status` respondeu após iniciar o Ollama. Confira as ferramentas disponíveis
+antes de configurar outra instância. Exemplo para uma instalação ainda sem MCP:
 
     [mcp_servers.local-agent]
     command = "C:\\Program Files\\nodejs\\node.exe"
     args = ["C:\\Users\\CLIENTE\\.claude\\local-agent\\server.mjs"]
     env = { OLLAMA_HOST = "http://localhost:11434", OLLAMA_MODEL = "deepseek-coder-v2:16b", OLLAMA_EMBED_MODEL = "nomic-embed-text", OLLAMA_NUM_CTX = "16384", OLLAMA_KEEP_ALIVE = "10m", OLLAMA_TIMEOUT_MS = "900000" }
 
-Confirme a sintaxe exata na documentação do Codex antes de usar — não testado.
+Confirme a sintaxe na documentação do Codex e os modelos em `local_status` antes
+de aplicar o exemplo; ele não define o modelo nem o timeout da sessão atual.

@@ -35,6 +35,26 @@ interface ScrapeJobDTO {
   status: "AGENDADO" | "PROCESSANDO" | "CONCLUIDO" | "FALHA" | "CANCELADO";
   maxResults: number;
   resultCount: number;
+  metrics: {
+    requested: number;
+    discoveredCount: number;
+    processedCount: number;
+    validCount: number;
+    skippedCount: number;
+    failedCount: number;
+    duplicateCount: number;
+    persistedCount: number;
+    createdCount: number;
+    mergedCount: number;
+    terminationReason:
+      | "TARGET_REACHED"
+      | "END_OF_RESULTS"
+      | "TIMEOUT"
+      | "CANCELLED"
+      | "NO_RESULTS"
+      | "ATTEMPT_LIMIT";
+    elapsedSeconds: number;
+  } | null;
   lastErrorMessage: string | null;
   cancelRequestedAt: string | null;
   createdAt: string;
@@ -58,6 +78,18 @@ const STATUS_BADGE: Record<
 };
 
 const IN_FLIGHT = new Set(["AGENDADO", "PROCESSANDO"]);
+
+const TERMINATION_LABEL: Record<
+  NonNullable<ScrapeJobDTO["metrics"]>["terminationReason"],
+  string
+> = {
+  TARGET_REACHED: "Meta de empresas válidas alcançada.",
+  END_OF_RESULTS: "Fim dos resultados disponíveis no Google Maps.",
+  TIMEOUT: "Tempo máximo da busca atingido.",
+  CANCELLED: "Busca cancelada pelo usuário.",
+  NO_RESULTS: "Nenhum resultado encontrado no Google Maps.",
+  ATTEMPT_LIMIT: "Limite seguro de tentativas atingido.",
+};
 
 function fmtDateTime(iso: string): string {
   return new Date(iso).toLocaleString("pt-BR", {
@@ -96,6 +128,7 @@ export function GoogleMapsProspectingView() {
   );
 
   const firstLoad = useRef(true);
+  const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
 
   const loadJobs = useCallback(() => {
     if (firstLoad.current) {
@@ -304,6 +337,13 @@ export function GoogleMapsProspectingView() {
             <p className="text-xs text-navy-100/40">
               {row.original.address ?? "Endereço não coletado"}
             </p>
+            {(row.original.city || row.original.state) && (
+              <p className="text-xs text-navy-100/40">
+                {[row.original.city, row.original.state]
+                  .filter(Boolean)
+                  .join(" - ")}
+              </p>
+            )}
           </div>
         ),
       },
@@ -579,6 +619,29 @@ export function GoogleMapsProspectingView() {
           </div>
         )}
       </div>
+
+      {selectedJob?.metrics && (
+        <details className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-navy-100/70">
+          <summary className="cursor-pointer font-medium text-white">
+            Detalhes da execução
+          </summary>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <span>Descobertas: {selectedJob.metrics.discoveredCount}</span>
+            <span>Processadas: {selectedJob.metrics.processedCount}</span>
+            <span>Válidas: {selectedJob.metrics.validCount}</span>
+            <span>Persistidas: {selectedJob.metrics.persistedCount}</span>
+            <span>Novas: {selectedJob.metrics.createdCount}</span>
+            <span>Já conhecidas: {selectedJob.metrics.mergedCount}</span>
+            <span>Ignoradas: {selectedJob.metrics.skippedCount}</span>
+            <span>Falharam: {selectedJob.metrics.failedCount}</span>
+            <span>Duplicadas no job: {selectedJob.metrics.duplicateCount}</span>
+            <span>Tempo: {selectedJob.metrics.elapsedSeconds.toFixed(1)}s</span>
+          </div>
+          <p className="mt-3 text-navy-100/50">
+            Motivo: {TERMINATION_LABEL[selectedJob.metrics.terminationReason]}
+          </p>
+        </details>
+      )}
 
       {selectedJobId && (
         <div>

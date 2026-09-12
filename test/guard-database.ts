@@ -6,28 +6,33 @@
  * integração da Prospecção usou um CNPJ "conhecido" (o CNPJ de teste
  * público da Serasa, já usado em vários testes unitários deste repo), a
  * dedup por CPF/CNPJ casou com uma cliente REAL já cadastrada no banco de
- * dev, e o `afterEach` do teste quase apagou o registro dela — só não
- * apagou porque uma FK de `Contract` bloqueou o `DELETE`. Essa proteção
- * teria barrado o problema num nível bem antes: nem deixaria o processo de
- * teste começar contra um banco sem nome reconhecido como seguro.
+ * DEV, e o `afterEach` do teste quase apagou o registro dela — só não
+ * apagou porque uma FK de `Contract` bloqueou o `DELETE`.
  *
- * Convenção de nomes de banco JÁ EXISTENTE neste repo (não inventada aqui —
- * ver `docker/docker-compose.yml`, `docker-compose.dev.yml`,
- * `.github/workflows/ci.yml`):
- *   - produção:        "leadforge"       (nome NU, sem sufixo)
- *   - dev local:        "leadforge_dev"
- *   - CI:                "leadforge_ci"
- *   - teste dedicado:   "leadforge_test"  (preferido — ver TEST_DATABASE_URL
- *                        em vitest.setup.ts; banco vazio, schema aplicado
- *                        via `prisma migrate deploy`, sem cópia de dado real)
+ * **`leadforge_dev` NÃO é descartável** — esse mesmo incidente provou que
+ * ele guarda dado real/importante (clientes de verdade usados neste
+ * ambiente de desenvolvimento). Por isso `_dev` NÃO está na allowlist:
+ * um sufixo "é banco de desenvolvimento" não é o mesmo que "é seguro
+ * apagar o que uma suíte de teste criar nele por engano".
  *
- * Qualquer nome de banco SEM um sufixo reconhecido — isso inclui o nome de
- * produção, que é justamente "leadforge" sem sufixo nenhum — aborta
- * imediatamente. Checagem de string, não heurística de conteúdo (nunca
- * "parece nome de empresa de teste" ou coisa do tipo — isso seria frágil).
+ * Convenção de nomes de banco deste repo (ver `docker/docker-compose.yml`,
+ * `docker-compose.dev.yml`, `.github/workflows/ci.yml`):
+ *   - produção:         "leadforge"       (nome NU, sem sufixo) — BLOQUEADO
+ *   - dev local:         "leadforge_dev"  — tem dado real — BLOQUEADO
+ *   - staging (se vier a existir): "leadforge_staging" — BLOQUEADO
+ *   - CI:                 "leadforge_ci"    — PERMITIDO
+ *   - teste dedicado:    "leadforge_test"  — PERMITIDO (preferido, via
+ *                         TEST_DATABASE_URL em vitest.setup.ts; banco vazio,
+ *                         schema aplicado via `prisma migrate deploy`, sem
+ *                         cópia de dado real)
+ *
+ * Só os sufixos abaixo passam. Qualquer outro nome — isso inclui produção
+ * E dev, os dois têm dado real — aborta imediatamente. Checagem de string,
+ * não heurística de conteúdo (nunca "parece nome de empresa de teste" ou
+ * coisa do tipo — isso seria frágil).
  */
 
-const ALLOWED_SUFFIXES = ["_test", "_dev", "_ci"] as const;
+const ALLOWED_SUFFIXES = ["_test", "_ci"] as const;
 
 export class UnsafeTestDatabaseError extends Error {
   constructor(message: string) {
@@ -67,12 +72,13 @@ function extractDatabaseName(url: string): string {
 
 /**
  * Lança `UnsafeTestDatabaseError` se `url` não apontar claramente pra um
- * banco de teste/dev/CI. Chamar ANTES de qualquer query — nunca depois.
+ * banco de teste dedicado (`_test`/`_ci`) — NUNCA dev, staging ou produção.
+ * Chamar ANTES de qualquer query — nunca depois.
  */
 export function assertSafeTestDatabaseUrl(url: string | undefined): void {
   if (!url || !url.trim()) {
     throw new UnsafeTestDatabaseError(
-      "DATABASE_URL/TEST_DATABASE_URL ausente — testes de integração não podem rodar sem saber, de forma explícita, contra qual banco.",
+      "TEST_DATABASE_URL ausente — testes de integração não podem rodar sem saber, de forma explícita, contra qual banco.",
     );
   }
 
@@ -82,8 +88,37 @@ export function assertSafeTestDatabaseUrl(url: string | undefined): void {
     throw new UnsafeTestDatabaseError(
       `ABORTADO: banco "${dbName}" não tem um sufixo reconhecido como seguro pra teste (${ALLOWED_SUFFIXES.join(
         "/",
-      )}). Isso quase sempre significa que DATABASE_URL está apontando pra produção ou pra um banco não identificado — testes de integração NUNCA rodam nesse caso. ` +
-        `Configure TEST_DATABASE_URL (preferido, ex.: .../leadforge_test) ou DATABASE_URL pro banco de dev/teste correto. URL vista: ${maskDatabaseUrl(url)}.`,
+      )}). Isso inclui bloquear produção ("leadforge"), dev ("leadforge_dev") e staging — nenhum dos dois é descartável, mesmo sendo um ambiente "não-produção". ` +
+        `Configure TEST_DATABASE_URL apontando pro banco de teste dedicado (ex.: .../leadforge_test). URL vista: ${maskDatabaseUrl(url)}.`,
     );
   }
+}
+
+/**
+ * Gate ESTRITO pra suítes de integração destrutivas (INSERT/UPDATE/DELETE
+ * real) — usado no topo dos arquivos de teste que o exigem (ver
+ * `repository.integration.test.ts`, `import.integration.test.ts`,
+ * `identity.integration.test.ts`), não no `vitest.setup.ts` global. A
+ * diferença importa: o setup global não pode abortar a suíte INTEIRA (a
+ * maioria dos ~275 arquivos de teste deste repo é unitária, nunca toca
+ * Prisma) só porque `TEST_DATABASE_URL` não foi configurada — mas UMA
+ * suíte que declaradamente vai gravar/apagar linha de verdade não pode
+ * rodar sem essa garantia explícita.
+ *
+ * Só aceita `TEST_DATABASE_URL` — NUNCA cai pra `DATABASE_URL` nem lê
+ * `.env` (isso seria exatamente o fallback conveniente que criou o
+ * incidente real deste módulo). Ausente ou inválida = lança ANTES de
+ * qualquer query, e escreve o valor validado em `process.env.DATABASE_URL`
+ * (é o que o Prisma Client realmente lê) só depois de passar na validação.
+ */
+export function requireTestDatabaseUrl(): string {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url || !url.trim()) {
+    throw new UnsafeTestDatabaseError(
+      "ABORTADO: esta é uma suíte de integração destrutiva e exige TEST_DATABASE_URL explicitamente configurada (ex.: .../leadforge_test) — nunca cai pra DATABASE_URL nem pra .env, mesmo que estejam configuradas. Isso é proposital: um fallback 'conveniente' foi exatamente o que quase apagou um cliente real neste projeto.",
+    );
+  }
+  assertSafeTestDatabaseUrl(url);
+  process.env.DATABASE_URL = url;
+  return url;
 }

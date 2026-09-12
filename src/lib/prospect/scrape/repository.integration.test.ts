@@ -1,15 +1,21 @@
 /**
- * Teste de INTEGRAÇÃO contra o Postgres real de desenvolvimento — mesmo
- * padrão de `src/lib/tarefas/repository.crud.integration.test.ts`.
+ * Teste de INTEGRAÇÃO destrutivo contra Postgres real — mesmo padrão de
+ * `src/lib/tarefas/repository.crud.integration.test.ts`, mais o gate
+ * estrito de `requireTestDatabaseUrl()` (ver vitest.setup.ts e
+ * test/guard-database.ts): exige TEST_DATABASE_URL explicitamente, nunca
+ * cai pra DATABASE_URL/.env, aborta antes de qualquer query se ausente.
  *
  * Como rodar localmente:
  *   docker compose -f docker-compose.dev.yml up -d postgres
- *   npx prisma migrate deploy
- *   npm run test -- prospect/scrape/repository.integration
+ *   TEST_DATABASE_URL=postgresql://.../leadforge_test npx prisma migrate deploy
+ *   TEST_DATABASE_URL=postgresql://.../leadforge_test npm run test -- prospect/scrape/repository.integration
  */
 
 import { randomUUID } from "crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { requireTestDatabaseUrl } from "../../../../test/guard-database";
+
+requireTestDatabaseUrl();
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/tenant/context", () => ({

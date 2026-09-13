@@ -4,6 +4,7 @@ import {
   computeDiagnosisCompletion,
   computeSuggestedPrefill,
   mergeCommercialDiagnosis,
+  mergeDigitalPresencePrefill,
   OBJETIVO_PRINCIPAL_OPTIONS,
   PRINCIPAIS_DORES_OPTIONS,
   type CommercialDiagnosis,
@@ -237,6 +238,42 @@ describe("mergeCommercialDiagnosis", () => {
     const ts = new Date(merged.updatedAt).getTime();
     expect(ts).toBeGreaterThanOrEqual(before);
     expect(ts).toBeLessThanOrEqual(after);
+  });
+});
+
+describe("mergeDigitalPresencePrefill", () => {
+  it("preenche somente campos ainda sem avaliação", () => {
+    const current = empty();
+    current.presencaDigital.instagram = "NAO_SEI";
+
+    const result = mergeDigitalPresencePrefill(current, {
+      site: "SIM",
+      instagram: "SIM",
+      facebook: "NAO",
+    });
+
+    expect(result.commercialDiagnosis?.presencaDigital.site).toBe("SIM");
+    expect(result.commercialDiagnosis?.presencaDigital.instagram).toBe(
+      "NAO_SEI",
+    );
+    expect(result.commercialDiagnosis?.presencaDigital.facebook).toBe("NAO");
+    expect(result.appliedFields).toEqual([
+      "presencaDigital.site",
+      "presencaDigital.facebook",
+    ]);
+  });
+
+  it("não altera updatedAt quando não existe campo aplicável", () => {
+    const current = empty();
+    current.presencaDigital.site = "NAO";
+
+    const result = mergeDigitalPresencePrefill(current, { site: "SIM" });
+
+    expect(result.commercialDiagnosis).toBe(current);
+    expect(result.commercialDiagnosis?.updatedAt).toBe(
+      "2026-01-01T00:00:00.000Z",
+    );
+    expect(result.appliedFields).toEqual([]);
   });
 });
 

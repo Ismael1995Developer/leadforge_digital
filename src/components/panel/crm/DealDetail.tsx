@@ -14,6 +14,9 @@ import {
   Plus,
   Clock,
   FileSignature,
+  CheckCircle2,
+  Circle,
+  ExternalLink,
 } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import type { DealDTO } from "@/lib/crm/types";
@@ -716,11 +719,12 @@ const RESPOSTA_LABELS: Record<RespostaDiagnostico, string> = {
 const PRESENCA_DIGITAL_FIELDS: {
   key: keyof CommercialDiagnosis["presencaDigital"];
   label: string;
+  linkKey?: keyof DealCommercialDiagnosisView["digitalPresenceLinks"];
 }[] = [
-  { key: "site", label: "Site" },
+  { key: "site", label: "Site", linkKey: "site" },
   { key: "googleBusinessProfile", label: "Google Business Profile" },
-  { key: "instagram", label: "Instagram" },
-  { key: "facebook", label: "Facebook" },
+  { key: "instagram", label: "Instagram", linkKey: "instagram" },
+  { key: "facebook", label: "Facebook", linkKey: "facebook" },
 ];
 
 const AQUISICAO_RESPOSTA_FIELDS: {
@@ -809,23 +813,64 @@ function RespostaField({
   label,
   value,
   suggested,
+  presenceSemantics = false,
+  href,
   onChange,
 }: {
   label: string;
   value: RespostaDiagnostico | null;
   suggested: boolean;
+  presenceSemantics?: boolean;
+  href?: string;
   onChange: (v: RespostaDiagnostico | null) => void;
 }) {
+  const presenceStatus =
+    value === "SIM"
+      ? {
+          label: "Encontrado",
+          Icon: CheckCircle2,
+          className: "text-emerald-300",
+        }
+      : value === "NAO"
+        ? { label: "Não encontrado", Icon: XCircle, className: "text-red-300" }
+        : value == null
+          ? {
+              label: "Não verificado",
+              Icon: Circle,
+              className: "text-navy-100/50",
+            }
+          : null;
+
   return (
     <div>
-      <p className={fieldLabelCls}>
-        {label}
-        {suggested && (
-          <span className="ml-1.5 normal-case text-orange-300/70">
-            (sugerido pelo onboarding)
-          </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className={fieldLabelCls}>
+          {label}
+          {suggested && (
+            <span className="ml-1.5 normal-case text-orange-300/70">
+              (sugerido pelo onboarding)
+            </span>
+          )}
+        </p>
+        {href && value === "SIM" && (
+          <a
+            href={href}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="inline-flex items-center gap-1 text-xs text-orange-300 hover:underline"
+          >
+            Abrir <ExternalLink className="h-3 w-3" />
+          </a>
         )}
-      </p>
+      </div>
+      {presenceSemantics && presenceStatus && (
+        <p
+          className={`mt-1 inline-flex items-center gap-1.5 text-xs ${presenceStatus.className}`}
+        >
+          <presenceStatus.Icon className="h-3.5 w-3.5" />
+          {presenceStatus.label}
+        </p>
+      )}
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         {RESPOSTA_DIAGNOSTICO_VALUES.map((opt) => (
           <button
@@ -1076,6 +1121,8 @@ function DiagnosticoTab({
             label={f.label}
             value={draft.presencaDigital[f.key]}
             suggested={suggestedKeys.has(`presencaDigital.${f.key}`)}
+            presenceSemantics
+            href={f.linkKey ? view?.digitalPresenceLinks[f.linkKey] : undefined}
             onChange={(v) => setResposta("presencaDigital", f.key, v)}
           />
         ))}

@@ -211,3 +211,43 @@ def test_website_failure_keeps_maps_candidate_valid(monkeypatch):
         want_enrichment=True,
     )
     assert result == {"emails": set(), "_sources": {}}
+
+
+def test_successful_website_visit_records_fields_actually_checked(monkeypatch):
+    class WebsitePage:
+        def goto(self, *_args, **_kwargs):
+            return None
+
+        def content(self):
+            return "<html><body>Sem canais publicados</body></html>"
+
+        def query_selector_all(self, _selector):
+            return []
+
+        def close(self):
+            return None
+
+    class Context:
+        def new_page(self):
+            return WebsitePage()
+
+    class MapsPage:
+        context = Context()
+
+    monkeypatch.setattr(scraper, "assert_safe_url", lambda _url: None)
+    monkeypatch.setattr(scraper.time, "sleep", lambda _seconds: None)
+
+    result = visit_website(
+        MapsPage(),
+        "https://example.com",
+        want_emails=True,
+        want_enrichment=True,
+    )
+
+    assert result["_checked"] == {
+        "email": "WEBSITE",
+        "instagram": "WEBSITE",
+        "facebook": "WEBSITE",
+        "linkedin": "WEBSITE",
+        "whatsapp": "WEBSITE",
+    }

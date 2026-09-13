@@ -37,6 +37,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import {
   getDealCommercialDiagnosis,
+  prefillDealDigitalPresence,
   saveDealCommercialDiagnosis,
 } from "./repository";
 import {
@@ -427,5 +428,25 @@ describe("PR 4 — Diagnóstico comercial progressivo (getDealCommercialDiagnosi
       where: { dealId: deal.id, type: "deal.diagnosis_completed" },
     });
     expect(completedEvents).toHaveLength(1);
+  });
+
+  it("19. save manual vence prefill automático mesmo quando os dois concorrem", async () => {
+    const tenantId = `test-tenant-${randomUUID().slice(0, 8)}`;
+    useTenant(tenantId);
+    const deal = await createTestDeal(tenantId);
+
+    await Promise.all([
+      prefillDealDigitalPresence(deal.id, { site: "SIM" }),
+      saveDealCommercialDiagnosis(deal.id, {
+        presencaDigital: { site: "NAO" },
+      }),
+    ]);
+
+    const final = await getDealCommercialDiagnosis(deal.id);
+    expect(final.commercialDiagnosis?.presencaDigital.site).toBe("NAO");
+    const events = await prisma.commercialFlowEvent.findMany({
+      where: { dealId: deal.id, type: "deal.diagnosis_started" },
+    });
+    expect(events).toHaveLength(1);
   });
 });

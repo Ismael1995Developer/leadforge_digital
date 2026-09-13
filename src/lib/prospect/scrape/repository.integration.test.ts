@@ -442,6 +442,34 @@ describe("appendScrapeResults — proveniência por campo (ProspectEvent.payload
     expect(event.payload).toEqual({ sources: { name: "GOOGLE_MAPS" } });
   });
 
+  it("grava campos verificados mesmo quando nenhum valor foi encontrado", async () => {
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-prov-checked" });
+    const e = empresa({
+      checked: { website: "GOOGLE_MAPS", instagram: "WEBSITE" },
+    });
+
+    await appendScrapeResults(job.id, "worker-prov-checked", [e]);
+
+    const company = await prisma.prospectCompany.findUniqueOrThrow({
+      where: {
+        tenantId_source_externalId: {
+          tenantId: TENANT_ID,
+          source: "GOOGLE_MAPS_SCRAPER",
+          externalId: e.externalId,
+        },
+      },
+    });
+    createdCompanyIds.push(company.id);
+    const event = await prisma.prospectEvent.findFirstOrThrow({
+      where: { companyId: company.id, type: "coletada" },
+    });
+
+    expect(event.payload).toEqual({
+      checked: { website: "GOOGLE_MAPS", instagram: "WEBSITE" },
+    });
+  });
+
   it("merge: só grava proveniência dos campos NOVOS — nunca reatribui a de um campo que já existia e não foi sobrescrito", async () => {
     const job = await seedJob();
     await claimScrapeJob({ workerId: "worker-prov-3" });

@@ -14,7 +14,7 @@
  * telefone não confirmado como WhatsApp).
  */
 
-import type { ProspectCompany } from "@prisma/client";
+import type { Prisma, ProspectCompany } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getActiveSpaceId } from "@/lib/spaces/server";
@@ -28,7 +28,13 @@ import {
 } from "@/lib/api";
 import { logWarn } from "@/lib/observability/logger";
 import { findOrCreateClientIdentity } from "@/lib/clientes/identity";
-import { createDeal } from "@/lib/crm/repository";
+import type { ClientDTO } from "@/lib/clientes/types";
+import { createDeal, prefillDealDigitalPresence } from "@/lib/crm/repository";
+import type {
+  DigitalPresenceDiagnosisPrefill,
+  DigitalPresencePrefillField,
+  RespostaDiagnostico,
+} from "@/lib/crm/commercial-diagnosis";
 
 /** Erros "de negócio" já pensados pra virar mensagem de tela (mesmas
  *  classes que `handleApiError` mapeia pras rotas HTTP). Qualquer OUTRO
@@ -66,6 +72,166 @@ export interface ImportResult {
   error?: string;
 }
 
+type ProspectEvidenceField =
+  | "website"
+  | "instagram"
+  | "facebook"
+  | "linkedin"
+  | "whatsapp"
+  | "email";
+type ProspectEvidenceSource = "GOOGLE_MAPS" | "WEBSITE" | "JSON_LD";
+type PrefillAuditSource = ProspectEvidenceSource | "PROSPECT_IMPORT";
+
+interface ProspectImportEvidence {
+  checked: Partial<Record<ProspectEvidenceField, ProspectEvidenceSource>>;
+  sources: Partial<Record<ProspectEvidenceField, ProspectEvidenceSource>>;
+}
+
+interface DiagnosisPrefillAuditEntry {
+  status: RespostaDiagnostico;
+  evidenceSource: PrefillAuditSource;
+}
+
+type DiagnosisPrefillAudit = Partial<
+  Record<DigitalPresencePrefillField, DiagnosisPrefillAuditEntry>
+>;
+
+const EVIDENCE_FIELDS = new Set<ProspectEvidenceField>([
+  "website",
+  "instagram",
+  "facebook",
+  "linkedin",
+  "whatsapp",
+  "email",
+]);
+const EVIDENCE_SOURCES = new Set<ProspectEvidenceSource>([
+  "GOOGLE_MAPS",
+  "WEBSITE",
+  "JSON_LD",
+]);
+
+function isJsonObject(
+  value: Prisma.JsonValue | undefined,
+): value is Prisma.JsonObject {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function collectImportEvidence(
+  events: { companyId: string; payload: Prisma.JsonValue }[],
+): Map<string, ProspectImportEvidence> {
+  const byCompany = new Map<string, ProspectImportEvidence>();
+  for (const event of events) {
+    if (!isJsonObject(event.payload)) continue;
+    const evidence = byCompany.get(event.companyId) ?? {
+      checked: {},
+      sources: {},
+    };
+    for (const kind of ["checked", "sources"] as const) {
+      const values = event.payload[kind];
+      if (!isJsonObject(values)) continue;
+      for (const [field, source] of Object.entries(values)) {
+        if (
+          EVIDENCE_FIELDS.has(field as ProspectEvidenceField) &&
+          typeof source === "string" &&
+          EVIDENCE_SOURCES.has(source as ProspectEvidenceSource)
+        ) {
+          evidence[kind][field as ProspectEvidenceField] =
+            source as ProspectEvidenceSource;
+        }
+      }
+    }
+    byCompany.set(event.companyId, evidence);
+  }
+  return byCompany;
+}
+
+function diagnosisPrefillAuditJson(
+  audit: DiagnosisPrefillAudit,
+): Prisma.InputJsonObject {
+  return Object.fromEntries(
+    Object.entries(audit).map(([field, entry]) => [
+      field,
+      {
+        status: entry!.status,
+        evidenceSource: entry!.evidenceSource,
+      },
+    ]),
+  ) as Prisma.InputJsonObject;
+}
+
+/** Mapeia apenas campos suportados pelo Diagnóstico atual. LinkedIn e e-mail
+ * permanecem no Client porque ainda não existem no shape do diagnóstico. */
+export function buildProspectDiagnosisPrefill(
+  company: Pick<
+    ProspectCompany,
+    "website" | "instagram" | "facebook" | "whatsapp"
+  >,
+  evidence: ProspectImportEvidence,
+  client: Pick<ClientDTO, "website" | "instagram" | "facebook" | "whatsapp">,
+): {
+  prefill: DigitalPresenceDiagnosisPrefill;
+  audit: DiagnosisPrefillAudit;
+} {
+  const prefill: DigitalPresenceDiagnosisPrefill = {};
+  const audit: DiagnosisPrefillAudit = {};
+
+  function mapField(
+    sourceField: "website" | "instagram" | "facebook" | "whatsapp",
+    targetField: DigitalPresencePrefillField,
+    targetKey: keyof DigitalPresenceDiagnosisPrefill,
+  ): void {
+    const prospectValue = company[sourceField]?.trim();
+    if (prospectValue) {
+      prefill[targetKey] = "SIM";
+      audit[targetField] = {
+        status: "SIM",
+        evidenceSource: evidence.sources[sourceField] ?? "PROSPECT_IMPORT",
+      };
+      return;
+    }
+
+    // Um Client encontrado por dedup pode ter um link manual que o prospect
+    // não trouxe. Nesse caso a ausência da fonte nunca vira um falso NAO.
+    if (!client[sourceField] && evidence.checked[sourceField]) {
+      prefill[targetKey] = "NAO";
+      audit[targetField] = {
+        status: "NAO",
+        evidenceSource: evidence.checked[sourceField],
+      };
+    }
+  }
+
+  mapField("website", "presencaDigital.site", "site");
+  mapField("instagram", "presencaDigital.instagram", "instagram");
+  mapField("facebook", "presencaDigital.facebook", "facebook");
+  mapField("whatsapp", "atendimento.whatsappComercial", "whatsappComercial");
+
+  return { prefill, audit };
+}
+
+async function applyProspectDiagnosisPrefill(
+  company: ProspectCompany,
+  client: Pick<ClientDTO, "website" | "instagram" | "facebook" | "whatsapp">,
+  dealId: string,
+  evidence: ProspectImportEvidence,
+  userId?: string,
+): Promise<DiagnosisPrefillAudit> {
+  const plan = buildProspectDiagnosisPrefill(company, evidence, client);
+  if (Object.keys(plan.prefill).length === 0) return {};
+
+  const applied = await prefillDealDigitalPresence(
+    dealId,
+    plan.prefill,
+    userId,
+  );
+  return Object.fromEntries(
+    applied.appliedFields.flatMap((field) => {
+      const entry = plan.audit[field];
+      return entry ? [[field, entry]] : [];
+    }),
+  ) as DiagnosisPrefillAudit;
+}
+
 /** Endereço livre como fallback pras notas do Client, só quando o
  *  enriquecimento não conseguiu estruturar logradouro/número/bairro. */
 function buildImportNotes(
@@ -91,17 +257,70 @@ export async function importScrapeCompaniesToCrm(
     throw new NotFoundError("Nenhuma empresa encontrada para importar.");
   }
 
+  const evidenceByCompany = collectImportEvidence(
+    await prisma.prospectEvent.findMany({
+      where: { companyId: { in: companies.map((company) => company.id) } },
+      orderBy: { createdAt: "asc" },
+      select: { companyId: true, payload: true },
+    }),
+  );
+
   const results: ImportResult[] = [];
 
   for (const company of companies) {
+    const evidence = evidenceByCompany.get(company.id) ?? {
+      checked: {},
+      sources: {},
+    };
     // Idempotência: reimportar uma empresa já convertida não cria Deal
-    // duplicado — só devolve o vínculo já existente.
+    // duplicado. Ainda tenta complementar campos nulos do diagnóstico caso
+    // uma evidência nova tenha sido coletada desde a primeira importação.
     if (company.status === "CONVERTIDA" && company.convertedClientId) {
-      const existingDeal = await prisma.deal.findFirst({
-        where: { tenantId, space, clientId: company.convertedClientId },
-        orderBy: { createdAt: "desc" },
-        select: { id: true },
-      });
+      const [existingDeal, existingClient] = await Promise.all([
+        prisma.deal.findFirst({
+          where: { tenantId, space, clientId: company.convertedClientId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true },
+        }),
+        prisma.client.findFirst({
+          where: {
+            id: company.convertedClientId,
+            tenantId,
+            space,
+            deletedAt: null,
+          },
+          select: {
+            website: true,
+            instagram: true,
+            facebook: true,
+            whatsapp: true,
+          },
+        }),
+      ]);
+      if (existingDeal && existingClient) {
+        const diagnosisPrefill = await applyProspectDiagnosisPrefill(
+          company,
+          existingClient,
+          existingDeal.id,
+          evidence,
+          userId,
+        );
+        if (Object.keys(diagnosisPrefill).length > 0) {
+          await prisma.prospectEvent.create({
+            data: {
+              companyId: company.id,
+              type: "diagnostico_prepreenchido",
+              message: "Diagnóstico do CRM complementado na reimportação.",
+              payload: {
+                source: "PROSPECT_IMPORT",
+                fields: diagnosisPrefillAuditJson(diagnosisPrefill),
+                dealId: existingDeal.id,
+              },
+              createdById: userId ?? null,
+            },
+          });
+        }
+      }
       results.push({
         companyId: company.id,
         companyName: company.name,
@@ -171,6 +390,14 @@ export async function importScrapeCompaniesToCrm(
         space,
       );
 
+      const diagnosisPrefill = await applyProspectDiagnosisPrefill(
+        company,
+        client,
+        deal.id,
+        evidence,
+        userId,
+      );
+
       await prisma.prospectCompany.update({
         where: { id: company.id },
         data: {
@@ -184,7 +411,18 @@ export async function importScrapeCompaniesToCrm(
           companyId: company.id,
           type: "convertida",
           message: `Convertida em cliente/negócio no CRM.`,
-          payload: { clientId: client.id, dealId: deal.id },
+          payload: {
+            clientId: client.id,
+            dealId: deal.id,
+            ...(Object.keys(diagnosisPrefill).length > 0
+              ? {
+                  diagnosisPrefill: {
+                    source: "PROSPECT_IMPORT",
+                    fields: diagnosisPrefillAuditJson(diagnosisPrefill),
+                  },
+                }
+              : {}),
+          },
           createdById: userId ?? null,
         },
       });

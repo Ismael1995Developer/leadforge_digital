@@ -14,10 +14,13 @@ import {
   computeDiagnosisCompletion,
   computeSuggestedPrefill,
   mergeCommercialDiagnosis,
+  mergeDigitalPresencePrefill,
   type CommercialDiagnosis,
   type CommercialDiagnosisPatch,
   type CommercialDiagnosisSuggestion,
   type DealCommercialDiagnosisView,
+  type DigitalPresenceDiagnosisPrefill,
+  type DigitalPresencePrefillField,
 } from "./commercial-diagnosis";
 import {
   computeClientQualification,
@@ -60,6 +63,7 @@ import { logWarn, logCritical } from "@/lib/observability/logger";
 import { ensureKickoffTask } from "@/lib/clientes/kickoff";
 import { RECOVERY_WINDOW_MS } from "./recovery-window";
 import { acquireStageTransitionLock } from "./stage-lock";
+import { isHttpUrl } from "@/utils/url";
 
 type DealWithRelations = Deal & {
   client?: { companyName: string } | null;
@@ -2414,6 +2418,36 @@ async function suggestedPrefillFor(
   );
 }
 
+async function digitalPresenceLinksFor(scope: {
+  clientId: string | null;
+  tenantId: string;
+  space: string;
+}): Promise<DealCommercialDiagnosisView["digitalPresenceLinks"]> {
+  if (!scope.clientId) return {};
+  const client = await prisma.client.findFirst({
+    where: {
+      id: scope.clientId,
+      tenantId: scope.tenantId,
+      space: scope.space,
+      deletedAt: null,
+    },
+    select: { website: true, instagram: true, facebook: true },
+  });
+  if (!client) return {};
+
+  return {
+    ...(client.website && isHttpUrl(client.website)
+      ? { site: client.website }
+      : {}),
+    ...(client.instagram && isHttpUrl(client.instagram)
+      ? { instagram: client.instagram }
+      : {}),
+    ...(client.facebook && isHttpUrl(client.facebook)
+      ? { facebook: client.facebook }
+      : {}),
+  };
+}
+
 /**
  * GET do diagnóstico: valor salvo + sugestão de pré-preenchimento (se
  * houver Onboarding vinculado a este negócio e ainda houver campo vazio) +
@@ -2426,12 +2460,22 @@ export async function getDealCommercialDiagnosis(
   const deal = await getDeal(dealId);
   if (!deal) throw new NotFoundError("Negócio não encontrado");
 
-  return {
-    commercialDiagnosis: deal.commercialDiagnosis,
-    suggestedPrefill: await suggestedPrefillFor(
+  const [suggestedPrefill, digitalPresenceLinks] = await Promise.all([
+    suggestedPrefillFor(
       { dealId, tenantId: deal.tenantId, space: deal.space },
       deal.commercialDiagnosis,
     ),
+    digitalPresenceLinksFor({
+      clientId: deal.clientId,
+      tenantId: deal.tenantId,
+      space: deal.space,
+    }),
+  ]);
+
+  return {
+    commercialDiagnosis: deal.commercialDiagnosis,
+    suggestedPrefill,
+    digitalPresenceLinks,
     completion: computeDiagnosisCompletion(deal.commercialDiagnosis),
   };
 }
@@ -2451,6 +2495,75 @@ async function acquireCommercialDiagnosisLock(
 ): Promise<void> {
   const key = `commercial-diagnosis:${tenantId}:${space}:${dealId}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+export interface DealDigitalPresencePrefillResult {
+  commercialDiagnosis: CommercialDiagnosis | null;
+  appliedFields: DigitalPresencePrefillField[];
+}
+
+/**
+ * Pré-preenchimento automático e conservador: sob o mesmo lock usado pelo
+ * PATCH manual, relê o diagnóstico e grava apenas campos ainda nulos. Assim
+ * uma edição manual concorrente ou anterior sempre vence o dado importado.
+ */
+export async function prefillDealDigitalPresence(
+  dealId: string,
+  prefill: DigitalPresenceDiagnosisPrefill,
+  userId?: string,
+): Promise<DealDigitalPresencePrefillResult> {
+  const initial = await getDeal(dealId);
+  if (!initial) throw new NotFoundError("Negócio não encontrado");
+  const { tenantId, space } = initial;
+
+  const result = await prisma.$transaction(
+    async (tx) => {
+      await acquireCommercialDiagnosisLock(tx, tenantId, space, dealId);
+      const fresh = await tx.deal.findFirst({
+        where: { id: dealId, tenantId, space, deletedAt: null },
+        select: { commercialDiagnosis: true },
+      });
+      if (!fresh) throw new NotFoundError("Negócio não encontrado");
+
+      const current = toCommercialDiagnosis(fresh.commercialDiagnosis);
+      const before = computeDiagnosisCompletion(current);
+      const merged = mergeDigitalPresencePrefill(current, prefill);
+      if (merged.appliedFields.length > 0 && merged.commercialDiagnosis) {
+        await tx.deal.update({
+          where: { id: dealId },
+          data: {
+            commercialDiagnosis:
+              merged.commercialDiagnosis as unknown as Prisma.InputJsonValue,
+          },
+        });
+      }
+      return { ...merged, before };
+    },
+    { timeout: 15_000 },
+  );
+
+  if (
+    result.appliedFields.length > 0 &&
+    result.before.state === "nao_iniciado"
+  ) {
+    await logCommercialEvent({
+      tenantId,
+      space,
+      type: "deal.diagnosis_started",
+      message: "Diagnóstico comercial pré-preenchido pela importação.",
+      dealId,
+      userId,
+      metadata: {
+        source: "PROSPECT_IMPORT",
+        fields: result.appliedFields,
+      },
+    });
+  }
+
+  return {
+    commercialDiagnosis: result.commercialDiagnosis,
+    appliedFields: result.appliedFields,
+  };
 }
 
 /**
@@ -2537,6 +2650,11 @@ export async function saveDealCommercialDiagnosis(
       { dealId, tenantId, space },
       merged,
     ),
+    digitalPresenceLinks: await digitalPresenceLinksFor({
+      clientId: initial.clientId,
+      tenantId,
+      space,
+    }),
     completion: after,
   };
 }

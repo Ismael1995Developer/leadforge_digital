@@ -189,6 +189,27 @@ describe("appendScrapeResultsSchema — payload que o worker Python devolve", ()
     expect(parsed.empresas[0].email).toBeUndefined();
   });
 
+  it("aceita evidência de campo verificado e rejeita fonte desconhecida", () => {
+    const parsed = appendScrapeResultsSchema.parse({
+      empresas: [
+        {
+          ...base,
+          checked: { website: "GOOGLE_MAPS", instagram: "WEBSITE" },
+        },
+      ],
+    });
+    expect(parsed.empresas[0].checked).toEqual({
+      website: "GOOGLE_MAPS",
+      instagram: "WEBSITE",
+    });
+
+    expect(() =>
+      appendScrapeResultsSchema.parse({
+        empresas: [{ ...base, checked: { instagram: "MODELO_INVENTADO" } }],
+      }),
+    ).toThrow();
+  });
+
   it("rejeita empresa sem externalId ou sem name", () => {
     expect(() =>
       appendScrapeResultsSchema.parse({

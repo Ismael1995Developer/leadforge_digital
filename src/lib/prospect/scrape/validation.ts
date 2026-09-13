@@ -39,6 +39,21 @@ const optUf = z.preprocess(
   z.enum(BR_UF_CODES).optional().catch(undefined),
 );
 
+export const SCRAPE_CHECKED_PRESENCE_FIELDS = [
+  "website",
+  "instagram",
+  "facebook",
+  "linkedin",
+  "whatsapp",
+  "email",
+] as const;
+
+const scrapeEvidenceSourceSchema = z.enum([
+  "GOOGLE_MAPS",
+  "WEBSITE",
+  "JSON_LD",
+]);
+
 // Cidade nunca aceita `<`/`>` — nem o seletor (IBGE) nem o modo manual
 // deveriam produzir isso; bloqueado na borda por padrão.
 const noHtml = (value: string) => !/[<>]/.test(value);
@@ -124,8 +139,20 @@ const scrapedEmpresaSchema = z.object({
    *  campos que ele mesmo reconhece e que de fato foram gravados nesta
    *  chamada — uma chave desconhecida aqui só é ignorada, não rejeita o
    *  lote inteiro. */
-  sources: z
-    .record(z.string().max(60), z.enum(["GOOGLE_MAPS", "WEBSITE", "JSON_LD"]))
+  sources: z.record(z.string().max(60), scrapeEvidenceSourceSchema).optional(),
+  /** Campos efetivamente verificados, inclusive quando nenhum valor foi
+   * encontrado. Sem esta evidência, ausência continua significando apenas
+   * "não verificado" na importação para o Diagnóstico. */
+  checked: z
+    .object({
+      website: scrapeEvidenceSourceSchema.optional(),
+      instagram: scrapeEvidenceSourceSchema.optional(),
+      facebook: scrapeEvidenceSourceSchema.optional(),
+      linkedin: scrapeEvidenceSourceSchema.optional(),
+      whatsapp: scrapeEvidenceSourceSchema.optional(),
+      email: scrapeEvidenceSourceSchema.optional(),
+    })
+    .strict()
     .optional(),
 });
 

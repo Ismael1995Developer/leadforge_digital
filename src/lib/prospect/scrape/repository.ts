@@ -448,6 +448,19 @@ function provenanceFromSources(
   return result;
 }
 
+function scrapeEvidencePayload(
+  sources: Record<string, string>,
+  checked: ScrapeResultInput["checked"],
+): Prisma.InputJsonObject | undefined {
+  const hasSources = Object.keys(sources).length > 0;
+  const hasChecked = Boolean(checked && Object.keys(checked).length > 0);
+  if (!hasSources && !hasChecked) return undefined;
+  return {
+    ...(hasSources ? { sources } : {}),
+    ...(hasChecked ? { checked: checked! } : {}),
+  };
+}
+
 export async function appendScrapeResults(
   jobId: string,
   workerId: string,
@@ -571,10 +584,7 @@ export async function appendScrapeResults(
         companyId: existing.id,
         type: "scrape_merged",
         message: `Encontrada novamente via job de scraping ${job.id}.`,
-        payload:
-          Object.keys(mergeProvenance).length > 0
-            ? { sources: mergeProvenance }
-            : undefined,
+        payload: scrapeEvidencePayload(mergeProvenance, empresa.checked),
       });
       if (!knownJobCompanyIds.has(existing.id)) {
         knownJobCompanyIds.add(existing.id);
@@ -633,10 +643,7 @@ export async function appendScrapeResults(
         companyId: company.id,
         type: "coletada",
         message: `Coletada via Google Maps (job ${job.id}).`,
-        payload:
-          Object.keys(createProvenance).length > 0
-            ? { sources: createProvenance }
-            : undefined,
+        payload: scrapeEvidencePayload(createProvenance, empresa.checked),
       });
       companyIds.push(company.id);
       knownJobCompanyIds.add(company.id);

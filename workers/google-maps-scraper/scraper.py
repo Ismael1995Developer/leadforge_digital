@@ -684,7 +684,9 @@ def visit_website(
     dentro de um bloco Organization/LocalBusiness/sameAs, nunca sobrescreve
     um valor já achado por WEBSITE — mesma prioridade que o valor em si já
     respeitava) — usado pra proveniência (ver scrape/repository.ts,
-    `ProspectEvent.payload.sources`)."""
+    `ProspectEvent.payload.sources`). `result["_checked"]` registra os campos
+    realmente inspecionados mesmo quando nada foi encontrado; ele só é criado
+    depois que a página inicial carregou com sucesso."""
     result: Dict = {"emails": set(), "_sources": {}}
     if not want_emails and not want_enrichment:
         return result
@@ -702,6 +704,19 @@ def visit_website(
         )
         time.sleep(2)
         html_pages = [new_page.content()]
+        checked: Dict[str, str] = {}
+        if want_emails:
+            checked["email"] = "WEBSITE"
+        if want_enrichment:
+            checked.update(
+                {
+                    "instagram": "WEBSITE",
+                    "facebook": "WEBSITE",
+                    "linkedin": "WEBSITE",
+                    "whatsapp": "WEBSITE",
+                }
+            )
+        result["_checked"] = checked
 
         visited_hrefs: Set[str] = set()
         contact_links = new_page.query_selector_all(CONTACT_LINK_SELECTOR)
@@ -1022,6 +1037,9 @@ def scrape(
                 "city": business.get("city"),
                 "state": business.get("state"),
                 "zipCode": business.get("zipCode"),
+                # A ficha do Maps foi carregada e o campo de website foi
+                # inspecionado, exista link ou não.
+                "checked": {"website": "GOOGLE_MAPS"},
             }
             # Proveniência: campos de origem fixa (sempre veio do Maps,
             # nunca do site) primeiro. `email`/`phone` são resolvidos abaixo
@@ -1094,6 +1112,8 @@ def scrape(
                 ):
                     if empresa.get(field) and field not in sources:
                         sources[field] = visited_sources.get(field, "WEBSITE")
+
+            empresa["checked"].update(visited.get("_checked", {}))
 
             empresa["sources"] = sources
             return empresa

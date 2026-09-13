@@ -131,6 +131,31 @@ export type CommercialDiagnosisPatch = z.infer<
   typeof commercialDiagnosisPatchSchema
 >;
 
+export const DIGITAL_PRESENCE_PREFILL_FIELDS = [
+  "presencaDigital.site",
+  "presencaDigital.instagram",
+  "presencaDigital.facebook",
+  "atendimento.whatsappComercial",
+] as const;
+
+export type DigitalPresencePrefillField =
+  (typeof DIGITAL_PRESENCE_PREFILL_FIELDS)[number];
+
+/** Campos que uma fonte automática pode preencher sem substituir avaliação
+ * manual. `undefined` significa sem evidência; `null` não é aceito porque um
+ * prefill nunca deve apagar resposta. */
+export interface DigitalPresenceDiagnosisPrefill {
+  site?: RespostaDiagnostico;
+  instagram?: RespostaDiagnostico;
+  facebook?: RespostaDiagnostico;
+  whatsappComercial?: RespostaDiagnostico;
+}
+
+export interface DigitalPresencePrefillResult {
+  commercialDiagnosis: CommercialDiagnosis | null;
+  appliedFields: DigitalPresencePrefillField[];
+}
+
 // ------------------------------ Merge determinístico ------------------------------
 
 /** Aplica 1 campo conhecido: chave ausente no patch = mantém; presente
@@ -203,6 +228,60 @@ export function mergeCommercialDiagnosis(
   };
 }
 
+/**
+ * Aplica presença digital automática somente onde o diagnóstico ainda não
+ * tem avaliação. Qualquer valor salvo — inclusive NAO/NAO_SEI/N/A — vence o
+ * dado automático. O caller deve executar esta função sob o lock do Deal.
+ */
+export function mergeDigitalPresencePrefill(
+  current: CommercialDiagnosis | null,
+  prefill: DigitalPresenceDiagnosisPrefill,
+): DigitalPresencePrefillResult {
+  const patch: CommercialDiagnosisPatch = {};
+  const appliedFields: DigitalPresencePrefillField[] = [];
+
+  const presencePatch: NonNullable<
+    CommercialDiagnosisPatch["presencaDigital"]
+  > = {};
+  const atendimentoPatch: NonNullable<CommercialDiagnosisPatch["atendimento"]> =
+    {};
+
+  if (current?.presencaDigital.site == null && prefill.site != null) {
+    presencePatch.site = prefill.site;
+    appliedFields.push("presencaDigital.site");
+  }
+  if (current?.presencaDigital.instagram == null && prefill.instagram != null) {
+    presencePatch.instagram = prefill.instagram;
+    appliedFields.push("presencaDigital.instagram");
+  }
+  if (current?.presencaDigital.facebook == null && prefill.facebook != null) {
+    presencePatch.facebook = prefill.facebook;
+    appliedFields.push("presencaDigital.facebook");
+  }
+  if (
+    current?.atendimento.whatsappComercial == null &&
+    prefill.whatsappComercial != null
+  ) {
+    atendimentoPatch.whatsappComercial = prefill.whatsappComercial;
+    appliedFields.push("atendimento.whatsappComercial");
+  }
+
+  if (Object.keys(presencePatch).length > 0) {
+    patch.presencaDigital = presencePatch;
+  }
+  if (Object.keys(atendimentoPatch).length > 0) {
+    patch.atendimento = atendimentoPatch;
+  }
+  if (appliedFields.length === 0) {
+    return { commercialDiagnosis: current, appliedFields };
+  }
+
+  return {
+    commercialDiagnosis: mergeCommercialDiagnosis(current, patch),
+    appliedFields,
+  };
+}
+
 // ------------------------------ Estado de conclusão (derivado) ------------------------------
 
 export type DiagnosisCompletionState = "nao_iniciado" | "parcial" | "concluido";
@@ -262,6 +341,10 @@ export interface DealCommercialDiagnosisView {
   commercialDiagnosis: CommercialDiagnosis | null;
   /** Só não-nulo quando há Onboarding vinculado — nunca persistido sozinho. */
   suggestedPrefill: CommercialDiagnosisSuggestion | null;
+  /** Links http(s) já confirmados no Client vinculado, apenas para abrir na UI. */
+  digitalPresenceLinks: Partial<
+    Record<"site" | "instagram" | "facebook", string>
+  >;
   completion: DiagnosisCompletion;
 }
 

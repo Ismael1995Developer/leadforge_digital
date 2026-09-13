@@ -40,6 +40,10 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 
 import { prisma } from "@/lib/prisma";
 import { maskPhone } from "@/utils/masks";
+import {
+  getDealCommercialDiagnosis,
+  saveDealCommercialDiagnosis,
+} from "@/lib/crm/repository";
 import { importScrapeCompaniesToCrm } from "./import";
 
 const TENANT_ID = "leadforge";
@@ -84,6 +88,22 @@ async function createCompany(
   });
   createdCompanyIds.push(company.id);
   return company;
+}
+
+async function recordEvidence(
+  companyId: string,
+  payload: {
+    checked?: Record<string, "GOOGLE_MAPS" | "WEBSITE" | "JSON_LD">;
+    sources?: Record<string, "GOOGLE_MAPS" | "WEBSITE" | "JSON_LD">;
+  },
+): Promise<void> {
+  await prisma.prospectEvent.create({
+    data: {
+      companyId,
+      type: "coletada",
+      payload,
+    },
+  });
 }
 
 /** Só marca o Client pra limpeza se este teste REALMENTE o criou — nunca
@@ -136,6 +156,8 @@ describe("importScrapeCompaniesToCrm (integração — Postgres real)", () => {
     });
     expect(client.phone).toBe("8199998888");
     expect(client.whatsapp).toBeNull();
+    const diagnosis = await getDealCommercialDiagnosis(result.dealId);
+    expect(diagnosis.commercialDiagnosis).toBeNull();
   });
 
   it("2. company.whatsapp confirmado (ex.: link wa.me no enriquecimento) vai em Client.whatsapp", async () => {
@@ -155,6 +177,10 @@ describe("importScrapeCompaniesToCrm (integração — Postgres real)", () => {
     });
     expect(client.phone).toBe("8199998888");
     expect(client.whatsapp).toBe(maskPhone(rawWhatsapp));
+    const diagnosis = await getDealCommercialDiagnosis(result.dealId);
+    expect(diagnosis.commercialDiagnosis?.atendimento.whatsappComercial).toBe(
+      "SIM",
+    );
   });
 
   it("3. mapeia website/instagram/facebook/linkedin e endereço estruturado pro Client", async () => {
@@ -190,6 +216,67 @@ describe("importScrapeCompaniesToCrm (integração — Postgres real)", () => {
     expect(client.neighborhood).toBe("Centro");
     expect(client.city).toBe("Recife");
     expect(client.state).toBe("PE");
+
+    const diagnosis = await getDealCommercialDiagnosis(result.dealId);
+    expect(diagnosis.commercialDiagnosis?.presencaDigital).toMatchObject({
+      site: "SIM",
+      instagram: "SIM",
+      facebook: "SIM",
+    });
+    expect(diagnosis.digitalPresenceLinks).toEqual({
+      site: "https://empresa.com.br",
+      instagram: "https://instagram.com/empresa",
+      facebook: "https://facebook.com/empresa",
+    });
+    const conversionEvent = await prisma.prospectEvent.findFirstOrThrow({
+      where: { companyId: company.id, type: "convertida" },
+    });
+    expect(conversionEvent.payload).toMatchObject({
+      diagnosisPrefill: {
+        source: "PROSPECT_IMPORT",
+        fields: {
+          "presencaDigital.site": { status: "SIM" },
+          "presencaDigital.instagram": { status: "SIM" },
+          "presencaDigital.facebook": { status: "SIM" },
+        },
+      },
+    });
+  });
+
+  it("3a. website presente e Instagram sem evidência de verificação mantém Instagram não verificado", async () => {
+    const company = await createCompany({
+      email: `${randomUUID()}@empresa.com`,
+      website: "https://empresa-sem-social.com.br",
+    });
+    await recordEvidence(company.id, {
+      sources: { website: "GOOGLE_MAPS" },
+      checked: { website: "GOOGLE_MAPS" },
+    });
+
+    const [result] = await importScrapeCompaniesToCrm([company.id]);
+    trackClientForCleanup(result);
+    const diagnosis = await getDealCommercialDiagnosis(result.dealId);
+
+    expect(diagnosis.commercialDiagnosis?.presencaDigital.site).toBe("SIM");
+    expect(diagnosis.commercialDiagnosis?.presencaDigital.instagram).toBeNull();
+  });
+
+  it("3b. rede efetivamente verificada e ausente vira NAO", async () => {
+    const company = await createCompany({
+      email: `${randomUUID()}@empresa.com`,
+      website: "https://empresa-verificada.com.br",
+    });
+    await recordEvidence(company.id, {
+      checked: { instagram: "WEBSITE" },
+    });
+
+    const [result] = await importScrapeCompaniesToCrm([company.id]);
+    trackClientForCleanup(result);
+    const diagnosis = await getDealCommercialDiagnosis(result.dealId);
+
+    expect(diagnosis.commercialDiagnosis?.presencaDigital.instagram).toBe(
+      "NAO",
+    );
   });
 
   it("4. endereço livre (sem street/number/neighborhood) vira nota, não campo estruturado furado", async () => {
@@ -208,6 +295,77 @@ describe("importScrapeCompaniesToCrm (integração — Postgres real)", () => {
     });
     expect(client.streetName).toBeNull();
     expect(client.notes).toContain("Av. Boa Viagem, 1000, Recife - PE");
+  });
+
+  it("4a. reimportação nunca substitui avaliação manual e só completa campo nulo", async () => {
+    const company = await createCompany({
+      email: `${randomUUID()}@empresa.com`,
+      website: "https://empresa-manual.com.br",
+    });
+    const [first] = await importScrapeCompaniesToCrm([company.id]);
+    trackClientForCleanup(first);
+
+    await saveDealCommercialDiagnosis(first.dealId, {
+      presencaDigital: { site: "NAO", instagram: "NAO_SE_APLICA" },
+    });
+    await prisma.prospectCompany.update({
+      where: { id: company.id },
+      data: { facebook: "https://facebook.com/empresa-manual" },
+    });
+    await recordEvidence(company.id, {
+      sources: { facebook: "WEBSITE" },
+    });
+
+    await importScrapeCompaniesToCrm([company.id]);
+    const diagnosis = await getDealCommercialDiagnosis(first.dealId);
+
+    expect(diagnosis.commercialDiagnosis?.presencaDigital).toMatchObject({
+      site: "NAO",
+      instagram: "NAO_SE_APLICA",
+      facebook: "SIM",
+    });
+  });
+
+  it("4b. Client encontrado por dedup não é duplicado nem gera falso NAO sobre dado existente", async () => {
+    const email = `${randomUUID()}@empresa.com`;
+    const original = await createCompany({
+      email,
+      website: "https://cliente-existente.com.br",
+    });
+    const [first] = await importScrapeCompaniesToCrm([original.id]);
+    trackClientForCleanup(first);
+    await saveDealCommercialDiagnosis(first.dealId, {
+      presencaDigital: { site: "NAO" },
+    });
+
+    const duplicate = await createCompany({
+      email,
+      facebook: "https://facebook.com/cliente-existente",
+    });
+    await recordEvidence(duplicate.id, {
+      checked: { website: "GOOGLE_MAPS", instagram: "WEBSITE" },
+      sources: { facebook: "WEBSITE" },
+    });
+
+    const [second] = await importScrapeCompaniesToCrm([duplicate.id]);
+    expect(second.clientCreated).toBe(false);
+    expect(second.clientId).toBe(first.clientId);
+    expect(
+      await prisma.client.count({
+        where: { tenantId: TENANT_ID, space: SPACE, email },
+      }),
+    ).toBe(1);
+
+    const originalDiagnosis = await getDealCommercialDiagnosis(first.dealId);
+    expect(originalDiagnosis.commercialDiagnosis?.presencaDigital.site).toBe(
+      "NAO",
+    );
+    const newDiagnosis = await getDealCommercialDiagnosis(second.dealId);
+    expect(newDiagnosis.commercialDiagnosis?.presencaDigital).toMatchObject({
+      site: null,
+      instagram: "NAO",
+      facebook: "SIM",
+    });
   });
 
   it("5. empresa com CNPJ inválido no lote não derruba a importação das demais", async () => {
@@ -257,15 +415,26 @@ describe("importScrapeCompaniesToCrm (integração — Postgres real)", () => {
   it("7. reimportar empresa já CONVERTIDA é idempotente — não cria Client/Deal duplicado", async () => {
     const company = await createCompany({
       email: `${randomUUID()}@empresa.com`,
+      website: "https://empresa-idempotente.com.br",
     });
 
     const [first] = await importScrapeCompaniesToCrm([company.id]);
     trackClientForCleanup(first);
+    const diagnosisBefore = await getDealCommercialDiagnosis(first.dealId);
 
     const [second] = await importScrapeCompaniesToCrm([company.id]);
+    const diagnosisAfter = await getDealCommercialDiagnosis(first.dealId);
 
     expect(second.alreadyConverted).toBe(true);
     expect(second.clientId).toBe(first.clientId);
     expect(second.dealId).toBe(first.dealId);
+    expect(diagnosisAfter.commercialDiagnosis?.updatedAt).toBe(
+      diagnosisBefore.commercialDiagnosis?.updatedAt,
+    );
+    expect(
+      await prisma.deal.count({
+        where: { tenantId: TENANT_ID, space: SPACE, clientId: first.clientId },
+      }),
+    ).toBe(1);
   });
 });

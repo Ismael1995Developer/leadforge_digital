@@ -23,6 +23,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { NotFoundError, ConflictError, ForbiddenError } from "@/lib/api";
+import { logError } from "@/lib/observability/logger";
 import { canTransitionScrapeJobStatus } from "./status";
 import {
   getTenantScrapePolicy,
@@ -730,6 +731,19 @@ export async function failScrapeJob(
     },
   });
   await logJobEvent({ jobId: job.id, type: "failed", message });
+  await logError({
+    scope: "prospect.scrape.worker",
+    action: "job_failed",
+    message: `Falha no worker de prospecção: ${message}`,
+    requestId: job.id,
+    tenantId: job.tenantId,
+    space: job.space,
+    metadata: {
+      jobId: job.id,
+      searchId: job.searchId,
+      resultCount: updated.resultCount,
+    },
+  });
   return toScrapeJobDTO(updated);
 }
 
@@ -1017,6 +1031,8 @@ export async function reapStaleScrapeJobs(graceSeconds = 60): Promise<number> {
     {
       id: string;
       searchId: string;
+      tenantId: string;
+      space: string;
       resultCount: number;
       cancelRequestedAt: Date | null;
     }[]
@@ -1034,7 +1050,7 @@ export async function reapStaleScrapeJobs(graceSeconds = 60): Promise<number> {
     WHERE status = 'PROCESSANDO'
       AND "claimedAt" IS NOT NULL
       AND "claimedAt" + ("timeoutSeconds" + ${graceSeconds}) * interval '1 second' < now()
-    RETURNING id, "searchId", "resultCount", "cancelRequestedAt"
+    RETURNING id, "searchId", "tenantId", "space", "resultCount", "cancelRequestedAt"
   `);
   for (const row of rows) {
     await finishSearchStats(row.searchId, row.resultCount);
@@ -1045,6 +1061,22 @@ export async function reapStaleScrapeJobs(graceSeconds = 60): Promise<number> {
         ? "Reaper: cancelamento confirmado (worker não respondeu)."
         : "Reaper: timeout.",
     });
+    if (!row.cancelRequestedAt) {
+      await logError({
+        scope: "prospect.scrape.worker",
+        action: "job_stale",
+        message:
+          "Worker de prospecção deixou de responder dentro do timeout configurado.",
+        requestId: row.id,
+        tenantId: row.tenantId,
+        space: row.space,
+        metadata: {
+          jobId: row.id,
+          searchId: row.searchId,
+          resultCount: row.resultCount,
+        },
+      });
+    }
   }
   return rows.length;
 }

@@ -152,8 +152,19 @@ def run_job(api: ApiClient, browser, job: Dict) -> None:
             return False
 
     context = browser.new_context(
-        viewport={"width": 1920, "height": 1080},
+        viewport={"width": 1280, "height": 720},
         user_agent=USER_AGENT,
+    )
+    # A coleta depende de HTML, scripts e XHR, não de imagens, mídia ou fontes.
+    # Bloqueá-los reduz o pico de RAM do Chromium na VPS e preserva espaço para
+    # as páginas de listagem, detalhe e site que podem coexistir no mesmo job.
+    context.route(
+        "**/*",
+        lambda route: (
+            route.abort()
+            if route.request.resource_type in {"image", "media", "font"}
+            else route.continue_()
+        ),
     )
     try:
         page = context.new_page()

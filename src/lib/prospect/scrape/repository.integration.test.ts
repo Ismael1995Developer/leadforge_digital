@@ -117,6 +117,9 @@ afterEach(async () => {
     });
   }
   if (jobIds.length) {
+    await prisma.technicalLogEvent.deleteMany({
+      where: { requestId: { in: jobIds } },
+    });
     await prisma.prospectScrapeJobEvent.deleteMany({
       where: { jobId: { in: jobIds } },
     });
@@ -627,6 +630,18 @@ describe("complete / fail — transições e idempotência", () => {
     );
     expect(failed.status).toBe("FALHA");
     expect(failed.lastErrorMessage).toBe("Timeout do Playwright");
+
+    const technicalLog = await prisma.technicalLogEvent.findFirstOrThrow({
+      where: { requestId: job.id },
+    });
+    expect(technicalLog).toMatchObject({
+      level: "ERROR",
+      scope: "prospect.scrape.worker",
+      action: "job_failed",
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
+    expect(technicalLog.message).toContain("Timeout do Playwright");
   });
 });
 
@@ -648,6 +663,17 @@ describe("reapStaleScrapeJobs", () => {
     });
     expect(updated.status).toBe("FALHA");
     expect(updated.lastErrorMessage).toContain("expirou");
+
+    const technicalLog = await prisma.technicalLogEvent.findFirstOrThrow({
+      where: { requestId: job.id },
+    });
+    expect(technicalLog).toMatchObject({
+      level: "ERROR",
+      scope: "prospect.scrape.worker",
+      action: "job_stale",
+      tenantId: TENANT_ID,
+      space: SPACE,
+    });
   });
 
   it("job travado com cancelamento pedido vira CANCELADO, não FALHA", async () => {

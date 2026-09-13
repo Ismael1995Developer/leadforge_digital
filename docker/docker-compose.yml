@@ -141,7 +141,9 @@ services:
       - PROSPECT_WORKER_POLL_INTERVAL_SECONDS=${PROSPECT_WORKER_POLL_INTERVAL_SECONDS:-5}
       - PROSPECT_WORKER_HEADLESS=${PROSPECT_WORKER_HEADLESS:-true}
       - PROSPECT_WORKER_LOG_LEVEL=${PROSPECT_WORKER_LOG_LEVEL:-INFO}
-    mem_limit: 512m
+    # Chromium atingiu o cgroup de 512 MB em produção e o kernel matou os
+    # renderers (Target crashed). A VPS tem folga; 1 GB mantém o limite explícito.
+    mem_limit: 1g
     cpus: "0.50"
     networks:
       - db_internal

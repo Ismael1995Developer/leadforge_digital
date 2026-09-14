@@ -75,20 +75,10 @@ export interface SpaceConfig {
    *  pública /abrir-chamado/[espaço]). A config do formulário fica em
    *  src/lib/tickets/form-config.ts. */
   showTickets?: boolean;
-  /** Domínio white-label PÚBLICO do formulário de chamado deste espaço (só
-   *  hostname, sem protocolo — ex.: "chamados.myfamilybrasil.com.br").
-   *  Quando presente, o middleware (src/middleware.ts) reescreve esse host
-   *  internamente pra /abrir-chamado/[espaço] (sem redirect, sem mudar a URL
-   *  do navegador) e a aba Tickets mostra/copia essa URL em vez da rota
-   *  interna do LeadForge. `undefined` = sem domínio próprio; a rota interna
-   *  (/abrir-chamado/[espaço] no domínio do LeadForge) continua sendo o
-   *  fallback SEMPRE, mesmo quando um domínio próprio está configurado. */
-  ticketsCustomDomain?: string;
-  /** Caminho comercial/divulgável do formulário no domínio PRINCIPAL do
-   *  LeadForge (ex.: "/ChamadosMyfamilybrasil"). O middleware reescreve esse
-   *  path pra /abrir-chamado/[espaço] — REWRITE, nunca redirect: a URL
-   *  divulgada continua visível no navegador. Diferente de
-   *  `ticketsCustomDomain`, não depende de DNS nenhum: funciona assim que a
+  /** Caminho comercial/divulgável do formulário, no domínio do LeadForge
+   *  (ex.: "/ChamadosMyfamilybrasil"). O middleware reescreve esse path pra
+   *  /abrir-chamado/[espaço] — REWRITE, nunca redirect: a URL divulgada
+   *  continua visível no navegador. Não depende de DNS: funciona assim que a
    *  aplicação sobe. Grafado aqui EXATAMENTE como é divulgado (o casamento
    *  no middleware é case-insensitive, mas este valor é o canônico exibido e
    *  copiado no painel). `undefined` = espaço sem caminho comercial; a rota
@@ -311,7 +301,6 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showTaskDateShortcuts: true,
     showMeetingProjectPlanning: true,
     showTickets: true,
-    ticketsCustomDomain: "chamados.myfamilybrasil.com.br",
     ticketsVanityPath: "/ChamadosMyfamilybrasil",
     showFiles: true,
     showMeetings: true,
@@ -425,33 +414,15 @@ export const SPACE_OPTIONS: SpaceOption[] = SPACE_IDS.map((id) => {
   };
 });
 
-// ---------- DOMÍNIO WHITE-LABEL DE TICKETS ----------
-// Allowlist EXPLÍCITA hostname → espaço, derivada só de `ticketsCustomDomain`
-// (config estática acima, nunca de input do usuário/request). O middleware
-// (src/middleware.ts) usa isso pra decidir se reescreve um host pra
-// /abrir-chamado/[espaço] — um hostname que não está aqui NUNCA escolhe
-// espaço nenhum, seja lá o que o header Host da requisição disser.
-export const TICKETS_WHITE_LABEL_HOSTS: Readonly<Record<string, SpaceId>> =
-  Object.freeze(
-    Object.fromEntries(
-      SPACE_IDS.filter((id) => SPACES[id].ticketsCustomDomain).map((id) => [
-        SPACES[id].ticketsCustomDomain as string,
-        id,
-      ]),
-    ),
-  );
-
-/** Espaço dono deste hostname white-label de tickets, ou `null` — nunca
- *  inventa/infere, só consulta a allowlist explícita acima. */
-export function spaceForTicketsHost(hostname: string): SpaceId | null {
-  return TICKETS_WHITE_LABEL_HOSTS[hostname.toLowerCase()] ?? null;
-}
-
-// ---------- CAMINHO COMERCIAL DE TICKETS (domínio principal) ----------
-// Mesma ideia da allowlist de hosts acima, para PATH: derivada só de
-// `ticketsVanityPath` (config estática), nunca de input do request. A CHAVE é
-// minúscula para o casamento tolerar a grafia que a pessoa digitar; o VALOR
-// guarda o espaço e a grafia canônica, que é o que o painel exibe e copia.
+// ---------- CAMINHO COMERCIAL DE TICKETS ----------
+// Allowlist EXPLÍCITA path → espaço, derivada só de `ticketsVanityPath`
+// (config estática acima), nunca de input do request. A CHAVE é minúscula
+// para o casamento tolerar a grafia que a pessoa digitar; o VALOR guarda o
+// espaço e a grafia canônica, que é o que o painel exibe e copia.
+//
+// Não existe mais allowlist por HOST: o formulário mora exclusivamente no
+// domínio do LeadForge. Um Host arbitrário nunca escolhe espaço nenhum
+// porque nenhuma decisão aqui olha para o Host.
 export const TICKETS_VANITY_PATHS: Readonly<
   Record<string, { space: SpaceId; canonical: string }>
 > = Object.freeze(
@@ -478,12 +449,10 @@ export function spaceForTicketsVanityPath(pathname: string): SpaceId | null {
   return TICKETS_VANITY_PATHS[normalized]?.space ?? null;
 }
 
-/** URL pública ABSOLUTA do formulário de chamado deste espaço — domínio
- *  próprio quando configurado, senão `null` (o caller usa a rota interna
- *  `/abrir-chamado/[espaço]` no domínio do LeadForge como fallback, sempre
- *  disponível independente do domínio próprio existir ou não). */
-export function ticketsCustomUrl(space: SpaceConfig): string | null {
-  return space.ticketsCustomDomain
-    ? `https://${space.ticketsCustomDomain}`
-    : null;
+/** Caminho público do formulário deste espaço: o comercial quando existe,
+ *  senão a rota canônica `/abrir-chamado/[espaço]`, que sempre funciona. É
+ *  o que o painel exibe e copia. Relativo de propósito — o domínio certo é
+ *  sempre o do próprio painel, então nunca há URL absoluta errada pra copiar. */
+export function ticketsPublicPath(space: SpaceConfig): string {
+  return space.ticketsVanityPath ?? `/abrir-chamado/${space.id}`;
 }

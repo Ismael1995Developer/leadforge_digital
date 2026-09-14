@@ -3,37 +3,41 @@
 O mesmo formulário/fluxo atende todos os espaços; o que muda por espaço é só a
 config (`src/lib/tickets/form-config.ts`). Hoje só o MyFamily está habilitado.
 
-## Três portas para o MESMO formulário
+## Duas portas para o MESMO formulário
 
 ```text
-chamados.myfamilybrasil.com.br/       (host white-label)   ─┐
-leadforgedigital.com.br/ChamadosMyfamilybrasil  (caminho)  ─┼─► /abrir-chamado/myfamily
-/abrir-chamado/myfamily               (rota canônica)      ─┘
+leadforgedigital.com.br/ChamadosMyfamilybrasil  (comercial)  ─┬─► /abrir-chamado/myfamily
+/abrir-chamado/myfamily                         (canônica)   ─┘
 ```
 
-Todas são **rewrite**, nunca redirect: a URL divulgada continua visível na
-barra de endereço. Nenhuma duplica o formulário — as três terminam no mesmo
-componente.
+O caminho comercial é **rewrite**, nunca redirect: a URL divulgada continua
+visível na barra de endereço. Não duplica o formulário — as duas portas
+terminam no mesmo componente.
 
 | Porta | Allowlist | Depende de DNS? |
 | --- | --- | --- |
-| Host white-label | `ticketsCustomDomain` → `TICKETS_WHITE_LABEL_HOSTS` | **Sim** |
 | Caminho comercial | `ticketsVanityPath` → `TICKETS_VANITY_PATHS` | Não |
 | Rota canônica | sempre existe | Não |
 
-O caminho comercial é a porta que funciona assim que a aplicação sobe — é o
-que se divulga enquanto o domínio próprio não estiver apontado.
+O casamento ignora maiúsculas/minúsculas e uma barra final. É **rewrite**
+justamente por isso: redirecionar para a grafia canônica quando a origem
+difere só por case é a receita clássica de loop.
 
-### Ordem no middleware, e por que importa
+### Não existe roteamento por domínio
 
-`ticketsWhiteLabelResponse` (host) roda **antes** de `ticketsVanityPathResponse`
-(path). No host white-label a política default-deny continua valendo inteira:
-lá o formulário já é servido na raiz, então o caminho comercial devolve 404 e
-não abre porta nova naquele domínio.
+Houve um domínio white-label (`chamados.myfamilybrasil.com.br`) em que o Host
+escolhia o espaço e valia uma política default-deny própria. **Foi removido**:
+o formulário mora exclusivamente no domínio do LeadForge, e nenhuma decisão do
+middleware olha para o header `Host`.
 
-O casamento do caminho ignora maiúsculas/minúsculas e uma barra final. É
-**rewrite** justamente por isso: redirecionar para a grafia canônica quando a
-origem difere só por case é a receita clássica de loop.
+O que isso simplifica: não há mais allowlist de hostname, nem exceção no
+`authConfig.callbacks.authorized`, nem um segundo conjunto de regras de acesso
+para manter em dia a cada rota nova. Um Host arbitrário não consegue escolher
+espaço porque nada consulta o Host — e não porque uma lista o barrou.
+
+Consequência operacional: se aquele domínio ainda apontar para a aplicação,
+ele passa a se comportar como qualquer outro host (serve o site normal), em
+vez de servir o formulário na raiz. O link a divulgar é o comercial.
 
 Detalhe que já custou um bug: o destino é montado com `new URL(request.url)`,
 não com `nextUrl.clone()`. O `NextURL` memoriza a barra final do caminho
@@ -55,8 +59,7 @@ Next (`trailingSlash: false`) não serve.
 O Turnstile é **opt-in por ambiente**: sem `TURNSTILE_SECRET_KEY` no servidor,
 `verifyTurnstile` devolve `true` e o formulário funciona normalmente em
 local/test. O widget só aparece quando `GET /api/turnstile` devolve uma site
-key — por isso essa rota está na allowlist do host white-label; sem ela o
-desafio seria impossível de passar justamente no domínio público do cliente.
+key (a PÚBLICA — a secreta nunca sai do servidor).
 
 ### Rate limit é por instância — decisão, não esquecimento
 

@@ -25,6 +25,8 @@ import type { ChecklistItem } from "@/lib/tarefas/types";
 // Como reunioes já depende de tarefas, o mapper do plano mora no módulo
 // "folha" (planejamentos, que não depende de nenhum dos dois).
 import { toProjectPlanDTO } from "@/lib/planejamentos/repository";
+import { buildDefaultStages } from "@/lib/planejamentos/stages";
+import { getPricingSettings } from "@/lib/precifica/repository";
 import { BUILTIN_TEMPLATES, getBuiltin } from "./templates";
 import { resolveTemplateVariables } from "@/lib/templates/resolver";
 import type { TemplateVariableContext } from "@/lib/templates/registry";
@@ -652,6 +654,17 @@ export async function endMeeting(
   // motivo, o banco rejeitaria um 2º plano pra mesma reunião).
   let projectPlan: ProjectPlanDTO | null = null;
   if (wantsProjectPlan && payload.projectPlan) {
+    // Etapas do projeto: criadas JUNTO do plano, num `create` aninhado — ou
+    // nascem as duas coisas, ou nenhuma. Um projeto sem etapas seria um
+    // estado que nenhuma tela sabe representar.
+    //
+    // As horas de planejamento e a reserva do Beta viram estimativa das
+    // etapas PLANNING e BETA e ficam CONGELADAS aqui: mudar a configuração
+    // depois não repreça projeto já criado (a mesma regra que
+    // `attributedMonthlyPrice` já segue nos entitlements).
+    const settings = await getPricingSettings(meeting.space);
+    const stages = buildDefaultStages(settings);
+
     const created = await prisma.projectPlan.create({
       data: {
         tenantId,
@@ -664,6 +677,17 @@ export async function endMeeting(
         plannedEstimatedMinutes:
           payload.projectPlan.plannedEstimatedMinutes ?? null,
         createdById: userId ?? null,
+        stages: {
+          create: stages.map((stage) => ({
+            tenantId,
+            space: meeting.space,
+            code: stage.code,
+            label: stage.label,
+            position: stage.position,
+            estimatedMinutes: stage.estimatedMinutes,
+            createdById: userId ?? null,
+          })),
+        },
       },
     });
     projectPlan = toProjectPlanDTO(created);

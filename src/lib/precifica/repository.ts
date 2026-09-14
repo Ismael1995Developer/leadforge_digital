@@ -44,20 +44,35 @@ const DEFAULT_SETTINGS = {
   roundingRule: 10, // legado — substituído por roundingMode
 };
 
+/**
+ * `{ campo: valor }` quando veio no payload, `{}` quando não veio — para
+ * compor um `update` parcial sem repetir o ternário dez vezes.
+ */
+function optional<K extends keyof PricingSettingsInput>(
+  key: K,
+  input: PricingSettingsInput,
+): Partial<Record<K, NonNullable<PricingSettingsInput[K]>>> {
+  const value = input[key];
+  return value == null
+    ? {}
+    : ({ [key]: value } as Record<K, NonNullable<PricingSettingsInput[K]>>);
+}
+
+/**
+ * O DTO é `Omit<PricingSettings, ...campos Decimal/Date>` + os mesmos campos
+ * já convertidos, então o spread cobre TODO campo escalar — inclusive os que
+ * vierem depois. Só os convertidos precisam de linha própria; esquecer um
+ * campo novo aqui virou impossível em vez de virar bug silencioso.
+ */
 function toSettingsDTO(s: PricingSettings): PricingSettingsDTO {
   return {
-    id: s.id,
-    tenantId: s.tenantId,
-    space: s.space,
+    ...s,
     productiveHoursMonth: dec(s.productiveHoursMonth),
     defaultMargin: dec(s.defaultMargin),
     minimumMargin: dec(s.minimumMargin),
     operationalReserve: dec(s.operationalReserve),
     defaultTaxRate: dec(s.defaultTaxRate),
     defaultCommission: dec(s.defaultCommission),
-    roundingMode: s.roundingMode,
-    roundingRule: s.roundingRule,
-    updatedById: s.updatedById,
     updatedAt: s.updatedAt.toISOString(),
   };
 }
@@ -105,6 +120,33 @@ export async function updatePricingSettings(
       "A margem mínima não pode ser maior que a margem padrão.",
     );
   }
+  if (
+    input.planningDefaultMinutes != null &&
+    input.planningMaxMinutes != null &&
+    input.planningDefaultMinutes > input.planningMaxMinutes
+  ) {
+    throw new BadRequestError(
+      "As horas padrão de planejamento não podem passar do máximo permitido.",
+    );
+  }
+
+  // Cada campo da operação de Tickets/Projetos só é gravado quando VEM no
+  // payload — mesma regra já usada em `roundingMode`. A tela de parâmetros de
+  // preço não os envia, e um `?? default` aqui faria salvar preço resetar a
+  // configuração de SLA e garantia silenciosamente.
+  const operational = {
+    ...optional("ticketOpenExposureLimitCents", input),
+    ...optional("ticketTriageSlaHours", input),
+    ...optional("ticketTriagePresetHours", input),
+    ...optional("planningDefaultMinutes", input),
+    ...optional("planningMaxMinutes", input),
+    ...optional("planningPresetMinutes", input),
+    ...optional("betaReserveDefaultMinutes", input),
+    ...optional("betaReservePresetMinutes", input),
+    ...optional("warrantyDefaultDays", input),
+    ...optional("warrantyPresetDays", input),
+  };
+
   const data = {
     productiveHoursMonth: input.productiveHoursMonth,
     defaultMargin: input.defaultMargin,
@@ -116,6 +158,7 @@ export async function updatePricingSettings(
     // escolha salva quando um cliente antigo envia apenas roundingRule.
     ...(input.roundingMode ? { roundingMode: input.roundingMode } : {}),
     roundingRule: input.roundingRule ?? DEFAULT_SETTINGS.roundingRule,
+    ...operational,
     updatedById: userId ?? null,
   };
   const space = await activePricingSpace();

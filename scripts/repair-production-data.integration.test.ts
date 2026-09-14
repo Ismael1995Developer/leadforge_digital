@@ -14,9 +14,22 @@
  *   npm run test -- repair-production-data.integration
  */
 import { randomUUID } from "crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { runRepair, PHASES, type PhaseDef } from "./repair-production-data";
+
+/**
+ * Timeout do ARQUIVO, não de um caso: quase todo teste aqui roda `runRepair`
+ * inteiro (~10 fases, dezenas de round-trips ao Postgres) — e a maioria roda
+ * DUAS vezes, porque idempotência só se prova repetindo. Medido, cada caso
+ * leva de 6s a 13s contra um Postgres em container.
+ *
+ * O padrão de 5s do Vitest não cobre isso: o arquivo passava por margem e
+ * virava vermelho quando a máquina estava mais carregada, sem nenhuma
+ * asserção falhar — só o relógio. Um teste que depende da velocidade da
+ * máquina não mede o que diz medir.
+ */
+vi.setConfig({ testTimeout: 60_000 });
 
 const createdUserIds: string[] = [];
 const createdTenantIds: string[] = [];
@@ -160,7 +173,9 @@ describe("repair de produção — idempotência geral", () => {
       where: { tenantId: "leadforge", userId: user.id },
     });
     expect(membershipCountAfterSecond).toBe(1); // não duplicou na 2ª chamada
-  }, 15_000);
+    // Sem prazo próprio: herda o do arquivo. O 15s que havia aqui era a
+    // mesma aposta na velocidade da máquina — foi medido em 12,9s.
+  });
 
   it("2. Tenant 'leadforge' reparado previamente não duplica", async () => {
     await prisma.tenant.upsert({

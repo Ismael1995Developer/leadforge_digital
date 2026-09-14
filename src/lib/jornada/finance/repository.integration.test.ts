@@ -467,6 +467,133 @@ describe("BillableRate — hierarquia Task > Contract > Client > User+Space (Fas
   });
 });
 
+describe("BillableRate — escopo SPACE (taxa padrão do espaço)", () => {
+  // Espaço próprio por teste: a taxa SPACE não tem FK, então não seria
+  // varrida pelo afterEach por id e vazaria pros outros testes deste
+  // arquivo — inclusive pro que exige `resolveBillableRate` devolver null.
+  const usedSpaces: string[] = [];
+  function freshSpace(): string {
+    const space = `space-${randomUUID()}`;
+    usedSpaces.push(space);
+    return space;
+  }
+
+  // Sem FK, ninguém apaga estas linhas em cascata — a limpeza é por espaço.
+  afterEach(async () => {
+    const spaces = usedSpaces.splice(0);
+    if (spaces.length) {
+      await prisma.billableRate.deleteMany({
+        where: { space: { in: spaces } },
+      });
+    }
+  });
+
+  const at = new Date("2026-08-01T00:00:00.000Z");
+
+  it("resolve SPACE quando não há Task, Contract, Client nem User", async () => {
+    const space = freshSpace();
+    await setBillableRate({
+      scope: "SPACE",
+      billableCentsPerHour: 15000,
+      effectiveFrom: at,
+      space,
+    });
+
+    const resolved = await resolveBillableRate({ space, at });
+
+    expect(resolved?.resolvedScope).toBe("SPACE");
+    expect(resolved?.rate.billableCentsPerHour).toBe(15000);
+  });
+
+  it("é o ÚLTIMO nível: uma taxa de colaborador ainda vence a do espaço", async () => {
+    const space = freshSpace();
+    const user = await createTestUser("Colaborador Com Taxa Própria");
+
+    await setBillableRate({
+      scope: "SPACE",
+      billableCentsPerHour: 15000,
+      effectiveFrom: at,
+      space,
+    });
+    await setBillableRate({
+      scope: "USER_SPACE",
+      userId: user.id,
+      billableCentsPerHour: 9000,
+      effectiveFrom: at,
+      space,
+    });
+
+    const resolved = await resolveBillableRate({ space, at, userId: user.id });
+
+    expect(resolved?.resolvedScope).toBe("USER_SPACE");
+    expect(resolved?.rate.billableCentsPerHour).toBe(9000);
+  });
+
+  it("a taxa de um espaço NÃO vaza para outro", async () => {
+    const space = freshSpace();
+    await setBillableRate({
+      scope: "SPACE",
+      billableCentsPerHour: 15000,
+      effectiveFrom: at,
+      space,
+    });
+
+    await expect(
+      resolveBillableRate({ space: freshSpace(), at }),
+    ).resolves.toBeNull();
+  });
+
+  it("sem taxa do espaço configurada devolve null — nunca zero", async () => {
+    // A distinção importa: quem chama precisa recusar a operação e pedir
+    // configuração, e não faturar R$ 0 por esquecimento de cadastro.
+    await expect(
+      resolveBillableRate({ space: freshSpace(), at }),
+    ).resolves.toBeNull();
+  });
+
+  it("respeita a vigência: antes do effectiveFrom não resolve", async () => {
+    const space = freshSpace();
+    await setBillableRate({
+      scope: "SPACE",
+      billableCentsPerHour: 15000,
+      effectiveFrom: at,
+      space,
+    });
+
+    await expect(
+      resolveBillableRate({ space, at: new Date("2026-07-31T23:59:59.000Z") }),
+    ).resolves.toBeNull();
+  });
+
+  it("nova vigência fecha a anterior — o histórico não é reescrito", async () => {
+    const space = freshSpace();
+    const depois = new Date("2026-09-01T00:00:00.000Z");
+
+    await setBillableRate({
+      scope: "SPACE",
+      billableCentsPerHour: 15000,
+      effectiveFrom: at,
+      space,
+    });
+    await setBillableRate({
+      scope: "SPACE",
+      billableCentsPerHour: 18000,
+      effectiveFrom: depois,
+      space,
+    });
+
+    // Consultar uma data ANTIGA continua devolvendo a taxa daquela época.
+    const antes = await resolveBillableRate({
+      space,
+      at: new Date("2026-08-15T00:00:00.000Z"),
+    });
+    expect(antes?.rate.billableCentsPerHour).toBe(15000);
+
+    const agora = await resolveBillableRate({ space, at: depois });
+    expect(agora?.rate.billableCentsPerHour).toBe(18000);
+  });
+});
+
 describe("Sobreposição com intervalo FECHADO, não só vigências abertas (Fase 9.3B hardening)", () => {
   it("histórico com 3 vigências (2 fechadas + 1 aberta) — inserir dentro da vigência FECHADA do MEIO (não a mais recente) ainda é rejeitado", async () => {
     const user = await createTestUser("Colaborador Histórico Profundo");

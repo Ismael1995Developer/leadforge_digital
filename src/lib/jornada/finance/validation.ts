@@ -38,13 +38,20 @@ export const billableRateScopeEnum = z.enum([
   "CONTRACT",
   "CLIENT",
   "USER_SPACE",
+  "SPACE",
 ]);
 
+/**
+ * FK exigida por escopo. `SPACE` é o único sem FK: o escopo já é o par
+ * (tenantId, space) da própria linha, então as quatro ficam nulas — é a
+ * taxa padrão do espaço inteiro.
+ */
 const SCOPE_FIELD = {
   TASK: "taskId",
   CONTRACT: "contractId",
   CLIENT: "clientId",
   USER_SPACE: "userId",
+  SPACE: null,
 } as const;
 const SCOPE_FIELDS = ["taskId", "contractId", "clientId", "userId"] as const;
 
@@ -52,6 +59,8 @@ const SCOPE_FIELDS = ["taskId", "contractId", "clientId", "userId"] as const;
  * Exige, no servidor, que EXATAMENTE o campo de escopo correspondente a
  * `scope` esteja preenchido — os outros três precisam vir ausentes. Nunca
  * confia num `scopeId` polimórfico solto: cada escopo tem sua própria FK.
+ * Em `SPACE`, os QUATRO precisam vir ausentes: aceitar um `clientId` ali
+ * gravaria uma taxa que a resolução jamais encontraria.
  */
 export const setBillableRateSchema = z
   .object({

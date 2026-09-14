@@ -48,6 +48,9 @@ interface DueJobRow {
  * (não só em `publishPostizTextNow`) para o scheduler nunca nem tentar um job
  * já publicado ou de resultado incerto — economiza chamada e deixa o
  * `ignorados` significar "corrida", não "bloqueado de propósito".
+ *
+ * `::text` no platform pelo mesmo motivo de `NOT_POSTIZ_CLIENT`: sem o cast a
+ * query aborta (22P02) num banco onde o enum POSTIZ ainda não existe.
  */
 export async function listDuePostizJobs(
   limit = DEFAULT_LIMIT,
@@ -64,7 +67,7 @@ export async function listDuePostizJobs(
       AND EXISTS (
         SELECT 1 FROM "ClientIntegration" ci
         WHERE ci."clientId" = j."clientId"
-          AND ci."platform" = 'POSTIZ'
+          AND ci."platform"::text = 'POSTIZ'
           AND ci."status" = 'CONNECTED'
           AND ci."deletedAt" IS NULL
           AND ci."config"->>'publishingProvider' = 'POSTIZ'

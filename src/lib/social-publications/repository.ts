@@ -115,12 +115,19 @@ export async function scheduleChannelJobs(postId: string): Promise<void> {
  * condição espelha `providerModeFromMapping` (postiz-repository.ts): só exclui
  * com vínculo POSTIZ vivo, CONNECTED e flag ativa — qualquer outro caso
  * continua LEGACY e é reivindicado como sempre.
+ *
+ * `::text` NÃO é decoração: sem o cast, o Postgres compara o literal contra o
+ * enum `IntegrationPlatform` e aborta com 22P02 se o valor POSTIZ ainda não
+ * existir no banco. Como esta query é do caminho LEGACY, isso derrubaria a
+ * publicação do n8n em qualquer janela em que o código suba antes da
+ * migration. Comparar como texto devolve zero linhas nesse cenário — que é
+ * exatamente o comportamento correto: sem o enum, não há cliente POSTIZ.
  */
 const NOT_POSTIZ_CLIENT = Prisma.sql`
   NOT EXISTS (
     SELECT 1 FROM "ClientIntegration" ci
     WHERE ci."clientId" = "SocialPublicationJob"."clientId"
-      AND ci."platform" = 'POSTIZ'
+      AND ci."platform"::text = 'POSTIZ'
       AND ci."status" = 'CONNECTED'
       AND ci."deletedAt" IS NULL
       AND ci."config"->>'publishingProvider' = 'POSTIZ'

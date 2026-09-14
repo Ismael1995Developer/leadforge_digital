@@ -39,3 +39,66 @@ describe("validacao de recurso externo", () => {
     expect(parsed.exchangeRateToBRL).toBe(5.25);
   });
 });
+
+describe("assinatura com capacidade", () => {
+  const base = {
+    internalName: "Postiz",
+    commercialName: "Publicação Automatizada em Redes Sociais",
+    slug: "postiz-social-publishing",
+    provider: "Postiz",
+    featureKey: "social.publishing",
+    costAmount: 49,
+    costCurrency: "USD",
+    exchangeRateToBRL: 5.5,
+    targetMarginPercent: 30,
+    saleBillingPeriod: "MONTHLY" as const,
+  };
+
+  it("aceita plano, capacidade e unidade", () => {
+    const parsed = createExternalAddonSchema.safeParse({
+      ...base,
+      costBillingMode: "MONTHLY_FIXED_WITH_CAPACITY",
+      planName: "Pro",
+      capacityUnits: 30,
+      capacityUnit: "CHANNEL",
+    });
+
+    expect(parsed.success).toBe(true);
+  });
+
+  it("exige capacidade no modo com capacidade — senão o rateio dividiria por zero", () => {
+    const parsed = createExternalAddonSchema.safeParse({
+      ...base,
+      costBillingMode: "MONTHLY_FIXED_WITH_CAPACITY",
+      planName: "Pro",
+    });
+
+    expect(parsed.success).toBe(false);
+    const paths = parsed.success
+      ? []
+      : parsed.error.issues.map((issue) => issue.path.join("."));
+    expect(paths).toContain("capacityUnits");
+    expect(paths).toContain("capacityUnit");
+  });
+
+  it("capacidade nao e exigida nos demais modos de cobranca", () => {
+    const parsed = createExternalAddonSchema.safeParse({
+      ...base,
+      costBillingMode: "PER_CLIENT_MONTHLY",
+    });
+
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rejeita capacidade zero ou negativa", () => {
+    for (const capacityUnits of [0, -5]) {
+      const parsed = createExternalAddonSchema.safeParse({
+        ...base,
+        costBillingMode: "MONTHLY_FIXED_WITH_CAPACITY",
+        capacityUnits,
+        capacityUnit: "CHANNEL",
+      });
+      expect(parsed.success).toBe(false);
+    }
+  });
+});

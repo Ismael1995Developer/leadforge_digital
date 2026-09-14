@@ -1401,6 +1401,7 @@ export function ServicoForm({
               <ExternalAddonLinksField
                 value={externalAddons}
                 onChange={setExternalAddons}
+                serviceCategoryId={watchedCategoryId}
               />
             </div>
           </div>

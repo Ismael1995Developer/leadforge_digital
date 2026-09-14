@@ -108,6 +108,32 @@ export async function scheduleChannelJobs(postId: string): Promise<void> {
  * esgotaram o orçamento de tentativas (ficam FALHA só quando o n8n confirma
  * via jobs/:id/failed com retryable=false ou attempts esgotado).
  */
+/**
+ * Cliente que fez opt-in explícito no Postiz sai da fila do n8n. Sem esta
+ * exclusão os dois executores publicariam o MESMO job (o cron do n8n reivindica
+ * por vencimento, sem saber de provider), gerando publicação duplicada. A
+ * condição espelha `providerModeFromMapping` (postiz-repository.ts): só exclui
+ * com vínculo POSTIZ vivo, CONNECTED e flag ativa — qualquer outro caso
+ * continua LEGACY e é reivindicado como sempre.
+ *
+ * `::text` NÃO é decoração: sem o cast, o Postgres compara o literal contra o
+ * enum `IntegrationPlatform` e aborta com 22P02 se o valor POSTIZ ainda não
+ * existir no banco. Como esta query é do caminho LEGACY, isso derrubaria a
+ * publicação do n8n em qualquer janela em que o código suba antes da
+ * migration. Comparar como texto devolve zero linhas nesse cenário — que é
+ * exatamente o comportamento correto: sem o enum, não há cliente POSTIZ.
+ */
+const NOT_POSTIZ_CLIENT = Prisma.sql`
+  NOT EXISTS (
+    SELECT 1 FROM "ClientIntegration" ci
+    WHERE ci."clientId" = "SocialPublicationJob"."clientId"
+      AND ci."platform"::text = 'POSTIZ'
+      AND ci."status" = 'CONNECTED'
+      AND ci."deletedAt" IS NULL
+      AND ci."config"->>'publishingProvider' = 'POSTIZ'
+  )
+`;
+
 export async function claimDueJobs(input: {
   limit: number;
   workerId: string;
@@ -124,6 +150,7 @@ export async function claimDueJobs(input: {
       WHERE status = 'AGENDADO'
         AND "scheduledAt" <= now()
         AND attempts < "maxAttempts"
+        AND ${NOT_POSTIZ_CLIENT}
       ORDER BY "scheduledAt" ASC
       LIMIT ${input.limit}
       FOR UPDATE SKIP LOCKED
@@ -153,6 +180,7 @@ export async function claimOneJob(input: {
     WHERE id = ${input.jobId}
       AND status = 'AGENDADO'
       AND attempts < "maxAttempts"
+      AND ${NOT_POSTIZ_CLIENT}
     RETURNING *
   `);
   return rows[0] ?? null;
@@ -168,7 +196,9 @@ export async function claimOneJob(input: {
  * sem persistir o estado "parcial" em lugar nenhum (é sempre recomputado
  * aqui a partir dos jobs atuais).
  */
-async function syncContentPostAfterJobChange(postId: string): Promise<void> {
+export async function syncContentPostAfterJobChange(
+  postId: string,
+): Promise<void> {
   const jobs = await prisma.socialPublicationJob.findMany({
     where: { postId },
     select: { channel: true, status: true, lastErrorMessage: true },

@@ -473,6 +473,7 @@ enum IntegrationPlatform {
   GOOGLE_BUSINESS // perfil do Google Meu Negócio
   GOOGLE_ADS // conta do Google Ads (customer id)
   UMAMI // site do cliente rastreado no Umami Analytics (self-hosted, isolado) — externalId = website id do Umami
+  POSTIZ // externalId = group/customer id no Postiz; config controla rollout LEGACY/POSTIZ
 }
 
 enum IntegrationStatus {
@@ -4010,6 +4011,14 @@ model ExternalAddon {
   suggestedPrice      Decimal                      @db.Decimal(12, 2)
   manualSalePrice     Decimal?                     @db.Decimal(12, 2)
   saleBillingPeriod   SitePackageBillingPeriod     @default(MONTHLY)
+  // ---- Assinatura compartilhada com capacidade (MONTHLY_FIXED_WITH_CAPACITY) ----
+  // Modelo de agência: UMA assinatura do fornecedor atende vários clientes até
+  // o teto do plano. O custo NÃO é por cliente — é rateado por unidade de
+  // capacidade (ver externalAddonUnitCost em pricing.ts). Nulos nos demais
+  // modos de cobrança, que continuam funcionando como antes.
+  planName            String? // rótulo do plano no fornecedor, ex.: "Pro"
+  capacityUnits       Int? // teto do plano, ex.: 30
+  capacityUnit        ExternalAddonCapacityUnit? // o que a capacidade conta
   createdAt           DateTime                     @default(now())
   updatedAt           DateTime                     @updatedAt
 
@@ -4027,6 +4036,17 @@ enum ExternalAddonCostBillingMode {
   PER_CLIENT_MONTHLY
   PER_UNIT_MONTHLY
   ONE_TIME
+  // Assinatura única da agência com teto de capacidade (ex.: Postiz Pro, US$ 49
+  // por 30 canais). O custo por item comercial é o rateio por unidade, nunca o
+  // valor cheio do plano multiplicado pela quantidade.
+  MONTHLY_FIXED_WITH_CAPACITY
+}
+
+/// O que o teto do plano conta. Cada fornecedor mede a própria capacidade.
+enum ExternalAddonCapacityUnit {
+  CHANNEL // canais/perfis sociais conectados (Postiz)
+  CLIENT // clientes/sites atendidos
+  SEAT // usuários da ferramenta
 }
 
 enum ExternalAddonSaleMode {
@@ -4077,22 +4097,30 @@ enum FeatureEntitlementSourceType {
 // Registro historico da liberacao comercial. O acesso efetivo existe quando
 // ao menos uma origem permanece ativa; cancelamento encerra sem apagar a linha.
 model ClientFeatureEntitlement {
-  id              String                       @id @default(cuid())
-  tenantId        String                       @default("leadforge")
-  space           String                       @default("marketing")
-  clientId        String
-  externalAddonId String
-  featureKey      String
-  sourceType      FeatureEntitlementSourceType
-  sourceId        String
-  contractId      String
-  proposalId      String?
-  quantity        Decimal                      @default(1) @db.Decimal(10, 2)
-  active          Boolean                      @default(true)
-  startedAt       DateTime                     @default(now())
-  endedAt         DateTime?
-  createdAt       DateTime                     @default(now())
-  updatedAt       DateTime                     @updatedAt
+  id                     String                       @id @default(cuid())
+  tenantId               String                       @default("leadforge")
+  space                  String                       @default("marketing")
+  clientId               String
+  externalAddonId        String
+  featureKey             String
+  sourceType             FeatureEntitlementSourceType
+  sourceId               String
+  contractId             String
+  proposalId             String?
+  quantity               Decimal                      @default(1) @db.Decimal(10, 2)
+  active                 Boolean                      @default(true)
+  startedAt              DateTime                     @default(now())
+  endedAt                DateTime?
+  // Receita mensal atribuída a ESTE add-on, congelada na assinatura do
+  // contrato (o catálogo muda; o que foi vendido, não). INCLUDED guarda o
+  // componente interno embutido no preço do serviço — o cliente não vê linha
+  // separada, mas a agência precisa medir receita × custo do fornecedor.
+  // OPTIONAL/DIRECT guarda o preço da própria linha contratada.
+  // Nulo em entitlements criados antes deste campo: conta como não apurado,
+  // nunca como zero de receita real (ver postiz/agency metrics).
+  attributedMonthlyPrice Decimal?                     @db.Decimal(12, 2)
+  createdAt              DateTime                     @default(now())
+  updatedAt              DateTime                     @updatedAt
 
   client        Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
   externalAddon ExternalAddon @relation(fields: [externalAddonId], references: [id], onDelete: Restrict)

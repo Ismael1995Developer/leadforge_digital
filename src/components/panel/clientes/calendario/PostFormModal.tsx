@@ -17,6 +17,7 @@ import type {
   SocialPublicationChannelValue,
 } from "@/lib/calendario-editorial/types";
 import { PostMediaManager } from "./PostMediaManager";
+import { PostizChannelHint } from "./PostizChannelHint";
 import { PendingMediaPicker } from "./PendingMediaPicker";
 
 interface PostFormModalProps {
@@ -310,7 +311,7 @@ export function PostFormModal({
 
             <div className="rounded-lg border border-white/10 bg-white/5 p-3">
               <p className={`${labelCls} mb-2`}>
-                Publicação automática (Facebook/Instagram via n8n)
+                Publicação automática (Facebook/Instagram)
               </p>
               <div className="flex gap-4">
                 <label className="flex items-center gap-2 text-sm text-navy-100/70">
@@ -349,6 +350,9 @@ export function PostFormModal({
                     publicação — acompanhe o status na aba Publicações.
                   </p>
                 </div>
+              )}
+              {channels.length > 0 && (
+                <PostizChannelHint clientId={clientId} channels={channels} />
               )}
             </div>
           </>

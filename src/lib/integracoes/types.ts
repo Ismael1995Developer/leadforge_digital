@@ -13,8 +13,16 @@ import type {
 
 export type { IntegrationPlatform, IntegrationStatus };
 
+/** Plataformas editáveis na ficha genérica. POSTIZ usa fluxo próprio porque
+ * o ID do grupo é validado na API do provider e não deve ser digitado como
+ * uma integração social comum. */
+export type ConfigurableIntegrationPlatform = Exclude<
+  IntegrationPlatform,
+  "POSTIZ"
+>;
+
 /** Ordem de exibição das plataformas na aba. */
-export const INTEGRATION_PLATFORMS: IntegrationPlatform[] = [
+export const INTEGRATION_PLATFORMS: ConfigurableIntegrationPlatform[] = [
   "META_ADS",
   "FACEBOOK_PAGE",
   "INSTAGRAM",
@@ -40,7 +48,7 @@ export interface IntegrationPlatformMeta {
  * a automação é fixa, só muda o id que mora aqui na ficha).
  */
 export const INTEGRATION_PLATFORM_META: Record<
-  IntegrationPlatform,
+  ConfigurableIntegrationPlatform,
   IntegrationPlatformMeta
 > = {
   META_ADS: {

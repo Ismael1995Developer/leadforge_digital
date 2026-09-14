@@ -54,10 +54,17 @@ export const externalAddonObject = z.object({
     "PER_CLIENT_MONTHLY",
     "PER_UNIT_MONTHLY",
     "ONE_TIME",
+    "MONTHLY_FIXED_WITH_CAPACITY",
   ]),
   targetMarginPercent: z.preprocess(numberFromInput, z.number().min(0).lt(100)),
   manualSalePrice: optionalMoney,
   saleBillingPeriod: z.enum(["MONTHLY", "YEARLY", "ONE_TIME"]),
+  planName: z.string().trim().max(80).nullable().optional(),
+  capacityUnits: z.preprocess(
+    (value) => (value === "" || value === null ? null : numberFromInput(value)),
+    z.number().int().positive().nullable().optional(),
+  ),
+  capacityUnit: z.enum(["CHANNEL", "CLIENT", "SEAT"]).nullable().optional(),
 });
 
 export const createExternalAddonSchema = externalAddonObject.superRefine(
@@ -68,6 +75,26 @@ export const createExternalAddonSchema = externalAddonObject.superRefine(
         path: ["exchangeRateToBRL"],
         message: "Para custos em BRL, o cambio deve ser 1.",
       });
+    }
+    // Sem capacidade o rateio por unidade seria divisão por zero — o custo
+    // alocado viraria 0 e contaminaria preço de serviço e proposta em
+    // silêncio. Exigir aqui é mais barato que descobrir depois na proposta.
+    if (value.costBillingMode === "MONTHLY_FIXED_WITH_CAPACITY") {
+      if (!value.capacityUnits) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["capacityUnits"],
+          message:
+            "Informe a capacidade total do plano (ex.: 30) para ratear o custo.",
+        });
+      }
+      if (!value.capacityUnit) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["capacityUnit"],
+          message: "Informe a unidade da capacidade (ex.: canais).",
+        });
+      }
     }
   },
 );

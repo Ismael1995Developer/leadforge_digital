@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, Power } from "lucide-react";
 import { calculateExternalAddonPricing } from "@/lib/external-addons/pricing";
 import type {
+  ExternalAddonCapacityUnit,
   ExternalAddonCostBillingMode,
   ExternalAddonDTO,
   ExternalAddonSaleBillingPeriod,
 } from "@/lib/external-addons/types";
+import { ExternalAddonCapacityPanel } from "./ExternalAddonCapacityPanel";
 
 interface FormState {
   internalName: string;
@@ -23,6 +25,9 @@ interface FormState {
   targetMarginPercent: string;
   manualSalePrice: string;
   saleBillingPeriod: ExternalAddonSaleBillingPeriod;
+  planName: string;
+  capacityUnits: string;
+  capacityUnit: ExternalAddonCapacityUnit;
 }
 
 const EMPTY: FormState = {
@@ -39,6 +44,9 @@ const EMPTY: FormState = {
   targetMarginPercent: "30",
   manualSalePrice: "",
   saleBillingPeriod: "MONTHLY",
+  planName: "",
+  capacityUnits: "",
+  capacityUnit: "CHANNEL",
 };
 
 const inputClass =
@@ -54,7 +62,17 @@ const COST_MODE_LABELS: Record<ExternalAddonCostBillingMode, string> = {
   PER_CLIENT_MONTHLY: "Por cliente/mês",
   PER_UNIT_MONTHLY: "Por unidade/mês",
   ONE_TIME: "Pagamento único",
+  MONTHLY_FIXED_WITH_CAPACITY: "Assinatura da agência com capacidade",
 };
+
+const CAPACITY_UNIT_OPTIONS: {
+  value: ExternalAddonCapacityUnit;
+  label: string;
+}[] = [
+  { value: "CHANNEL", label: "canais" },
+  { value: "CLIENT", label: "clientes" },
+  { value: "SEAT", label: "usuários" },
+];
 
 function toForm(addon: ExternalAddonDTO): FormState {
   return {
@@ -72,6 +90,10 @@ function toForm(addon: ExternalAddonDTO): FormState {
     manualSalePrice:
       addon.manualSalePrice == null ? "" : String(addon.manualSalePrice),
     saleBillingPeriod: addon.saleBillingPeriod,
+    planName: addon.planName ?? "",
+    capacityUnits:
+      addon.capacityUnits == null ? "" : String(addon.capacityUnits),
+    capacityUnit: addon.capacityUnit ?? "CHANNEL",
   };
 }
 
@@ -108,6 +130,9 @@ export function ExternalAddonsTab() {
         targetMarginPercent: Number(form.targetMarginPercent) || 0,
         manualSalePrice:
           form.manualSalePrice === "" ? null : Number(form.manualSalePrice),
+        costBillingMode: form.costBillingMode,
+        capacityUnits:
+          form.capacityUnits === "" ? null : Number(form.capacityUnits),
       });
     } catch {
       return null;
@@ -152,6 +177,21 @@ export function ExternalAddonsTab() {
             targetMarginPercent: Number(form.targetMarginPercent),
             manualSalePrice:
               form.manualSalePrice === "" ? null : Number(form.manualSalePrice),
+            // Capacidade só existe no modelo de assinatura compartilhada;
+            // nos demais vai null pra não deixar teto órfão no cadastro.
+            planName:
+              form.costBillingMode === "MONTHLY_FIXED_WITH_CAPACITY"
+                ? form.planName || null
+                : null,
+            capacityUnits:
+              form.costBillingMode === "MONTHLY_FIXED_WITH_CAPACITY" &&
+              form.capacityUnits !== ""
+                ? Number(form.capacityUnits)
+                : null,
+            capacityUnit:
+              form.costBillingMode === "MONTHLY_FIXED_WITH_CAPACITY"
+                ? form.capacityUnit
+                : null,
           }),
         },
       );
@@ -209,6 +249,8 @@ export function ExternalAddonsTab() {
           {error}
         </p>
       )}
+
+      <ExternalAddonCapacityPanel />
 
       {showForm && (
         <form
@@ -282,6 +324,55 @@ export function ExternalAddonsTab() {
                 ))}
               </select>
             </label>
+            {form.costBillingMode === "MONTHLY_FIXED_WITH_CAPACITY" && (
+              <>
+                <label>
+                  <span className={labelClass}>Plano no fornecedor</span>
+                  <input
+                    className={inputClass}
+                    placeholder="Pro"
+                    value={form.planName}
+                    onChange={(e) => setField("planName", e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span className={labelClass}>Capacidade total</span>
+                  <input
+                    required
+                    type="number"
+                    min="1"
+                    step="1"
+                    className={inputClass}
+                    placeholder="30"
+                    value={form.capacityUnits}
+                    onChange={(e) => setField("capacityUnits", e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span className={labelClass}>Unidade da capacidade</span>
+                  <select
+                    className={inputClass}
+                    value={form.capacityUnit}
+                    onChange={(e) =>
+                      setField(
+                        "capacityUnit",
+                        e.target.value as ExternalAddonCapacityUnit,
+                      )
+                    }
+                  >
+                    {CAPACITY_UNIT_OPTIONS.map((option) => (
+                      <option
+                        key={option.value}
+                        value={option.value}
+                        className="bg-navy-950"
+                      >
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
             <label>
               <span className={labelClass}>Custo do fornecedor</span>
               <input
@@ -388,6 +479,11 @@ export function ExternalAddonsTab() {
           {preview && (
             <div className="grid gap-2 rounded-lg bg-white/5 p-3 text-xs text-navy-100/70 sm:grid-cols-4">
               <span>Custo BRL: {brl.format(preview.costBRL)}</span>
+              {form.costBillingMode === "MONTHLY_FIXED_WITH_CAPACITY" && (
+                <span>
+                  Custo por unidade: {brl.format(preview.unitCostBRL)}
+                </span>
+              )}
               <span>Sugerido: {brl.format(preview.suggestedPrice)}</span>
               <span>Lucro bruto: {brl.format(preview.grossProfit)}</span>
               <span>Margem efetiva: {preview.effectiveMarginPercent}%</span>

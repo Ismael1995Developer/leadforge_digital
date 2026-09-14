@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  isPresetFeatureForCategory,
+  presetsForServiceCategory,
+} from "@/lib/external-addons/presets";
 import type {
   ExternalAddonLinkDTO,
   ExternalAddonLinkInput,
@@ -19,11 +23,15 @@ const inputClass =
 export function ExternalAddonLinksField({
   value,
   onChange,
+  serviceCategoryId,
 }: {
   value: ExternalAddonLinkValue[];
   onChange: (next: ExternalAddonLinkValue[]) => void;
+  /** Categoria do Precifica — dirige os recursos incluídos por padrão. */
+  serviceCategoryId?: string | null;
 }) {
   const [options, setOptions] = useState<ExternalAddonOptionDTO[]>([]);
+  const appliedCategoryRef = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
     fetch("/api/painel/external-addons/options")
@@ -31,6 +39,53 @@ export function ExternalAddonLinksField({
       .then((json) => setOptions(json?.addons ?? []))
       .catch(() => {});
   }, []);
+
+  // Preset por categoria: escolher "Redes Sociais e Conteúdo" já marca
+  // Publicação Automatizada como Incluído, sem o usuário lembrar toda vez.
+  //
+  // Só reage a uma MUDANÇA de categoria. A primeira passagem apenas registra
+  // a categoria inicial: abrir um serviço já salvo não re-marca um recurso que
+  // o admin tirou de propósito. E nunca remove nada — trocar de categoria
+  // pode desmarcar o que ele escolheu à mão.
+  useEffect(() => {
+    const category = serviceCategoryId ?? null;
+    if (appliedCategoryRef.current === undefined) {
+      appliedCategoryRef.current = category;
+      return;
+    }
+    if (appliedCategoryRef.current === category) return;
+    const presets = presetsForServiceCategory(category).filter(
+      (preset) => preset.requiredByDefault,
+    );
+    if (presets.length === 0) {
+      appliedCategoryRef.current = category;
+      return;
+    }
+    // Sem as opções carregadas não há como resolver featureKey -> id; tenta
+    // de novo quando elas chegarem (o ref só avança quando aplica).
+    if (options.length === 0) return;
+    appliedCategoryRef.current = category;
+
+    const missing = presets.flatMap((preset) => {
+      const option = options.find(
+        (candidate) =>
+          candidate.featureKey === preset.featureKey && candidate.active,
+      );
+      if (!option) return [];
+      if (value.some((link) => link.externalAddonId === option.id)) return [];
+      return [
+        {
+          externalAddonId: option.id,
+          saleMode: preset.saleMode,
+          quantity: 1,
+          commercialName: option.commercialName,
+          featureKey: option.featureKey,
+          active: option.active,
+        } satisfies ExternalAddonLinkValue,
+      ];
+    });
+    if (missing.length > 0) onChange([...value, ...missing]);
+  }, [serviceCategoryId, options, value, onChange]);
 
   const displayed = useMemo(() => {
     const currentById = new Map(
@@ -115,6 +170,14 @@ export function ExternalAddonLinksField({
               <span>
                 {option.commercialName}
                 {!option.active && " (inativo)"}
+                {isPresetFeatureForCategory(
+                  serviceCategoryId,
+                  option.featureKey,
+                ) && (
+                  <span className="ml-1.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    incluído por padrão
+                  </span>
+                )}
               </span>
             </label>
             <select

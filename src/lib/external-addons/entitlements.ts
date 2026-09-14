@@ -1,12 +1,64 @@
 import { z } from "zod";
+import type { ExternalAddon } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type {
   ProposalAddonSnapshot,
   ProposalItem,
 } from "@/lib/propostas/types";
+import {
+  calculateExternalAddonPricing,
+  externalAddonAllocatedCost,
+  externalAddonPriceForCost,
+} from "./pricing";
 
 const TENANT_ID = "leadforge";
+
+/**
+ * Receita mensal que este contrato atribui ao add-on — congelada aqui, na
+ * assinatura, porque o catálogo muda e o que foi vendido não.
+ *
+ * INCLUDED: o cliente não vê linha separada, mas o preço do serviço embute o
+ * custo alocado do recurso mais a margem. Esse componente interno é a receita
+ * atribuída — é o que permite comparar receita × custo do fornecedor sem
+ * cobrar duas vezes.
+ *
+ * OPTIONAL/DIRECT: o recurso é uma linha própria, então a receita é o preço
+ * de venda contratado pela quantidade.
+ */
+export function attributedMonthlyPriceForSnapshot(
+  addon: ExternalAddon,
+  snapshot: Pick<ProposalAddonSnapshot, "saleMode" | "quantity">,
+): number {
+  const capacity = {
+    costBillingMode: addon.costBillingMode,
+    capacityUnits: addon.capacityUnits,
+  };
+  const pricing = calculateExternalAddonPricing({
+    costAmount: Number(addon.costAmount),
+    exchangeRateToBRL: Number(addon.exchangeRateToBRL),
+    targetMarginPercent: Number(addon.targetMarginPercent),
+    manualSalePrice:
+      addon.manualSalePrice == null ? null : Number(addon.manualSalePrice),
+    ...capacity,
+  });
+
+  if (snapshot.saleMode === "INCLUDED") {
+    const allocatedCost = externalAddonAllocatedCost(
+      pricing.costBRL,
+      capacity,
+      snapshot.quantity,
+    );
+    return externalAddonPriceForCost(
+      allocatedCost,
+      Number(addon.targetMarginPercent),
+    );
+  }
+  return (
+    Math.round((pricing.salePrice * snapshot.quantity + Number.EPSILON) * 100) /
+    100
+  );
+}
 
 const snapshotSchema = z.object({
   externalAddonId: z.string().min(1),
@@ -104,6 +156,15 @@ export async function syncContractFeatureEntitlements(
   );
   if (snapshots.length === 0) return 0;
 
+  const addons = await prisma.externalAddon.findMany({
+    where: {
+      id: { in: [...new Set(snapshots.map((s) => s.externalAddonId))] },
+      tenantId: TENANT_ID,
+      space,
+    },
+  });
+  const addonById = new Map(addons.map((addon) => [addon.id, addon]));
+
   await prisma.$transaction(
     snapshots.map((snapshot) =>
       prisma.clientFeatureEntitlement.upsert({
@@ -131,7 +192,16 @@ export async function syncContractFeatureEntitlements(
           quantity: snapshot.quantity,
           active: true,
           startedAt: contract.startDate,
+          attributedMonthlyPrice: (() => {
+            const addon = addonById.get(snapshot.externalAddonId);
+            return addon
+              ? attributedMonthlyPriceForSnapshot(addon, snapshot)
+              : null;
+          })(),
         },
+        // `attributedMonthlyPrice` fica FORA do update de propósito: o valor é
+        // o da assinatura do contrato. Reprocessar uma assinatura (ou
+        // reativar) não pode repreçar o histórico com a tabela de hoje.
         update: {
           externalAddonId: snapshot.externalAddonId,
           proposalId: contract.proposalId,
@@ -149,16 +219,17 @@ export async function hasActiveFeatureEntitlement(
   clientId: string,
   featureKey: string,
   spaceOverride?: string,
+  tenantOverride = TENANT_ID,
 ): Promise<boolean> {
   const space = spaceOverride ?? (await getActiveSpaceId());
   const entitlement = await prisma.clientFeatureEntitlement.findFirst({
     where: {
-      tenantId: TENANT_ID,
+      tenantId: tenantOverride,
       space,
       clientId,
       featureKey,
       active: true,
-      client: { tenantId: TENANT_ID, space, deletedAt: null },
+      client: { tenantId: tenantOverride, space, deletedAt: null },
       contract: { status: "SIGNED", deletedAt: null },
     },
     select: { id: true },

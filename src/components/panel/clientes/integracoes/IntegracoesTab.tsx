@@ -19,11 +19,15 @@ import {
   INTEGRATION_PLATFORM_META,
   getIntegrationStatusLabel,
   type ClientIntegrationDTO,
-  type IntegrationPlatform,
+  type ConfigurableIntegrationPlatform,
   type IntegrationStatus,
 } from "@/lib/integracoes/types";
+import { PostizSection } from "./PostizSection";
 
-const PLATFORM_ICON: Record<IntegrationPlatform, React.ElementType> = {
+const PLATFORM_ICON: Record<
+  ConfigurableIntegrationPlatform,
+  React.ElementType
+> = {
   META_ADS: Target,
   FACEBOOK_PAGE: Facebook,
   INSTAGRAM: Instagram,
@@ -93,7 +97,7 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
   }, [fetchIntegrations]);
 
   const save = async (
-    platform: IntegrationPlatform,
+    platform: ConfigurableIntegrationPlatform,
     overrides?: { status?: IntegrationStatus },
   ) => {
     setSavingPlatform(platform);
@@ -123,7 +127,7 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
     }
   };
 
-  const remove = async (platform: IntegrationPlatform) => {
+  const remove = async (platform: ConfigurableIntegrationPlatform) => {
     setSavingPlatform(platform);
     try {
       const res = await fetch(
@@ -355,6 +359,8 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
           );
         })}
       </div>
+
+      <PostizSection clientId={clientId} />
     </div>
   );
 }

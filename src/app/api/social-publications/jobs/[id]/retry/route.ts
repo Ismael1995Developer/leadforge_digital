@@ -7,7 +7,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { requireAuth } from "@/lib/auth-guard";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 import { retryJob } from "@/lib/social-publications/repository";
+import {
+  resolveProviderForJob,
+  retryPostizTextNow,
+} from "@/lib/social-publications/postiz-publish";
+import { PostizProviderError } from "@/lib/social-publications/postiz-provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,11 +25,37 @@ export async function POST(
   try {
     const user = await requireAuth();
     const { id: jobId } = await params;
-    const space = await getActiveSpaceId();
+    const [space, tenantId] = await Promise.all([
+      getActiveSpaceId(),
+      getCurrentTenantId(),
+    ]);
+
+    // Job de cliente POSTIZ nunca volta pro n8n — ver retryPostizTextNow.
+    if (
+      (await resolveProviderForJob({ jobId, tenantId, space })) === "POSTIZ"
+    ) {
+      const job = await retryPostizTextNow({
+        jobId,
+        tenantId,
+        space,
+        requestedById: user.id,
+      });
+      return NextResponse.json({ ok: true, job, provider: "POSTIZ" });
+    }
 
     const job = await retryJob(jobId, space, user.id);
-    return NextResponse.json({ ok: true, job });
+    return NextResponse.json({ ok: true, job, provider: "LEGACY" });
   } catch (err) {
+    if (err instanceof PostizProviderError) {
+      return NextResponse.json(
+        {
+          error: err.message,
+          status: err.code,
+          outcomeUnknown: err.outcomeUnknown,
+        },
+        { status: err.code === "BAD_REQUEST" ? 400 : 503 },
+      );
+    }
     return handleApiError(err);
   }
 }

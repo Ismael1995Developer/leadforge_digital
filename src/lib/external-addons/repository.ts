@@ -2,8 +2,10 @@ import type { ExternalAddon, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BadRequestError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import { calculateExternalAddonPricing } from "./pricing";
-import { externalAddonCostForQuantity } from "./pricing";
+import {
+  calculateExternalAddonPricing,
+  externalAddonAllocatedCost,
+} from "./pricing";
 import { createExternalAddonSchema } from "./validation";
 import type {
   ExternalAddonCreateInput,
@@ -22,13 +24,15 @@ function decimal(value: { toString(): string } | number): number {
   return Number(value);
 }
 
-function financials(addon: ExternalAddon) {
+export function financials(addon: ExternalAddon) {
   return calculateExternalAddonPricing({
     costAmount: decimal(addon.costAmount),
     exchangeRateToBRL: decimal(addon.exchangeRateToBRL),
     targetMarginPercent: decimal(addon.targetMarginPercent),
     manualSalePrice:
       addon.manualSalePrice == null ? null : decimal(addon.manualSalePrice),
+    costBillingMode: addon.costBillingMode,
+    capacityUnits: addon.capacityUnits,
   });
 }
 
@@ -61,11 +65,15 @@ function toDTO(
     salePrice: pricing.salePrice,
     saleBillingPeriod: addon.saleBillingPeriod,
     costBRL: pricing.costBRL,
+    unitCostBRL: pricing.unitCostBRL,
     grossProfit: pricing.grossProfit,
     effectiveMarginPercent: pricing.effectiveMarginPercent,
     serviceCount: addon._count?.serviceLinks ?? 0,
     comboCount: addon._count?.comboLinks ?? 0,
     activeClientCount,
+    planName: addon.planName,
+    capacityUnits: addon.capacityUnits,
+    capacityUnit: addon.capacityUnit,
     createdAt: addon.createdAt.toISOString(),
     updatedAt: addon.updatedAt.toISOString(),
   };
@@ -145,6 +153,9 @@ function createData(input: ExternalAddonCreateInput, space: string) {
     ...input,
     description: input.description ?? null,
     manualSalePrice: input.manualSalePrice ?? null,
+    planName: input.planName ?? null,
+    capacityUnits: input.capacityUnits ?? null,
+    capacityUnit: input.capacityUnit ?? null,
     suggestedPrice: pricing.suggestedPrice,
     tenantId: TENANT_ID,
     space,
@@ -195,6 +206,16 @@ export async function updateExternalAddon(
           : decimal(current.manualSalePrice)
         : patch.manualSalePrice,
     saleBillingPeriod: patch.saleBillingPeriod ?? current.saleBillingPeriod,
+    // undefined preserva o valor atual; null limpa explicitamente.
+    planName: patch.planName === undefined ? current.planName : patch.planName,
+    capacityUnits:
+      patch.capacityUnits === undefined
+        ? current.capacityUnits
+        : patch.capacityUnits,
+    capacityUnit:
+      patch.capacityUnit === undefined
+        ? current.capacityUnit
+        : patch.capacityUnit,
   });
   if (!merged.success) {
     throw new BadRequestError(
@@ -276,10 +297,16 @@ export async function calculateIncludedExternalAddonCost(
   return included.reduce((total, link) => {
     const addon = byId.get(link.externalAddonId);
     if (!addon) return total;
+    // Rateio por unidade de capacidade quando for assinatura compartilhada:
+    // dois canais do Postiz custam 2 × (plano / 30), não 2 × o plano inteiro.
     return (
       total +
-      externalAddonCostForQuantity(
+      externalAddonAllocatedCost(
         financials(addon).costBRL,
+        {
+          costBillingMode: addon.costBillingMode,
+          capacityUnits: addon.capacityUnits,
+        },
         link.quantity ?? 1,
       )
     );

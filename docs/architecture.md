@@ -185,6 +185,7 @@ em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em
 | n8n | automações, jobs, rotinas | `src/lib/n8n`, `api/machine`, `api/internal` |
 | Meta Pixel + CAPI | tracking de conversão | `src/lib/tracking` |
 | Google Analytics | analytics | `src/lib/tracking` |
+| Postiz Cloud | provider opcional de publicação social | `src/lib/social-publications/postiz-*` |
 | Anthropic (Claude) | geração de conteúdo e sugestões | `src/lib/ai` |
 | SMTP / Nodemailer | e-mail transacional | `src/lib/email` |
 | Cloudflare Turnstile | anti-bot em formulários públicos | `src/lib/turnstile.ts` |

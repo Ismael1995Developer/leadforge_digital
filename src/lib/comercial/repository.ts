@@ -636,10 +636,15 @@ export async function simulateCombo(
       targetMarginPercent: Number(addon.targetMarginPercent),
       manualSalePrice:
         addon.manualSalePrice == null ? null : Number(addon.manualSalePrice),
+      costBillingMode: addon.costBillingMode,
+      capacityUnits: addon.capacityUnits,
     });
     return [
       {
-        costBRL: calculated.costBRL,
+        // computeComboPricing multiplica por quantidade, então aqui vai o
+        // custo UNITÁRIO: numa assinatura com capacidade, 2 canais custam
+        // 2 × (plano / teto), não 2 × o plano inteiro.
+        costBRL: calculated.unitCostBRL,
         salePrice: calculated.salePrice,
         saleBillingPeriod: addon.saleBillingPeriod,
         quantity: link.quantity ?? 1,

@@ -1,0 +1,28 @@
+import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/auth-guard";
+import { handleApiError } from "@/lib/api";
+import {
+  PostizProvider,
+  PostizProviderError,
+} from "@/lib/social-publications/postiz-provider";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** Lista mínima para um seletor administrativo; não devolve credenciais. */
+export async function GET() {
+  try {
+    await requireAdmin();
+    return NextResponse.json({
+      groups: await new PostizProvider().listGroups(),
+    });
+  } catch (error) {
+    if (error instanceof PostizProviderError) {
+      return NextResponse.json(
+        { error: error.message, status: error.code },
+        { status: error.code === "BAD_REQUEST" ? 400 : 503 },
+      );
+    }
+    return handleApiError(error);
+  }
+}

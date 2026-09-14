@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
       })),
       discountType: parsed.data.discountType,
       discountValue: parsed.data.discountValue,
+      externalAddons: parsed.data.externalAddons,
     });
     return NextResponse.json(result);
   } catch (error) {

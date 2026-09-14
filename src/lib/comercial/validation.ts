@@ -38,6 +38,12 @@ const optDecimal = z.preprocess((v) => {
   return Number.isFinite(n) ? n : undefined;
 }, z.number().nonnegative("Valor inválido").optional());
 
+const optPositiveDecimal = z.preprocess((v) => {
+  if (v === "" || v === null || v === undefined) return undefined;
+  const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
+  return Number.isFinite(n) ? n : undefined;
+}, z.number().positive("A quantidade deve ser maior que zero.").optional());
+
 /** Inteiro não-negativo opcional (dias, alterações). */
 const optInt = z.preprocess((v) => {
   if (v === "" || v === null || v === undefined) return undefined;
@@ -72,6 +78,12 @@ const serviceAddonSchema = z.object({
     (v) => (v === "" || v == null ? undefined : v),
     z.boolean().optional(),
   ),
+});
+
+const externalAddonLinkSchema = z.object({
+  externalAddonId: z.string().trim().min(1),
+  saleMode: z.enum(["INCLUDED", "OPTIONAL"]),
+  quantity: optPositiveDecimal,
 });
 
 // ----------------------------- Serviço -----------------------------
@@ -125,6 +137,7 @@ const serviceObject = z.object({
   // ---- Componentes e adicionais (Fase 2, §9 / §8 opcionais) ----
   components: z.array(serviceComponentSchema).optional(),
   addons: z.array(serviceAddonSchema).optional(),
+  externalAddons: z.array(externalAddonLinkSchema).optional(),
 });
 
 /**
@@ -220,6 +233,7 @@ const comboObject = z.object({
       }),
     )
     .optional(),
+  externalAddons: z.array(externalAddonLinkSchema).optional(),
   sourceUrl: optStr(500),
 });
 
@@ -244,5 +258,6 @@ export const comboSimulationSchema = z.object({
     z.enum(["NONE", "PERCENT", "FIXED"]).optional(),
   ),
   discountValue: optNum,
+  externalAddons: z.array(externalAddonLinkSchema).optional(),
 });
 export type ComboSimulationApiInput = z.infer<typeof comboSimulationSchema>;

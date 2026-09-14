@@ -127,6 +127,35 @@ describe("computeComboPricing — soma automática §11", () => {
     expect(r.finalPrice).toBe(0);
     expect(r.requiresApproval).toBe(false);
   });
+
+  it("recurso externo incluído agrega custo e preço ao combo", () => {
+    const r = computeComboPricing([], undefined, [
+      {
+        costBRL: 100,
+        salePrice: 142.86,
+        saleBillingPeriod: "MONTHLY",
+        quantity: 1,
+      },
+    ]);
+    expect(r.externalAddonCost).toBe(100);
+    expect(r.minPrice).toBe(100);
+    expect(r.idealPrice).toBe(142.86);
+    expect(r.finalPrice).toBe(142.86);
+  });
+
+  it("recurso externo de pagamento único entra no setup do combo", () => {
+    const r = computeComboPricing([], undefined, [
+      {
+        costBRL: 80,
+        salePrice: 120,
+        saleBillingPeriod: "ONE_TIME",
+        quantity: 2,
+      },
+    ]);
+    expect(r.externalAddonCost).toBe(160);
+    expect(r.setupPrice).toBe(240);
+    expect(r.idealPrice).toBe(0);
+  });
 });
 
 describe("detectConsolidatableComponents — §11", () => {

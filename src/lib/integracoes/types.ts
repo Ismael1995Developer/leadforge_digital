@@ -88,6 +88,25 @@ export const INTEGRATION_STATUS_LABELS: Record<IntegrationStatus, string> = {
   DISABLED: "Desligado",
 };
 
+export function getIntegrationStatusLabel(
+  platform: IntegrationPlatform,
+  status: IntegrationStatus,
+  lastError?: string | null,
+): string {
+  if (platform !== "UMAMI") return INTEGRATION_STATUS_LABELS[status];
+  if (status === "DISABLED") return "Desligado";
+  if (lastError) {
+    if (/autentica/i.test(lastError)) return "Erro de autenticação";
+    if (/sem acesso/i.test(lastError)) return "Sem acesso ao website";
+    if (/website não encontrado/i.test(lastError)) {
+      return "Website não encontrado";
+    }
+    return "Indisponível";
+  }
+  if (status === "CONNECTED") return "Conectado";
+  return "Configurado";
+}
+
 /** Integração serializada para a UI (datas em ISO string, config aberto). */
 export interface ClientIntegrationDTO
   extends Omit<

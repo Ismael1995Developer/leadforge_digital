@@ -7,6 +7,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { BadRequestError } from "@/lib/api";
+import { getActiveSpaceId } from "@/lib/spaces/server";
 import { computeCostPerHour, getPricingSettings } from "./repository";
 import { getTechnicalArea } from "./areas-tecnicas";
 import { getComplexityProfile } from "./complexidade";
@@ -21,6 +22,10 @@ import {
   type TrafficResult,
 } from "./motor";
 import type { SimulationInput } from "./simulacao-schema";
+import {
+  calculateIncludedExternalAddonCost,
+  calculateServiceIncludedExternalAddonCost,
+} from "@/lib/external-addons/repository";
 
 // Reexportado por compatibilidade — o schema puro vive em ./simulacao-schema
 // (sem depender de ./repository/prisma), pra quem só precisa validar o
@@ -54,9 +59,10 @@ export async function simulate(
   // em lote) — no painel fica ausente e o espaço ativo do cookie manda.
   spaceOverride?: string,
 ): Promise<SimulationResult> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
   const [settings, cost] = await Promise.all([
-    getPricingSettings(spaceOverride),
-    computeCostPerHour(spaceOverride),
+    getPricingSettings(space),
+    computeCostPerHour(space),
   ]);
 
   if (cost.baseCostPerHour == null || cost.baseCostPerHour <= 0) {
@@ -77,7 +83,12 @@ export async function simulate(
   } | null = null;
   if (input.serviceId) {
     const s = await prisma.service.findFirst({
-      where: { id: input.serviceId, tenantId: TENANT_ID, deletedAt: null },
+      where: {
+        id: input.serviceId,
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+      },
       select: {
         name: true,
         defaultHours: true,
@@ -105,6 +116,11 @@ export async function simulate(
   const complexityId = input.complexityId ?? service?.complexityId ?? undefined;
   const slaId = input.slaId ?? service?.slaId ?? undefined;
   const directCosts = input.directCosts ?? service?.directCosts ?? 0;
+  const includedExternalCost = input.externalAddons
+    ? await calculateIncludedExternalAddonCost(input.externalAddons, space)
+    : input.serviceId
+      ? await calculateServiceIncludedExternalAddonCost(input.serviceId, space)
+      : 0;
 
   const area = technicalAreaId ? getTechnicalArea(technicalAreaId) : undefined;
 
@@ -205,7 +221,7 @@ export async function simulate(
   const result = computeQuote(ctx, {
     hours,
     directCosts,
-    thirdPartyCosts: input.thirdPartyCosts,
+    thirdPartyCosts: (input.thirdPartyCosts ?? 0) + includedExternalCost,
     discount: input.discount,
     selectedTier: (input.selectedTier ?? "recomendado") as PriceTier,
     components: resolvedComponents,

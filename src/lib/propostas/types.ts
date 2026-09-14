@@ -43,7 +43,7 @@ export interface ProposalDeliverable {
 }
 
 export interface ProposalItem {
-  kind: "service" | "combo";
+  kind: "service" | "combo" | "addon";
   refId: string;
   name: string;
   price: number;
@@ -56,6 +56,24 @@ export interface ProposalItem {
   billingType?: "RECURRING" | "ONE_TIME";
   setupPrice?: number | null;
   deliverables?: ProposalDeliverable[];
+  /** Recursos incluídos na linha, sem custo ou margem internos. */
+  includedAddons?: ProposalAddonSnapshot[];
+  externalAddonId?: string;
+  featureKey?: string;
+  sourceType?: "SERVICE" | "COMBO" | "DIRECT";
+  sourceId?: string;
+  saleBillingPeriod?: "MONTHLY" | "YEARLY" | "ONE_TIME";
+}
+
+export interface ProposalAddonSnapshot {
+  externalAddonId: string;
+  commercialName: string;
+  featureKey: string;
+  sourceType: "SERVICE" | "COMBO" | "DIRECT";
+  sourceId: string;
+  saleMode: "INCLUDED" | "OPTIONAL";
+  quantity: number;
+  saleBillingPeriod: "MONTHLY" | "YEARLY" | "ONE_TIME";
 }
 
 /** Também aceita propostas antigas que só gravaram a recorrência no snapshot. */

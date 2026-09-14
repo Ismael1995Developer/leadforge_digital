@@ -58,6 +58,12 @@ prévio — a única peça reaproveitável para o vínculo cliente↔site era me
   `/api/heartbeat` (health). A API é bem mais ampla (sessions, revenue/*,
   reports, replays, segments) — só o subconjunto usado pelo dashboard atual
   foi integrado (ver [Roadmap](#roadmap)).
+- **Contrato v3.3.1 confirmado no código upstream:** `stats` devolve valores
+  escalares; os tipos de métricas são `path`, `utmSource`, `utmMedium` e
+  `utmCampaign`. O adapter traduz os nomes internos legados. O endpoint de
+  website também usa HTTP 401 quando o token é válido, mas o usuário não pode
+  ver aquela seção; por isso os logs distinguem `LOGIN`, `STATS`, `METRICS` e
+  `TOKEN_REFRESH`, sem registrar token ou credenciais.
 - **Tracking script:** `data-website-id`, `data-host-url`,
   `data-auto-track`/`data-auto-pageview`, `data-domains`,
   `data-do-not-track`, `data-exclude-search`, `data-exclude-hash`,
@@ -97,7 +103,8 @@ src/lib/analytics/
   types.ts        — AnalyticsProvider (contrato), AnalyticsSummary,
                      AnalyticsMetricRow, AnalyticsProviderUnavailableError
   umami-provider.ts — UmamiAnalyticsProvider (login+cache de token, timeout
-                     de 8s, 1 retry sob 401, nunca vaza corpo de erro)
+                     de 8s, login concorrente compartilhado, 1 retry sob 401,
+                     nunca vaza corpo de erro)
   cache.ts        — withCache(key, ttlMs, compute) — TTL de 5min em memória
   validation.ts   — analyticsPeriodQuerySchema (Zod)
   repository.ts   — getAnalyticsDashboard(clientId, period): resolve
@@ -112,6 +119,10 @@ src/components/panel/campanhas/AnalyticsView.tsx
   6ª aba de Tráfego — resumo, série, páginas, referrers, UTM, dispositivos,
   navegadores/SO, países, eventos. Sem site vinculado: aponta pra aba
   "Integrações" do cliente (reaproveitada, não duplicada — ver Fase 0).
+
+O card do Umami na ficha do cliente separa `Configurado` de `Conectado` e
+oferece **Testar conexão**. Esse teste usa somente o website id já persistido em
+`ClientIntegration`; o navegador não envia nem escolhe um id para a consulta.
 
 Alterações em arquivos existentes (todas aditivas):
   prisma/schema.prisma          — +1 valor no enum IntegrationPlatform (UMAMI)

@@ -41,7 +41,7 @@ const dealIdField = z.preprocess(
  * texto ajustado); omitidos, o backend usa o valor do catálogo.
  */
 const proposalItemLineSchema = z.object({
-  kind: z.enum(["service", "combo"]),
+  kind: z.enum(["service", "combo", "addon"]),
   refId: z.string().trim().min(1).max(40),
   quantity: z.coerce.number().int().min(1).max(999).optional(),
   price: z.preprocess(

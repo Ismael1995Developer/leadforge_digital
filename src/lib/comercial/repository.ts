@@ -23,6 +23,12 @@ import {
   type ComboPricingItem,
   type ComboDiscountType as PricingDiscountType,
 } from "@/lib/precifica/combo-pricing";
+import {
+  resolveActiveExternalAddonLinks,
+  toExternalAddonLinkDTO,
+} from "@/lib/external-addons/repository";
+import { calculateExternalAddonPricing } from "@/lib/external-addons/pricing";
+import type { ExternalAddonLinkInput } from "@/lib/external-addons/types";
 import type {
   ServiceDTO,
   ServiceComponentDTO,
@@ -76,10 +82,22 @@ function toAddonDTO(a: ServiceAddon): ServiceAddonDTO {
 type ServiceWithChildren = Service & {
   components?: ServiceComponent[];
   addons?: ServiceAddon[];
+  externalAddons?: ExternalLinkWithAddon[];
+};
+
+type ExternalLinkWithAddon = {
+  externalAddonId: string;
+  saleMode: "INCLUDED" | "OPTIONAL";
+  quantity: Prisma.Decimal;
+  externalAddon: {
+    commercialName: string;
+    featureKey: string;
+    active: boolean;
+  };
 };
 
 export function toServiceDTO(s: ServiceWithChildren): ServiceDTO {
-  const { components, addons, ...rest } = s;
+  const { components, addons, externalAddons, ...rest } = s;
   return {
     ...rest,
     minPrice: dec(s.minPrice),
@@ -98,6 +116,9 @@ export function toServiceDTO(s: ServiceWithChildren): ServiceDTO {
     deletedAt: s.deletedAt ? s.deletedAt.toISOString() : null,
     ...(components ? { components: components.map(toComponentDTO) } : {}),
     ...(addons ? { addons: addons.map(toAddonDTO) } : {}),
+    ...(externalAddons
+      ? { externalAddons: externalAddons.map(toExternalAddonLinkDTO) }
+      : {}),
   };
 }
 
@@ -106,6 +127,7 @@ type ComboWithServices = Combo & {
     quantity: number;
     service: { id: string; name: string };
   }[];
+  externalAddons: ExternalLinkWithAddon[];
 };
 
 export function toComboDTO(c: ComboWithServices): ComboDTO {
@@ -121,6 +143,7 @@ export function toComboDTO(c: ComboWithServices): ComboDTO {
       name: cs.service.name,
       quantity: cs.quantity,
     })),
+    externalAddons: c.externalAddons.map(toExternalAddonLinkDTO),
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
     deletedAt: c.deletedAt ? c.deletedAt.toISOString() : null,
@@ -129,6 +152,13 @@ export function toComboDTO(c: ComboWithServices): ComboDTO {
 
 const comboInclude = {
   services: { include: { service: { select: { id: true, name: true } } } },
+  externalAddons: {
+    include: {
+      externalAddon: {
+        select: { commercialName: true, featureKey: true, active: true },
+      },
+    },
+  },
 } satisfies Prisma.ComboInclude;
 
 /**
@@ -187,10 +217,17 @@ function deriveServiceType(
 }
 
 function toServiceData(input: ServiceCreateInput | ServiceUpdateInput) {
-  // components/addons são relações (tratadas à parte); checklist vira Json.
-  const { checklist, components: _c, addons: _a, ...rest } = input;
+  // Relações são tratadas à parte; checklist vira Json.
+  const {
+    checklist,
+    components: _c,
+    addons: _a,
+    externalAddons: _externalAddons,
+    ...rest
+  } = input;
   void _c;
   void _a;
+  void _externalAddons;
   const type = deriveServiceType(input.nature, input.recurrence);
   return {
     ...rest,
@@ -296,6 +333,13 @@ export async function getService(id: string): Promise<ServiceDTO | null> {
     include: {
       components: { orderBy: { position: "asc" } },
       addons: { orderBy: { position: "asc" } },
+      externalAddons: {
+        include: {
+          externalAddon: {
+            select: { commercialName: true, featureKey: true, active: true },
+          },
+        },
+      },
     },
   });
   return s ? toServiceDTO(s) : null;
@@ -313,6 +357,7 @@ export async function getService(id: string): Promise<ServiceDTO | null> {
  */
 async function resolvePricesIfMissing(
   input: ServiceCreateInput,
+  space: string,
 ): Promise<ServiceCreateInput> {
   const hasExplicitPrice =
     input.minPrice != null ||
@@ -323,20 +368,24 @@ async function resolvePricesIfMissing(
   if (hasExplicitPrice || !hasCalcInput) return input;
 
   try {
-    const result = await simulate({
-      hours: input.defaultHours,
-      technicalAreaId: input.technicalAreaId,
-      complexityId: input.complexityId,
-      slaId: input.slaId,
-      directCosts: input.directCosts,
-      components: input.components?.map((c) => ({
-        kind: c.kind,
-        hours: c.hours,
-        unitPrice: c.unitPrice,
-        quantity: c.defaultQuantity,
-        technicalAreaId: c.technicalAreaId,
-      })),
-    });
+    const result = await simulate(
+      {
+        hours: input.defaultHours,
+        technicalAreaId: input.technicalAreaId,
+        complexityId: input.complexityId,
+        slaId: input.slaId,
+        directCosts: input.directCosts,
+        components: input.components?.map((c) => ({
+          kind: c.kind,
+          hours: c.hours,
+          unitPrice: c.unitPrice,
+          quantity: c.defaultQuantity,
+          technicalAreaId: c.technicalAreaId,
+        })),
+        externalAddons: input.externalAddons,
+      },
+      space,
+    );
     return {
       ...input,
       minPrice: result.prices.minimo,
@@ -353,7 +402,11 @@ export async function createService(
   userId?: string,
 ): Promise<ServiceDTO> {
   const space = await getActiveSpaceId();
-  const resolvedInput = await resolvePricesIfMissing(input);
+  const externalAddons = await resolveActiveExternalAddonLinks(
+    input.externalAddons,
+    space,
+  );
+  const resolvedInput = await resolvePricesIfMissing(input, space);
   const s = await prisma.service.create({
     data: {
       ...(toServiceData(resolvedInput) as Prisma.ServiceUncheckedCreateInput),
@@ -365,6 +418,19 @@ export async function createService(
         : {}),
       ...(resolvedInput.addons && resolvedInput.addons.length > 0
         ? { addons: { create: addonRows(resolvedInput.addons) } }
+        : {}),
+      ...(externalAddons.length > 0
+        ? {
+            externalAddons: {
+              create: externalAddons.map((link) => ({
+                tenantId: TENANT_ID,
+                space,
+                externalAddonId: link.externalAddonId,
+                saleMode: link.saleMode,
+                quantity: link.quantity ?? 1,
+              })),
+            },
+          }
         : {}),
     },
   });
@@ -410,8 +476,17 @@ export async function updateService(
   input: ServiceUpdateInput,
   userId?: string,
 ): Promise<ServiceDTO> {
+  const space = await getActiveSpaceId();
   const existing = await getService(id);
   if (!existing) throw new NotFoundError("Serviço não encontrado");
+  const externalAddons =
+    input.externalAddons === undefined
+      ? undefined
+      : await resolveActiveExternalAddonLinks(
+          input.externalAddons,
+          space,
+          existing.externalAddons?.map((link) => link.externalAddonId) ?? [],
+        );
 
   await prisma.$transaction(async (tx) => {
     await tx.service.update({
@@ -438,6 +513,21 @@ export async function updateService(
         });
       }
     }
+    if (externalAddons !== undefined) {
+      await tx.serviceExternalAddon.deleteMany({ where: { serviceId: id } });
+      if (externalAddons.length > 0) {
+        await tx.serviceExternalAddon.createMany({
+          data: externalAddons.map((link) => ({
+            tenantId: TENANT_ID,
+            space,
+            serviceId: id,
+            externalAddonId: link.externalAddonId,
+            saleMode: link.saleMode,
+            quantity: link.quantity ?? 1,
+          })),
+        });
+      }
+    }
   });
 
   const dto = (await getService(id))!;
@@ -460,6 +550,7 @@ export interface ComboSimulationInput {
   items: { serviceId: string; quantity: number }[];
   discountType?: PricingDiscountType;
   discountValue?: number;
+  externalAddons?: ExternalAddonLinkInput[];
 }
 
 export interface ComboSimulationResult {
@@ -518,7 +609,44 @@ export async function simulateCombo(
     input.discountType && input.discountType !== "NONE" && input.discountValue
       ? { type: input.discountType, value: input.discountValue }
       : undefined;
-  const pricing = computeComboPricing(pricingItems, discount);
+  const addonLinks = await resolveActiveExternalAddonLinks(
+    input.externalAddons,
+    space,
+  );
+  const includedLinks = addonLinks.filter(
+    (link) => link.saleMode === "INCLUDED",
+  );
+  const addons = includedLinks.length
+    ? await prisma.externalAddon.findMany({
+        where: {
+          id: { in: includedLinks.map((link) => link.externalAddonId) },
+          tenantId: TENANT_ID,
+          space,
+          active: true,
+        },
+      })
+    : [];
+  const addonById = new Map(addons.map((addon) => [addon.id, addon]));
+  const externalPricing = includedLinks.flatMap((link) => {
+    const addon = addonById.get(link.externalAddonId);
+    if (!addon) return [];
+    const calculated = calculateExternalAddonPricing({
+      costAmount: Number(addon.costAmount),
+      exchangeRateToBRL: Number(addon.exchangeRateToBRL),
+      targetMarginPercent: Number(addon.targetMarginPercent),
+      manualSalePrice:
+        addon.manualSalePrice == null ? null : Number(addon.manualSalePrice),
+    });
+    return [
+      {
+        costBRL: calculated.costBRL,
+        salePrice: calculated.salePrice,
+        saleBillingPeriod: addon.saleBillingPeriod,
+        quantity: link.quantity ?? 1,
+      },
+    ];
+  });
+  const pricing = computeComboPricing(pricingItems, discount, externalPricing);
 
   const components =
     serviceIds.length > 0
@@ -546,6 +674,7 @@ export async function simulateCombo(
  */
 async function computeAutoPrice(
   items: { serviceId: string; quantity: number }[],
+  externalAddons: ExternalAddonLinkInput[],
   autoPricing: boolean,
   discountType?: PricingDiscountType,
   discountValue?: number,
@@ -555,9 +684,12 @@ async function computeAutoPrice(
   premiumPrice: number;
   setupPrice: number;
 } | null> {
-  if (!autoPricing || items.length === 0) return null;
+  if (!autoPricing || (items.length === 0 && externalAddons.length === 0)) {
+    return null;
+  }
   const { pricing } = await simulateCombo({
     items,
+    externalAddons,
     discountType,
     discountValue,
   });
@@ -570,10 +702,16 @@ async function computeAutoPrice(
 }
 
 function toComboData(input: ComboCreateInput | ComboUpdateInput) {
-  // serviceIds/items são tratados à parte (tabela de junção).
-  const { serviceIds: _ids, items: _items, ...rest } = input;
+  // Relações são tratadas à parte (tabelas de junção).
+  const {
+    serviceIds: _ids,
+    items: _items,
+    externalAddons: _externalAddons,
+    ...rest
+  } = input;
   void _ids;
   void _items;
+  void _externalAddons;
   return rest;
 }
 
@@ -630,9 +768,14 @@ export async function createCombo(
   userId?: string,
 ): Promise<ComboDTO> {
   const space = await getActiveSpaceId();
+  const externalAddons = await resolveActiveExternalAddonLinks(
+    input.externalAddons,
+    space,
+  );
   const items = await resolveComboItems(input, space);
   const autoPrice = await computeAutoPrice(
     items.map((i) => ({ serviceId: i.serviceId, quantity: i.quantity })),
+    externalAddons,
     input.autoPricing ?? true,
     input.discountType,
     input.discountValue,
@@ -651,6 +794,19 @@ export async function createCombo(
           limits: i.limits,
         })),
       },
+      ...(externalAddons.length > 0
+        ? {
+            externalAddons: {
+              create: externalAddons.map((link) => ({
+                tenantId: TENANT_ID,
+                space,
+                externalAddonId: link.externalAddonId,
+                saleMode: link.saleMode,
+                quantity: link.quantity ?? 1,
+              })),
+            },
+          }
+        : {}),
     },
     include: comboInclude,
   });
@@ -664,6 +820,14 @@ export async function updateCombo(
   const space = await getActiveSpaceId();
   const existing = await getCombo(id);
   if (!existing) throw new NotFoundError("Combo não encontrado");
+  const externalAddons =
+    input.externalAddons === undefined
+      ? undefined
+      : await resolveActiveExternalAddonLinks(
+          input.externalAddons,
+          space,
+          existing.externalAddons.map((link) => link.externalAddonId),
+        );
 
   // Quando serviceIds ou items vêm definidos, substitui o conjunto de serviços.
   const replaceServices =
@@ -675,8 +839,16 @@ export async function updateCombo(
         serviceId: s.id,
         quantity: s.quantity,
       }));
+  const effectiveExternalAddons =
+    externalAddons ??
+    existing.externalAddons.map((link) => ({
+      externalAddonId: link.externalAddonId,
+      saleMode: link.saleMode,
+      quantity: link.quantity,
+    }));
   const autoPrice = await computeAutoPrice(
     effectiveItems,
+    effectiveExternalAddons,
     input.autoPricing ?? existing.autoPricing,
     input.discountType ?? existing.discountType,
     input.discountValue ?? existing.discountValue ?? undefined,
@@ -699,6 +871,21 @@ export async function updateCombo(
             serviceId: i.serviceId,
             quantity: i.quantity,
             limits: i.limits,
+          })),
+        });
+      }
+    }
+    if (externalAddons !== undefined) {
+      await tx.comboExternalAddon.deleteMany({ where: { comboId: id } });
+      if (externalAddons.length > 0) {
+        await tx.comboExternalAddon.createMany({
+          data: externalAddons.map((link) => ({
+            tenantId: TENANT_ID,
+            space,
+            comboId: id,
+            externalAddonId: link.externalAddonId,
+            saleMode: link.saleMode,
+            quantity: link.quantity ?? 1,
           })),
         });
       }

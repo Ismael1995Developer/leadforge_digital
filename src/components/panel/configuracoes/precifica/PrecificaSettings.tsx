@@ -1,17 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { SlidersHorizontal, Timer, Blocks } from "lucide-react";
+import { SlidersHorizontal, Timer, Blocks, CloudCog } from "lucide-react";
 import { ParametrosTab } from "./ParametrosTab";
 import { SlaTab } from "./SlaTab";
 import { ModelosComponenteTab } from "./ModelosComponenteTab";
+import { ExternalAddonsTab } from "./ExternalAddonsTab";
 
-type Tab = "parametros" | "sla" | "componentes";
+type Tab = "parametros" | "sla" | "componentes" | "custos-externos";
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "parametros", label: "Parâmetros", icon: SlidersHorizontal },
   { id: "sla", label: "SLA", icon: Timer },
   { id: "componentes", label: "Modelos de componente", icon: Blocks },
+  { id: "custos-externos", label: "Custos externos", icon: CloudCog },
 ];
 
 /**
@@ -51,8 +53,10 @@ export function PrecificaSettings() {
         <ParametrosTab />
       ) : tab === "sla" ? (
         <SlaTab />
-      ) : (
+      ) : tab === "componentes" ? (
         <ModelosComponenteTab />
+      ) : (
+        <ExternalAddonsTab />
       )}
     </div>
   );

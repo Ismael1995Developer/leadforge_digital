@@ -46,6 +46,11 @@ import { createInvoice } from "@/lib/financeiro/repository";
 import { createTask, updateTask } from "@/lib/tarefas/repository";
 import { listActivityTemplates } from "@/lib/comercial/atividades";
 import { createContractedService } from "@/lib/clientes/servicos-contratados";
+import {
+  extractExternalAddonSnapshots,
+  parseExternalAddonSnapshots,
+  syncContractFeatureEntitlements,
+} from "@/lib/external-addons/entitlements";
 import type { ContractDTO, ContractListFilters } from "./types";
 import type { ContractCreateInput, ContractUpdateInput } from "./validation";
 
@@ -79,6 +84,9 @@ function toContractDTO(c: ContractWithClient): ContractDTO {
       : null,
     renewalAdjustmentPct:
       c.renewalAdjustmentPct == null ? null : Number(c.renewalAdjustmentPct),
+    externalAddonsSnapshot: parseExternalAddonSnapshots(
+      c.externalAddonsSnapshot,
+    ),
     clientName: c.client?.companyName ?? null,
     clientWhatsapp: c.client?.whatsapp ?? null,
     clientEmail: c.client?.email ?? null,
@@ -101,7 +109,7 @@ async function resolveServiceIds(items: ProposalItem[]): Promise<string[]> {
   const comboIds: string[] = [];
   for (const item of items) {
     if (item.kind === "service") serviceIds.add(item.refId);
-    else comboIds.push(item.refId);
+    else if (item.kind === "combo") comboIds.push(item.refId);
   }
   if (comboIds.length) {
     const comboServices = await prisma.comboService.findMany({
@@ -434,6 +442,9 @@ export async function createContractWithOutcome(
           : proposal.total,
         content,
         renewalAdjustmentPct: input.renewalAdjustmentPct ?? null,
+        externalAddonsSnapshot: extractExternalAddonSnapshots(
+          proposal.items,
+        ) as unknown as Prisma.InputJsonValue,
         // Prazo de assinatura conta da geração (§ fluxo comercial): o
         // contrato nasce já com a data limite, e é ela que a rotina de
         // expiração lê.
@@ -996,6 +1007,10 @@ export async function releaseBillingForSignedContract(
     spaceOverride ?? (isSpaceId(contract.space) ? contract.space : "marketing");
   if (!contract.proposalId) return;
 
+  // Entitlement e derivado do snapshot congelado do contrato. A rotina e
+  // idempotente e tambem cobre reprocessamento manual da liberacao.
+  await syncContractFeatureEntitlements(contract.id, space);
+
   await completeProposalAfterSignature(contract.proposalId, space, userId);
   const created = await syncInvoicesForSignedContract(
     contract.proposalId,
@@ -1061,10 +1076,22 @@ export async function cancelContract(
     opts.spaceOverride ??
     (isSpaceId(existing.space) ? existing.space : "marketing");
 
-  const c = await prisma.contract.update({
-    where: { id },
-    data: { status: target },
-    include: includeClient,
+  const c = await prisma.$transaction(async (tx) => {
+    const cancelled = await tx.contract.update({
+      where: { id },
+      data: { status: target },
+      include: includeClient,
+    });
+    await tx.clientFeatureEntitlement.updateMany({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        contractId: id,
+        active: true,
+      },
+      data: { active: false, endedAt: new Date() },
+    });
+    return cancelled;
   });
   const contract = toContractDTO(c);
 

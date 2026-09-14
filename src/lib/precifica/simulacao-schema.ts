@@ -27,6 +27,12 @@ const componentInputSchema = z.object({
   technicalAreaId: z.string().optional(),
 });
 
+const externalAddonInputSchema = z.object({
+  externalAddonId: z.string().min(1),
+  saleMode: z.enum(["INCLUDED", "OPTIONAL"]),
+  quantity: num.pipe(z.number().positive()).optional(),
+});
+
 /** Body da simulação. Pode partir de um serviço (herda defaults) ou manual. */
 export const simulationSchema = z.object({
   serviceId: z.string().optional(),
@@ -41,6 +47,7 @@ export const simulationSchema = z.object({
   selectedTier: z.enum(["minimo", "recomendado", "premium"]).optional(),
   requestedDays: num.pipe(z.number().int().nonnegative()).optional(),
   components: z.array(componentInputSchema).optional(),
+  externalAddons: z.array(externalAddonInputSchema).optional(),
   traffic: z
     .object({
       modalidade: z.enum(["fixa", "hibrida"]),

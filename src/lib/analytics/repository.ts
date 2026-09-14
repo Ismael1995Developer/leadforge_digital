@@ -46,31 +46,67 @@ export function __resetAnalyticsProviderForTests(): void {
   provider = new UmamiAnalyticsProvider();
 }
 
-async function findIntegrationRow(clientId: string) {
+async function findIntegrationContext(clientId: string) {
   const tenantId = await getCurrentTenantId();
   const space = await getActiveSpaceId();
-  return prisma.clientIntegration.findFirst({
-    where: {
-      clientId,
-      tenantId,
-      space,
-      platform: "UMAMI",
-      deletedAt: null,
-    },
-  });
+  const [row, entitlement] = await Promise.all([
+    prisma.clientIntegration.findFirst({
+      where: {
+        clientId,
+        tenantId,
+        space,
+        platform: "UMAMI",
+        deletedAt: null,
+      },
+    }),
+    prisma.clientFeatureEntitlement.findFirst({
+      where: {
+        clientId,
+        tenantId,
+        space,
+        featureKey: "analytics.traffic",
+        active: true,
+        contract: { status: "SIGNED", deletedAt: null },
+      },
+      select: { id: true },
+    }),
+  ]);
+  return {
+    row,
+    commercialAccess: entitlement
+      ? ("ACTIVE" as const)
+      : row
+        ? ("LEGACY" as const)
+        : ("NONE" as const),
+  };
 }
 
 async function markSyncResult(
-  clientId: string,
+  integration: {
+    id: string;
+    tenantId: string;
+    space: string;
+    clientId: string;
+  },
   ok: boolean,
   errorMessage?: string,
 ): Promise<void> {
   try {
     await prisma.clientIntegration.updateMany({
-      where: { clientId, platform: "UMAMI" },
+      where: {
+        id: integration.id,
+        tenantId: integration.tenantId,
+        space: integration.space,
+        clientId: integration.clientId,
+        platform: "UMAMI",
+        status: { not: "DISABLED" },
+      },
       data: ok
-        ? { lastSyncAt: new Date(), lastError: null }
-        : { lastError: (errorMessage ?? "Erro desconhecido").slice(0, 500) },
+        ? { status: "CONNECTED", lastSyncAt: new Date(), lastError: null }
+        : {
+            status: "ERROR",
+            lastError: (errorMessage ?? "Erro desconhecido").slice(0, 500),
+          },
     });
   } catch {
     // Nunca deixa a gravação de status derrubar a resposta do dashboard.
@@ -82,6 +118,7 @@ async function markSyncResult(
 // ---------------------------------------------------------------------------
 
 export interface AnalyticsDashboardDTO {
+  configured: boolean;
   connected: boolean;
   available: boolean;
   domain: string | null;
@@ -98,9 +135,26 @@ export interface AnalyticsDashboardDTO {
   /** Mensagem curta e segura pra mostrar na UI quando `available: false` —
    *  nunca stack trace, nunca detalhe interno do provedor. */
   unavailableReason: string | null;
+  /** LEGACY preserva integrações Umami anteriores ao catálogo comercial. */
+  commercialAccess: "ACTIVE" | "LEGACY" | "NONE";
+  connectionStatus:
+    | "NOT_CONFIGURED"
+    | "CONFIGURED"
+    | "CONNECTED"
+    | "AUTH_ERROR"
+    | "FORBIDDEN"
+    | "NOT_FOUND"
+    | "UNAVAILABLE";
 }
 
-const EMPTY_DASHBOARD: Omit<AnalyticsDashboardDTO, "connected" | "domain"> = {
+const EMPTY_DASHBOARD: Omit<
+  AnalyticsDashboardDTO,
+  | "configured"
+  | "connected"
+  | "domain"
+  | "commercialAccess"
+  | "connectionStatus"
+> = {
   available: false,
   summary: null,
   series: [],
@@ -115,21 +169,69 @@ const EMPTY_DASHBOARD: Omit<AnalyticsDashboardDTO, "connected" | "domain"> = {
   unavailableReason: null,
 };
 
+function statusFromError(
+  error: unknown,
+): AnalyticsDashboardDTO["connectionStatus"] {
+  if (!(error instanceof AnalyticsProviderUnavailableError)) {
+    return "UNAVAILABLE";
+  }
+  if (error.code === "AUTHENTICATION") return "AUTH_ERROR";
+  if (error.code === "AUTHORIZATION") return "FORBIDDEN";
+  if (error.code === "NOT_FOUND") return "NOT_FOUND";
+  return "UNAVAILABLE";
+}
+
+export interface AnalyticsConnectionTestDTO {
+  ok: boolean;
+  status: AnalyticsDashboardDTO["connectionStatus"];
+  message: string;
+}
+
+export async function testAnalyticsConnection(
+  clientId: string,
+): Promise<AnalyticsConnectionTestDTO> {
+  const { row } = await findIntegrationContext(clientId);
+  if (!row?.externalId || row.status === "DISABLED") {
+    return {
+      ok: false,
+      status: row?.externalId ? "CONFIGURED" : "NOT_CONFIGURED",
+      message: row?.externalId
+        ? "Ative a integração antes de testar."
+        : "Configure o website id antes de testar.",
+    };
+  }
+
+  try {
+    await provider.testConnection(row.externalId);
+    await markSyncResult(row, true);
+    return { ok: true, status: "CONNECTED", message: "Conexão válida." };
+  } catch (error) {
+    const message =
+      error instanceof AnalyticsProviderUnavailableError
+        ? error.message
+        : "Umami indisponível no momento.";
+    await markSyncResult(row, false, message);
+    return { ok: false, status: statusFromError(error), message };
+  }
+}
+
 export async function getAnalyticsDashboard(
   clientId: string,
   period: AnalyticsPeriod,
 ): Promise<AnalyticsDashboardDTO> {
-  const row = await findIntegrationRow(clientId);
+  const { row, commercialAccess } = await findIntegrationContext(clientId);
   if (!row || row.status === "DISABLED" || !row.externalId) {
-    return { connected: false, domain: null, ...EMPTY_DASHBOARD };
+    return {
+      configured: Boolean(row?.externalId),
+      connected: false,
+      domain: null,
+      commercialAccess,
+      connectionStatus: row?.externalId ? "CONFIGURED" : "NOT_CONFIGURED",
+      ...EMPTY_DASHBOARD,
+    };
   }
   const domain = row.externalName;
   const externalId = row.externalId;
-  // Inclui tenantId+space+clientId (não só externalId) de propósito: o
-  // externalId é um valor livre digitado na ficha de Integrações, sem
-  // garantia de unicidade entre tenants — sem esse prefixo, dois tenants
-  // configurados (por engano ou não) com o mesmo website id do Umami
-  // compartilhariam a mesma entrada de cache.
   // Inclui tenantId+space+clientId (não só externalId) de propósito: o
   // externalId é um valor livre digitado na ficha de Integrações, sem
   // garantia de unicidade entre tenants — sem esse prefixo, dois tenants
@@ -182,9 +284,10 @@ export async function getAnalyticsDashboard(
       ),
     ]);
 
-    await markSyncResult(clientId, true);
+    await markSyncResult(row, true);
 
     return {
+      configured: true,
       connected: true,
       available: true,
       domain,
@@ -199,6 +302,8 @@ export async function getAnalyticsDashboard(
       countries,
       events,
       unavailableReason: null,
+      commercialAccess,
+      connectionStatus: "CONNECTED",
     };
   } catch (err) {
     const message =
@@ -210,13 +315,16 @@ export async function getAnalyticsDashboard(
       action: "dashboard-degraded",
       message: `Dashboard de analytics indisponível para client ${clientId}: ${message}`,
     });
-    await markSyncResult(clientId, false, message);
+    await markSyncResult(row, false, message);
 
     return {
-      connected: true,
+      configured: true,
+      connected: false,
       domain,
       ...EMPTY_DASHBOARD,
       unavailableReason: message,
+      commercialAccess,
+      connectionStatus: statusFromError(err),
     };
   }
 }

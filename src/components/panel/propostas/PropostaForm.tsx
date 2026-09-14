@@ -130,7 +130,7 @@ const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
  *  linhas diferentes — cada uma vira um item independente da proposta). */
 interface ItemLine {
   key: string;
-  kind: "service" | "combo";
+  kind: "service" | "combo" | "addon";
   refId: string;
   description: string;
   quantity: number;
@@ -192,6 +192,7 @@ export function PropostaForm({
   const [deals, setDeals] = useState<DealDTO[]>([]);
   const [services, setServices] = useState<Pickable[]>([]);
   const [combos, setCombos] = useState<Pickable[]>([]);
+  const [addons, setAddons] = useState<Pickable[]>([]);
   // Serviços da proposta (Fase 9: repetível — antes só 1 serviço OU 1 combo
   // no total). Todos os itens existentes entram aqui na edição (antes só o
   // primeiro item populava o form; os demais eram descartados ao salvar).
@@ -300,16 +301,41 @@ export function PropostaForm({
           ),
       )
       .catch(() => {});
+    fetch("/api/painel/external-addons/options")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) =>
+        setAddons(
+          (j?.addons ?? []).map(
+            (addon: {
+              id: string;
+              commercialName: string;
+              salePrice: number;
+              saleBillingPeriod: string;
+            }) => ({
+              id: addon.id,
+              name: addon.commercialName,
+              price: addon.salePrice,
+              type:
+                addon.saleBillingPeriod === "ONE_TIME"
+                  ? "ONE_TIME"
+                  : "RECURRING",
+            }),
+          ),
+        ),
+      )
+      .catch(() => {});
     // Roda só uma vez, ao montar (dropdown de cliente/serviço/combo não
     // muda durante a sessão do modal); ignora exhaustive-deps de propósito.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const findCatalogItem = (
-    kind: "service" | "combo",
+    kind: "service" | "combo" | "addon",
     refId: string,
   ): Pickable | undefined =>
-    (kind === "combo" ? combos : services).find((x) => x.id === refId);
+    (kind === "combo" ? combos : kind === "addon" ? addons : services).find(
+      (x) => x.id === refId,
+    );
 
   const updateLine = (key: string, patch: Partial<ItemLine>) => {
     setLines((prev) =>
@@ -322,7 +348,10 @@ export function PropostaForm({
       updateLine(key, { kind: "service", refId: "" });
       return;
     }
-    const [kind, refId] = value.split(":") as ["service" | "combo", string];
+    const [kind, refId] = value.split(":") as [
+      "service" | "combo" | "addon",
+      string,
+    ];
     const found = findCatalogItem(kind, refId);
     updateLine(key, {
       kind,
@@ -709,6 +738,22 @@ export function PropostaForm({
                         >
                           {s.name}
                           {s.price > 0 ? ` — ${brl.format(s.price)}` : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {addons.length > 0 && (
+                    <optgroup label="Add-ons opcionais">
+                      {addons.map((addon) => (
+                        <option
+                          key={addon.id}
+                          value={`addon:${addon.id}`}
+                          className="bg-navy-950"
+                        >
+                          {addon.name}
+                          {addon.price > 0
+                            ? ` — ${brl.format(addon.price)}`
+                            : ""}
                         </option>
                       ))}
                     </optgroup>

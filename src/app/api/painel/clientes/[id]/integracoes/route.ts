@@ -13,7 +13,11 @@ import {
   upsertIntegration,
   deleteIntegration,
 } from "@/lib/integracoes/repository";
-import { integrationUpsertSchema } from "@/lib/integracoes/validation";
+import {
+  integrationConnectionTestSchema,
+  integrationUpsertSchema,
+} from "@/lib/integracoes/validation";
+import { testAnalyticsConnection } from "@/lib/analytics/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,6 +51,23 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
     const integration = await upsertIntegration(id, parsed.data);
     return NextResponse.json({ integration });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(req: NextRequest, { params }: Params) {
+  try {
+    await requireAuth();
+    const { id } = await params;
+    const parsed = integrationConnectionTestSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
+    }
+
+    const result = await testAnalyticsConnection(id);
+    const integrations = await listIntegrations(id);
+    return NextResponse.json({ result, integrations });
   } catch (error) {
     return handleApiError(error);
   }

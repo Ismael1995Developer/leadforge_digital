@@ -102,6 +102,14 @@ export function ProposalPreview({
   // várias linhas (Fase 9) trocam pro layout de lista + resumo mais abaixo.
   const singleItem = items.length === 1 ? items[0] : null;
   const allDeliverables = items.flatMap((i) => i.deliverables ?? []);
+  const includedAddons = items
+    .flatMap((item) => item.includedAddons ?? [])
+    .filter(
+      (addon, index, all) =>
+        all.findIndex(
+          (candidate) => candidate.featureKey === addon.featureKey,
+        ) === index,
+    );
   const deliverables = allDeliverables.length
     ? allDeliverables
     : defaultDeliverables;
@@ -319,6 +327,20 @@ export function ProposalPreview({
                         ))}
                       </ul>
                     </>
+                  )}
+                  {includedAddons.length > 0 && (
+                    <div className="mt-4 border-t border-blue-100 pt-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">
+                        Inclui
+                      </p>
+                      <ul className="mt-2 space-y-1 text-sm text-slate-600">
+                        {includedAddons.map((addon) => (
+                          <li key={addon.featureKey}>
+                            ✓ {addon.commercialName}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
                 </div>
                 <div className="rounded-xl bg-navy-950 px-5 py-4 text-white">

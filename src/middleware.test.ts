@@ -23,9 +23,15 @@ vi.mock("next-auth", () => ({
   default: vi.fn(() => ({ auth: vi.fn() })),
 }));
 
-import { ticketsWhiteLabelResponse } from "./middleware";
+import {
+  ticketsVanityPathResponse,
+  ticketsWhiteLabelResponse,
+} from "./middleware";
 
 const MYFAMILY_HOST = "chamados.myfamilybrasil.com.br";
+const MAIN_HOST = "leadforgedigital.com.br";
+const WWW_HOST = "www.leadforgedigital.com.br";
+const VANITY = "/ChamadosMyfamilybrasil";
 
 function req(host: string, path: string): NextRequest {
   return new NextRequest(`http://${host}${path}`, {
@@ -129,5 +135,97 @@ describe("ticketsWhiteLabelResponse — domínio white-label de Tickets", () => 
   it("host com porta (ex.: localhost:3000) é normalizado antes de checar a allowlist — devolve null (não está na allowlist)", () => {
     const res = ticketsWhiteLabelResponse(req("localhost:3000", "/dashboard"));
     expect(res).toBeNull();
+  });
+
+  it("domínio MyFamily permite /api/turnstile — sem a site key o widget anti-bot não carregaria NESTE host", () => {
+    const res = ticketsWhiteLabelResponse(req(MYFAMILY_HOST, "/api/turnstile"));
+    expect(res!.status).toBe(200);
+    expect(rewriteTarget(res!)).toBeNull();
+  });
+});
+
+describe("ticketsVanityPathResponse — caminho comercial no domínio principal", () => {
+  it("/ChamadosMyfamilybrasil serve o formulário MyFamily por REWRITE (a URL divulgada continua visível)", () => {
+    const res = ticketsVanityPathResponse(req(MAIN_HOST, VANITY));
+
+    expect(res).not.toBeNull();
+    expect(res!.status).toBeLessThan(300); // nunca redirect
+    const target = rewriteTarget(res!);
+    expect(target).toBeTruthy();
+    expect(new URL(target as string).pathname).toBe("/abrir-chamado/myfamily");
+  });
+
+  it("funciona igual no www — o host não participa da decisão desta regra", () => {
+    const res = ticketsVanityPathResponse(req(WWW_HOST, VANITY));
+    expect(new URL(rewriteTarget(res!) as string).pathname).toBe(
+      "/abrir-chamado/myfamily",
+    );
+  });
+
+  it.each([
+    ["/chamadosmyfamilybrasil", "tudo minúsculo"],
+    ["/CHAMADOSMYFAMILYBRASIL", "tudo maiúsculo"],
+    ["/ChamadosMyFamilyBrasil", "camel case diferente do divulgado"],
+    ["/ChamadosMyfamilybrasil/", "com barra final"],
+  ])(
+    "aceita a grafia %s (%s) sem redirect — redirect com case variável é receita de loop",
+    (path) => {
+      const res = ticketsVanityPathResponse(req(MAIN_HOST, path));
+
+      expect(res).not.toBeNull();
+      expect(res!.status).toBeLessThan(300);
+      // Compara a URL INTEIRA, não só o pathname: o NextURL memoriza a barra
+      // final da origem e a reaplica ao serializar, então um destino
+      // `/abrir-chamado/myfamily/` passaria despercebido olhando só o
+      // pathname — e o Next (trailingSlash: false) não serviria essa rota.
+      expect(rewriteTarget(res!)).toBe(
+        `http://${MAIN_HOST}/abrir-chamado/myfamily`,
+      );
+    },
+  );
+
+  it("preserva a query string na reescrita (utm de campanha não pode sumir)", () => {
+    const res = ticketsVanityPathResponse(
+      req(MAIN_HOST, `${VANITY}?utm_source=cartao`),
+    );
+    expect(rewriteTarget(res!)).toBe(
+      `http://${MAIN_HOST}/abrir-chamado/myfamily?utm_source=cartao`,
+    );
+  });
+
+  it("a rota canônica /abrir-chamado/myfamily continua intacta (esta regra não a toca)", () => {
+    const res = ticketsVanityPathResponse(
+      req(MAIN_HOST, "/abrir-chamado/myfamily"),
+    );
+    expect(res).toBeNull();
+  });
+
+  it("caminho parecido mas diferente não é capturado", () => {
+    expect(
+      ticketsVanityPathResponse(req(MAIN_HOST, "/ChamadosMyfamilybrasil2")),
+    ).toBeNull();
+    expect(
+      ticketsVanityPathResponse(req(MAIN_HOST, "/ChamadosMyfamily")),
+    ).toBeNull();
+    expect(
+      ticketsVanityPathResponse(
+        req(MAIN_HOST, "/ChamadosMyfamilybrasil/extra"),
+      ),
+    ).toBeNull();
+  });
+
+  it("a home NUNCA é capturada — a raiz não é caminho comercial de espaço nenhum", () => {
+    expect(ticketsVanityPathResponse(req(MAIN_HOST, "/"))).toBeNull();
+  });
+
+  it("não interfere em rota privada: /dashboard segue para a guarda de sessão normal", () => {
+    expect(ticketsVanityPathResponse(req(MAIN_HOST, "/dashboard"))).toBeNull();
+  });
+
+  it("no host white-label a regra de HOST decide primeiro e o default-deny continua valendo (404 no caminho comercial)", () => {
+    // Ordem do middleware composto: host, depois path. Lá o formulário já é
+    // servido na raiz, então o caminho comercial não abre porta nova nenhuma.
+    const res = ticketsWhiteLabelResponse(req(MYFAMILY_HOST, VANITY));
+    expect(res!.status).toBe(404);
   });
 });

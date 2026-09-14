@@ -172,6 +172,36 @@ async function attachDealTitles(
   }));
 }
 
+/**
+ * Resolve `ticketCode` em lote — `Task.ticketId` é soft-FK (sem `@relation`,
+ * por decisão explícita do schema, igual a `contractId`/`proposalId`), então
+ * NUNCA pode vir de um `include`. Mesmo formato de `attachDealTitles`,
+ * inclusive no escopo por tenant/space: um `ticketId` inconsistente
+ * apontando pro chamado de outro espaço não pode vazar o código dele no card.
+ *
+ * Traz só o `code` — a PII do solicitante fica no Ticket, e a Task
+ * deliberadamente não a copia (ver lib/tickets/repository.ts).
+ */
+async function attachTicketCodes(
+  tasks: TaskDTO[],
+  tenantId: string,
+  space: string,
+): Promise<TaskDTO[]> {
+  const ticketIds = [
+    ...new Set(tasks.map((t) => t.ticketId).filter(Boolean)),
+  ] as string[];
+  if (ticketIds.length === 0) return tasks;
+  const tickets = await prisma.ticket.findMany({
+    where: { id: { in: ticketIds }, tenantId, space, deletedAt: null },
+    select: { id: true, code: true },
+  });
+  const codeById = new Map(tickets.map((t) => [t.id, t.code]));
+  return tasks.map((t) => ({
+    ...t,
+    ticketCode: t.ticketId ? (codeById.get(t.ticketId) ?? null) : null,
+  }));
+}
+
 /** Converte a entrada validada no shape do Prisma (datas + checklist JSON). */
 function toPrismaData(input: TaskCreateInput | TaskUpdateInput) {
   const { dueDate, nextActionAt, checklist, ...rest } = input;
@@ -426,9 +456,13 @@ export async function getBoard(
     space.board.columns.map((c) => [c.status, [] as TaskDTO[]]),
   ) as TaskBoard;
   // Só agrupa em colunas conhecidas do espaço (status fora do board é ignorado).
-  const enriched = await attachDealTitles(
-    await attachContactNames(
-      await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
+  const enriched = await attachTicketCodes(
+    await attachDealTitles(
+      await attachContactNames(
+        await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
+      ),
+      tenantId,
+      space.id,
     ),
     tenantId,
     space.id,
@@ -448,9 +482,13 @@ export async function getTask(
     include: includeClient,
   });
   if (!t) return null;
-  const [enriched] = await attachDealTitles(
-    await attachContactNames(
-      await attachRoleAndDependencyInfo([toTaskDTO(t)], getSpace(space)),
+  const [enriched] = await attachTicketCodes(
+    await attachDealTitles(
+      await attachContactNames(
+        await attachRoleAndDependencyInfo([toTaskDTO(t)], getSpace(space)),
+      ),
+      tenantId,
+      space,
     ),
     tenantId,
     space,

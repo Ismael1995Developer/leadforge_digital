@@ -28,6 +28,7 @@ import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import { getTicketForm } from "./form-config";
+import { ticketTaskTitle } from "./task-title";
 import type {
   TicketCreatedDTO,
   TicketDetailDTO,
@@ -39,11 +40,6 @@ import type {
 import type { PublicTicketInput, UpdateTicketInput } from "./validation";
 
 const TENANT_ID = "leadforge";
-
-/** Título padrão da Task gerada por um chamado: "[TICKET MF-0001] Assunto". */
-function ticketTaskTitle(ticket: Pick<Ticket, "code" | "subject">): string {
-  return `[TICKET ${ticket.code}] ${ticket.subject ?? "Chamado"}`;
-}
 
 /**
  * Dado de criação da Task 1:1 de um chamado — reaproveita tenant/space/

@@ -28,6 +28,7 @@ import { prisma } from "@/lib/prisma";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { NotFoundError } from "@/lib/api";
 import { createTicket, ensureTicketTask } from "./repository";
+import { getTask } from "@/lib/tarefas/repository";
 import type { PublicTicketInput } from "./validation";
 
 beforeEach(() => {
@@ -246,5 +247,77 @@ describe("ensureTicketTask — idempotência, retry e concorrência (Fase evolu�
     await expect(ensureTicketTask(ticket.id)).rejects.toBeInstanceOf(
       NotFoundError,
     );
+  });
+});
+
+describe("ticketCode chega no DTO da Task — é o que acende o badge CHAMADO", () => {
+  it("task de chamado carrega o código do Ticket (MF-xxxx)", async () => {
+    const { ticket } = await createTicket(minimalInput());
+    createdTicketIds.push(ticket.id);
+    createdTaskIds.push(ticket.taskId as string);
+
+    const task = await getTask(ticket.taskId as string, SPACE);
+
+    expect(task?.ticketId).toBe(ticket.id);
+    expect(task?.ticketCode).toBe(ticket.code);
+  });
+
+  it("task comum (sem chamado) fica com ticketCode null — nunca um código emprestado", async () => {
+    const created = await prisma.task.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        title: `Tarefa comum ${randomUUID()}`,
+        status: "TODO",
+        position: 0,
+      },
+      select: { id: true },
+    });
+    createdTaskIds.push(created.id);
+
+    const task = await getTask(created.id, SPACE);
+
+    expect(task?.ticketId).toBeNull();
+    // Falsy, não estritamente null: quando o lote não tem nenhum chamado, o
+    // helper sai cedo sem tocar no campo (mesma otimização de
+    // attachDealTitles/attachContactNames, que também deixam `undefined`).
+    // O que o card precisa é só que não acenda o badge.
+    expect(task?.ticketCode).toBeFalsy();
+  });
+
+  it("ticketId apontando pra chamado de OUTRO espaço não vaza o código", async () => {
+    // Defesa em profundidade, igual a attachDealTitles: a resolução do código
+    // é escopada por tenant/space, então um vínculo inconsistente vira null em
+    // vez de expor o chamado alheio no card.
+    const { ticket } = await createTicket(minimalInput());
+    createdTicketIds.push(ticket.id);
+    createdTaskIds.push(ticket.taskId as string);
+
+    const intruder = await prisma.task.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: OTHER_SPACE,
+        title: `Tarefa intrusa ${randomUUID()}`,
+        status: "TODO",
+        position: 0,
+      },
+      select: { id: true },
+    });
+    createdTaskIds.push(intruder.id);
+    // O @unique de ticketId impede reaproveitar o mesmo ticket: solta o
+    // original antes de apontar a intrusa pra ele.
+    await prisma.task.update({
+      where: { id: ticket.taskId as string },
+      data: { ticketId: null },
+    });
+    await prisma.task.update({
+      where: { id: intruder.id },
+      data: { ticketId: ticket.id },
+    });
+
+    const task = await getTask(intruder.id, OTHER_SPACE);
+
+    expect(task?.ticketId).toBe(ticket.id);
+    expect(task?.ticketCode).toBeNull();
   });
 });

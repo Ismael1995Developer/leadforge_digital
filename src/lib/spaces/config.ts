@@ -84,6 +84,16 @@ export interface SpaceConfig {
    *  (/abrir-chamado/[espaço] no domínio do LeadForge) continua sendo o
    *  fallback SEMPRE, mesmo quando um domínio próprio está configurado. */
   ticketsCustomDomain?: string;
+  /** Caminho comercial/divulgável do formulário no domínio PRINCIPAL do
+   *  LeadForge (ex.: "/ChamadosMyfamilybrasil"). O middleware reescreve esse
+   *  path pra /abrir-chamado/[espaço] — REWRITE, nunca redirect: a URL
+   *  divulgada continua visível no navegador. Diferente de
+   *  `ticketsCustomDomain`, não depende de DNS nenhum: funciona assim que a
+   *  aplicação sobe. Grafado aqui EXATAMENTE como é divulgado (o casamento
+   *  no middleware é case-insensitive, mas este valor é o canônico exibido e
+   *  copiado no painel). `undefined` = espaço sem caminho comercial; a rota
+   *  /abrir-chamado/[espaço] continua sendo o fallback SEMPRE. */
+  ticketsVanityPath?: string;
   /** Exibe a aba Arquivos (histórico de relatórios de arquivamento gerados pela
    *  retenção de 30 dias). */
   showFiles?: boolean;
@@ -302,6 +312,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showMeetingProjectPlanning: true,
     showTickets: true,
     ticketsCustomDomain: "chamados.myfamilybrasil.com.br",
+    ticketsVanityPath: "/ChamadosMyfamilybrasil",
     showFiles: true,
     showMeetings: true,
     showReports: true,
@@ -434,6 +445,37 @@ export const TICKETS_WHITE_LABEL_HOSTS: Readonly<Record<string, SpaceId>> =
  *  inventa/infere, só consulta a allowlist explícita acima. */
 export function spaceForTicketsHost(hostname: string): SpaceId | null {
   return TICKETS_WHITE_LABEL_HOSTS[hostname.toLowerCase()] ?? null;
+}
+
+// ---------- CAMINHO COMERCIAL DE TICKETS (domínio principal) ----------
+// Mesma ideia da allowlist de hosts acima, para PATH: derivada só de
+// `ticketsVanityPath` (config estática), nunca de input do request. A CHAVE é
+// minúscula para o casamento tolerar a grafia que a pessoa digitar; o VALOR
+// guarda o espaço e a grafia canônica, que é o que o painel exibe e copia.
+export const TICKETS_VANITY_PATHS: Readonly<
+  Record<string, { space: SpaceId; canonical: string }>
+> = Object.freeze(
+  Object.fromEntries(
+    SPACE_IDS.filter((id) => SPACES[id].ticketsVanityPath).map((id) => {
+      const canonical = SPACES[id].ticketsVanityPath as string;
+      return [canonical.toLowerCase(), { space: id, canonical }];
+    }),
+  ),
+);
+
+/**
+ * Espaço dono deste caminho comercial, ou `null`. O casamento ignora
+ * maiúsculas/minúsculas e uma barra final, então `/ChamadosMyfamilybrasil`,
+ * `/chamadosmyfamilybrasil` e `/CHAMADOSMYFAMILYBRASIL/` chegam todos no
+ * mesmo espaço — sem nunca virar redirect (que, com case variável, é
+ * justamente o que produziria loop).
+ */
+export function spaceForTicketsVanityPath(pathname: string): SpaceId | null {
+  const normalized = pathname.toLowerCase().replace(/\/+$/, "");
+  // Raiz nunca é caminho comercial — sem esta guarda, um `ticketsVanityPath`
+  // configurado como "/" sequestraria a home do site inteiro.
+  if (!normalized) return null;
+  return TICKETS_VANITY_PATHS[normalized]?.space ?? null;
 }
 
 /** URL pública ABSOLUTA do formulário de chamado deste espaço — domínio

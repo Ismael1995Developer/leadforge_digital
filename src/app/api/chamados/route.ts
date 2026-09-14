@@ -1,13 +1,23 @@
 /**
  * POST /api/chamados — abertura PÚBLICA de chamado (sem login).
- * Honeypot + rate limit por IP + consentimento LGPD obrigatório. Cria o ticket
- * no espaço informado, envia confirmação ao solicitante e aviso à equipe.
- * O e-mail nunca derruba a resposta: se falhar, o chamado já foi registrado.
+ * Honeypot + rate limit por IP + Turnstile + consentimento LGPD obrigatório.
+ * Cria o ticket no espaço informado, envia confirmação ao solicitante e aviso
+ * à equipe. O e-mail nunca derruba a resposta: se falhar, o chamado já foi
+ * registrado.
+ *
+ * Sobre o rate limit: é por INSTÂNCIA, em memória (lib/rate-limit.ts), então
+ * não sobrevive a restart nem se soma entre réplicas. Fica assim de propósito
+ * — a aplicação não usa Redis em lugar nenhum, e introduzir um só por esta
+ * rota custaria mais (infra, falha, deploy) do que resolve. Quem carrega o
+ * peso anti-abuso aqui é o Turnstile, que não depende de estado nosso. Rate
+ * limit distribuído continua anotado como hardening futuro, pra quando a
+ * aplicação passar a rodar multi-instância de fato.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
+import { verifyTurnstile } from "@/lib/turnstile";
 import { getEmailConfig, sendEmail } from "@/lib/email";
 import { publicTicketSchema } from "@/lib/tickets/validation";
 import { createTicket } from "@/lib/tickets/repository";
@@ -58,6 +68,21 @@ export async function POST(req: NextRequest) {
     // Honeypot — bots preenchem; finge sucesso sem gravar.
     if (data.website || data.fax) {
       return NextResponse.json({ ok: true });
+    }
+
+    // Anti-bot: só barra de verdade quando TURNSTILE_SECRET_KEY existe no
+    // servidor — sem a chave, `verifyTurnstile` devolve true e o ambiente
+    // local/de teste segue funcionando (mesmo contrato do bio-instagram).
+    // Vem antes de qualquer I/O de banco: um bot não deve nos custar query.
+    const humanOk = await verifyTurnstile(data.turnstileToken, ip);
+    if (!humanOk) {
+      return NextResponse.json(
+        {
+          error:
+            "Verificação anti-bot falhou. Recarregue a página e tente novamente.",
+        },
+        { status: 400 },
+      );
     }
 
     // Espaço precisa ter o formulário de chamado habilitado.
@@ -122,7 +147,11 @@ export async function POST(req: NextRequest) {
                 to: teamTo,
                 replyTo: ticket.requesterEmail,
                 subject: teamSubject(ticket, emailCfg),
-                html: renderTeamEmail(ticket, emailCfg),
+                html: renderTeamEmail(
+                  ticket,
+                  emailCfg,
+                  `${baseUrl}/dashboard/tickets`,
+                ),
               }),
             ]
           : []),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
   Loader2,
@@ -17,6 +17,7 @@ import {
 import { PRIORITIES, PRIORITY_LABELS } from "@/lib/tarefas/types";
 import type { Priority } from "@/lib/tarefas/types";
 import type { TicketFormConfig } from "@/lib/tickets/form-config";
+import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { maskPhone } from "@/utils/masks";
 
 /** Classes Tailwind LITERAIS por accent (JIT-safe). */
@@ -81,6 +82,7 @@ export function TicketForm({
 
   const [type, setType] = useState("");
   const [category, setCategory] = useState("");
+  const [subject, setSubject] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -95,6 +97,13 @@ export function TicketForm({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [doneCode, setDoneCode] = useState<string | null>(null);
+
+  // Anti-bot. `siteKey` null = Turnstile desligado no servidor (ambiente
+  // local/test): o widget não aparece e o envio segue normal — o backend
+  // também não exige token nesse caso (ver lib/turnstile.ts).
+  const [siteKey, setSiteKey] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   // Pré-preenche com os dados salvos (se houver consentimento anterior e ainda
   // dentro de 1 ano). LGPD: só lê o que o próprio usuário autorizou guardar.
@@ -117,6 +126,26 @@ export function TicketForm({
       /* ignora storage corrompido */
     }
   }, []);
+
+  // Site key PÚBLICA do Turnstile. Falha de rede aqui nunca derruba o
+  // formulário: sem site key o widget só não aparece, e quem decide se o
+  // token é obrigatório é o servidor.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/turnstile")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { siteKey?: string | null } | null) => {
+        if (!cancelled) setSiteKey(data?.siteKey ?? null);
+      })
+      .catch(() => {
+        /* Turnstile indisponível — segue sem widget. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const onTurnstileToken = useCallback((t: string) => setTurnstileToken(t), []);
 
   const clearSaved = () => {
     try {
@@ -141,8 +170,10 @@ export function TicketForm({
       name.trim().length >= 2 &&
       EMAIL_RE.test(email.trim()) &&
       consent &&
+      // Só exige o token quando o desafio está de fato na tela.
+      (!siteKey || Boolean(turnstileToken)) &&
       !sending,
-    [type, name, email, consent, sending],
+    [type, name, email, consent, siteKey, turnstileToken, sending],
   );
 
   const inputCls = `w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:outline-none focus:ring-1 ${a.ring}`;
@@ -157,6 +188,8 @@ export function TicketForm({
       return setError("Informe um e-mail válido.");
     if (!consent)
       return setError("É necessário autorizar o uso dos dados (LGPD).");
+    if (siteKey && !turnstileToken)
+      return setError("Confirme que você não é um robô para continuar.");
 
     setSending(true);
     try {
@@ -164,6 +197,7 @@ export function TicketForm({
         space,
         type,
         category: category || undefined,
+        subject: subject.trim() || undefined,
         description: description || undefined,
         requesterName: name.trim(),
         requesterEmail: email.trim(),
@@ -178,6 +212,7 @@ export function TicketForm({
         city: address.cidade || undefined,
         state: address.estado || undefined,
         consent,
+        turnstileToken: turnstileToken || undefined,
         website, // honeypot
       };
       const res = await fetch("/api/chamados", {
@@ -188,6 +223,12 @@ export function TicketForm({
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json?.error || "Não foi possível abrir o chamado.");
+        // Token do Turnstile é de uso único: depois de gastar numa tentativa
+        // recusada, reenviar o MESMO token falharia de novo. Pede outro.
+        if (siteKey) {
+          setTurnstileToken("");
+          setTurnstileReset((n) => n + 1);
+        }
         return;
       }
 
@@ -210,6 +251,12 @@ export function TicketForm({
       setDoneCode(json?.ticket?.code ?? "—");
     } catch {
       setError("Falha de conexão. Tente novamente.");
+      // Não dá pra saber se a requisição chegou ao servidor; se chegou, o
+      // token já foi gasto. Pedir um novo é o lado seguro do erro.
+      if (siteKey) {
+        setTurnstileToken("");
+        setTurnstileReset((n) => n + 1);
+      }
     } finally {
       setSending(false);
     }
@@ -219,11 +266,17 @@ export function TicketForm({
     // Mantém a identidade do solicitante; limpa só o conteúdo do chamado.
     setType("");
     setCategory("");
+    setSubject("");
     setDescription("");
     setPriority("MEDIUM");
     setDesiredDate("");
     setDoneCode(null);
     setError(null);
+    // Cada abertura precisa do seu próprio desafio — o anterior foi gasto.
+    if (siteKey) {
+      setTurnstileToken("");
+      setTurnstileReset((n) => n + 1);
+    }
   }
 
   // ---- Tela de sucesso ----------------------------------------------------
@@ -385,6 +438,23 @@ export function TicketForm({
           </div>
         </section>
 
+        {/* Assunto — opcional: em branco, o backend compõe a partir do tipo e
+            da categoria, como sempre fez. Quem escreve ganha um título melhor
+            no e-mail da equipe e no card do Kanban. */}
+        <section>
+          <label className={labelCls} htmlFor="ticket-subject">
+            Assunto (opcional)
+          </label>
+          <input
+            id="ticket-subject"
+            className={inputCls}
+            placeholder="Resuma em uma linha (ex.: Impressora do setor fiscal não imprime)"
+            value={subject}
+            maxLength={140}
+            onChange={(e) => setSubject(e.target.value)}
+          />
+        </section>
+
         {/* Descrição */}
         <section>
           <label className={labelCls}>Descrição (opcional)</label>
@@ -478,6 +548,15 @@ export function TicketForm({
             limpar esses dados a qualquer momento.
           </span>
         </label>
+
+        {/* Anti-bot — só renderiza quando o servidor entregou uma site key. */}
+        {siteKey && (
+          <TurnstileWidget
+            siteKey={siteKey}
+            onToken={onTurnstileToken}
+            resetKey={turnstileReset}
+          />
+        )}
 
         {error && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">

@@ -271,6 +271,10 @@ export interface TaskDTO
   checklist: ChecklistItem[];
   /** Nome do cliente vinculado (quando houver) — para exibir no card. */
   clientName?: string | null;
+  /** Código do chamado que originou esta task (ex.: "MF-0001"), quando ela
+   *  veio de um Ticket. É o que deixa o card se identificar como CHAMADO no
+   *  Kanban — `ticketId` sozinho é um cuid, ilegível pra quem triar. */
+  ticketCode?: string | null;
   /** Nome do colaborador responsável (quando houver) — para exibir no card. */
   assigneeName?: string | null;
   /** Tempo estimado (minutos). */

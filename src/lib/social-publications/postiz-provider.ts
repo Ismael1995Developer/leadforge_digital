@@ -44,8 +44,12 @@ const createPostResponseSchema = z
  * incerto. O schema é deliberadamente tolerante nos campos acessórios e
  * estrito no `id`: o que não parsear virá como erro de formato e a
  * reconciliação mantém o job BLOQUEADO (nunca "não publicou" por falta de
- * dado). Ver a pendência de validação deste contrato em
- * docs/architecture/postiz-cloud.md.
+ * dado).
+ *
+ * Contrato verificado contra a API real (2026-09-14): a resposta NÃO é um
+ * array na raiz, é `{ posts: [...] }`, e `startDate`/`endDate` em ISO 8601
+ * são OBRIGATÓRIOS — sem eles a API devolve 400 com
+ * "startDate must be a valid ISO 8601 date string".
  */
 const remotePostSchema = z.object({
   id: z.string().min(1),
@@ -58,11 +62,24 @@ const remotePostSchema = z.object({
   integrationId: z.string().nullable().optional(),
 });
 
+/** Envelope real de `GET /posts`. Um array na raiz também é aceito para não
+ *  quebrar se a API voltar a mudar de forma. */
+const remotePostListSchema = z.union([
+  z.object({ posts: z.array(remotePostSchema) }),
+  z.array(remotePostSchema).transform((posts) => ({ posts })),
+]);
+
 export interface PostizRemotePost {
   id: string;
   content: string | null;
   integrationId: string | null;
   publishedAt: Date | null;
+}
+
+/** Janela obrigatória da consulta de posts. */
+export interface PostizPostWindow {
+  from: Date;
+  to: Date;
 }
 
 function remoteIntegrationId(
@@ -377,22 +394,25 @@ export class PostizProvider implements SocialPublishingProvider {
   }
 
   /**
-   * Posts já conhecidos pelo Postiz. Somente leitura, usada apenas na
-   * reconciliação — nenhum parâmetro de janela é enviado (o contrato de
-   * filtro da API pública não está verificado), a filtragem por integração,
-   * conteúdo e data acontece do nosso lado.
+   * Posts já conhecidos pelo Postiz na janela informada. Somente leitura,
+   * usada apenas na reconciliação. A janela é obrigatória pela API (400 sem
+   * ela); o casamento por integração/conteúdo/data continua do nosso lado.
    */
-  async listRecentPosts(): Promise<PostizRemotePost[]> {
-    const parsed = z
-      .array(remotePostSchema)
-      .safeParse(await this.request("/posts"));
+  async listRecentPosts(window: PostizPostWindow): Promise<PostizRemotePost[]> {
+    const query = new URLSearchParams({
+      startDate: window.from.toISOString(),
+      endDate: window.to.toISOString(),
+    });
+    const parsed = remotePostListSchema.safeParse(
+      await this.request(`/posts?${query.toString()}`),
+    );
     if (!parsed.success) {
       throw new PostizProviderError(
         "PROVIDER",
         "O Postiz respondeu em um formato inesperado.",
       );
     }
-    return parsed.data.map((post) => ({
+    return parsed.data.posts.map((post) => ({
       id: post.id,
       content: post.content ?? null,
       integrationId: remoteIntegrationId(post),

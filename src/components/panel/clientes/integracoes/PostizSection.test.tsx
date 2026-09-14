@@ -14,7 +14,7 @@ const TWO_PAGES = [
   {
     externalIntegrationId: "fb-a",
     provider: "facebook",
-    network: "FACEBOOK",
+    network: "FACEBOOK" as const,
     displayName: "Página A",
     connected: true,
     supported: true,
@@ -22,19 +22,22 @@ const TWO_PAGES = [
   {
     externalIntegrationId: "fb-b",
     provider: "facebook",
-    network: "FACEBOOK",
+    network: "FACEBOOK" as const,
     displayName: "Página B",
     connected: true,
     supported: true,
   },
 ];
 
+/** Cliente pronto: contratado, credencial global, grupo vinculado. */
 function postiz(overrides: Record<string, unknown> = {}) {
   return {
     provider: "POSTIZ",
     configured: true,
     enabled: true,
-    groupName: "Cliente A",
+    groupName: "Pet Shop",
+    entitlement: "ACTIVE",
+    globalConfigured: true,
     available: true,
     channels: TWO_PAGES,
     selections: {},
@@ -54,7 +57,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Resposta do GET inicial da seção. */
 function mockLoad(dto: Record<string, unknown>) {
   fetchMock.mockResolvedValueOnce({
     ok: true,
@@ -62,42 +64,153 @@ function mockLoad(dto: Record<string, unknown>) {
   });
 }
 
+/** Abre o painel de configuração (os canais ficam atrás dele). */
+async function openConfig() {
+  const button = await screen.findByRole("button", {
+    name: /configurar canais|vincular cliente/i,
+  });
+  fetchMock.mockResolvedValueOnce({
+    ok: true,
+    json: async () => ({ groups: [{ id: "group-a", name: "Pet Shop" }] }),
+  });
+  fireEvent.click(button);
+}
+
+describe("PostizSection — estados", () => {
+  it("credencial global ausente: acusa infraestrutura e não oferece configurar", async () => {
+    mockLoad(postiz({ globalConfigured: false }));
+    render(<PostizSection clientId="client-a" />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Postiz indisponível")).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/POSTIZ_API_KEY/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /configurar canais/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("sem contratação: mostra o recurso necessário e bloqueia a ação", async () => {
+    mockLoad(
+      postiz({
+        entitlement: "INACTIVE",
+        provider: "LEGACY",
+        configured: false,
+        available: false,
+        channels: [],
+      }),
+    );
+    render(<PostizSection clientId="client-a" />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Sem contratação")).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/não contratada/i)).toBeInTheDocument();
+    expect(screen.getByText("Contratação necessária")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /configurar canais/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("cliente sem grupo: estado 'Sem grupo' e motor legado", async () => {
+    mockLoad(
+      postiz({
+        provider: "LEGACY",
+        configured: false,
+        available: false,
+        channels: [],
+        groupName: null,
+      }),
+    );
+    render(<PostizSection clientId="client-a" />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Sem grupo")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Legado (N8N/Meta)")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /vincular cliente/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("grupo sem canais publicáveis", async () => {
+    mockLoad(postiz({ channels: [] }));
+    render(<PostizSection clientId="client-a" />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Sem canais")).toBeInTheDocument(),
+    );
+  });
+
+  it("Postiz fora do ar: mostra a mensagem do provider", async () => {
+    mockLoad(
+      postiz({
+        available: false,
+        channels: [],
+        error: { status: "AUTH", message: "A credencial Postiz foi recusada." },
+      }),
+    );
+    render(<PostizSection clientId="client-a" />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Postiz indisponível")).toBeInTheDocument(),
+    );
+    expect(
+      screen.getAllByText("A credencial Postiz foi recusada.").length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("button", { name: /testar conexão/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("cliente pronto: badge de pronto e motor Postiz", async () => {
+    mockLoad(
+      postiz({
+        selections: {
+          FACEBOOK: { externalIntegrationId: "fb-a", displayName: "Página A" },
+        },
+      }),
+    );
+    render(<PostizSection clientId="client-a" />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Pronto para publicar")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Postiz")).toBeInTheDocument();
+    expect(screen.getByText("Pet Shop")).toBeInTheDocument();
+  });
+});
+
 describe("PostizSection — nunca escolhe conta automaticamente", () => {
-  it("com duas contas e nenhuma escolhida, nenhum rádio vem marcado", async () => {
+  it("duas contas e nenhuma escolhida: avisa e nenhum rádio vem marcado", async () => {
     mockLoad(postiz());
     render(<PostizSection clientId="client-a" />);
 
     await waitFor(() =>
-      expect(screen.getByText("Página A")).toBeInTheDocument(),
+      expect(screen.getByText("Canais não escolhidos")).toBeInTheDocument(),
     );
+    expect(screen.getByText(/2 contas/)).toBeInTheDocument();
 
-    const radios = screen.getAllByRole("radio");
+    await openConfig();
+
+    const radios = await screen.findAllByRole("radio");
     expect(radios).toHaveLength(2);
     for (const radio of radios) expect(radio).not.toBeChecked();
   });
 
-  it("com UMA conta só também não marca nada sozinho", async () => {
+  it("uma conta só também não marca nada sozinho", async () => {
     mockLoad(postiz({ channels: [TWO_PAGES[0]] }));
     render(<PostizSection clientId="client-a" />);
 
     await waitFor(() =>
-      expect(screen.getByText("Página A")).toBeInTheDocument(),
+      expect(screen.getByText("Canais não escolhidos")).toBeInTheDocument(),
     );
-    expect(screen.getByRole("radio")).not.toBeChecked();
+    await openConfig();
+
+    expect(await screen.findByRole("radio")).not.toBeChecked();
   });
 
-  it("avisa que a escolha é necessária quando há mais de uma conta", async () => {
-    mockLoad(postiz());
-    render(<PostizSection clientId="client-a" />);
-
-    await waitFor(() =>
-      expect(
-        screen.getByText(/2 contas nesta rede — escolha qual publica/i),
-      ).toBeInTheDocument(),
-    );
-  });
-
-  it("marca apenas a conta PERSISTIDA e não avisa mais", async () => {
+  it("marca apenas a conta persistida", async () => {
     mockLoad(
       postiz({
         selections: {
@@ -108,21 +221,23 @@ describe("PostizSection — nunca escolhe conta automaticamente", () => {
     render(<PostizSection clientId="client-a" />);
 
     await waitFor(() =>
-      expect(screen.getByText("Página B")).toBeInTheDocument(),
+      expect(screen.getByText("Pronto para publicar")).toBeInTheDocument(),
     );
+    await openConfig();
 
-    const radios = screen.getAllByRole("radio");
+    const radios = await screen.findAllByRole("radio");
     expect(radios[0]).not.toBeChecked();
     expect(radios[1]).toBeChecked();
-    expect(screen.queryByText(/escolha qual publica/i)).not.toBeInTheDocument();
   });
 
   it("escolher uma conta envia channel + integrationId para o backend validar", async () => {
     mockLoad(postiz());
     render(<PostizSection clientId="client-a" />);
     await waitFor(() =>
-      expect(screen.getByText("Página B")).toBeInTheDocument(),
+      expect(screen.getByText("Canais não escolhidos")).toBeInTheDocument(),
     );
+    await openConfig();
+    const radios = await screen.findAllByRole("radio");
 
     fetchMock.mockResolvedValueOnce({
       ok: true,
@@ -138,7 +253,7 @@ describe("PostizSection — nunca escolhe conta automaticamente", () => {
       }),
     );
 
-    fireEvent.click(screen.getAllByRole("radio")[1]);
+    fireEvent.click(radios[1]);
 
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(
@@ -160,42 +275,65 @@ describe("PostizSection — nunca escolhe conta automaticamente", () => {
     );
     render(<PostizSection clientId="client-a" />);
 
+    // Conta desconectada não é canal utilizável -> estado é "Sem canais".
     await waitFor(() =>
-      expect(screen.getByText(/desconectada no Postiz/i)).toBeInTheDocument(),
+      expect(screen.getByText("Sem canais")).toBeInTheDocument(),
     );
-    expect(screen.getByRole("radio")).toBeDisabled();
   });
+});
 
-  it("cliente legado não mostra escolha de canal", async () => {
+describe("PostizSection — segurança e acessibilidade", () => {
+  it("nunca renderiza credencial", async () => {
     mockLoad(
       postiz({
-        provider: "LEGACY",
-        enabled: false,
-        channels: [],
-        groupName: null,
+        selections: {
+          FACEBOOK: { externalIntegrationId: "fb-a", displayName: "Página A" },
+        },
       }),
     );
+    const { container } = render(<PostizSection clientId="client-a" />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Pronto para publicar")).toBeInTheDocument(),
+    );
+    // O nome da variável de ambiente é legítimo; valor de credencial não.
+    const html = (container.innerHTML || "").replace(/POSTIZ_API_KEY/g, "");
+    expect(html).not.toMatch(/apiKey|authorization|bearer|secret|token/i);
+  });
+
+  it("cada rádio tem rótulo associado", async () => {
+    mockLoad(postiz());
+    render(<PostizSection clientId="client-a" />);
+    await waitFor(() =>
+      expect(screen.getByText("Canais não escolhidos")).toBeInTheDocument(),
+    );
+    await openConfig();
+
+    for (const radio of await screen.findAllByRole("radio")) {
+      expect(radio.closest("label")).not.toBeNull();
+    }
+  });
+
+  it("mostra estado de carregamento antes da resposta", () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
     render(<PostizSection clientId="client-a" />);
 
-    await waitFor(() => expect(screen.getByText("Legado")).toBeInTheDocument());
-    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(
+      screen.getByText(/carregando publicação em redes sociais/i),
+    ).toBeInTheDocument();
   });
 
-  it("erro do provider aparece sem expor detalhe interno", async () => {
-    mockLoad(
-      postiz({
-        available: false,
-        channels: [],
-        error: { status: "AUTH", message: "A credencial Postiz foi recusada." },
-      }),
-    );
+  it("falha ao carregar mostra erro acionável, não tela vazia", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
     render(<PostizSection clientId="client-a" />);
 
     await waitFor(() =>
       expect(
-        screen.getByText("A credencial Postiz foi recusada."),
+        screen.getByText(/não foi possível carregar o estado/i),
       ).toBeInTheDocument(),
     );
-    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(
+      screen.getByRole("button", { name: /tentar de novo/i }),
+    ).toBeInTheDocument();
   });
 });

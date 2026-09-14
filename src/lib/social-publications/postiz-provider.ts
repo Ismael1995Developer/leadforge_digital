@@ -239,6 +239,16 @@ export class PostizProvider implements SocialPublishingProvider {
     this.now = options.now ?? (() => new Date());
   }
 
+  /**
+   * A conta Postiz da agência tem credencial no servidor? Checagem local, sem
+   * rede — serve pra UI distinguir "Postiz não configurado na LeadForge" de
+   * "cliente ainda não configurado", que são problemas de dono diferente.
+   * Nunca expõe a chave, só o booleano.
+   */
+  isConfigured(): boolean {
+    return Boolean(this.baseUrl && this.apiKey);
+  }
+
   private assertConfigured(): { baseUrl: string; apiKey: string } {
     if (!this.baseUrl || !this.apiKey) {
       throw new PostizProviderError(

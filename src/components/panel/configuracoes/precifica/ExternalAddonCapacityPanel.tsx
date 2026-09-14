@@ -56,6 +56,75 @@ function Metric({
   );
 }
 
+/**
+ * Estado da credencial + teste sob demanda. O booleano vem do backend sem
+ * chamada externa; o teste real só sai quando alguém clica — evita bater na
+ * API do fornecedor a cada carregamento da tela de Configurações.
+ */
+function CredentialRow({ configured }: { configured: boolean }) {
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
+
+  const test = async () => {
+    setTesting(true);
+    setResult(null);
+    try {
+      const response = await fetch("/api/painel/configuracoes/postiz/test", {
+        method: "POST",
+      });
+      const json = await response.json();
+      setResult({
+        ok: Boolean(json.health?.connected),
+        text: json.health?.message ?? "Não foi possível validar a conexão.",
+      });
+    } catch {
+      setResult({ ok: false, text: "Não foi possível validar a conexão." });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-navy-950/30 px-3 py-2">
+      <p className="text-xs text-navy-100/60">
+        Credencial no servidor:{" "}
+        <span
+          className={`font-semibold ${configured ? "text-emerald-300" : "text-amber-300"}`}
+        >
+          <span aria-hidden="true">{configured ? "● " : "○ "}</span>
+          {configured ? "Configurada" : "Não configurada"}
+        </span>
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {result && (
+          <span
+            role="status"
+            className={`text-xs ${result.ok ? "text-emerald-300" : "text-red-400"}`}
+          >
+            {result.ok ? "✓" : "✕"} {result.text}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={test}
+          disabled={testing || !configured}
+          title={
+            configured
+              ? "Faz uma leitura na API do fornecedor"
+              : "Configure a credencial no ambiente do servidor primeiro"
+          }
+          className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 px-2.5 py-1 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10 disabled:opacity-40"
+        >
+          {testing && <Loader2 className="h-3 w-3 animate-spin" />}
+          Testar conexão
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ExternalAddonCapacityPanel() {
   const [metrics, setMetrics] = useState<
     ExternalAddonCapacityMetricsDTO[] | null
@@ -123,6 +192,10 @@ export function ExternalAddonCapacityPanel() {
                 })}
               </p>
             </div>
+
+            {metric.credentialConfigured !== null && (
+              <CredentialRow configured={metric.credentialConfigured} />
+            )}
 
             {(metric.nearCapacity || metric.overCapacity) && (
               <p

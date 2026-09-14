@@ -77,6 +77,11 @@ export interface ExternalAddonCapacityMetricsDTO {
   effectiveMarginPercent: number;
   /** Entitlements ativos sem receita apurada (anteriores ao snapshot de preço). */
   entitlementsWithoutRevenue: number;
+  /**
+   * O servidor tem credencial deste fornecedor? `null` = fornecedor sem
+   * credencial conhecida pela LeadForge. Booleano local, nunca a chave.
+   */
+  credentialConfigured: boolean | null;
   clients: ExternalAddonClientUsageDTO[];
 }
 

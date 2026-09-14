@@ -17,6 +17,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { getPostizChannelUsage } from "@/lib/social-publications/postiz-usage";
+import { PostizProvider } from "@/lib/social-publications/postiz-provider";
 import {
   externalAddonAllocatedCost,
   externalAddonEffectiveMargin,
@@ -51,10 +52,21 @@ async function resolveUsage(
   provider: string,
   scope: { tenantId: string; space: string },
 ): Promise<CapacityUsageRow[]> {
-  if (provider.trim().toLowerCase() === "postiz") {
-    return getPostizChannelUsage(scope);
-  }
+  if (isPostiz(provider)) return getPostizChannelUsage(scope);
   return [];
+}
+
+function isPostiz(provider: string): boolean {
+  return provider.trim().toLowerCase() === "postiz";
+}
+
+/**
+ * Credencial do fornecedor no servidor — booleano local, sem rede e sem
+ * expor a chave. `null` para fornecedor cuja credencial a LeadForge não
+ * gerencia (aí a pergunta não se aplica).
+ */
+function credentialConfiguredFor(provider: string): boolean | null {
+  return isPostiz(provider) ? new PostizProvider().isConfigured() : null;
 }
 
 export async function getExternalAddonCapacityMetrics(
@@ -186,6 +198,7 @@ export async function getExternalAddonCapacityMetrics(
     grossProfit,
     effectiveMarginPercent,
     entitlementsWithoutRevenue,
+    credentialConfigured: credentialConfiguredFor(addon.provider),
     clients,
   };
 }

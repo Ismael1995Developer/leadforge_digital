@@ -51,7 +51,10 @@ export interface PostizClientChannelsDTO {
   configured: boolean;
   enabled: boolean;
   groupName: string | null;
-  entitlement: "ACTIVE";
+  /** INACTIVE = cliente não contratou publicação social (ver rota GET). */
+  entitlement: "ACTIVE" | "INACTIVE";
+  /** A LeadForge tem credencial Postiz no servidor? Independe do cliente. */
+  globalConfigured: boolean;
   available: boolean;
   channels: SocialPublishingChannel[];
   /** Escolha já persistida por canal — ausente significa "ainda não escolhido". */
@@ -231,6 +234,10 @@ export async function listPostizChannelsForClient(
   await assertEntitlement(scope);
   const mapping = await findMapping(scope);
   const mode = providerModeFromMapping(mapping);
+  // Booleano local, sem rede: a UI precisa separar "LeadForge sem credencial"
+  // de "cliente sem configuracao".
+  const globalConfigured =
+    provider instanceof PostizProvider ? provider.isConfigured() : true;
 
   if (!mapping?.externalId || mode !== "POSTIZ") {
     return {
@@ -242,6 +249,7 @@ export async function listPostizChannelsForClient(
       available: true,
       channels: [],
       selections: {},
+      globalConfigured,
     };
   }
 
@@ -257,6 +265,7 @@ export async function listPostizChannelsForClient(
       available: true,
       channels: await provider.listChannels(mapping.externalId),
       selections,
+      globalConfigured,
     };
   } catch (error) {
     if (!(error instanceof PostizProviderError)) throw error;
@@ -278,6 +287,7 @@ export async function listPostizChannelsForClient(
       available: false,
       channels: [],
       selections,
+      globalConfigured,
       error: { status: error.code, message: error.message },
     };
   }

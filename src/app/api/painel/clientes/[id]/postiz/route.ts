@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin, requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { ForbiddenError, handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import {
   configurePostizClientMapping,
   listPostizChannelsForClient,
+  type PostizClientChannelsDTO,
 } from "@/lib/social-publications/postiz-repository";
-import { PostizProviderError } from "@/lib/social-publications/postiz-provider";
+import {
+  PostizProvider,
+  PostizProviderError,
+} from "@/lib/social-publications/postiz-provider";
 import { postizClientMappingSchema } from "@/lib/social-publications/postiz-validation";
 
 export const runtime = "nodejs";
@@ -31,6 +35,24 @@ export async function GET(_request: NextRequest, { params }: Params) {
       postiz: await listPostizChannelsForClient(await scope(id)),
     });
   } catch (error) {
+    // Falta de contratação é um ESTADO da tela, não um erro de acesso: a UI
+    // precisa poder dizer "não contratado" em vez de mostrar 403 genérico.
+    // O acesso em si continua negado pelas rotas de escrita e pelo publish.
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({
+        postiz: {
+          provider: "LEGACY",
+          configured: false,
+          enabled: false,
+          groupName: null,
+          entitlement: "INACTIVE",
+          globalConfigured: new PostizProvider().isConfigured(),
+          available: false,
+          channels: [],
+          selections: {},
+        } satisfies PostizClientChannelsDTO,
+      });
+    }
     return handleApiError(error);
   }
 }

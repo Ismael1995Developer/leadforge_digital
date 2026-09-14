@@ -1048,6 +1048,12 @@ enum BillableRateScope {
   CONTRACT
   CLIENT
   USER_SPACE
+  /// Taxa padrão do ESPAÇO inteiro — último nível do fallback, quando não há
+  /// taxa de Task, Contract, Client nem User. É o "valor/hora da MyFamily"
+  /// configurado em Configurações → Precificação. Diferente dos outros
+  /// escopos, não tem FK própria: o escopo já é o par (tenantId, space) da
+  /// própria linha, então as quatro FKs ficam nulas.
+  SPACE
 }
 
 // Valor faturável/hora, com histórico — hierarquia de resolução Task >
@@ -3499,7 +3505,79 @@ model ProjectPlan {
   updatedAt               DateTime           @updatedAt
   deletedAt               DateTime?
 
+  stages ProjectPlanStage[]
+
   @@index([tenantId, space])
+}
+
+/// Etapa OPERACIONAL do desenvolvimento — não confundir com
+/// `ProjectPlanStatus`, que é o ciclo de vida do planejamento
+/// (rascunho → revisão → aprovado). Um projeto aprovado percorre estas
+/// etapas; o status dele continua APPROVED o tempo todo.
+///
+/// O `code` é o contrato estável: toda regra de negócio (Beta elegível a
+/// chamado, garantia, reserva de correção) compara por ele. O `label` é só
+/// apresentação e pode ser renomeado livremente na UI — NUNCA comparar por
+/// label, que é exatamente o erro que `Service.categoryId` já evita no
+/// módulo de precificação.
+enum ProjectPlanStageCode {
+  BACKLOG // demanda, reuniões, requisitos — ainda não é execução autorizada
+  PLANNING // planejamento técnico (horas obrigatórias, 2h–5h)
+  DEVELOPMENT
+  QA // testes internos
+  BETA // homologação com o cliente; consome a reserva de correção
+  WARRANTY // janela de garantia após o Beta
+  CLOSING
+}
+
+enum ProjectPlanStageStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+  SKIPPED // etapa que este projeto não vai percorrer, sem apagar o histórico
+}
+
+/// Etapa de um ProjectPlan, ordenada por `position`.
+///
+/// `estimatedMinutes` é a estimativa DAQUELA etapa e é onde moram, por
+/// snapshot, as horas de planejamento (PLANNING) e a reserva de correção do
+/// Beta (BETA) — deliberadamente NÃO existem campos separados pra elas: duas
+/// verdades sobre as mesmas horas divergem na primeira edição.
+///
+/// Horas REAIS nunca são gravadas aqui. Continuam vindo de
+/// Task/TaskTimeEntry e são derivadas na leitura — mesma regra que já vale
+/// pra `ProjectPlan.plannedEstimatedMinutes`.
+model ProjectPlanStage {
+  id            String @id @default(cuid())
+  tenantId      String @default("leadforge")
+  space         String
+  projectPlanId String
+
+  code     ProjectPlanStageCode
+  /// Rótulo exibido; editável. A semântica vem do `code`, nunca daqui.
+  label    String
+  position Int
+
+  status ProjectPlanStageStatus @default(PENDING)
+
+  /// Estimativa desta etapa, em minutos. Null = etapa sem estimativa própria.
+  estimatedMinutes Int?
+
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  projectPlan ProjectPlan @relation(fields: [projectPlanId], references: [id], onDelete: Cascade)
+
+  /// Um código por projeto: as regras de Beta/garantia perguntam "a etapa
+  /// BETA deste projeto", no singular. Duas etapas BETA tornariam essa
+  /// pergunta ambígua justamente onde ela decide cobrança.
+  @@unique([projectPlanId, code])
+  @@index([tenantId, space, projectPlanId, position])
 }
 
 enum ProjectPlanStatus {
@@ -3811,26 +3889,63 @@ model ClientLogo {
 // Únicos parâmetros financeiros globais obrigatórios (§4 do spec). NÃO há config
 // global diferente por tipo de cliente.
 model PricingSettings {
-  id                   String   @id @default(cuid())
-  tenantId             String   @default("leadforge")
+  id                   String  @id @default(cuid())
+  tenantId             String  @default("leadforge")
   // Cada espaço é um sistema independente (ajuste 2026-07-22): parâmetros,
   // custo por hora e preços de um espaço não interferem nos dos outros. A
   // linha global antiga vira a do espaço padrão (marketing) via default.
-  space                String   @default("marketing")
+  space                String  @default("marketing")
   // Horas REAIS vendáveis por mês (desconta admin, reuniões, prospecção, etc.).
-  productiveHoursMonth Decimal  @default(0) @db.Decimal(8, 2)
-  defaultMargin        Decimal  @default(0.35) @db.Decimal(5, 4) // margem do preço recomendado (fração 0-1)
-  minimumMargin        Decimal  @default(0.20) @db.Decimal(5, 4) // abaixo disso exige aprovação admin
-  operationalReserve   Decimal  @default(0.10) @db.Decimal(5, 4) // % p/ imprevistos/retrabalho/risco
-  defaultTaxRate       Decimal  @default(0.06) @db.Decimal(5, 4) // imposto estimado sobre a venda
-  defaultCommission    Decimal  @default(0) @db.Decimal(5, 4) // comissão comercial padrão
+  productiveHoursMonth Decimal @default(0) @db.Decimal(8, 2)
+  defaultMargin        Decimal @default(0.35) @db.Decimal(5, 4) // margem do preço recomendado (fração 0-1)
+  minimumMargin        Decimal @default(0.20) @db.Decimal(5, 4) // abaixo disso exige aprovação admin
+  operationalReserve   Decimal @default(0.10) @db.Decimal(5, 4) // % p/ imprevistos/retrabalho/risco
+  defaultTaxRate       Decimal @default(0.06) @db.Decimal(5, 4) // imposto estimado sobre a venda
+  defaultCommission    Decimal @default(0) @db.Decimal(5, 4) // comissão comercial padrão
   // Modo de arredondamento do preço final — seletor fixo (NONE | MULT_5 |
   // MULT_10 | EVEN | ODD), sem valor livre para não quebrar a estrutura do
   // cálculo. Substitui `roundingRule`.
-  roundingMode         String   @default("MULT_10")
-  roundingRule         Int      @default(10) // LEGADO: múltiplos de N reais — substituído por roundingMode (mantido p/ dados antigos)
-  updatedById          String?
-  updatedAt            DateTime @updatedAt
+  roundingMode         String  @default("MULT_10")
+  roundingRule         Int     @default(10) // LEGADO: múltiplos de N reais — substituído por roundingMode (mantido p/ dados antigos)
+
+  // ---- Operação de Tickets e Projetos (Fase A — MyFamily) ----
+  // Fonte ÚNICA desses tempos/limites: nada de número mágico espalhado pelo
+  // código. Cada par é "default atual" + "opções do seletor"; a opção
+  // Personalizado da UI é livre dentro dos limites validados no backend.
+  //
+  // Estes valores servem para CRIAR registro novo. Ticket triado e projeto
+  // aprovado guardam SNAPSHOT — mexer aqui nunca reescreve decisão passada.
+  //
+  // Vive em PricingSettings (e não numa tabela por tipo de tempo) porque já é
+  // a configuração por tenant+espaço, já mora em Configurações → Precificação
+  // e cada espaço já é um sistema independente.
+
+  /// Teto de exposição em Tickets faturáveis ABERTOS. Acima dele, a triagem
+  /// passa a exigir aprovação do cliente. Em centavos, como todo dinheiro no
+  /// schema. Default R$ 2.000,00.
+  ticketOpenExposureLimitCents Int   @default(200000)
+  /// Prazo de triagem do chamado, em horas (SLA). Default 24h.
+  ticketTriageSlaHours         Int   @default(24)
+  ticketTriagePresetHours      Int[] @default([4, 8, 24, 48])
+
+  /// Horas de planejamento de um projeto novo, em minutos. Default 2h; teto 5h.
+  /// Vira a estimativa da etapa PLANNING no momento da criação (snapshot).
+  planningDefaultMinutes Int   @default(120)
+  planningMaxMinutes     Int   @default(300)
+  planningPresetMinutes  Int[] @default([120, 180, 240, 300])
+
+  /// Reserva de correção durante o Beta, em minutos. Default 2h. Vira a
+  /// estimativa da etapa BETA na criação — a reserva NÃO é um campo à parte,
+  /// justamente pra não existirem duas verdades sobre as horas do Beta.
+  betaReserveDefaultMinutes Int   @default(120)
+  betaReservePresetMinutes  Int[] @default([60, 120, 180, 240])
+
+  /// Janela de garantia após o encerramento do Beta, em dias. Default 30.
+  warrantyDefaultDays Int   @default(30)
+  warrantyPresetDays  Int[] @default([15, 30, 60, 90])
+
+  updatedById String?
+  updatedAt   DateTime @updatedAt
 
   @@unique([tenantId, space])
 }

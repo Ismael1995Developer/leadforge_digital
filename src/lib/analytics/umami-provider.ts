@@ -290,6 +290,13 @@ export class UmamiAnalyticsProvider implements AnalyticsProvider {
     if (!config) {
       throw new AnalyticsProviderUnavailableError(
         "Umami não configurado (UMAMI_BASE_URL/UMAMI_USERNAME/UMAMI_PASSWORD ausentes).",
+        undefined,
+        // CONFIGURATION, não UNAVAILABLE: credencial ausente é problema do
+        // SERVIDOR, não deste cliente. Sem essa classificação o erro era
+        // gravado em ClientIntegration.lastError e cada cliente aparecia
+        // individualmente quebrado por causa de uma env var — ver
+        // markSyncResult em analytics/repository.ts.
+        "CONFIGURATION",
       );
     }
     const raw = (await authedGet(
@@ -332,6 +339,13 @@ export class UmamiAnalyticsProvider implements AnalyticsProvider {
     if (!config) {
       throw new AnalyticsProviderUnavailableError(
         "Umami não configurado (UMAMI_BASE_URL/UMAMI_USERNAME/UMAMI_PASSWORD ausentes).",
+        undefined,
+        // CONFIGURATION, não UNAVAILABLE: credencial ausente é problema do
+        // SERVIDOR, não deste cliente. Sem essa classificação o erro era
+        // gravado em ClientIntegration.lastError e cada cliente aparecia
+        // individualmente quebrado por causa de uma env var — ver
+        // markSyncResult em analytics/repository.ts.
+        "CONFIGURATION",
       );
     }
     const raw = (await authedGet(
@@ -367,6 +381,13 @@ export class UmamiAnalyticsProvider implements AnalyticsProvider {
     if (!config) {
       throw new AnalyticsProviderUnavailableError(
         "Umami não configurado (UMAMI_BASE_URL/UMAMI_USERNAME/UMAMI_PASSWORD ausentes).",
+        undefined,
+        // CONFIGURATION, não UNAVAILABLE: credencial ausente é problema do
+        // SERVIDOR, não deste cliente. Sem essa classificação o erro era
+        // gravado em ClientIntegration.lastError e cada cliente aparecia
+        // individualmente quebrado por causa de uma env var — ver
+        // markSyncResult em analytics/repository.ts.
+        "CONFIGURATION",
       );
     }
     const providerMetricType: Record<AnalyticsMetricType, string> = {

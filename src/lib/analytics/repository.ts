@@ -32,6 +32,7 @@ import {
   type AnalyticsMetricRow,
   type AnalyticsPeriod,
   type AnalyticsProvider,
+  type AnalyticsProviderFailureCode,
   type AnalyticsSummary,
 } from "./types";
 
@@ -81,6 +82,18 @@ async function findIntegrationContext(clientId: string) {
   };
 }
 
+/**
+ * Grava o resultado da sincronização na integração DAQUELE cliente.
+ *
+ * Falha de CONFIGURATION (credencial do Umami ausente no servidor) é
+ * deliberadamente ignorada aqui: é um problema global, de infraestrutura, e
+ * gravá-la por cliente produz dois estragos — todo cliente passa a parecer
+ * individualmente quebrado por causa de uma env var, e o erro fica colado na
+ * linha mesmo depois de o servidor ser configurado, porque só uma
+ * sincronização bem-sucedida limparia o campo. O estado global é comunicado
+ * pela própria resposta (`unavailableReason`/`status`), não pelo histórico do
+ * cliente.
+ */
 async function markSyncResult(
   integration: {
     id: string;
@@ -90,7 +103,9 @@ async function markSyncResult(
   },
   ok: boolean,
   errorMessage?: string,
+  failureCode?: AnalyticsProviderFailureCode,
 ): Promise<void> {
+  if (!ok && failureCode === "CONFIGURATION") return;
   try {
     await prisma.clientIntegration.updateMany({
       where: {
@@ -210,7 +225,14 @@ export async function testAnalyticsConnection(
       error instanceof AnalyticsProviderUnavailableError
         ? error.message
         : "Umami indisponível no momento.";
-    await markSyncResult(row, false, message);
+    await markSyncResult(
+      row,
+      false,
+      message,
+      error instanceof AnalyticsProviderUnavailableError
+        ? error.code
+        : undefined,
+    );
     return { ok: false, status: statusFromError(error), message };
   }
 }
@@ -315,7 +337,12 @@ export async function getAnalyticsDashboard(
       action: "dashboard-degraded",
       message: `Dashboard de analytics indisponível para client ${clientId}: ${message}`,
     });
-    await markSyncResult(row, false, message);
+    await markSyncResult(
+      row,
+      false,
+      message,
+      err instanceof AnalyticsProviderUnavailableError ? err.code : undefined,
+    );
 
     return {
       configured: true,

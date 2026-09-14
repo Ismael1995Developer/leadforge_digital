@@ -250,6 +250,81 @@ describe("getAnalyticsDashboard (integração — Postgres real)", () => {
     expect(row?.status).toBe("ERROR");
   });
 
+  it("credencial ausente no servidor NÃO suja a integração do cliente", async () => {
+    // Falta de UMAMI_BASE_URL/USERNAME/PASSWORD é problema global. Se virasse
+    // lastError do cliente, TODO cliente apareceria quebrado por causa de uma
+    // env var — e o erro continuaria colado na linha depois de configurar o
+    // servidor, porque só um sync bem-sucedido limpa o campo.
+    const client = await createTestClient();
+    await prisma.clientIntegration.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: client.id,
+        platform: "UMAMI",
+        externalId: "site-abc",
+        status: "CONNECTED",
+      },
+    });
+    const provider = fakeProvider({
+      getSummary: vi.fn(async () => {
+        throw new AnalyticsProviderUnavailableError(
+          "Umami não configurado (UMAMI_BASE_URL/UMAMI_USERNAME/UMAMI_PASSWORD ausentes).",
+          undefined,
+          "CONFIGURATION",
+        );
+      }),
+    });
+    __setAnalyticsProviderForTests(provider);
+
+    const dashboard = await getAnalyticsDashboard(client.id, PERIOD);
+
+    // A UI ainda é avisada — pela resposta, não pelo histórico do cliente.
+    expect(dashboard.available).toBe(false);
+    expect(dashboard.unavailableReason).toMatch(/não configurado/i);
+
+    const row = await prisma.clientIntegration.findFirst({
+      where: { clientId: client.id, platform: "UMAMI" },
+    });
+    expect(row?.lastError).toBeNull();
+    expect(row?.status).toBe("CONNECTED");
+  });
+
+  it("teste de conexão com credencial ausente também não suja o cliente", async () => {
+    const client = await createTestClient();
+    await prisma.clientIntegration.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: client.id,
+        platform: "UMAMI",
+        externalId: "site-abc",
+        status: "CONNECTED",
+      },
+    });
+    const provider = fakeProvider({
+      testConnection: vi.fn(async () => {
+        throw new AnalyticsProviderUnavailableError(
+          "Umami não configurado no servidor.",
+          undefined,
+          "CONFIGURATION",
+        );
+      }),
+    });
+    __setAnalyticsProviderForTests(provider);
+
+    const result = await testAnalyticsConnection(client.id);
+
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/não configurado/i);
+
+    const row = await prisma.clientIntegration.findFirst({
+      where: { clientId: client.id, platform: "UMAMI" },
+    });
+    expect(row?.lastError).toBeNull();
+    expect(row?.status).toBe("CONNECTED");
+  });
+
   it("teste de conexão valida o website armazenado e marca CONNECTED", async () => {
     const client = await createTestClient();
     await prisma.clientIntegration.create({

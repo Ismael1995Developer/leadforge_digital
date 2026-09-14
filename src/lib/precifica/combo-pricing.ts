@@ -15,6 +15,13 @@ export interface ComboPricingItem {
   quantity: number;
 }
 
+export interface ComboExternalAddonPricingItem {
+  costBRL: number;
+  salePrice: number;
+  saleBillingPeriod: "MONTHLY" | "YEARLY" | "ONE_TIME";
+  quantity: number;
+}
+
 export type ComboDiscountType = "NONE" | "PERCENT" | "FIXED";
 
 export interface ComboDiscountInput {
@@ -36,6 +43,7 @@ export interface ComboPricingResult {
   finalPrice: number;
   /** true quando o desconto faz o preço final furar o piso protegido. */
   requiresApproval: boolean;
+  externalAddonCost: number;
 }
 
 function round2(n: number): number {
@@ -46,11 +54,13 @@ function round2(n: number): number {
 export function computeComboPricing(
   items: ComboPricingItem[],
   discount?: ComboDiscountInput,
+  externalAddons: ComboExternalAddonPricingItem[] = [],
 ): ComboPricingResult {
   let minPrice = 0;
   let idealPrice = 0;
   let premiumPrice = 0;
   let setupPrice = 0;
+  let externalAddonCost = 0;
   for (const item of items) {
     const qty = item.quantity > 0 ? item.quantity : 1;
     minPrice += item.minPrice * qty;
@@ -58,6 +68,17 @@ export function computeComboPricing(
     premiumPrice += item.premiumPrice * qty;
     if (item.nature === "AVULSO") {
       setupPrice += item.idealPrice * qty;
+    }
+  }
+  for (const addon of externalAddons) {
+    const qty = addon.quantity > 0 ? addon.quantity : 1;
+    externalAddonCost += addon.costBRL * qty;
+    if (addon.saleBillingPeriod === "ONE_TIME") {
+      setupPrice += addon.salePrice * qty;
+    } else {
+      minPrice += addon.costBRL * qty;
+      idealPrice += addon.salePrice * qty;
+      premiumPrice += addon.salePrice * qty;
     }
   }
 
@@ -82,6 +103,7 @@ export function computeComboPricing(
     discountAmount: round2(discountAmount),
     finalPrice: round2(finalPrice),
     requiresApproval,
+    externalAddonCost: round2(externalAddonCost),
   };
 }
 

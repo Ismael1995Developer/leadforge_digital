@@ -17,7 +17,7 @@ import {
 import {
   INTEGRATION_PLATFORMS,
   INTEGRATION_PLATFORM_META,
-  INTEGRATION_STATUS_LABELS,
+  getIntegrationStatusLabel,
   type ClientIntegrationDTO,
   type IntegrationPlatform,
   type IntegrationStatus,
@@ -52,6 +52,11 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
   const [loading, setLoading] = useState(true);
   const [savingPlatform, setSavingPlatform] = useState<string | null>(null);
   const [savedPlatform, setSavedPlatform] = useState<string | null>(null);
+  const [testingPlatform, setTestingPlatform] = useState<string | null>(null);
+  const [testMessage, setTestMessage] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const applyRows = useCallback((rows: ClientIntegrationDTO[]) => {
     const map: Record<string, ClientIntegrationDTO> = {};
@@ -137,6 +142,30 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
     }
   };
 
+  const testUmamiConnection = async () => {
+    setTestingPlatform("UMAMI");
+    setTestMessage(null);
+    try {
+      const res = await fetch(`/api/painel/clientes/${clientId}/integracoes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ platform: "UMAMI" }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        applyRows(json.integrations ?? []);
+        setTestMessage({
+          ok: Boolean(json.result?.ok),
+          text: json.result?.message ?? "Não foi possível validar a conexão.",
+        });
+      } else {
+        setTestMessage({ ok: false, text: "Não foi possível testar agora." });
+      }
+    } finally {
+      setTestingPlatform(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center gap-2 p-8 text-sm text-navy-100/40">
@@ -167,6 +196,8 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
           const configured = Boolean(item?.externalId);
           const isSaving = savingPlatform === platform;
           const isSaved = savedPlatform === platform;
+          const effectiveStatus =
+            platform === "UMAMI" && item?.lastError ? "ERROR" : status;
 
           return (
             <div
@@ -184,9 +215,13 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
                 </div>
                 {item && (
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLE[status]}`}
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLE[effectiveStatus]}`}
                   >
-                    {INTEGRATION_STATUS_LABELS[status]}
+                    {getIntegrationStatusLabel(
+                      platform,
+                      status,
+                      item.lastError,
+                    )}
                   </span>
                 )}
               </div>
@@ -235,6 +270,15 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
                   {new Date(item.lastSyncAt).toLocaleString("pt-BR")}
                 </p>
               )}
+              {platform === "UMAMI" && testMessage && (
+                <p
+                  className={`mb-2 text-xs ${
+                    testMessage.ok ? "text-emerald-300" : "text-red-400"
+                  }`}
+                >
+                  {testMessage.ok ? "✓" : "✕"} {testMessage.text}
+                </p>
+              )}
 
               <div className="mt-auto flex items-center gap-2 pt-2">
                 <button
@@ -255,7 +299,12 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
                   (status === "DISABLED" ? (
                     <button
                       type="button"
-                      onClick={() => save(platform, { status: "CONNECTED" })}
+                      onClick={() =>
+                        save(platform, {
+                          status:
+                            platform === "UMAMI" ? "PENDING" : "CONNECTED",
+                        })
+                      }
                       disabled={isSaving}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 px-3 py-1.5 text-sm font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10 disabled:opacity-50"
                     >
@@ -273,6 +322,22 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
                       Desligar
                     </button>
                   ))}
+
+                {platform === "UMAMI" &&
+                  configured &&
+                  status !== "DISABLED" && (
+                    <button
+                      type="button"
+                      onClick={testUmamiConnection}
+                      disabled={isSaving || testingPlatform === "UMAMI"}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 px-3 py-1.5 text-sm font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10 disabled:opacity-50"
+                    >
+                      {testingPlatform === "UMAMI" && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      )}
+                      Testar conexão
+                    </button>
+                  )}
 
                 {item && (
                   <button

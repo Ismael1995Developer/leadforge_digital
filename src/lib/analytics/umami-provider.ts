@@ -23,6 +23,8 @@ import {
   type AnalyticsMetricType,
   type AnalyticsPeriod,
   type AnalyticsProvider,
+  type AnalyticsProviderFailureCode,
+  type AnalyticsProviderPhase,
   type AnalyticsSummary,
 } from "./types";
 import { logWarn } from "@/lib/observability/logger";
@@ -40,10 +42,23 @@ function readConfig(): UmamiConfig | null {
   const username = process.env.UMAMI_USERNAME?.trim();
   const password = process.env.UMAMI_PASSWORD;
   if (!baseUrl || !username || !password) return null;
-  return { baseUrl: baseUrl.replace(/\/+$/, ""), username, password };
+  let normalizedBaseUrl: string;
+  try {
+    const parsed = new URL(baseUrl);
+    if (!/^https?:$/.test(parsed.protocol)) throw new Error("invalid protocol");
+    normalizedBaseUrl = baseUrl.replace(/\/+$/, "").replace(/\/api$/i, "");
+  } catch {
+    throw new AnalyticsProviderUnavailableError(
+      "Configuração do Umami inválida.",
+      undefined,
+      "CONFIGURATION",
+    );
+  }
+  return { baseUrl: normalizedBaseUrl, username, password };
 }
 
 let cachedToken: { token: string; obtainedAt: number } | null = null;
+let pendingLogin: Promise<string> | null = null;
 // Token Umami não expira sozinho (JWT sem exp curto) — mesmo assim renova
 // periodicamente por higiene, não só sob 401.
 const TOKEN_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h
@@ -53,6 +68,7 @@ const TOKEN_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h
  *  de `AnalyticsProviderUnavailableError` e quebraria `instanceof`). */
 export function __resetUmamiTokenCacheForTests(): void {
   cachedToken = null;
+  pendingLogin = null;
 }
 
 async function fetchWithTimeout(
@@ -68,10 +84,33 @@ async function fetchWithTimeout(
   }
 }
 
-async function login(config: UmamiConfig): Promise<string> {
+function logProviderFailure(input: {
+  endpoint: string;
+  phase: AnalyticsProviderPhase;
+  statusCode?: number;
+}): void {
+  void logWarn({
+    scope: "analytics",
+    action: "umami-request-failed",
+    message: `Falha no Umami durante ${input.phase}.`,
+    path: input.endpoint,
+    method:
+      input.phase === "LOGIN" || input.phase === "TOKEN_REFRESH"
+        ? "POST"
+        : "GET",
+    statusCode: input.statusCode,
+    metadata: { phase: input.phase },
+  });
+}
+
+async function login(
+  config: UmamiConfig,
+  phase: "LOGIN" | "TOKEN_REFRESH",
+): Promise<string> {
+  const endpoint = "/api/auth/login";
   let res: Response;
   try {
-    res = await fetchWithTimeout(`${config.baseUrl}/api/auth/login`, {
+    res = await fetchWithTimeout(`${config.baseUrl}${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -80,14 +119,25 @@ async function login(config: UmamiConfig): Promise<string> {
       }),
     });
   } catch (err) {
+    logProviderFailure({ endpoint, phase });
     throw new AnalyticsProviderUnavailableError(
       "Não foi possível conectar ao Umami.",
       err,
+      "UNAVAILABLE",
+      phase,
     );
   }
   if (!res.ok) {
+    logProviderFailure({ endpoint, phase, statusCode: res.status });
+    const isCredentialFailure = [400, 401, 403].includes(res.status);
     throw new AnalyticsProviderUnavailableError(
-      "Falha ao autenticar no Umami.",
+      isCredentialFailure
+        ? "Falha de autenticação no Umami."
+        : "Umami indisponível no momento.",
+      undefined,
+      isCredentialFailure ? "AUTHENTICATION" : "UNAVAILABLE",
+      phase,
+      res.status,
     );
   }
   const body = (await res.json().catch(() => null)) as {
@@ -96,18 +146,60 @@ async function login(config: UmamiConfig): Promise<string> {
   if (!body?.token) {
     throw new AnalyticsProviderUnavailableError(
       "Resposta de login do Umami sem token.",
+      undefined,
+      "INVALID_RESPONSE",
+      phase,
     );
   }
   return body.token;
 }
 
-async function getToken(config: UmamiConfig): Promise<string> {
+async function getToken(
+  config: UmamiConfig,
+  phase: "LOGIN" | "TOKEN_REFRESH" = "LOGIN",
+): Promise<string> {
   const fresh =
     cachedToken && Date.now() - cachedToken.obtainedAt < TOKEN_MAX_AGE_MS;
   if (fresh) return cachedToken!.token;
-  const token = await login(config);
-  cachedToken = { token, obtainedAt: Date.now() };
-  return token;
+  if (!pendingLogin) {
+    pendingLogin = login(config, phase)
+      .then((token) => {
+        cachedToken = { token, obtainedAt: Date.now() };
+        return token;
+      })
+      .finally(() => {
+        pendingLogin = null;
+      });
+  }
+  return pendingLogin;
+}
+
+function classifyHttpFailure(status: number): {
+  code: AnalyticsProviderFailureCode;
+  message: string;
+} {
+  if (status === 401) {
+    return {
+      code: "AUTHORIZATION",
+      message: "Credenciais válidas, mas sem acesso ao website no Umami.",
+    };
+  }
+  if (status === 403) {
+    return {
+      code: "AUTHORIZATION",
+      message: "Acesso negado ao website no Umami.",
+    };
+  }
+  if (status === 404) {
+    return { code: "NOT_FOUND", message: "Website não encontrado no Umami." };
+  }
+  if (status === 400) {
+    return {
+      code: "INVALID_REQUEST",
+      message: "Requisição inválida para o Umami.",
+    };
+  }
+  return { code: "UNAVAILABLE", message: "Umami indisponível no momento." };
 }
 
 /** GET autenticado, com uma única retentativa se o token cacheado tiver
@@ -116,6 +208,7 @@ async function authedGet(
   config: UmamiConfig,
   path: string,
   params: Record<string, string | number | undefined>,
+  phase: "STATS" | "METRICS",
 ): Promise<unknown> {
   const query = Object.entries(params)
     .filter(([, v]) => v !== undefined)
@@ -125,37 +218,52 @@ async function authedGet(
     .join("&");
   const url = `${config.baseUrl}${path}${query ? `?${query}` : ""}`;
 
-  const attempt = async (forceRelogin: boolean): Promise<Response> => {
-    if (forceRelogin) cachedToken = null;
-    const token = await getToken(config);
-    return fetchWithTimeout(url, {
+  const attempt = async (
+    rejectedToken?: string,
+  ): Promise<{ response: Response; token: string }> => {
+    // Outra consulta paralela pode já ter renovado o token entre o nosso GET e
+    // o 401. Só invalida se o cache ainda contiver exatamente o token rejeitado.
+    if (rejectedToken && cachedToken?.token === rejectedToken) {
+      cachedToken = null;
+    }
+    const token = await getToken(
+      config,
+      rejectedToken ? "TOKEN_REFRESH" : "LOGIN",
+    );
+    const response = await fetchWithTimeout(url, {
       headers: { Authorization: `Bearer ${token}` },
     });
+    return { response, token };
   };
 
   let res: Response;
   try {
-    res = await attempt(false);
+    let attempted = await attempt();
+    res = attempted.response;
     if (res.status === 401) {
-      res = await attempt(true);
+      attempted = await attempt(attempted.token);
+      res = attempted.response;
     }
   } catch (err) {
+    if (err instanceof AnalyticsProviderUnavailableError) throw err;
+    logProviderFailure({ endpoint: path, phase });
     throw new AnalyticsProviderUnavailableError(
       "Não foi possível consultar o Umami.",
       err,
+      "UNAVAILABLE",
+      phase,
     );
   }
 
   if (!res.ok) {
-    // Nunca loga a URL completa (pode conter query com o website id — não é
-    // segredo, mas mantém o log enxuto) nem o corpo de erro cru do Umami.
-    void logWarn({
-      scope: "analytics",
-      action: "umami-request-failed",
-      message: `Umami respondeu ${res.status} para ${path}`,
-    });
+    const failure = classifyHttpFailure(res.status);
+    logProviderFailure({ endpoint: path, phase, statusCode: res.status });
     throw new AnalyticsProviderUnavailableError(
-      `Umami respondeu com erro (${res.status}).`,
+      failure.message,
+      undefined,
+      failure.code,
+      phase,
+      res.status,
     );
   }
 
@@ -165,6 +273,8 @@ async function authedGet(
     throw new AnalyticsProviderUnavailableError(
       "Resposta inválida do Umami.",
       err,
+      "INVALID_RESPONSE",
+      phase,
     );
   }
 }
@@ -186,9 +296,19 @@ export class UmamiAnalyticsProvider implements AnalyticsProvider {
       config,
       `/api/websites/${encodeURIComponent(externalWebsiteId)}/stats`,
       { startAt: period.startAt, endAt: period.endAt },
-    )) as Record<string, { value?: number } | undefined>;
+      "STATS",
+    )) as Record<
+      string,
+      number | string | { value?: number } | null | undefined
+    >;
 
-    const val = (key: string): number => raw?.[key]?.value ?? 0;
+    const val = (key: string): number => {
+      const value = raw?.[key];
+      const candidate =
+        typeof value === "object" && value !== null ? value.value : value;
+      const parsed = Number(candidate ?? 0);
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
     const visits = val("visits");
     const pageviews = val("pageviews");
     const bounces = val("bounces");
@@ -223,6 +343,7 @@ export class UmamiAnalyticsProvider implements AnalyticsProvider {
         unit: "day",
         timezone: "America/Sao_Paulo",
       },
+      "METRICS",
     )) as {
       pageviews?: { x: string; y: number }[];
       sessions?: { x: string; y: number }[];
@@ -248,10 +369,28 @@ export class UmamiAnalyticsProvider implements AnalyticsProvider {
         "Umami não configurado (UMAMI_BASE_URL/UMAMI_USERNAME/UMAMI_PASSWORD ausentes).",
       );
     }
+    const providerMetricType: Record<AnalyticsMetricType, string> = {
+      url: "path",
+      referrer: "referrer",
+      utm_source: "utmSource",
+      utm_medium: "utmMedium",
+      utm_campaign: "utmCampaign",
+      browser: "browser",
+      os: "os",
+      device: "device",
+      country: "country",
+      event: "event",
+    };
     const raw = (await authedGet(
       config,
       `/api/websites/${encodeURIComponent(externalWebsiteId)}/metrics`,
-      { startAt: period.startAt, endAt: period.endAt, type, limit },
+      {
+        startAt: period.startAt,
+        endAt: period.endAt,
+        type: providerMetricType[type],
+        limit,
+      },
+      "METRICS",
     )) as { x: string; y: number }[];
 
     return (raw ?? []).map((row) => ({ label: row.x, value: row.y }));
@@ -263,6 +402,24 @@ export class UmamiAnalyticsProvider implements AnalyticsProvider {
   ): Promise<AnalyticsEventCount[]> {
     const rows = await this.getMetrics(externalWebsiteId, period, "event", 50);
     return rows.map((r) => ({ eventName: r.label, count: r.value }));
+  }
+
+  async testConnection(externalWebsiteId: string): Promise<void> {
+    const config = readConfig();
+    if (!config) {
+      throw new AnalyticsProviderUnavailableError(
+        "Umami não configurado no servidor.",
+        undefined,
+        "CONFIGURATION",
+      );
+    }
+    const now = Date.now();
+    await authedGet(
+      config,
+      `/api/websites/${encodeURIComponent(externalWebsiteId)}/stats`,
+      { startAt: now - 60 * 60 * 1000, endAt: now },
+      "STATS",
+    );
   }
 
   async healthCheck(): Promise<boolean> {

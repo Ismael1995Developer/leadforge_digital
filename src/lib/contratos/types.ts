@@ -5,6 +5,7 @@
 
 import type { Contract, ContractStatus, Recurrence } from "@prisma/client";
 import { RECURRENCE_LABELS } from "@/lib/comercial/types";
+import type { ProposalAddonSnapshot } from "@/lib/propostas/types";
 
 export type { ContractStatus };
 
@@ -58,6 +59,7 @@ export interface ContractDTO
     | "sentAt"
     | "signatureDeadline"
     | "renewalAdjustmentPct"
+    | "externalAddonsSnapshot"
   > {
   startDate: string;
   endDate: string;
@@ -71,6 +73,7 @@ export interface ContractDTO
   /** Limite para assinar (48h). `null` = contrato anterior a esta regra. */
   signatureDeadline: string | null;
   renewalAdjustmentPct: number | null;
+  externalAddonsSnapshot: ProposalAddonSnapshot[];
   clientName?: string | null;
   clientWhatsapp?: string | null;
   clientEmail?: string | null;

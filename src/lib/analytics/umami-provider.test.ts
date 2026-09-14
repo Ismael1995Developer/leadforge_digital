@@ -17,6 +17,7 @@ import {
   __resetUmamiTokenCacheForTests,
 } from "./umami-provider";
 import { AnalyticsProviderUnavailableError } from "./types";
+import { logWarn } from "@/lib/observability/logger";
 
 const PERIOD = { startAt: 0, endAt: 1000 };
 
@@ -27,6 +28,7 @@ function fetchMock() {
 describe("UmamiAnalyticsProvider", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
+    vi.clearAllMocks();
     __resetUmamiTokenCacheForTests();
   });
 
@@ -95,6 +97,74 @@ describe("UmamiAnalyticsProvider", () => {
       ).toBe("Bearer tok-1");
     });
 
+    it("aceita o formato escalar de stats do Umami v3", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      fetchMock()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ token: "tok-v3" }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            visitors: 4,
+            visits: 5,
+            pageviews: "12",
+            bounces: 2,
+            totaltime: "500",
+          }),
+        });
+
+      await expect(provider.getSummary("site-v3", PERIOD)).resolves.toEqual({
+        visitors: 4,
+        visits: 5,
+        pageviews: 12,
+        bounceRate: 40,
+        avgVisitDurationSeconds: 100,
+        pagesPerVisit: 2.4,
+      });
+    });
+
+    it("compartilha um único login entre consultas simultâneas", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      fetchMock()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ token: "tok-shared" }),
+        })
+        .mockResolvedValue({
+          ok: true,
+          json: async () => ({ visitors: 0, visits: 0, pageviews: 0 }),
+        });
+
+      await Promise.all([
+        provider.getSummary("site-1", PERIOD),
+        provider.getSummary("site-2", PERIOD),
+      ]);
+
+      const loginCalls = fetchMock().mock.calls.filter(([url]) =>
+        String(url).endsWith("/api/auth/login"),
+      );
+      expect(loginCalls).toHaveLength(1);
+    });
+
+    it("normaliza BASE_URL terminada em /api sem duplicar o segmento", async () => {
+      vi.stubEnv("UMAMI_BASE_URL", "https://umami.example.com/api/");
+      const provider = new UmamiAnalyticsProvider();
+      fetchMock()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ token: "tok-1" }),
+        })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+
+      await provider.testConnection("site-1");
+
+      expect(fetchMock().mock.calls[0][0]).toBe(
+        "https://umami.example.com/api/auth/login",
+      );
+    });
+
     it("visits=0 devolve taxas null em vez de dividir por zero", async () => {
       const provider = new UmamiAnalyticsProvider();
       fetchMock()
@@ -145,6 +215,126 @@ describe("UmamiAnalyticsProvider", () => {
       const finalAttemptHeaders = fetchMock().mock.calls[3][1]
         .headers as Record<string, string>;
       expect(finalAttemptHeaders.Authorization).toBe("Bearer tok-new");
+    });
+
+    it("compartilha a renovação e não apaga token novo por causa de 401 atrasado", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      fetchMock()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ token: "tok-old" }),
+        })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+      await provider.testConnection("warmup");
+
+      fetchMock().mockReset();
+      let oldRequests = 0;
+      let refreshLogins = 0;
+      fetchMock().mockImplementation(
+        async (url: string, init?: RequestInit) => {
+          if (String(url).endsWith("/api/auth/login")) {
+            refreshLogins += 1;
+            return { ok: true, json: async () => ({ token: "tok-new" }) };
+          }
+          const authorization = (init?.headers as Record<string, string>)
+            ?.Authorization;
+          if (authorization === "Bearer tok-old") {
+            oldRequests += 1;
+            if (oldRequests === 3) {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            return { ok: false, status: 401 };
+          }
+          return { ok: true, json: async () => ({}) };
+        },
+      );
+
+      await Promise.all([
+        provider.testConnection("site-1"),
+        provider.testConnection("site-2"),
+        provider.testConnection("site-3"),
+      ]);
+
+      expect(refreshLogins).toBe(1);
+    });
+
+    it("para após o segundo 401 e classifica a falha como acesso ao website", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      fetchMock()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ token: "old" }),
+        })
+        .mockResolvedValueOnce({ ok: false, status: 401 })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ token: "new" }),
+        })
+        .mockResolvedValueOnce({ ok: false, status: 401 });
+
+      const error = await provider.testConnection("site-1").catch((e) => e);
+
+      expect(fetchMock()).toHaveBeenCalledTimes(4);
+      expect(error).toMatchObject({
+        code: "AUTHORIZATION",
+        phase: "STATS",
+        statusCode: 401,
+      });
+      const logged = JSON.stringify(
+        (logWarn as unknown as ReturnType<typeof vi.fn>).mock.calls,
+      );
+      expect(logged).not.toContain("old");
+      expect(logged).not.toContain("new");
+      expect(logged).not.toContain("Bearer");
+    });
+
+    it("classifica 404 como website inexistente, sem confundir com autenticação", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      fetchMock()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ token: "tok" }),
+        })
+        .mockResolvedValueOnce({ ok: false, status: 404 });
+
+      const error = await provider.testConnection("missing").catch((e) => e);
+
+      expect(error).toMatchObject({ code: "NOT_FOUND", statusCode: 404 });
+      expect(error.message).toBe("Website não encontrado no Umami.");
+    });
+
+    it("login 401 registra somente fase, endpoint e status, sem credenciais", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      fetchMock().mockResolvedValueOnce({ ok: false, status: 401 });
+
+      const error = await provider.testConnection("site-1").catch((e) => e);
+
+      expect(error).toMatchObject({
+        code: "AUTHENTICATION",
+        phase: "LOGIN",
+        statusCode: 401,
+      });
+      const logged = JSON.stringify(
+        (logWarn as unknown as ReturnType<typeof vi.fn>).mock.calls,
+      );
+      expect(logged).toContain("/api/auth/login");
+      expect(logged).toContain("LOGIN");
+      expect(logged).not.toContain("agency");
+      expect(logged).not.toContain("secret");
+      expect(logged).not.toContain("Bearer");
+    });
+
+    it("login 5xx é indisponibilidade, não erro de credencial", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      fetchMock().mockResolvedValueOnce({ ok: false, status: 503 });
+
+      const error = await provider.testConnection("site-1").catch((e) => e);
+
+      expect(error).toMatchObject({
+        code: "UNAVAILABLE",
+        phase: "LOGIN",
+        statusCode: 503,
+      });
     });
 
     it("lança AnalyticsProviderUnavailableError sem vazar corpo de erro do Umami", async () => {
@@ -212,6 +402,26 @@ describe("UmamiAnalyticsProvider", () => {
 
       const rows = await provider.getMetrics("site-1", PERIOD, "utm_source");
       expect(rows).toEqual([]);
+    });
+
+    it("traduz os nomes internos de URL e UTM para o contrato do Umami v3", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      fetchMock()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ token: "tok-1" }),
+        })
+        .mockResolvedValue({ ok: true, json: async () => [] });
+
+      await provider.getMetrics("site-1", PERIOD, "url");
+      await provider.getMetrics("site-1", PERIOD, "utm_source");
+
+      expect(
+        new URL(String(fetchMock().mock.calls[1][0])).searchParams.get("type"),
+      ).toBe("path");
+      expect(
+        new URL(String(fetchMock().mock.calls[2][0])).searchParams.get("type"),
+      ).toBe("utmSource");
     });
 
     it("getEventCounts delega para getMetrics com type=event e limit=50", async () => {

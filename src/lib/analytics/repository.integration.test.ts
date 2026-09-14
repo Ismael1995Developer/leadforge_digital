@@ -32,6 +32,7 @@ import { prisma } from "@/lib/prisma";
 import { clearAnalyticsCache } from "./cache";
 import {
   getAnalyticsDashboard,
+  testAnalyticsConnection,
   __setAnalyticsProviderForTests,
   __resetAnalyticsProviderForTests,
 } from "./repository";
@@ -77,6 +78,7 @@ function fakeProvider(
     getMetrics: vi.fn(async () => []),
     getEventCounts: vi.fn(async () => []),
     healthCheck: vi.fn(async () => true),
+    testConnection: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -236,7 +238,7 @@ describe("getAnalyticsDashboard (integração — Postgres real)", () => {
 
     const dashboard = await getAnalyticsDashboard(client.id, PERIOD);
 
-    expect(dashboard.connected).toBe(true);
+    expect(dashboard.connected).toBe(false);
     expect(dashboard.available).toBe(false);
     expect(dashboard.unavailableReason).toBe("Umami respondeu com erro (503).");
     expect(dashboard.summary).toBeNull();
@@ -245,6 +247,59 @@ describe("getAnalyticsDashboard (integração — Postgres real)", () => {
       where: { clientId: client.id, platform: "UMAMI" },
     });
     expect(row?.lastError).toBe("Umami respondeu com erro (503).");
+    expect(row?.status).toBe("ERROR");
+  });
+
+  it("teste de conexão valida o website armazenado e marca CONNECTED", async () => {
+    const client = await createTestClient();
+    await prisma.clientIntegration.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        clientId: client.id,
+        platform: "UMAMI",
+        externalId: "site-stored",
+        status: "PENDING",
+      },
+    });
+    const provider = fakeProvider();
+    __setAnalyticsProviderForTests(provider);
+
+    const result = await testAnalyticsConnection(client.id);
+
+    expect(result).toEqual({
+      ok: true,
+      status: "CONNECTED",
+      message: "Conexão válida.",
+    });
+    expect(provider.testConnection).toHaveBeenCalledWith("site-stored");
+    const row = await prisma.clientIntegration.findFirst({
+      where: { clientId: client.id, platform: "UMAMI" },
+    });
+    expect(row?.status).toBe("CONNECTED");
+    expect(row?.lastError).toBeNull();
+  });
+
+  it("teste de conexão não consulta website de outro tenant", async () => {
+    const foreignClient = await createTestClient("tenant-b");
+    await prisma.clientIntegration.create({
+      data: {
+        tenantId: "tenant-b",
+        space: SPACE,
+        clientId: foreignClient.id,
+        platform: "UMAMI",
+        externalId: "site-tenant-b",
+        status: "PENDING",
+      },
+    });
+    const provider = fakeProvider();
+    __setAnalyticsProviderForTests(provider);
+    authMock.mockResolvedValueOnce({ user: { tenantId: "tenant-a" } });
+
+    const result = await testAnalyticsConnection(foreignClient.id);
+
+    expect(result.status).toBe("NOT_CONFIGURED");
+    expect(provider.testConnection).not.toHaveBeenCalled();
   });
 
   it("erro inesperado (não AnalyticsProviderUnavailableError) também degrada sem lançar", async () => {
@@ -268,7 +323,7 @@ describe("getAnalyticsDashboard (integração — Postgres real)", () => {
 
     const dashboard = await getAnalyticsDashboard(client.id, PERIOD);
 
-    expect(dashboard.connected).toBe(true);
+    expect(dashboard.connected).toBe(false);
     expect(dashboard.available).toBe(false);
     expect(dashboard.unavailableReason).toBe(
       "Erro inesperado ao consultar analytics.",

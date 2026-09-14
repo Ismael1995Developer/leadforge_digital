@@ -1,0 +1,82 @@
+import { z } from "zod";
+
+const numberFromInput = (value: unknown): unknown => {
+  if (value === "" || value === null || value === undefined) return undefined;
+  if (typeof value === "number") return value;
+  const text = String(value).trim();
+  const normalized = text.includes(",")
+    ? text.replace(/\./g, "").replace(",", ".")
+    : text;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : value;
+};
+
+const optionalMoney = z.preprocess(
+  (value) => (value === "" || value === null ? null : numberFromInput(value)),
+  z.number().nonnegative().nullable().optional(),
+);
+
+export const externalAddonObject = z.object({
+  internalName: z.string().trim().min(2).max(180),
+  commercialName: z.string().trim().min(2).max(180),
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(2)
+    .max(80)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use letras, numeros e hifens."),
+  description: z.string().trim().max(5000).nullable().optional(),
+  provider: z.string().trim().min(2).max(80),
+  featureKey: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3)
+    .max(120)
+    .regex(
+      /^[a-z0-9]+(?:[._-][a-z0-9]+)+$/,
+      "Use uma capability estavel, como analytics.traffic.",
+    ),
+  active: z.boolean().optional(),
+  costAmount: z.preprocess(numberFromInput, z.number().nonnegative()),
+  costCurrency: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{3}$/, "Informe o codigo ISO de 3 letras."),
+  exchangeRateToBRL: z.preprocess(
+    numberFromInput,
+    z.number().positive("O cambio deve ser maior que zero."),
+  ),
+  costBillingMode: z.enum([
+    "MONTHLY_FIXED",
+    "PER_CLIENT_MONTHLY",
+    "PER_UNIT_MONTHLY",
+    "ONE_TIME",
+  ]),
+  targetMarginPercent: z.preprocess(numberFromInput, z.number().min(0).lt(100)),
+  manualSalePrice: optionalMoney,
+  saleBillingPeriod: z.enum(["MONTHLY", "YEARLY", "ONE_TIME"]),
+});
+
+export const createExternalAddonSchema = externalAddonObject.superRefine(
+  (value, ctx) => {
+    if (value.costCurrency === "BRL" && value.exchangeRateToBRL !== 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["exchangeRateToBRL"],
+        message: "Para custos em BRL, o cambio deve ser 1.",
+      });
+    }
+  },
+);
+
+export const updateExternalAddonSchema = externalAddonObject.partial();
+
+export type ExternalAddonCreateInput = z.infer<
+  typeof createExternalAddonSchema
+>;
+export type ExternalAddonUpdateInput = z.infer<
+  typeof updateExternalAddonSchema
+>;

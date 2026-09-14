@@ -10,11 +10,10 @@ import { prisma } from "@/lib/prisma";
 import type { ClientIntegration, Prisma } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getClient } from "@/lib/clientes/repository";
 import type { ClientIntegrationDTO } from "./types";
 import type { IntegrationUpsertInput } from "./validation";
-
-const TENANT_ID = "leadforge";
 
 function toDTO(i: ClientIntegration): ClientIntegrationDTO {
   return {
@@ -40,8 +39,9 @@ export async function listIntegrations(
   clientId: string,
 ): Promise<ClientIntegrationDTO[]> {
   const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
   const rows = await prisma.clientIntegration.findMany({
-    where: { tenantId: TENANT_ID, space, clientId, deletedAt: null },
+    where: { tenantId, space, clientId, deletedAt: null },
     orderBy: { platform: "asc" },
   });
   return rows.map(toDTO);
@@ -57,6 +57,7 @@ export async function upsertIntegration(
   input: IntegrationUpsertInput,
 ): Promise<ClientIntegrationDTO> {
   const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
   const client = await getClient(clientId);
   if (!client) throw new NotFoundError("Cliente não encontrado");
 
@@ -65,14 +66,35 @@ export async function upsertIntegration(
     | undefined;
 
   const existing = await prisma.clientIntegration.findFirst({
-    where: { tenantId: TENANT_ID, clientId, platform: input.platform },
-    select: { id: true },
+    where: { tenantId, space, clientId, platform: input.platform },
+    select: {
+      id: true,
+      externalId: true,
+      status: true,
+      deletedAt: true,
+    },
   });
+
+  const externalIdChanged = existing?.externalId !== (input.externalId ?? null);
+  const umamiStatus =
+    input.platform === "UMAMI"
+      ? input.status === "DISABLED"
+        ? "DISABLED"
+        : !existing ||
+            existing.deletedAt ||
+            externalIdChanged ||
+            existing.status === "DISABLED"
+          ? "PENDING"
+          : existing.status
+      : input.status;
 
   const data = {
     externalId: input.externalId ?? null,
     externalName: input.externalName ?? null,
-    ...(input.status ? { status: input.status } : {}),
+    ...(umamiStatus ? { status: umamiStatus } : {}),
+    ...(input.platform === "UMAMI" && externalIdChanged
+      ? { lastError: null, lastSyncAt: null }
+      : {}),
     ...(config !== undefined ? { config } : {}),
   };
 
@@ -83,11 +105,11 @@ export async function upsertIntegration(
       })
     : await prisma.clientIntegration.create({
         data: {
-          tenantId: TENANT_ID,
+          tenantId,
           space,
           clientId,
           platform: input.platform,
-          status: input.status ?? "PENDING",
+          status: umamiStatus ?? "PENDING",
           externalId: input.externalId ?? null,
           externalName: input.externalName ?? null,
           ...(config !== undefined ? { config } : {}),
@@ -103,9 +125,10 @@ export async function deleteIntegration(
   platform: string,
 ): Promise<void> {
   const space = await getActiveSpaceId();
+  const tenantId = await getCurrentTenantId();
   const existing = await prisma.clientIntegration.findFirst({
     where: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       clientId,
       platform: platform as IntegrationUpsertInput["platform"],

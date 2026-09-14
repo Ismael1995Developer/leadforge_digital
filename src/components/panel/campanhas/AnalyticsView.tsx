@@ -38,6 +38,7 @@ interface EventCount {
 }
 
 interface AnalyticsDashboardDTO {
+  configured: boolean;
   connected: boolean;
   available: boolean;
   domain: string | null;
@@ -52,6 +53,15 @@ interface AnalyticsDashboardDTO {
   countries: MetricRow[];
   events: EventCount[];
   unavailableReason: string | null;
+  commercialAccess: "ACTIVE" | "LEGACY" | "NONE";
+  connectionStatus:
+    | "NOT_CONFIGURED"
+    | "CONFIGURED"
+    | "CONNECTED"
+    | "AUTH_ERROR"
+    | "FORBIDDEN"
+    | "NOT_FOUND"
+    | "UNAVAILABLE";
 }
 
 interface Props {
@@ -171,12 +181,14 @@ export function AnalyticsView({ clientId, year, month, refreshKey }: Props) {
     );
   }
 
-  if (!data.connected) {
+  if (!data.configured) {
     return (
       <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-8 text-center">
         <Globe className="mx-auto mb-3 h-8 w-8 text-navy-100/30" />
         <h3 className="mb-1 font-semibold text-white">
-          Site ainda não conectado ao Umami
+          {data.commercialAccess === "ACTIVE"
+            ? "Analytics contratado; falta conectar o site"
+            : "Site ainda não conectado ao Umami"}
         </h3>
         <p className="mx-auto mb-4 max-w-md text-sm text-navy-100/50">
           Vincule o id do site deste cliente no Umami Analytics na aba
@@ -200,6 +212,12 @@ export function AnalyticsView({ clientId, year, month, refreshKey }: Props) {
         <p className="inline-flex items-center gap-2 text-[12px] text-navy-100/40">
           <Globe className="h-3.5 w-3.5" />
           {data.domain}
+        </p>
+      )}
+
+      {data.commercialAccess === "ACTIVE" && (
+        <p className="w-fit rounded-full bg-emerald-500/10 px-3 py-1 text-[11px] font-medium text-emerald-300">
+          Recurso contratado
         </p>
       )}
 

@@ -61,6 +61,7 @@ import type {
   ProposalDTO,
   ProposalPanelDTO,
   ProposalItem,
+  ProposalAddonSnapshot,
   ProposalListFilters,
   ProposalDeliverable,
   ProposalVersionDTO,
@@ -717,6 +718,9 @@ async function snapshot(
   const comboIds = [
     ...new Set(lines.filter((l) => l.kind === "combo").map((l) => l.refId)),
   ];
+  const addonIds = [
+    ...new Set(lines.filter((l) => l.kind === "addon").map((l) => l.refId)),
+  ];
 
   const services = serviceIds.length
     ? await prisma.service.findMany({
@@ -725,6 +729,12 @@ async function snapshot(
           tenantId: TENANT_ID,
           space,
           deletedAt: null,
+        },
+        include: {
+          externalAddons: {
+            where: { saleMode: "INCLUDED", externalAddon: { active: true } },
+            include: { externalAddon: true },
+          },
         },
       })
     : [];
@@ -737,18 +747,69 @@ async function snapshot(
           deletedAt: null,
         },
         include: {
+          externalAddons: {
+            where: { saleMode: "INCLUDED", externalAddon: { active: true } },
+            include: { externalAddon: true },
+          },
           services: {
             include: {
               service: {
-                select: { name: true, description: true, checklist: true },
+                select: {
+                  id: true,
+                  name: true,
+                  description: true,
+                  checklist: true,
+                  externalAddons: {
+                    where: {
+                      saleMode: "INCLUDED",
+                      externalAddon: { active: true },
+                    },
+                    include: { externalAddon: true },
+                  },
+                },
               },
             },
           },
         },
       })
     : [];
+  const addons = addonIds.length
+    ? await prisma.externalAddon.findMany({
+        where: {
+          id: { in: addonIds },
+          tenantId: TENANT_ID,
+          space,
+          active: true,
+        },
+      })
+    : [];
   const serviceById = new Map(services.map((s) => [s.id, s]));
   const comboById = new Map(combos.map((c) => [c.id, c]));
+  const addonById = new Map(addons.map((addon) => [addon.id, addon]));
+
+  const addonSnapshot = (
+    link: {
+      externalAddonId: string;
+      saleMode: "INCLUDED" | "OPTIONAL";
+      quantity: Prisma.Decimal;
+      externalAddon: {
+        commercialName: string;
+        featureKey: string;
+        saleBillingPeriod: "MONTHLY" | "YEARLY" | "ONE_TIME";
+      };
+    },
+    sourceType: ProposalAddonSnapshot["sourceType"],
+    sourceId: string,
+  ): ProposalAddonSnapshot => ({
+    externalAddonId: link.externalAddonId,
+    commercialName: link.externalAddon.commercialName,
+    featureKey: link.externalAddon.featureKey,
+    sourceType,
+    sourceId,
+    saleMode: link.saleMode,
+    quantity: Number(link.quantity),
+    saleBillingPeriod: link.externalAddon.saleBillingPeriod,
+  });
 
   const items: ProposalItem[] = [];
   for (const line of lines) {
@@ -774,14 +835,30 @@ async function snapshot(
           title: s.name,
           description: s.description,
         }),
+        includedAddons: s.externalAddons.map((link) =>
+          addonSnapshot(link, "SERVICE", s.id),
+        ),
       });
-    } else {
+    } else if (line.kind === "combo") {
       const c = comboById.get(line.refId);
       if (!c) {
         throw new BadRequestError(
           "Um dos combos selecionados não foi encontrado neste espaço.",
         );
       }
+      const includedAddons = [
+        ...c.externalAddons.map((link) => addonSnapshot(link, "COMBO", c.id)),
+        ...c.services.flatMap(({ service }) =>
+          service.externalAddons.map((link) =>
+            addonSnapshot(link, "SERVICE", service.id),
+          ),
+        ),
+      ].filter(
+        (addon, index, all) =>
+          all.findIndex(
+            (candidate) => candidate.featureKey === addon.featureKey,
+          ) === index,
+      );
       items.push({
         kind: "combo",
         refId: c.id,
@@ -801,6 +878,31 @@ async function snapshot(
             description: service.description,
           }),
         ),
+        includedAddons,
+      });
+    } else {
+      const addon = addonById.get(line.refId);
+      if (!addon) {
+        throw new BadRequestError(
+          "Um dos recursos externos nao existe neste espaco ou esta inativo.",
+        );
+      }
+      const salePrice = Number(addon.manualSalePrice ?? addon.suggestedPrice);
+      items.push({
+        kind: "addon",
+        refId: addon.id,
+        externalAddonId: addon.id,
+        name: addon.commercialName,
+        price: line.price ?? salePrice,
+        quantity: line.quantity ?? 1,
+        description: line.description ?? addon.description,
+        billingType:
+          line.billingType ??
+          (addon.saleBillingPeriod === "ONE_TIME" ? "ONE_TIME" : "RECURRING"),
+        featureKey: addon.featureKey,
+        sourceType: "DIRECT",
+        sourceId: addon.id,
+        saleBillingPeriod: addon.saleBillingPeriod,
       });
     }
   }

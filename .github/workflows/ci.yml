@@ -1,7 +1,8 @@
 name: CI - Build, Format, Typecheck, Lint & Test
 
-# Gate de qualidade — roda só em push direto na main (merge de PR ou push
-# direto), uma única vez por commit. Antes também rodava em `pull_request`
+# Gate de qualidade — roda automaticamente só em push direto na main (merge de
+# PR ou push direto), uma única vez por commit. Também pode ser iniciado
+# manualmente para validar uma branch antes do merge. Antes rodava em `pull_request`
 # contra a main, o que duplicava a execução: uma vez pro PR, outra de novo
 # assim que o merge caía em main — mesmo commit, mesmo resultado, o dobro do
 # minuto de CI. `make check`/`make ship` local é a barreira antes do merge
@@ -9,6 +10,7 @@ name: CI - Build, Format, Typecheck, Lint & Test
 # uma vez, depois que o código já está em main.
 
 on:
+  workflow_dispatch:
   push:
     branches: ["main"]
 

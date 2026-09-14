@@ -40,6 +40,11 @@ import {
   type AreaBillingProfile,
 } from "@/lib/precifica/areas-tecnicas";
 import { marketAlert, type MarketAlert } from "@/lib/precifica/motor";
+import {
+  ExternalAddonLinksField,
+  fromExternalAddonLinkDTO,
+  type ExternalAddonLinkValue,
+} from "./ExternalAddonLinksField";
 
 interface ComponentRow {
   name: string;
@@ -234,6 +239,9 @@ export function ServicoForm({
   const [options, setOptions] = useState<PrecificaOptions | null>(null);
   const [components, setComponents] = useState<ComponentRow[]>([]);
   const [addons, setAddons] = useState<AddonRow[]>([]);
+  const [externalAddons, setExternalAddons] = useState<
+    ExternalAddonLinkValue[]
+  >([]);
   const [showAdvanced, setShowAdvanced] = useState(isEdit);
   const [overridingPrice, setOverridingPrice] = useState(() =>
     Boolean(initial?.priceOverrideReason),
@@ -427,11 +435,15 @@ export function ServicoForm({
   // dependência direta do efeito faria a busca reexecutar a cada tecla
   // digitada em qualquer outro campo do formulário.
   const componentsKey = JSON.stringify(components.filter((c) => c.name.trim()));
+  const externalAddonsKey = JSON.stringify(externalAddons);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     const validComponents = JSON.parse(componentsKey) as ComponentRow[];
+    const validExternalAddons = JSON.parse(
+      externalAddonsKey,
+    ) as ExternalAddonLinkValue[];
     const hours = watchedHours
       ? Number(String(watchedHours).replace(",", "."))
       : 0;
@@ -471,6 +483,7 @@ export function ServicoForm({
                     technicalAreaId: c.technicalAreaId || undefined,
                   }))
                 : undefined,
+            externalAddons: validExternalAddons,
           }),
         });
         if (!res.ok) {
@@ -520,6 +533,7 @@ export function ServicoForm({
     watchedHours,
     watchedDirectCosts,
     componentsKey,
+    externalAddonsKey,
     overridingPrice,
     setValue,
   ]);
@@ -570,6 +584,9 @@ export function ServicoForm({
               })),
             );
           }
+          if (s?.externalAddons) {
+            setExternalAddons(s.externalAddons.map(fromExternalAddonLinkDTO));
+          }
         })
         .catch(() => {});
     }
@@ -607,6 +624,11 @@ export function ServicoForm({
           hours: a.hours ? Number(a.hours.replace(",", ".")) : undefined,
           recurring: a.recurring,
         })),
+      externalAddons: externalAddons.map((link) => ({
+        externalAddonId: link.externalAddonId,
+        saleMode: link.saleMode,
+        quantity: link.quantity,
+      })),
     };
     const parsed = createServiceSchema.safeParse(payload);
     if (!parsed.success) {
@@ -1373,6 +1395,13 @@ export function ServicoForm({
                   ))}
                 </div>
               )}
+            </div>
+
+            <div className="border-t border-white/10 pt-3">
+              <ExternalAddonLinksField
+                value={externalAddons}
+                onChange={setExternalAddons}
+              />
             </div>
           </div>
         )}

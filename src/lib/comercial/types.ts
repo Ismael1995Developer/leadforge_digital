@@ -12,6 +12,7 @@ import type {
   ComponentKind,
 } from "@prisma/client";
 import type { ChecklistItem } from "@/lib/tarefas/types";
+import type { ExternalAddonLinkDTO } from "@/lib/external-addons/types";
 
 export type {
   ServiceType,
@@ -133,6 +134,7 @@ export interface ServiceDTO
   /** Componentes/adicionais (preenchidos só no detalhe, ver getService). */
   components?: ServiceComponentDTO[];
   addons?: ServiceAddonDTO[];
+  externalAddons?: ExternalAddonLinkDTO[];
 }
 
 /** Serviço resumido vinculado a um combo. */
@@ -163,6 +165,7 @@ export interface ComboDTO
   // Precifica Fase 5: desconto do combo (Decimal → number).
   discountValue: number | null;
   services: ComboServiceRef[];
+  externalAddons: ExternalAddonLinkDTO[];
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

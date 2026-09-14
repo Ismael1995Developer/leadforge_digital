@@ -21,6 +21,11 @@ import {
   type Recurrence,
   type ServiceType,
 } from "@/lib/comercial/types";
+import {
+  ExternalAddonLinksField,
+  fromExternalAddonLinkDTO,
+  type ExternalAddonLinkValue,
+} from "./ExternalAddonLinksField";
 
 interface FormValues {
   name: string;
@@ -132,6 +137,9 @@ export function ComboForm({
   const [quantities, setQuantities] = useState<Map<string, number>>(
     new Map(initial?.services.map((s) => [s.id, s.quantity]) ?? []),
   );
+  const [externalAddons, setExternalAddons] = useState<
+    ExternalAddonLinkValue[]
+  >(() => initial?.externalAddons.map(fromExternalAddonLinkDTO) ?? []);
   // Filtro/ordem da lista de serviços incluíveis (catálogo grande — 200+).
   const [svcSearch, setSvcSearch] = useState("");
   const [svcCategory, setSvcCategory] = useState("");
@@ -199,6 +207,7 @@ export function ComboForm({
     });
 
   const quantitiesKey = JSON.stringify([...quantities.entries()].sort());
+  const externalAddonsKey = JSON.stringify(externalAddons);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -206,6 +215,9 @@ export function ComboForm({
       serviceId,
       quantity,
     }));
+    const selectedExternalAddons = JSON.parse(
+      externalAddonsKey,
+    ) as ExternalAddonLinkValue[];
     if (items.length === 0) {
       setPricing(null);
       setConsolidatable([]);
@@ -232,6 +244,7 @@ export function ComboForm({
             items,
             discountType: watchedDiscountType,
             discountValue,
+            externalAddons: selectedExternalAddons,
           }),
         });
         if (!res.ok) throw new Error();
@@ -254,6 +267,7 @@ export function ComboForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     quantitiesKey,
+    externalAddonsKey,
     watchedDiscountType,
     watchedDiscountPercent,
     watchedDiscountFixed,
@@ -306,6 +320,11 @@ export function ComboForm({
       ...(overridingPrice ? { idealPrice: values.idealPrice } : {}),
       items,
       serviceIds: items.map((i) => i.serviceId),
+      externalAddons: externalAddons.map((link) => ({
+        externalAddonId: link.externalAddonId,
+        saleMode: link.saleMode,
+        quantity: link.quantity,
+      })),
     };
     const parsed = createComboSchema.safeParse(payload);
     if (!parsed.success) {
@@ -693,6 +712,11 @@ export function ComboForm({
           </>
         )}
       </div>
+
+      <ExternalAddonLinksField
+        value={externalAddons}
+        onChange={setExternalAddons}
+      />
 
       {serverError && (
         <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">

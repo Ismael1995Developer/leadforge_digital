@@ -34,3 +34,9 @@ export const integrationUpsertSchema = z.object({
 });
 
 export type IntegrationUpsertInput = z.infer<typeof integrationUpsertSchema>;
+
+export const integrationConnectionTestSchema = z
+  .object({
+    platform: z.literal("UMAMI"),
+  })
+  .strict();

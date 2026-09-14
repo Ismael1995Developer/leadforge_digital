@@ -55,12 +55,30 @@ export interface AnalyticsEventCount {
   count: number;
 }
 
+export type AnalyticsProviderFailureCode =
+  | "CONFIGURATION"
+  | "AUTHENTICATION"
+  | "AUTHORIZATION"
+  | "NOT_FOUND"
+  | "INVALID_REQUEST"
+  | "UNAVAILABLE"
+  | "INVALID_RESPONSE";
+
+export type AnalyticsProviderPhase =
+  | "LOGIN"
+  | "STATS"
+  | "METRICS"
+  | "TOKEN_REFRESH";
+
 /** Erro de provedor indisponível/timeout — nunca deixa vazar detalhe interno
  *  (URL, credencial) pro chamador; a mensagem é sempre segura pra log/UI. */
 export class AnalyticsProviderUnavailableError extends Error {
   constructor(
     message = "Provedor de analytics indisponível.",
     readonly cause?: unknown,
+    readonly code: AnalyticsProviderFailureCode = "UNAVAILABLE",
+    readonly phase?: AnalyticsProviderPhase,
+    readonly statusCode?: number,
   ) {
     super(message);
     this.name = "AnalyticsProviderUnavailableError";
@@ -105,6 +123,9 @@ export interface AnalyticsProvider {
     externalWebsiteId: string,
     period: AnalyticsPeriod,
   ): Promise<AnalyticsEventCount[]>;
+
+  /** Autentica e comprova acesso ao website configurado sem expor credenciais. */
+  testConnection(externalWebsiteId: string): Promise<void>;
 
   /** Confere se o provedor está alcançável (usado por health-check e pela
    *  aba Monitoramento) — nunca lança, sempre devolve um booleano. */

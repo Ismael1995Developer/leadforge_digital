@@ -120,8 +120,23 @@ export function renderRequesterEmail(t: Ticket, cfg: TicketFormConfig): string {
   return shell(inner);
 }
 
-/** Aviso de novo chamado para a equipe. */
-export function renderTeamEmail(t: Ticket, cfg: TicketFormConfig): string {
+/**
+ * Aviso de novo chamado para a equipe.
+ *
+ * `panelUrl` é o link INTERNO de triagem (protegido por login). Opcional de
+ * propósito: sem `NEXT_PUBLIC_BASE_URL` a rota não tem como montar uma URL
+ * absoluta confiável, e um link quebrado no e-mail é pior que nenhum.
+ */
+export function renderTeamEmail(
+  t: Ticket,
+  cfg: TicketFormConfig,
+  panelUrl?: string | null,
+): string {
+  const cta = panelUrl
+    ? `<p style="margin:22px 0 0;text-align:center;">
+         <a href="${esc(panelUrl)}" style="display:inline-block;background:${cfg.brand.color};color:#fff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 20px;border-radius:8px;">Abrir a triagem no painel</a>
+       </p>`
+    : "";
   const inner = `
     ${header(cfg, "Novo chamado para triar")}
     <div style="background:#fff;padding:24px;border-radius:0 0 12px 12px;border:1px solid #e5e7eb;border-top:none;">
@@ -132,6 +147,7 @@ export function renderTeamEmail(t: Ticket, cfg: TicketFormConfig): string {
       ${t.subject ? `<p style="margin:6px 0 14px;font-size:15px;color:#111827;font-weight:600;">${esc(t.subject)}</p>` : ""}
       ${detailsTable(t, cfg)}
       ${descriptionBlock(t, cfg.brand.color)}
+      ${cta}
       <p style="margin:24px 0 0;font-size:11px;color:#9ca3af;text-align:center;">Triagem no painel do ${esc(cfg.brand.name)} · LeadForge OS</p>
     </div>`;
   return shell(inner);

@@ -10,6 +10,11 @@ import { NextRequest } from "next/server";
 vi.mock("@/lib/rate-limit", () => ({
   rateLimit: vi.fn(() => ({ ok: true, retryAfterSeconds: 0 })),
 }));
+vi.mock("@/lib/turnstile", () => ({
+  // Padrão = Turnstile DESLIGADO no servidor (como em local/test): o helper
+  // real devolve true quando não há TURNSTILE_SECRET_KEY.
+  verifyTurnstile: vi.fn().mockResolvedValue(true),
+}));
 vi.mock("@/lib/email", () => ({
   getEmailConfig: vi.fn(() => ({ from: { address: "noreply@example.com" } })),
   sendEmail: vi.fn().mockResolvedValue(undefined),
@@ -38,9 +43,17 @@ vi.mock("@/lib/marca/repository", () => ({
 }));
 
 import { createTicket } from "@/lib/tickets/repository";
+import { verifyTurnstile } from "@/lib/turnstile";
+import { rateLimit } from "@/lib/rate-limit";
+import { sendEmail } from "@/lib/email";
 import { POST } from "./route";
 
 const createTicketMock = createTicket as unknown as ReturnType<typeof vi.fn>;
+const verifyTurnstileMock = verifyTurnstile as unknown as ReturnType<
+  typeof vi.fn
+>;
+const rateLimitMock = rateLimit as unknown as ReturnType<typeof vi.fn>;
+const sendEmailMock = sendEmail as unknown as ReturnType<typeof vi.fn>;
 
 function req(body: unknown): NextRequest {
   return new NextRequest("http://localhost/api/chamados", {
@@ -65,6 +78,12 @@ function validBody(extra: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  verifyTurnstileMock.mockReset();
+  verifyTurnstileMock.mockResolvedValue(true);
+  rateLimitMock.mockReset();
+  rateLimitMock.mockReturnValue({ ok: true, retryAfterSeconds: 0 });
+  sendEmailMock.mockReset();
+  sendEmailMock.mockResolvedValue(undefined);
   createTicketMock.mockReset();
   createTicketMock.mockResolvedValue({
     ticket: {
@@ -129,6 +148,96 @@ describe("POST /api/chamados — usuário público não controla campos internos
     const res = await POST(req(validBody({ website: "", fax: "" })));
 
     expect(res.status).toBe(200);
+    expect(createTicketMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("assunto informado pelo solicitante chega em createTicket (campo novo do formulário)", async () => {
+    await POST(req(validBody({ subject: "Impressora do fiscal não imprime" })));
+
+    const [data] = createTicketMock.mock.calls[0];
+    expect(data.subject).toBe("Impressora do fiscal não imprime");
+  });
+});
+
+describe("POST /api/chamados — Turnstile", () => {
+  it("token recusado NUNCA cria chamado", async () => {
+    verifyTurnstileMock.mockResolvedValue(false);
+
+    const res = await POST(req(validBody({ turnstileToken: "token-falso" })));
+
+    expect(res.status).toBe(400);
+    expect(createTicketMock).not.toHaveBeenCalled();
+    await expect(res.json()).resolves.toMatchObject({
+      error: expect.stringContaining("anti-bot"),
+    });
+  });
+
+  it("token válido segue o fluxo normal e o chamado é criado", async () => {
+    const res = await POST(req(validBody({ turnstileToken: "token-bom" })));
+
+    expect(res.status).toBe(200);
+    expect(createTicketMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("verifica com o token e o IP do solicitante — nunca com o token só", async () => {
+    await POST(req(validBody({ turnstileToken: "token-bom" })));
+
+    expect(verifyTurnstileMock).toHaveBeenCalledWith("token-bom", "1.2.3.4");
+  });
+
+  it("com Turnstile DESLIGADO no servidor, chamado sem token continua funcionando (local/test)", async () => {
+    // verifyTurnstile real devolve true sem TURNSTILE_SECRET_KEY.
+    const res = await POST(req(validBody()));
+
+    expect(res.status).toBe(200);
+    expect(verifyTurnstileMock).toHaveBeenCalledWith(undefined, "1.2.3.4");
+    expect(createTicketMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a verificação acontece ANTES de qualquer escrita — bot recusado não custa createTicket", async () => {
+    verifyTurnstileMock.mockResolvedValue(false);
+    await POST(req(validBody({ turnstileToken: "x" })));
+    expect(createTicketMock).not.toHaveBeenCalled();
+  });
+
+  it("o token nunca vaza na resposta", async () => {
+    // `createTicket` recebe o objeto validado inteiro (o honeypot `website`
+    // também viaja assim, desde antes) e monta a linha campo a campo — o
+    // token é um extra ignorado, nunca persistido. O que importa provar aqui
+    // é que ele não volta pro navegador de quem abriu o chamado.
+    const res = await POST(req(validBody({ turnstileToken: "token-bom" })));
+
+    expect(JSON.stringify(await res.json())).not.toContain("token-bom");
+  });
+});
+
+describe("POST /api/chamados — demais barreiras públicas", () => {
+  it("rate limit estourado devolve 429 e não cria chamado", async () => {
+    rateLimitMock.mockReturnValue({ ok: false, retryAfterSeconds: 42 });
+
+    const res = await POST(req(validBody()));
+
+    expect(res.status).toBe(429);
+    expect(createTicketMock).not.toHaveBeenCalled();
+  });
+
+  it("sem consentimento LGPD o chamado não é criado", async () => {
+    const res = await POST(req(validBody({ consent: false })));
+
+    expect(res.status).toBe(400);
+    expect(createTicketMock).not.toHaveBeenCalled();
+  });
+
+  it("falha de SMTP NÃO desfaz o chamado — a pessoa recebe o código do mesmo jeito", async () => {
+    sendEmailMock.mockRejectedValue(new Error("SMTP fora do ar"));
+
+    const res = await POST(req(validBody()));
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: true,
+      ticket: { code: "MF-0001" },
+    });
     expect(createTicketMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -10,7 +10,9 @@ import {
   Pause,
   Tag,
   FolderKanban,
+  LifeBuoy,
 } from "lucide-react";
+import { stripTicketTaskPrefix } from "@/lib/tickets/task-title";
 import {
   PRIORITY_LABELS,
   TASK_CATEGORY_LABELS,
@@ -109,9 +111,24 @@ export function TarefaCard({
           aria-hidden="true"
         />
       )}
+      {/* Origem do chamado: badge + código (MF-0001). Fica ACIMA do título
+          porque é o primeiro filtro de leitura de quem triage — "isto veio
+          de fora" muda o tratamento antes mesmo do assunto importar. */}
+      {task.ticketCode && (
+        <div className="mb-1.5 flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
+            <LifeBuoy className="h-2.5 w-2.5" />
+            Chamado
+          </span>
+          <span className="font-mono text-[11px] font-semibold text-navy-100/60">
+            {task.ticketCode}
+          </span>
+        </div>
+      )}
+
       <div className="mb-2 flex items-start justify-between gap-2">
         <p className="text-sm font-medium leading-snug text-white">
-          {task.title}
+          {stripTicketTaskPrefix(task.title, task.ticketCode)}
         </p>
         <span
           className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${PRIORITY_STYLES[task.priority]}`}

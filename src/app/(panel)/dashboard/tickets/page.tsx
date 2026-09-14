@@ -20,7 +20,15 @@ export default async function TicketsPage() {
       key={space.id}
       space={space}
       isAdmin={user?.role === "admin"}
-      publicPath={publicEnabled ? `/abrir-chamado/${space.id}` : null}
+      publicPath={
+        publicEnabled
+          ? // Caminho comercial quando o espaço tem um (ex.:
+            // /ChamadosMyfamilybrasil). É o mesmo formulário — o middleware
+            // reescreve — e é a URL que a equipe deve divulgar. A rota
+            // /abrir-chamado/[espaço] continua valendo como fallback.
+            (space.ticketsVanityPath ?? `/abrir-chamado/${space.id}`)
+          : null
+      }
       customPublicUrl={publicEnabled ? ticketsCustomUrl(space) : null}
     />
   );

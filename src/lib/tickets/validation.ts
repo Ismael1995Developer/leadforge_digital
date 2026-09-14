@@ -57,6 +57,12 @@ export const publicTicketSchema = z.object({
 
   consent: z.boolean(),
 
+  // anti-bot (Cloudflare Turnstile) — opcional aqui de propósito: quem exige
+  // é o servidor, e só quando TURNSTILE_SECRET_KEY existe (ver lib/turnstile).
+  // Tornar obrigatório no schema quebraria o ambiente local/test, onde o
+  // Turnstile fica desligado — mesmo padrão de bio-instagram/validation.ts.
+  turnstileToken: z.string().optional(),
+
   // honeypots — bots costumam preencher; devem ficar vazios.
   website: z.string().max(0).optional().or(z.literal("")),
   fax: z.string().max(0).optional().or(z.literal("")),

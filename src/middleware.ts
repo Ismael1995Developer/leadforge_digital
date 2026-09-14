@@ -33,9 +33,20 @@
  *    — comportamento normal do app (item 1 acima continua se aplicando).
  *    Nenhuma lógica aqui decide espaço a partir de host desconhecido.
  *
- * `ticketsWhiteLabelResponse` é exportada separada do middleware composto
- * de propósito: é pura (host+path → resposta, zero dependência de sessão),
- * então os testes (src/middleware.test.ts) chamam ela direto, sem precisar
+ * 3. Caminho comercial de Tickets no domínio PRINCIPAL (ex.:
+ *    leadforgedigital.com.br/ChamadosMyfamilybrasil) — também REWRITE, pelo
+ *    mesmo motivo do item 2: a URL divulgada em material impresso/WhatsApp
+ *    precisa continuar visível na barra de endereço. A allowlist de paths
+ *    vem de `ticketsVanityPath` (src/lib/spaces/config.ts), nunca do request.
+ *
+ *    Essa regra roda DEPOIS da de host, de propósito: no host white-label a
+ *    política default-deny do item 2 continua valendo palavra por palavra —
+ *    lá o formulário já é servido na raiz, e o caminho comercial não abre
+ *    nenhuma porta nova naquele domínio.
+ *
+ * As duas funções são exportadas separadas do middleware composto de
+ * propósito: são puras (host+path → resposta, zero dependência de sessão),
+ * então os testes (src/middleware.test.ts) chamam elas direto, sem precisar
  * simular JWT/sessão do NextAuth.
  */
 
@@ -43,7 +54,10 @@ import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { authConfig } from "@/auth.config";
-import { spaceForTicketsHost } from "@/lib/spaces/config";
+import {
+  spaceForTicketsHost,
+  spaceForTicketsVanityPath,
+} from "@/lib/spaces/config";
 
 const ALWAYS_ALLOWED_ON_WHITE_LABEL_HOST = [
   "/_next",
@@ -51,6 +65,12 @@ const ALWAYS_ALLOWED_ON_WHITE_LABEL_HOST = [
   "/robots.txt",
   "/api/chamados",
   "/api/marca/",
+  // Site key do Turnstile: o formulário de chamado busca ela pra renderizar
+  // o desafio. Sem isto o widget não carrega NESTE host e a verificação
+  // anti-bot ficaria impossível de passar justamente no domínio público do
+  // cliente. Não é segredo — é a chave PÚBLICA (a secreta nunca sai do
+  // servidor, ver src/lib/turnstile.ts).
+  "/api/turnstile",
 ];
 
 /** `null` = host não é white-label (deixa o resto do middleware decidir). */
@@ -84,10 +104,35 @@ export function ticketsWhiteLabelResponse(
   return new NextResponse(null, { status: 404 });
 }
 
+/**
+ * `null` = o path não é um caminho comercial de tickets (deixa o resto do
+ * middleware decidir). Nunca redireciona: com casamento case-insensitive, um
+ * redirect pra grafia canônica seria exatamente a receita de loop quando a
+ * origem e o destino diferem só por maiúsculas.
+ */
+export function ticketsVanityPathResponse(
+  request: NextRequest,
+): NextResponse | null {
+  const space = spaceForTicketsVanityPath(request.nextUrl.pathname);
+  if (!space) return null;
+
+  // `new URL(request.url)` e NÃO `nextUrl.clone()`: o NextURL memoriza a barra
+  // final do caminho ORIGINAL e a reaplica ao serializar — com
+  // `/ChamadosMyfamilybrasil/`, o `pathname` até parece certo, mas o destino
+  // vira `/abrir-chamado/myfamily/`, que o Next (trailingSlash: false) não
+  // serve. Uma URL comum não tem essa memória. A query string é preservada.
+  const url = new URL(request.url);
+  url.pathname = `/abrir-chamado/${space}`;
+  return NextResponse.rewrite(url);
+}
+
 const { auth } = NextAuth(authConfig);
 
 export default auth(
-  (req) => ticketsWhiteLabelResponse(req) ?? NextResponse.next(),
+  (req) =>
+    ticketsWhiteLabelResponse(req) ??
+    ticketsVanityPathResponse(req) ??
+    NextResponse.next(),
 );
 
 export const config = {

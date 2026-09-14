@@ -112,6 +112,45 @@ describe("TarefaCard", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("task vinda de chamado mostra o badge CHAMADO e o código MF-0001", () => {
+    render(
+      <TarefaCard
+        task={makeTask({
+          ticketId: "tkt_1",
+          ticketCode: "MF-0001",
+          title: "[TICKET MF-0001] Problema acesso sistema",
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Chamado")).toBeInTheDocument();
+    expect(screen.getByText("MF-0001")).toBeInTheDocument();
+    // O prefixo sai do título: o código já está no badge, repetir é ruído.
+    expect(screen.getByText("Problema acesso sistema")).toBeInTheDocument();
+    expect(
+      screen.queryByText("[TICKET MF-0001] Problema acesso sistema"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("task normal NÃO ganha badge de chamado nem tem o título alterado", () => {
+    render(<TarefaCard task={makeTask({ title: "Revisar contrato" })} />);
+
+    expect(screen.queryByText("Chamado")).not.toBeInTheDocument();
+    expect(screen.getByText("Revisar contrato")).toBeInTheDocument();
+  });
+
+  it("chamado legado (título sem prefixo) ainda ganha o badge — o badge vem do código, não do título", () => {
+    render(
+      <TarefaCard
+        task={makeTask({ ticketCode: "MF-0042", title: "Título antigo" })}
+      />,
+    );
+
+    expect(screen.getByText("Chamado")).toBeInTheDocument();
+    expect(screen.getByText("MF-0042")).toBeInTheDocument();
+    expect(screen.getByText("Título antigo")).toBeInTheDocument();
+  });
+
   it("prioridade continua separada de etiqueta (nunca vira uma etiqueta)", () => {
     render(
       <TarefaCard

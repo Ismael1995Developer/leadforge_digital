@@ -95,12 +95,29 @@ deliberado: um falso "não publicou" faria o operador duplicar a publicação; u
 "indeterminado" custa só uma conferência manual. Qualquer erro de rede ou de
 formato cai em indeterminado.
 
-**Pendência conhecida:** o contrato de leitura `GET /public/v1/posts` (query de
-janela e formato exato) não foi verificado contra a API real — sem
-`POSTIZ_API_KEY` não houve smoke. O parse é defensivo e um formato inesperado
-mantém o job bloqueado, então o modo de falha é seguro; ainda assim a
-reconciliação precisa de uma validação com credencial real antes de ser
-considerada funcional.
+### Contrato de leitura verificado (2026-09-14)
+
+Smoke read-only contra a API real, com credencial da conta da agência:
+
+| Chamada | Resultado |
+| --- | --- |
+| `GET /public/v1/groups` | 200 |
+| `GET /public/v1/integrations` | 200 |
+| `GET /public/v1/posts` sem query | **400** — `startDate must be a valid ISO 8601 date string` |
+| `GET /public/v1/posts?startDate&endDate` | 200, corpo `{ "posts": [...] }` |
+
+As duas descobertas corrigiram bugs reais na reconciliação: `startDate`/`endDate`
+são **obrigatórios** (a implementação não enviava nenhum, então tomava 400
+sempre) e a resposta **não é um array na raiz** (o parser esperava array, então
+falharia mesmo num 200). A janela consultada é a mesma do casamento por data —
+`claimedAt ± 6h`.
+
+**Ainda não verificado:** a conta usada no smoke tinha 0 grupos, 0 integrações e
+0 posts, então a forma de um ITEM de post (`content`, `publishDate`,
+`integration`) segue sem confirmação — só o envelope foi. O schema do item é
+tolerante e exige apenas `id`; forma inesperada vira erro de PROVIDER e o job
+continua BLOQUEADO, nunca "não publicado". Fechar isso exige uma conta com
+grupo, canal conectado e ao menos um post.
 
 ## Modelo de agência: custo compartilhado com capacidade
 

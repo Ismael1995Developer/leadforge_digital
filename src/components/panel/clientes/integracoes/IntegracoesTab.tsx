@@ -13,6 +13,8 @@ import {
   Trash2,
   Link2,
   Link2Off,
+  AlertTriangle,
+  RotateCcw,
 } from "lucide-react";
 import {
   INTEGRATION_PLATFORMS,
@@ -61,6 +63,15 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
     ok: boolean;
     text: string;
   } | null>(null);
+  // `fetch` rejeita (TypeError "Failed to fetch") quando a requisição nem
+  // chega ao servidor — dev server reiniciando, conexão caindo, offline.
+  // Sem tratar, isso virava exceção não tratada no efeito e derrubava a aba
+  // inteira no overlay de erro. Vira estado visível, com ação de recarregar.
+  const [loadError, setLoadError] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const NETWORK_MESSAGE =
+    "Sem resposta do servidor. Verifique a conexão e tente de novo.";
 
   const applyRows = useCallback((rows: ClientIntegrationDTO[]) => {
     const map: Record<string, ClientIntegrationDTO> = {};
@@ -81,12 +92,17 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
 
   const fetchIntegrations = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const res = await fetch(`/api/painel/clientes/${clientId}/integracoes`);
       if (res.ok) {
         const json = await res.json();
         applyRows(json.integrations ?? []);
+      } else {
+        setLoadError(true);
       }
+    } catch {
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -101,6 +117,7 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
     overrides?: { status?: IntegrationStatus },
   ) => {
     setSavingPlatform(platform);
+    setActionError(null);
     try {
       const draft = drafts[platform];
       const res = await fetch(`/api/painel/clientes/${clientId}/integracoes`, {
@@ -121,7 +138,12 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
           () => setSavedPlatform((p) => (p === platform ? null : p)),
           1500,
         );
+      } else {
+        const json = await res.json().catch(() => ({}));
+        setActionError(json.error ?? "Não foi possível salvar.");
       }
+    } catch {
+      setActionError(NETWORK_MESSAGE);
     } finally {
       setSavingPlatform(null);
     }
@@ -129,6 +151,7 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
 
   const remove = async (platform: ConfigurableIntegrationPlatform) => {
     setSavingPlatform(platform);
+    setActionError(null);
     try {
       const res = await fetch(
         `/api/painel/clientes/${clientId}/integracoes?platform=${platform}`,
@@ -140,7 +163,12 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
           ...prev,
           [platform]: { externalId: "", externalName: "" },
         }));
+      } else {
+        const json = await res.json().catch(() => ({}));
+        setActionError(json.error ?? "Não foi possível remover.");
       }
+    } catch {
+      setActionError(NETWORK_MESSAGE);
     } finally {
       setSavingPlatform(null);
     }
@@ -165,6 +193,8 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
       } else {
         setTestMessage({ ok: false, text: "Não foi possível testar agora." });
       }
+    } catch {
+      setTestMessage({ ok: false, text: NETWORK_MESSAGE });
     } finally {
       setTestingPlatform(null);
     }
@@ -179,6 +209,30 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
     );
   }
 
+  // Sem isto, uma falha de rede deixava a aba com todos os cards vazios (sem
+  // dizer por quê) ou derrubava tudo no overlay de erro.
+  if (loadError) {
+    return (
+      <div className="rounded-xl border border-red-400/20 bg-red-500/10 p-6 text-center">
+        <p className="inline-flex items-center gap-1.5 text-sm text-red-200">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          Não foi possível carregar as integrações deste cliente.
+        </p>
+        <p className="mx-auto mt-1 max-w-md text-xs text-navy-100/45">
+          {NETWORK_MESSAGE}
+        </p>
+        <button
+          type="button"
+          onClick={fetchIntegrations}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 px-3 py-1.5 text-sm font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          Tentar de novo
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className="mb-5 rounded-xl border border-cyan-500/15 bg-cyan-500/5 p-4 text-sm text-navy-100/70">
@@ -186,6 +240,16 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
         são fixas — elas usam esses IDs para saber em qual conta agir. Ao trocar
         de cliente, só muda o que está aqui.
       </div>
+
+      {actionError && (
+        <p
+          role="alert"
+          className="mb-4 flex items-start gap-1.5 rounded-xl border border-red-400/20 bg-red-500/10 p-3 text-sm text-red-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          {actionError}
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {INTEGRATION_PLATFORMS.map((platform) => {

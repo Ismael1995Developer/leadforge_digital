@@ -511,6 +511,7 @@ export function PublicacoesTab({ clientId }: { clientId: string }) {
   const [postiz, setPostiz] = useState<PostizDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [publishing, setPublishing] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "warn";
     message: string;
@@ -555,6 +556,12 @@ export function PublicacoesTab({ clientId }: { clientId: string }) {
         }),
       );
       setJobsByPost(Object.fromEntries(entries));
+      setLoadError(false);
+    } catch {
+      // `fetch` rejeita quando a requisição nem chega ao servidor (dev server
+      // reiniciando, conexão caindo, offline). Sem este catch a exceção
+      // escapava do efeito e derrubava a aba no overlay de erro.
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -630,6 +637,31 @@ export function PublicacoesTab({ clientId }: { clientId: string }) {
           ))}
         </div>
         <div className="h-24 animate-pulse rounded-xl bg-white/5" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="rounded-xl border border-red-400/20 bg-red-500/10 p-6 text-center">
+        <p className="inline-flex items-center gap-1.5 text-sm text-red-200">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          Não foi possível carregar as publicações deste cliente.
+        </p>
+        <p className="mx-auto mt-1 max-w-md text-xs text-navy-100/45">
+          Sem resposta do servidor. Verifique a conexão e tente de novo.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoading(true);
+            fetchData();
+          }}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 px-3 py-1.5 text-sm font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          Tentar de novo
+        </button>
       </div>
     );
   }

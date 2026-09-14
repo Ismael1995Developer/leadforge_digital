@@ -425,3 +425,44 @@ describe("PublicacoesTab — segurança", () => {
     expect(html).not.toMatch(/apiKey|authorization|bearer|secret/i);
   });
 });
+
+describe("PublicacoesTab — falha de rede não derruba a aba", () => {
+  it("fetch que rejeita vira estado visível com recarregar", async () => {
+    // Mesmo defeito que existia no IntegracoesTab: sem catch, a exceção
+    // escapava do efeito e a aba caía no overlay de erro do Next.
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    render(<PublicacoesTab clientId="client-a" />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(/não foi possível carregar as publicações/i),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("button", { name: /tentar de novo/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("recarregar recupera a aba", async () => {
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    render(<PublicacoesTab clientId="client-a" />);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /tentar de novo/i }),
+      ).toBeInTheDocument(),
+    );
+
+    mockScenario({ postiz: READY_POSTIZ });
+    fireEvent.click(screen.getByRole("button", { name: /tentar de novo/i }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Resumo da fila de publicação"),
+      ).toBeInTheDocument(),
+    );
+  });
+});

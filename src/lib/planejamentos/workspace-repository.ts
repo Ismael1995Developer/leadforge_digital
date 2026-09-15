@@ -10,7 +10,8 @@
 
 import type { ProjectPlanOrigin } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { NotFoundError } from "@/lib/api";
+import { ConflictError, NotFoundError } from "@/lib/api";
+import { logInfo } from "@/lib/observability/logger";
 import { getActiveSpace } from "@/lib/spaces/server";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { getCurrentTenantId } from "@/lib/tenant/context";
@@ -25,6 +26,7 @@ import {
   countByStageFilter,
   matchesStageFilter,
   projectOverallStatus,
+  type LinkableMeetingDTO,
   type ProjectCreateOptionsDTO,
   type ProjectStageFilter,
   type ProjectWorkspaceDetailDTO,
@@ -270,4 +272,106 @@ export async function createProjectFromWorkspace(
     actorId,
     space.id,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Reuniões do projeto (N reuniões → 1 projeto, via `Meeting.projectPlanId`)
+// ---------------------------------------------------------------------------
+
+async function requireProjectInSpace(
+  projectPlanId: string,
+  tenantId: string,
+  space: string,
+): Promise<void> {
+  const plan = await prisma.projectPlan.findFirst({
+    where: { id: projectPlanId, tenantId, space, deletedAt: null },
+    select: { id: true },
+  });
+  if (!plan) throw new NotFoundError("Projeto não encontrado");
+}
+
+/**
+ * Reuniões do espaço que ainda não pertencem a projeto nenhum — candidatas a
+ * vínculo. Cancelada não entra: não houve reunião para registrar.
+ */
+export async function listLinkableMeetings(
+  projectPlanId: string,
+): Promise<LinkableMeetingDTO[]> {
+  const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
+  await requireProjectInSpace(projectPlanId, tenantId, space.id);
+
+  const meetings = await prisma.meeting.findMany({
+    where: {
+      tenantId,
+      space: space.id,
+      deletedAt: null,
+      projectPlanId: null,
+      status: { not: "CANCELLED" },
+    },
+    orderBy: { startedAt: "desc" },
+    take: 50,
+    select: { id: true, title: true, status: true, startedAt: true },
+  });
+  return meetings.map((m) => ({
+    ...m,
+    startedAt: m.startedAt.toISOString(),
+  }));
+}
+
+/**
+ * Vincula uma reunião EXISTENTE ao projeto.
+ *
+ * Projeto e reunião são revalidados no mesmo tenant/espaço. Idempotente para
+ * o mesmo projeto; reunião de OUTRO projeto é recusada em vez de trocada em
+ * silêncio — mover o histórico de uma reunião entre projetos é decisão que
+ * ninguém pediu. A gravação é condicional (`projectPlanId: null` no WHERE):
+ * dois vínculos concorrentes da mesma reunião não se sobrescrevem.
+ */
+export async function linkMeetingToProject(
+  projectPlanId: string,
+  meetingId: string,
+  actorId?: string,
+): Promise<{ alreadyLinked: boolean }> {
+  const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
+  await requireProjectInSpace(projectPlanId, tenantId, space.id);
+
+  const scope = { id: meetingId, tenantId, space: space.id, deletedAt: null };
+  const meeting = await prisma.meeting.findFirst({
+    where: scope,
+    select: { projectPlanId: true, status: true },
+  });
+  if (!meeting) throw new NotFoundError("Reunião não encontrada neste espaço.");
+  if (meeting.projectPlanId === projectPlanId) return { alreadyLinked: true };
+  if (meeting.projectPlanId) {
+    throw new ConflictError("Esta reunião já está vinculada a outro projeto.");
+  }
+  if (meeting.status === "CANCELLED") {
+    throw new ConflictError("Reunião cancelada não pode ser vinculada.");
+  }
+
+  const claimed = await prisma.meeting.updateMany({
+    where: { ...scope, projectPlanId: null },
+    data: { projectPlanId },
+  });
+  if (claimed.count === 0) {
+    const fresh = await prisma.meeting.findFirst({
+      where: scope,
+      select: { projectPlanId: true },
+    });
+    if (fresh?.projectPlanId === projectPlanId) return { alreadyLinked: true };
+    throw new ConflictError("Esta reunião já está vinculada a outro projeto.");
+  }
+
+  await logInfo({
+    scope: "planejamentos",
+    action: "project-plan-meeting-linked",
+    message: "Reunião vinculada ao projeto.",
+    tenantId,
+    space: space.id,
+    userId: actorId,
+    metadata: { projectPlanId, meetingId },
+  });
+  return { alreadyLinked: false };
 }

@@ -72,3 +72,10 @@ export const advanceStageSchema = z
     stageCode: z.enum(STAGE_CODES),
   })
   .strict();
+
+/** Vincular reunião existente ao projeto — só o id; escopo é do backend. */
+export const linkMeetingSchema = z
+  .object({
+    meetingId: z.string().trim().min(1).max(64),
+  })
+  .strict();

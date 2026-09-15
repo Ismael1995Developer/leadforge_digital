@@ -27,6 +27,7 @@ import { EtapasTimeline } from "./EtapasTimeline";
 import { OVERALL_STATUS_VIEW, fmtDateOnly } from "./labels";
 import { ProgressBar } from "./ProjetoPlanoCard";
 import { ProjetoHorasTab } from "./ProjetoHorasTab";
+import { ProjetoReunioes } from "./ProjetoReunioes";
 import { ProjetoRelatoriosTab } from "./ProjetoRelatoriosTab";
 import { ProjetoTarefasTab } from "./ProjetoTarefasTab";
 import { ProjetoTicketsTab } from "./ProjetoTicketsTab";
@@ -66,8 +67,10 @@ function Kpi({
 
 export function ProjetoVisaoGeral({
   detail,
+  onMeetingsChanged,
 }: {
   detail: ProjectWorkspaceDetailDTO;
+  onMeetingsChanged?: () => void;
 }) {
   const p = detail.project;
   return (
@@ -115,6 +118,11 @@ export function ProjetoVisaoGeral({
       <HorasComplementaresAlert view={detail.complementaryHours} />
       {p.currentStage?.code === "BETA" && <BetaPanel project={p} />}
       <GarantiaPanel project={p} occurrenceHours={detail.occurrenceHours} />
+      <ProjetoReunioes
+        projectId={p.id}
+        meetings={detail.meetings}
+        onLinked={() => onMeetingsChanged?.()}
+      />
 
       {p.objective && (
         <div className="rounded-xl border border-white/10 bg-white/5 p-4">
@@ -343,7 +351,9 @@ export function ProjetoDetalheView({
       </div>
 
       <div role="tabpanel" id={`painel-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {tab === "visao-geral" && <ProjetoVisaoGeral detail={detail} />}
+        {tab === "visao-geral" && (
+          <ProjetoVisaoGeral detail={detail} onMeetingsChanged={load} />
+        )}
         {tab === "etapas" && (
           <EtapasTimeline
             stages={detail.stages}

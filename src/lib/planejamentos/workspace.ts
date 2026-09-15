@@ -387,3 +387,11 @@ export interface ProjectCreateOptionsDTO {
   };
   betaReserve: { defaultMinutes: number; presetMinutes: number[] };
 }
+
+/** Reunião que pode ser vinculada ao projeto (sem projeto, não cancelada). */
+export interface LinkableMeetingDTO {
+  id: string;
+  title: string;
+  status: MeetingStatus;
+  startedAt: string;
+}

@@ -12,6 +12,7 @@ import {
   countByStageFilter,
   matchesStageFilter,
   projectOverallStatus,
+  projectExecutedSeconds,
   projectPlannedHours,
   stageBaselineMinutes,
   stageExecutedSeconds,
@@ -254,5 +255,80 @@ describe("aviso de horas complementares", () => {
     });
     expect(v.additionalEstimateMinutes).toBe(180);
     expect(v.excessMinutes).toBe(0);
+  });
+});
+
+describe("total executado — cada lançamento conta uma vez", () => {
+  const H = 3600;
+  // Exemplo do C2.1: planejamento 2h, desenvolvimento 10h, QA 2h, bug do
+  // Beta 1h, melhoria do Beta 2h.
+  const stages = [
+    stage({ code: "PLANNING", plannedTaskTrackedSeconds: 2 * H }),
+    stage({ code: "DEVELOPMENT", plannedTaskTrackedSeconds: 10 * H }),
+    stage({ code: "QA", plannedTaskTrackedSeconds: 2 * H }),
+    stage({ code: "BETA", estimatedMinutes: 180 }),
+  ];
+  const unstaged = {
+    plannedTaskCount: 0,
+    doneTaskCount: 0,
+    plannedTaskEstimatedMinutes: 0,
+    plannedTaskTrackedSeconds: 0,
+  };
+  const betaBugSeconds = 1 * H;
+  const improvementSeconds = 2 * H;
+
+  it("total = 15h: planejado + bug do Beta, uma vez; melhoria fora", () => {
+    const { executedSeconds } = projectPlannedHours({
+      stages,
+      unstaged,
+      betaBugTrackedSeconds: betaBugSeconds,
+    });
+    expect(executedSeconds).toBe(15 * H);
+  });
+
+  it("NÃO é 16h: a linha Beta e a ocorrência 'Bugs Beta' são a mesma hora", () => {
+    const linhaBeta = stageExecutedSeconds(stages[3], betaBugSeconds);
+    const ocorrenciaBugsBeta = betaBugSeconds;
+    // As duas visões mostram 1h…
+    expect(linhaBeta).toBe(1 * H);
+    expect(ocorrenciaBugsBeta).toBe(1 * H);
+    // …mas somar as visões duplicaria. O total soma fontes.
+    const somaIngenua =
+      stages.reduce(
+        (sum, s) => sum + stageExecutedSeconds(s, betaBugSeconds),
+        0,
+      ) + ocorrenciaBugsBeta;
+    expect(somaIngenua).toBe(16 * H);
+    expect(
+      projectPlannedHours({
+        stages,
+        unstaged,
+        betaBugTrackedSeconds: betaBugSeconds,
+      }).executedSeconds,
+    ).not.toBe(somaIngenua);
+  });
+
+  it("função central soma fontes, e melhoria não é fonte do total", () => {
+    expect(
+      projectExecutedSeconds({
+        plannedTaskSeconds: 14 * H,
+        betaBugSeconds: 1 * H,
+      }),
+    ).toBe(15 * H);
+    // A melhoria existe como hora real, mas não compõe o total do projeto.
+    expect(improvementSeconds).toBe(2 * H);
+  });
+
+  it("tarefas sem etapa entram uma vez no total", () => {
+    const { executedSeconds } = projectPlannedHours({
+      stages,
+      unstaged: {
+        ...unstaged,
+        plannedTaskCount: 1,
+        plannedTaskTrackedSeconds: H,
+      },
+      betaBugTrackedSeconds: betaBugSeconds,
+    });
+    expect(executedSeconds).toBe(16 * H);
   });
 });

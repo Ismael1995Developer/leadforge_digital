@@ -31,7 +31,12 @@ import {
   completeProjectPlanStage,
   createProjectPlan,
 } from "@/lib/planejamentos/repository";
-import { decideTicketProjectLink } from "@/lib/tickets/project-link-repository";
+import {
+  decideTicketProjectLink,
+  listEligibleProjectsForCorrection,
+} from "@/lib/tickets/project-link-repository";
+import { ConflictError } from "@/lib/api";
+import { GET as ticketDetailGET } from "@/app/api/painel/tickets/[id]/route";
 import { createTask } from "@/lib/tarefas/repository";
 import type {
   ProjectCardDTO,
@@ -449,8 +454,11 @@ describe("POST /planejamentos — criação", () => {
     expect(res.status).toBe(403);
   });
 
-  it("a partir de chamado: origem TICKET, sem vincular o chamado ao projeto", async () => {
+  it("a partir de chamado: guarda a ORIGEM, em BACKLOG, sem virar correção", async () => {
     const ticket = await chamado();
+    const antes = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
     const res = await createPOST(
       json("/api/painel/planejamentos", "POST", {
         ...base,
@@ -459,11 +467,91 @@ describe("POST /planejamentos — criação", () => {
       }),
     );
     expect(res.status).toBe(201);
-    expect((await res.json()).plan.origin).toBe("TICKET");
+    const { plan } = await res.json();
+    expect(plan.origin).toBe("TICKET");
+    expect(plan.originTicketId).toBe(ticket.id);
+
+    // Projeto → chamado de origem, com o projeto em BACKLOG.
+    const { detail } = await detalhe(plan.id);
+    expect(detail?.project.currentStage?.code).toBe("BACKLOG");
+    expect(detail?.originTicket).toEqual({
+      id: ticket.id,
+      code: ticket.code,
+      subject: ticket.subject,
+    });
+    // Origem não é correção: não aparece como chamado do projeto.
+    expect(detail?.tickets).toHaveLength(0);
+    expect(detail?.project.tickets.total).toBe(0);
+
+    // Chamado intocado: sem vínculo de correção, sem bug/melhoria, mesma
+    // faturabilidade.
     const row = await prisma.ticket.findUniqueOrThrow({
       where: { id: ticket.id },
     });
     expect(row.projectPlanId).toBeNull();
+    expect(row.projectLinkState).toBe(antes.projectLinkState);
+    expect(row.workKind).toBeNull();
+    expect(row.billingKind).toBe(antes.billingKind);
+    expect(row.billable).toBe(antes.billable);
+
+    // Chamado → projeto originado.
+    const ticketRes = await ticketDetailGET(
+      json(`/api/painel/tickets/${ticket.id}`),
+      params(ticket.id),
+    );
+    expect((await ticketRes.json()).ticket.originatedProject).toEqual({
+      id: plan.id,
+      name: plan.name,
+    });
+  });
+
+  it("o mesmo chamado não origina dois projetos (409, nada criado)", async () => {
+    const ticket = await chamado();
+    const primeiro = await createPOST(
+      json("/api/painel/planejamentos", "POST", {
+        ...base,
+        name: `Rota C2 ${randomUUID()}`,
+        ticketId: ticket.id,
+      }),
+    );
+    expect(primeiro.status).toBe(201);
+    const nome = `Rota C2 ${randomUUID()}`;
+    const segundo = await createPOST(
+      json("/api/painel/planejamentos", "POST", {
+        ...base,
+        name: nome,
+        ticketId: ticket.id,
+      }),
+    );
+    expect(segundo.status).toBe(409);
+    expect(await prisma.projectPlan.count({ where: { name: nome } })).toBe(0);
+  });
+
+  it("origem não abre exceção na correção: projeto de origem em BACKLOG segue inelegível", async () => {
+    const ticket = await chamado();
+    const res = await createPOST(
+      json("/api/painel/planejamentos", "POST", {
+        ...base,
+        name: `Rota C2 ${randomUUID()}`,
+        ticketId: ticket.id,
+      }),
+    );
+    const { plan } = await res.json();
+
+    expect(
+      (await listEligibleProjectsForCorrection(SPACE)).map((p) => p.id),
+    ).not.toContain(plan.id);
+    await expect(
+      decideTicketProjectLink({
+        ticketId: ticket.id,
+        decision: "APPROVE",
+        projectPlanId: plan.id,
+        workKind: "BUG",
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
     expect(row.billingKind).toBe("BILLABLE");
   });
 
@@ -815,5 +903,58 @@ describe("C2 — Beta, reserva, horas complementares e garantia", () => {
     await avancarAte(plan.id, "DEVELOPMENT");
     const { detail } = await detalhe(plan.id);
     expect(detail?.project.warranty.status).toBe("NOT_STARTED");
+  });
+});
+
+describe("C2.1 — total de horas sem dupla contagem", () => {
+  it("planejamento 2h + dev 10h + QA 2h + bug Beta 1h + melhoria Beta 2h = 15h; progresso independente", async () => {
+    const H = 3600;
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "QA"); // BETA atual
+    await tarefa(plan.id, {
+      stageId: await etapaId(plan.id, "PLANNING"),
+      status: "DONE",
+      trackedSeconds: 2 * H,
+    });
+    await tarefa(plan.id, {
+      stageId: await etapaId(plan.id, "DEVELOPMENT"),
+      status: "DONE",
+      trackedSeconds: 10 * H,
+    });
+    await tarefa(plan.id, {
+      stageId: await etapaId(plan.id, "QA"),
+      status: "DONE",
+      trackedSeconds: 2 * H,
+    });
+    for (const [workKind, trackedSeconds] of [
+      ["BUG", 1 * H],
+      ["IMPROVEMENT", 2 * H],
+    ] as const) {
+      const t = await chamado({ trackedSeconds });
+      await decideTicketProjectLink({
+        ticketId: t.id,
+        decision: "APPROVE",
+        projectPlanId: plan.id,
+        workKind,
+      });
+    }
+
+    const { detail } = await detalhe(plan.id);
+    // Total: cada lançamento uma vez — nunca 16h (bug somado de novo) nem
+    // 17h (melhoria dentro do total do projeto).
+    expect(detail?.project.hours.executedSeconds).toBe(15 * H);
+    expect(detail?.occurrenceHours.betaBugSeconds).toBe(1 * H);
+    expect(detail?.occurrenceHours.improvementSeconds).toBe(2 * H);
+    expect(detail?.project.betaReserve.usedMinutes).toBe(60);
+
+    // Progresso: 3 de 3 tarefas planejadas, mesmo com horas de chamados.
+    expect(detail?.project.progress.progressPercent).toBe(100);
+    expect(detail?.project.progress.plannedTaskCount).toBe(3);
+
+    // A listagem usa a mesma soma.
+    const card = ((await listar()).body.projects as ProjectCardDTO[]).find(
+      (p) => p.id === plan.id,
+    );
+    expect(card?.hours.executedSeconds).toBe(15 * H);
   });
 });

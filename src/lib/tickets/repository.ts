@@ -754,7 +754,19 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
       : null;
   }
 
-  return { ...toTicketDTO(t), task };
+  // Projeto ORIGINADO por este chamado (≠ projeto de correção). Mesmo
+  // tenant/espaço; projeto apagado não é oferecido para abrir.
+  const originated = await prisma.projectPlan.findFirst({
+    where: {
+      originTicketId: t.id,
+      tenantId: TENANT_ID,
+      space,
+      deletedAt: null,
+    },
+    select: { id: true, name: true },
+  });
+
+  return { ...toTicketDTO(t), task, originatedProject: originated };
 }
 
 export async function updateTicket(

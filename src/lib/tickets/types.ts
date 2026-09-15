@@ -177,6 +177,8 @@ export interface TicketTaskSummaryDTO {
  *  sem N+1 pra até 300 linhas). */
 export interface TicketDetailDTO extends TicketDTO {
   task: TicketTaskSummaryDTO | null;
+  /** Projeto que ESTE chamado originou — não é vínculo de correção. */
+  originatedProject: { id: string; name: string } | null;
 }
 
 export interface TicketListFilters {

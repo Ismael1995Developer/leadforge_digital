@@ -8,7 +8,7 @@
  * neste arquivo — ele só escopa por tenant/espaço e monta os DTOs da tela.
  */
 
-import type { ProjectPlanOrigin } from "@prisma/client";
+import { Prisma, type ProjectPlanOrigin } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ConflictError, NotFoundError } from "@/lib/api";
 import { logInfo } from "@/lib/observability/logger";
@@ -117,7 +117,17 @@ export async function getProjectWorkspaceDetail(
   if (!summary) return null;
 
   const scope = { projectPlanId, tenantId, space: space.id, deletedAt: null };
-  const [tasks, tickets, meetings] = await Promise.all([
+  const [origin, tasks, tickets, meetings] = await Promise.all([
+    // Chamado de ORIGEM, no mesmo tenant/espaço. Chamado apagado depois
+    // continua aparecendo: origem é histórico, não vínculo ativo.
+    prisma.projectPlan.findFirst({
+      where: { id: projectPlanId, tenantId, space: space.id },
+      select: {
+        originTicket: {
+          select: { id: true, code: true, subject: true, space: true },
+        },
+      },
+    }),
     // Só PLANEJADAS: a Task de um chamado aparece na aba Chamados.
     prisma.task.findMany({
       where: { ...scope, ticketId: null },
@@ -183,8 +193,18 @@ export async function getProjectWorkspaceDetail(
     trackedSeconds: t.taskId ? (trackedByTask.get(t.taskId) ?? 0) : 0,
   }));
 
+  const originTicket =
+    origin?.originTicket && origin.originTicket.space === space.id
+      ? {
+          id: origin.originTicket.id,
+          code: origin.originTicket.code,
+          subject: origin.originTicket.subject,
+        }
+      : null;
+
   return {
     project: summary.card,
+    originTicket,
     stages: summary.stages,
     unstaged: summary.unstaged,
     occurrenceHours: summary.occurrenceHours,
@@ -234,11 +254,16 @@ export async function getProjectCreateOptions(): Promise<ProjectCreateOptionsDTO
 /**
  * "Novo projeto" — manual ou a partir de um chamado.
  *
- * O chamado é revalidado no MESMO tenant/espaço: a origem TICKET é auditoria,
- * e aceitá-la de um id arbitrário marcaria origem falsa. O projeto nasce SEM
- * vínculo com o chamado — um projeto em BACKLOG não é elegível a correção
- * (C1), e o vínculo, quando couber, é a decisão administrativa de sempre.
- * Template, limites de planejamento e snapshots ficam em `createProjectPlan`.
+ * A partir de chamado, grava o vínculo de ORIGEM (`originTicketId`) no mesmo
+ * insert do projeto e das etapas: nunca existe projeto de chamado sem a
+ * origem. Origem não é correção — vale em BACKLOG, não classifica
+ * bug/melhoria e não toca na faturabilidade do chamado; a regra
+ * Beta/garantia continua valendo só para o vínculo de correção (C1).
+ *
+ * O chamado é revalidado no MESMO tenant/espaço: aceitar a origem de um id
+ * arbitrário registraria rastreabilidade falsa. Um chamado origina no máximo
+ * um projeto — a checagem prévia dá a mensagem, e o índice único do banco
+ * segura a corrida (duplo clique).
  */
 export async function createProjectFromWorkspace(
   input: CreateProjectWorkspaceInput,
@@ -251,27 +276,44 @@ export async function createProjectFromWorkspace(
   if (input.ticketId) {
     const ticket = await prisma.ticket.findFirst({
       where: { id: input.ticketId, tenantId, space: space.id, deletedAt: null },
-      select: { id: true },
+      select: { id: true, originatedProjectPlan: { select: { name: true } } },
     });
     if (!ticket)
       throw new NotFoundError("Chamado não encontrado neste espaço.");
+    if (ticket.originatedProjectPlan) {
+      throw new ConflictError(
+        `Este chamado já originou o projeto "${ticket.originatedProjectPlan.name}".`,
+      );
+    }
     origin = "TICKET";
   }
 
-  return createProjectPlan(
-    {
-      name: input.name,
-      objective: input.objective ?? null,
-      complexity: input.complexity ?? null,
-      startDate: new Date(`${input.startDate}T00:00:00.000Z`),
-      endDate: new Date(`${input.endDate}T00:00:00.000Z`),
-      planningMinutes: input.planningMinutes,
-      betaReserveMinutes: input.betaReserveMinutes,
-    },
-    origin,
-    actorId,
-    space.id,
-  );
+  try {
+    return await createProjectPlan(
+      {
+        name: input.name,
+        objective: input.objective ?? null,
+        complexity: input.complexity ?? null,
+        startDate: new Date(`${input.startDate}T00:00:00.000Z`),
+        endDate: new Date(`${input.endDate}T00:00:00.000Z`),
+        planningMinutes: input.planningMinutes,
+        betaReserveMinutes: input.betaReserveMinutes,
+        originTicketId: input.ticketId ?? null,
+      },
+      origin,
+      actorId,
+      space.id,
+    );
+  } catch (err) {
+    // Corrida perdida (duplo clique): o outro pedido já gravou esta origem.
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      throw new ConflictError("Este chamado já originou um projeto.");
+    }
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------

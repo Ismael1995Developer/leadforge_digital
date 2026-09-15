@@ -13,7 +13,9 @@ import {
   ListChecks,
   ArrowUpRight,
   Plus,
+  FolderKanban,
 } from "lucide-react";
+import Link from "next/link";
 import { Modal } from "@/components/panel/Modal";
 import { TriagemBlock } from "./TriagemBlock";
 import { VinculoProjetoBlock } from "./VinculoProjetoBlock";
@@ -33,6 +35,9 @@ import {
   type TicketStatus,
 } from "@/lib/tickets/types";
 import { getTicketForm, labelOf } from "@/lib/tickets/form-config";
+
+/** onClose inerte enquanto um modal filho está aberto por cima. */
+const ignoreClose = () => {};
 
 function fmtDateTime(iso: string | null): string {
   if (!iso) return "—";
@@ -183,7 +188,12 @@ export function TicketDetailModal({
 
   return (
     <>
-      <Modal title={`Chamado ${ticket.code}`} onClose={onClose}>
+      {/* Com o modal "Criar projeto" aberto por cima, este não fecha: o Esc
+          (ouvido no documento pelos dois modais) deve fechar só o de cima. */}
+      <Modal
+        title={`Chamado ${ticket.code}`}
+        onClose={creatingProject ? ignoreClose : onClose}
+      >
         <div className="space-y-5">
           {/* Cabeçalho: assunto + sugestão de prioridade */}
           <div>
@@ -218,7 +228,31 @@ export function TicketDetailModal({
               onChanged();
             }}
             onCreateProject={() => setCreatingProject(true)}
+            canCreateProject={!detail?.originatedProject}
           />
+
+          {/* Projeto ORIGINADO por este chamado — rastreabilidade, não
+              vínculo de correção nem garantia. */}
+          {detail?.originatedProject && (
+            <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
+                <FolderKanban className="h-3.5 w-3.5" aria-hidden />
+                Projeto originado
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium text-white">
+                  {detail.originatedProject.name}
+                </p>
+                <Link
+                  href={`/dashboard/planejamentos/${detail.originatedProject.id}`}
+                  className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-200"
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                  Abrir projeto
+                </Link>
+              </div>
+            </div>
+          )}
 
           {/* Triagem — a decisão que trava ou libera o resto, inclusive a
             execução da Task vinculada. */}

@@ -112,7 +112,7 @@ export function ProjetoHorasTab({
   planejado.push({
     key: "total",
     cells: [
-      "Total planejado",
+      "Total do projeto",
       fmtDuration(total.estimatedMinutes * 60),
       fmtDuration(total.executedSeconds),
     ],
@@ -161,9 +161,10 @@ export function ProjetoHorasTab({
         ]}
       />
       <p className="text-[11px] text-navy-100/40 lg:col-span-2">
-        Ocorrências são horas reais de chamados relacionados. Elas não mudam o
-        baseline nem o progresso; bugs do Beta consomem a reserva da etapa Beta,
-        por isso também aparecem no executado dela.
+        Ocorrências são horas reais de chamados relacionados e não mudam o
+        baseline nem o progresso. O total conta cada lançamento uma vez: os bugs
+        do Beta já estão no executado da linha Beta (consumo da reserva) e não
+        são somados de novo; melhorias e bugs em garantia ficam fora do total.
       </p>
     </div>
   );

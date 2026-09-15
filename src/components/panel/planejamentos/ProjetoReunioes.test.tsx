@@ -31,9 +31,39 @@ afterEach(() => {
 });
 
 describe("ProjetoReunioes", () => {
+  it("colaborador vê as reuniões, mas não o vínculo", () => {
+    render(
+      <ProjetoReunioes
+        canLink={false}
+        projectId="p1"
+        meetings={[
+          {
+            id: "m1",
+            title: "Kickoff",
+            status: "ENDED",
+            startedAt: "2026-09-10T13:00:00.000Z",
+            endedAt: null,
+            durationSeconds: 0,
+          },
+        ]}
+        onLinked={() => {}}
+      />,
+    );
+    expect(screen.getByText("Kickoff")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Vincular reunião existente/ }),
+    ).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("sem reuniões: estado vazio", () => {
     render(
-      <ProjetoReunioes projectId="p1" meetings={[]} onLinked={() => {}} />,
+      <ProjetoReunioes
+        canLink
+        projectId="p1"
+        meetings={[]}
+        onLinked={() => {}}
+      />,
     );
     expect(screen.getByText("Nenhuma reunião vinculada.")).toBeVisible();
   });
@@ -41,6 +71,7 @@ describe("ProjetoReunioes", () => {
   it("lista as reuniões vinculadas com status e duração", () => {
     render(
       <ProjetoReunioes
+        canLink
         projectId="p1"
         meetings={[
           {
@@ -76,7 +107,12 @@ describe("ProjetoReunioes", () => {
       )
       .mockReturnValueOnce(respond({ alreadyLinked: false }));
     render(
-      <ProjetoReunioes projectId="p1" meetings={[]} onLinked={onLinked} />,
+      <ProjetoReunioes
+        canLink
+        projectId="p1"
+        meetings={[]}
+        onLinked={onLinked}
+      />,
     );
 
     fireEvent.click(
@@ -114,7 +150,12 @@ describe("ProjetoReunioes", () => {
         ),
       );
     render(
-      <ProjetoReunioes projectId="p1" meetings={[]} onLinked={() => {}} />,
+      <ProjetoReunioes
+        canLink
+        projectId="p1"
+        meetings={[]}
+        onLinked={() => {}}
+      />,
     );
     fireEvent.click(
       screen.getByRole("button", { name: /Vincular reunião existente/ }),

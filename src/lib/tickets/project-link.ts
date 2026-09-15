@@ -13,6 +13,7 @@
 import type {
   ProjectPlanStageCode,
   TicketBillingKind,
+  TicketProjectLinkState,
   TicketWorkKind,
 } from "@prisma/client";
 
@@ -24,6 +25,70 @@ import type {
 export function billableFromKind(kind: TicketBillingKind): boolean | null {
   if (kind === "PENDING") return null; // ainda não decidido ≠ cortesia
   return kind === "BILLABLE";
+}
+
+/**
+ * Valor DEVIDO hoje pela estimativa. `estimatedAmountCents` é snapshot da
+ * triagem e continua gravado para auditoria mesmo quando o chamado deixa de
+ * ser faturável depois — quem pergunta "quanto este chamado custa ao
+ * cliente?" lê esta função, nunca a coluna crua.
+ */
+export function billableAmountCents(ticket: {
+  billingKind: TicketBillingKind;
+  estimatedAmountCents: number | null;
+}): number | null {
+  return ticket.billingKind === "BILLABLE" ? ticket.estimatedAmountCents : null;
+}
+
+/**
+ * Gratuidade que vem do PROJETO (bug de Beta ou de garantia). É a que torna
+ * obsoleta uma aprovação financeira já pedida: não existe mais cobrança a
+ * aprovar. `NON_BILLABLE_OTHER` fica de fora — é decisão da própria triagem,
+ * que nunca emite pedido de aprovação.
+ */
+export function isProjectCoveredBilling(kind: TicketBillingKind): boolean {
+  return kind === "NON_BILLABLE_PROJECT" || kind === "NON_BILLABLE_WARRANTY";
+}
+
+// ---------------------------------------------------------------------------
+// Ordem vínculo × triagem
+// ---------------------------------------------------------------------------
+
+export const PROJECT_LINK_PENDING_MESSAGE =
+  "Analise o vínculo com o projeto antes de concluir a triagem.";
+
+/**
+ * O solicitante indicou relação com projeto? Registra só o que ELE disse —
+ * não decide gratuidade nem escolhe projeto nenhum.
+ */
+export function requestsProjectLink(input: {
+  relatedToProject?: boolean | null;
+  projectReference?: string | null;
+}): boolean {
+  return (
+    input.relatedToProject === true || Boolean(input.projectReference?.trim())
+  );
+}
+
+/**
+ * A triagem precisa esperar a decisão do vínculo?
+ *
+ * Precisa, enquanto o pedido estiver sem decisão. A triagem é o que calcula
+ * a cobrança e envia o ÚNICO e-mail ao solicitante; concluí-la antes do
+ * vínculo mandaria um pedido de aprovação financeira para uma correção que,
+ * minutos depois, seria gratuita.
+ */
+export function projectLinkBlocksTriage(ticket: {
+  projectLinkState: TicketProjectLinkState;
+  projectReference: string | null;
+}): boolean {
+  if (ticket.projectLinkState === "REQUESTED") return true;
+  // Defesa para chamado aberto antes de a abertura marcar REQUESTED: há
+  // referência digitada e ninguém decidiu nada sobre ela.
+  return (
+    ticket.projectLinkState === "NONE" &&
+    Boolean(ticket.projectReference?.trim())
+  );
 }
 
 /** Os dois campos de faturabilidade, sempre juntos. */

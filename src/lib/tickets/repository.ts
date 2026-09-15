@@ -40,10 +40,14 @@ import {
 } from "./triage";
 import { consumeApprovalToken, createApprovalToken } from "./approval";
 import {
+  PROJECT_LINK_PENDING_MESSAGE,
   betaReserveBalance,
+  billableAmountCents,
   billingFieldsFor,
   checkBugAgainstReserve,
   classifyTicketBilling,
+  projectLinkBlocksTriage,
+  requestsProjectLink,
   type BetaReserve,
 } from "./project-link";
 import type {
@@ -125,6 +129,7 @@ export function toTicketDTO(t: Ticket): TicketDTO {
     estimatedMinutes: t.estimatedMinutes,
     hourlyRateCentsSnapshot: t.hourlyRateCentsSnapshot,
     estimatedAmountCents: t.estimatedAmountCents,
+    billableAmountCents: billableAmountCents(t),
     billable: t.billable,
     billingReason: t.billingReason,
     exposureAtTriageCents: t.exposureAtTriageCents,
@@ -210,6 +215,14 @@ export async function createTicket(
         // Texto livre digitado por quem abriu. NUNCA vira vínculo: o público
         // não envia projectPlanId confiável (ver validation.ts).
         projectReference: input.projectReference ?? null,
+        // Indicou relação com projeto → PEDIDO aguardando análise. É o que
+        // trava a triagem até alguém de dentro aprovar ou rejeitar.
+        ...(requestsProjectLink(input)
+          ? {
+              projectLinkState: "REQUESTED" as const,
+              projectLinkRequestedAt: now,
+            }
+          : {}),
         type: input.type,
         category: input.category ?? null,
         subject,
@@ -482,6 +495,12 @@ export async function triageTicket(
         "Este chamado já passou pela triagem. Reabrir a decisão é uma ação separada.",
       );
     }
+    // Vínculo com projeto primeiro, triagem depois. A triagem calcula a
+    // cobrança e envia o único e-mail ao solicitante; concluí-la antes
+    // mandaria pedido de aprovação para uma correção que seria gratuita.
+    if (projectLinkBlocksTriage(ticket)) {
+      throw new ConflictError(PROJECT_LINK_PENDING_MESSAGE);
+    }
 
     // Vínculo com projeto já APROVADO manda na faturabilidade: a triagem
     // define estimativa e prioridade, mas não desfaz a gratuidade de um bug
@@ -607,7 +626,7 @@ export interface ApplyClientDecisionInput {
 
 export type ApplyClientDecisionResult =
   | { outcome: "APPLIED"; ticket: TicketDTO; decision: ClientDecision }
-  | { outcome: "ALREADY_USED" | "EXPIRED" | "NOT_FOUND" };
+  | { outcome: "ALREADY_USED" | "EXPIRED" | "NOT_FOUND" | "SUPERSEDED" };
 
 /**
  * Aplica a decisão do solicitante a partir do token do e-mail.

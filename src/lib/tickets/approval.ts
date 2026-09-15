@@ -11,7 +11,7 @@
  */
 
 import crypto from "crypto";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, TicketApprovalSupersededReason } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -54,7 +54,34 @@ export type ApprovalTokenState =
   | "VALID"
   | "NOT_FOUND"
   | "EXPIRED"
-  | "ALREADY_USED";
+  | "ALREADY_USED"
+  /** Deixou de valer sem resposta (ex.: o chamado virou gratuito). */
+  | "SUPERSEDED";
+
+interface TokenRow {
+  ticketId: string;
+  expiresAt: Date;
+  usedAt: Date | null;
+  supersededAt: Date | null;
+}
+
+const TOKEN_ROW_SELECT = {
+  ticketId: true,
+  expiresAt: true,
+  usedAt: true,
+  supersededAt: true,
+} as const;
+
+/**
+ * Estado de um token lido do banco. Resposta vem antes de superação: um link
+ * que o solicitante respondeu continua "já respondido" para sempre.
+ */
+function tokenState(row: TokenRow, now: Date): ApprovalTokenState {
+  if (row.usedAt) return "ALREADY_USED";
+  if (row.supersededAt) return "SUPERSEDED";
+  if (row.expiresAt.getTime() <= now.getTime()) return "EXPIRED";
+  return "VALID";
+}
 
 export interface ApprovalTokenLookup {
   state: ApprovalTokenState;
@@ -70,14 +97,10 @@ export async function peekApprovalToken(
 ): Promise<ApprovalTokenLookup> {
   const row = await prisma.ticketApprovalToken.findUnique({
     where: { tokenHash: hashApprovalToken(token) },
-    select: { ticketId: true, expiresAt: true, usedAt: true },
+    select: TOKEN_ROW_SELECT,
   });
   if (!row) return { state: "NOT_FOUND", ticketId: null };
-  if (row.usedAt) return { state: "ALREADY_USED", ticketId: row.ticketId };
-  if (row.expiresAt.getTime() <= Date.now()) {
-    return { state: "EXPIRED", ticketId: row.ticketId };
-  }
-  return { state: "VALID", ticketId: row.ticketId };
+  return { state: tokenState(row, new Date()), ticketId: row.ticketId };
 }
 
 /**
@@ -97,21 +120,58 @@ export async function consumeApprovalToken(
   const tokenHash = hashApprovalToken(token);
   const row = await tx.ticketApprovalToken.findUnique({
     where: { tokenHash },
-    select: { ticketId: true, expiresAt: true, usedAt: true },
+    select: TOKEN_ROW_SELECT,
   });
   if (!row) return { state: "NOT_FOUND", ticketId: null };
-  if (row.usedAt) return { state: "ALREADY_USED", ticketId: row.ticketId };
-  if (row.expiresAt.getTime() <= now.getTime()) {
-    return { state: "EXPIRED", ticketId: row.ticketId };
-  }
+  const state = tokenState(row, now);
+  if (state !== "VALID") return { state, ticketId: row.ticketId };
 
+  // `supersededAt: null` no WHERE fecha a corrida com a superação: se o
+  // vínculo com projeto superou o link entre a leitura e esta escrita, o
+  // clique não aprova cobrança nenhuma.
   const claimed = await tx.ticketApprovalToken.updateMany({
-    where: { tokenHash, usedAt: null },
+    where: { tokenHash, usedAt: null, supersededAt: null },
     data: { usedAt: now },
   });
   if (claimed.count === 0) {
-    // Alguém consumiu entre a leitura e a escrita — corrida perdida.
-    return { state: "ALREADY_USED", ticketId: row.ticketId };
+    // Corrida perdida — relê para dizer ao solicitante o que de fato houve.
+    const fresh = await tx.ticketApprovalToken.findUnique({
+      where: { tokenHash },
+      select: TOKEN_ROW_SELECT,
+    });
+    return {
+      state: fresh ? tokenState(fresh, now) : "NOT_FOUND",
+      ticketId: row.ticketId,
+    };
   }
   return { state: "VALID", ticketId: row.ticketId };
+}
+
+/**
+ * Supera os links de aprovação ainda sem resposta de um chamado.
+ *
+ * NÃO apaga nada: a linha fica com emissão, validade e o motivo da
+ * superação — é a prova de que a cobrança chegou a ser pedida. Só deixa de
+ * decidir. Link já respondido não é tocado: resposta dada é histórico.
+ *
+ * Deve rodar ANTES de alterar o chamado na mesma transação — mesma ordem de
+ * locks de `consumeApprovalToken` (token → chamado), para as duas nunca se
+ * travarem mutuamente.
+ */
+export async function supersedeOpenApprovalTokens(
+  tx: Prisma.TransactionClient,
+  input: {
+    ticketId: string;
+    reason: TicketApprovalSupersededReason;
+    now?: Date;
+  },
+): Promise<number> {
+  const result = await tx.ticketApprovalToken.updateMany({
+    where: { ticketId: input.ticketId, usedAt: null, supersededAt: null },
+    data: {
+      supersededAt: input.now ?? new Date(),
+      supersededReason: input.reason,
+    },
+  });
+  return result.count;
 }

@@ -193,6 +193,24 @@ describe("abertura do chamado — SLA e estado inicial", () => {
       projectReference: "Projeto Integração B2B",
     } as Partial<PublicTicketInput>);
     expect(ticket.projectReference).toBe("Projeto Integração B2B");
+    // Vira PEDIDO aguardando análise — nunca um projeto escolhido.
+    expect(ticket.projectLinkState).toBe("REQUESTED");
+    expect(ticket.projectLinkRequestedAt).not.toBeNull();
+    expect(ticket.projectPlanId).toBeNull();
+  });
+
+  it("marcar 'relacionado a projeto' sem nome também gera pedido de vínculo", async () => {
+    const ticket = await novoChamado({
+      relatedToProject: true,
+    } as Partial<PublicTicketInput>);
+    expect(ticket.projectLinkState).toBe("REQUESTED");
+    expect(ticket.projectReference).toBeNull();
+  });
+
+  it("sem indicação de projeto, não há pedido de vínculo", async () => {
+    const ticket = await novoChamado();
+    expect(ticket.projectLinkState).toBe("NONE");
+    expect(ticket.projectLinkRequestedAt).toBeNull();
   });
 });
 

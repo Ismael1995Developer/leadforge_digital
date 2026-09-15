@@ -23,8 +23,10 @@ import {
   billingFieldsFor,
   checkBugAgainstReserve,
   classifyTicketBilling,
+  isProjectCoveredBilling,
   type BetaReserve,
 } from "./project-link";
+import { supersedeOpenApprovalTokens } from "./approval";
 import { betaReserveForProject, toTicketDTO } from "./repository";
 import type { TicketDTO } from "./types";
 
@@ -106,11 +108,29 @@ export interface DecideProjectLinkInput {
   reason?: string | null;
 }
 
+/**
+ * Pedido de aprovação financeira que o vínculo tornou obsoleto. Carrega o
+ * que havia sido pedido para a trilha — o chamado continua com o snapshot,
+ * mas deixa de tratá-lo como devido.
+ */
+export interface SupersededApprovalDTO {
+  /** Valor que havia sido pedido ao solicitante. Histórico, não é devido. */
+  estimatedAmountCents: number | null;
+  /** Quando a triagem emitiu o pedido. */
+  approvalRequestedAt: string | null;
+  /** Links sem resposta que deixaram de decidir. */
+  supersededTokens: number;
+  /** A Task saiu do bloqueio "aguardando aprovação". */
+  executionReleased: boolean;
+}
+
 export interface DecideProjectLinkResult {
   ticket: TicketDTO;
   /** Saldo da reserva do Beta depois desta decisão, quando aplicável. */
   reserve: BetaReserve | null;
   overflowMinutes: number;
+  /** Presente quando a decisão superou um pedido de aprovação. */
+  supersededApproval: SupersededApprovalDTO | null;
 }
 
 /**
@@ -121,7 +141,9 @@ export interface DecideProjectLinkResult {
  * tela administrativa, mas select não é controle de segurança — quem garante
  * que aquele projeto aceita correção é esta função.
  *
- * Aprovar reclassifica a faturabilidade por `classifyTicketBilling`.
+ * Aprovar reclassifica a faturabilidade por `classifyTicketBilling`. Se a
+ * nova classificação for gratuidade de projeto e o chamado já esperava aval
+ * financeiro do solicitante, o pedido é superado (ver abaixo).
  * Rejeitar não apaga nada: guarda a decisão e o motivo, e o chamado volta a
  * valer pela decisão da triagem.
  */
@@ -134,6 +156,12 @@ export async function decideTicketProjectLink(
   const now = new Date();
 
   return prisma.$transaction(async (tx) => {
+    // MESMO lock da triagem: vínculo e triagem mexem na faturabilidade e na
+    // exposição do espaço. Sem ele, uma triagem concorrente leria o chamado
+    // antes do vínculo e emitiria um pedido de aprovação logo depois de o
+    // chamado ter virado gratuito.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-exposure:${tenantId}:${space}`})::bigint)`;
+
     const ticket = await tx.ticket.findFirst({
       where: { id: input.ticketId, tenantId, space, deletedAt: null },
     });
@@ -160,6 +188,7 @@ export async function decideTicketProjectLink(
         ticket: toTicketDTO(updated),
         reserve: null,
         overflowMinutes: 0,
+        supersededApproval: null,
       };
     }
 
@@ -237,6 +266,36 @@ export async function decideTicketProjectLink(
           })
         : { complementaryHoursRequired: false, overflowMinutes: 0 };
 
+    // Ordem inversa (dado antigo ou corrida): o chamado já foi triado e
+    // espera o aval do solicitante para uma cobrança que este vínculo acaba
+    // de tornar gratuita. O pedido cai AQUI — nunca sobra um link capaz de
+    // aprovar cobrança que não existe mais. Tokens antes do chamado: mesma
+    // ordem de locks do consumo do link.
+    let supersededApproval: SupersededApprovalDTO | null = null;
+    if (isProjectCoveredBilling(billingKind)) {
+      const supersededTokens = await supersedeOpenApprovalTokens(tx, {
+        ticketId: ticket.id,
+        reason: "PROJECT_LINK_NON_BILLABLE",
+        now,
+      });
+      // Condicional no WHERE: se o solicitante respondeu nesse meio-tempo,
+      // a resposta dele é preservada e nada é "liberado" por cima.
+      const released = await tx.ticket.updateMany({
+        where: { id: ticket.id, triageState: "AWAITING_CLIENT_APPROVAL" },
+        data: { triageState: "READY", requiresClientApproval: false },
+      });
+      if (supersededTokens > 0 || released.count > 0) {
+        supersededApproval = {
+          estimatedAmountCents: ticket.estimatedAmountCents,
+          approvalRequestedAt: ticket.triagedAt
+            ? ticket.triagedAt.toISOString()
+            : null,
+          supersededTokens,
+          executionReleased: released.count > 0,
+        };
+      }
+    }
+
     const updated = await tx.ticket.update({
       where: { id: ticket.id },
       data: {
@@ -256,6 +315,7 @@ export async function decideTicketProjectLink(
       ticket: toTicketDTO(updated),
       reserve,
       overflowMinutes: overflow.overflowMinutes,
+      supersededApproval,
     };
   });
 }

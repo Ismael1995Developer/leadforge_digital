@@ -19,6 +19,8 @@ import { prisma } from "@/lib/prisma";
 import { getSpace } from "@/lib/spaces/config";
 import * as spacesServer from "@/lib/spaces/server";
 import { ConflictError, NotFoundError } from "@/lib/api";
+import { setBillableRate } from "@/lib/jornada/finance/repository";
+import { startTimerSession } from "@/lib/tarefas/repository";
 import {
   createProjectPlan,
   completeProjectPlanStage,
@@ -28,7 +30,12 @@ import {
   decideTicketProjectLink,
   listEligibleProjectsForCorrection,
 } from "./project-link-repository";
-import { triageTicket } from "./repository";
+import {
+  applyClientDecision,
+  openTicketExposureCents,
+  triageTicket,
+} from "./repository";
+import { hashApprovalToken, peekApprovalToken } from "./approval";
 import { publicTicketSchema } from "./validation";
 
 const TENANT_ID = "leadforge";
@@ -109,8 +116,11 @@ async function novoChamado(
     trackedSeconds?: number;
     /** Recém-aberto, ainda sem triagem — como o formulário público entrega. */
     pendenteTriagem?: boolean;
+    /** Referência digitada no formulário: nasce como PEDIDO de vínculo. */
+    referenciaProjeto?: string;
   } = {},
 ) {
+  const pendente = opts.pendenteTriagem || Boolean(opts.referenciaProjeto);
   const task = await prisma.task.create({
     data: {
       tenantId: TENANT_ID,
@@ -134,7 +144,14 @@ async function novoChamado(
       requesterName: "Solicitante",
       requesterEmail: `req-${randomUUID()}@example.test`,
       taskId: task.id,
-      ...(opts.pendenteTriagem
+      ...(opts.referenciaProjeto
+        ? ({
+            projectReference: opts.referenciaProjeto,
+            projectLinkState: "REQUESTED",
+            projectLinkRequestedAt: new Date(),
+          } as const)
+        : {}),
+      ...(pendente
         ? ({ triageState: "PENDING_TRIAGE", billingKind: "PENDING" } as const)
         : ({
             triageState: "READY",
@@ -153,6 +170,61 @@ async function novoChamado(
   return ticket;
 }
 
+const RATE_CENTS = 15000; // R$ 150,00/h → 60min = R$ 150,00
+const USER_ID = "project-link-integration-user";
+
+async function configurarValorHora() {
+  await removerValorHora();
+  await setBillableRate({
+    scope: "SPACE",
+    billableCentsPerHour: RATE_CENTS,
+    effectiveFrom: new Date("2020-01-01T00:00:00.000Z"),
+    space: SPACE,
+  });
+}
+
+async function removerValorHora() {
+  await prisma.billableRate.deleteMany({
+    where: { tenantId: TENANT_ID, space: SPACE, scope: "SPACE" },
+  });
+}
+
+async function limiteAtual(): Promise<number> {
+  const s = await prisma.pricingSettings.findUniqueOrThrow({
+    where: { tenantId_space: { tenantId: TENANT_ID, space: SPACE } },
+    select: { ticketOpenExposureLimitCents: true },
+  });
+  return s.ticketOpenExposureLimitCents;
+}
+
+async function definirLimite(cents: number) {
+  await prisma.pricingSettings.update({
+    where: { tenantId_space: { tenantId: TENANT_ID, space: SPACE } },
+    data: { ticketOpenExposureLimitCents: cents },
+  });
+}
+
+async function garantirUsuario() {
+  return prisma.user.upsert({
+    where: { id: USER_ID },
+    update: {},
+    create: {
+      id: USER_ID,
+      email: `project-link-user-${randomUUID()}@example.com`,
+      password: "hash-de-teste-nao-real",
+      name: "Executor de teste",
+      role: "colaborador",
+      spaces: [SPACE],
+    },
+    select: { id: true },
+  });
+}
+
+const TRIAGEM = {
+  priority: "HIGH" as const,
+  technicalAnalysis: "Análise técnica suficientemente longa para o schema.",
+};
+
 beforeEach(async () => {
   await definirGarantia(30);
 });
@@ -170,7 +242,12 @@ afterEach(async () => {
     });
     await prisma.ticket.deleteMany({ where: { id: { in: t } } });
   }
-  if (k.length) await prisma.task.deleteMany({ where: { id: { in: k } } });
+  if (k.length) {
+    await prisma.taskActiveSession.deleteMany({
+      where: { taskId: { in: k } },
+    });
+    await prisma.task.deleteMany({ where: { id: { in: k } } });
+  }
   if (p.length) {
     await prisma.projectPlanStage.deleteMany({
       where: { projectPlanId: { in: p } },
@@ -581,16 +658,14 @@ describe("10-14. reserva do Beta", () => {
 });
 
 describe("vínculo aprovado ANTES da triagem", () => {
-  // Ordem real e comum: o responsável reconhece o projeto ao abrir o chamado
-  // e só depois estima. A triagem define estimativa e prioridade — não pode
-  // desfazer a gratuidade que o vínculo já decidiu.
-  const TRIAGEM = {
-    priority: "HIGH" as const,
-    technicalAnalysis: "Análise técnica suficientemente longa para o schema.",
-  };
-
+  // Fluxo obrigatório: pedido de vínculo → decisão → triagem. A triagem
+  // define estimativa e prioridade — não pode desfazer a gratuidade que o
+  // vínculo já decidiu.
   async function bugVinculadoSemTriagem(planId: string, trackedSeconds = 0) {
-    const ticket = await novoChamado({ pendenteTriagem: true, trackedSeconds });
+    const ticket = await novoChamado({
+      referenciaProjeto: "Projeto entregue",
+      trackedSeconds,
+    });
     await decideTicketProjectLink({
       ticketId: ticket.id,
       decision: "APPROVE",
@@ -690,6 +765,288 @@ describe("vínculo aprovado ANTES da triagem", () => {
     });
     expect(row.complementaryHoursRequired).toBe(false);
     expect(row.billingKind).toBe("NON_BILLABLE_PROJECT");
+  });
+});
+
+describe("C1.2 — vínculo com projeto é decidido ANTES da triagem", () => {
+  it("1. referência de projeto pendente BLOQUEIA a conclusão da triagem", async () => {
+    const ticket = await novoChamado({ referenciaProjeto: "Portal B2B" });
+
+    const tentativa = triageTicket(ticket.id, {
+      ...TRIAGEM,
+      estimatedMinutes: 60,
+      billable: false,
+    });
+    await expect(tentativa).rejects.toBeInstanceOf(ConflictError);
+    await expect(tentativa).rejects.toThrow(
+      "Analise o vínculo com o projeto antes de concluir a triagem.",
+    );
+
+    // Nada gravado: nem estimativa, nem cobrança, nem link de aprovação.
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(row.triageState).toBe("PENDING_TRIAGE");
+    expect(row.billingKind).toBe("PENDING");
+    expect(row.estimatedMinutes).toBeNull();
+    expect(
+      await prisma.ticketApprovalToken.count({
+        where: { ticketId: ticket.id },
+      }),
+    ).toBe(0);
+  });
+
+  it("2. vínculo REJEITADO libera a triagem normal", async () => {
+    const ticket = await novoChamado({ referenciaProjeto: "Outro assunto" });
+    await decideTicketProjectLink({
+      ticketId: ticket.id,
+      decision: "REJECT",
+      reason: "Não tem relação com projeto nosso",
+    });
+
+    await triageTicket(ticket.id, {
+      ...TRIAGEM,
+      estimatedMinutes: 60,
+      billable: false,
+    });
+
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(row.projectLinkState).toBe("REJECTED");
+    expect(row.triageState).toBe("READY");
+    expect(row.billingKind).toBe("NON_BILLABLE_OTHER");
+  });
+
+  describe("com valor/hora configurado", () => {
+    let limiteOriginal = 0;
+    beforeEach(async () => {
+      limiteOriginal = await limiteAtual();
+      await configurarValorHora();
+    });
+    afterEach(async () => {
+      await removerValorHora();
+      await definirLimite(limiteOriginal);
+    });
+
+    it("5. MELHORIA aprovada continua FATURÁVEL e segue exposição/aprovação normal", async () => {
+      await definirLimite(10000); // R$ 100 — o chamado de R$ 150 passa
+      const plan = await novoProjeto();
+      await avancarAte(plan.id, "QA");
+      const ticket = await novoChamado({ referenciaProjeto: "Portal B2B" });
+      await decideTicketProjectLink({
+        ticketId: ticket.id,
+        decision: "APPROVE",
+        projectPlanId: plan.id,
+        workKind: "IMPROVEMENT",
+      });
+
+      // Mesmo marcando "não faturável", melhoria não vira cortesia.
+      const r = await triageTicket(ticket.id, {
+        ...TRIAGEM,
+        estimatedMinutes: 60,
+        billable: false,
+      });
+
+      expect(r.ticket.billingKind).toBe("BILLABLE");
+      expect(r.ticket.hourlyRateCentsSnapshot).toBe(RATE_CENTS);
+      expect(r.ticket.billableAmountCents).toBe(15000);
+      expect(r.ticket.triageState).toBe("AWAITING_CLIENT_APPROVAL");
+      expect(r.approvalToken).not.toBeNull();
+    });
+  });
+});
+
+describe("C1.2 — ordem inversa: vínculo gratuito supera pedido de aprovação", () => {
+  let limiteOriginal = 0;
+  beforeEach(async () => {
+    limiteOriginal = await limiteAtual();
+    await configurarValorHora();
+    await definirLimite(10000); // R$ 100 — 60min a R$ 150/h pede aprovação
+  });
+  afterEach(async () => {
+    await removerValorHora();
+    await definirLimite(limiteOriginal);
+  });
+
+  /**
+   * Chamado triado sem referência de projeto — dado antigo, ou a equipe só
+   * percebeu a relação depois. A triagem passa e pede aval do solicitante.
+   */
+  async function triadoAguardandoAprovacao() {
+    const ticket = await novoChamado({ pendenteTriagem: true });
+    const r = await triageTicket(ticket.id, {
+      ...TRIAGEM,
+      estimatedMinutes: 60,
+      billable: true,
+    });
+    expect(r.ticket.triageState).toBe("AWAITING_CLIENT_APPROVAL");
+    expect(r.approvalToken).not.toBeNull();
+    return { ticket, token: r.approvalToken as string };
+  }
+
+  async function projetoEmBeta() {
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "QA");
+    return plan;
+  }
+
+  function vincular(
+    ticketId: string,
+    projectPlanId: string,
+    workKind: "BUG" | "IMPROVEMENT" = "BUG",
+  ) {
+    return decideTicketProjectLink({
+      ticketId,
+      decision: "APPROVE",
+      projectPlanId,
+      workKind,
+    });
+  }
+
+  it("6. BUG gratuito posterior supera o pedido, sem apagar o histórico", async () => {
+    const plan = await projetoEmBeta();
+    const { ticket, token } = await triadoAguardandoAprovacao();
+
+    const r = await vincular(ticket.id, plan.id);
+
+    expect(r.supersededApproval).toMatchObject({
+      estimatedAmountCents: 15000,
+      supersededTokens: 1,
+      executionReleased: true,
+    });
+    expect(r.supersededApproval?.approvalRequestedAt).not.toBeNull();
+
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(row.billingKind).toBe("NON_BILLABLE_PROJECT");
+    expect(row.billable).toBe(false);
+    expect(row.triageState).toBe("READY");
+    expect(row.requiresClientApproval).toBe(false);
+
+    // O pedido emitido continua registrado — só deixou de decidir.
+    const tokens = await prisma.ticketApprovalToken.findMany({
+      where: { ticketId: ticket.id },
+    });
+    expect(tokens).toHaveLength(1);
+    expect(tokens[0].tokenHash).toBe(hashApprovalToken(token));
+    expect(tokens[0].supersededAt).not.toBeNull();
+    expect(tokens[0].supersededReason).toBe("PROJECT_LINK_NON_BILLABLE");
+    expect(tokens[0].usedAt).toBeNull();
+  });
+
+  it("7. o link antigo NÃO aprova cobrança — nem na primeira tentativa, nem em replay", async () => {
+    const plan = await projetoEmBeta();
+    const { ticket, token } = await triadoAguardandoAprovacao();
+    await vincular(ticket.id, plan.id);
+
+    expect((await peekApprovalToken(token)).state).toBe("SUPERSEDED");
+    const primeira = await applyClientDecision({ token, decision: "APPROVED" });
+    expect(primeira.outcome).toBe("SUPERSEDED");
+    const replay = await applyClientDecision({ token, decision: "APPROVED" });
+    expect(replay.outcome).toBe("SUPERSEDED");
+
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(row.clientDecisionAt).toBeNull();
+    expect(row.triageState).toBe("READY");
+    expect(row.billingKind).toBe("NON_BILLABLE_PROJECT");
+    const tokenRow = await prisma.ticketApprovalToken.findUniqueOrThrow({
+      where: { tokenHash: hashApprovalToken(token) },
+    });
+    expect(tokenRow.usedAt).toBeNull(); // ninguém "respondeu"
+  });
+
+  it("8. o chamado sai da exposição aberta", async () => {
+    const plan = await projetoEmBeta();
+    const { ticket } = await triadoAguardandoAprovacao();
+    const semEste = await openTicketExposureCents(prisma, SPACE, ticket.id);
+    expect(await openTicketExposureCents(prisma, SPACE)).toBe(semEste + 15000);
+
+    await vincular(ticket.id, plan.id);
+
+    expect(await openTicketExposureCents(prisma, SPACE)).toBe(semEste);
+  });
+
+  it("9. estimativa e snapshot permanecem; valor devido deixa de existir", async () => {
+    const plan = await projetoEmBeta();
+    const { ticket } = await triadoAguardandoAprovacao();
+
+    const r = await vincular(ticket.id, plan.id);
+
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(row.estimatedMinutes).toBe(60);
+    expect(row.hourlyRateCentsSnapshot).toBe(RATE_CENTS);
+    expect(row.estimatedAmountCents).toBe(15000); // snapshot histórico
+    expect(row.exposureAtTriageCents).not.toBeNull();
+    expect(r.ticket.billableAmountCents).toBeNull(); // nada é devido hoje
+  });
+
+  it("10. a Task sai do bloqueio de aprovação", async () => {
+    const user = await garantirUsuario();
+    const plan = await projetoEmBeta();
+    const { ticket } = await triadoAguardandoAprovacao();
+    await expect(
+      startTimerSession(ticket.taskId as string, user.id, "HUMAN", SPACE),
+    ).rejects.toThrow(/aprovação/i);
+
+    await vincular(ticket.id, plan.id);
+
+    const session = await startTimerSession(
+      ticket.taskId as string,
+      user.id,
+      "HUMAN",
+      SPACE,
+    );
+    expect(session.taskId).toBe(ticket.taskId);
+  });
+
+  it("BUG na garantia também supera o pedido", async () => {
+    const plan = await projetoEmBeta();
+    await completeProjectPlanStage(plan.id, "BETA");
+    const { ticket, token } = await triadoAguardandoAprovacao();
+
+    const r = await vincular(ticket.id, plan.id);
+
+    expect(r.ticket.billingKind).toBe("NON_BILLABLE_WARRANTY");
+    expect(r.ticket.triageState).toBe("READY");
+    expect((await peekApprovalToken(token)).state).toBe("SUPERSEDED");
+  });
+
+  it("MELHORIA NÃO supera: a cobrança existe e o pedido continua valendo", async () => {
+    const plan = await projetoEmBeta();
+    const { ticket, token } = await triadoAguardandoAprovacao();
+
+    const r = await vincular(ticket.id, plan.id, "IMPROVEMENT");
+
+    expect(r.supersededApproval).toBeNull();
+    expect(r.ticket.billingKind).toBe("BILLABLE");
+    expect(r.ticket.triageState).toBe("AWAITING_CLIENT_APPROVAL");
+    expect((await peekApprovalToken(token)).state).toBe("VALID");
+  });
+
+  it("resposta do solicitante é preservada: recusa continua recusa, Task continua travada", async () => {
+    const user = await garantirUsuario();
+    const plan = await projetoEmBeta();
+    const { ticket, token } = await triadoAguardandoAprovacao();
+    await applyClientDecision({ token, decision: "REJECTED" });
+
+    const r = await vincular(ticket.id, plan.id);
+
+    expect(r.supersededApproval).toBeNull();
+    expect(r.ticket.triageState).toBe("REJECTED");
+    const tokenRow = await prisma.ticketApprovalToken.findUniqueOrThrow({
+      where: { tokenHash: hashApprovalToken(token) },
+    });
+    expect(tokenRow.usedAt).not.toBeNull();
+    expect(tokenRow.supersededAt).toBeNull();
+    await expect(
+      startTimerSession(ticket.taskId as string, user.id, "HUMAN", SPACE),
+    ).rejects.toThrow(/recusou/i);
   });
 });
 

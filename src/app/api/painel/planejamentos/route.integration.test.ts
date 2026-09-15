@@ -168,7 +168,11 @@ async function tarefa(
 
 /** Chamado já triado com a Task dele, como a abertura real produz. */
 async function chamado(
-  opts: { space?: SpaceId; trackedSeconds?: number } = {},
+  opts: {
+    space?: SpaceId;
+    trackedSeconds?: number;
+    estimatedMinutes?: number;
+  } = {},
 ) {
   const space = opts.space ?? SPACE;
   const task = await prisma.task.create({
@@ -198,6 +202,7 @@ async function chamado(
       triagedAt: new Date(),
       billable: true,
       billingKind: "BILLABLE",
+      estimatedMinutes: opts.estimatedMinutes ?? null,
     },
   });
   ticketIds.push(ticket.id);
@@ -662,5 +667,153 @@ describe("tarefa nova já na etapa do projeto", () => {
         ADMIN.id,
       ),
     ).rejects.toThrow(/sem o projeto/);
+  });
+});
+
+describe("C2 — Beta, reserva, horas complementares e garantia", () => {
+  async function vincular(
+    projectPlanId: string,
+    workKind: "BUG" | "IMPROVEMENT",
+    opts: { trackedSeconds?: number; estimatedMinutes?: number } = {},
+  ) {
+    const t = await chamado(opts);
+    await decideTicketProjectLink({
+      ticketId: t.id,
+      decision: "APPROVE",
+      projectPlanId,
+      workKind,
+    });
+    return t;
+  }
+
+  it("Beta: reserva, consumido e restante com horas REAIS; melhoria fora da reserva", async () => {
+    const plan = await novoProjeto({ betaReserveMinutes: 180 });
+    await avancarAte(plan.id, "QA");
+    await vincular(plan.id, "BUG", { trackedSeconds: 50 * 60 });
+    await vincular(plan.id, "BUG", { trackedSeconds: 30 * 60 });
+    await vincular(plan.id, "IMPROVEMENT", { trackedSeconds: 120 * 60 });
+
+    const { detail } = await detalhe(plan.id);
+    expect(detail?.project.betaReserve).toMatchObject({
+      reserveMinutes: 180,
+      usedMinutes: 80,
+      remainingMinutes: 100,
+      exhausted: false,
+    });
+    expect(detail?.project.tickets).toMatchObject({
+      betaBugs: 2,
+      betaImprovements: 1,
+    });
+    // Ocorrências separadas do baseline.
+    expect(detail?.occurrenceHours).toMatchObject({
+      betaBugSeconds: 80 * 60,
+      improvementSeconds: 120 * 60,
+      warrantyBugSeconds: 0,
+    });
+    // O executado da etapa BETA inclui o consumo da reserva; a melhoria não.
+    expect(detail?.project.hours.executedSeconds).toBe(80 * 60);
+    expect(detail?.complementaryHours.required).toBe(false);
+  });
+
+  it("horas complementares: bug acima da reserva restante gera o aviso com excedente", async () => {
+    const plan = await novoProjeto({ betaReserveMinutes: 180 });
+    await avancarAte(plan.id, "QA");
+    await vincular(plan.id, "BUG", { trackedSeconds: 150 * 60 });
+    await vincular(plan.id, "BUG", { estimatedMinutes: 120 });
+
+    const { detail } = await detalhe(plan.id);
+    expect(detail?.complementaryHours).toMatchObject({
+      required: true,
+      flaggedTicketCount: 1,
+      reserveRemainingMinutes: 30,
+      additionalEstimateMinutes: 120,
+      excessMinutes: 90,
+    });
+    expect(detail?.project.tickets.complementaryHoursRequired).toBe(1);
+    // Aviso não é cobrança: o bug segue não faturável.
+    const flagged = detail?.tickets.find((t) => t.complementaryHoursRequired);
+    expect(flagged?.billingKind).toBe("NON_BILLABLE_PROJECT");
+  });
+
+  it("reserva esgotada na execução: restante 0, excedente no aviso, horas preservadas", async () => {
+    const plan = await novoProjeto({ betaReserveMinutes: 60 });
+    await avancarAte(plan.id, "QA");
+    await vincular(plan.id, "BUG", { trackedSeconds: 150 * 60 });
+
+    const { detail } = await detalhe(plan.id);
+    expect(detail?.project.betaReserve).toMatchObject({
+      remainingMinutes: 0,
+      overflowMinutes: 90,
+      exhausted: true,
+    });
+    expect(detail?.complementaryHours).toMatchObject({
+      required: true,
+      excessMinutes: 90,
+    });
+    expect(detail?.occurrenceHours.betaBugSeconds).toBe(150 * 60);
+  });
+
+  it("avançar o Beta pela rota inicia a garantia", async () => {
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "QA");
+    const res = await advancePOST(
+      json(`/api/painel/planejamentos/${plan.id}/avancar-etapa`, "POST", {
+        stageCode: "BETA",
+      }),
+      params(plan.id),
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).warrantyStartedAt).not.toBeNull();
+
+    const { detail } = await detalhe(plan.id);
+    expect(detail?.project.currentStage?.code).toBe("WARRANTY");
+    expect(detail?.project.overallStatus).toBe("IN_WARRANTY");
+    expect(detail?.project.warranty.status).toBe("ACTIVE");
+    expect(detail?.project.warranty.daysRemaining).toBeGreaterThan(0);
+  });
+
+  it("garantia ativa: tickets e horas de garantia separados", async () => {
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "BETA");
+    await vincular(plan.id, "BUG", { trackedSeconds: 45 * 60 });
+    await vincular(plan.id, "IMPROVEMENT", { trackedSeconds: 50 * 60 });
+
+    const { detail } = await detalhe(plan.id);
+    expect(detail?.project.tickets).toMatchObject({
+      warrantyBugs: 1,
+      warrantyImprovements: 1,
+    });
+    expect(detail?.occurrenceHours).toMatchObject({
+      warrantyBugSeconds: 45 * 60,
+      warrantyTicketSeconds: 95 * 60,
+    });
+    expect(detail?.tickets.find((t) => t.workKind === "BUG")?.billingKind).toBe(
+      "NON_BILLABLE_WARRANTY",
+    );
+  });
+
+  it("garantia vencida: EXPIRED, 'garantia encerrada' e filtro Garantia continua achando", async () => {
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "BETA");
+    await prisma.projectPlanStage.updateMany({
+      where: { projectPlanId: plan.id, code: "BETA" },
+      data: { completedAt: new Date("2026-01-01T00:00:00.000Z") },
+    });
+
+    const { detail } = await detalhe(plan.id);
+    expect(detail?.project.warranty.status).toBe("EXPIRED");
+    expect(detail?.project.warranty.daysRemaining).toBe(0);
+    expect(detail?.project.overallStatus).toBe("WARRANTY_ENDED");
+    const ids = (
+      (await listar("WARRANTY")).body.projects as ProjectCardDTO[]
+    ).map((p) => p.id);
+    expect(ids).toContain(plan.id);
+  });
+
+  it("garantia ainda não iniciada antes do fim do Beta", async () => {
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "DEVELOPMENT");
+    const { detail } = await detalhe(plan.id);
+    expect(detail?.project.warranty.status).toBe("NOT_STARTED");
   });
 });

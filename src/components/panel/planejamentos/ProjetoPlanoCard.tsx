@@ -87,6 +87,12 @@ export function ProjetoPlanoCard({ project }: { project: ProjectCardDTO }) {
           value={`${project.progress.doneTaskCount} / ${project.progress.plannedTaskCount}`}
         />
         <Linha label="Tickets" value={String(project.tickets.total)} />
+        {project.tickets.complementaryHoursRequired > 0 && (
+          <p className="flex items-center gap-1 text-xs text-amber-200">
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+            Horas complementares necessárias
+          </p>
+        )}
         {atBeta && (
           <Linha
             label="Reserva Beta"

@@ -18,9 +18,16 @@ import { TarefaForm } from "@/components/panel/tarefas/TarefaForm";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import type { ProjectWorkspaceDetailDTO } from "@/lib/planejamentos/workspace";
 import { fmtDuration } from "@/lib/tarefas/time";
+import {
+  BetaPanel,
+  GarantiaPanel,
+  HorasComplementaresAlert,
+} from "./BetaGarantiaPanels";
 import { EtapasTimeline } from "./EtapasTimeline";
 import { OVERALL_STATUS_VIEW, fmtDateOnly } from "./labels";
 import { ProgressBar } from "./ProjetoPlanoCard";
+import { ProjetoHorasTab } from "./ProjetoHorasTab";
+import { ProjetoRelatoriosTab } from "./ProjetoRelatoriosTab";
 import { ProjetoTarefasTab } from "./ProjetoTarefasTab";
 import { ProjetoTicketsTab } from "./ProjetoTicketsTab";
 
@@ -29,6 +36,8 @@ export const PROJECT_TABS = [
   { id: "etapas", label: "Etapas" },
   { id: "tarefas", label: "Tarefas" },
   { id: "tickets", label: "Tickets" },
+  { id: "horas", label: "Horas" },
+  { id: "relatorios", label: "Relatórios" },
 ] as const;
 
 type TabId = (typeof PROJECT_TABS)[number]["id"];
@@ -100,6 +109,13 @@ export function ProjetoVisaoGeral({
           tone={p.overdue ? "text-red-300" : "text-white"}
         />
       </div>
+
+      {/* O aviso aparece enquanto houver bug marcado ou reserva estourada,
+          mesmo depois de o Beta terminar — o excedente não some sozinho. */}
+      <HorasComplementaresAlert view={detail.complementaryHours} />
+      {p.currentStage?.code === "BETA" && <BetaPanel project={p} />}
+      <GarantiaPanel project={p} occurrenceHours={detail.occurrenceHours} />
+
       {p.objective && (
         <div className="rounded-xl border border-white/10 bg-white/5 p-4">
           <p className="mb-1 text-[11px] uppercase tracking-wider text-navy-100/40">
@@ -348,6 +364,8 @@ export function ProjetoDetalheView({
           />
         )}
         {tab === "tickets" && <ProjetoTicketsTab tickets={detail.tickets} />}
+        {tab === "horas" && <ProjetoHorasTab detail={detail} />}
+        {tab === "relatorios" && <ProjetoRelatoriosTab detail={detail} />}
       </div>
 
       {newTask && (

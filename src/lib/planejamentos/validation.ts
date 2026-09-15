@@ -79,3 +79,8 @@ export const linkMeetingSchema = z
     meetingId: z.string().trim().min(1).max(64),
   })
   .strict();
+
+/** Liberar/ocultar o projeto no portal público de chamados. */
+export const ticketPortalVisibilitySchema = z
+  .object({ visible: z.boolean() })
+  .strict();

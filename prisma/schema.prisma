@@ -2983,6 +2983,13 @@ model Ticket {
   projectPlanId String?
   projectPlan   ProjectPlan? @relation("TicketCorrectionProject", fields: [projectPlanId], references: [id], onDelete: SetNull)
 
+  /// Projeto INDICADO pelo solicitante no portal público (select de projetos
+  /// liberados). É só um pedido: fica com `projectLinkState = REQUESTED` e
+  /// nunca concede gratuidade — quem aprova o vínculo real (`projectPlanId`)
+  /// é o responsável interno. `SetNull`: apagar o projeto não apaga o chamado.
+  requestedProjectPlanId String?
+  requestedProjectPlan   ProjectPlan? @relation("TicketRequestedProject", fields: [requestedProjectPlanId], references: [id], onDelete: SetNull)
+
   /// Projeto que ESTE chamado originou ("Criar projeto a partir deste
   /// chamado"). Não é correção: não tem etapa, bug/melhoria nem efeito em
   /// cobrança. Lado inverso de `ProjectPlan.originTicketId`.
@@ -3032,6 +3039,7 @@ model Ticket {
   @@index([tenantId, space, billingKind, triageState])
   // Chamados de um projeto (reserva do Beta, garantia, contagem no read-model).
   @@index([projectPlanId, projectLinkState, workKind])
+  @@index([requestedProjectPlanId])
 }
 
 /// Token de aprovação externa de um chamado acima do limite de exposição.
@@ -3737,17 +3745,26 @@ model ProjectPlan {
   /// BETA, fonte única. Guardar a data nos dois lugares criaria divergência
   /// na primeira correção de etapa.
   warrantyDaysSnapshot    Int?
+  /// Admin libera o projeto no select do portal PÚBLICO de chamados. Default
+  /// false: nenhum projeto aparece para fora sem decisão explícita — e mesmo
+  /// liberado, só aparece em Beta ou garantia válida.
+  ticketPortalVisible     Boolean            @default(false)
+  /// Referência OPACA exibida no portal no lugar do id interno. Gerada quando
+  /// o projeto é liberado pela primeira vez; estável depois.
+  ticketPortalRef         String?            @unique
   createdById             String?
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt
   deletedAt               DateTime?
 
-  stages   ProjectPlanStage[]
+  stages             ProjectPlanStage[]
   /// N reuniões → 1 projeto. Substitui o `meetingId @unique` de mão única.
-  meetings Meeting[]
+  meetings           Meeting[]
   /// Chamados relacionados (correções no Beta, garantia, melhorias). NÃO são
   /// tarefas planejadas: não entram no progresso nem no baseline do projeto.
-  tickets  Ticket[]           @relation("TicketCorrectionProject")
+  tickets            Ticket[]           @relation("TicketCorrectionProject")
+  /// Chamados em que o solicitante INDICOU este projeto (pedido, não vínculo).
+  requestedByTickets Ticket[]           @relation("TicketRequestedProject")
 
   @@index([tenantId, space])
   @@index([tenantId, space, status])

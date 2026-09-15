@@ -8,6 +8,7 @@
  * neste arquivo — ele só escopa por tenant/espaço e monta os DTOs da tela.
  */
 
+import { randomBytes } from "crypto";
 import { Prisma, type ProjectPlanOrigin } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ConflictError, NotFoundError } from "@/lib/api";
@@ -123,6 +124,7 @@ export async function getProjectWorkspaceDetail(
     prisma.projectPlan.findFirst({
       where: { id: projectPlanId, tenantId, space: space.id },
       select: {
+        ticketPortalVisible: true,
         originTicket: {
           select: { id: true, code: true, subject: true, space: true },
         },
@@ -205,6 +207,10 @@ export async function getProjectWorkspaceDetail(
   return {
     project: summary.card,
     originTicket,
+    ticketPortal: {
+      visible: origin?.ticketPortalVisible ?? false,
+      acceptsCorrectionNow: summary.acceptsCorrectionTickets,
+    },
     stages: summary.stages,
     unstaged: summary.unstaged,
     occurrenceHours: summary.occurrenceHours,
@@ -416,4 +422,73 @@ export async function linkMeetingToProject(
     metadata: { projectPlanId, meetingId },
   });
   return { alreadyLinked: false };
+}
+
+// ---------------------------------------------------------------------------
+// Portal público de chamados
+// ---------------------------------------------------------------------------
+
+/**
+ * Libera ou oculta o projeto no select do portal PÚBLICO de chamados.
+ *
+ * Liberar pela primeira vez gera a referência opaca que o portal usa no lugar
+ * do id interno; ela fica estável (ocultar e liberar de novo mantém a mesma).
+ * A gravação da referência é condicional (`ticketPortalRef: null` no WHERE):
+ * dois cliques simultâneos não geram duas referências.
+ *
+ * Liberar não torna o projeto elegível: ele só aparece no portal enquanto
+ * estiver em Beta ou garantia válida (`acceptsCorrectionNow`).
+ */
+export async function setProjectTicketPortalVisibility(
+  projectPlanId: string,
+  visible: boolean,
+  actorId?: string,
+): Promise<{ visible: boolean; acceptsCorrectionNow: boolean }> {
+  const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
+  const scope = {
+    id: projectPlanId,
+    tenantId,
+    space: space.id,
+    deletedAt: null,
+  };
+
+  const plan = await prisma.projectPlan.findFirst({
+    where: scope,
+    select: { id: true },
+  });
+  if (!plan) throw new NotFoundError("Projeto não encontrado");
+
+  if (visible) {
+    await prisma.projectPlan.updateMany({
+      where: { ...scope, ticketPortalRef: null },
+      data: { ticketPortalRef: randomBytes(12).toString("base64url") },
+    });
+  }
+  await prisma.projectPlan.update({
+    where: { id: projectPlanId },
+    data: { ticketPortalVisible: visible },
+  });
+
+  await logInfo({
+    scope: "planejamentos",
+    action: "project-plan-ticket-portal",
+    message: visible
+      ? "Projeto liberado no portal de chamados."
+      : "Projeto ocultado do portal de chamados.",
+    tenantId,
+    space: space.id,
+    userId: actorId,
+    metadata: { projectPlanId, visible },
+  });
+
+  const [summary] = await getProjectOperationalSummaries({
+    tenantId,
+    space: space.id,
+    projectPlanIds: [projectPlanId],
+  });
+  return {
+    visible,
+    acceptsCorrectionNow: summary?.acceptsCorrectionTickets ?? false,
+  };
 }

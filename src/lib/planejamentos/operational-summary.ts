@@ -27,7 +27,12 @@ import {
   betaReserveBalance,
   type BetaReserve,
 } from "@/lib/tickets/project-link";
-import { currentStage, warrantyWindow, type StageSnapshot } from "./stage-flow";
+import {
+  currentStage,
+  projectAcceptsCorrectionTickets,
+  warrantyWindow,
+  type StageSnapshot,
+} from "./stage-flow";
 import {
   projectOverallStatus,
   projectPlannedHours,
@@ -57,6 +62,8 @@ export interface ProjectOperationalSummary {
   stages: StageWorkloadDTO[];
   unstaged: UnstagedWorkloadDTO;
   occurrenceHours: ProjectOccurrenceHoursDTO;
+  /** Aceita chamado de correção AGORA (Beta ou garantia válida) — regra C1. */
+  acceptsCorrectionTickets: boolean;
 }
 
 function toDateOnly(d: Date): string {
@@ -353,6 +360,11 @@ export async function getProjectOperationalSummaries(input: {
       stages,
       unstaged,
       occurrenceHours,
+      acceptsCorrectionTickets: projectAcceptsCorrectionTickets({
+        stages: snapshots,
+        warrantyDaysSnapshot: plan.warrantyDaysSnapshot,
+        now,
+      }).eligible,
     };
   });
 }

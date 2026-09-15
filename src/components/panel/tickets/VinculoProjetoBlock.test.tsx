@@ -227,4 +227,64 @@ describe("VinculoProjetoBlock", () => {
       }),
     ).toBeNull();
   });
+
+  it("projeto indicado no portal: mostra nome e situação e já vem selecionado", async () => {
+    fetchMock.mockReturnValueOnce(
+      respond({
+        projects: [
+          ...ELEGIVEIS,
+          {
+            id: "plan-indicado",
+            name: "Integração B2B/B2C",
+            reason: "BETA",
+            warrantyEndsAt: null,
+          },
+        ],
+      }),
+    );
+    render(
+      <VinculoProjetoBlock
+        ticket={ticket({
+          requestedProjectPlanId: "plan-indicado",
+          projectReference: "Integração B2B/B2C",
+        })}
+        isAdmin
+        onDecided={() => {}}
+        onCreateProject={() => {}}
+      />,
+    );
+
+    expect(
+      screen.getByText("Projeto indicado pelo solicitante:"),
+    ).toBeVisible();
+    expect(await screen.findByText("Beta / Homologação")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Projetos elegíveis")).toHaveValue(
+        "plan-indicado",
+      ),
+    );
+    // Tipo continua sendo decisão do admin: nada pré-marcado.
+    expect(screen.getByLabelText("Bug")).not.toBeChecked();
+    expect(screen.getByLabelText("Melhoria")).not.toBeChecked();
+  });
+
+  it("projeto indicado que saiu do Beta/garantia: avisa e não pré-seleciona", async () => {
+    fetchMock.mockReturnValueOnce(respond({ projects: ELEGIVEIS }));
+    render(
+      <VinculoProjetoBlock
+        ticket={ticket({
+          requestedProjectPlanId: "plan-que-saiu",
+          projectReference: "Projeto antigo",
+        })}
+        isAdmin
+        onDecided={() => {}}
+        onCreateProject={() => {}}
+      />,
+    );
+    expect(
+      await screen.findByText(/não está mais em Beta nem em garantia válida/),
+    ).toBeVisible();
+    expect(screen.getByText("Projeto antigo")).toBeVisible();
+    expect(screen.getByLabelText("Projetos elegíveis")).toHaveValue("");
+  });
 });

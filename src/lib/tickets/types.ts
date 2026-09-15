@@ -147,6 +147,8 @@ export interface TicketDTO {
   // ---- Vínculo com projeto (Fase C1) ----
   /** Projeto REAL, resolvido pelo responsável. Nunca vem do público. */
   projectPlanId: string | null;
+  /** Projeto INDICADO pelo solicitante no portal — só pedido, não vínculo. */
+  requestedProjectPlanId: string | null;
   projectLinkState: TicketProjectLinkState;
   projectLinkRequestedAt: string | null; // ISO
   projectLinkDecisionAt: string | null; // ISO

@@ -40,6 +40,11 @@ import {
 } from "./triage";
 import { consumeApprovalToken, createApprovalToken } from "./approval";
 import {
+  listTicketPortalProjects,
+  resolveTicketPortalProject,
+  type TicketPortalProjectDTO,
+} from "./portal-projects";
+import {
   PROJECT_LINK_PENDING_MESSAGE,
   betaReserveBalance,
   billableAmountCents,
@@ -140,6 +145,7 @@ export function toTicketDTO(t: Ticket): TicketDTO {
       : null,
     projectReference: t.projectReference,
     projectPlanId: t.projectPlanId,
+    requestedProjectPlanId: t.requestedProjectPlanId,
     projectLinkState: t.projectLinkState,
     projectLinkRequestedAt: t.projectLinkRequestedAt
       ? t.projectLinkRequestedAt.toISOString()
@@ -153,6 +159,17 @@ export function toTicketDTO(t: Ticket): TicketDTO {
     billingKind: t.billingKind,
     complementaryHoursRequired: t.complementaryHoursRequired,
   };
+}
+
+/**
+ * Projetos do select do portal PÚBLICO, no MESMO tenant em que os chamados
+ * públicos são criados — o que aparece no select é exatamente o que
+ * `createTicket` aceita resolver.
+ */
+export function listTicketPortalProjectsForSpace(
+  space: string,
+): Promise<TicketPortalProjectDTO[]> {
+  return listTicketPortalProjects({ tenantId: TENANT_ID, space });
 }
 
 /** Código exibível a partir do prefixo do espaço e do número sequencial. */
@@ -184,6 +201,18 @@ export async function createTicket(
       .join(" · ") ||
     "Chamado";
 
+  // Projeto escolhido no portal: só vale se a referência ainda aponta para um
+  // projeto liberado e em Beta/garantia válida NESTE tenant/espaço. Id
+  // interno, referência de outro espaço ou projeto que saiu do Beta resolvem
+  // para null — o chamado abre normalmente, sem pedido de vínculo.
+  const requestedProject = input.projectRef
+    ? await resolveTicketPortalProject({
+        tenantId: TENANT_ID,
+        space: input.space,
+        ref: input.projectRef,
+      })
+    : null;
+
   // SLA da triagem: prazo calculado na ABERTURA e congelado. Mudar o SLA na
   // configuração depois não reagenda chamado já aberto — a promessa feita a
   // quem abriu foi a da época.
@@ -214,15 +243,27 @@ export async function createTicket(
         triageDueAt: triageDueAt(now, settings.ticketTriageSlaHours),
         // Texto livre digitado por quem abriu. NUNCA vira vínculo: o público
         // não envia projectPlanId confiável (ver validation.ts).
-        projectReference: input.projectReference ?? null,
+        // Com projeto escolhido no portal, guarda o NOME exibido naquele
+        // momento (snapshot legível mesmo se o projeto mudar de nome).
+        projectReference: requestedProject
+          ? requestedProject.name
+          : (input.projectReference ?? null),
         // Indicou relação com projeto → PEDIDO aguardando análise. É o que
-        // trava a triagem até alguém de dentro aprovar ou rejeitar.
-        ...(requestsProjectLink(input)
+        // trava a triagem até alguém de dentro aprovar ou rejeitar. Escolher
+        // um projeto no select NUNCA grava `projectPlanId` (vínculo aprovado)
+        // nem mexe em cobrança: guarda só qual projeto foi indicado.
+        ...(requestedProject
           ? {
               projectLinkState: "REQUESTED" as const,
               projectLinkRequestedAt: now,
+              requestedProjectPlanId: requestedProject.id,
             }
-          : {}),
+          : requestsProjectLink(input)
+            ? {
+                projectLinkState: "REQUESTED" as const,
+                projectLinkRequestedAt: now,
+              }
+            : {}),
         type: input.type,
         category: input.category ?? null,
         subject,

@@ -98,6 +98,7 @@ export function makeDetail(
   return {
     project: makeCard(),
     originTicket: null,
+    ticketPortal: { visible: false, acceptsCorrectionNow: true },
     stages: makeStages("BETA"),
     unstaged: {
       plannedTaskCount: 0,

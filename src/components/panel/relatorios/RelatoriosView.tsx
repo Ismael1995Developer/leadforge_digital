@@ -1,17 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   FileBarChart2,
+  LayoutDashboard,
   Timer,
-  ListTodo,
+  ListChecks,
   CalendarClock,
+  FolderKanban,
+  Inbox,
   Presentation,
 } from "lucide-react";
-import { JornadaView } from "@/components/panel/jornada/JornadaView";
 import { TarefasReportView } from "./TarefasReportView";
 import { PlanejamentosReportView } from "./PlanejamentosReportView";
 import { ReunioesReportView } from "./ReunioesReportView";
+import { ExecutivoReportView } from "./ExecutivoReportView";
+import { TicketsReportView } from "./TicketsReportView";
+import { ProjetosReportView } from "./ProjetosReportView";
+import { JornadaReportTab } from "./JornadaReportTab";
+import {
+  ReportFiltersBar,
+  initialReportFilters,
+  type ReportFiltersState,
+} from "./ReportFiltersBar";
+import type { ReportKind } from "@/lib/relatorios/validation";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import type { UserDTO } from "@/lib/usuarios/types";
 
@@ -23,20 +35,42 @@ interface RelatoriosViewProps {
   isAdmin: boolean;
 }
 
-type ReportTab = "jornada" | "tarefas" | "planejamentos" | "reunioes";
+type ReportTab = ReportKind | "planejamentos";
 
-const TABS: { id: ReportTab; label: string; icon: React.ElementType }[] = [
-  { id: "jornada", label: "Jornada", icon: Timer },
-  { id: "tarefas", label: "Tarefas", icon: ListTodo },
-  { id: "planejamentos", label: "Planejamentos", icon: CalendarClock },
-  { id: "reunioes", label: "Reuniões", icon: Presentation },
-];
+interface TabDef {
+  id: ReportTab;
+  label: string;
+  icon: React.ElementType;
+}
+
+/** Abas disponíveis NESTE espaço — o servidor recusa o resto do mesmo jeito. */
+function tabsFor(space: SpaceConfig): TabDef[] {
+  const tabs: TabDef[] = [
+    { id: "executivo", label: "Executivo", icon: LayoutDashboard },
+    { id: "jornada", label: "Jornada", icon: Timer },
+    { id: "tarefas", label: "Tarefas", icon: ListChecks },
+  ];
+  if (space.showProjectWorkspace) {
+    tabs.push({ id: "projetos", label: "Projetos", icon: FolderKanban });
+  } else {
+    tabs.push({
+      id: "planejamentos",
+      label: "Planejamentos",
+      icon: CalendarClock,
+    });
+  }
+  if (space.showTickets) {
+    tabs.push({ id: "tickets", label: "Tickets/SLA", icon: Inbox });
+  }
+  tabs.push({ id: "reunioes", label: "Reuniões", icon: Presentation });
+  return tabs;
+}
 
 /**
- * Área de Relatórios — 4 abas sobre dados já existentes (Jornada, Tarefas,
- * Planejamentos, Reuniões), sem nenhuma entidade nova. "Jornada" reaproveita
- * `JornadaView` inteira (mesma tela já usada em /dashboard/jornada); as
- * outras 3 são leitura agregada nova (ver lib/relatorios).
+ * Área de Relatórios (MyFamily Fase C3): Executivo, Jornada, Tarefas,
+ * Projetos, Tickets/SLA e Reuniões com UM conjunto de filtros (período,
+ * colaborador, projeto). Toda agregação acontece no servidor (ver
+ * lib/relatorios).
  */
 export function RelatoriosView({
   space,
@@ -45,13 +79,16 @@ export function RelatoriosView({
   currentUserEmail,
   isAdmin,
 }: RelatoriosViewProps) {
-  const [tab, setTab] = useState<ReportTab>("jornada");
+  const tabs = useMemo(() => tabsFor(space), [space]);
+  const [tab, setTab] = useState<ReportTab>("executivo");
+  const [filters, setFilters] =
+    useState<ReportFiltersState>(initialReportFilters);
   const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
   const [plans, setPlans] = useState<{ id: string; name: string }[]>([]);
 
-  // Time do espaço — usado pelos filtros "Responsável"/"Usuário" das abas
-  // Tarefas e Reuniões. Mesma rota já usada por JornadaView.
+  // Equipe — só admin filtra por colaborador (a lista de usuários é admin).
   useEffect(() => {
+    if (!isAdmin) return;
     fetch("/api/painel/usuarios")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) =>
@@ -60,11 +97,9 @@ export function RelatoriosView({
         ),
       )
       .catch(() => {});
-  }, []);
+  }, [isAdmin]);
 
-  // Planejamentos existentes — usado pelo filtro "Planejamento" da aba
-  // Tarefas. Reaproveita a própria rota de relatório (sem período, página
-  // grande) em vez de criar um endpoint só para preencher um <select>.
+  // Projetos para o filtro — reaproveita a rota de relatório já existente.
   useEffect(() => {
     fetch("/api/painel/relatorios/planejamentos?pageSize=100")
       .then((r) => (r.ok ? r.json() : null))
@@ -79,31 +114,35 @@ export function RelatoriosView({
   }, []);
 
   return (
-    // Sem calc de viewport: a página só flui normalmente e quem rola é o
-    // `<main>` do PanelShell — nenhuma aba (Jornada incluída) tem região
-    // interna de altura travada aqui.
-    <div className="flex flex-col">
-      <div className="p-1 pb-0">
-        <div className="mb-6 flex items-center gap-3">
-          <FileBarChart2 className={`h-6 w-6 ${space.accent.text}`} />
-          <div>
-            <h1 className="text-2xl font-bold text-white">Relatórios</h1>
-            <p className="text-sm text-navy-100/50">
-              Jornada, Tarefas, Planejamentos e Reuniões consolidados por
-              período.
-            </p>
+    <div className="reports-print flex flex-col">
+      <div className="print-hide p-1 pb-0">
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3">
+            <FileBarChart2 className={`h-6 w-6 ${space.accent.text}`} />
+            <div>
+              <h1 className="text-2xl font-bold text-white">Relatórios</h1>
+              <p className="text-sm text-navy-100/50">
+                Indicadores do período com filtros globais.
+              </p>
+            </div>
           </div>
         </div>
 
-        <div className="mb-6 flex flex-wrap gap-1 rounded-lg border border-white/10 p-1">
-          {TABS.map((t) => {
+        <div
+          role="tablist"
+          aria-label="Relatórios"
+          className="mb-4 flex gap-1 overflow-x-auto rounded-lg border border-white/10 p-1"
+        >
+          {tabs.map((t) => {
             const Icon = t.icon;
             return (
               <button
                 key={t.id}
                 type="button"
+                role="tab"
+                aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   tab === t.id
                     ? "bg-white/10 text-white"
                     : "text-navy-100/60 hover:text-white"
@@ -115,32 +154,53 @@ export function RelatoriosView({
             );
           })}
         </div>
+
+        {tab !== "planejamentos" && (
+          <ReportFiltersBar
+            value={filters}
+            onChange={setFilters}
+            team={team}
+            projects={plans}
+            showUserFilter={isAdmin}
+            userHint={
+              tab === "jornada" && !isAdmin
+                ? "Na Jornada você vê sempre a sua própria jornada."
+                : undefined
+            }
+            showProjectFilter={tab !== "jornada"}
+          />
+        )}
       </div>
 
-      {tab === "jornada" ? (
-        <JornadaView
-          space={space}
-          currentUserId={currentUserId}
-          currentUserName={currentUserName}
-          currentUserEmail={currentUserEmail}
-          isAdmin={isAdmin}
-        />
-      ) : (
-        <div className="p-1 pt-0">
-          {tab === "tarefas" && (
-            <TarefasReportView space={space} team={team} plans={plans} />
-          )}
-          {tab === "planejamentos" && (
-            <PlanejamentosReportView
-              space={space}
-              currentUserId={currentUserId}
-              currentUserName={currentUserName}
-              isAdmin={isAdmin}
-            />
-          )}
-          {tab === "reunioes" && <ReunioesReportView team={team} />}
-        </div>
-      )}
+      <div className="p-1 pt-0">
+        {tab === "executivo" && (
+          <ExecutivoReportView filters={filters} onOpenTab={(t) => setTab(t)} />
+        )}
+        {tab === "jornada" && (
+          <JornadaReportTab
+            space={space}
+            filters={filters}
+            currentUserId={currentUserId}
+            currentUserName={currentUserName}
+            currentUserEmail={currentUserEmail}
+            isAdmin={isAdmin}
+          />
+        )}
+        {tab === "tarefas" && (
+          <TarefasReportView space={space} filters={filters} />
+        )}
+        {tab === "projetos" && <ProjetosReportView filters={filters} />}
+        {tab === "planejamentos" && (
+          <PlanejamentosReportView
+            space={space}
+            currentUserId={currentUserId}
+            currentUserName={currentUserName}
+            isAdmin={isAdmin}
+          />
+        )}
+        {tab === "tickets" && <TicketsReportView filters={filters} />}
+        {tab === "reunioes" && <ReunioesReportView filters={filters} />}
+      </div>
     </div>
   );
 }

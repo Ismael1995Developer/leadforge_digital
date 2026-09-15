@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { MAX_REPORT_DAYS, periodDayCount } from "./period";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -57,5 +58,80 @@ export const reunioesReportQuerySchema = z.object({
   to: z.string().regex(DATE_RE, "Data final inválida"),
   status: z.enum(MEETING_STATUS_VALUES).optional(),
   responsavelId: z.string().max(40).optional(),
+  projectPlanId: z.string().max(40).optional(),
   ...paginationShape,
 });
+
+// ---------------------------------------------------------------------------
+// Fase C3 — filtros globais (período, colaborador, projeto) e exportação
+// ---------------------------------------------------------------------------
+
+export const REPORT_KINDS = [
+  "executivo",
+  "jornada",
+  "tarefas",
+  "projetos",
+  "tickets",
+  "reunioes",
+] as const;
+
+export type ReportKind = (typeof REPORT_KINDS)[number];
+
+const reportFiltersShape = {
+  from: z.string().regex(DATE_RE, "Data inicial inválida"),
+  to: z.string().regex(DATE_RE, "Data final inválida"),
+  userId: z.string().trim().max(40).optional(),
+  projectPlanId: z.string().trim().max(40).optional(),
+};
+
+/** Período de no máximo um ano — o relatório agrega no banco, mas um teto
+ *  explícito impede pedido arbitrário de "tudo desde sempre". */
+function periodWithinLimit(
+  v: { from: string; to: string },
+  ctx: z.RefinementCtx,
+) {
+  if (periodDayCount(v.from, v.to) > MAX_REPORT_DAYS) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["to"],
+      message: "Período máximo de 1 ano.",
+    });
+  }
+}
+
+export const reportFiltersQuerySchema = z
+  .object(reportFiltersShape)
+  .superRefine(periodWithinLimit);
+
+export const ticketsReportQuerySchema = z
+  .object({ ...reportFiltersShape, ...paginationShape })
+  .superRefine(periodWithinLimit);
+
+export const reportPdfQuerySchema = z
+  .object({ ...reportFiltersShape, tipo: z.enum(REPORT_KINDS) })
+  .superRefine(periodWithinLimit);
+
+export const MAX_REPORT_RECIPIENTS = 10;
+
+export const reportEmailBodySchema = z
+  .object({
+    ...reportFiltersShape,
+    tipo: z.enum(REPORT_KINDS),
+    recipients: z
+      .array(
+        z
+          .string()
+          .trim()
+          .toLowerCase()
+          .max(180)
+          .email("E-mail inválido")
+          // Quebra de linha num destinatário é tentativa de injetar cabeçalho.
+          .refine((v) => !/[\r\n,;<>]/.test(v), "E-mail inválido"),
+      )
+      .min(1, "Informe ao menos um destinatário.")
+      .max(MAX_REPORT_RECIPIENTS, "No máximo 10 destinatários."),
+    message: z.string().max(2000).optional(),
+    attachPdf: z.boolean().default(true),
+  })
+  .strict()
+  .superRefine(periodWithinLimit);

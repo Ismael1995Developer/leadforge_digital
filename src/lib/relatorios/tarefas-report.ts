@@ -4,54 +4,61 @@
  * no intervalo); os demais filtros refinam o MESMO conjunto. Só leitura:
  * counts/aggregate no banco (nunca carrega o board inteiro em memória) +
  * uma página de linhas para a listagem.
+ *
+ * Fase C3: por status/responsável/projeto num único groupBy e evolução
+ * criadas × concluídas agrupada por data no banco (`date_trunc`) — a série
+ * de concluídas usa `completedAt`, carimbado na transição para concluída e
+ * limpo ao reabrir.
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
-import {
-  zonedTimeToUtc,
-  todayDateOnlyUtc,
-} from "@/lib/usuarios/classify-hours";
+import { todayDateOnlyUtc } from "@/lib/usuarios/classify-hours";
 import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
-import { parseDateStr, nextDateStr } from "@/lib/shared/dates";
 import { computeAdherencePercent } from "@/lib/tarefas/time";
 import { summarizeTaskStatuses } from "./calc";
+import { foldTaskGroups } from "./indicators";
+import {
+  fillBuckets,
+  percentOf,
+  pickGranularity,
+  reportBuckets,
+  reportPeriodBounds,
+} from "./period";
+import { sqlAnd, sqlBucket, sqlTs } from "./sql";
+import type { ReportContext } from "./context";
 import type {
   TarefasReportFilters,
   TarefasReportDTO,
   TarefaReportRow,
 } from "./types";
 
-/** Início/fim (exclusivo) do período pedido, em UTC real a partir do fuso de
- *  referência da operação — mesma técnica de `getJornada` (nunca a hora local
- *  do processo). */
-function periodBounds(from: string, to: string) {
-  const { year: fy, month: fm, day: fd } = parseDateStr(from);
-  const { year: ty, month: tm, day: td } = parseDateStr(nextDateStr(to));
+type TaskKpiFilters = Omit<TarefasReportFilters, "page" | "pageSize">;
+
+function taskWhere(
+  ctx: ReportContext,
+  filters: TaskKpiFilters,
+): Prisma.TaskWhereInput {
   return {
-    gte: zonedTimeToUtc(fy, fm, fd, 0, DEFAULT_TIMEZONE),
-    lt: zonedTimeToUtc(ty, tm, td, 0, DEFAULT_TIMEZONE),
-  };
-}
-
-export async function getTarefasReport(
-  filters: TarefasReportFilters,
-): Promise<TarefasReportDTO> {
-  const space = await getActiveSpace();
-  const tenantId = await getCurrentTenantId();
-
-  const where: Prisma.TaskWhereInput = {
-    tenantId,
-    space: space.id,
+    tenantId: ctx.tenantId,
+    space: ctx.space.id,
     deletedAt: null,
-    createdAt: periodBounds(filters.from, filters.to),
+    createdAt: reportPeriodBounds(filters.from, filters.to),
     ...(filters.status ? { status: filters.status } : {}),
     ...(filters.assigneeId ? { assigneeId: filters.assigneeId } : {}),
     ...(filters.priority ? { priority: filters.priority } : {}),
     ...(filters.projectPlanId ? { projectPlanId: filters.projectPlanId } : {}),
   };
+}
+
+/** Contagens do conjunto filtrado — o que o Executivo usa, sem linhas. */
+export async function loadTaskKpis(
+  ctx: ReportContext,
+  filters: TaskKpiFilters,
+) {
+  const where = taskWhere(ctx, filters);
 
   // "Atrasada" = prazo ANTES de hoje em America/Sao_Paulo (nunca hoje —
   // `todayDateOnlyUtc` é meia-noite de HOJE, não de amanhã) — mesma fonte
@@ -64,7 +71,7 @@ export async function getTarefasReport(
     dueDate: { lt: todayDateOnlyUtc(DEFAULT_TIMEZONE) },
     ...(filters.status
       ? {}
-      : { status: { notIn: space.board.inactiveStatuses } }),
+      : { status: { notIn: ctx.space.board.inactiveStatuses } }),
   };
 
   const [totalCreated, statusGroups, overdue, sums] = await Promise.all([
@@ -79,47 +86,129 @@ export async function getTarefasReport(
 
   const { done, cancelled, inProgress } = summarizeTaskStatuses(
     statusGroups,
-    space.board.doneStatuses,
+    ctx.space.board.doneStatuses,
     totalCreated,
   );
-
   const estimatedSeconds = (sums._sum.estimatedMinutes ?? 0) * 60;
   const trackedSeconds = sums._sum.trackedSeconds ?? 0;
-  const adherencePercent = computeAdherencePercent(
+
+  return {
+    totalCreated,
+    done,
+    inProgress,
+    overdue,
+    cancelled,
     estimatedSeconds,
     trackedSeconds,
-  );
+    adherencePercent: computeAdherencePercent(estimatedSeconds, trackedSeconds),
+    completionRatePercent: percentOf(done, totalCreated),
+  };
+}
+
+/** Contexto a partir da sessão — para quem ainda chama só com filtros. */
+async function defaultContext(): Promise<ReportContext> {
+  const [space, tenantId] = await Promise.all([
+    getActiveSpace(),
+    getCurrentTenantId(),
+  ]);
+  return { tenantId, space, viewerId: "", isAdmin: false, now: new Date() };
+}
+
+export async function getTarefasReport(
+  filters: TarefasReportFilters,
+  context?: ReportContext,
+): Promise<TarefasReportDTO> {
+  const ctx = context ?? (await defaultContext());
+  const where = taskWhere(ctx, filters);
+  const granularity = pickGranularity(filters.from, filters.to);
+  const bounds = reportPeriodBounds(filters.from, filters.to);
+
+  // Mesmos filtros em SQL para a evolução (criadas por createdAt, concluídas
+  // por completedAt — duas séries de evento sobre o mesmo recorte).
+  const base: Prisma.Sql[] = [
+    Prisma.sql`"tenantId" = ${ctx.tenantId}`,
+    Prisma.sql`"space" = ${ctx.space.id}`,
+    Prisma.sql`"deletedAt" IS NULL`,
+  ];
+  if (filters.status) base.push(Prisma.sql`"status"::text = ${filters.status}`);
+  if (filters.assigneeId)
+    base.push(Prisma.sql`"assigneeId" = ${filters.assigneeId}`);
+  if (filters.priority)
+    base.push(Prisma.sql`"priority"::text = ${filters.priority}`);
+  if (filters.projectPlanId)
+    base.push(Prisma.sql`"projectPlanId" = ${filters.projectPlanId}`);
 
   const page = filters.page;
   const pageSize = filters.pageSize;
-  const rows = await prisma.task.findMany({
-    where,
-    orderBy: [{ createdAt: "desc" }],
-    skip: (page - 1) * pageSize,
-    take: pageSize,
-    select: {
-      id: true,
-      title: true,
-      status: true,
-      priority: true,
-      dueDate: true,
-      estimatedMinutes: true,
-      trackedSeconds: true,
-      meetingId: true,
-      projectPlanId: true,
-      assignee: { select: { name: true } },
-    },
-  });
 
-  // Batch de nomes de reunião/planejamento — mesmo padrão de
+  const [kpis, groups, createdSeries, completedSeries, rows] =
+    await Promise.all([
+      loadTaskKpis(ctx, filters),
+      prisma.task.groupBy({
+        by: ["assigneeId", "projectPlanId", "status"],
+        where,
+        _count: { _all: true },
+        _sum: { estimatedMinutes: true, trackedSeconds: true },
+      }),
+      prisma.$queryRaw<{ bucket: string; created: number }[]>(Prisma.sql`
+        SELECT ${sqlBucket('"createdAt"', granularity)} AS bucket,
+          count(*)::int AS created
+        FROM "Task"
+        WHERE ${sqlAnd([
+          ...base,
+          Prisma.sql`"createdAt" >= ${sqlTs(bounds.gte)}`,
+          Prisma.sql`"createdAt" < ${sqlTs(bounds.lt)}`,
+        ])}
+        GROUP BY 1
+      `),
+      prisma.$queryRaw<{ bucket: string; completed: number }[]>(Prisma.sql`
+        SELECT ${sqlBucket('"completedAt"', granularity)} AS bucket,
+          count(*)::int AS completed
+        FROM "Task"
+        WHERE ${sqlAnd([
+          ...base,
+          Prisma.sql`"completedAt" >= ${sqlTs(bounds.gte)}`,
+          Prisma.sql`"completedAt" < ${sqlTs(bounds.lt)}`,
+        ])}
+        GROUP BY 1
+      `),
+      prisma.task.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          priority: true,
+          dueDate: true,
+          estimatedMinutes: true,
+          trackedSeconds: true,
+          meetingId: true,
+          projectPlanId: true,
+          assignee: { select: { name: true } },
+        },
+      }),
+    ]);
+
+  // Batch de nomes de reunião/planejamento/responsável — mesmo padrão de
   // attachContactNames em lib/tarefas/repository.ts (nunca N+1 por linha).
   const meetingIds = [
     ...new Set(rows.map((r) => r.meetingId).filter(Boolean)),
   ] as string[];
   const planIds = [
-    ...new Set(rows.map((r) => r.projectPlanId).filter(Boolean)),
+    ...new Set(
+      [
+        ...rows.map((r) => r.projectPlanId),
+        ...groups.map((g) => g.projectPlanId),
+      ].filter(Boolean),
+    ),
   ] as string[];
-  const [meetings, plans] = await Promise.all([
+  const userIds = [
+    ...new Set(groups.map((g) => g.assigneeId).filter(Boolean)),
+  ] as string[];
+  const [meetings, plans, users] = await Promise.all([
     meetingIds.length
       ? prisma.meeting.findMany({
           where: { id: { in: meetingIds } },
@@ -132,9 +221,16 @@ export async function getTarefasReport(
           select: { id: true, name: true },
         })
       : Promise.resolve([]),
+    userIds.length
+      ? prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([]),
   ]);
   const meetingTitleById = new Map(meetings.map((m) => [m.id, m.title]));
   const planNameById = new Map(plans.map((p) => [p.id, p.name]));
+  const userNameById = new Map(users.map((u) => [u.id, u.name]));
 
   const items: TarefaReportRow[] = rows.map((r) => ({
     id: r.id,
@@ -153,17 +249,26 @@ export async function getTarefasReport(
       : null,
   }));
 
+  const folded = foldTaskGroups(groups, ctx.space.board.doneStatuses, {
+    userName: (id) => userNameById.get(id),
+    projectName: (id) => planNameById.get(id),
+  });
+  const buckets = reportBuckets(filters.from, filters.to, granularity);
+  const created = fillBuckets(buckets, createdSeries, { created: 0 });
+  const completed = fillBuckets(buckets, completedSeries, { completed: 0 });
+
   return {
     from: filters.from,
     to: filters.to,
-    totalCreated,
-    done,
-    inProgress,
-    overdue,
-    cancelled,
-    estimatedSeconds,
-    trackedSeconds,
-    adherencePercent,
-    tasks: { items, total: totalCreated, page, pageSize },
+    ...kpis,
+    ...folded,
+    granularity,
+    evolution: created.map((c, i) => ({
+      key: c.key,
+      label: c.label,
+      created: c.created,
+      completed: completed[i].completed,
+    })),
+    tasks: { items, total: kpis.totalCreated, page, pageSize },
   };
 }

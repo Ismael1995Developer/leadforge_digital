@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
+import { resolveReportContext } from "@/lib/relatorios/context";
 import { getTarefasReport } from "@/lib/relatorios/tarefas-report";
 import { tarefasReportQuerySchema } from "@/lib/relatorios/validation";
 
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth();
+    const me = await requireAuth();
     const { searchParams } = new URL(req.url);
     const parsed = tarefasReportQuerySchema.safeParse(
       Object.fromEntries(searchParams),
@@ -29,7 +30,10 @@ export async function GET(req: NextRequest) {
 
     const { from, to, ...rest } = parsed.data;
     const [start, end] = from <= to ? [from, to] : [to, from];
-    const report = await getTarefasReport({ from: start, to: end, ...rest });
+    const report = await getTarefasReport(
+      { from: start, to: end, ...rest },
+      await resolveReportContext(me),
+    );
     return NextResponse.json({ report });
   } catch (error) {
     return handleApiError(error);

@@ -61,7 +61,13 @@ export function TicketsView({
   // projeto. Busca pela rota de detalhe, que escopa tenant/espaço no
   // servidor: id de outro espaço simplesmente não abre nada.
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("ticketId");
+    const params = new URLSearchParams(window.location.search);
+    // Drilldown dos Relatórios (?status=OPEN): só status conhecido vira filtro.
+    const statusParam = params.get("status");
+    if (TICKET_STATUSES.includes(statusParam as TicketStatus)) {
+      setStatus(statusParam as TicketStatus);
+    }
+    const id = params.get("ticketId");
     if (!id) return;
     let active = true;
     fetch(`/api/painel/tickets/${encodeURIComponent(id)}`)

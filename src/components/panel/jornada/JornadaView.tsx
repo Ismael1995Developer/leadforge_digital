@@ -185,7 +185,7 @@ function DayChart({
           return (
             <div
               key={d.date}
-              className="flex flex-1 flex-col justify-end"
+              className="flex h-full flex-1 flex-col justify-end"
               title={`Dia ${d.day} · Humano ${fmtDuration(d.humanSeconds)} · Assistido ${fmtDuration(d.assistedSeconds)}`}
             >
               <div
@@ -232,6 +232,12 @@ interface JornadaViewProps {
   currentUserName: string;
   currentUserEmail: string;
   isAdmin: boolean;
+  /** Dentro de Relatórios (Fase C3): período e colaborador vêm dos filtros
+   *  globais, e imprimir/PDF/e-mail ficam na barra da página. Ausente = a
+   *  tela /dashboard/jornada de sempre, com os próprios controles. */
+  controlled?: { from: string; to: string; userId: string };
+  /** Avisa o pai a cada carga (indicadores da aba Jornada). */
+  onData?: (data: JornadaDTO | null) => void;
 }
 
 export function JornadaView({
@@ -240,16 +246,21 @@ export function JornadaView({
   currentUserName,
   currentUserEmail,
   isAdmin,
+  controlled,
+  onData,
 }: JornadaViewProps) {
   const initial = useMemo(() => presetRange("semana"), []);
   const [preset, setPreset] = useState<Preset>("semana");
-  const [from, setFrom] = useState(initial.from);
-  const [to, setTo] = useState(initial.to);
+  const [ownFrom, setFrom] = useState(initial.from);
+  const [ownTo, setTo] = useState(initial.to);
+  const from = controlled?.from ?? ownFrom;
+  const to = controlled?.to ?? ownTo;
   const [data, setData] = useState<JornadaDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
   // Admin escolhe o colaborador ("" = todos); colaborador é travado em si.
-  const [selectedUser, setSelectedUser] = useState("");
+  const [ownSelectedUser, setSelectedUser] = useState("");
+  const selectedUser = controlled ? controlled.userId : ownSelectedUser;
   const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
   const [editingSchedule, setEditingSchedule] = useState(false);
   const [editingSession, setEditingSession] = useState<JornadaSession | null>(
@@ -299,6 +310,10 @@ export function JornadaView({
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    onData?.(data);
+  }, [data, onData]);
 
   // De quem é o horário que o botão "Horários" edita.
   const scheduleTargetId = isAdmin ? selectedUser : currentUserId;
@@ -396,62 +411,64 @@ export function JornadaView({
     // aqui (diferente de um Kanban), então `min-h-screen` era só cosmético.
     <div className="p-1">
       {/* Cabeçalho + período */}
-      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3">
-          <CalendarRange className={`h-6 w-6 ${space.accent.text}`} />
-          <div>
-            <h1 className="text-2xl font-bold text-white">
-              Jornada de Trabalho
-            </h1>
-            <p className="text-sm text-navy-100/50">
-              Tempo executado por você e em paralelo (IA, sistema,
-              monitoramento)
-            </p>
+      {!controlled && (
+        <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3">
+            <CalendarRange className={`h-6 w-6 ${space.accent.text}`} />
+            <div>
+              <h1 className="text-2xl font-bold text-white">
+                Jornada de Trabalho
+              </h1>
+              <p className="text-sm text-navy-100/50">
+                Tempo executado por você e em paralelo (IA, sistema,
+                monitoramento)
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-lg border border-white/10 p-0.5">
-            {presets.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => applyPreset(p.id)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  preset === p.id
-                    ? "bg-white/10 text-white"
-                    : "text-navy-100/60 hover:text-white"
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-lg border border-white/10 p-0.5">
+              {presets.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyPreset(p.id)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    preset === p.id
+                      ? "bg-white/10 text-white"
+                      : "text-navy-100/60 hover:text-white"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => {
+                setPreset("custom");
+                setFrom(e.target.value);
+              }}
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-2.5 py-1.5 text-xs text-white focus:border-orange-400/60 focus:outline-none"
+            />
+            <span className="text-navy-100/30">–</span>
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => {
+                setPreset("custom");
+                setTo(e.target.value);
+              }}
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-2.5 py-1.5 text-xs text-white focus:border-orange-400/60 focus:outline-none"
+            />
           </div>
-          <input
-            type="date"
-            value={from}
-            onChange={(e) => {
-              setPreset("custom");
-              setFrom(e.target.value);
-            }}
-            className="rounded-lg border border-white/10 bg-navy-950/60 px-2.5 py-1.5 text-xs text-white focus:border-orange-400/60 focus:outline-none"
-          />
-          <span className="text-navy-100/30">–</span>
-          <input
-            type="date"
-            value={to}
-            onChange={(e) => {
-              setPreset("custom");
-              setTo(e.target.value);
-            }}
-            className="rounded-lg border border-white/10 bg-navy-950/60 px-2.5 py-1.5 text-xs text-white focus:border-orange-400/60 focus:outline-none"
-          />
         </div>
-      </div>
+      )}
 
       {/* Colaborador + horário de trabalho */}
-      <div className="mb-6 flex flex-wrap items-center gap-2">
-        {isAdmin && (
+      <div className="print-hide mb-6 flex flex-wrap items-center gap-2">
+        {isAdmin && !controlled && (
           <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5">
             <Users className="h-3.5 w-3.5 text-navy-100/40" />
             <select
@@ -495,29 +512,33 @@ export function JornadaView({
         </button>
 
         {/* Relatório do período (semanal/mensal): baixar ou enviar por e-mail */}
-        <button
-          type="button"
-          onClick={downloadReport}
-          disabled={!data}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-          title={`Baixar relatório de ${journeyPeriodLabel}`}
-        >
-          <Download className="h-3.5 w-3.5" />
-          Baixar relatório
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setEmailMsg(null);
-            setEmailOpen((v) => !v);
-          }}
-          disabled={!data}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-          title={`Enviar por e-mail o relatório de ${journeyPeriodLabel}`}
-        >
-          <Mail className="h-3.5 w-3.5" />
-          Enviar por e-mail
-        </button>
+        {!controlled && (
+          <>
+            <button
+              type="button"
+              onClick={downloadReport}
+              disabled={!data}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              title={`Baixar relatório de ${journeyPeriodLabel}`}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Baixar relatório
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEmailMsg(null);
+                setEmailOpen((v) => !v);
+              }}
+              disabled={!data}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              title={`Enviar por e-mail o relatório de ${journeyPeriodLabel}`}
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Enviar por e-mail
+            </button>
+          </>
+        )}
 
         {isAdmin && !selectedUser && (
           <span className="text-[11px] text-navy-100/40">
@@ -527,7 +548,7 @@ export function JornadaView({
       </div>
 
       {/* Painel de envio por e-mail (relatório do período exibido) */}
-      {emailOpen && (
+      {emailOpen && !controlled && (
         <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
           <span className="text-xs text-navy-100/60">
             Relatório {reportMeta.kindLabel.toLowerCase()} de{" "}

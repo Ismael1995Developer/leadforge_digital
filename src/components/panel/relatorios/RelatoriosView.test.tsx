@@ -1,0 +1,323 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "@testing-library/jest-dom/vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+// Gráficos: recharts não mede nada no jsdom — aqui basta ver o que chega.
+vi.mock("./ReportCharts", () => ({
+  ReportBarChart: ({
+    ariaLabel,
+    rows,
+  }: {
+    ariaLabel: string;
+    rows: { label: string; values: number[] }[];
+  }) => (
+    <ul aria-label={ariaLabel}>
+      {rows.map((r) => (
+        <li key={r.label}>{`${r.label}: ${r.values.join("/")}`}</li>
+      ))}
+    </ul>
+  ),
+  ReportEvolutionChart: ({ ariaLabel }: { ariaLabel: string }) => (
+    <div aria-label={ariaLabel} />
+  ),
+}));
+
+import { RelatoriosView } from "./RelatoriosView";
+import { reportPresetRange } from "./periodPresets";
+import { getSpace } from "@/lib/spaces/config";
+import type {
+  ExecutiveReportDTO,
+  TicketsReportDTO,
+} from "@/lib/relatorios/types";
+
+const fetchMock = vi.fn();
+
+function json(body: unknown, ok = true, status = 200) {
+  return Promise.resolve({
+    ok,
+    status,
+    json: async () => body,
+    headers: new Headers(),
+  });
+}
+
+const EXEC: ExecutiveReportDTO = {
+  from: "2026-09-01",
+  to: "2026-09-30",
+  projects: {
+    active: 3,
+    inBeta: 1,
+    inWarranty: 1,
+    createdInPeriod: 2,
+    completedInPeriod: 1,
+    byStage: [{ key: "BETA", label: "Beta", count: 1 }],
+  },
+  tasks: {
+    created: 12,
+    done: 7,
+    pending: 4,
+    overdue: 2,
+    cancelled: 1,
+    completionRatePercent: 58,
+  },
+  tickets: {
+    created: 9,
+    concluded: 5,
+    open: 3,
+    cancelled: 1,
+    slaWithinPercent: 80,
+    overdueNow: 1,
+  },
+  hours: {
+    plannedSeconds: 36000,
+    executedSeconds: 39600,
+    deviationSeconds: 3600,
+    deviationPercent: 10,
+    registeredSeconds: 72000,
+  },
+  meetings: { count: 4, durationSeconds: 7200, tasksGenerated: 6 },
+};
+
+function tickets(financial: boolean): TicketsReportDTO {
+  return {
+    from: "2026-09-01",
+    to: "2026-09-30",
+    totals: { created: 1, concluded: 0, open: 1, cancelled: 0 },
+    byStatus: [{ key: "OPEN", label: "Aberto", count: 1 }],
+    byPriority: [],
+    byCategory: [],
+    byProject: [],
+    byWorkKind: [],
+    byBillingKind: [],
+    classification: {
+      billable: 1,
+      betaBugs: 0,
+      warrantyBugs: 0,
+      improvements: 0,
+      nonBillableOther: 0,
+      pendingBilling: 0,
+    },
+    sla: {
+      triagedWithSla: 0,
+      withinSla: 0,
+      outsideSla: 0,
+      withinPercent: null,
+      overdueNow: 0,
+      pendingWithinSla: 1,
+      withoutSla: 0,
+      avgTriageSeconds: null,
+      medianTriageSeconds: null,
+    },
+    granularity: "day",
+    evolution: [],
+    financial: financial
+      ? {
+          billableCount: 1,
+          billableEstimatedMinutes: 60,
+          billableEstimatedAmountCents: 15000,
+        }
+      : null,
+    tickets: {
+      items: [
+        {
+          id: "t1",
+          code: "MF-0001",
+          title: "Erro no checkout",
+          categoryLabel: "Site",
+          status: "OPEN",
+          priority: "HIGH",
+          workKind: null,
+          billingKind: "BILLABLE",
+          triageState: "READY",
+          projectPlanId: null,
+          projectName: null,
+          createdAt: "2026-09-02T12:00:00.000Z",
+          triageDueAt: null,
+          triagedAt: null,
+          slaState: "PENDING",
+          ...(financial ? { estimatedAmountCents: 15000 } : {}),
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    },
+  };
+}
+
+function api(opts: { financial?: boolean; execFail?: boolean } = {}) {
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (url.startsWith("/api/painel/usuarios")) {
+      return json({ users: [{ id: "u1", name: "Ana" }] });
+    }
+    if (url.startsWith("/api/painel/relatorios/planejamentos")) {
+      return json({
+        report: { plans: { items: [{ id: "p1", name: "Portal B2B" }] } },
+      });
+    }
+    if (url.startsWith("/api/painel/relatorios/executivo")) {
+      return opts.execFail
+        ? json({ error: "Falha ao carregar o Executivo." }, false, 500)
+        : json({ report: EXEC });
+    }
+    if (url.startsWith("/api/painel/relatorios/tickets")) {
+      return json({ report: tickets(Boolean(opts.financial)) });
+    }
+    if (url === "/api/painel/relatorios/enviar" && init?.method === "POST") {
+      return json({ ok: true, sent: 2 });
+    }
+    return json({}, false, 404);
+  });
+}
+
+function urls(prefix: string): string[] {
+  return fetchMock.mock.calls
+    .map(([u]) => String(u))
+    .filter((u) => u.startsWith(prefix));
+}
+
+function renderView(
+  space: "myfamily" | "marketing" = "myfamily",
+  isAdmin = true,
+) {
+  return render(
+    <RelatoriosView
+      space={getSpace(space)}
+      currentUserId="me"
+      currentUserName="Eu Mesmo"
+      currentUserEmail="eu@example.com"
+      isAdmin={isAdmin}
+    />,
+  );
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("RelatoriosView — abas e filtros globais", () => {
+  it("MyFamily: Executivo, Jornada, Tarefas, Projetos, Tickets/SLA e Reuniões", async () => {
+    api();
+    renderView();
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs).toEqual([
+      "Executivo",
+      "Jornada",
+      "Tarefas",
+      "Projetos",
+      "Tickets/SLA",
+      "Reuniões",
+    ]);
+    expect(await screen.findByText("58%")).toBeVisible();
+  });
+
+  it("espaço sem Projetos/Tickets não mostra essas abas", () => {
+    api();
+    renderView("marketing");
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs).not.toContain("Projetos");
+    expect(tabs).not.toContain("Tickets/SLA");
+    expect(tabs).toContain("Planejamentos");
+  });
+
+  it("período, colaborador e projeto valem para todas as abas", async () => {
+    api();
+    renderView();
+    await screen.findByText("58%");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ano" }));
+    const ano = reportPresetRange("ano");
+    await waitFor(() =>
+      expect(urls("/api/painel/relatorios/executivo").at(-1)).toContain(
+        `from=${ano.from}&to=${ano.to}`,
+      ),
+    );
+
+    await screen.findByRole("option", { name: "Ana" });
+    fireEvent.change(screen.getByLabelText("Colaborador"), {
+      target: { value: "u1" },
+    });
+    await screen.findByRole("option", { name: "Portal B2B" });
+    fireEvent.change(screen.getByLabelText("Projeto"), {
+      target: { value: "p1" },
+    });
+    await waitFor(() =>
+      expect(urls("/api/painel/relatorios/executivo").at(-1)).toContain(
+        "userId=u1&projectPlanId=p1",
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: /Tickets\/SLA/ }));
+    await screen.findByText("Erro no checkout");
+    expect(urls("/api/painel/relatorios/tickets").at(-1)).toContain(
+      `from=${ano.from}&to=${ano.to}&userId=u1&projectPlanId=p1`,
+    );
+  });
+
+  it("colaborador: sem filtro de colaborador (lista de usuários é de admin)", async () => {
+    api();
+    renderView("myfamily", false);
+    await screen.findByText("58%");
+    expect(screen.queryByLabelText("Colaborador")).toBeNull();
+    expect(urls("/api/painel/usuarios")).toHaveLength(0);
+  });
+});
+
+describe("RelatoriosView — estados e financeiro", () => {
+  it("erro com Tentar novamente — nunca zeros provisórios", async () => {
+    api({ execFail: true });
+    renderView();
+    expect(
+      await screen.findByText("Falha ao carregar o Executivo."),
+    ).toBeVisible();
+    expect(screen.queryByText("Criadas")).toBeNull();
+
+    api();
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    expect(await screen.findByText("58%")).toBeVisible();
+  });
+
+  it("skeleton enquanto a primeira carga não chega", () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    renderView();
+    expect(screen.getByLabelText("Carregando relatório")).toBeVisible();
+    expect(screen.queryByText("0")).toBeNull();
+  });
+
+  it("Tickets: valor estimado só quando o servidor manda (admin)", async () => {
+    api({ financial: false });
+    renderView("myfamily", false);
+    fireEvent.click(screen.getByRole("tab", { name: /Tickets\/SLA/ }));
+    await screen.findByText("Erro no checkout");
+    expect(screen.queryByText("Valor estimado")).toBeNull();
+    expect(screen.queryByText(/R\$/)).toBeNull();
+    cleanup();
+
+    api({ financial: true });
+    renderView("myfamily", true);
+    fireEvent.click(screen.getByRole("tab", { name: /Tickets\/SLA/ }));
+    await screen.findByText("Erro no checkout");
+    expect(screen.getAllByText("Valor estimado").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("R$ 150,00").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: /MF-0001/ })).toHaveAttribute(
+      "href",
+      "/dashboard/tickets?ticketId=t1",
+    );
+  });
+});

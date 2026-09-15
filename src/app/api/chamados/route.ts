@@ -20,17 +20,12 @@ import { rateLimit } from "@/lib/rate-limit";
 import { verifyTurnstile } from "@/lib/turnstile";
 import { getEmailConfig, sendEmail } from "@/lib/email";
 import { publicTicketSchema } from "@/lib/tickets/validation";
-import { createTicket } from "@/lib/tickets/repository";
+import { createTicket, logTicketEvent } from "@/lib/tickets/repository";
 import {
   getTicketForm,
   type TicketFormConfig,
 } from "@/lib/tickets/form-config";
-import {
-  renderRequesterEmail,
-  renderTeamEmail,
-  requesterSubject,
-  teamSubject,
-} from "@/lib/tickets/email";
+import { renderTeamEmail, teamSubject } from "@/lib/tickets/email";
 import { getSpaceLogo } from "@/lib/marca/repository";
 
 export const runtime = "nodejs";
@@ -120,7 +115,14 @@ export async function POST(req: NextRequest) {
 
     const { ticket, created } = await createTicket(data, { source: "public" });
 
-    // E-mails (best-effort — não falham a abertura).
+    // NENHUM e-mail para o solicitante aqui. A tela já confirma o código, e
+    // um "recebemos seu chamado" agora treinaria a pessoa a ignorar a única
+    // mensagem que importa: a da triagem, que traz análise, estimativa e —
+    // quando for o caso — os botões de aprovação.
+    //
+    // O aviso à EQUIPE continua: sem ele ninguém fica sabendo que há um
+    // chamado para triar dentro do SLA, e o prazo correria no vazio.
+    // Best-effort: falha de SMTP nunca desfaz o chamado já criado.
     try {
       const fallbackFrom = (() => {
         try {
@@ -135,30 +137,29 @@ export async function POST(req: NextRequest) {
           ? [fallbackFrom]
           : [];
 
-      await Promise.allSettled([
-        sendEmail({
-          to: ticket.requesterEmail,
-          subject: requesterSubject(ticket, emailCfg),
-          html: renderRequesterEmail(ticket, emailCfg),
-        }),
-        ...(teamTo.length
-          ? [
-              sendEmail({
-                to: teamTo,
-                replyTo: ticket.requesterEmail,
-                subject: teamSubject(ticket, emailCfg),
-                html: renderTeamEmail(
-                  ticket,
-                  emailCfg,
-                  `${baseUrl}/dashboard/tickets`,
-                ),
-              }),
-            ]
-          : []),
-      ]);
+      if (teamTo.length) {
+        await sendEmail({
+          to: teamTo,
+          replyTo: ticket.requesterEmail,
+          subject: teamSubject(ticket, emailCfg),
+          html: renderTeamEmail(
+            ticket,
+            emailCfg,
+            `${baseUrl}/dashboard/tickets`,
+          ),
+        });
+      }
     } catch {
       // ignora — o chamado já foi criado.
     }
+
+    await logTicketEvent({
+      space: data.space,
+      ticketId: ticket.id,
+      type: "ticket.created",
+      message: `Chamado ${ticket.code} aberto pelo formulário público.`,
+      metadata: { code: ticket.code, source: "public" },
+    });
 
     return NextResponse.json({ ok: true, ticket: created });
   } catch (error) {

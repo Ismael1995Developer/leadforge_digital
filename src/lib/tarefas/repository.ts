@@ -42,6 +42,7 @@ import {
   acquireProjectPlanLock,
 } from "@/lib/planejamentos/repository";
 import { requiresClientForTask, resolveEffectiveWorkContext } from "./policy";
+import { executionBlockReason } from "@/lib/tickets/triage";
 
 type TaskWithClient = Task & {
   client?: { companyName: string } | null;
@@ -200,6 +201,42 @@ async function attachTicketCodes(
     ...t,
     ticketCode: t.ticketId ? (codeById.get(t.ticketId) ?? null) : null,
   }));
+}
+
+/**
+ * Guarda de execução das Tasks originadas de chamado (MyFamily Fase B).
+ *
+ * Um chamado só libera a execução depois da triagem — e, quando a exposição
+ * passa do limite combinado, depois do aval do solicitante. Sem esta guarda
+ * no BACKEND, bastaria arrastar o card ou clicar em Play para começar a
+ * trabalhar (e a gerar hora faturável) num orçamento que o cliente ainda não
+ * aprovou, ou até já recusou.
+ *
+ * Task sem `ticketId` é uma Task comum e passa direto: nada aqui muda o
+ * comportamento de quem nunca teve chamado.
+ */
+async function assertTicketExecutionAllowed(
+  tx: Prisma.TransactionClient,
+  taskId: string,
+): Promise<void> {
+  const task = await tx.task.findUnique({
+    where: { id: taskId },
+    select: { ticketId: true },
+  });
+  if (!task?.ticketId) return;
+
+  const ticket = await tx.ticket.findUnique({
+    where: { id: task.ticketId },
+    select: { code: true, triageState: true, deletedAt: true },
+  });
+  // Chamado apagado não pode travar a Task para sempre.
+  if (!ticket || ticket.deletedAt) return;
+
+  const reason = executionBlockReason({
+    triageState: ticket.triageState,
+    code: ticket.code,
+  });
+  if (reason) throw new ConflictError(reason);
 }
 
 /** Converte a entrada validada no shape do Prisma (datas + checklist JSON). */
@@ -1038,6 +1075,13 @@ export async function updateTask(
       );
     }
 
+    // Sair da coluna inicial é o gesto que significa "comecei". Enquanto o
+    // chamado não liberar a execução isso não acontece — nem arrastando o
+    // card, nem por PATCH direto na API.
+    if (statusChanging && input.status !== space.board.defaultStatus) {
+      await assertTicketExecutionAllowed(tx, id);
+    }
+
     // PR12 (correção pós-#295, item 1/7): só valida/revalida vínculo quando
     // ele de fato muda nesta chamada — o form sempre reenvia o valor ATUAL
     // do campo, então comparar contra `current` (nunca `existing`) evita
@@ -1221,6 +1265,13 @@ export async function moveTask(
       throw new ConflictError(
         "Tarefa concluída é somente leitura — crie uma nova tarefa para trabalho adicional.",
       );
+    }
+
+    // Arrastar o card para fora da coluna inicial é "comecei" — mesma
+    // guarda de updateTask, porque o Kanban é o caminho mais usado e não
+    // pode ser a porta destrancada.
+    if (statusChanging && status !== space.board.defaultStatus) {
+      await assertTicketExecutionAllowed(tx, id);
     }
 
     const completedAt = resolveCompletedAt(space, current.status, status);
@@ -1799,6 +1850,11 @@ export async function startTimerSession(
       if (executor === "HUMAN") {
         await acquireHumanTimerLock(tx, tenantId, userId);
       }
+
+      // Iniciar cronômetro é começar a produzir hora faturável. Se o chamado
+      // que originou esta Task ainda não liberou a execução, não começa —
+      // por qualquer executor, inclusive IA/automação.
+      await assertTicketExecutionAllowed(tx, taskId);
 
       const existing = await tx.taskActiveSession.findUnique({
         where: { taskId },

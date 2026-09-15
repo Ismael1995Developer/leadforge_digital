@@ -56,6 +56,7 @@ interface FormState {
   exposureLimitBRL: string;
   triageSlaHours: string;
   triagePresetHours: string;
+  estimatePresetMinutes: string;
   planningHours: string;
   planningMaxHours: string;
   planningPresetHours: string;
@@ -71,6 +72,7 @@ function toForm(s: PricingSettingsDTO, rateCents: number | null): FormState {
     exposureLimitBRL: String(s.ticketOpenExposureLimitCents / 100),
     triageSlaHours: String(s.ticketTriageSlaHours),
     triagePresetHours: listToText(s.ticketTriagePresetHours),
+    estimatePresetMinutes: listToText(s.ticketEstimatePresetMinutes),
     planningHours: minutesToHours(s.planningDefaultMinutes),
     planningMaxHours: minutesToHours(s.planningMaxMinutes),
     planningPresetHours: listToText(s.planningPresetMinutes, 60),
@@ -199,6 +201,7 @@ export function OperacaoTab() {
     const triageSla = Number(form.triageSlaHours);
     const warranty = Number(form.warrantyDays);
     const triagePresets = textToList(form.triagePresetHours);
+    const estimatePresets = textToList(form.estimatePresetMinutes);
     const planningPresets = textToList(form.planningPresetHours, 60);
     const betaPresets = textToList(form.betaReservePresetHours, 60);
     const warrantyPresets = textToList(form.warrantyPresetDays);
@@ -214,6 +217,7 @@ export function OperacaoTab() {
       !Number.isInteger(warranty) ||
       warranty <= 0 ||
       !triagePresets ||
+      !estimatePresets ||
       !planningPresets ||
       !betaPresets ||
       !warrantyPresets
@@ -246,6 +250,7 @@ export function OperacaoTab() {
           ticketOpenExposureLimitCents: Math.round(exposure * 100),
           ticketTriageSlaHours: triageSla,
           ticketTriagePresetHours: triagePresets,
+          ticketEstimatePresetMinutes: estimatePresets,
           planningDefaultMinutes: planning,
           planningMaxMinutes: planningMax,
           planningPresetMinutes: planningPresets,
@@ -362,11 +367,19 @@ export function OperacaoTab() {
         />
         <Field
           id="op-sla-presets"
-          label="Opções do seletor"
+          label="Opções de prazo"
           value={form.triagePresetHours}
           onChange={(v) => set("triagePresetHours", v)}
           suffix="horas"
           hint="Separe por vírgula. Ex.: 4, 8, 24, 48"
+        />
+        <Field
+          id="op-estimate-presets"
+          label="Opções de estimativa do chamado"
+          value={form.estimatePresetMinutes}
+          onChange={(v) => set("estimatePresetMinutes", v)}
+          suffix="min"
+          hint="Em MINUTOS, separados por vírgula. Ex.: 30, 60, 120, 180, 240"
         />
       </Group>
 

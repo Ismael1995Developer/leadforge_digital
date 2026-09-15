@@ -14,7 +14,11 @@
 
 import { describe, expect, it } from "vitest";
 import type { Ticket } from "@prisma/client";
-import { renderRequesterEmail, renderTeamEmail } from "./email";
+import {
+  renderRequesterEmail,
+  renderTeamEmail,
+  renderTriageEmail,
+} from "./email";
 import { getTicketForm } from "./form-config";
 
 const cfg = getTicketForm("myfamily")!;
@@ -111,6 +115,88 @@ describe("e-mails de chamado — payload malicioso nunca vira HTML", () => {
     expect(html).toContain("MF-0001");
     expect(html).toContain("Fulano de Tal");
     expect(html).toContain("Descrição normal");
+  });
+});
+
+describe("renderTriageEmail — o único e-mail ao solicitante", () => {
+  const triado = (overrides: Partial<Ticket> = {}) =>
+    ticket({
+      billable: true,
+      estimatedMinutes: 90,
+      hourlyRateCentsSnapshot: 15000,
+      estimatedAmountCents: 22500,
+      technicalAnalysis: "Trocar o cabo e revisar o driver.",
+      ...overrides,
+    });
+
+  it("mostra estimativa, valor/hora, valor estimado e o aviso das horas reais", () => {
+    const html = renderTriageEmail(triado(), cfg);
+
+    expect(html).toContain("1h30");
+    // Só a parte numérica: o Intl pt-BR separa "R$" do valor com espaço não
+    // separável (U+00A0), e asserção com espaço comum falharia por isso.
+    expect(html).toContain("150,00"); // valor/hora
+    expect(html).toContain("225,00"); // valor estimado
+    expect(html).toContain("horas efetivamente executadas");
+  });
+
+  it("sem aprovação necessária, não há botão nenhum", () => {
+    const html = renderTriageEmail(triado(), cfg);
+    expect(html).not.toContain("Aprovar execução");
+    expect(html).toContain("não é preciso responder");
+  });
+
+  it("com aprovação, os DOIS botões e a conta da exposição aparecem no MESMO e-mail", () => {
+    const html = renderTriageEmail(
+      triado({
+        requiresClientApproval: true,
+        exposureAtTriageCents: 180000,
+        exposureLimitCentsSnapshot: 200000,
+      }),
+      cfg,
+      { approvalUrl: "https://exemplo.test/chamados/aprovacao?t=abc" },
+    );
+
+    expect(html).toContain("Aprovar execução");
+    expect(html).toContain("Rejeitar");
+    expect(html).toContain("decisao=aprovar");
+    expect(html).toContain("decisao=rejeitar");
+    // A conta que justifica o pedido.
+    expect(html).toContain("1.800,00"); // aberto hoje
+    expect(html).toContain("2.000,00"); // limite
+    expect(html).toContain("2.025,00"); // total previsto
+  });
+
+  it("chamado não faturável diz isso e não mostra valor", () => {
+    const html = renderTriageEmail(
+      ticket({ billable: false, technicalAnalysis: "Cortesia." }),
+      cfg,
+    );
+    expect(html).toContain("não gera cobrança");
+    expect(html).not.toContain("Valor/hora");
+  });
+
+  it.each([
+    ["análise técnica", { technicalAnalysis: XSS }],
+    ["descrição", { description: XSS }],
+    ["nome", { requesterName: XSS }],
+  ] as const)("%s com <script> é escapada", (_campo, overrides) => {
+    const html = renderTriageEmail(triado(overrides), cfg);
+
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("</script>");
+    expect(html).toContain(ESCAPED);
+  });
+
+  it("URL de aprovação maliciosa é escapada, nunca concatenada crua", () => {
+    const html = renderTriageEmail(
+      triado({ requiresClientApproval: true }),
+      cfg,
+      {
+        approvalUrl: '"><script>alert(1)</script>',
+      },
+    );
+    expect(html).not.toContain("<script>");
   });
 });
 

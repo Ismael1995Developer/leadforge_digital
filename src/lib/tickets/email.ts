@@ -99,6 +99,115 @@ function shell(inner: string): string {
 </html>`;
 }
 
+function money(cents: number | null): string {
+  if (cents == null) return "—";
+  return (cents / 100).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function minutesLabel(minutes: number | null): string {
+  if (minutes == null) return "—";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours}h` : `${hours}h${String(rest).padStart(2, "0")}`;
+}
+
+export function triageSubject(t: Ticket, cfg: TicketFormConfig): string {
+  return `[${cfg.brand.name}] Chamado ${t.code} analisado`;
+}
+
+/**
+ * O ÚNICO e-mail que o solicitante recebe.
+ *
+ * Nada é enviado na abertura: a tela já confirma o código, e um segundo
+ * e-mail só para dizer "recebemos" treina a pessoa a ignorar a mensagem que
+ * de fato importa. Este aqui sai quando a triagem termina e carrega a
+ * análise, a estimativa e — quando a exposição passa do limite — os próprios
+ * botões de decisão. Nunca existe um segundo e-mail só para aprovação.
+ */
+export function renderTriageEmail(
+  t: Ticket,
+  cfg: TicketFormConfig,
+  options: {
+    /** URL do link de aprovação; presente só quando exige aprovação. */
+    approvalUrl?: string | null;
+  } = {},
+): string {
+  const billable = t.billable === true;
+  const needsApproval = Boolean(options.approvalUrl);
+
+  const valores = billable
+    ? `
+    <h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#9ca3af;margin:22px 0 6px;">Estimativa</h2>
+    <table role="presentation" width="100%" style="border-collapse:collapse;">
+      ${row("Tempo estimado", minutesLabel(t.estimatedMinutes))}
+      ${row("Valor/hora", money(t.hourlyRateCentsSnapshot))}
+      ${row("Valor estimado", money(t.estimatedAmountCents))}
+    </table>
+    <p style="margin:10px 0 0;font-size:12px;color:#6b7280;">
+      O faturamento final considera as <strong>horas efetivamente executadas</strong> — a estimativa acima é uma previsão, não o valor fechado.
+    </p>`
+    : `
+    <p style="margin:22px 0 0;font-size:14px;color:#374151;">
+      Este chamado <strong>não gera cobrança</strong>.
+    </p>`;
+
+  const exposicao =
+    needsApproval && billable
+      ? `
+    <h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#9ca3af;margin:22px 0 6px;">Por que pedimos sua aprovação</h2>
+    <table role="presentation" width="100%" style="border-collapse:collapse;">
+      ${row("Chamados em aberto hoje", money(t.exposureAtTriageCents))}
+      ${row("Este chamado", money(t.estimatedAmountCents))}
+      ${row(
+        "Total previsto",
+        money((t.exposureAtTriageCents ?? 0) + (t.estimatedAmountCents ?? 0)),
+      )}
+      ${row("Limite combinado", money(t.exposureLimitCentsSnapshot))}
+    </table>`
+      : "";
+
+  const acoes = options.approvalUrl
+    ? `
+    <p style="margin:24px 0 0;text-align:center;">
+      <a href="${esc(options.approvalUrl)}&decisao=aprovar" style="display:inline-block;background:${cfg.brand.color};color:#fff;text-decoration:none;font-size:14px;font-weight:700;padding:12px 24px;border-radius:8px;margin:0 6px 8px;">Aprovar execução</a>
+      <a href="${esc(options.approvalUrl)}&decisao=rejeitar" style="display:inline-block;background:#f3f4f6;color:#374151;text-decoration:none;font-size:14px;font-weight:600;padding:12px 24px;border-radius:8px;margin:0 6px 8px;">Rejeitar</a>
+    </p>
+    <p style="margin:12px 0 0;font-size:12px;color:#6b7280;text-align:center;">
+      Enquanto não houver resposta, a execução fica parada.
+    </p>`
+    : `
+    <p style="margin:24px 0 0;font-size:14px;color:#374151;">
+      Já estamos autorizados a executar conforme a política vigente — não é preciso responder.
+    </p>`;
+
+  const inner = `
+    ${header(cfg, needsApproval ? "Chamado analisado — precisamos do seu ok" : "Chamado analisado")}
+    <div style="background:#fff;padding:24px;border-radius:0 0 12px 12px;border:1px solid #e5e7eb;border-top:none;">
+      <p style="margin:0 0 6px;font-size:15px;">Olá <strong>${esc(t.requesterName)}</strong>,</p>
+      <p style="margin:0 0 16px;color:#374151;font-size:14px;">Analisamos o seu chamado. Segue o resumo:</p>
+      <div style="display:inline-block;background:${cfg.brand.color}1a;color:${cfg.brand.color};font-weight:700;font-size:18px;padding:8px 16px;border-radius:10px;letter-spacing:.5px;">${esc(t.code)}</div>
+
+      <h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#9ca3af;margin:24px 0 6px;">O que você pediu</h2>
+      ${detailsTable(t, cfg)}
+      ${descriptionBlock(t, cfg.brand.color)}
+      ${
+        t.technicalAnalysis
+          ? `<h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#9ca3af;margin:22px 0 6px;">Nossa análise</h2>
+             <div style="background:#f9fafb;border-left:3px solid ${cfg.brand.color};border-radius:6px;padding:12px 14px;color:#374151;font-size:14px;white-space:pre-wrap;">${esc(t.technicalAnalysis)}</div>`
+          : ""
+      }
+      ${valores}
+      ${exposicao}
+      ${acoes}
+      <p style="margin:24px 0 0;font-size:11px;color:#9ca3af;text-align:center;">${esc(cfg.brand.name)} · ${esc(cfg.brand.tagline)}</p>
+    </div>`;
+  return shell(inner);
+}
+
 /** Confirmação para o solicitante. */
 export function renderRequesterEmail(t: Ticket, cfg: TicketFormConfig): string {
   const support = cfg.supportContact

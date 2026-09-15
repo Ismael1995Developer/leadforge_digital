@@ -1988,6 +1988,10 @@ model CommercialFlowEvent {
   proposalId String? // soft-FK — o log sobrevive ao soft-delete da origem
   contractId String?
   invoiceId  String?
+  /// Chamado (Fase B). Soft-FK como os demais. A triagem decide faturabilidade,
+  /// estimativa e aprovação do cliente — é fluxo comercial, então reaproveita
+  /// esta trilha (que já sanitiza PII em `metadata`) em vez de um model novo.
+  ticketId   String?
   message    String
   metadata   Json?
 
@@ -1999,6 +2003,7 @@ model CommercialFlowEvent {
   @@index([proposalId])
   @@index([contractId])
   @@index([invoiceId])
+  @@index([ticketId])
 }
 
 // ---------- OBSERVABILIDADE (Fase 7) ----------
@@ -2907,6 +2912,58 @@ model Ticket {
   source        String       @default("public") // public | panel
   createdById   String? // preenchido quando aberto de dentro do painel
 
+  // ---------------- Triagem (Fase B) ----------------
+  // Eixo COMERCIAL, separado de `status`. É ele que libera a execução.
+  triageState TicketTriageState @default(PENDING_TRIAGE)
+
+  /// Prazo da triagem = createdAt + SLA configurado. SNAPSHOT: gravado na
+  /// abertura, então mudar o SLA depois não reagenda chamado já aberto.
+  triageDueAt DateTime?
+  triagedAt   DateTime?
+  triagedById String? // soft-FK — a trilha sobrevive à exclusão do usuário
+
+  /// Explicação técnica escrita na triagem. VAI para o solicitante no e-mail
+  /// (diferente de `internalNotes`, que nunca sai daqui).
+  technicalAnalysis String?
+
+  /// Estimativa da triagem, em minutos. NUNCA é hora executada: o realizado
+  /// continua vindo de TaskTimeEntry/Task.trackedSeconds.
+  estimatedMinutes Int?
+
+  /// Valor/hora vigente CONGELADO na conclusão da triagem. Mudar a taxa
+  /// depois não repreça chamado antigo.
+  hourlyRateCentsSnapshot Int?
+  /// estimatedMinutes × hourlyRateCentsSnapshot ÷ 60, arredondado ao centavo.
+  estimatedAmountCents    Int?
+
+  /// `null` = ainda não classificado. Nunca assumir "false" por omissão: um
+  /// chamado sem decisão não é automaticamente cortesia.
+  billable            Boolean?
+  billingDecisionAt   DateTime?
+  billingDecisionById String?
+  billingReason       String?
+
+  /// Exposição aberta e limite no instante da triagem — snapshot para o
+  /// e-mail e para a auditoria da decisão. Recalcular depois daria outro
+  /// número e não explicaria a decisão que foi tomada.
+  exposureAtTriageCents      Int?
+  exposureLimitCentsSnapshot Int?
+
+  requiresClientApproval Boolean @default(false)
+
+  /// Decisão do solicitante (aprovação externa) — distinta de `triagedAt`,
+  /// que é a decisão INTERNA. Mesmo par de campos de `Proposal.acceptedAt`.
+  clientDecisionAt        DateTime?
+  clientDecisionIp        String?
+  clientDecisionUserAgent String?
+
+  /// Referência de projeto DIGITADA pelo solicitante no formulário público.
+  /// Texto livre, sem vínculo real: o público nunca envia um projectPlanId
+  /// confiável. O vínculo de verdade é decisão interna (Fase C).
+  projectReference String?
+
+  approvalTokens TicketApprovalToken[]
+
   // Task 1:1 criada automaticamente na abertura do chamado (soft-FK -> Task,
   // mesmo padrão de Task.contractId/proposalId — sem @relation). `@unique`
   // garante no BANCO que nunca 2 tickets apontam pra mesma task; a
@@ -2921,6 +2978,33 @@ model Ticket {
 
   @@unique([tenantId, space, number])
   @@index([tenantId, space, status])
+  // Exposição aberta: soma o estimado dos faturáveis ainda não encerrados.
+  @@index([tenantId, space, billable, triageState])
+}
+
+/// Token de aprovação externa de um chamado acima do limite de exposição.
+///
+/// Mesmo padrão de `PasswordResetToken`: o token forte só existe no e-mail
+/// do solicitante; aqui mora APENAS o hash. Sem isso, um dump do banco
+/// permitiria aprovar cobrança em nome de qualquer cliente.
+///
+/// Single-use por `usedAt` + expirável por `expiresAt`. Um link já
+/// respondido não decide de novo — replay não vira segunda decisão.
+model TicketApprovalToken {
+  id       String @id @default(cuid())
+  ticketId String
+
+  /// SHA-256 do token. `@unique` também serve de índice do consumo.
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
 }
 
 enum TicketStatus {
@@ -2930,6 +3014,18 @@ enum TicketStatus {
   RESOLVED // resolvido (aguardando confirmação/fechamento)
   CLOSED // fechado
   CANCELLED // cancelado/inválido
+}
+
+/// Estado COMERCIAL do chamado — eixo separado de `TicketStatus` (andamento
+/// técnico) e do status da Task (posição no Kanban). Um chamado pode estar
+/// tecnicamente IN_PROGRESS e comercialmente APPROVED ao mesmo tempo; são
+/// perguntas diferentes. Este eixo é o que libera ou trava a EXECUÇÃO.
+enum TicketTriageState {
+  PENDING_TRIAGE // recém-aberto: ninguém analisou ainda; execução travada
+  READY // triado abaixo do limite — execução liberada, sem aprovação externa
+  AWAITING_CLIENT_APPROVAL // triado acima do limite — travado até o solicitante responder
+  APPROVED // solicitante aprovou — execução liberada
+  REJECTED // solicitante recusou — execução permanece travada
 }
 
 // ---------- ARQUIVOS / RELATÓRIOS ARQUIVADOS (retenção) ----------
@@ -3927,6 +4023,12 @@ model PricingSettings {
   /// Prazo de triagem do chamado, em horas (SLA). Default 24h.
   ticketTriageSlaHours         Int   @default(24)
   ticketTriagePresetHours      Int[] @default([4, 8, 24, 48])
+
+  /// Opções do seletor de ESTIMATIVA do chamado, em minutos. Lista própria,
+  /// separada de `planningPresetMinutes`: estimar um chamado de suporte
+  /// começa em 30min, enquanto planejamento de projeto começa em 2h. Usar a
+  /// mesma lista nos dois ofereceria "2h" como menor opção de um chamado.
+  ticketEstimatePresetMinutes Int[] @default([30, 60, 120, 180, 240])
 
   /// Horas de planejamento de um projeto novo, em minutos. Default 2h; teto 5h.
   /// Vira a estimativa da etapa PLANNING no momento da criação (snapshot).

@@ -138,6 +138,7 @@ export async function updatePricingSettings(
     ...optional("ticketOpenExposureLimitCents", input),
     ...optional("ticketTriageSlaHours", input),
     ...optional("ticketTriagePresetHours", input),
+    ...optional("ticketEstimatePresetMinutes", input),
     ...optional("planningDefaultMinutes", input),
     ...optional("planningMaxMinutes", input),
     ...optional("planningPresetMinutes", input),

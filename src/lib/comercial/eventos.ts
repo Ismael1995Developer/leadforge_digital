@@ -106,7 +106,16 @@ export type CommercialEventType =
   // de uma baixa manual já ter marcado a Invoice PAID (paymentId ainda
   // null). O Payment fica registrado; a Invoice NUNCA é sobrescrita
   // silenciosamente — este evento é o registro explícito do conflito.
-  | "payment.invoice_already_paid_manually";
+  | "payment.invoice_already_paid_manually"
+  // Chamado (MyFamily Fase B) — a triagem decide faturabilidade, estimativa,
+  // valor/hora congelado e necessidade de aprovação do solicitante: é fluxo
+  // comercial, e por isso reaproveita esta trilha em vez de um model novo.
+  // NUNCA PII na mensagem/metadata — só o código do chamado e valores.
+  | "ticket.created"
+  | "ticket.triaged"
+  | "ticket.approval_requested"
+  | "ticket.client_approved"
+  | "ticket.client_rejected";
 
 export interface CommercialEventInput {
   tenantId?: string;
@@ -117,6 +126,7 @@ export interface CommercialEventInput {
   proposalId?: string | null;
   contractId?: string | null;
   invoiceId?: string | null;
+  ticketId?: string | null;
   metadata?: Prisma.InputJsonValue;
   userId?: string | null;
 }
@@ -186,6 +196,7 @@ export async function logCommercialEvent(
         proposalId: input.proposalId ?? null,
         contractId: input.contractId ?? null,
         invoiceId: input.invoiceId ?? null,
+        ticketId: input.ticketId ?? null,
         metadata: sanitizeMetadata(input.metadata),
         createdById: input.userId ?? null,
       },

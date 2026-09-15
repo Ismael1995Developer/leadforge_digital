@@ -76,13 +76,20 @@ async function createPlan(
     data: {
       tenantId: TENANT_ID,
       space: SPACE,
-      meetingId,
+      origin: "MEETING",
       name: `Plano ${randomUUID()}`,
       startDate,
       endDate,
       complexity: overrides.complexity,
       plannedEstimatedMinutes: overrides.plannedEstimatedMinutes,
     },
+  });
+  // Vínculo VIVO (Fase C): a reunião aponta pro projeto. O antigo
+  // `ProjectPlan.meetingId @unique` deixou de existir, e é por este lado que
+  // o relatório descobre a reunião de origem.
+  await prisma.meeting.update({
+    where: { id: meetingId },
+    data: { projectPlanId: plan.id },
   });
   createdPlanIds.push(plan.id);
   return plan;
@@ -244,7 +251,7 @@ describe("getPlanejamentosReport — agregação sobre ProjectPlan (fonte de ver
     expect(row?.plannedEstimatedMinutes).toBeNull();
   });
 
-  it("5. reunião de origem aparece pelo título (meetingId sempre existe — ProjectPlan.meetingId é obrigatório)", async () => {
+  it("5. reunião de origem aparece pelo título, agora pelo vínculo Meeting.projectPlanId", async () => {
     const meeting = await createMeeting();
     const plan = await createPlan(
       meeting.id,
@@ -259,7 +266,8 @@ describe("getPlanejamentosReport — agregação sobre ProjectPlan (fonte de ver
   });
 
   it("6. filtro de período (startDate) exclui plano fora do range pedido", async () => {
-    // Cada ProjectPlan exige sua PRÓPRIA reunião (meetingId é @unique).
+    // Uma reunião por plano aqui só para manter os títulos distinguíveis —
+    // desde a Fase C um projeto PODE ter várias reuniões.
     const meetingOutOfRange = await createMeeting();
     const meetingInRange = await createMeeting();
     await createPlan(

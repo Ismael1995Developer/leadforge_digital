@@ -759,6 +759,14 @@ model Task {
   // com `ProjectPlan.name` pra manter o agrupamento visível nos lugares que
   // já leem `projectName` (card do Kanban, filtros), sem exigir UI nova.
   projectPlanId       String?
+  // Etapa do projeto a que esta tarefa PLANEJADA pertence (Fase C) — soft-FK,
+  // mesma convenção de `projectPlanId` logo acima. É o que permite somar
+  // estimado × executado POR ETAPA sem guardar total redundante em lugar
+  // nenhum. Null = tarefa do projeto ainda não alocada numa etapa, ou tarefa
+  // que não é de projeto. NUNCA preenchido para a Task de um chamado: Ticket
+  // relacionado não vira tarefa planejada (ver docs — o progresso do projeto
+  // não pode mudar porque alguém abriu um chamado).
+  projectPlanStageId  String?
   // Reunião de origem desta tarefa ("Gerar ações da reunião" — Evolução
   // MyFamily), soft-FK igual às demais origens automáticas acima. Não
   // único: uma reunião pode gerar N tarefas (itens "own"/"group").
@@ -797,6 +805,7 @@ model Task {
   @@index([dealId])
   @@index([tenantId, space, type, status])
   @@index([projectPlanId])
+  @@index([projectPlanStageId])
   @@index([meetingId])
 }
 
@@ -3540,9 +3549,20 @@ model Meeting {
   client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
   dealId   String?
 
+  /// Projeto desta reunião. Relação VIVA que substitui o antigo
+  /// `ProjectPlan.meetingId @unique`: várias reuniões podem apontar para o
+  /// mesmo projeto (kickoff, alinhamento, homologação), e uma reunião pode
+  /// não gerar projeto nenhum.
+  ///
+  /// `SetNull` no delete: apagar o projeto não pode apagar a reunião, que é
+  /// registro de trabalho já realizado e cronometrado.
+  projectPlanId String?
+  projectPlan   ProjectPlan? @relation(fields: [projectPlanId], references: [id], onDelete: SetNull)
+
   @@index([tenantId, space, status])
   @@index([tenantId, space, clientId])
   @@index([tenantId, space, dealId])
+  @@index([projectPlanId])
 }
 
 enum MeetingStatus {
@@ -3573,8 +3593,25 @@ model ProjectPlan {
   id                      String             @id @default(cuid())
   tenantId                String             @default("leadforge")
   space                   String
-  meetingId               String             @unique
+  /// LEGADO de origem, somente leitura. Era obrigatório e `@unique`, o que
+  /// tornava "toda reunião gera no máximo um projeto, e todo projeto vem de
+  /// uma reunião" uma lei do banco — e impedia projeto manual, projeto vindo
+  /// de chamado e projeto com mais de uma reunião.
+  ///
+  /// O vínculo VIVO agora é `Meeting.projectPlanId` (N reuniões → 1 projeto).
+  /// Este campo segue preenchido nos projetos antigos para não perder o
+  /// histórico; código novo NÃO deve escrevê-lo nem ler dele para descobrir
+  /// as reuniões — use a relação `meetings`.
+  meetingId               String?
+  /// Quem começou o projeto. Auditoria, não relacionamento. O default
+  /// MEETING existe para o backfill: enquanto `meetingId` era obrigatório,
+  /// todo projeto vinha de reunião por construção — então o valor está
+  /// correto para 100% das linhas antigas. Os caminhos de criação novos
+  /// passam a origem explicitamente.
+  origin                  ProjectPlanOrigin  @default(MEETING)
   name                    String
+  /// Objetivo/observação livre — preenchido na criação manual.
+  objective               String?
   startDate               DateTime
   endDate                 DateTime
   status                  ProjectPlanStatus  @default(IN_PROGRESS)
@@ -3601,9 +3638,12 @@ model ProjectPlan {
   updatedAt               DateTime           @updatedAt
   deletedAt               DateTime?
 
-  stages ProjectPlanStage[]
+  stages   ProjectPlanStage[]
+  /// N reuniões → 1 projeto. Substitui o `meetingId @unique` de mão única.
+  meetings Meeting[]
 
   @@index([tenantId, space])
+  @@index([tenantId, space, status])
 }
 
 /// Etapa OPERACIONAL do desenvolvimento — não confundir com
@@ -3680,6 +3720,15 @@ enum ProjectPlanStatus {
   IN_PROGRESS
   IN_REVIEW
   APPROVED
+}
+
+/// De onde o projeto nasceu. Auditoria — nunca um segundo relacionamento: o
+/// vínculo com a reunião é `Meeting.projectPlanId`, e o com o chamado é
+/// `Ticket.projectPlanId`. Este campo só responde "quem começou isto".
+enum ProjectPlanOrigin {
+  MANUAL // criado direto na área Projetos
+  MEETING // gerado no encerramento de uma reunião
+  TICKET // um chamado se revelou projeto e foi promovido
 }
 
 // Complexidade do ProjectPlan (MyFamily) — sugestão determinística de

@@ -49,6 +49,22 @@ function newId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/**
+ * Projeto desta reunião, pelo vínculo VIVO (`Meeting.projectPlanId`).
+ *
+ * Substitui o antigo `findUnique({ where: { meetingId } })`, que só existia
+ * porque `ProjectPlan.meetingId` era `@unique` — restrição removida na Fase C
+ * para permitir várias reuniões no mesmo projeto. A migration fez o backfill
+ * do lado novo, então isto também encontra o projeto de reuniões antigas.
+ */
+async function findPlanOfMeeting(meetingId: string) {
+  const meeting = await prisma.meeting.findUnique({
+    where: { id: meetingId },
+    select: { projectPlan: true },
+  });
+  return meeting?.projectPlan ?? null;
+}
+
 /** `dealTitles` é o mapa resolvido em lote por `batchDealTitles` (§12/§17 —
  *  nunca uma query de Deal por Meeting). `client` só existe na linha quando
  *  o caller já pediu `include: { client }` (getMeeting/listMeetings);
@@ -577,9 +593,9 @@ export async function endMeeting(
   }
 
   if (meeting.status === "ENDED") {
-    const existingPlan = await prisma.projectPlan.findUnique({
-      where: { meetingId: id },
-    });
+    // Vínculo vivo: Meeting -> ProjectPlan. O `meetingId @unique` do plano
+    // caiu na Fase C, então `findUnique({ meetingId })` não existe mais.
+    const existingPlan = await findPlanOfMeeting(id);
     return {
       meeting,
       createdTasks: 0,
@@ -631,9 +647,9 @@ export async function endMeeting(
   });
 
   if (claim.alreadyEnded) {
-    const existingPlan = await prisma.projectPlan.findUnique({
-      where: { meetingId: id },
-    });
+    // Vínculo vivo: Meeting -> ProjectPlan. O `meetingId @unique` do plano
+    // caiu na Fase C, então `findUnique({ meetingId })` não existe mais.
+    const existingPlan = await findPlanOfMeeting(id);
     return {
       meeting: toMeetingDTO(claim.meeting),
       createdTasks: 0,
@@ -669,7 +685,10 @@ export async function endMeeting(
       data: {
         tenantId,
         space: meeting.space,
-        meetingId: id,
+        origin: "MEETING",
+        // `meetingId` (legado) NÃO é mais escrito: o vínculo vivo é
+        // `Meeting.projectPlanId`, gravado logo abaixo. Escrever nos dois
+        // lados criaria duas verdades sobre a mesma relação.
         name: payload.projectPlan.name,
         startDate: new Date(payload.projectPlan.startDate),
         endDate: new Date(payload.projectPlan.endDate),
@@ -689,6 +708,11 @@ export async function endMeeting(
           })),
         },
       },
+    });
+    // Amarra a reunião ao projeto pelo lado novo (N reuniões → 1 projeto).
+    await prisma.meeting.update({
+      where: { id },
+      data: { projectPlanId: created.id },
     });
     projectPlan = toProjectPlanDTO(created);
   }

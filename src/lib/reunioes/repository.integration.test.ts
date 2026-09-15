@@ -162,9 +162,23 @@ afterEach(async () => {
     await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
   }
   if (meetingIds.length) {
-    await prisma.projectPlan.deleteMany({
-      where: { meetingId: { in: meetingIds } },
+    // Vínculo VIVO (Fase C): o plano é alcançado pela reunião, não mais por
+    // `ProjectPlan.meetingId`. Coleta os ids antes de apagar as reuniões.
+    const linkedPlans = await prisma.meeting.findMany({
+      where: { id: { in: meetingIds }, projectPlanId: { not: null } },
+      select: { projectPlanId: true },
     });
+    const linkedPlanIds = linkedPlans
+      .map((m) => m.projectPlanId)
+      .filter((v): v is string => Boolean(v));
+    if (linkedPlanIds.length) {
+      await prisma.projectPlanStage.deleteMany({
+        where: { projectPlanId: { in: linkedPlanIds } },
+      });
+      await prisma.projectPlan.deleteMany({
+        where: { id: { in: linkedPlanIds } },
+      });
+    }
     await prisma.task.deleteMany({ where: { meetingId: { in: meetingIds } } });
     await prisma.meeting.deleteMany({ where: { id: { in: meetingIds } } });
   }
@@ -314,8 +328,14 @@ describe("endMeeting — 'Gerar ações da reunião' (Evolução MyFamily)", () 
     expect(result.projectPlan!.startDate).toBe("2026-09-01");
     expect(result.projectPlan!.endDate).toBe("2026-09-15");
 
+    // O vínculo agora vive em `Meeting.projectPlanId` (N reuniões → 1 plano).
+    const linked = await prisma.meeting.findUniqueOrThrow({
+      where: { id: meeting.id },
+      select: { projectPlanId: true },
+    });
+    expect(linked.projectPlanId).toBe(result.projectPlan!.id);
     const plans = await prisma.projectPlan.findMany({
-      where: { meetingId: meeting.id },
+      where: { id: result.projectPlan!.id },
     });
     expect(plans).toHaveLength(1);
 
@@ -532,8 +552,9 @@ describe("endMeeting — 'Gerar ações da reunião' (Evolução MyFamily)", () 
     expect(result.projectPlan!.complexity).toBe("MEDIUM");
     expect(result.projectPlan!.plannedEstimatedMinutes).toBe(1440);
 
+    // Pelo vínculo VIVO: `ProjectPlan.meetingId @unique` caiu na Fase C.
     const persisted = await prisma.projectPlan.findUniqueOrThrow({
-      where: { meetingId: meeting.id },
+      where: { id: result.projectPlan!.id },
     });
     expect(persisted.complexity).toBe("MEDIUM");
     expect(persisted.plannedEstimatedMinutes).toBe(1440);

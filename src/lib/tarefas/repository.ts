@@ -741,8 +741,25 @@ async function resolveProjectPlanLink(
   projectPlanId: string | null | undefined,
   tenantId: string,
   space: SpaceId,
-): Promise<{ projectPlanId: string; projectName: string } | undefined> {
-  if (!projectPlanId) return undefined;
+  projectPlanStageId?: string | null,
+): Promise<
+  | {
+      projectPlanId: string;
+      projectName: string;
+      projectPlanStageId: string | null;
+    }
+  | undefined
+> {
+  if (!projectPlanId) {
+    // Etapa sem projeto não tem a quem pertencer — recusa em vez de gravar
+    // uma etapa solta que nenhum progresso saberia contar.
+    if (projectPlanStageId) {
+      throw new BadRequestError(
+        "Etapa informada sem o projeto correspondente.",
+      );
+    }
+    return undefined;
+  }
   await acquireProjectPlanLock(tx, tenantId, projectPlanId);
   const plan = await tx.projectPlan.findFirst({
     where: { id: projectPlanId, tenantId, space, deletedAt: null },
@@ -758,7 +775,28 @@ async function resolveProjectPlanLink(
       "Planejamento não está em andamento — não é possível vincular uma tarefa nova a ele agora.",
     );
   }
-  return { projectPlanId, projectName: plan.name };
+  if (projectPlanStageId) {
+    // A etapa precisa ser DESTE projeto, no mesmo tenant/espaço: um id de
+    // etapa de outro projeto somaria horas e progresso no lugar errado.
+    const stage = await tx.projectPlanStage.findFirst({
+      where: {
+        id: projectPlanStageId,
+        projectPlanId,
+        tenantId,
+        space,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!stage) {
+      throw new BadRequestError("Etapa inválida: não pertence a este projeto.");
+    }
+  }
+  return {
+    projectPlanId,
+    projectName: plan.name,
+    projectPlanStageId: projectPlanStageId ?? null,
+  };
 }
 
 /**
@@ -927,6 +965,7 @@ export async function createTask(
       input.projectPlanId,
       tenantId,
       space.id,
+      input.projectPlanStageId,
     );
     // Nova tarefa entra no fim da coluna (dentro do espaço).
     const count = await tx.task.count({

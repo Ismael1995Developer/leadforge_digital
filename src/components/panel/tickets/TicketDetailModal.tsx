@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Loader2,
   Trash2,
@@ -15,6 +16,8 @@ import {
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { TriagemBlock } from "./TriagemBlock";
+import { VinculoProjetoBlock } from "./VinculoProjetoBlock";
+import { NovoProjetoModal } from "@/components/panel/planejamentos/NovoProjetoModal";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
@@ -59,6 +62,11 @@ export function TicketDetailModal({
   onChanged: () => void;
 }) {
   const cfg = getTicketForm(ticket.space);
+  const router = useRouter();
+  // Cópia viva do chamado: a decisão de vínculo devolve o chamado atualizado
+  // e é ela que destrava a triagem logo abaixo, sem fechar o modal.
+  const [liveTicket, setLiveTicket] = useState<TicketDTO>(ticket);
+  const [creatingProject, setCreatingProject] = useState(false);
   const [status, setStatus] = useState<TicketStatus>(ticket.status);
   const [priority, setPriority] = useState<Priority>(ticket.priority);
   const [internalNotes, setInternalNotes] = useState(
@@ -174,218 +182,249 @@ export function TicketDetailModal({
   }
 
   return (
-    <Modal title={`Chamado ${ticket.code}`} onClose={onClose}>
-      <div className="space-y-5">
-        {/* Cabeçalho: assunto + sugestão de prioridade */}
-        <div>
-          <p className="text-base font-semibold text-white">
-            {ticket.subject || labelOf(cfg?.types ?? [], ticket.type)}
-          </p>
-          <p className="mt-0.5 text-xs text-navy-100/50">
-            {labelOf(cfg?.types ?? [], ticket.type)}
-            {ticket.category
-              ? ` · ${labelOf(cfg?.categories ?? [], ticket.category)}`
-              : ""}{" "}
-            · aberto em {fmtDateTime(ticket.createdAt)}
-            {ticket.priorityRequested && (
-              <>
-                {" "}
-                · prioridade sugerida:{" "}
-                <strong className="text-navy-100/70">
-                  {PRIORITY_LABELS[ticket.priorityRequested]}
-                </strong>
-              </>
-            )}
-          </p>
-        </div>
-
-        {/* Triagem — primeiro bloco de propósito: é a decisão que trava ou
-            libera todo o resto, inclusive a execução da Task vinculada. */}
-        <TriagemBlock
-          ticket={ticket}
-          onTriaged={onChanged}
-          canTriage={isAdmin}
-        />
-
-        {/* Dados do solicitante */}
-        <div className="grid gap-2 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
-          <p className="flex items-center gap-2 text-white">
-            <User className="h-3.5 w-3.5 text-navy-100/40" />
-            {ticket.requesterName}
-          </p>
-          <a
-            href={`mailto:${ticket.requesterEmail}`}
-            className="flex items-center gap-2 text-emerald-300 hover:text-emerald-200"
-          >
-            <Mail className="h-3.5 w-3.5 text-navy-100/40" />
-            {ticket.requesterEmail}
-          </a>
-          {ticket.requesterPhone && (
-            <p className="flex items-center gap-2 text-navy-100/70">
-              <Phone className="h-3.5 w-3.5 text-navy-100/40" />
-              {ticket.requesterPhone}
+    <>
+      <Modal title={`Chamado ${ticket.code}`} onClose={onClose}>
+        <div className="space-y-5">
+          {/* Cabeçalho: assunto + sugestão de prioridade */}
+          <div>
+            <p className="text-base font-semibold text-white">
+              {ticket.subject || labelOf(cfg?.types ?? [], ticket.type)}
             </p>
-          )}
-          {ticket.desiredDate && (
-            <p className="flex items-center gap-2 text-navy-100/70">
-              <Calendar className="h-3.5 w-3.5 text-navy-100/40" />
-              Prazo desejado: {fmtDate(ticket.desiredDate)}
-            </p>
-          )}
-          {addr && (
-            <p className="flex items-start gap-2 text-navy-100/70">
-              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-navy-100/40" />
-              {addr}
-            </p>
-          )}
-        </div>
-
-        {/* Tarefa vinculada */}
-        <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
-            <ListChecks className="h-3.5 w-3.5" />
-            Tarefa vinculada
-          </p>
-          {loadingTask ? (
-            <p className="text-sm text-navy-100/40">Carregando…</p>
-          ) : detail?.task ? (
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-white">
-                  {detail.task.title}
-                </p>
-                <p className="text-xs text-navy-100/50">
-                  {TASK_STATUS_LABELS[detail.task.status]} ·{" "}
-                  {detail.task.assigneeName ?? "sem responsável"} ·{" "}
-                  {fmtDuration(detail.task.trackedSeconds)} executadas
-                </p>
-              </div>
-              <a
-                href={`/dashboard/tarefas?taskId=${detail.task.id}`}
-                className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 sm:self-auto"
-              >
-                <ArrowUpRight className="h-3.5 w-3.5" />
-                Abrir tarefa
-              </a>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-navy-100/50">
-                Chamado legado, sem tarefa vinculada ainda.
-              </p>
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={createTask}
-                  disabled={creatingTask}
-                  className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 disabled:opacity-50 sm:self-auto"
-                >
-                  {creatingTask ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Plus className="h-3.5 w-3.5" />
-                  )}
-                  Criar tarefa
-                </button>
+            <p className="mt-0.5 text-xs text-navy-100/50">
+              {labelOf(cfg?.types ?? [], ticket.type)}
+              {ticket.category
+                ? ` · ${labelOf(cfg?.categories ?? [], ticket.category)}`
+                : ""}{" "}
+              · aberto em {fmtDateTime(ticket.createdAt)}
+              {ticket.priorityRequested && (
+                <>
+                  {" "}
+                  · prioridade sugerida:{" "}
+                  <strong className="text-navy-100/70">
+                    {PRIORITY_LABELS[ticket.priorityRequested]}
+                  </strong>
+                </>
               )}
-            </div>
-          )}
-          {taskError && (
-            <p className="mt-2 text-xs text-red-300">{taskError}</p>
-          )}
-        </div>
-
-        {/* Descrição */}
-        {ticket.description && (
-          <div>
-            <p className={labelCls}>Descrição</p>
-            <p className="whitespace-pre-wrap rounded-lg border border-white/10 bg-navy-950/40 p-3 text-sm text-navy-100/80">
-              {ticket.description}
             </p>
           </div>
-        )}
 
-        {/* Triagem */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className={labelCls}>Status</label>
-            <select
-              className={fieldCls}
-              value={status}
-              onChange={(e) => setStatus(e.target.value as TicketStatus)}
-            >
-              {TICKET_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {TICKET_STATUS_LABELS[s]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className={labelCls}>Prioridade (aprovada)</label>
-            <select
-              className={fieldCls}
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as Priority)}
-            >
-              {PRIORITIES.map((p) => (
-                <option key={p} value={p}>
-                  {PRIORITY_LABELS[p]}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label className={labelCls}>
-            Anotações internas (não vão ao solicitante)
-          </label>
-          <textarea
-            className={`${fieldCls} min-h-[72px] resize-y`}
-            value={internalNotes}
-            maxLength={4000}
-            onChange={(e) => setInternalNotes(e.target.value)}
-            placeholder="Diagnóstico, encaminhamento, próximo passo…"
+          {/* Vínculo com projeto ANTES da triagem: enquanto o pedido do
+            solicitante não for decidido, a triagem é recusada no backend. */}
+          <VinculoProjetoBlock
+            ticket={liveTicket}
+            isAdmin={isAdmin}
+            onDecided={(updated) => {
+              setLiveTicket(updated);
+              onChanged();
+            }}
+            onCreateProject={() => setCreatingProject(true)}
           />
-        </div>
 
-        {error && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-            {error}
+          {/* Triagem — a decisão que trava ou libera o resto, inclusive a
+            execução da Task vinculada. */}
+          <TriagemBlock
+            key={liveTicket.projectLinkState}
+            ticket={liveTicket}
+            onTriaged={onChanged}
+            canTriage={isAdmin}
+          />
+
+          {/* Dados do solicitante */}
+          <div className="grid gap-2 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+            <p className="flex items-center gap-2 text-white">
+              <User className="h-3.5 w-3.5 text-navy-100/40" />
+              {ticket.requesterName}
+            </p>
+            <a
+              href={`mailto:${ticket.requesterEmail}`}
+              className="flex items-center gap-2 text-emerald-300 hover:text-emerald-200"
+            >
+              <Mail className="h-3.5 w-3.5 text-navy-100/40" />
+              {ticket.requesterEmail}
+            </a>
+            {ticket.requesterPhone && (
+              <p className="flex items-center gap-2 text-navy-100/70">
+                <Phone className="h-3.5 w-3.5 text-navy-100/40" />
+                {ticket.requesterPhone}
+              </p>
+            )}
+            {ticket.desiredDate && (
+              <p className="flex items-center gap-2 text-navy-100/70">
+                <Calendar className="h-3.5 w-3.5 text-navy-100/40" />
+                Prazo desejado: {fmtDate(ticket.desiredDate)}
+              </p>
+            )}
+            {addr && (
+              <p className="flex items-start gap-2 text-navy-100/70">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-navy-100/40" />
+                {addr}
+              </p>
+            )}
           </div>
-        )}
 
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <button
-            type="button"
-            onClick={remove}
-            disabled={deleting}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-2 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10 disabled:opacity-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Excluir
-          </button>
-          <div className="flex gap-2">
+          {/* Tarefa vinculada */}
+          <div className="rounded-lg border border-white/10 bg-white/5 p-3">
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
+              <ListChecks className="h-3.5 w-3.5" />
+              Tarefa vinculada
+            </p>
+            {loadingTask ? (
+              <p className="text-sm text-navy-100/40">Carregando…</p>
+            ) : detail?.task ? (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-white">
+                    {detail.task.title}
+                  </p>
+                  <p className="text-xs text-navy-100/50">
+                    {TASK_STATUS_LABELS[detail.task.status]} ·{" "}
+                    {detail.task.assigneeName ?? "sem responsável"} ·{" "}
+                    {fmtDuration(detail.task.trackedSeconds)} executadas
+                  </p>
+                </div>
+                <a
+                  href={`/dashboard/tarefas?taskId=${detail.task.id}`}
+                  className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 sm:self-auto"
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                  Abrir tarefa
+                </a>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-navy-100/50">
+                  Chamado legado, sem tarefa vinculada ainda.
+                </p>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={createTask}
+                    disabled={creatingTask}
+                    className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 disabled:opacity-50 sm:self-auto"
+                  >
+                    {creatingTask ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    Criar tarefa
+                  </button>
+                )}
+              </div>
+            )}
+            {taskError && (
+              <p className="mt-2 text-xs text-red-300">{taskError}</p>
+            )}
+          </div>
+
+          {/* Descrição */}
+          {ticket.description && (
+            <div>
+              <p className={labelCls}>Descrição</p>
+              <p className="whitespace-pre-wrap rounded-lg border border-white/10 bg-navy-950/40 p-3 text-sm text-navy-100/80">
+                {ticket.description}
+              </p>
+            </div>
+          )}
+
+          {/* Triagem */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Status</label>
+              <select
+                className={fieldCls}
+                value={status}
+                onChange={(e) => setStatus(e.target.value as TicketStatus)}
+              >
+                {TICKET_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {TICKET_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Prioridade (aprovada)</label>
+              <select
+                className={fieldCls}
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as Priority)}
+              >
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {PRIORITY_LABELS[p]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className={labelCls}>
+              Anotações internas (não vão ao solicitante)
+            </label>
+            <textarea
+              className={`${fieldCls} min-h-[72px] resize-y`}
+              value={internalNotes}
+              maxLength={4000}
+              onChange={(e) => setInternalNotes(e.target.value)}
+              placeholder="Diagnóstico, encaminhamento, próximo passo…"
+            />
+          </div>
+
+          {error && (
+            <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+              {error}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3 pt-1">
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-lg border border-white/10 px-4 py-2 text-sm text-navy-100/70 transition-colors hover:bg-white/5"
+              onClick={remove}
+              disabled={deleting}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-2 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10 disabled:opacity-50"
             >
-              Cancelar
+              <Trash2 className="h-3.5 w-3.5" />
+              Excluir
             </button>
-            <button
-              type="button"
-              onClick={save}
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-navy-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              Salvar
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-white/10 px-4 py-2 text-sm text-navy-100/70 transition-colors hover:bg-white/5"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={save}
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-navy-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                Salvar
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    </Modal>
+      </Modal>
+
+      {creatingProject && (
+        <NovoProjetoModal
+          initial={{
+            name: liveTicket.subject ?? liveTicket.projectReference ?? "",
+            objective: liveTicket.description ?? "",
+            ticketId: liveTicket.id,
+            ticketCode: liveTicket.code,
+          }}
+          onClose={() => setCreatingProject(false)}
+          onCreated={(id) => {
+            setCreatingProject(false);
+            router.push(`/dashboard/planejamentos/${id}`);
+          }}
+        />
+      )}
+    </>
   );
 }

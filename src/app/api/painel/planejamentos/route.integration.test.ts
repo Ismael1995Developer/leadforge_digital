@@ -1,0 +1,666 @@
+/**
+ * Área Projetos (MyFamily Fase C2) — rotas contra Postgres real.
+ *
+ * Só a SESSÃO é simulada (`@/auth`); guards, validação, services e banco são
+ * os de verdade. Cobre listagem/filtros, criação (manual e a partir de
+ * chamado), detalhe, avanço de etapa, tarefas por etapa e isolamento de
+ * tenant/espaço.
+ *
+ * Como rodar localmente:
+ *   npm run test -- planejamentos/route.integration
+ */
+
+import { randomUUID } from "crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/tenant/context", () => ({
+  getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
+}));
+vi.mock("@/lib/spaces/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+  return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
+});
+
+import { auth } from "@/auth";
+import { prisma } from "@/lib/prisma";
+import { getSpace, type SpaceId } from "@/lib/spaces/config";
+import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
+import {
+  completeProjectPlanStage,
+  createProjectPlan,
+} from "@/lib/planejamentos/repository";
+import { decideTicketProjectLink } from "@/lib/tickets/project-link-repository";
+import { createTask } from "@/lib/tarefas/repository";
+import type {
+  ProjectCardDTO,
+  ProjectWorkspaceDetailDTO,
+} from "@/lib/planejamentos/workspace";
+import { GET as listGET, POST as createPOST } from "./route";
+import { GET as opcoesGET } from "./opcoes/route";
+import { GET as detailGET } from "./[id]/route";
+import { POST as advancePOST } from "./[id]/avancar-etapa/route";
+
+const TENANT_ID = "leadforge";
+const SPACE: SpaceId = "myfamily";
+const ADMIN = { id: "projetos-route-admin", role: "admin" };
+const COLABORADOR = {
+  id: "projetos-route-colab",
+  role: "colaborador",
+  spaces: [SPACE],
+};
+
+const planIds: string[] = [];
+const ticketIds: string[] = [];
+const taskIds: string[] = [];
+let seq = 90_000;
+
+function sessao(user: Record<string, unknown> | null) {
+  vi.mocked(auth).mockResolvedValue(
+    (user ? { user } : null) as unknown as Awaited<ReturnType<typeof auth>>,
+  );
+}
+
+function espacoAtivo(space: SpaceId) {
+  vi.mocked(getActiveSpaceId).mockResolvedValue(space);
+  vi.mocked(getActiveSpace).mockResolvedValue(getSpace(space));
+}
+
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+
+function json(url: string, method = "GET", body?: unknown) {
+  return new NextRequest(`http://localhost${url}`, {
+    method,
+    ...(body !== undefined
+      ? {
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+}
+
+async function listar(filtro = "ALL") {
+  const res = await listGET(json(`/api/painel/planejamentos?filtro=${filtro}`));
+  return { res, body: res.ok ? await res.json() : null };
+}
+
+async function detalhe(id: string) {
+  const res = await detailGET(
+    json(`/api/painel/planejamentos/${id}`),
+    params(id),
+  );
+  return {
+    res,
+    detail: res.ok
+      ? ((await res.json()).detail as ProjectWorkspaceDetailDTO)
+      : null,
+  };
+}
+
+async function novoProjeto(
+  opts: { betaReserveMinutes?: number; planningMinutes?: number } = {},
+) {
+  const plan = await createProjectPlan(
+    {
+      name: `Projeto C2 ${randomUUID()}`,
+      startDate: new Date("2026-09-01T00:00:00.000Z"),
+      endDate: new Date("2026-12-01T00:00:00.000Z"),
+      planningMinutes: opts.planningMinutes ?? 120,
+      betaReserveMinutes: opts.betaReserveMinutes ?? 180,
+    },
+    "MANUAL",
+  );
+  planIds.push(plan.id);
+  return plan;
+}
+
+const ORDEM = [
+  "BACKLOG",
+  "PLANNING",
+  "DEVELOPMENT",
+  "QA",
+  "BETA",
+  "WARRANTY",
+  "CLOSING",
+] as const;
+
+async function avancarAte(planId: string, code: (typeof ORDEM)[number]) {
+  for (const c of ORDEM) {
+    await completeProjectPlanStage(planId, c);
+    if (c === code) return;
+  }
+}
+
+async function etapaId(planId: string, code: (typeof ORDEM)[number]) {
+  const s = await prisma.projectPlanStage.findFirstOrThrow({
+    where: { projectPlanId: planId, code },
+    select: { id: true },
+  });
+  return s.id;
+}
+
+async function tarefa(
+  projectPlanId: string,
+  opts: {
+    status?: "TODO" | "DONE";
+    stageId?: string | null;
+    trackedSeconds?: number;
+  } = {},
+) {
+  const t = await prisma.task.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      title: `Tarefa ${randomUUID()}`,
+      projectPlanId,
+      projectPlanStageId: opts.stageId ?? null,
+      status: opts.status ?? "TODO",
+      estimatedMinutes: 60,
+      trackedSeconds: opts.trackedSeconds ?? 0,
+    },
+    select: { id: true },
+  });
+  taskIds.push(t.id);
+  return t;
+}
+
+/** Chamado já triado com a Task dele, como a abertura real produz. */
+async function chamado(
+  opts: { space?: SpaceId; trackedSeconds?: number } = {},
+) {
+  const space = opts.space ?? SPACE;
+  const task = await prisma.task.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      title: `Task de chamado ${randomUUID()}`,
+      status: "TODO",
+      trackedSeconds: opts.trackedSeconds ?? 0,
+    },
+    select: { id: true },
+  });
+  taskIds.push(task.id);
+  seq += 1;
+  const ticket = await prisma.ticket.create({
+    data: {
+      tenantId: TENANT_ID,
+      space,
+      number: seq,
+      code: `PJ-${seq}`,
+      type: "suporte",
+      subject: "Falha sincronismo",
+      requesterName: "Solicitante",
+      requesterEmail: `req-${randomUUID()}@example.test`,
+      taskId: task.id,
+      triageState: "READY",
+      triagedAt: new Date(),
+      billable: true,
+      billingKind: "BILLABLE",
+    },
+  });
+  ticketIds.push(ticket.id);
+  await prisma.task.update({
+    where: { id: task.id },
+    data: { ticketId: ticket.id },
+  });
+  return ticket;
+}
+
+beforeEach(async () => {
+  espacoAtivo(SPACE);
+  sessao(ADMIN);
+  await prisma.pricingSettings.upsert({
+    where: { tenantId_space: { tenantId: TENANT_ID, space: SPACE } },
+    create: { tenantId: TENANT_ID, space: SPACE, warrantyDefaultDays: 30 },
+    update: { warrantyDefaultDays: 30 },
+  });
+});
+
+afterEach(async () => {
+  const t = ticketIds.splice(0);
+  const k = taskIds.splice(0);
+  if (t.length) {
+    await prisma.ticketApprovalToken.deleteMany({
+      where: { ticketId: { in: t } },
+    });
+    await prisma.commercialFlowEvent.deleteMany({
+      where: { ticketId: { in: t } },
+    });
+    await prisma.ticket.deleteMany({ where: { id: { in: t } } });
+  }
+  if (k.length) await prisma.task.deleteMany({ where: { id: { in: k } } });
+  // Projetos criados pela ROTA não passam pelos helpers: limpa pelo nome.
+  const criadosPelaRota = await prisma.projectPlan.findMany({
+    where: { name: { startsWith: "Rota C2 " } },
+    select: { id: true },
+  });
+  const p = [...planIds.splice(0), ...criadosPelaRota.map((x) => x.id)];
+  if (p.length) {
+    await prisma.projectPlanStage.deleteMany({
+      where: { projectPlanId: { in: p } },
+    });
+    await prisma.projectPlan.deleteMany({ where: { id: { in: p } } });
+  }
+});
+
+describe("GET /planejamentos — listagem", () => {
+  it("sem sessão: 401", async () => {
+    sessao(null);
+    expect((await listar()).res.status).toBe(401);
+  });
+
+  it("espaço sem a área Projetos: 404", async () => {
+    espacoAtivo("marketing");
+    expect((await listar()).res.status).toBe(404);
+  });
+
+  it("colaborador do espaço visualiza a área", async () => {
+    sessao(COLABORADOR);
+    expect((await listar()).res.status).toBe(200);
+  });
+
+  it("filtro inválido: 400", async () => {
+    expect((await listar("Beta")).res.status).toBe(400);
+  });
+
+  it("card: progresso só com tarefas planejadas — 10 tarefas, 8 concluídas, 5 chamados = 80%", async () => {
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "QA"); // BETA atual
+    for (let i = 0; i < 10; i++) {
+      await tarefa(plan.id, { status: i < 8 ? "DONE" : "TODO" });
+    }
+    for (let i = 0; i < 5; i++) {
+      const t = await chamado();
+      await decideTicketProjectLink({
+        ticketId: t.id,
+        decision: "APPROVE",
+        projectPlanId: plan.id,
+        workKind: "BUG",
+      });
+    }
+
+    const { body } = await listar();
+    const card = (body.projects as ProjectCardDTO[]).find(
+      (p) => p.id === plan.id,
+    );
+    expect(card?.progress).toMatchObject({
+      plannedTaskCount: 10,
+      doneTaskCount: 8,
+      progressPercent: 80,
+    });
+    expect(card?.tickets.total).toBe(5);
+    expect(card?.currentStage?.code).toBe("BETA");
+    expect(card?.overallStatus).toBe("IN_PROGRESS");
+  });
+
+  it("filtros usam a etapa atual (code) e as contagens batem", async () => {
+    const backlog = await novoProjeto();
+    const dev = await novoProjeto();
+    await avancarAte(dev.id, "PLANNING"); // DEVELOPMENT atual
+    const beta = await novoProjeto();
+    await avancarAte(beta.id, "QA");
+    const concluido = await novoProjeto();
+    await avancarAte(concluido.id, "CLOSING");
+
+    const ids = async (filtro: string) =>
+      ((await listar(filtro)).body.projects as ProjectCardDTO[]).map(
+        (p) => p.id,
+      );
+
+    expect(await ids("BETA")).toContain(beta.id);
+    expect(await ids("BETA")).not.toContain(dev.id);
+    expect(await ids("DEVELOPMENT")).toEqual(expect.arrayContaining([dev.id]));
+    expect(await ids("PLANNING")).toContain(backlog.id);
+    expect(await ids("COMPLETED")).toContain(concluido.id);
+    expect(await ids("WARRANTY")).not.toContain(concluido.id);
+
+    const { body } = await listar("BETA");
+    expect(body.filter).toBe("BETA");
+    expect(body.counts.ALL).toBeGreaterThanOrEqual(4);
+    expect(body.counts.BETA).toBe((await ids("BETA")).length);
+  });
+
+  it("isolamento: projeto de outro espaço ou de outro tenant não aparece", async () => {
+    const meu = await novoProjeto();
+    const outroEspaco = await createProjectPlan(
+      {
+        name: `Projeto C2 ${randomUUID()}`,
+        startDate: new Date("2026-09-01T00:00:00.000Z"),
+        endDate: new Date("2026-10-01T00:00:00.000Z"),
+        planningMinutes: 120,
+      },
+      "MANUAL",
+      undefined,
+      "marketing",
+    );
+    planIds.push(outroEspaco.id);
+    const outroTenant = await prisma.projectPlan.create({
+      data: {
+        tenantId: "tenant-isolado-c2",
+        space: SPACE,
+        origin: "MANUAL",
+        name: `Projeto C2 ${randomUUID()}`,
+        startDate: new Date("2026-09-01T00:00:00.000Z"),
+        endDate: new Date("2026-10-01T00:00:00.000Z"),
+      },
+      select: { id: true },
+    });
+    planIds.push(outroTenant.id);
+
+    const ids = ((await listar()).body.projects as ProjectCardDTO[]).map(
+      (p) => p.id,
+    );
+    expect(ids).toContain(meu.id);
+    expect(ids).not.toContain(outroEspaco.id);
+    expect(ids).not.toContain(outroTenant.id);
+    expect((await detalhe(outroEspaco.id)).res.status).toBe(404);
+    expect((await detalhe(outroTenant.id)).res.status).toBe(404);
+  });
+});
+
+describe("POST /planejamentos — criação", () => {
+  const base = {
+    objective: "Integrar estoque B2B e B2C",
+    complexity: "MEDIUM",
+    startDate: "2026-09-15",
+    endDate: "2026-10-30",
+    planningMinutes: 180,
+    betaReserveMinutes: 120,
+  };
+
+  it("manual: aplica o template de 7 etapas com planejamento e reserva nas etapas", async () => {
+    const res = await createPOST(
+      json("/api/painel/planejamentos", "POST", {
+        ...base,
+        name: `Rota C2 ${randomUUID()}`,
+      }),
+    );
+    expect(res.status).toBe(201);
+    const { plan } = await res.json();
+    expect(plan.origin).toBe("MANUAL");
+    expect(plan.createdById).toBe(ADMIN.id);
+
+    const stages = await prisma.projectPlanStage.findMany({
+      where: { projectPlanId: plan.id },
+      orderBy: { position: "asc" },
+    });
+    expect(stages.map((s) => s.code)).toEqual([...ORDEM]);
+    expect(stages.find((s) => s.code === "PLANNING")?.estimatedMinutes).toBe(
+      180,
+    );
+    expect(stages.find((s) => s.code === "BETA")?.estimatedMinutes).toBe(120);
+  });
+
+  it("planejamento acima do limite configurado: 400", async () => {
+    const res = await createPOST(
+      json("/api/painel/planejamentos", "POST", {
+        ...base,
+        name: `Rota C2 ${randomUUID()}`,
+        planningMinutes: 99_000,
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("recusa etapas, origem ou status vindos do navegador (400)", async () => {
+    for (const extra of [
+      { origin: "MEETING" },
+      { stages: [] },
+      { status: "APPROVED" },
+    ]) {
+      const res = await createPOST(
+        json("/api/painel/planejamentos", "POST", {
+          ...base,
+          name: `Rota C2 ${randomUUID()}`,
+          ...extra,
+        }),
+      );
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("prazo antes do início: 400", async () => {
+    const res = await createPOST(
+      json("/api/painel/planejamentos", "POST", {
+        ...base,
+        name: `Rota C2 ${randomUUID()}`,
+        startDate: "2026-10-30",
+        endDate: "2026-09-01",
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("colaborador não cria projeto: 403", async () => {
+    sessao(COLABORADOR);
+    const res = await createPOST(
+      json("/api/painel/planejamentos", "POST", {
+        ...base,
+        name: `Rota C2 ${randomUUID()}`,
+      }),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("a partir de chamado: origem TICKET, sem vincular o chamado ao projeto", async () => {
+    const ticket = await chamado();
+    const res = await createPOST(
+      json("/api/painel/planejamentos", "POST", {
+        ...base,
+        name: `Rota C2 ${randomUUID()}`,
+        ticketId: ticket.id,
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect((await res.json()).plan.origin).toBe("TICKET");
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(row.projectPlanId).toBeNull();
+    expect(row.billingKind).toBe("BILLABLE");
+  });
+
+  it("chamado de outro espaço: 404 e nada criado", async () => {
+    const ticket = await chamado({ space: "marketing" });
+    const nome = `Rota C2 ${randomUUID()}`;
+    const res = await createPOST(
+      json("/api/painel/planejamentos", "POST", {
+        ...base,
+        name: nome,
+        ticketId: ticket.id,
+      }),
+    );
+    expect(res.status).toBe(404);
+    expect(await prisma.projectPlan.count({ where: { name: nome } })).toBe(0);
+  });
+});
+
+describe("GET /planejamentos/opcoes — presets da configuração", () => {
+  it("devolve presets e limites do espaço", async () => {
+    const settings = await prisma.pricingSettings.findUniqueOrThrow({
+      where: { tenantId_space: { tenantId: TENANT_ID, space: SPACE } },
+    });
+    const res = await opcoesGET();
+    expect(res.status).toBe(200);
+    const { options } = await res.json();
+    expect(options.planning.presetMinutes).toEqual(
+      settings.planningPresetMinutes,
+    );
+    expect(options.planning.maxMinutes).toBe(settings.planningMaxMinutes);
+    expect(options.betaReserve.presetMinutes).toEqual(
+      settings.betaReservePresetMinutes,
+    );
+  });
+
+  it("colaborador: 403", async () => {
+    sessao(COLABORADOR);
+    expect((await opcoesGET()).status).toBe(403);
+  });
+});
+
+describe("GET /planejamentos/:id — detalhe", () => {
+  it("tarefas planejadas agrupáveis por etapa; chamados em lista separada", async () => {
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "QA"); // BETA atual
+    const dev = await etapaId(plan.id, "DEVELOPMENT");
+    await tarefa(plan.id, {
+      stageId: dev,
+      status: "DONE",
+      trackedSeconds: 3600,
+    });
+    await tarefa(plan.id, { stageId: dev });
+    await tarefa(plan.id); // sem etapa
+    const ticket = await chamado({ trackedSeconds: 1800 });
+    await decideTicketProjectLink({
+      ticketId: ticket.id,
+      decision: "APPROVE",
+      projectPlanId: plan.id,
+      workKind: "BUG",
+    });
+
+    const { detail } = await detalhe(plan.id);
+    expect(detail?.tasks).toHaveLength(3);
+    expect(detail?.tasks.every((t) => t.id !== ticket.taskId)).toBe(true);
+    expect(
+      detail?.tasks.filter((t) => t.projectPlanStageId === dev),
+    ).toHaveLength(2);
+    const devStage = detail?.stages.find((s) => s.code === "DEVELOPMENT");
+    expect(devStage).toMatchObject({
+      plannedTaskCount: 2,
+      doneTaskCount: 1,
+      plannedTaskTrackedSeconds: 3600,
+    });
+    expect(detail?.unstaged.plannedTaskCount).toBe(1);
+
+    expect(detail?.tickets).toHaveLength(1);
+    expect(detail?.tickets[0]).toMatchObject({
+      code: ticket.code,
+      projectStageCodeAtLink: "BETA",
+      workKind: "BUG",
+      billingKind: "NON_BILLABLE_PROJECT",
+      trackedSeconds: 1800,
+    });
+    // Progresso continua só das planejadas.
+    expect(detail?.project.progress.plannedTaskCount).toBe(3);
+  });
+
+  it("projeto inexistente: 404", async () => {
+    expect((await detalhe(`nao-existe-${randomUUID()}`)).res.status).toBe(404);
+  });
+});
+
+describe("POST /planejamentos/:id/avancar-etapa", () => {
+  function avancar(id: string, stageCode: string) {
+    return advancePOST(
+      json(`/api/painel/planejamentos/${id}/avancar-etapa`, "POST", {
+        stageCode,
+      }),
+      params(id),
+    );
+  }
+
+  it("conclui a etapa atual e inicia a próxima", async () => {
+    const plan = await novoProjeto();
+    const res = await avancar(plan.id, "BACKLOG");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      completedCode: "BACKLOG",
+      startedCode: "PLANNING",
+    });
+    expect((await detalhe(plan.id)).detail?.project.currentStage?.code).toBe(
+      "PLANNING",
+    );
+  });
+
+  it("duplo clique não avança duas etapas: segundo pedido com a mesma etapa é 409", async () => {
+    const plan = await novoProjeto();
+    expect((await avancar(plan.id, "BACKLOG")).status).toBe(200);
+    expect((await avancar(plan.id, "BACKLOG")).status).toBe(409);
+    expect((await detalhe(plan.id)).detail?.project.currentStage?.code).toBe(
+      "PLANNING",
+    );
+  });
+
+  it("etapa fora de ordem: 409", async () => {
+    const plan = await novoProjeto();
+    expect((await avancar(plan.id, "QA")).status).toBe(409);
+  });
+
+  it("etapa inexistente no corpo: 400", async () => {
+    const plan = await novoProjeto();
+    expect((await avancar(plan.id, "HOMOLOGACAO")).status).toBe(400);
+  });
+
+  it("colaborador não avança etapa: 403", async () => {
+    const plan = await novoProjeto();
+    sessao(COLABORADOR);
+    expect((await avancar(plan.id, "BACKLOG")).status).toBe(403);
+  });
+
+  it("projeto de outro espaço: 404", async () => {
+    const outro = await createProjectPlan(
+      {
+        name: `Projeto C2 ${randomUUID()}`,
+        startDate: new Date("2026-09-01T00:00:00.000Z"),
+        endDate: new Date("2026-10-01T00:00:00.000Z"),
+        planningMinutes: 120,
+      },
+      "MANUAL",
+      undefined,
+      "marketing",
+    );
+    planIds.push(outro.id);
+    expect((await avancar(outro.id, "BACKLOG")).status).toBe(404);
+  });
+});
+
+describe("tarefa nova já na etapa do projeto", () => {
+  it("grava a etapa quando ela é deste projeto", async () => {
+    const plan = await novoProjeto();
+    const dev = await etapaId(plan.id, "DEVELOPMENT");
+    const task = await createTask(
+      {
+        title: `Tarefa na etapa ${randomUUID()}`,
+        projectPlanId: plan.id,
+        projectPlanStageId: dev,
+      } as Parameters<typeof createTask>[0],
+      ADMIN.id,
+    );
+    taskIds.push(task.id);
+    const row = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
+    expect(row.projectPlanStageId).toBe(dev);
+  });
+
+  it("etapa de OUTRO projeto é recusada", async () => {
+    const plan = await novoProjeto();
+    const outro = await novoProjeto();
+    const etapaAlheia = await etapaId(outro.id, "DEVELOPMENT");
+    await expect(
+      createTask(
+        {
+          title: `Tarefa ${randomUUID()}`,
+          projectPlanId: plan.id,
+          projectPlanStageId: etapaAlheia,
+        } as Parameters<typeof createTask>[0],
+        ADMIN.id,
+      ),
+    ).rejects.toThrow(/Etapa inválida/);
+  });
+
+  it("etapa sem projeto é recusada", async () => {
+    const plan = await novoProjeto();
+    const dev = await etapaId(plan.id, "DEVELOPMENT");
+    await expect(
+      createTask(
+        {
+          title: `Tarefa ${randomUUID()}`,
+          projectPlanStageId: dev,
+        } as Parameters<typeof createTask>[0],
+        ADMIN.id,
+      ),
+    ).rejects.toThrow(/sem o projeto/);
+  });
+});

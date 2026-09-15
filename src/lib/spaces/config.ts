@@ -117,6 +117,11 @@ export interface SpaceConfig {
    *  padrão Task-por-ActivityTemplate de marketing (ver auditoria PR12).
    *  Default `false`/ausente — nenhum outro espaço muda de comportamento. */
   requireClientForOperationalTasks?: boolean;
+  /** Exibe a área Projetos de ProjectPlan (etapas, Beta, garantia, chamados
+   *  relacionados) em /dashboard/planejamentos. NÃO é o `showProjects` —
+   *  aquele é o Kanban de projetos de engenharia solar (model `Project`),
+   *  outro domínio. Default `false`/ausente. */
+  showProjectWorkspace?: boolean;
   /** Exibe, na tela de encerrar reunião, a ação "Gerar ações da reunião"
    *  (criar tarefas / planejamento de projeto / ambos — com atalhos de
    *  prazo, responsável e observação por item). Default `false`/ausente —
@@ -300,6 +305,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showTaskCategoryFields: false,
     showTaskDateShortcuts: true,
     showMeetingProjectPlanning: true,
+    showProjectWorkspace: true,
     showTickets: true,
     ticketsVanityPath: "/ChamadosMyfamilybrasil",
     showFiles: true,

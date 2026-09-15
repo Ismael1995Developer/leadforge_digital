@@ -184,6 +184,9 @@ interface TarefaFormProps {
    *  um texto fixo, já que o que for digitado ali seria ignorado mesmo. */
   projectPlanId?: string;
   projectPlanName?: string;
+  /** Etapa do projeto (área Projetos) — só na CRIAÇÃO e só com
+   *  `projectPlanId`; o backend valida que a etapa é desse projeto. */
+  projectPlanStageId?: string;
   /** Só admin pode lançar hora de terceiro no modal "Lançar horas". */
   isAdmin?: boolean;
   /** Cor de destaque do espaço (botões do modal de modelo de checklist). */
@@ -231,6 +234,7 @@ export function TarefaForm({
   doneStatuses,
   projectPlanId,
   projectPlanName,
+  projectPlanStageId,
   isAdmin = false,
   accent = DEFAULT_ACCENT,
   onSuccess,
@@ -463,7 +467,12 @@ export function TarefaForm({
       // lib/tarefas/validation.ts). O backend deriva projectName de
       // ProjectPlan.name de qualquer forma; o que foi digitado acima é
       // ignorado quando isto está presente.
-      ...(!isEdit && projectPlanId ? { projectPlanId } : {}),
+      ...(!isEdit && projectPlanId
+        ? {
+            projectPlanId,
+            ...(projectPlanStageId ? { projectPlanStageId } : {}),
+          }
+        : {}),
     };
 
     const schema = isEdit ? updateTaskSchema : createTaskSchema;

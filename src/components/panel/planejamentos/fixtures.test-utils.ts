@@ -97,6 +97,7 @@ export function makeDetail(
 ): ProjectWorkspaceDetailDTO {
   return {
     project: makeCard(),
+    originTicket: null,
     stages: makeStages("BETA"),
     unstaged: {
       plannedTaskCount: 0,

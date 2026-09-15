@@ -29,6 +29,7 @@ import { GET, POST } from "./route";
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "myfamily";
+const ADMIN = { id: "reunioes-route-admin", role: "admin" };
 const COLABORADOR = {
   id: "reunioes-route-colab",
   role: "colaborador",
@@ -114,7 +115,7 @@ async function reuniao(
 beforeEach(() => {
   vi.mocked(getActiveSpaceId).mockResolvedValue(SPACE);
   vi.mocked(getActiveSpace).mockResolvedValue(getSpace(SPACE));
-  sessao(COLABORADOR);
+  sessao(ADMIN);
 });
 
 afterEach(async () => {
@@ -130,6 +131,31 @@ afterEach(async () => {
 });
 
 describe("reuniões do projeto", () => {
+  it("colaborador do espaço não vincula nem lista candidatas (403), e nada muda", async () => {
+    const plan = await projeto();
+    const m = await reuniao();
+    sessao(COLABORADOR);
+
+    expect((await vincular(plan.id, { meetingId: m.id })).status).toBe(403);
+    expect((await candidatas(plan.id)).res.status).toBe(403);
+    const row = await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } });
+    expect(row.projectPlanId).toBeNull();
+  });
+
+  it("colaborador continua vendo as reuniões no detalhe do projeto", async () => {
+    const plan = await projeto();
+    const m = await reuniao({ projectPlanId: plan.id });
+    sessao(COLABORADOR);
+
+    const res = await detailGET(
+      new NextRequest(`http://localhost/api/painel/planejamentos/${plan.id}`),
+      params(plan.id),
+    );
+    expect(res.status).toBe(200);
+    const { detail } = await res.json();
+    expect(detail.meetings.map((x: { id: string }) => x.id)).toContain(m.id);
+  });
+
   it("sem sessão: 401", async () => {
     sessao(null);
     const plan = await projeto();

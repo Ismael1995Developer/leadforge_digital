@@ -4,14 +4,16 @@
  * GET  Reuniões do espaço ainda sem projeto (candidatas a vínculo).
  * POST Vincula uma reunião EXISTENTE ao projeto: `{ meetingId }`.
  *
- * Autenticado: reunião não decide cobrança nem etapa, e é o mesmo acesso de
- * quem conduz reuniões no espaço. Projeto e reunião são revalidados no
- * tenant/espaço do contexto; a criação de projeto a partir de reunião segue
- * no encerramento da reunião, sem mudança.
+ * Admin (GET e POST): vincular muda a estrutura e o histórico do projeto —
+ * a mesma régua de criar projeto e avançar etapa. O modelo atual só tem admin
+ * × colaborador, e nada nele pede que colaborador edite a estrutura do
+ * projeto; ver as reuniões continua aberto a quem vê o detalhe. Projeto e
+ * reunião são revalidados no tenant/espaço do contexto; a criação de projeto
+ * a partir de reunião segue no encerramento da reunião, sem mudança.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { linkMeetingSchema } from "@/lib/planejamentos/validation";
 import {
@@ -26,7 +28,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    await requireAdmin();
     const { id } = await params;
     const meetings = await listLinkableMeetings(id);
     return NextResponse.json({ meetings });
@@ -37,7 +39,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
 
 export async function POST(req: NextRequest, { params }: Params) {
   try {
-    const me = await requireAuth();
+    const me = await requireAdmin();
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const parsed = linkMeetingSchema.safeParse(body);

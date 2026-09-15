@@ -256,6 +256,12 @@ export interface CreateProjectPlanInput {
   planningMinutes?: number | null;
   /** Reserva de correção do Beta (minutos). Ausente = default. */
   betaReserveMinutes?: number | null;
+  /**
+   * Chamado que ORIGINOU o projeto (origin TICKET). Gravado no MESMO insert
+   * do projeto e das etapas: nunca existe projeto de chamado sem a origem.
+   * Quem chama valida o chamado no tenant/espaço antes.
+   */
+  originTicketId?: string | null;
 }
 
 /**
@@ -296,6 +302,7 @@ export async function createProjectPlan(
       tenantId,
       space,
       origin,
+      originTicketId: input.originTicketId ?? null,
       name: input.name,
       objective: input.objective ?? null,
       complexity: input.complexity ?? null,

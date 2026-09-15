@@ -57,6 +57,24 @@ export function TicketsView({
   const [publicUrl, setPublicUrl] = useState("");
   const [copied, setCopied] = useState(false);
 
+  // Link direto (?ticketId=...) — ex.: "Abrir chamado" na origem de um
+  // projeto. Busca pela rota de detalhe, que escopa tenant/espaço no
+  // servidor: id de outro espaço simplesmente não abre nada.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("ticketId");
+    if (!id) return;
+    let active = true;
+    fetch(`/api/painel/tickets/${encodeURIComponent(id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (active && j?.ticket) setSelected(j.ticket);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Absoluta só na hora de exibir/copiar, a partir do domínio que a pessoa
   // está usando — assim o link copiado nunca aponta pro domínio errado.
   useEffect(() => {

@@ -244,3 +244,54 @@ describe("ProjetoTicketsTab", () => {
     expect(screen.getByText("Horas complementares necessárias")).toBeVisible();
   });
 });
+
+describe("ProjetoDetalheView — C2.1", () => {
+  it("origem do projeto: chamado com link para abrir", async () => {
+    fetchMock.mockReturnValue(
+      respond({
+        detail: makeDetail({
+          originTicket: {
+            id: "ticket-7",
+            code: "MF-0007",
+            subject: "Pedido de integração",
+          },
+        }),
+      }),
+    );
+    renderView();
+    await screen.findByRole("heading", { name: "Integração B2B/B2C" });
+    expect(screen.getByText(/Origem: Chamado/)).toHaveTextContent(
+      "Origem: Chamado MF-0007 — Pedido de integração",
+    );
+    expect(screen.getByRole("link", { name: /Abrir chamado/ })).toHaveAttribute(
+      "href",
+      "/dashboard/tickets?ticketId=ticket-7",
+    );
+  });
+
+  it("projeto sem chamado de origem não mostra a linha de origem", async () => {
+    fetchMock.mockReturnValue(respond({ detail: makeDetail() }));
+    renderView();
+    await screen.findByRole("heading", { name: "Integração B2B/B2C" });
+    expect(screen.queryByText(/Origem: Chamado/)).toBeNull();
+  });
+
+  it("colaborador vê reuniões, mas não o vínculo de reunião", async () => {
+    fetchMock.mockReturnValue(respond({ detail: makeDetail() }));
+    renderView(false);
+    await screen.findByRole("heading", { name: "Integração B2B/B2C" });
+    expect(screen.getByRole("region", { name: "Reuniões" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Vincular reunião existente/ }),
+    ).toBeNull();
+  });
+
+  it("admin vê o vínculo de reunião", async () => {
+    fetchMock.mockReturnValue(respond({ detail: makeDetail() }));
+    renderView(true);
+    await screen.findByRole("heading", { name: "Integração B2B/B2C" });
+    expect(
+      screen.getByRole("button", { name: /Vincular reunião existente/ }),
+    ).toBeVisible();
+  });
+});

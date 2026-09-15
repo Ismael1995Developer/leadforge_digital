@@ -22,10 +22,13 @@ export function ProjetoReunioes({
   projectId,
   meetings,
   onLinked,
+  canLink,
 }: {
   projectId: string;
   meetings: ProjectMeetingRowDTO[];
   onLinked: () => void;
+  /** Vincular muda a estrutura do projeto: admin (a rota também exige). */
+  canLink: boolean;
 }) {
   const [candidates, setCandidates] = useState<LinkableMeetingDTO[] | null>(
     null,
@@ -92,7 +95,7 @@ export function ProjetoReunioes({
           <Presentation className="h-4 w-4" aria-hidden />
           Reuniões
         </h3>
-        {!open && (
+        {canLink && !open && (
           <button
             type="button"
             onClick={openPicker}

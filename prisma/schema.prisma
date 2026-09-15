@@ -2981,7 +2981,12 @@ model Ticket {
   /// navegador público. `SetNull` no delete: apagar o projeto não pode apagar
   /// o chamado, que é atendimento já prestado.
   projectPlanId String?
-  projectPlan   ProjectPlan? @relation(fields: [projectPlanId], references: [id], onDelete: SetNull)
+  projectPlan   ProjectPlan? @relation("TicketCorrectionProject", fields: [projectPlanId], references: [id], onDelete: SetNull)
+
+  /// Projeto que ESTE chamado originou ("Criar projeto a partir deste
+  /// chamado"). Não é correção: não tem etapa, bug/melhoria nem efeito em
+  /// cobrança. Lado inverso de `ProjectPlan.originTicketId`.
+  originatedProjectPlan ProjectPlan? @relation("ProjectPlanOriginTicket")
 
   projectLinkState        TicketProjectLinkState @default(NONE)
   /// Quando o solicitante indicou relação com projeto (texto livre no form).
@@ -3692,6 +3697,13 @@ model ProjectPlan {
   /// correto para 100% das linhas antigas. Os caminhos de criação novos
   /// passam a origem explicitamente.
   origin                  ProjectPlanOrigin  @default(MEETING)
+  /// Chamado que ORIGINOU o projeto (origin = TICKET). Distinto dos chamados
+  /// de CORREÇÃO (`tickets`): este vínculo vale em qualquer etapa, inclusive
+  /// BACKLOG, e nunca classifica bug/melhoria nem mexe em faturabilidade.
+  /// `@unique`: um chamado origina no máximo um projeto — é também o que
+  /// impede o duplo clique de criar dois projetos do mesmo chamado.
+  originTicketId          String?            @unique
+  originTicket            Ticket?            @relation("ProjectPlanOriginTicket", fields: [originTicketId], references: [id], onDelete: SetNull)
   name                    String
   /// Objetivo/observação livre — preenchido na criação manual.
   objective               String?
@@ -3735,7 +3747,7 @@ model ProjectPlan {
   meetings Meeting[]
   /// Chamados relacionados (correções no Beta, garantia, melhorias). NÃO são
   /// tarefas planejadas: não entram no progresso nem no baseline do projeto.
-  tickets  Ticket[]
+  tickets  Ticket[]           @relation("TicketCorrectionProject")
 
   @@index([tenantId, space])
   @@index([tenantId, space, status])

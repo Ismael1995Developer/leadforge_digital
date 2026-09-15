@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { PanelPage } from "@/components/panel/PanelPage";
 import { Modal } from "@/components/panel/Modal";
 import { TarefaForm } from "@/components/panel/tarefas/TarefaForm";
@@ -68,9 +68,11 @@ function Kpi({
 export function ProjetoVisaoGeral({
   detail,
   onMeetingsChanged,
+  isAdmin = false,
 }: {
   detail: ProjectWorkspaceDetailDTO;
   onMeetingsChanged?: () => void;
+  isAdmin?: boolean;
 }) {
   const p = detail.project;
   return (
@@ -122,6 +124,7 @@ export function ProjetoVisaoGeral({
         projectId={p.id}
         meetings={detail.meetings}
         onLinked={() => onMeetingsChanged?.()}
+        canLink={isAdmin}
       />
 
       {p.objective && (
@@ -285,6 +288,27 @@ export function ProjetoDetalheView({
                 {p.currentStage?.label ?? "Sem etapas"}
               </span>
             </div>
+            {/* Rastreabilidade de ORIGEM — não é vínculo de correção. */}
+            {detail.originTicket && (
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-navy-100/60">
+                <span>
+                  Origem: Chamado{" "}
+                  <strong className="font-mono text-white">
+                    {detail.originTicket.code}
+                  </strong>
+                  {detail.originTicket.subject
+                    ? ` — ${detail.originTicket.subject}`
+                    : ""}
+                </span>
+                <Link
+                  href={`/dashboard/tickets?ticketId=${detail.originTicket.id}`}
+                  className="inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200"
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                  Abrir chamado
+                </Link>
+              </p>
+            )}
           </div>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
             <div>
@@ -352,7 +376,11 @@ export function ProjetoDetalheView({
 
       <div role="tabpanel" id={`painel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === "visao-geral" && (
-          <ProjetoVisaoGeral detail={detail} onMeetingsChanged={load} />
+          <ProjetoVisaoGeral
+            detail={detail}
+            onMeetingsChanged={load}
+            isAdmin={isAdmin}
+          />
         )}
         {tab === "etapas" && (
           <EtapasTimeline

@@ -234,12 +234,15 @@ export function VinculoProjetoBlock({
   isAdmin,
   onDecided,
   onCreateProject,
+  canCreateProject = true,
 }: {
   ticket: TicketDTO;
   isAdmin: boolean;
   onDecided: (ticket: TicketDTO) => void;
   /** Abre "Criar projeto a partir deste chamado" (admin). */
   onCreateProject: () => void;
+  /** `false` quando o chamado já originou um projeto (um por chamado). */
+  canCreateProject?: boolean;
 }) {
   // Mesma regra que trava a triagem no backend — nunca uma segunda versão.
   const pending = projectLinkBlocksTriage(ticket);
@@ -315,16 +318,18 @@ export function VinculoProjetoBlock({
         </div>
       )}
 
-      {isAdmin && ticket.projectLinkState !== "APPROVED" && (
-        <button
-          type="button"
-          onClick={onCreateProject}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 hover:bg-white/5"
-        >
-          <FolderKanban className="h-3.5 w-3.5" aria-hidden />
-          Criar projeto a partir deste chamado
-        </button>
-      )}
+      {isAdmin &&
+        canCreateProject &&
+        ticket.projectLinkState !== "APPROVED" && (
+          <button
+            type="button"
+            onClick={onCreateProject}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 hover:bg-white/5"
+          >
+            <FolderKanban className="h-3.5 w-3.5" aria-hidden />
+            Criar projeto a partir deste chamado
+          </button>
+        )}
     </div>
   );
 }

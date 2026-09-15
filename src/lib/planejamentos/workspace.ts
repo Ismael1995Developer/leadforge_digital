@@ -189,18 +189,53 @@ export function stageExecutedSeconds(
   );
 }
 
+/**
+ * Fontes de horas REAIS que compõem o total do projeto. São conjuntos
+ * disjuntos por construção: tarefa planejada tem `ticketId` nulo, e a tarefa
+ * de um chamado só entra em `betaBugSeconds` se o chamado é BUG vinculado no
+ * Beta.
+ */
+export interface ProjectExecutedSources {
+  /** Tarefas planejadas de todas as etapas + sem etapa. */
+  plannedTaskSeconds: number;
+  /** Bugs vinculados no Beta = consumo da reserva. */
+  betaBugSeconds: number;
+}
+
+/**
+ * TOTAL executado do projeto — ponto ÚNICO desta soma.
+ *
+ * Soma FONTES, nunca linhas de tela. A linha Beta da aba Horas (reserva ×
+ * consumo) e a ocorrência "Bugs Beta" são duas VISÕES das mesmas horas;
+ * somar as duas contaria o mesmo lançamento duas vezes. Aqui cada fonte entra
+ * uma vez: trabalho planejado + consumo da reserva do Beta (orçamento
+ * aprovado). Melhorias (faturáveis à parte) e bugs de garantia ficam fora do
+ * total e aparecem só como ocorrências.
+ */
+export function projectExecutedSeconds(
+  sources: ProjectExecutedSources,
+): number {
+  return sources.plannedTaskSeconds + sources.betaBugSeconds;
+}
+
 export function projectPlannedHours(input: {
   stages: readonly StageWorkloadDTO[];
   unstaged: UnstagedWorkloadDTO;
   betaBugTrackedSeconds: number;
 }): { estimatedMinutes: number; executedSeconds: number } {
   let estimatedMinutes = input.unstaged.plannedTaskEstimatedMinutes;
-  let executedSeconds = input.unstaged.plannedTaskTrackedSeconds;
+  let plannedTaskSeconds = input.unstaged.plannedTaskTrackedSeconds;
   for (const stage of input.stages) {
     estimatedMinutes += stageBaselineMinutes(stage);
-    executedSeconds += stageExecutedSeconds(stage, input.betaBugTrackedSeconds);
+    plannedTaskSeconds += stage.plannedTaskTrackedSeconds;
   }
-  return { estimatedMinutes, executedSeconds };
+  return {
+    estimatedMinutes,
+    executedSeconds: projectExecutedSeconds({
+      plannedTaskSeconds,
+      betaBugSeconds: input.betaBugTrackedSeconds,
+    }),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -362,6 +397,8 @@ export interface ProjectMeetingRowDTO {
 
 export interface ProjectWorkspaceDetailDTO {
   project: ProjectCardDTO;
+  /** Chamado que ORIGINOU o projeto — rastreabilidade, não correção. */
+  originTicket: { id: string; code: string; subject: string | null } | null;
   stages: StageWorkloadDTO[];
   unstaged: UnstagedWorkloadDTO;
   occurrenceHours: ProjectOccurrenceHoursDTO;

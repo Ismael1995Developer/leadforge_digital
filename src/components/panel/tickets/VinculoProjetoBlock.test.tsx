@@ -209,4 +209,22 @@ describe("VinculoProjetoBlock", () => {
     );
     expect(onCreateProject).toHaveBeenCalled();
   });
+
+  it("chamado que já originou projeto não oferece criar outro", () => {
+    fetchMock.mockReturnValue(respond({ projects: [] }));
+    render(
+      <VinculoProjetoBlock
+        ticket={ticket()}
+        isAdmin
+        onDecided={() => {}}
+        onCreateProject={() => {}}
+        canCreateProject={false}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: /Criar projeto a partir deste chamado/,
+      }),
+    ).toBeNull();
+  });
 });

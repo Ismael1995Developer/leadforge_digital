@@ -36,15 +36,13 @@ export function TicketsView({
   space,
   isAdmin,
   publicPath,
-  customPublicUrl,
 }: {
   space: SpaceConfig;
   isAdmin: boolean;
+  /** Caminho público do formulário neste domínio — o comercial do espaço
+   *  (ex.: /ChamadosMyfamilybrasil) ou a rota canônica. `null` = abertura
+   *  pública desabilitada para o espaço. */
   publicPath: string | null;
-  /** URL absoluta do domínio white-label (chamados.myfamilybrasil.com.br,
-   *  por ex.) quando o espaço tem um configurado — sempre preferida sobre a
-   *  rota interna do LeadForge, que continua como fallback. */
-  customPublicUrl: string | null;
 }) {
   const cfg = getTicketForm(space.id);
   const [tickets, setTickets] = useState<TicketDTO[]>([]);
@@ -59,13 +57,11 @@ export function TicketsView({
   const [publicUrl, setPublicUrl] = useState("");
   const [copied, setCopied] = useState(false);
 
+  // Absoluta só na hora de exibir/copiar, a partir do domínio que a pessoa
+  // está usando — assim o link copiado nunca aponta pro domínio errado.
   useEffect(() => {
-    if (customPublicUrl) {
-      setPublicUrl(customPublicUrl);
-    } else if (publicPath) {
-      setPublicUrl(`${window.location.origin}${publicPath}`);
-    }
-  }, [customPublicUrl, publicPath]);
+    if (publicPath) setPublicUrl(`${window.location.origin}${publicPath}`);
+  }, [publicPath]);
 
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
@@ -126,18 +122,12 @@ export function TicketsView({
         </div>
       </div>
 
-      {/* Link público de abertura — domínio próprio (white-label) quando
-          configurado, senão a rota interna do LeadForge. */}
+      {/* Link público de abertura — sempre no domínio do LeadForge. */}
       {publicPath && (
         <div className="mb-5 rounded-xl border border-white/10 bg-white/5 p-3">
           <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
             <Link2 className="h-3.5 w-3.5" />
             Link público de abertura
-            {customPublicUrl && (
-              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-emerald-300">
-                domínio próprio
-              </span>
-            )}
           </p>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input

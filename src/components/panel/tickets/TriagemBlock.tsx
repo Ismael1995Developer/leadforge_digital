@@ -133,9 +133,16 @@ function Resumo({ ticket }: { ticket: TicketDTO }) {
 export function TriagemBlock({
   ticket,
   onTriaged,
+  canTriage,
 }: {
   ticket: TicketDTO;
   onTriaged: () => void;
+  /**
+   * Só administrador conclui triagem (a rota exige `requireAdmin`). Esconder
+   * o formulário não é o controle de acesso — é para o colaborador não ver
+   * um formulário que o servidor recusaria.
+   */
+  canTriage: boolean;
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,10 +177,24 @@ export function TriagemBlock({
       .finally(() => setLoading(false));
   }, [ticket.id]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    // Sem permissão não há prévia a buscar: a rota devolveria 403.
+    if (canTriage) load();
+  }, [load, canTriage]);
 
   if (ticket.triageState !== "PENDING_TRIAGE") {
     return <Resumo ticket={ticket} />;
+  }
+
+  if (!canTriage) {
+    return (
+      <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+        <p className="text-sm text-navy-100/60">
+          Triagem pendente. Estimativa e cobrança são definidas por um
+          administrador.
+        </p>
+      </div>
+    );
   }
 
   if (loading) {

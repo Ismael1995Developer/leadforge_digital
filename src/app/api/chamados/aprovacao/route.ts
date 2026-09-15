@@ -65,7 +65,9 @@ export async function POST(req: NextRequest) {
           ? "Esta solicitação já foi respondida."
           : result.outcome === "EXPIRED"
             ? "Este link expirou. Fale com a equipe para receber um novo."
-            : "Link inválido ou já respondido.";
+            : result.outcome === "SUPERSEDED"
+              ? "Esta solicitação de aprovação não está mais ativa."
+              : "Link inválido ou já respondido.";
       return NextResponse.json({ error: message }, { status: 409 });
     }
 

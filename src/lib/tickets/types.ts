@@ -129,7 +129,11 @@ export interface TicketDTO {
   estimatedMinutes: number | null;
   /** Valor/hora congelado na triagem. Mudar a taxa não repreça este chamado. */
   hourlyRateCentsSnapshot: number | null;
+  /** SNAPSHOT da triagem — fica gravado mesmo se o chamado deixar de ser
+   *  faturável. Para "quanto é devido hoje", use `billableAmountCents`. */
   estimatedAmountCents: number | null;
+  /** Valor devido hoje: só existe com `billingKind = BILLABLE`. */
+  billableAmountCents: number | null;
   /** `null` = ainda não classificado — nunca "cortesia por omissão". */
   billable: boolean | null;
   billingReason: string | null;

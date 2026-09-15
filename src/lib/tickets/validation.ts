@@ -66,6 +66,12 @@ export const publicTicketSchema = z.object({
    */
   projectReference: optStr(160),
 
+  /**
+   * A pessoa marcou "relacionado a um projeto?", mesmo sem saber o nome.
+   * Vira apenas PEDIDO de vínculo (REQUESTED): quem decide é a equipe.
+   */
+  relatedToProject: z.boolean().optional(),
+
   // anti-bot (Cloudflare Turnstile) — opcional aqui de propósito: quem exige
   // é o servidor, e só quando TURNSTILE_SECRET_KEY existe (ver lib/turnstile).
   // Tornar obrigatório no schema quebraria o ambiente local/test, onde o
@@ -114,6 +120,40 @@ export const triageTicketSchema = z.object({
 });
 
 export type TriageTicketInput = z.infer<typeof triageTicketSchema>;
+
+/**
+ * Decisão do responsável sobre o vínculo do chamado com um projeto.
+ *
+ * Só INTENÇÃO administrativa: qual projeto, aprovar ou rejeitar, bug ou
+ * melhoria e o motivo. Faturabilidade nunca vem daqui — é derivada no
+ * service a partir da etapa do projeto. `.strict()` RECUSA quem mandar
+ * `billable`/`billingKind` junto, em vez de ignorar em silêncio: um cliente
+ * que tenta decidir cobrança precisa ouvir um "não", não um "ok".
+ */
+export const projectLinkDecisionSchema = z.discriminatedUnion("decision", [
+  z
+    .object({
+      decision: z.literal("APPROVE"),
+      projectPlanId: z.string().trim().min(1).max(64),
+      workKind: z.enum(["BUG", "IMPROVEMENT"]),
+      reason: optStr(400),
+    })
+    .strict(),
+  z
+    .object({
+      decision: z.literal("REJECT"),
+      reason: z
+        .string()
+        .trim()
+        .min(3, "Informe por que o vínculo foi rejeitado.")
+        .max(400),
+    })
+    .strict(),
+]);
+
+export type ProjectLinkDecisionInput = z.infer<
+  typeof projectLinkDecisionSchema
+>;
 
 /** Decisão do solicitante vinda do link do e-mail. */
 export const clientDecisionSchema = z.object({

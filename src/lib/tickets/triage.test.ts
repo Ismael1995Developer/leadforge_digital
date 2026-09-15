@@ -226,22 +226,63 @@ describe("liberação de execução", () => {
     ["PENDING_TRIAGE", false],
     ["AWAITING_CLIENT_APPROVAL", false],
     ["REJECTED", false],
-  ] as const)("%s → execução liberada: %s", (triageState, allowed) => {
-    expect(isExecutionAllowed({ triageState })).toBe(allowed);
-  });
+  ] as const)(
+    "%s faturável → execução liberada: %s",
+    (triageState, allowed) => {
+      expect(isExecutionAllowed({ triageState, billingKind: "BILLABLE" })).toBe(
+        allowed,
+      );
+    },
+  );
 
   it.each([
     ["PENDING_TRIAGE", "triagem"],
     ["AWAITING_CLIENT_APPROVAL", "aprovação"],
     ["REJECTED", "recusou"],
   ] as const)("%s explica o motivo do bloqueio", (triageState, trecho) => {
-    const reason = executionBlockReason({ triageState, code: "MF-0001" });
+    const reason = executionBlockReason({
+      triageState,
+      billingKind: "BILLABLE",
+      code: "MF-0001",
+    });
     expect(reason).toContain(trecho);
     expect(reason).toContain("MF-0001");
   });
 
   it("estado liberado não produz motivo de bloqueio", () => {
-    expect(executionBlockReason({ triageState: "READY" })).toBeNull();
-    expect(executionBlockReason({ triageState: "APPROVED" })).toBeNull();
+    for (const triageState of ["READY", "APPROVED"] as const) {
+      expect(
+        executionBlockReason({ triageState, billingKind: "BILLABLE" }),
+      ).toBeNull();
+    }
+  });
+
+  it.each([
+    ["REJECTED", "NON_BILLABLE_PROJECT"],
+    ["REJECTED", "NON_BILLABLE_WARRANTY"],
+    ["AWAITING_CLIENT_APPROVAL", "NON_BILLABLE_PROJECT"],
+    ["AWAITING_CLIENT_APPROVAL", "NON_BILLABLE_WARRANTY"],
+  ] as const)(
+    "%s deixa de travar quando a cobrança acabou (%s)",
+    (triageState, billingKind) => {
+      expect(isExecutionAllowed({ triageState, billingKind })).toBe(true);
+    },
+  );
+
+  it("recusa de chamado ainda faturável (ou cortesia da triagem) continua travando", () => {
+    for (const billingKind of ["BILLABLE", "NON_BILLABLE_OTHER"] as const) {
+      expect(isExecutionAllowed({ triageState: "REJECTED", billingKind })).toBe(
+        false,
+      );
+    }
+  });
+
+  it("triagem pendente trava mesmo com gratuidade de projeto — sem ela não há estimativa", () => {
+    expect(
+      isExecutionAllowed({
+        triageState: "PENDING_TRIAGE",
+        billingKind: "NON_BILLABLE_PROJECT",
+      }),
+    ).toBe(false);
   });
 });

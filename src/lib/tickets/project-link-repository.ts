@@ -23,8 +23,14 @@ import {
   billingFieldsFor,
   checkBugAgainstReserve,
   classifyTicketBilling,
+  isProjectCoveredBilling,
   type BetaReserve,
 } from "./project-link";
+import {
+  supersedeAnsweredApprovalTokens,
+  supersedeOpenApprovalTokens,
+} from "./approval";
+import { isExecutionAllowed } from "./triage";
 import { betaReserveForProject, toTicketDTO } from "./repository";
 import type { TicketDTO } from "./types";
 
@@ -106,11 +112,36 @@ export interface DecideProjectLinkInput {
   reason?: string | null;
 }
 
+/**
+ * Pedido de aprovação financeira que o vínculo tornou obsoleto. Carrega o
+ * que havia sido pedido para a trilha — o chamado continua com o snapshot,
+ * mas deixa de tratá-lo como devido.
+ */
+export interface SupersededApprovalDTO {
+  /** Valor que havia sido pedido ao solicitante. Histórico, não é devido. */
+  estimatedAmountCents: number | null;
+  /** Quando a triagem emitiu o pedido. */
+  approvalRequestedAt: string | null;
+  /** Links sem resposta que deixaram de decidir. */
+  supersededTokens: number;
+  /** Respostas já dadas que deixaram de ser aplicáveis (continuam gravadas). */
+  supersededAnsweredTokens: number;
+  /**
+   * O que o solicitante respondeu, PRESERVADO — `null` se não respondeu.
+   * Uma recusa continua recusa: só deixou de travar a execução.
+   */
+  clientDecision: "APPROVED" | "REJECTED" | null;
+  /** A Task saiu de um bloqueio causado pela cobrança. */
+  executionReleased: boolean;
+}
+
 export interface DecideProjectLinkResult {
   ticket: TicketDTO;
   /** Saldo da reserva do Beta depois desta decisão, quando aplicável. */
   reserve: BetaReserve | null;
   overflowMinutes: number;
+  /** Presente quando a decisão superou um pedido de aprovação. */
+  supersededApproval: SupersededApprovalDTO | null;
 }
 
 /**
@@ -121,7 +152,9 @@ export interface DecideProjectLinkResult {
  * tela administrativa, mas select não é controle de segurança — quem garante
  * que aquele projeto aceita correção é esta função.
  *
- * Aprovar reclassifica a faturabilidade por `classifyTicketBilling`.
+ * Aprovar reclassifica a faturabilidade por `classifyTicketBilling`. Se a
+ * nova classificação for gratuidade de projeto e o chamado já esperava aval
+ * financeiro do solicitante, o pedido é superado (ver abaixo).
  * Rejeitar não apaga nada: guarda a decisão e o motivo, e o chamado volta a
  * valer pela decisão da triagem.
  */
@@ -134,6 +167,12 @@ export async function decideTicketProjectLink(
   const now = new Date();
 
   return prisma.$transaction(async (tx) => {
+    // MESMO lock da triagem: vínculo e triagem mexem na faturabilidade e na
+    // exposição do espaço. Sem ele, uma triagem concorrente leria o chamado
+    // antes do vínculo e emitiria um pedido de aprovação logo depois de o
+    // chamado ter virado gratuito.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-exposure:${tenantId}:${space}`})::bigint)`;
+
     const ticket = await tx.ticket.findFirst({
       where: { id: input.ticketId, tenantId, space, deletedAt: null },
     });
@@ -160,6 +199,7 @@ export async function decideTicketProjectLink(
         ticket: toTicketDTO(updated),
         reserve: null,
         overflowMinutes: 0,
+        supersededApproval: null,
       };
     }
 
@@ -237,6 +277,37 @@ export async function decideTicketProjectLink(
           })
         : { complementaryHoursRequired: false, overflowMinutes: 0 };
 
+    // Ordem inversa (dado antigo ou corrida): o chamado já foi triado e
+    // espera o aval do solicitante para uma cobrança que este vínculo acaba
+    // de tornar gratuita. O pedido cai AQUI — nunca sobra um link capaz de
+    // aprovar cobrança que não existe mais. Tokens antes do chamado: mesma
+    // ordem de locks do consumo do link.
+    const coveredByProject = isProjectCoveredBilling(billingKind);
+    let supersededTokens = 0;
+    let supersededAnsweredTokens = 0;
+    if (coveredByProject) {
+      supersededTokens = await supersedeOpenApprovalTokens(tx, {
+        ticketId: ticket.id,
+        reason: "PROJECT_LINK_NON_BILLABLE",
+        now,
+      });
+      // Resposta JÁ DADA (aprovou ou recusou) fica gravada como foi — só
+      // deixa de ser aplicável, porque a cobrança a que respondia acabou.
+      supersededAnsweredTokens = await supersedeAnsweredApprovalTokens(tx, {
+        ticketId: ticket.id,
+        reason: "PROJECT_LINK_NON_BILLABLE",
+        now,
+      });
+      // Sem resposta ainda: sai da espera. Condicional no WHERE: se o
+      // solicitante respondeu nesse meio-tempo, a resposta é preservada.
+      // Recusa NÃO vira READY — `triageState` é o registro do que ele
+      // respondeu; quem deixa de travar é a regra de execução.
+      await tx.ticket.updateMany({
+        where: { id: ticket.id, triageState: "AWAITING_CLIENT_APPROVAL" },
+        data: { triageState: "READY", requiresClientApproval: false },
+      });
+    }
+
     const updated = await tx.ticket.update({
       where: { id: ticket.id },
       data: {
@@ -252,10 +323,36 @@ export async function decideTicketProjectLink(
       },
     });
 
+    // Liberação derivada da MESMA regra que trava a Task, antes e depois —
+    // nunca uma segunda versão da condição.
+    const executionReleased =
+      !isExecutionAllowed(ticket) && isExecutionAllowed(updated);
+    const supersededApproval: SupersededApprovalDTO | null =
+      coveredByProject &&
+      (supersededTokens > 0 ||
+        supersededAnsweredTokens > 0 ||
+        executionReleased)
+        ? {
+            estimatedAmountCents: ticket.estimatedAmountCents,
+            approvalRequestedAt: ticket.triagedAt
+              ? ticket.triagedAt.toISOString()
+              : null,
+            supersededTokens,
+            supersededAnsweredTokens,
+            clientDecision:
+              updated.triageState === "APPROVED" ||
+              updated.triageState === "REJECTED"
+                ? updated.triageState
+                : null,
+            executionReleased,
+          }
+        : null;
+
     return {
       ticket: toTicketDTO(updated),
       reserve,
       overflowMinutes: overflow.overflowMinutes,
+      supersededApproval,
     };
   });
 }

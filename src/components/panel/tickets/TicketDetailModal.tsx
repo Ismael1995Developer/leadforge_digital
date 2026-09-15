@@ -201,7 +201,11 @@ export function TicketDetailModal({
 
         {/* Triagem — primeiro bloco de propósito: é a decisão que trava ou
             libera todo o resto, inclusive a execução da Task vinculada. */}
-        <TriagemBlock ticket={ticket} onTriaged={onChanged} />
+        <TriagemBlock
+          ticket={ticket}
+          onTriaged={onChanged}
+          canTriage={isAdmin}
+        />
 
         {/* Dados do solicitante */}
         <div className="grid gap-2 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">

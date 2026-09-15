@@ -65,6 +65,16 @@ export default async function AprovacaoPage({
       />
     );
   }
+  if (lookup.state === "SUPERSEDED") {
+    // A cobrança deixou de existir (ex.: a equipe reconheceu uma correção
+    // coberta pelo projeto). Nada a aprovar — e nada que o link ainda faça.
+    return (
+      <Aviso
+        titulo="Esta solicitação de aprovação não está mais ativa"
+        texto="Não é preciso fazer nada. Se tiver dúvida sobre o atendimento, fale com a nossa equipe."
+      />
+    );
+  }
   if (lookup.state === "EXPIRED") {
     return (
       <Aviso

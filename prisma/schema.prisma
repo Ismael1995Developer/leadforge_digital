@@ -2943,6 +2943,9 @@ model Ticket {
   /// depois não repreça chamado antigo.
   hourlyRateCentsSnapshot Int?
   /// estimatedMinutes × hourlyRateCentsSnapshot ÷ 60, arredondado ao centavo.
+  /// SNAPSHOT da triagem: continua gravado mesmo se o chamado deixar de ser
+  /// faturável depois (ex.: vínculo com projeto). Valor DEVIDO hoje só existe
+  /// com `billingKind = BILLABLE` — ver `billableAmountCents` (project-link.ts).
   estimatedAmountCents    Int?
 
   /// PROJEÇÃO de `billingKind`, mantida por um único caminho de código.
@@ -3043,12 +3046,25 @@ model TicketApprovalToken {
   expiresAt DateTime
   usedAt    DateTime?
 
+  /// Solicitação SUPERADA — a cobrança a que ela se referia deixou de existir.
+  /// Sem `usedAt`: o link deixa de decidir sem ninguém ter respondido. Com
+  /// `usedAt`: a resposta dada continua gravada como foi (recusa não vira
+  /// aprovação), só deixa de ser aplicável. Nunca apagar a linha: ela é a
+  /// prova de que a cobrança chegou a ser pedida.
+  supersededAt     DateTime?
+  supersededReason TicketApprovalSupersededReason?
+
   createdById String?
   createdAt   DateTime @default(now())
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 
   @@index([ticketId])
+}
+
+/// Por que uma solicitação de aprovação deixou de valer sem resposta.
+enum TicketApprovalSupersededReason {
+  PROJECT_LINK_NON_BILLABLE // vínculo aprovado tornou o chamado gratuito (bug de Beta/garantia)
 }
 
 enum TicketStatus {
@@ -3099,9 +3115,9 @@ enum TicketProjectLinkState {
 enum TicketTriageState {
   PENDING_TRIAGE // recém-aberto: ninguém analisou ainda; execução travada
   READY // triado abaixo do limite — execução liberada, sem aprovação externa
-  AWAITING_CLIENT_APPROVAL // triado acima do limite — travado até o solicitante responder
+  AWAITING_CLIENT_APPROVAL // triado acima do limite — travado até o solicitante responder (ou a cobrança deixar de existir)
   APPROVED // solicitante aprovou — execução liberada
-  REJECTED // solicitante recusou — execução permanece travada
+  REJECTED // solicitante recusou — travado enquanto houver cobrança; a recusa é histórico e nunca é reescrita
 }
 
 // ---------- ARQUIVOS / RELATÓRIOS ARQUIVADOS (retenção) ----------

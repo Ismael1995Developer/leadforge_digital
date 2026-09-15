@@ -115,7 +115,11 @@ export type CommercialEventType =
   | "ticket.triaged"
   | "ticket.approval_requested"
   | "ticket.client_approved"
-  | "ticket.client_rejected";
+  | "ticket.client_rejected"
+  // Fase C1.2 — decisão do vínculo com projeto e a superação de um pedido
+  // de aprovação que o vínculo tornou obsoleto (o valor antigo fica aqui).
+  | "ticket.project_link_decided"
+  | "ticket.approval_superseded";
 
 export interface CommercialEventInput {
   tenantId?: string;

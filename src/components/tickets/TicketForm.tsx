@@ -206,6 +206,9 @@ export function TicketForm({
           hasProject && projectReference.trim()
             ? projectReference.trim()
             : undefined,
+        // Marcou "relacionado a projeto" mesmo sem saber o nome: a equipe
+        // precisa analisar o vínculo antes de triar.
+        relatedToProject: hasProject || undefined,
         description: description || undefined,
         requesterName: name.trim(),
         requesterEmail: email.trim(),

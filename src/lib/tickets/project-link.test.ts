@@ -10,10 +10,14 @@
 import { describe, expect, it } from "vitest";
 import {
   betaReserveBalance,
+  billableAmountCents,
   billableFromKind,
   billingFieldsFor,
   checkBugAgainstReserve,
   classifyTicketBilling,
+  isProjectCoveredBilling,
+  projectLinkBlocksTriage,
+  requestsProjectLink,
 } from "./project-link";
 
 const BASE = {
@@ -250,5 +254,86 @@ describe("estimativa de bug × reserva restante", () => {
       "complementaryHoursRequired",
       "overflowMinutes",
     ]);
+  });
+});
+
+describe("ordem vínculo × triagem", () => {
+  it("marcar 'relacionado a projeto' pede vínculo mesmo sem nome", () => {
+    expect(requestsProjectLink({ relatedToProject: true })).toBe(true);
+  });
+
+  it("referência digitada pede vínculo", () => {
+    expect(requestsProjectLink({ projectReference: "Portal B2B" })).toBe(true);
+  });
+
+  it("sem marcação nem referência (ou só espaços): nenhum pedido", () => {
+    expect(requestsProjectLink({})).toBe(false);
+    expect(
+      requestsProjectLink({ relatedToProject: false, projectReference: "  " }),
+    ).toBe(false);
+  });
+
+  it("pedido SOLICITADO trava a triagem", () => {
+    expect(
+      projectLinkBlocksTriage({
+        projectLinkState: "REQUESTED",
+        projectReference: null,
+      }),
+    ).toBe(true);
+  });
+
+  it("aprovado ou rejeitado libera a triagem", () => {
+    for (const projectLinkState of ["APPROVED", "REJECTED"] as const) {
+      expect(
+        projectLinkBlocksTriage({
+          projectLinkState,
+          projectReference: "Portal B2B",
+        }),
+      ).toBe(false);
+    }
+  });
+
+  it("chamado antigo com referência e estado NONE também espera a análise", () => {
+    expect(
+      projectLinkBlocksTriage({
+        projectLinkState: "NONE",
+        projectReference: "Portal B2B",
+      }),
+    ).toBe(true);
+    expect(
+      projectLinkBlocksTriage({
+        projectLinkState: "NONE",
+        projectReference: null,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("pedido de aprovação obsoleto", () => {
+  it("só gratuidade de PROJETO supera um pedido de aprovação", () => {
+    expect(isProjectCoveredBilling("NON_BILLABLE_PROJECT")).toBe(true);
+    expect(isProjectCoveredBilling("NON_BILLABLE_WARRANTY")).toBe(true);
+    expect(isProjectCoveredBilling("BILLABLE")).toBe(false);
+    expect(isProjectCoveredBilling("NON_BILLABLE_OTHER")).toBe(false);
+    expect(isProjectCoveredBilling("PENDING")).toBe(false);
+  });
+
+  it("valor devido só existe quando faturável — o snapshot não é dívida", () => {
+    expect(
+      billableAmountCents({
+        billingKind: "BILLABLE",
+        estimatedAmountCents: 15000,
+      }),
+    ).toBe(15000);
+    for (const billingKind of [
+      "NON_BILLABLE_PROJECT",
+      "NON_BILLABLE_WARRANTY",
+      "NON_BILLABLE_OTHER",
+      "PENDING",
+    ] as const) {
+      expect(
+        billableAmountCents({ billingKind, estimatedAmountCents: 15000 }),
+      ).toBeNull();
+    }
   });
 });

@@ -39,6 +39,7 @@ import {
   type ExposureDecision,
 } from "./triage";
 import { consumeApprovalToken, createApprovalToken } from "./approval";
+import { billingFieldsFor } from "./project-link";
 import type {
   TicketCreatedDTO,
   TicketDetailDTO,
@@ -127,6 +128,19 @@ export function toTicketDTO(t: Ticket): TicketDTO {
       ? t.clientDecisionAt.toISOString()
       : null,
     projectReference: t.projectReference,
+    projectPlanId: t.projectPlanId,
+    projectLinkState: t.projectLinkState,
+    projectLinkRequestedAt: t.projectLinkRequestedAt
+      ? t.projectLinkRequestedAt.toISOString()
+      : null,
+    projectLinkDecisionAt: t.projectLinkDecisionAt
+      ? t.projectLinkDecisionAt.toISOString()
+      : null,
+    projectLinkReason: t.projectLinkReason,
+    projectStageCodeAtLink: t.projectStageCodeAtLink,
+    workKind: t.workKind,
+    billingKind: t.billingKind,
+    complementaryHoursRequired: t.complementaryHoursRequired,
   };
 }
 
@@ -325,9 +339,9 @@ const CLOSED_TICKET_STATUSES = ["RESOLVED", "CLOSED", "CANCELLED"] as const;
 /**
  * Soma o valor ESTIMADO dos chamados faturáveis em aberto do espaço.
  *
- * Garantia e bug não faturável ficam fora por construção (`billable: true`),
- * não por lista de exceção — é o que o briefing pede ao dizer que a decisão
- * de faturabilidade vem ANTES do cálculo financeiro.
+ * Garantia e bug de projeto ficam fora por CONSTRUÇÃO (só `BILLABLE` entra),
+ * não por lista de exceção — a decisão de faturabilidade vem antes do
+ * cálculo financeiro, nunca depois.
  */
 export async function openTicketExposureCents(
   tx: Prisma.TransactionClient,
@@ -340,7 +354,10 @@ export async function openTicketExposureCents(
       tenantId: TENANT_ID,
       space,
       deletedAt: null,
-      billable: true,
+      // Lê `billingKind`, a fonte de verdade da faturabilidade (Fase C1) —
+      // não o booleano projetado. Garantia e bug de projeto ficam fora por
+      // construção: nenhum deles é BILLABLE.
+      billingKind: "BILLABLE",
       triageState: { in: [...EXPOSURE_TRIAGE_STATES] },
       status: { notIn: [...CLOSED_TICKET_STATUSES] },
       ...(excludeTicketId ? { id: { not: excludeTicketId } } : {}),
@@ -439,7 +456,10 @@ export async function triageTicket(
         priority: input.priority,
         estimatedMinutes: input.estimatedMinutes,
         technicalAnalysis: input.technicalAnalysis,
-        billable: input.billable,
+        // Os dois campos SEMPRE juntos, por uma função só: `billingKind` é a
+        // verdade (com motivo), `billable` é a projeção que o índice de
+        // exposição usa. Escrever um sem o outro os faria divergir.
+        ...billingFieldsFor(input.billable ? "BILLABLE" : "NON_BILLABLE_OTHER"),
         billingReason: input.billingReason ?? null,
         billingDecisionAt: now,
         billingDecisionById: actorId ?? null,

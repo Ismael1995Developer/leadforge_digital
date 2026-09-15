@@ -8,9 +8,34 @@ import type {
   TicketStatus,
   TaskStatus,
   TicketTriageState,
+  TicketWorkKind,
+  TicketBillingKind,
+  TicketProjectLinkState,
+  ProjectPlanStageCode,
 } from "@prisma/client";
 
-export type { Priority, TicketStatus, TicketTriageState };
+export type {
+  Priority,
+  TicketStatus,
+  TicketTriageState,
+  TicketWorkKind,
+  TicketBillingKind,
+  TicketProjectLinkState,
+};
+
+/** Rótulos da faturabilidade — o motivo importa tanto quanto o sim/não. */
+export const BILLING_KIND_LABELS: Record<TicketBillingKind, string> = {
+  PENDING: "A definir",
+  BILLABLE: "Faturável",
+  NON_BILLABLE_PROJECT: "Não faturável (correção do Beta)",
+  NON_BILLABLE_WARRANTY: "Não faturável (garantia)",
+  NON_BILLABLE_OTHER: "Não faturável",
+};
+
+export const WORK_KIND_LABELS: Record<TicketWorkKind, string> = {
+  BUG: "Bug",
+  IMPROVEMENT: "Melhoria",
+};
 
 /** Rótulos do eixo COMERCIAL do chamado (≠ TicketStatus, que é o técnico). */
 export const TRIAGE_STATE_LABELS: Record<TicketTriageState, string> = {
@@ -114,6 +139,22 @@ export interface TicketDTO {
   clientDecisionAt: string | null; // ISO
   /** Texto livre informado no formulário público — nunca um vínculo real. */
   projectReference: string | null;
+
+  // ---- Vínculo com projeto (Fase C1) ----
+  /** Projeto REAL, resolvido pelo responsável. Nunca vem do público. */
+  projectPlanId: string | null;
+  projectLinkState: TicketProjectLinkState;
+  projectLinkRequestedAt: string | null; // ISO
+  projectLinkDecisionAt: string | null; // ISO
+  projectLinkReason: string | null;
+  /** Etapa CONGELADA no vínculo — decide reserva do Beta × garantia. */
+  projectStageCodeAtLink: ProjectPlanStageCode | null;
+  /** BUG × MELHORIA — decisão interna. */
+  workKind: TicketWorkKind | null;
+  /** Faturabilidade COM motivo; `billable` é só a projeção booleana. */
+  billingKind: TicketBillingKind;
+  /** Marcador de excedente da reserva do Beta — nunca uma cobrança. */
+  complementaryHoursRequired: boolean;
 }
 
 /** Resumo leve da Task vinculada — só o que a "Tarefa vinculada" do detalhe

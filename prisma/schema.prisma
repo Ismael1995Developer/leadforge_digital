@@ -2945,8 +2945,10 @@ model Ticket {
   /// estimatedMinutes × hourlyRateCentsSnapshot ÷ 60, arredondado ao centavo.
   estimatedAmountCents    Int?
 
-  /// `null` = ainda não classificado. Nunca assumir "false" por omissão: um
-  /// chamado sem decisão não é automaticamente cortesia.
+  /// PROJEÇÃO de `billingKind`, mantida por um único caminho de código.
+  /// Sobrevive porque a soma de exposição precisa de um booleano barato no
+  /// índice; a verdade semântica (e o motivo) mora em `billingKind`. Nunca
+  /// escrever um sem o outro — há teste garantindo que não divergem.
   billable            Boolean?
   billingDecisionAt   DateTime?
   billingDecisionById String?
@@ -2968,8 +2970,39 @@ model Ticket {
 
   /// Referência de projeto DIGITADA pelo solicitante no formulário público.
   /// Texto livre, sem vínculo real: o público nunca envia um projectPlanId
-  /// confiável. O vínculo de verdade é decisão interna (Fase C).
+  /// confiável. O vínculo de verdade é decisão interna (abaixo).
   projectReference String?
+
+  // ---------------- Vínculo com projeto (Fase C1) ----------------
+  /// Projeto REAL, resolvido pelo responsável na triagem. Nunca vem do
+  /// navegador público. `SetNull` no delete: apagar o projeto não pode apagar
+  /// o chamado, que é atendimento já prestado.
+  projectPlanId String?
+  projectPlan   ProjectPlan? @relation(fields: [projectPlanId], references: [id], onDelete: SetNull)
+
+  projectLinkState        TicketProjectLinkState @default(NONE)
+  /// Quando o solicitante indicou relação com projeto (texto livre no form).
+  projectLinkRequestedAt  DateTime?
+  projectLinkDecisionAt   DateTime?
+  projectLinkDecisionById String? // soft-FK — a trilha sobrevive ao usuário
+  projectLinkReason       String?
+
+  /// Etapa do projeto NO MOMENTO da aprovação do vínculo. Snapshot: é o que
+  /// decide se o bug entra na reserva do Beta ou na garantia, e um projeto
+  /// que avançar de etapa depois não pode reclassificar chamado já decidido.
+  projectStageCodeAtLink ProjectPlanStageCode?
+
+  /// Natureza do trabalho — decisão interna (BUG × MELHORIA).
+  workKind TicketWorkKind?
+
+  /// Faturabilidade COM motivo. Fonte de verdade; `billable` é projeção.
+  billingKind TicketBillingKind @default(PENDING)
+
+  /// A estimativa deste bug passa da reserva de correção que sobrou no Beta.
+  /// Marcador, NÃO cobrança: transformar o excedente em faturável sozinho
+  /// seria cobrar sem ninguém aprovar. A aprovação de horas complementares
+  /// é fase própria.
+  complementaryHoursRequired Boolean @default(false)
 
   approvalTokens TicketApprovalToken[]
 
@@ -2988,7 +3021,9 @@ model Ticket {
   @@unique([tenantId, space, number])
   @@index([tenantId, space, status])
   // Exposição aberta: soma o estimado dos faturáveis ainda não encerrados.
-  @@index([tenantId, space, billable, triageState])
+  @@index([tenantId, space, billingKind, triageState])
+  // Chamados de um projeto (reserva do Beta, garantia, contagem no read-model).
+  @@index([projectPlanId, projectLinkState, workKind])
 }
 
 /// Token de aprovação externa de um chamado acima do limite de exposição.
@@ -3029,6 +3064,38 @@ enum TicketStatus {
 /// técnico) e do status da Task (posição no Kanban). Um chamado pode estar
 /// tecnicamente IN_PROGRESS e comercialmente APPROVED ao mesmo tempo; são
 /// perguntas diferentes. Este eixo é o que libera ou trava a EXECUÇÃO.
+/// Natureza do trabalho do chamado — decisão INTERNA, nunca do solicitante.
+/// É o que separa "consertar o que entregamos" de "fazer algo novo", e por
+/// isso decide gratuidade. Enum estável: nenhuma regra compara texto.
+enum TicketWorkKind {
+  BUG // defeito no escopo já entregue
+  IMPROVEMENT // melhoria, nova feature, mudança de escopo
+}
+
+/// Faturabilidade do chamado, com o MOTIVO embutido.
+///
+/// Booleano não bastaria: "não faturável" por cortesia, por estar no Beta de
+/// um projeto ou por estar na garantia são situações diferentes, com
+/// relatórios e consequências diferentes. É esta a fonte de verdade da
+/// faturabilidade — `Ticket.billable` sobrevive apenas como projeção.
+enum TicketBillingKind {
+  PENDING // triagem ainda não decidiu
+  BILLABLE
+  NON_BILLABLE_PROJECT // bug durante o Beta: consome a reserva de correção
+  NON_BILLABLE_WARRANTY // bug dentro da garantia
+  NON_BILLABLE_OTHER // cortesia/erro nosso, decidido na triagem
+}
+
+/// Ciclo do pedido de vínculo com projeto. O solicitante público só consegue
+/// chegar a REQUESTED (e nem isso diretamente: ele manda texto livre); quem
+/// aprova ou rejeita é o responsável interno.
+enum TicketProjectLinkState {
+  NONE // nenhuma relação com projeto
+  REQUESTED // solicitante indicou relação; ninguém validou
+  APPROVED // responsável confirmou o projeto real
+  REJECTED // responsável recusou a relação
+}
+
 enum TicketTriageState {
   PENDING_TRIAGE // recém-aberto: ninguém analisou ainda; execução travada
   READY // triado abaixo do limite — execução liberada, sem aprovação externa
@@ -3650,6 +3717,9 @@ model ProjectPlan {
   stages   ProjectPlanStage[]
   /// N reuniões → 1 projeto. Substitui o `meetingId @unique` de mão única.
   meetings Meeting[]
+  /// Chamados relacionados (correções no Beta, garantia, melhorias). NÃO são
+  /// tarefas planejadas: não entram no progresso nem no baseline do projeto.
+  tickets  Ticket[]
 
   @@index([tenantId, space])
   @@index([tenantId, space, status])

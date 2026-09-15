@@ -399,6 +399,12 @@ export interface ProjectWorkspaceDetailDTO {
   project: ProjectCardDTO;
   /** Chamado que ORIGINOU o projeto — rastreabilidade, não correção. */
   originTicket: { id: string; code: string; subject: string | null } | null;
+  /**
+   * Portal público de chamados. `visible` é a decisão do admin; o projeto só
+   * APARECE no select quando também `acceptsCorrectionNow` (Beta ou garantia
+   * válida) — valor calculado no servidor, nunca na tela.
+   */
+  ticketPortal: { visible: boolean; acceptsCorrectionNow: boolean };
   stages: StageWorkloadDTO[];
   unstaged: UnstagedWorkloadDTO;
   occurrenceHours: ProjectOccurrenceHoursDTO;

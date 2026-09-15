@@ -19,6 +19,18 @@ import { ArrowUpRight, FolderKanban, Link2, Loader2 } from "lucide-react";
 import { projectLinkBlocksTriage } from "@/lib/tickets/project-link";
 import type { TicketDTO, TicketWorkKind } from "@/lib/tickets/types";
 import { BILLING_KIND_LABELS, WORK_KIND_LABELS } from "@/lib/tickets/types";
+import { PORTAL_PHASE_LABELS } from "@/components/tickets/PortalProjectSelect";
+
+/** "Beta / Homologação" ou "Garantia até 15/10/2026" — só apresentação. */
+function situationLabel(p: {
+  reason: "BETA" | "WARRANTY";
+  warrantyEndsAt: string | null;
+}): string {
+  if (p.reason === "WARRANTY" && p.warrantyEndsAt) {
+    return `Garantia até ${new Date(p.warrantyEndsAt).toLocaleDateString("pt-BR")}`;
+  }
+  return PORTAL_PHASE_LABELS[p.reason];
+}
 
 interface EligibleProject {
   id: string;
@@ -61,11 +73,25 @@ function DecisaoForm({
           return;
         }
         setProjects(j.projects);
+        // Projeto indicado no portal e ainda elegível: já vem selecionado.
+        // Elegibilidade é a da API — nunca recalculada aqui.
+        const requested = ticket.requestedProjectPlanId;
+        if (
+          requested &&
+          (j.projects as EligibleProject[]).some((p) => p.id === requested)
+        ) {
+          setProjectPlanId((prev) => prev || requested);
+        }
       })
       .catch(() => setLoadError("Sem resposta do servidor."));
-  }, [ticket.id]);
+  }, [ticket.id, ticket.requestedProjectPlanId]);
 
   useEffect(load, [load]);
+
+  const requestedProject =
+    ticket.requestedProjectPlanId && projects
+      ? (projects.find((p) => p.id === ticket.requestedProjectPlanId) ?? null)
+      : null;
 
   async function decide(decision: "APPROVE" | "REJECT") {
     setSending(decision);
@@ -106,11 +132,34 @@ function DecisaoForm({
 
   return (
     <div className="space-y-3">
-      {ticket.projectReference && (
-        <p className="text-sm text-navy-100/70">
-          Referência informada pelo usuário:{" "}
-          <strong className="text-white">“{ticket.projectReference}”</strong>
-        </p>
+      {ticket.requestedProjectPlanId ? (
+        <div className="rounded-lg border border-white/10 bg-navy-950/40 p-3 text-sm">
+          <p className="text-xs text-navy-100/50">
+            Projeto indicado pelo solicitante:
+          </p>
+          <p className="font-medium text-white">
+            {requestedProject?.name ?? ticket.projectReference ?? "—"}
+          </p>
+          <p className="mt-1 text-xs text-navy-100/60">
+            Situação:{" "}
+            {!projects ? (
+              "verificando…"
+            ) : requestedProject ? (
+              <strong className="text-white">
+                {situationLabel(requestedProject)}
+              </strong>
+            ) : (
+              "não está mais em Beta nem em garantia válida — escolha outro projeto ou rejeite o vínculo."
+            )}
+          </p>
+        </div>
+      ) : (
+        ticket.projectReference && (
+          <p className="text-sm text-navy-100/70">
+            Referência informada pelo usuário:{" "}
+            <strong className="text-white">“{ticket.projectReference}”</strong>
+          </p>
+        )
       )}
 
       {loadError ? (

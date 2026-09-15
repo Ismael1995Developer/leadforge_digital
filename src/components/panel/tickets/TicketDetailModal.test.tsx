@@ -70,6 +70,7 @@ function ticket(overrides: Partial<TicketDTO> = {}): TicketDTO {
     clientDecisionAt: null,
     projectReference: null,
     projectPlanId: null,
+    requestedProjectPlanId: null,
     projectLinkState: "NONE",
     projectLinkRequestedAt: null,
     projectLinkDecisionAt: null,

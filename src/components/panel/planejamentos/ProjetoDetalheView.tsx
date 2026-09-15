@@ -26,6 +26,7 @@ import {
 import { EtapasTimeline } from "./EtapasTimeline";
 import { OVERALL_STATUS_VIEW, fmtDateOnly } from "./labels";
 import { ProgressBar } from "./ProjetoPlanoCard";
+import { PortalVisibilityToggle } from "./PortalVisibilityToggle";
 import { ProjetoHorasTab } from "./ProjetoHorasTab";
 import { ProjetoReunioes } from "./ProjetoReunioes";
 import { ProjetoRelatoriosTab } from "./ProjetoRelatoriosTab";
@@ -308,6 +309,14 @@ export function ProjetoDetalheView({
                   Abrir chamado
                 </Link>
               </p>
+            )}
+            {isAdmin && (
+              <PortalVisibilityToggle
+                key={String(detail.ticketPortal.visible)}
+                projectId={p.id}
+                portal={detail.ticketPortal}
+                onChanged={load}
+              />
             )}
           </div>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">

@@ -57,6 +57,9 @@ export interface TicketFormConfig {
   categories: TicketOption[];
   /** Mostra o bloco de endereço (CEP + cidade/estado). */
   showAddress: boolean;
+  /** Mostra o select "Projeto relacionado (opcional)" com os projetos que o
+   *  admin liberou no portal e estão em Beta ou garantia válida. */
+  showProjectSelection?: boolean;
   /** Mostra o campo de prazo desejado. */
   showDesiredDate: boolean;
   /** Texto do aviso de prioridade ("urgente é sugestivo"). */
@@ -122,7 +125,10 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
       { value: "sistema", label: "Sistema / Software" },
       { value: "outro", label: "Outro" },
     ],
-    showAddress: true,
+    // Endereço não é pedido no portal: quando uma visita precisar dele, é
+    // coletado na triagem. As colunas continuam no banco para o histórico.
+    showAddress: false,
+    showProjectSelection: true,
     showDesiredDate: true,
     priorityNote: PRIORITY_NOTE,
     // Aviso automático de novo chamado para a caixa da equipe (reply-to vai

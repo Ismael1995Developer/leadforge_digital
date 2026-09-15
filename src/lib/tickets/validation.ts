@@ -58,11 +58,10 @@ export const publicTicketSchema = z.object({
   consent: z.boolean(),
 
   /**
-   * Referência de projeto DIGITADA por quem abre o chamado. Texto livre, de
-   * propósito: o formulário é público e sem autenticação, então listar
-   * projetos num dropdown vazaria nomes internos, e aceitar um
-   * `projectPlanId` do navegador seria confiar num identificador que o
-   * visitante escolhe. O vínculo real é decisão da triagem (Fase C).
+   * Referência de projeto em TEXTO LIVRE (formato anterior ao select do
+   * portal; mantido para compatibilidade). Nunca é um `projectPlanId`:
+   * aceitar id do navegador seria confiar num identificador que o visitante
+   * escolhe. O vínculo real é decisão da triagem.
    */
   projectReference: optStr(160),
 
@@ -71,6 +70,14 @@ export const publicTicketSchema = z.object({
    * Vira apenas PEDIDO de vínculo (REQUESTED): quem decide é a equipe.
    */
   relatedToProject: z.boolean().optional(),
+
+  /**
+   * Projeto escolhido no select do portal: a REFERÊNCIA OPACA que o endpoint
+   * público entregou, nunca o id interno. O servidor só a aceita se o projeto
+   * continuar liberado e em Beta/garantia válida; mesmo assim vira apenas
+   * PEDIDO de vínculo (REQUESTED). Vazio = "Não sei / Não tenho certeza".
+   */
+  projectRef: optStr(64),
 
   // anti-bot (Cloudflare Turnstile) — opcional aqui de propósito: quem exige
   // é o servidor, e só quando TURNSTILE_SECRET_KEY existe (ver lib/turnstile).

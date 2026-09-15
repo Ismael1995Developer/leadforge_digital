@@ -14,10 +14,8 @@ import { BadRequestError, ConflictError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import {
-  currentStage,
   projectAcceptsCorrectionTickets,
   warrantyWindow,
-  type StageSnapshot,
 } from "@/lib/planejamentos/stage-flow";
 import {
   billingFieldsFor,
@@ -32,6 +30,7 @@ import {
 } from "./approval";
 import { isExecutionAllowed } from "./triage";
 import { betaReserveForProject, toTicketDTO } from "./repository";
+import { findProjectsAcceptingCorrection } from "./portal-projects";
 import type { TicketDTO } from "./types";
 
 export interface EligibleProjectDTO {
@@ -59,47 +58,16 @@ export async function listEligibleProjectsForCorrection(
 ): Promise<EligibleProjectDTO[]> {
   const tenantId = await getCurrentTenantId();
   const space = spaceOverride ?? (await getActiveSpaceId());
-  const now = new Date();
 
-  const plans = await prisma.projectPlan.findMany({
-    where: { tenantId, space, deletedAt: null },
-    select: {
-      id: true,
-      name: true,
-      warrantyDaysSnapshot: true,
-      stages: {
-        where: { deletedAt: null },
-        select: { code: true, status: true, completedAt: true },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-
-  const out: EligibleProjectDTO[] = [];
-  for (const plan of plans) {
-    const stages: StageSnapshot[] = plan.stages;
-    const verdict = projectAcceptsCorrectionTickets({
-      stages,
-      warrantyDaysSnapshot: plan.warrantyDaysSnapshot,
-      now,
-    });
-    if (!verdict.eligible || !verdict.reason) continue;
-
-    const beta = stages.find((s) => s.code === "BETA");
-    const window = warrantyWindow({
-      betaCompletedAt: beta?.completedAt ?? null,
-      warrantyDaysSnapshot: plan.warrantyDaysSnapshot,
-      now,
-    });
-    out.push({
-      id: plan.id,
-      name: plan.name,
-      reason: verdict.reason,
-      currentStageCode: currentStage(stages)?.code ?? null,
-      warrantyEndsAt: window ? window.endAt.toISOString() : null,
-    });
-  }
-  return out;
+  // Mesmo núcleo do portal público — a regra Beta/garantia mora num lugar só.
+  const rows = await findProjectsAcceptingCorrection({ tenantId, space });
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    reason: r.reason,
+    currentStageCode: r.currentStageCode,
+    warrantyEndsAt: r.warrantyEndsAt ? r.warrantyEndsAt.toISOString() : null,
+  }));
 }
 
 export interface DecideProjectLinkInput {

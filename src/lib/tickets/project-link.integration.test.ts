@@ -28,6 +28,7 @@ import {
   decideTicketProjectLink,
   listEligibleProjectsForCorrection,
 } from "./project-link-repository";
+import { triageTicket } from "./repository";
 import { publicTicketSchema } from "./validation";
 
 const TENANT_ID = "leadforge";
@@ -103,7 +104,12 @@ async function tarefaPlanejada(
 
 /** Chamado + sua Task, como a abertura real produz. */
 async function novoChamado(
-  opts: { estimatedMinutes?: number; trackedSeconds?: number } = {},
+  opts: {
+    estimatedMinutes?: number;
+    trackedSeconds?: number;
+    /** Recém-aberto, ainda sem triagem — como o formulário público entrega. */
+    pendenteTriagem?: boolean;
+  } = {},
 ) {
   const task = await prisma.task.create({
     data: {
@@ -128,10 +134,14 @@ async function novoChamado(
       requesterName: "Solicitante",
       requesterEmail: `req-${randomUUID()}@example.test`,
       taskId: task.id,
-      triageState: "READY",
-      triagedAt: new Date(),
-      billable: true,
-      billingKind: "BILLABLE",
+      ...(opts.pendenteTriagem
+        ? ({ triageState: "PENDING_TRIAGE", billingKind: "PENDING" } as const)
+        : ({
+            triageState: "READY",
+            triagedAt: new Date(),
+            billable: true,
+            billingKind: "BILLABLE",
+          } as const)),
       estimatedMinutes: opts.estimatedMinutes ?? null,
     },
   });
@@ -242,7 +252,7 @@ describe("1. chamado NÃO altera o progresso do projeto", () => {
 });
 
 describe("2-5. elegibilidade do projeto", () => {
-  it("em BETA: elegível", async () => {
+  it("garantia VÁLIDA (Beta concluído): elegível, como WARRANTY", async () => {
     const plan = await novoProjeto();
     await avancarAte(plan.id, "QA");
     await completeProjectPlanStage(plan.id, "BETA");
@@ -252,7 +262,7 @@ describe("2-5. elegibilidade do projeto", () => {
     expect(achado?.reason).toBe("WARRANTY");
   });
 
-  it("parado em BETA (sem concluir) também é elegível, como BETA", async () => {
+  it("em BETA (etapa atual, sem concluir): elegível, como BETA", async () => {
     const plan = await novoProjeto();
     await avancarAte(plan.id, "QA");
 
@@ -567,6 +577,119 @@ describe("10-14. reserva do Beta", () => {
       where: { id: ticket.id },
     });
     expect(row.complementaryHoursRequired).toBe(false);
+  });
+});
+
+describe("vínculo aprovado ANTES da triagem", () => {
+  // Ordem real e comum: o responsável reconhece o projeto ao abrir o chamado
+  // e só depois estima. A triagem define estimativa e prioridade — não pode
+  // desfazer a gratuidade que o vínculo já decidiu.
+  const TRIAGEM = {
+    priority: "HIGH" as const,
+    technicalAnalysis: "Análise técnica suficientemente longa para o schema.",
+  };
+
+  async function bugVinculadoSemTriagem(planId: string, trackedSeconds = 0) {
+    const ticket = await novoChamado({ pendenteTriagem: true, trackedSeconds });
+    await decideTicketProjectLink({
+      ticketId: ticket.id,
+      decision: "APPROVE",
+      projectPlanId: planId,
+      workKind: "BUG",
+    });
+    return ticket;
+  }
+
+  it("triagem marcando faturável NÃO desfaz a gratuidade do bug do Beta", async () => {
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "QA");
+    const ticket = await bugVinculadoSemTriagem(plan.id);
+
+    const r = await triageTicket(ticket.id, {
+      ...TRIAGEM,
+      estimatedMinutes: 60,
+      billable: true,
+    });
+
+    expect(r.approvalToken).toBeNull();
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(row.billingKind).toBe("NON_BILLABLE_PROJECT");
+    expect(row.billable).toBe(false);
+    // Nada do fluxo faturável: sem taxa congelada, valor nem aval do cliente.
+    expect(row.hourlyRateCentsSnapshot).toBeNull();
+    expect(row.estimatedAmountCents).toBeNull();
+    expect(row.requiresClientApproval).toBe(false);
+    expect(row.triageState).toBe("READY");
+    expect(row.estimatedMinutes).toBe(60);
+  });
+
+  it("o mesmo vale para bug da garantia", async () => {
+    const plan = await novoProjeto();
+    await avancarAte(plan.id, "QA");
+    await completeProjectPlanStage(plan.id, "BETA");
+    const ticket = await bugVinculadoSemTriagem(plan.id);
+
+    await triageTicket(ticket.id, {
+      ...TRIAGEM,
+      estimatedMinutes: 60,
+      billable: true,
+    });
+
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(row.billingKind).toBe("NON_BILLABLE_WARRANTY");
+    expect(row.estimatedAmountCents).toBeNull();
+  });
+
+  it("estimativa definida na triagem, acima da reserva restante, marca horas complementares", async () => {
+    const plan = await novoProjeto(180);
+    await avancarAte(plan.id, "QA");
+
+    // Primeiro bug queima 2h30 das 3h.
+    await bugVinculadoSemTriagem(plan.id, 150 * 60);
+    // Segundo bug vinculado SEM estimativa: não havia o que comparar ainda.
+    const bug2 = await bugVinculadoSemTriagem(plan.id);
+    const antes = await prisma.ticket.findUniqueOrThrow({
+      where: { id: bug2.id },
+    });
+    expect(antes.complementaryHoursRequired).toBe(false);
+
+    await triageTicket(bug2.id, {
+      ...TRIAGEM,
+      estimatedMinutes: 120,
+      billable: false,
+    });
+
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: bug2.id },
+    });
+    expect(row.complementaryHoursRequired).toBe(true);
+    // Marcador, não cobrança.
+    expect(row.billingKind).toBe("NON_BILLABLE_PROJECT");
+  });
+
+  it("as horas do próprio chamado não contam duas vezes contra a estimativa dele", async () => {
+    const plan = await novoProjeto(180);
+    await avancarAte(plan.id, "QA");
+    // 1h40 já lançada no PRÓPRIO chamado antes da triagem.
+    const bug = await bugVinculadoSemTriagem(plan.id, 100 * 60);
+
+    await triageTicket(bug.id, {
+      ...TRIAGEM,
+      estimatedMinutes: 120,
+      billable: false,
+    });
+
+    // 2h cabem nas 3h. Se as horas dele entrassem no consumo, sobrariam 1h20
+    // e o chamado seria marcado sem motivo.
+    const row = await prisma.ticket.findUniqueOrThrow({
+      where: { id: bug.id },
+    });
+    expect(row.complementaryHoursRequired).toBe(false);
+    expect(row.billingKind).toBe("NON_BILLABLE_PROJECT");
   });
 });
 

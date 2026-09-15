@@ -8,11 +8,7 @@
  * `planejamentos/stage-flow.ts` — aqui só há orquestração.
  */
 
-import type {
-  Prisma,
-  ProjectPlanStageCode,
-  TicketWorkKind,
-} from "@prisma/client";
+import type { ProjectPlanStageCode, TicketWorkKind } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BadRequestError, ConflictError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
@@ -24,13 +20,12 @@ import {
   type StageSnapshot,
 } from "@/lib/planejamentos/stage-flow";
 import {
-  betaReserveBalance,
   billingFieldsFor,
   checkBugAgainstReserve,
   classifyTicketBilling,
   type BetaReserve,
 } from "./project-link";
-import { toTicketDTO } from "./repository";
+import { betaReserveForProject, toTicketDTO } from "./repository";
 import type { TicketDTO } from "./types";
 
 export interface EligibleProjectDTO {
@@ -228,7 +223,12 @@ export async function decideTicketProjectLink(
     });
 
     // Reserva do Beta: horas REAIS dos bugs já vinculados a este projeto.
-    const reserve = await computeBetaReserve(tx, plan.id, plan.stages);
+    const reserve = await betaReserveForProject(tx, {
+      projectPlanId: plan.id,
+      reserveMinutes:
+        plan.stages.find((s) => s.code === "BETA")?.estimatedMinutes ?? null,
+      excludeTicketId: ticket.id,
+    });
     const overflow =
       billingKind === "NON_BILLABLE_PROJECT" && ticket.estimatedMinutes
         ? checkBugAgainstReserve({
@@ -257,48 +257,5 @@ export async function decideTicketProjectLink(
       reserve,
       overflowMinutes: overflow.overflowMinutes,
     };
-  });
-}
-
-/**
- * Horas REAIS gastas em bugs do Beta deste projeto.
- *
- * Soma `Task.trackedSeconds` das Tasks dos chamados que têm vínculo
- * APROVADO, são BUG e foram vinculados na etapa BETA. Nunca uma coluna com o
- * total: soma redundante divergiria do primeiro lançamento de tempo
- * corrigido.
- */
-async function computeBetaReserve(
-  tx: Prisma.TransactionClient,
-  projectPlanId: string,
-  stages: { code: ProjectPlanStageCode; estimatedMinutes: number | null }[],
-): Promise<BetaReserve> {
-  const betaStage = stages.find((s) => s.code === "BETA");
-
-  const bugTickets = await tx.ticket.findMany({
-    where: {
-      projectPlanId,
-      projectLinkState: "APPROVED",
-      workKind: "BUG",
-      projectStageCodeAtLink: "BETA",
-      deletedAt: null,
-      taskId: { not: null },
-    },
-    select: { taskId: true },
-  });
-  const taskIds = bugTickets
-    .map((t) => t.taskId)
-    .filter((v): v is string => Boolean(v));
-
-  const agg = taskIds.length
-    ? await tx.task.aggregate({
-        _sum: { trackedSeconds: true },
-        where: { id: { in: taskIds } },
-      })
-    : { _sum: { trackedSeconds: 0 } };
-
-  return betaReserveBalance({
-    reserveMinutes: betaStage?.estimatedMinutes ?? null,
-    bugTrackedSeconds: agg._sum.trackedSeconds ?? 0,
   });
 }

@@ -39,7 +39,13 @@ import {
   type ExposureDecision,
 } from "./triage";
 import { consumeApprovalToken, createApprovalToken } from "./approval";
-import { billingFieldsFor } from "./project-link";
+import {
+  betaReserveBalance,
+  billingFieldsFor,
+  checkBugAgainstReserve,
+  classifyTicketBilling,
+  type BetaReserve,
+} from "./project-link";
 import type {
   TicketCreatedDTO,
   TicketDetailDTO,
@@ -366,6 +372,58 @@ export async function openTicketExposureCents(
   return agg._sum.estimatedAmountCents ?? 0;
 }
 
+/**
+ * Saldo da reserva do Beta de um projeto.
+ *
+ * Soma `Task.trackedSeconds` das Tasks dos chamados que têm vínculo
+ * APROVADO, são BUG e foram vinculados na etapa BETA. Nunca uma coluna com o
+ * total: soma redundante divergiria do primeiro lançamento de tempo
+ * corrigido.
+ *
+ * `excludeTicketId` tira o próprio chamado da conta quando a pergunta é "a
+ * estimativa DELE cabe no que sobrou" — senão as horas dele contariam duas
+ * vezes, no consumo e na estimativa.
+ *
+ * Mora aqui, e não em `project-link-repository.ts`, porque a triagem também
+ * precisa dela e aquele arquivo já importa deste — o contrário criaria ciclo.
+ */
+export async function betaReserveForProject(
+  tx: Prisma.TransactionClient,
+  input: {
+    projectPlanId: string;
+    reserveMinutes: number | null;
+    excludeTicketId?: string;
+  },
+): Promise<BetaReserve> {
+  const bugTickets = await tx.ticket.findMany({
+    where: {
+      projectPlanId: input.projectPlanId,
+      projectLinkState: "APPROVED",
+      workKind: "BUG",
+      projectStageCodeAtLink: "BETA",
+      deletedAt: null,
+      taskId: { not: null },
+      ...(input.excludeTicketId ? { id: { not: input.excludeTicketId } } : {}),
+    },
+    select: { taskId: true },
+  });
+  const taskIds = bugTickets
+    .map((t) => t.taskId)
+    .filter((v): v is string => Boolean(v));
+
+  const agg = taskIds.length
+    ? await tx.task.aggregate({
+        _sum: { trackedSeconds: true },
+        where: { id: { in: taskIds } },
+      })
+    : { _sum: { trackedSeconds: 0 } };
+
+  return betaReserveBalance({
+    reserveMinutes: input.reserveMinutes,
+    bugTrackedSeconds: agg._sum.trackedSeconds ?? 0,
+  });
+}
+
 export interface TriageTicketInput {
   priority: Priority;
   estimatedMinutes: number;
@@ -425,10 +483,29 @@ export async function triageTicket(
       );
     }
 
+    // Vínculo com projeto já APROVADO manda na faturabilidade: a triagem
+    // define estimativa e prioridade, mas não desfaz a gratuidade de um bug
+    // de Beta/garantia marcando faturável por cima (nem torna gratuita uma
+    // melhoria). Sem vínculo aprovado, vale o que o responsável marcou.
+    const triageKind = input.billable ? "BILLABLE" : "NON_BILLABLE_OTHER";
+    const billingKind =
+      ticket.projectLinkState === "APPROVED"
+        ? classifyTicketBilling({
+            workKind: ticket.workKind,
+            stageCodeAtLink: ticket.projectStageCodeAtLink,
+            linkApproved: true,
+            // A etapa foi congelada no vínculo, e WARRANTY só é congelada com
+            // a garantia válida naquele momento: decisão tomada não expira.
+            warrantyActive: ticket.projectStageCodeAtLink === "WARRANTY",
+            fallback: triageKind,
+          })
+        : triageKind;
+    const billable = billingKind === "BILLABLE";
+
     // Faturável exige taxa configurada. Nunca cair em zero: cobrar R$ 0 por
     // esquecimento de cadastro é pior do que recusar a operação.
     let hourlyRateCents: number | null = null;
-    if (input.billable) {
+    if (billable) {
       const resolved = await resolveBillableRate({ space, at: new Date() });
       if (!resolved) throw new MissingHourlyRateError();
       hourlyRateCents = resolved.rate.billableCentsPerHour;
@@ -439,7 +516,7 @@ export async function triageTicket(
       : 0;
 
     // Só chamado faturável consome e enxerga o limite.
-    const currentExposure = input.billable
+    const currentExposure = billable
       ? await openTicketExposureCents(tx, space, id)
       : 0;
     const decision = decideExposure({
@@ -447,7 +524,32 @@ export async function triageTicket(
       ticketAmountCents: amountCents,
       limitCents: settings.ticketOpenExposureLimitCents,
     });
-    const requiresApproval = input.billable && decision.requiresClientApproval;
+    const requiresApproval = billable && decision.requiresClientApproval;
+
+    // Bug do Beta vinculado antes da triagem: só agora há estimativa para
+    // comparar com a reserva. Marcador, não cobrança — segue não faturável.
+    let complementaryHoursRequired = false;
+    if (billingKind === "NON_BILLABLE_PROJECT" && ticket.projectPlanId) {
+      const betaStage = await tx.projectPlanStage.findFirst({
+        where: {
+          projectPlanId: ticket.projectPlanId,
+          tenantId: TENANT_ID,
+          space,
+          code: "BETA",
+          deletedAt: null,
+        },
+        select: { estimatedMinutes: true },
+      });
+      const reserve = await betaReserveForProject(tx, {
+        projectPlanId: ticket.projectPlanId,
+        reserveMinutes: betaStage?.estimatedMinutes ?? null,
+        excludeTicketId: id,
+      });
+      complementaryHoursRequired = checkBugAgainstReserve({
+        reserve,
+        estimatedMinutes: input.estimatedMinutes,
+      }).complementaryHoursRequired;
+    }
 
     const now = new Date();
     const updated = await tx.ticket.update({
@@ -459,17 +561,16 @@ export async function triageTicket(
         // Os dois campos SEMPRE juntos, por uma função só: `billingKind` é a
         // verdade (com motivo), `billable` é a projeção que o índice de
         // exposição usa. Escrever um sem o outro os faria divergir.
-        ...billingFieldsFor(input.billable ? "BILLABLE" : "NON_BILLABLE_OTHER"),
+        ...billingFieldsFor(billingKind),
         billingReason: input.billingReason ?? null,
         billingDecisionAt: now,
         billingDecisionById: actorId ?? null,
         hourlyRateCentsSnapshot: hourlyRateCents,
-        estimatedAmountCents: input.billable ? amountCents : null,
-        exposureAtTriageCents: input.billable
-          ? decision.currentExposureCents
-          : null,
-        exposureLimitCentsSnapshot: input.billable ? decision.limitCents : null,
+        estimatedAmountCents: billable ? amountCents : null,
+        exposureAtTriageCents: billable ? decision.currentExposureCents : null,
+        exposureLimitCentsSnapshot: billable ? decision.limitCents : null,
         requiresClientApproval: requiresApproval,
+        complementaryHoursRequired,
         triageState: requiresApproval ? "AWAITING_CLIENT_APPROVAL" : "READY",
         triagedAt: now,
         triagedById: actorId ?? null,

@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({
@@ -34,6 +35,7 @@ vi.mock("./ReportCharts", () => ({
 
 import { RelatoriosView } from "./RelatoriosView";
 import { reportPresetRange } from "./periodPresets";
+import { parseRecipients } from "./ReportEmailModal";
 import { getSpace } from "@/lib/spaces/config";
 import type {
   ExecutiveReportDTO,
@@ -319,5 +321,85 @@ describe("RelatoriosView — estados e financeiro", () => {
       "href",
       "/dashboard/tickets?ticketId=t1",
     );
+  });
+});
+
+describe("Exportar e enviar", () => {
+  it("parseRecipients separa, normaliza e aponta inválidos", () => {
+    expect(
+      parseRecipients("Ana@Example.com; bia@example.com, ana@example.com x@"),
+    ).toEqual({
+      valid: ["ana@example.com", "bia@example.com"],
+      invalid: ["x@"],
+    });
+  });
+
+  it("Baixar PDF pede o tipo da aba com os filtros globais", async () => {
+    api();
+    const created = vi.fn(() => "blob:x");
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: created,
+      revokeObjectURL: vi.fn(),
+    });
+    renderView();
+    await screen.findByText("58%");
+    fetchMock.mockImplementationOnce(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        blob: async () => new Blob(["%PDF-"]),
+        headers: new Headers({
+          "Content-Disposition": 'attachment; filename="relatorio.pdf"',
+        }),
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Baixar PDF" }));
+    await waitFor(() => expect(created).toHaveBeenCalled());
+    const pdfUrl = urls("/api/painel/relatorios/pdf").at(-1)!;
+    const mes = reportPresetRange("mes");
+    expect(pdfUrl).toContain(`from=${mes.from}&to=${mes.to}`);
+    expect(pdfUrl).toContain("tipo=executivo");
+  });
+
+  it("e-mail: valida destinatários antes de enviar e manda só o pedido", async () => {
+    api();
+    renderView();
+    await screen.findByText("58%");
+    fireEvent.click(screen.getByRole("button", { name: "Enviar por e-mail" }));
+    const dialog = screen
+      .getByText("Enviar relatório por e-mail")
+      .closest("div")!.parentElement!;
+
+    fireEvent.change(screen.getByLabelText("Destinatários"), {
+      target: { value: "isso-não-é-email" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Enviar" }));
+    expect(await screen.findByText(/E-mail inválido/)).toBeVisible();
+    expect(urls("/api/painel/relatorios/enviar")).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText("Destinatários"), {
+      target: { value: "Cliente@Example.com, time@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Relatório"), {
+      target: { value: "tickets" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Enviar" }));
+    expect(
+      await screen.findByText("Relatório enviado para 2 destinatários."),
+    ).toBeVisible();
+
+    const call = fetchMock.mock.calls.find(
+      ([u]) => u === "/api/painel/relatorios/enviar",
+    )!;
+    const body = JSON.parse(String(call[1].body));
+    const mes = reportPresetRange("mes");
+    expect(body).toEqual({
+      tipo: "tickets",
+      from: mes.from,
+      to: mes.to,
+      recipients: ["cliente@example.com", "time@example.com"],
+      attachPdf: true,
+    });
   });
 });

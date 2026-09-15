@@ -669,3 +669,66 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Relatórios MyFamily (Fase C3) — impressão: cabeçalho próprio, papel branco,
+   sem menu/botões/avisos flutuantes e sem o recorte da casca do painel
+   (h-screen + overflow), que imprimiria só a parte visível da tela. Tudo
+   escopado a `body:has(.reports-print)`: nenhuma outra tela muda. */
+.print-only {
+  display: none;
+}
+
+@media print {
+  .print-only {
+    display: block !important;
+  }
+
+  body:has(.reports-print) .h-screen,
+  body:has(.reports-print) main,
+  body:has(.reports-print) main > * {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  body:has(.reports-print) {
+    background: #fff !important;
+  }
+
+  body:has(.reports-print) *:not(svg):not(svg *) {
+    background: transparent !important;
+    box-shadow: none !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    backdrop-filter: none !important;
+  }
+
+  /* Banner de cookies, indicadores e qualquer overlay fixo. */
+  body:has(.reports-print) .fixed {
+    display: none !important;
+  }
+
+  .reports-print {
+    padding: 10mm !important;
+  }
+
+  .reports-print svg text {
+    fill: #334155 !important;
+  }
+
+  .reports-print .report-block,
+  .reports-print .grid > div {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .reports-print .overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  .reports-print table {
+    min-width: 0 !important;
+  }
+}

@@ -18,11 +18,13 @@ import { ExecutivoReportView } from "./ExecutivoReportView";
 import { TicketsReportView } from "./TicketsReportView";
 import { ProjetosReportView } from "./ProjetosReportView";
 import { JornadaReportTab } from "./JornadaReportTab";
+import { ReportActions } from "./ReportActions";
 import {
   ReportFiltersBar,
   initialReportFilters,
   type ReportFiltersState,
 } from "./ReportFiltersBar";
+import { periodLabel } from "@/lib/relatorios/period";
 import type { ReportKind } from "@/lib/relatorios/validation";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import type { UserDTO } from "@/lib/usuarios/types";
@@ -66,11 +68,20 @@ function tabsFor(space: SpaceConfig): TabDef[] {
   return tabs;
 }
 
+const KIND_TITLES: Record<ReportKind, string> = {
+  executivo: "Resumo Executivo",
+  jornada: "Jornada",
+  tarefas: "Tarefas",
+  projetos: "Projetos",
+  tickets: "Tickets e SLA",
+  reunioes: "Reuniões",
+};
+
 /**
  * Área de Relatórios (MyFamily Fase C3): Executivo, Jornada, Tarefas,
  * Projetos, Tickets/SLA e Reuniões com UM conjunto de filtros (período,
- * colaborador, projeto). Toda agregação acontece no servidor (ver
- * lib/relatorios).
+ * colaborador, projeto) e as ações Imprimir / Baixar PDF / Enviar por
+ * e-mail. Toda agregação acontece no servidor (ver lib/relatorios).
  */
 export function RelatoriosView({
   space,
@@ -85,6 +96,7 @@ export function RelatoriosView({
     useState<ReportFiltersState>(initialReportFilters);
   const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
   const [plans, setPlans] = useState<{ id: string; name: string }[]>([]);
+  const [printedAt, setPrintedAt] = useState(() => new Date());
 
   // Equipe — só admin filtra por colaborador (a lista de usuários é admin).
   useEffect(() => {
@@ -113,8 +125,50 @@ export function RelatoriosView({
       .catch(() => {});
   }, []);
 
+  // "Gerado em" do cabeçalho impresso = a hora da impressão.
+  useEffect(() => {
+    const update = () => setPrintedAt(new Date());
+    window.addEventListener("beforeprint", update);
+    return () => window.removeEventListener("beforeprint", update);
+  }, []);
+
+  const kind: ReportKind | null = tab === "planejamentos" ? null : tab;
+  const exportKinds = tabs
+    .filter((t): t is TabDef & { id: ReportKind } => t.id !== "planejamentos")
+    .map((t) => ({ id: t.id, label: KIND_TITLES[t.id] }));
+
+  const userName = team.find((t) => t.id === filters.userId)?.name;
+  const planName = plans.find((p) => p.id === filters.projectPlanId)?.name;
+  const filterLabels = [
+    tab === "jornada" && !isAdmin
+      ? `Colaborador: ${currentUserName}`
+      : userName
+        ? `Colaborador: ${userName}`
+        : null,
+    planName && tab !== "jornada" ? `Projeto: ${planName}` : null,
+  ].filter(Boolean) as string[];
+  const periodText = [periodLabel(filters.from, filters.to), ...filterLabels]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <div className="reports-print flex flex-col">
+      {/* Cabeçalho só da impressão */}
+      <div className="print-only mb-4 border-b border-slate-300 pb-3">
+        <p className="text-xs">{space.name}</p>
+        <p className="text-xl font-bold">
+          Relatório {kind ? KIND_TITLES[kind] : "Planejamentos"}
+        </p>
+        <p className="text-xs">Período: {periodText}</p>
+        <p className="text-xs">
+          Gerado em{" "}
+          {printedAt.toLocaleString("pt-BR", {
+            dateStyle: "short",
+            timeStyle: "short",
+          })}
+        </p>
+      </div>
+
       <div className="print-hide p-1 pb-0">
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3">
@@ -122,10 +176,18 @@ export function RelatoriosView({
             <div>
               <h1 className="text-2xl font-bold text-white">Relatórios</h1>
               <p className="text-sm text-navy-100/50">
-                Indicadores do período com filtros globais.
+                Indicadores do período, com impressão, PDF e envio por e-mail.
               </p>
             </div>
           </div>
+          {kind && (
+            <ReportActions
+              kind={kind}
+              kinds={exportKinds}
+              filters={filters}
+              periodText={periodText}
+            />
+          )}
         </div>
 
         <div

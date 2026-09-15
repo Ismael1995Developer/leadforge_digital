@@ -21,6 +21,7 @@ vi.mock("@/lib/email", () => ({
 }));
 vi.mock("@/lib/tickets/repository", () => ({
   createTicket: vi.fn(),
+  logTicketEvent: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/tickets/form-config", () => ({
   getTicketForm: vi.fn(() => ({
@@ -33,9 +34,7 @@ vi.mock("@/lib/tickets/form-config", () => ({
   })),
 }));
 vi.mock("@/lib/tickets/email", () => ({
-  renderRequesterEmail: vi.fn(() => "<html></html>"),
   renderTeamEmail: vi.fn(() => "<html></html>"),
-  requesterSubject: vi.fn(() => "assunto"),
   teamSubject: vi.fn(() => "assunto"),
 }));
 vi.mock("@/lib/marca/repository", () => ({
@@ -239,5 +238,62 @@ describe("POST /api/chamados — demais barreiras públicas", () => {
       ticket: { code: "MF-0001" },
     });
     expect(createTicketMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("POST /api/chamados — nenhum e-mail ao solicitante na abertura (Fase B)", () => {
+  it("abrir chamado NÃO envia e-mail para quem abriu", async () => {
+    await POST(req(validBody()));
+
+    // A equipe é avisada (precisa triar dentro do SLA); o solicitante não.
+    // Um "recebemos seu chamado" agora treinaria a pessoa a ignorar a única
+    // mensagem que importa — a da triagem.
+    const destinatarios = sendEmailMock.mock.calls.map((c) => c[0].to);
+    for (const to of destinatarios) {
+      const lista = Array.isArray(to) ? to : [to];
+      expect(lista).not.toContain("solicitante@example.com");
+    }
+  });
+
+  it("o aviso à equipe continua saindo — sem ele o SLA de triagem corre no vazio", async () => {
+    await POST(req(validBody()));
+
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock.mock.calls[0][0].replyTo).toBe(
+      "solicitante@example.com",
+    );
+  });
+});
+
+describe("POST /api/chamados — referência de projeto (Fase B, item 20)", () => {
+  it("aceita a referência TEXTUAL informada pelo solicitante", async () => {
+    await POST(req(validBody({ projectReference: "Projeto Integração B2B" })));
+
+    const [data] = createTicketMock.mock.calls[0];
+    expect(data.projectReference).toBe("Projeto Integração B2B");
+  });
+
+  it("projectPlanId enviado pelo navegador NUNCA chega em createTicket", async () => {
+    // O formulário é público e sem autenticação: um id de projeto escolhido
+    // por quem abre não é confiável e não pode virar vínculo real.
+    await POST(
+      req(
+        validBody({
+          projectPlanId: "plan-arbitrario",
+          projectPlanStageId: "stage-arbitraria",
+        }),
+      ),
+    );
+
+    const [data] = createTicketMock.mock.calls[0];
+    expect(data).not.toHaveProperty("projectPlanId");
+    expect(data).not.toHaveProperty("projectPlanStageId");
+  });
+
+  it("sem referência, o campo não é inventado", async () => {
+    await POST(req(validBody()));
+
+    const [data] = createTicketMock.mock.calls[0];
+    expect(data.projectReference).toBeUndefined();
   });
 });

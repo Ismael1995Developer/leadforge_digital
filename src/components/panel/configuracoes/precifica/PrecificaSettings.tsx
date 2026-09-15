@@ -1,19 +1,34 @@
 "use client";
 
 import { useState } from "react";
-import { SlidersHorizontal, Timer, Blocks, CloudCog } from "lucide-react";
+import {
+  SlidersHorizontal,
+  Timer,
+  Blocks,
+  CloudCog,
+  Headset,
+} from "lucide-react";
 import { ParametrosTab } from "./ParametrosTab";
 import { SlaTab } from "./SlaTab";
 import { ModelosComponenteTab } from "./ModelosComponenteTab";
 import { ExternalAddonsTab } from "./ExternalAddonsTab";
+import { OperacaoTab } from "./OperacaoTab";
 
-type Tab = "parametros" | "sla" | "componentes" | "custos-externos";
+type Tab =
+  | "parametros"
+  | "sla"
+  | "componentes"
+  | "custos-externos"
+  | "operacao";
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "parametros", label: "Parâmetros", icon: SlidersHorizontal },
   { id: "sla", label: "SLA", icon: Timer },
   { id: "componentes", label: "Modelos de componente", icon: Blocks },
   { id: "custos-externos", label: "Custos externos", icon: CloudCog },
+  // Separada de "Parâmetros" de propósito: lá se compõe preço, aqui se define
+  // como a operação roda (triagem, planejamento, garantia).
+  { id: "operacao", label: "Chamados e Projetos", icon: Headset },
 ];
 
 /**
@@ -55,8 +70,10 @@ export function PrecificaSettings() {
         <SlaTab />
       ) : tab === "componentes" ? (
         <ModelosComponenteTab />
-      ) : (
+      ) : tab === "custos-externos" ? (
         <ExternalAddonsTab />
+      ) : (
+        <OperacaoTab />
       )}
     </div>
   );

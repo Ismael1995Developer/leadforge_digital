@@ -26,6 +26,7 @@ import { prisma } from "@/lib/prisma";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import * as spacesServer from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
+import { getPricingSettings } from "@/lib/precifica/repository";
 import { endMeeting } from "./repository";
 import type { EndMeetingPayload, MeetingItem } from "./types";
 
@@ -161,9 +162,23 @@ afterEach(async () => {
     await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
   }
   if (meetingIds.length) {
-    await prisma.projectPlan.deleteMany({
-      where: { meetingId: { in: meetingIds } },
+    // Vínculo VIVO (Fase C): o plano é alcançado pela reunião, não mais por
+    // `ProjectPlan.meetingId`. Coleta os ids antes de apagar as reuniões.
+    const linkedPlans = await prisma.meeting.findMany({
+      where: { id: { in: meetingIds }, projectPlanId: { not: null } },
+      select: { projectPlanId: true },
     });
+    const linkedPlanIds = linkedPlans
+      .map((m) => m.projectPlanId)
+      .filter((v): v is string => Boolean(v));
+    if (linkedPlanIds.length) {
+      await prisma.projectPlanStage.deleteMany({
+        where: { projectPlanId: { in: linkedPlanIds } },
+      });
+      await prisma.projectPlan.deleteMany({
+        where: { id: { in: linkedPlanIds } },
+      });
+    }
     await prisma.task.deleteMany({ where: { meetingId: { in: meetingIds } } });
     await prisma.meeting.deleteMany({ where: { id: { in: meetingIds } } });
   }
@@ -313,8 +328,14 @@ describe("endMeeting — 'Gerar ações da reunião' (Evolução MyFamily)", () 
     expect(result.projectPlan!.startDate).toBe("2026-09-01");
     expect(result.projectPlan!.endDate).toBe("2026-09-15");
 
+    // O vínculo agora vive em `Meeting.projectPlanId` (N reuniões → 1 plano).
+    const linked = await prisma.meeting.findUniqueOrThrow({
+      where: { id: meeting.id },
+      select: { projectPlanId: true },
+    });
+    expect(linked.projectPlanId).toBe(result.projectPlan!.id);
     const plans = await prisma.projectPlan.findMany({
-      where: { meetingId: meeting.id },
+      where: { id: result.projectPlan!.id },
     });
     expect(plans).toHaveLength(1);
 
@@ -326,6 +347,81 @@ describe("endMeeting — 'Gerar ações da reunião' (Evolução MyFamily)", () 
       expect(t.projectPlanId).toBe(plans[0].id);
       expect(t.projectName).toBe("Projeto Mudança de Casa");
     }
+  });
+
+  it("5b. o ProjectPlan nasce com as 7 etapas do template, ordenadas e com o snapshot das horas", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Etapa 1", done: false },
+    ]);
+
+    const result = await endMeeting(meeting.id, {
+      specs: [{ itemId: "it_1", mode: "own" }],
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto com etapas",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+      },
+    } as EndMeetingPayload);
+
+    const stages = await prisma.projectPlanStage.findMany({
+      where: { projectPlanId: result.projectPlan!.id },
+      orderBy: { position: "asc" },
+    });
+
+    expect(stages.map((s) => s.code)).toEqual([
+      "BACKLOG",
+      "PLANNING",
+      "DEVELOPMENT",
+      "QA",
+      "BETA",
+      "WARRANTY",
+      "CLOSING",
+    ]);
+    expect(stages.map((s) => s.position)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+
+    // Herdam tenant/space do plano — etapa nenhuma escapa do escopo.
+    for (const stage of stages) {
+      expect(stage.tenantId).toBe(TENANT_ID);
+      expect(stage.space).toBe(SPACE);
+      expect(stage.status).toBe("PENDING");
+    }
+
+    // Horas de planejamento e reserva do Beta congeladas a partir da
+    // configuração vigente (defaults: 2h e 2h).
+    const settings = await getPricingSettings(SPACE);
+    expect(stages.find((s) => s.code === "PLANNING")!.estimatedMinutes).toBe(
+      settings.planningDefaultMinutes,
+    );
+    expect(stages.find((s) => s.code === "BETA")!.estimatedMinutes).toBe(
+      settings.betaReserveDefaultMinutes,
+    );
+    // As demais não inventam estimativa.
+    expect(
+      stages.find((s) => s.code === "DEVELOPMENT")!.estimatedMinutes,
+    ).toBeNull();
+  });
+
+  it("5c. apagar o plano leva as etapas junto — nunca sobra etapa órfã", async () => {
+    const meeting = await createMeeting([
+      { id: "it_1", text: "Etapa 1", done: false },
+    ]);
+    const result = await endMeeting(meeting.id, {
+      specs: [{ itemId: "it_1", mode: "own" }],
+      actionMode: "project",
+      projectPlan: {
+        name: "Projeto descartável",
+        startDate: "2026-09-01",
+        endDate: "2026-09-15",
+      },
+    } as EndMeetingPayload);
+    const planId = result.projectPlan!.id;
+
+    await prisma.projectPlan.delete({ where: { id: planId } });
+
+    await expect(
+      prisma.projectPlanStage.count({ where: { projectPlanId: planId } }),
+    ).resolves.toBe(0);
   });
 
   it("6. actionMode 'both' com includeInProjectPlan=false num item: essa tarefa fica de fora do plano", async () => {
@@ -456,8 +552,9 @@ describe("endMeeting — 'Gerar ações da reunião' (Evolução MyFamily)", () 
     expect(result.projectPlan!.complexity).toBe("MEDIUM");
     expect(result.projectPlan!.plannedEstimatedMinutes).toBe(1440);
 
+    // Pelo vínculo VIVO: `ProjectPlan.meetingId @unique` caiu na Fase C.
     const persisted = await prisma.projectPlan.findUniqueOrThrow({
-      where: { meetingId: meeting.id },
+      where: { id: result.projectPlan!.id },
     });
     expect(persisted.complexity).toBe("MEDIUM");
     expect(persisted.plannedEstimatedMinutes).toBe(1440);

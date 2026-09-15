@@ -77,7 +77,10 @@ export async function getPlanejamentosReport(
   ]);
 
   const planIds = plans.map((p) => p.id);
-  const meetingIds = [...new Set(plans.map((p) => p.meetingId))];
+  // Reuniões do plano vêm da relação NOVA (`Meeting.projectPlanId`), não do
+  // legado `ProjectPlan.meetingId`: um projeto pode ter várias reuniões
+  // agora, e pode não ter nenhuma. A migration fez o backfill do lado novo,
+  // então esta leitura cobre também os projetos antigos.
 
   // `in: []` (planIds/meetingIds vazios, ex.: página sem planos) devolve
   // resultado vazio direto do Postgres — não precisa de guarda condicional
@@ -108,12 +111,20 @@ export async function getPlanejamentosReport(
       _count: { _all: true },
     }),
     prisma.meeting.findMany({
-      where: { id: { in: meetingIds } },
-      select: { id: true, title: true },
+      where: { projectPlanId: { in: planIds } },
+      // `startedAt asc` + Map que não sobrescreve = a reunião de ORIGEM do
+      // projeto, que é a que o relatório sempre mostrou.
+      orderBy: { startedAt: "asc" },
+      select: { projectPlanId: true, title: true },
     }),
   ]);
 
-  const meetingTitleById = new Map(meetings.map((m) => [m.id, m.title]));
+  const meetingTitleByPlan = new Map<string, string>();
+  for (const m of meetings) {
+    if (m.projectPlanId && !meetingTitleByPlan.has(m.projectPlanId)) {
+      meetingTitleByPlan.set(m.projectPlanId, m.title);
+    }
+  }
   const sumByPlan = new Map(sumGroups.map((g) => [g.projectPlanId, g]));
   const overdueByPlan = new Map(
     overdueGroups.map((g) => [g.projectPlanId, g._count._all]),
@@ -158,7 +169,7 @@ export async function getPlanejamentosReport(
       trackedSeconds: sums?._sum.trackedSeconds ?? 0,
       complexity: p.complexity,
       plannedEstimatedMinutes: p.plannedEstimatedMinutes,
-      meetingTitle: meetingTitleById.get(p.meetingId) ?? null,
+      meetingTitle: meetingTitleByPlan.get(p.id) ?? null,
     };
   });
 

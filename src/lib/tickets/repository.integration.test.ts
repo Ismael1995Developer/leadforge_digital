@@ -163,6 +163,28 @@ describe("createTicket — Ticket → Task automática (evolução do módulo Ti
   });
 });
 
+describe("createTicket — número sequencial sob concorrência", () => {
+  it("5 aberturas simultâneas no mesmo espaço geram 5 números distintos", async () => {
+    // Regressão: `max(number) + 1` sem lock fazia duas aberturas no mesmo
+    // instante lerem o mesmo máximo e colidirem na unique
+    // (tenantId, space, number) — quem abriu o chamado tomava um 500 por
+    // azar de milissegundo.
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => createTicket(minimalInput())),
+    );
+    for (const { ticket } of results) {
+      createdTicketIds.push(ticket.id);
+      if (ticket.taskId) createdTaskIds.push(ticket.taskId);
+    }
+
+    const numeros = results.map((r) => r.ticket.number);
+    expect(new Set(numeros).size).toBe(5);
+
+    const codigos = results.map((r) => r.ticket.code);
+    expect(new Set(codigos).size).toBe(5);
+  });
+});
+
 describe("ensureTicketTask — idempotência, retry e concorrência (Fase evolução Tickets)", () => {
   it("2. retry (chamar de novo um chamado que já tem tarefa) nunca duplica — idempotente", async () => {
     const { ticket } = await createTicket(minimalInput());

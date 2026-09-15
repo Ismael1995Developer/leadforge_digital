@@ -83,6 +83,8 @@ export function TicketForm({
   const [type, setType] = useState("");
   const [category, setCategory] = useState("");
   const [subject, setSubject] = useState("");
+  const [hasProject, setHasProject] = useState(false);
+  const [projectReference, setProjectReference] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -198,6 +200,12 @@ export function TicketForm({
         type,
         category: category || undefined,
         subject: subject.trim() || undefined,
+        // Só viaja quando a pessoa marcou o vínculo — nunca um resíduo do
+        // campo que ela abriu e desmarcou depois.
+        projectReference:
+          hasProject && projectReference.trim()
+            ? projectReference.trim()
+            : undefined,
         description: description || undefined,
         requesterName: name.trim(),
         requesterEmail: email.trim(),
@@ -267,6 +275,8 @@ export function TicketForm({
     setType("");
     setCategory("");
     setSubject("");
+    setHasProject(false);
+    setProjectReference("");
     setDescription("");
     setPriority("MEDIUM");
     setDesiredDate("");
@@ -453,6 +463,47 @@ export function TicketForm({
             maxLength={140}
             onChange={(e) => setSubject(e.target.value)}
           />
+        </section>
+
+        {/* Vínculo com projeto — APENAS referência textual. Não existe
+            dropdown de projetos aqui de propósito: o formulário é público e
+            sem autenticação, então listar projetos vazaria nomes internos, e
+            aceitar um identificador escolhido pelo visitante seria confiar
+            em quem não está autenticado. Quem decide o vínculo real é a
+            triagem. */}
+        <section>
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-white/10 bg-navy-950/40 p-3">
+            <input
+              type="checkbox"
+              checked={hasProject}
+              onChange={(e) => {
+                setHasProject(e.target.checked);
+                if (!e.target.checked) setProjectReference("");
+              }}
+              className={`mt-0.5 h-4 w-4 shrink-0 rounded border-white/20 bg-navy-950 ${a.check}`}
+            />
+            <span className="text-xs leading-relaxed text-navy-100/70">
+              Este chamado está relacionado a um projeto?
+            </span>
+          </label>
+          {hasProject && (
+            <div className="mt-3">
+              <label className={labelCls} htmlFor="ticket-project-ref">
+                Projeto / referência
+              </label>
+              <input
+                id="ticket-project-ref"
+                className={inputCls}
+                placeholder="Nome ou referência do projeto, como você o conhece"
+                value={projectReference}
+                maxLength={160}
+                onChange={(e) => setProjectReference(e.target.value)}
+              />
+              <p className="mt-1 text-[11px] text-navy-100/40">
+                Nossa equipe confirma o vínculo na análise.
+              </p>
+            </div>
+          )}
         </section>
 
         {/* Descrição */}

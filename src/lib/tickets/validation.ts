@@ -57,6 +57,15 @@ export const publicTicketSchema = z.object({
 
   consent: z.boolean(),
 
+  /**
+   * Referência de projeto DIGITADA por quem abre o chamado. Texto livre, de
+   * propósito: o formulário é público e sem autenticação, então listar
+   * projetos num dropdown vazaria nomes internos, e aceitar um
+   * `projectPlanId` do navegador seria confiar num identificador que o
+   * visitante escolhe. O vínculo real é decisão da triagem (Fase C).
+   */
+  projectReference: optStr(160),
+
   // anti-bot (Cloudflare Turnstile) — opcional aqui de propósito: quem exige
   // é o servidor, e só quando TURNSTILE_SECRET_KEY existe (ver lib/turnstile).
   // Tornar obrigatório no schema quebraria o ambiente local/test, onde o
@@ -79,3 +88,35 @@ export const updateTicketSchema = z.object({
 });
 
 export type UpdateTicketInput = z.infer<typeof updateTicketSchema>;
+
+/**
+ * Conclusão da triagem.
+ *
+ * `estimatedMinutes` é livre (o seletor da UI oferece presets, mas
+ * "Personalizado" precisa passar) — o limite alto existe só para barrar
+ * absurdo digitado sem querer. O mínimo é 1: estimativa zero seria "não
+ * estimei", e é isso que a triagem existe para produzir.
+ *
+ * `billable` é obrigatório e sem default: a decisão de faturar ou não é o
+ * ponto da triagem, e um default silencioso a tomaria por quem tria.
+ */
+export const triageTicketSchema = z.object({
+  priority: priorityEnum,
+  estimatedMinutes: z.number().int().min(1).max(100_000),
+  technicalAnalysis: z
+    .string()
+    .trim()
+    .min(10, "Descreva a análise técnica — ela vai para o solicitante.")
+    .max(4000),
+  billable: z.boolean(),
+  billingReason: optStr(400),
+  internalNotes: optStr(4000),
+});
+
+export type TriageTicketInput = z.infer<typeof triageTicketSchema>;
+
+/** Decisão do solicitante vinda do link do e-mail. */
+export const clientDecisionSchema = z.object({
+  token: z.string().trim().min(32).max(200),
+  decision: z.enum(["APPROVED", "REJECTED"]),
+});

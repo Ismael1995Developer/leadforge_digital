@@ -25,6 +25,8 @@ import type { ChecklistItem } from "@/lib/tarefas/types";
 // Como reunioes já depende de tarefas, o mapper do plano mora no módulo
 // "folha" (planejamentos, que não depende de nenhum dos dois).
 import { toProjectPlanDTO } from "@/lib/planejamentos/repository";
+import { buildDefaultStages } from "@/lib/planejamentos/stages";
+import { getPricingSettings } from "@/lib/precifica/repository";
 import { BUILTIN_TEMPLATES, getBuiltin } from "./templates";
 import { resolveTemplateVariables } from "@/lib/templates/resolver";
 import type { TemplateVariableContext } from "@/lib/templates/registry";
@@ -45,6 +47,22 @@ import type {
 
 function newId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Projeto desta reunião, pelo vínculo VIVO (`Meeting.projectPlanId`).
+ *
+ * Substitui o antigo `findUnique({ where: { meetingId } })`, que só existia
+ * porque `ProjectPlan.meetingId` era `@unique` — restrição removida na Fase C
+ * para permitir várias reuniões no mesmo projeto. A migration fez o backfill
+ * do lado novo, então isto também encontra o projeto de reuniões antigas.
+ */
+async function findPlanOfMeeting(meetingId: string) {
+  const meeting = await prisma.meeting.findUnique({
+    where: { id: meetingId },
+    select: { projectPlan: true },
+  });
+  return meeting?.projectPlan ?? null;
 }
 
 /** `dealTitles` é o mapa resolvido em lote por `batchDealTitles` (§12/§17 —
@@ -575,9 +593,9 @@ export async function endMeeting(
   }
 
   if (meeting.status === "ENDED") {
-    const existingPlan = await prisma.projectPlan.findUnique({
-      where: { meetingId: id },
-    });
+    // Vínculo vivo: Meeting -> ProjectPlan. O `meetingId @unique` do plano
+    // caiu na Fase C, então `findUnique({ meetingId })` não existe mais.
+    const existingPlan = await findPlanOfMeeting(id);
     return {
       meeting,
       createdTasks: 0,
@@ -629,9 +647,9 @@ export async function endMeeting(
   });
 
   if (claim.alreadyEnded) {
-    const existingPlan = await prisma.projectPlan.findUnique({
-      where: { meetingId: id },
-    });
+    // Vínculo vivo: Meeting -> ProjectPlan. O `meetingId @unique` do plano
+    // caiu na Fase C, então `findUnique({ meetingId })` não existe mais.
+    const existingPlan = await findPlanOfMeeting(id);
     return {
       meeting: toMeetingDTO(claim.meeting),
       createdTasks: 0,
@@ -652,11 +670,25 @@ export async function endMeeting(
   // motivo, o banco rejeitaria um 2º plano pra mesma reunião).
   let projectPlan: ProjectPlanDTO | null = null;
   if (wantsProjectPlan && payload.projectPlan) {
+    // Etapas do projeto: criadas JUNTO do plano, num `create` aninhado — ou
+    // nascem as duas coisas, ou nenhuma. Um projeto sem etapas seria um
+    // estado que nenhuma tela sabe representar.
+    //
+    // As horas de planejamento e a reserva do Beta viram estimativa das
+    // etapas PLANNING e BETA e ficam CONGELADAS aqui: mudar a configuração
+    // depois não repreça projeto já criado (a mesma regra que
+    // `attributedMonthlyPrice` já segue nos entitlements).
+    const settings = await getPricingSettings(meeting.space);
+    const stages = buildDefaultStages(settings);
+
     const created = await prisma.projectPlan.create({
       data: {
         tenantId,
         space: meeting.space,
-        meetingId: id,
+        origin: "MEETING",
+        // `meetingId` (legado) NÃO é mais escrito: o vínculo vivo é
+        // `Meeting.projectPlanId`, gravado logo abaixo. Escrever nos dois
+        // lados criaria duas verdades sobre a mesma relação.
         name: payload.projectPlan.name,
         startDate: new Date(payload.projectPlan.startDate),
         endDate: new Date(payload.projectPlan.endDate),
@@ -664,7 +696,23 @@ export async function endMeeting(
         plannedEstimatedMinutes:
           payload.projectPlan.plannedEstimatedMinutes ?? null,
         createdById: userId ?? null,
+        stages: {
+          create: stages.map((stage) => ({
+            tenantId,
+            space: meeting.space,
+            code: stage.code,
+            label: stage.label,
+            position: stage.position,
+            estimatedMinutes: stage.estimatedMinutes,
+            createdById: userId ?? null,
+          })),
+        },
       },
+    });
+    // Amarra a reunião ao projeto pelo lado novo (N reuniões → 1 projeto).
+    await prisma.meeting.update({
+      where: { id },
+      data: { projectPlanId: created.id },
     });
     projectPlan = toProjectPlanDTO(created);
   }

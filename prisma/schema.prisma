@@ -759,6 +759,14 @@ model Task {
   // com `ProjectPlan.name` pra manter o agrupamento visível nos lugares que
   // já leem `projectName` (card do Kanban, filtros), sem exigir UI nova.
   projectPlanId       String?
+  // Etapa do projeto a que esta tarefa PLANEJADA pertence (Fase C) — soft-FK,
+  // mesma convenção de `projectPlanId` logo acima. É o que permite somar
+  // estimado × executado POR ETAPA sem guardar total redundante em lugar
+  // nenhum. Null = tarefa do projeto ainda não alocada numa etapa, ou tarefa
+  // que não é de projeto. NUNCA preenchido para a Task de um chamado: Ticket
+  // relacionado não vira tarefa planejada (ver docs — o progresso do projeto
+  // não pode mudar porque alguém abriu um chamado).
+  projectPlanStageId  String?
   // Reunião de origem desta tarefa ("Gerar ações da reunião" — Evolução
   // MyFamily), soft-FK igual às demais origens automáticas acima. Não
   // único: uma reunião pode gerar N tarefas (itens "own"/"group").
@@ -797,6 +805,7 @@ model Task {
   @@index([dealId])
   @@index([tenantId, space, type, status])
   @@index([projectPlanId])
+  @@index([projectPlanStageId])
   @@index([meetingId])
 }
 
@@ -1048,6 +1057,12 @@ enum BillableRateScope {
   CONTRACT
   CLIENT
   USER_SPACE
+  /// Taxa padrão do ESPAÇO inteiro — último nível do fallback, quando não há
+  /// taxa de Task, Contract, Client nem User. É o "valor/hora da MyFamily"
+  /// configurado em Configurações → Precificação. Diferente dos outros
+  /// escopos, não tem FK própria: o escopo já é o par (tenantId, space) da
+  /// própria linha, então as quatro FKs ficam nulas.
+  SPACE
 }
 
 // Valor faturável/hora, com histórico — hierarquia de resolução Task >
@@ -1982,6 +1997,10 @@ model CommercialFlowEvent {
   proposalId String? // soft-FK — o log sobrevive ao soft-delete da origem
   contractId String?
   invoiceId  String?
+  /// Chamado (Fase B). Soft-FK como os demais. A triagem decide faturabilidade,
+  /// estimativa e aprovação do cliente — é fluxo comercial, então reaproveita
+  /// esta trilha (que já sanitiza PII em `metadata`) em vez de um model novo.
+  ticketId   String?
   message    String
   metadata   Json?
 
@@ -1993,6 +2012,7 @@ model CommercialFlowEvent {
   @@index([proposalId])
   @@index([contractId])
   @@index([invoiceId])
+  @@index([ticketId])
 }
 
 // ---------- OBSERVABILIDADE (Fase 7) ----------
@@ -2901,6 +2921,91 @@ model Ticket {
   source        String       @default("public") // public | panel
   createdById   String? // preenchido quando aberto de dentro do painel
 
+  // ---------------- Triagem (Fase B) ----------------
+  // Eixo COMERCIAL, separado de `status`. É ele que libera a execução.
+  triageState TicketTriageState @default(PENDING_TRIAGE)
+
+  /// Prazo da triagem = createdAt + SLA configurado. SNAPSHOT: gravado na
+  /// abertura, então mudar o SLA depois não reagenda chamado já aberto.
+  triageDueAt DateTime?
+  triagedAt   DateTime?
+  triagedById String? // soft-FK — a trilha sobrevive à exclusão do usuário
+
+  /// Explicação técnica escrita na triagem. VAI para o solicitante no e-mail
+  /// (diferente de `internalNotes`, que nunca sai daqui).
+  technicalAnalysis String?
+
+  /// Estimativa da triagem, em minutos. NUNCA é hora executada: o realizado
+  /// continua vindo de TaskTimeEntry/Task.trackedSeconds.
+  estimatedMinutes Int?
+
+  /// Valor/hora vigente CONGELADO na conclusão da triagem. Mudar a taxa
+  /// depois não repreça chamado antigo.
+  hourlyRateCentsSnapshot Int?
+  /// estimatedMinutes × hourlyRateCentsSnapshot ÷ 60, arredondado ao centavo.
+  estimatedAmountCents    Int?
+
+  /// PROJEÇÃO de `billingKind`, mantida por um único caminho de código.
+  /// Sobrevive porque a soma de exposição precisa de um booleano barato no
+  /// índice; a verdade semântica (e o motivo) mora em `billingKind`. Nunca
+  /// escrever um sem o outro — há teste garantindo que não divergem.
+  billable            Boolean?
+  billingDecisionAt   DateTime?
+  billingDecisionById String?
+  billingReason       String?
+
+  /// Exposição aberta e limite no instante da triagem — snapshot para o
+  /// e-mail e para a auditoria da decisão. Recalcular depois daria outro
+  /// número e não explicaria a decisão que foi tomada.
+  exposureAtTriageCents      Int?
+  exposureLimitCentsSnapshot Int?
+
+  requiresClientApproval Boolean @default(false)
+
+  /// Decisão do solicitante (aprovação externa) — distinta de `triagedAt`,
+  /// que é a decisão INTERNA. Mesmo par de campos de `Proposal.acceptedAt`.
+  clientDecisionAt        DateTime?
+  clientDecisionIp        String?
+  clientDecisionUserAgent String?
+
+  /// Referência de projeto DIGITADA pelo solicitante no formulário público.
+  /// Texto livre, sem vínculo real: o público nunca envia um projectPlanId
+  /// confiável. O vínculo de verdade é decisão interna (abaixo).
+  projectReference String?
+
+  // ---------------- Vínculo com projeto (Fase C1) ----------------
+  /// Projeto REAL, resolvido pelo responsável na triagem. Nunca vem do
+  /// navegador público. `SetNull` no delete: apagar o projeto não pode apagar
+  /// o chamado, que é atendimento já prestado.
+  projectPlanId String?
+  projectPlan   ProjectPlan? @relation(fields: [projectPlanId], references: [id], onDelete: SetNull)
+
+  projectLinkState        TicketProjectLinkState @default(NONE)
+  /// Quando o solicitante indicou relação com projeto (texto livre no form).
+  projectLinkRequestedAt  DateTime?
+  projectLinkDecisionAt   DateTime?
+  projectLinkDecisionById String? // soft-FK — a trilha sobrevive ao usuário
+  projectLinkReason       String?
+
+  /// Etapa do projeto NO MOMENTO da aprovação do vínculo. Snapshot: é o que
+  /// decide se o bug entra na reserva do Beta ou na garantia, e um projeto
+  /// que avançar de etapa depois não pode reclassificar chamado já decidido.
+  projectStageCodeAtLink ProjectPlanStageCode?
+
+  /// Natureza do trabalho — decisão interna (BUG × MELHORIA).
+  workKind TicketWorkKind?
+
+  /// Faturabilidade COM motivo. Fonte de verdade; `billable` é projeção.
+  billingKind TicketBillingKind @default(PENDING)
+
+  /// A estimativa deste bug passa da reserva de correção que sobrou no Beta.
+  /// Marcador, NÃO cobrança: transformar o excedente em faturável sozinho
+  /// seria cobrar sem ninguém aprovar. A aprovação de horas complementares
+  /// é fase própria.
+  complementaryHoursRequired Boolean @default(false)
+
+  approvalTokens TicketApprovalToken[]
+
   // Task 1:1 criada automaticamente na abertura do chamado (soft-FK -> Task,
   // mesmo padrão de Task.contractId/proposalId — sem @relation). `@unique`
   // garante no BANCO que nunca 2 tickets apontam pra mesma task; a
@@ -2915,6 +3020,35 @@ model Ticket {
 
   @@unique([tenantId, space, number])
   @@index([tenantId, space, status])
+  // Exposição aberta: soma o estimado dos faturáveis ainda não encerrados.
+  @@index([tenantId, space, billingKind, triageState])
+  // Chamados de um projeto (reserva do Beta, garantia, contagem no read-model).
+  @@index([projectPlanId, projectLinkState, workKind])
+}
+
+/// Token de aprovação externa de um chamado acima do limite de exposição.
+///
+/// Mesmo padrão de `PasswordResetToken`: o token forte só existe no e-mail
+/// do solicitante; aqui mora APENAS o hash. Sem isso, um dump do banco
+/// permitiria aprovar cobrança em nome de qualquer cliente.
+///
+/// Single-use por `usedAt` + expirável por `expiresAt`. Um link já
+/// respondido não decide de novo — replay não vira segunda decisão.
+model TicketApprovalToken {
+  id       String @id @default(cuid())
+  ticketId String
+
+  /// SHA-256 do token. `@unique` também serve de índice do consumo.
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
 }
 
 enum TicketStatus {
@@ -2924,6 +3058,50 @@ enum TicketStatus {
   RESOLVED // resolvido (aguardando confirmação/fechamento)
   CLOSED // fechado
   CANCELLED // cancelado/inválido
+}
+
+/// Estado COMERCIAL do chamado — eixo separado de `TicketStatus` (andamento
+/// técnico) e do status da Task (posição no Kanban). Um chamado pode estar
+/// tecnicamente IN_PROGRESS e comercialmente APPROVED ao mesmo tempo; são
+/// perguntas diferentes. Este eixo é o que libera ou trava a EXECUÇÃO.
+/// Natureza do trabalho do chamado — decisão INTERNA, nunca do solicitante.
+/// É o que separa "consertar o que entregamos" de "fazer algo novo", e por
+/// isso decide gratuidade. Enum estável: nenhuma regra compara texto.
+enum TicketWorkKind {
+  BUG // defeito no escopo já entregue
+  IMPROVEMENT // melhoria, nova feature, mudança de escopo
+}
+
+/// Faturabilidade do chamado, com o MOTIVO embutido.
+///
+/// Booleano não bastaria: "não faturável" por cortesia, por estar no Beta de
+/// um projeto ou por estar na garantia são situações diferentes, com
+/// relatórios e consequências diferentes. É esta a fonte de verdade da
+/// faturabilidade — `Ticket.billable` sobrevive apenas como projeção.
+enum TicketBillingKind {
+  PENDING // triagem ainda não decidiu
+  BILLABLE
+  NON_BILLABLE_PROJECT // bug durante o Beta: consome a reserva de correção
+  NON_BILLABLE_WARRANTY // bug dentro da garantia
+  NON_BILLABLE_OTHER // cortesia/erro nosso, decidido na triagem
+}
+
+/// Ciclo do pedido de vínculo com projeto. O solicitante público só consegue
+/// chegar a REQUESTED (e nem isso diretamente: ele manda texto livre); quem
+/// aprova ou rejeita é o responsável interno.
+enum TicketProjectLinkState {
+  NONE // nenhuma relação com projeto
+  REQUESTED // solicitante indicou relação; ninguém validou
+  APPROVED // responsável confirmou o projeto real
+  REJECTED // responsável recusou a relação
+}
+
+enum TicketTriageState {
+  PENDING_TRIAGE // recém-aberto: ninguém analisou ainda; execução travada
+  READY // triado abaixo do limite — execução liberada, sem aprovação externa
+  AWAITING_CLIENT_APPROVAL // triado acima do limite — travado até o solicitante responder
+  APPROVED // solicitante aprovou — execução liberada
+  REJECTED // solicitante recusou — execução permanece travada
 }
 
 // ---------- ARQUIVOS / RELATÓRIOS ARQUIVADOS (retenção) ----------
@@ -3438,9 +3616,20 @@ model Meeting {
   client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
   dealId   String?
 
+  /// Projeto desta reunião. Relação VIVA que substitui o antigo
+  /// `ProjectPlan.meetingId @unique`: várias reuniões podem apontar para o
+  /// mesmo projeto (kickoff, alinhamento, homologação), e uma reunião pode
+  /// não gerar projeto nenhum.
+  ///
+  /// `SetNull` no delete: apagar o projeto não pode apagar a reunião, que é
+  /// registro de trabalho já realizado e cronometrado.
+  projectPlanId String?
+  projectPlan   ProjectPlan? @relation(fields: [projectPlanId], references: [id], onDelete: SetNull)
+
   @@index([tenantId, space, status])
   @@index([tenantId, space, clientId])
   @@index([tenantId, space, dealId])
+  @@index([projectPlanId])
 }
 
 enum MeetingStatus {
@@ -3471,8 +3660,25 @@ model ProjectPlan {
   id                      String             @id @default(cuid())
   tenantId                String             @default("leadforge")
   space                   String
-  meetingId               String             @unique
+  /// LEGADO de origem, somente leitura. Era obrigatório e `@unique`, o que
+  /// tornava "toda reunião gera no máximo um projeto, e todo projeto vem de
+  /// uma reunião" uma lei do banco — e impedia projeto manual, projeto vindo
+  /// de chamado e projeto com mais de uma reunião.
+  ///
+  /// O vínculo VIVO agora é `Meeting.projectPlanId` (N reuniões → 1 projeto).
+  /// Este campo segue preenchido nos projetos antigos para não perder o
+  /// histórico; código novo NÃO deve escrevê-lo nem ler dele para descobrir
+  /// as reuniões — use a relação `meetings`.
+  meetingId               String?
+  /// Quem começou o projeto. Auditoria, não relacionamento. O default
+  /// MEETING existe para o backfill: enquanto `meetingId` era obrigatório,
+  /// todo projeto vinha de reunião por construção — então o valor está
+  /// correto para 100% das linhas antigas. Os caminhos de criação novos
+  /// passam a origem explicitamente.
+  origin                  ProjectPlanOrigin  @default(MEETING)
   name                    String
+  /// Objetivo/observação livre — preenchido na criação manual.
+  objective               String?
   startDate               DateTime
   endDate                 DateTime
   status                  ProjectPlanStatus  @default(IN_PROGRESS)
@@ -3494,18 +3700,114 @@ model ProjectPlan {
   // leitura a partir de `complexity` — sempre o que foi persistido na
   // criação (ou, futuramente, editado explicitamente).
   plannedEstimatedMinutes Int?
+  /// Dias de garantia CONGELADOS quando o Beta encerra. Mudar
+  /// `PricingSettings.warrantyDefaultDays` depois não encurta nem estende a
+  /// garantia de um projeto que já começou a contar — é promessa feita ao
+  /// cliente, não parâmetro recalculável.
+  ///
+  /// O INÍCIO da garantia não é guardado aqui: é o `completedAt` da etapa
+  /// BETA, fonte única. Guardar a data nos dois lugares criaria divergência
+  /// na primeira correção de etapa.
+  warrantyDaysSnapshot    Int?
   createdById             String?
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt
   deletedAt               DateTime?
 
+  stages   ProjectPlanStage[]
+  /// N reuniões → 1 projeto. Substitui o `meetingId @unique` de mão única.
+  meetings Meeting[]
+  /// Chamados relacionados (correções no Beta, garantia, melhorias). NÃO são
+  /// tarefas planejadas: não entram no progresso nem no baseline do projeto.
+  tickets  Ticket[]
+
   @@index([tenantId, space])
+  @@index([tenantId, space, status])
+}
+
+/// Etapa OPERACIONAL do desenvolvimento — não confundir com
+/// `ProjectPlanStatus`, que é o ciclo de vida do planejamento
+/// (rascunho → revisão → aprovado). Um projeto aprovado percorre estas
+/// etapas; o status dele continua APPROVED o tempo todo.
+///
+/// O `code` é o contrato estável: toda regra de negócio (Beta elegível a
+/// chamado, garantia, reserva de correção) compara por ele. O `label` é só
+/// apresentação e pode ser renomeado livremente na UI — NUNCA comparar por
+/// label, que é exatamente o erro que `Service.categoryId` já evita no
+/// módulo de precificação.
+enum ProjectPlanStageCode {
+  BACKLOG // demanda, reuniões, requisitos — ainda não é execução autorizada
+  PLANNING // planejamento técnico (horas obrigatórias, 2h–5h)
+  DEVELOPMENT
+  QA // testes internos
+  BETA // homologação com o cliente; consome a reserva de correção
+  WARRANTY // janela de garantia após o Beta
+  CLOSING
+}
+
+enum ProjectPlanStageStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+  SKIPPED // etapa que este projeto não vai percorrer, sem apagar o histórico
+}
+
+/// Etapa de um ProjectPlan, ordenada por `position`.
+///
+/// `estimatedMinutes` é a estimativa DAQUELA etapa e é onde moram, por
+/// snapshot, as horas de planejamento (PLANNING) e a reserva de correção do
+/// Beta (BETA) — deliberadamente NÃO existem campos separados pra elas: duas
+/// verdades sobre as mesmas horas divergem na primeira edição.
+///
+/// Horas REAIS nunca são gravadas aqui. Continuam vindo de
+/// Task/TaskTimeEntry e são derivadas na leitura — mesma regra que já vale
+/// pra `ProjectPlan.plannedEstimatedMinutes`.
+model ProjectPlanStage {
+  id            String @id @default(cuid())
+  tenantId      String @default("leadforge")
+  space         String
+  projectPlanId String
+
+  code     ProjectPlanStageCode
+  /// Rótulo exibido; editável. A semântica vem do `code`, nunca daqui.
+  label    String
+  position Int
+
+  status ProjectPlanStageStatus @default(PENDING)
+
+  /// Estimativa desta etapa, em minutos. Null = etapa sem estimativa própria.
+  estimatedMinutes Int?
+
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  projectPlan ProjectPlan @relation(fields: [projectPlanId], references: [id], onDelete: Cascade)
+
+  /// Um código por projeto: as regras de Beta/garantia perguntam "a etapa
+  /// BETA deste projeto", no singular. Duas etapas BETA tornariam essa
+  /// pergunta ambígua justamente onde ela decide cobrança.
+  @@unique([projectPlanId, code])
+  @@index([tenantId, space, projectPlanId, position])
 }
 
 enum ProjectPlanStatus {
   IN_PROGRESS
   IN_REVIEW
   APPROVED
+}
+
+/// De onde o projeto nasceu. Auditoria — nunca um segundo relacionamento: o
+/// vínculo com a reunião é `Meeting.projectPlanId`, e o com o chamado é
+/// `Ticket.projectPlanId`. Este campo só responde "quem começou isto".
+enum ProjectPlanOrigin {
+  MANUAL // criado direto na área Projetos
+  MEETING // gerado no encerramento de uma reunião
+  TICKET // um chamado se revelou projeto e foi promovido
 }
 
 // Complexidade do ProjectPlan (MyFamily) — sugestão determinística de
@@ -3811,26 +4113,69 @@ model ClientLogo {
 // Únicos parâmetros financeiros globais obrigatórios (§4 do spec). NÃO há config
 // global diferente por tipo de cliente.
 model PricingSettings {
-  id                   String   @id @default(cuid())
-  tenantId             String   @default("leadforge")
+  id                   String  @id @default(cuid())
+  tenantId             String  @default("leadforge")
   // Cada espaço é um sistema independente (ajuste 2026-07-22): parâmetros,
   // custo por hora e preços de um espaço não interferem nos dos outros. A
   // linha global antiga vira a do espaço padrão (marketing) via default.
-  space                String   @default("marketing")
+  space                String  @default("marketing")
   // Horas REAIS vendáveis por mês (desconta admin, reuniões, prospecção, etc.).
-  productiveHoursMonth Decimal  @default(0) @db.Decimal(8, 2)
-  defaultMargin        Decimal  @default(0.35) @db.Decimal(5, 4) // margem do preço recomendado (fração 0-1)
-  minimumMargin        Decimal  @default(0.20) @db.Decimal(5, 4) // abaixo disso exige aprovação admin
-  operationalReserve   Decimal  @default(0.10) @db.Decimal(5, 4) // % p/ imprevistos/retrabalho/risco
-  defaultTaxRate       Decimal  @default(0.06) @db.Decimal(5, 4) // imposto estimado sobre a venda
-  defaultCommission    Decimal  @default(0) @db.Decimal(5, 4) // comissão comercial padrão
+  productiveHoursMonth Decimal @default(0) @db.Decimal(8, 2)
+  defaultMargin        Decimal @default(0.35) @db.Decimal(5, 4) // margem do preço recomendado (fração 0-1)
+  minimumMargin        Decimal @default(0.20) @db.Decimal(5, 4) // abaixo disso exige aprovação admin
+  operationalReserve   Decimal @default(0.10) @db.Decimal(5, 4) // % p/ imprevistos/retrabalho/risco
+  defaultTaxRate       Decimal @default(0.06) @db.Decimal(5, 4) // imposto estimado sobre a venda
+  defaultCommission    Decimal @default(0) @db.Decimal(5, 4) // comissão comercial padrão
   // Modo de arredondamento do preço final — seletor fixo (NONE | MULT_5 |
   // MULT_10 | EVEN | ODD), sem valor livre para não quebrar a estrutura do
   // cálculo. Substitui `roundingRule`.
-  roundingMode         String   @default("MULT_10")
-  roundingRule         Int      @default(10) // LEGADO: múltiplos de N reais — substituído por roundingMode (mantido p/ dados antigos)
-  updatedById          String?
-  updatedAt            DateTime @updatedAt
+  roundingMode         String  @default("MULT_10")
+  roundingRule         Int     @default(10) // LEGADO: múltiplos de N reais — substituído por roundingMode (mantido p/ dados antigos)
+
+  // ---- Operação de Tickets e Projetos (Fase A — MyFamily) ----
+  // Fonte ÚNICA desses tempos/limites: nada de número mágico espalhado pelo
+  // código. Cada par é "default atual" + "opções do seletor"; a opção
+  // Personalizado da UI é livre dentro dos limites validados no backend.
+  //
+  // Estes valores servem para CRIAR registro novo. Ticket triado e projeto
+  // aprovado guardam SNAPSHOT — mexer aqui nunca reescreve decisão passada.
+  //
+  // Vive em PricingSettings (e não numa tabela por tipo de tempo) porque já é
+  // a configuração por tenant+espaço, já mora em Configurações → Precificação
+  // e cada espaço já é um sistema independente.
+
+  /// Teto de exposição em Tickets faturáveis ABERTOS. Acima dele, a triagem
+  /// passa a exigir aprovação do cliente. Em centavos, como todo dinheiro no
+  /// schema. Default R$ 2.000,00.
+  ticketOpenExposureLimitCents Int   @default(200000)
+  /// Prazo de triagem do chamado, em horas (SLA). Default 24h.
+  ticketTriageSlaHours         Int   @default(24)
+  ticketTriagePresetHours      Int[] @default([4, 8, 24, 48])
+
+  /// Opções do seletor de ESTIMATIVA do chamado, em minutos. Lista própria,
+  /// separada de `planningPresetMinutes`: estimar um chamado de suporte
+  /// começa em 30min, enquanto planejamento de projeto começa em 2h. Usar a
+  /// mesma lista nos dois ofereceria "2h" como menor opção de um chamado.
+  ticketEstimatePresetMinutes Int[] @default([30, 60, 120, 180, 240])
+
+  /// Horas de planejamento de um projeto novo, em minutos. Default 2h; teto 5h.
+  /// Vira a estimativa da etapa PLANNING no momento da criação (snapshot).
+  planningDefaultMinutes Int   @default(120)
+  planningMaxMinutes     Int   @default(300)
+  planningPresetMinutes  Int[] @default([120, 180, 240, 300])
+
+  /// Reserva de correção durante o Beta, em minutos. Default 2h. Vira a
+  /// estimativa da etapa BETA na criação — a reserva NÃO é um campo à parte,
+  /// justamente pra não existirem duas verdades sobre as horas do Beta.
+  betaReserveDefaultMinutes Int   @default(120)
+  betaReservePresetMinutes  Int[] @default([60, 120, 180, 240])
+
+  /// Janela de garantia após o encerramento do Beta, em dias. Default 30.
+  warrantyDefaultDays Int   @default(30)
+  warrantyPresetDays  Int[] @default([15, 30, 60, 90])
+
+  updatedById String?
+  updatedAt   DateTime @updatedAt
 
   @@unique([tenantId, space])
 }

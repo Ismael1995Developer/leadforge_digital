@@ -221,8 +221,14 @@ export async function resolveLaborCostRate(params: {
   return row ? toLaborCostRateDTO(row) : null;
 }
 
+/**
+ * Identidade do escopo, usada como chave do advisory lock. Em `SPACE` não há
+ * FK: a identidade é o próprio espaço, então duas gravações concorrentes da
+ * taxa padrão do mesmo espaço disputam o mesmo lock — que é o ponto.
+ */
 function billableScopeId(input: {
   scope: BillableRateScope;
+  space: string;
   taskId?: string | null;
   contractId?: string | null;
   clientId?: string | null;
@@ -237,6 +243,8 @@ function billableScopeId(input: {
       return input.clientId as string;
     case "USER_SPACE":
       return input.userId as string;
+    case "SPACE":
+      return input.space;
   }
 }
 
@@ -255,6 +263,18 @@ function billableScopeWhere(
       return { ...base, clientId: scopeId };
     case "USER_SPACE":
       return { ...base, userId: scopeId };
+    case "SPACE":
+      // O escopo já está em `base` (tenantId + space). As FKs entram
+      // EXPLICITAMENTE nulas: sem isso, uma taxa de CLIENT gravada no mesmo
+      // espaço seria candidata aqui e a taxa "padrão do espaço" passaria a
+      // depender de qual linha o banco devolvesse primeiro.
+      return {
+        ...base,
+        taskId: null,
+        contractId: null,
+        clientId: null,
+        userId: null,
+      };
   }
 }
 
@@ -338,9 +358,15 @@ export async function setBillableRate(
 
 /**
  * Resolve o valor faturável/hora vigente em `at`, na hierarquia Task >
- * Contract > Client > User+Space — para no primeiro nível que tiver uma
- * vigência ativa. `projectName` (Task) NUNCA entra aqui: não é chave
+ * Contract > Client > User+Space > Space — para no primeiro nível que tiver
+ * uma vigência ativa. `projectName` (Task) NUNCA entra aqui: não é chave
  * financeira, é rótulo livre.
+ *
+ * `SPACE` é o último nível e o único sempre presente: é a taxa padrão do
+ * espaço (o "valor/hora da MyFamily"). Continuar devolvendo `null` quando
+ * nem ela existe é deliberado — quem chama precisa distinguir "não
+ * configurado" de "zero", e cobrar R$ 0 por esquecimento de cadastro seria
+ * pior que recusar a operação.
  */
 export async function resolveBillableRate(params: {
   space: string;
@@ -355,6 +381,9 @@ export async function resolveBillableRate(params: {
     { scope: "CONTRACT", scopeId: params.contractId ?? null },
     { scope: "CLIENT", scopeId: params.clientId ?? null },
     { scope: "USER_SPACE", scopeId: params.userId ?? null },
+    // O próprio espaço é o "id" deste nível — por isso nunca é pulado pelo
+    // `if (!level.scopeId) continue` abaixo.
+    { scope: "SPACE", scopeId: params.space },
   ];
 
   for (const level of levels) {

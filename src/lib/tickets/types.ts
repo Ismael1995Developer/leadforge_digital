@@ -3,9 +3,48 @@
  * O DTO espelha o model Ticket com datas em ISO (seguro para serializar à UI).
  */
 
-import type { Priority, TicketStatus, TaskStatus } from "@prisma/client";
+import type {
+  Priority,
+  TicketStatus,
+  TaskStatus,
+  TicketTriageState,
+  TicketWorkKind,
+  TicketBillingKind,
+  TicketProjectLinkState,
+  ProjectPlanStageCode,
+} from "@prisma/client";
 
-export type { Priority, TicketStatus };
+export type {
+  Priority,
+  TicketStatus,
+  TicketTriageState,
+  TicketWorkKind,
+  TicketBillingKind,
+  TicketProjectLinkState,
+};
+
+/** Rótulos da faturabilidade — o motivo importa tanto quanto o sim/não. */
+export const BILLING_KIND_LABELS: Record<TicketBillingKind, string> = {
+  PENDING: "A definir",
+  BILLABLE: "Faturável",
+  NON_BILLABLE_PROJECT: "Não faturável (correção do Beta)",
+  NON_BILLABLE_WARRANTY: "Não faturável (garantia)",
+  NON_BILLABLE_OTHER: "Não faturável",
+};
+
+export const WORK_KIND_LABELS: Record<TicketWorkKind, string> = {
+  BUG: "Bug",
+  IMPROVEMENT: "Melhoria",
+};
+
+/** Rótulos do eixo COMERCIAL do chamado (≠ TicketStatus, que é o técnico). */
+export const TRIAGE_STATE_LABELS: Record<TicketTriageState, string> = {
+  PENDING_TRIAGE: "Aguardando triagem",
+  READY: "Execução liberada",
+  AWAITING_CLIENT_APPROVAL: "Aguardando aprovação do solicitante",
+  APPROVED: "Aprovado pelo solicitante",
+  REJECTED: "Recusado pelo solicitante",
+};
 
 export const TICKET_STATUSES: TicketStatus[] = [
   "OPEN",
@@ -78,6 +117,44 @@ export interface TicketDTO {
   taskId: string | null;
   createdAt: string; // ISO
   updatedAt: string; // ISO
+
+  // ---- Triagem (Fase B) ----
+  /** Eixo COMERCIAL — separado de `status` (andamento técnico). É ele que
+   *  libera ou trava a execução da Task vinculada. */
+  triageState: TicketTriageState;
+  triageDueAt: string | null; // ISO — prazo congelado na abertura
+  triagedAt: string | null; // ISO
+  /** Explicação técnica que VAI ao solicitante (≠ internalNotes). */
+  technicalAnalysis: string | null;
+  estimatedMinutes: number | null;
+  /** Valor/hora congelado na triagem. Mudar a taxa não repreça este chamado. */
+  hourlyRateCentsSnapshot: number | null;
+  estimatedAmountCents: number | null;
+  /** `null` = ainda não classificado — nunca "cortesia por omissão". */
+  billable: boolean | null;
+  billingReason: string | null;
+  exposureAtTriageCents: number | null;
+  exposureLimitCentsSnapshot: number | null;
+  requiresClientApproval: boolean;
+  clientDecisionAt: string | null; // ISO
+  /** Texto livre informado no formulário público — nunca um vínculo real. */
+  projectReference: string | null;
+
+  // ---- Vínculo com projeto (Fase C1) ----
+  /** Projeto REAL, resolvido pelo responsável. Nunca vem do público. */
+  projectPlanId: string | null;
+  projectLinkState: TicketProjectLinkState;
+  projectLinkRequestedAt: string | null; // ISO
+  projectLinkDecisionAt: string | null; // ISO
+  projectLinkReason: string | null;
+  /** Etapa CONGELADA no vínculo — decide reserva do Beta × garantia. */
+  projectStageCodeAtLink: ProjectPlanStageCode | null;
+  /** BUG × MELHORIA — decisão interna. */
+  workKind: TicketWorkKind | null;
+  /** Faturabilidade COM motivo; `billable` é só a projeção booleana. */
+  billingKind: TicketBillingKind;
+  /** Marcador de excedente da reserva do Beta — nunca uma cobrança. */
+  complementaryHoursRequired: boolean;
 }
 
 /** Resumo leve da Task vinculada — só o que a "Tarefa vinculada" do detalhe

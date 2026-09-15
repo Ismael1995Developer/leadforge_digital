@@ -23,12 +23,29 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma, Ticket, TaskStatus } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import type { Prisma, Ticket, TaskStatus, Priority } from "@prisma/client";
+import { BadRequestError, ConflictError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import { getTicketForm } from "./form-config";
 import { ticketTaskTitle } from "./task-title";
+import { getPricingSettings } from "@/lib/precifica/repository";
+import { resolveBillableRate } from "@/lib/jornada/finance/repository";
+import { logCommercialEvent } from "@/lib/comercial/eventos";
+import {
+  decideExposure,
+  estimatedAmountCents,
+  triageDueAt,
+  type ExposureDecision,
+} from "./triage";
+import { consumeApprovalToken, createApprovalToken } from "./approval";
+import {
+  betaReserveBalance,
+  billingFieldsFor,
+  checkBugAgainstReserve,
+  classifyTicketBilling,
+  type BetaReserve,
+} from "./project-link";
 import type {
   TicketCreatedDTO,
   TicketDetailDTO,
@@ -101,6 +118,35 @@ export function toTicketDTO(t: Ticket): TicketDTO {
     taskId: t.taskId,
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),
+    triageState: t.triageState,
+    triageDueAt: t.triageDueAt ? t.triageDueAt.toISOString() : null,
+    triagedAt: t.triagedAt ? t.triagedAt.toISOString() : null,
+    technicalAnalysis: t.technicalAnalysis,
+    estimatedMinutes: t.estimatedMinutes,
+    hourlyRateCentsSnapshot: t.hourlyRateCentsSnapshot,
+    estimatedAmountCents: t.estimatedAmountCents,
+    billable: t.billable,
+    billingReason: t.billingReason,
+    exposureAtTriageCents: t.exposureAtTriageCents,
+    exposureLimitCentsSnapshot: t.exposureLimitCentsSnapshot,
+    requiresClientApproval: t.requiresClientApproval,
+    clientDecisionAt: t.clientDecisionAt
+      ? t.clientDecisionAt.toISOString()
+      : null,
+    projectReference: t.projectReference,
+    projectPlanId: t.projectPlanId,
+    projectLinkState: t.projectLinkState,
+    projectLinkRequestedAt: t.projectLinkRequestedAt
+      ? t.projectLinkRequestedAt.toISOString()
+      : null,
+    projectLinkDecisionAt: t.projectLinkDecisionAt
+      ? t.projectLinkDecisionAt.toISOString()
+      : null,
+    projectLinkReason: t.projectLinkReason,
+    projectStageCodeAtLink: t.projectStageCodeAtLink,
+    workKind: t.workKind,
+    billingKind: t.billingKind,
+    complementaryHoursRequired: t.complementaryHoursRequired,
   };
 }
 
@@ -133,13 +179,26 @@ export async function createTicket(
       .join(" · ") ||
     "Chamado";
 
+  // SLA da triagem: prazo calculado na ABERTURA e congelado. Mudar o SLA na
+  // configuração depois não reagenda chamado já aberto — a promessa feita a
+  // quem abriu foi a da época.
+  const settings = await getPricingSettings(input.space);
+
   const ticket = await prisma.$transaction(async (tx) => {
+    // Sequencial por espaço: `max(number) + 1` só é seguro sob lock. Sem
+    // ele, duas aberturas simultâneas leem o MESMO máximo, tentam o mesmo
+    // número e a unique (tenantId, space, number) derruba uma das duas —
+    // quem abriu o chamado veria um 500 por azar de milissegundo. Mesmo
+    // idioma de advisory lock de `ensureTicketTask` e do resto do módulo.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-number:${TENANT_ID}:${input.space}`})::bigint)`;
+
     const last = await tx.ticket.findFirst({
       where: { tenantId: TENANT_ID, space: input.space },
       orderBy: { number: "desc" },
       select: { number: true },
     });
     const number = (last?.number ?? 0) + 1;
+    const now = new Date();
 
     const created = await tx.ticket.create({
       data: {
@@ -147,6 +206,10 @@ export async function createTicket(
         space: input.space,
         number,
         code: buildCode(prefix, number),
+        triageDueAt: triageDueAt(now, settings.ticketTriageSlaHours),
+        // Texto livre digitado por quem abriu. NUNCA vira vínculo: o público
+        // não envia projectPlanId confiável (ver validation.ts).
+        projectReference: input.projectReference ?? null,
         type: input.type,
         category: input.category ?? null,
         subject,
@@ -262,6 +325,353 @@ export async function ensureTicketTask(
       data: { taskId: task.id },
     });
     return toTicketDTO(updated);
+  });
+}
+
+/**
+ * Estados que ocupam exposição: chamado faturável já triado e ainda em
+ * aberto. PENDING_TRIAGE fica de fora porque nem tem estimativa; REJECTED
+ * fica de fora porque não será executado.
+ */
+const EXPOSURE_TRIAGE_STATES = [
+  "READY",
+  "AWAITING_CLIENT_APPROVAL",
+  "APPROVED",
+] as const;
+
+/** Encerrados não ocupam exposição — o trabalho já saiu da fila. */
+const CLOSED_TICKET_STATUSES = ["RESOLVED", "CLOSED", "CANCELLED"] as const;
+
+/**
+ * Soma o valor ESTIMADO dos chamados faturáveis em aberto do espaço.
+ *
+ * Garantia e bug de projeto ficam fora por CONSTRUÇÃO (só `BILLABLE` entra),
+ * não por lista de exceção — a decisão de faturabilidade vem antes do
+ * cálculo financeiro, nunca depois.
+ */
+export async function openTicketExposureCents(
+  tx: Prisma.TransactionClient,
+  space: string,
+  excludeTicketId?: string,
+): Promise<number> {
+  const agg = await tx.ticket.aggregate({
+    _sum: { estimatedAmountCents: true },
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      deletedAt: null,
+      // Lê `billingKind`, a fonte de verdade da faturabilidade (Fase C1) —
+      // não o booleano projetado. Garantia e bug de projeto ficam fora por
+      // construção: nenhum deles é BILLABLE.
+      billingKind: "BILLABLE",
+      triageState: { in: [...EXPOSURE_TRIAGE_STATES] },
+      status: { notIn: [...CLOSED_TICKET_STATUSES] },
+      ...(excludeTicketId ? { id: { not: excludeTicketId } } : {}),
+    },
+  });
+  return agg._sum.estimatedAmountCents ?? 0;
+}
+
+/**
+ * Saldo da reserva do Beta de um projeto.
+ *
+ * Soma `Task.trackedSeconds` das Tasks dos chamados que têm vínculo
+ * APROVADO, são BUG e foram vinculados na etapa BETA. Nunca uma coluna com o
+ * total: soma redundante divergiria do primeiro lançamento de tempo
+ * corrigido.
+ *
+ * `excludeTicketId` tira o próprio chamado da conta quando a pergunta é "a
+ * estimativa DELE cabe no que sobrou" — senão as horas dele contariam duas
+ * vezes, no consumo e na estimativa.
+ *
+ * Mora aqui, e não em `project-link-repository.ts`, porque a triagem também
+ * precisa dela e aquele arquivo já importa deste — o contrário criaria ciclo.
+ */
+export async function betaReserveForProject(
+  tx: Prisma.TransactionClient,
+  input: {
+    projectPlanId: string;
+    reserveMinutes: number | null;
+    excludeTicketId?: string;
+  },
+): Promise<BetaReserve> {
+  const bugTickets = await tx.ticket.findMany({
+    where: {
+      projectPlanId: input.projectPlanId,
+      projectLinkState: "APPROVED",
+      workKind: "BUG",
+      projectStageCodeAtLink: "BETA",
+      deletedAt: null,
+      taskId: { not: null },
+      ...(input.excludeTicketId ? { id: { not: input.excludeTicketId } } : {}),
+    },
+    select: { taskId: true },
+  });
+  const taskIds = bugTickets
+    .map((t) => t.taskId)
+    .filter((v): v is string => Boolean(v));
+
+  const agg = taskIds.length
+    ? await tx.task.aggregate({
+        _sum: { trackedSeconds: true },
+        where: { id: { in: taskIds } },
+      })
+    : { _sum: { trackedSeconds: 0 } };
+
+  return betaReserveBalance({
+    reserveMinutes: input.reserveMinutes,
+    bugTrackedSeconds: agg._sum.trackedSeconds ?? 0,
+  });
+}
+
+export interface TriageTicketInput {
+  priority: Priority;
+  estimatedMinutes: number;
+  technicalAnalysis: string;
+  billable: boolean;
+  billingReason?: string | null;
+  internalNotes?: string | null;
+}
+
+export interface TriageTicketResult {
+  ticket: TicketDTO;
+  decision: ExposureDecision;
+  /** Token CRU do link de aprovação — só quando exige aprovação. Nunca logar. */
+  approvalToken: string | null;
+}
+
+/** Erro de configuração ausente, para a rota traduzir em 400 com instrução. */
+export class MissingHourlyRateError extends BadRequestError {
+  constructor() {
+    super(
+      "Configure o valor/hora da MyFamily em Configurações → Precificação antes de concluir a triagem como faturável.",
+    );
+  }
+}
+
+/**
+ * Conclui a triagem: congela taxa e estimativa, calcula a exposição e decide
+ * se a execução precisa do aval do solicitante.
+ *
+ * O advisory lock é por (tenant, espaço), não por chamado: o recurso
+ * disputado é a EXPOSIÇÃO do espaço. Sem ele, duas triagens simultâneas
+ * leriam a mesma exposição de R$ 1.800 e ambas concluiriam que cabem sob o
+ * limite de R$ 2.000 — as duas passariam sem aprovação e o teto seria furado
+ * sem ninguém errar sozinho.
+ *
+ * Não envia e-mail: quem chama faz isso depois do commit, best-effort. Assim
+ * uma falha de SMTP nunca desfaz a triagem.
+ */
+export async function triageTicket(
+  id: string,
+  input: TriageTicketInput,
+  actorId?: string,
+): Promise<TriageTicketResult> {
+  const space = await getActiveSpaceId();
+  const settings = await getPricingSettings(space);
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-exposure:${TENANT_ID}:${space}`})::bigint)`;
+
+    const ticket = await tx.ticket.findFirst({
+      where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    });
+    if (!ticket) throw new NotFoundError("Chamado não encontrado");
+    if (ticket.triageState !== "PENDING_TRIAGE") {
+      throw new ConflictError(
+        "Este chamado já passou pela triagem. Reabrir a decisão é uma ação separada.",
+      );
+    }
+
+    // Vínculo com projeto já APROVADO manda na faturabilidade: a triagem
+    // define estimativa e prioridade, mas não desfaz a gratuidade de um bug
+    // de Beta/garantia marcando faturável por cima (nem torna gratuita uma
+    // melhoria). Sem vínculo aprovado, vale o que o responsável marcou.
+    const triageKind = input.billable ? "BILLABLE" : "NON_BILLABLE_OTHER";
+    const billingKind =
+      ticket.projectLinkState === "APPROVED"
+        ? classifyTicketBilling({
+            workKind: ticket.workKind,
+            stageCodeAtLink: ticket.projectStageCodeAtLink,
+            linkApproved: true,
+            // A etapa foi congelada no vínculo, e WARRANTY só é congelada com
+            // a garantia válida naquele momento: decisão tomada não expira.
+            warrantyActive: ticket.projectStageCodeAtLink === "WARRANTY",
+            fallback: triageKind,
+          })
+        : triageKind;
+    const billable = billingKind === "BILLABLE";
+
+    // Faturável exige taxa configurada. Nunca cair em zero: cobrar R$ 0 por
+    // esquecimento de cadastro é pior do que recusar a operação.
+    let hourlyRateCents: number | null = null;
+    if (billable) {
+      const resolved = await resolveBillableRate({ space, at: new Date() });
+      if (!resolved) throw new MissingHourlyRateError();
+      hourlyRateCents = resolved.rate.billableCentsPerHour;
+    }
+
+    const amountCents = hourlyRateCents
+      ? estimatedAmountCents(input.estimatedMinutes, hourlyRateCents)
+      : 0;
+
+    // Só chamado faturável consome e enxerga o limite.
+    const currentExposure = billable
+      ? await openTicketExposureCents(tx, space, id)
+      : 0;
+    const decision = decideExposure({
+      currentExposureCents: currentExposure,
+      ticketAmountCents: amountCents,
+      limitCents: settings.ticketOpenExposureLimitCents,
+    });
+    const requiresApproval = billable && decision.requiresClientApproval;
+
+    // Bug do Beta vinculado antes da triagem: só agora há estimativa para
+    // comparar com a reserva. Marcador, não cobrança — segue não faturável.
+    let complementaryHoursRequired = false;
+    if (billingKind === "NON_BILLABLE_PROJECT" && ticket.projectPlanId) {
+      const betaStage = await tx.projectPlanStage.findFirst({
+        where: {
+          projectPlanId: ticket.projectPlanId,
+          tenantId: TENANT_ID,
+          space,
+          code: "BETA",
+          deletedAt: null,
+        },
+        select: { estimatedMinutes: true },
+      });
+      const reserve = await betaReserveForProject(tx, {
+        projectPlanId: ticket.projectPlanId,
+        reserveMinutes: betaStage?.estimatedMinutes ?? null,
+        excludeTicketId: id,
+      });
+      complementaryHoursRequired = checkBugAgainstReserve({
+        reserve,
+        estimatedMinutes: input.estimatedMinutes,
+      }).complementaryHoursRequired;
+    }
+
+    const now = new Date();
+    const updated = await tx.ticket.update({
+      where: { id },
+      data: {
+        priority: input.priority,
+        estimatedMinutes: input.estimatedMinutes,
+        technicalAnalysis: input.technicalAnalysis,
+        // Os dois campos SEMPRE juntos, por uma função só: `billingKind` é a
+        // verdade (com motivo), `billable` é a projeção que o índice de
+        // exposição usa. Escrever um sem o outro os faria divergir.
+        ...billingFieldsFor(billingKind),
+        billingReason: input.billingReason ?? null,
+        billingDecisionAt: now,
+        billingDecisionById: actorId ?? null,
+        hourlyRateCentsSnapshot: hourlyRateCents,
+        estimatedAmountCents: billable ? amountCents : null,
+        exposureAtTriageCents: billable ? decision.currentExposureCents : null,
+        exposureLimitCentsSnapshot: billable ? decision.limitCents : null,
+        requiresClientApproval: requiresApproval,
+        complementaryHoursRequired,
+        triageState: requiresApproval ? "AWAITING_CLIENT_APPROVAL" : "READY",
+        triagedAt: now,
+        triagedById: actorId ?? null,
+        ...(input.internalNotes !== undefined
+          ? { internalNotes: input.internalNotes }
+          : {}),
+      },
+    });
+
+    const approvalToken = requiresApproval
+      ? await createApprovalToken(tx, {
+          ticketId: id,
+          createdById: actorId ?? null,
+          now,
+        })
+      : null;
+
+    return {
+      ticket: toTicketDTO(updated),
+      decision: { ...decision, requiresClientApproval: requiresApproval },
+      approvalToken,
+    };
+  });
+}
+
+export type ClientDecision = "APPROVED" | "REJECTED";
+
+export interface ApplyClientDecisionInput {
+  token: string;
+  decision: ClientDecision;
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
+export type ApplyClientDecisionResult =
+  | { outcome: "APPLIED"; ticket: TicketDTO; decision: ClientDecision }
+  | { outcome: "ALREADY_USED" | "EXPIRED" | "NOT_FOUND" };
+
+/**
+ * Aplica a decisão do solicitante a partir do token do e-mail.
+ *
+ * O token é consumido ANTES da gravação, na mesma transação: se a gravação
+ * falhar, o consumo volta atrás junto e o link continua válido. O contrário
+ * — gravar e depois consumir — deixaria o link vivo depois de uma decisão já
+ * aplicada.
+ *
+ * Aprovar apenas LIBERA a execução: não inicia timer nem move a Task para
+ * IN_PROGRESS. Quem executa decide quando começar.
+ */
+export async function applyClientDecision(
+  input: ApplyClientDecisionInput,
+): Promise<ApplyClientDecisionResult> {
+  return prisma.$transaction(async (tx) => {
+    const lookup = await consumeApprovalToken(tx, input.token);
+    if (lookup.state !== "VALID" || !lookup.ticketId) {
+      return { outcome: lookup.state === "VALID" ? "NOT_FOUND" : lookup.state };
+    }
+
+    const ticket = await tx.ticket.findFirst({
+      where: { id: lookup.ticketId, deletedAt: null },
+    });
+    if (!ticket) return { outcome: "NOT_FOUND" };
+    if (ticket.triageState !== "AWAITING_CLIENT_APPROVAL") {
+      // Token válido mas o chamado saiu do estado de espera (cancelado,
+      // retriado). Não force uma transição que ninguém pediu.
+      return { outcome: "ALREADY_USED" };
+    }
+
+    const updated = await tx.ticket.update({
+      where: { id: ticket.id },
+      data: {
+        triageState: input.decision,
+        clientDecisionAt: new Date(),
+        clientDecisionIp: input.ip ?? null,
+        clientDecisionUserAgent: input.userAgent ?? null,
+      },
+    });
+    return {
+      outcome: "APPLIED",
+      ticket: toTicketDTO(updated),
+      decision: input.decision,
+    };
+  });
+}
+
+/** Trilha do chamado — reaproveita a trilha comercial (que já sanitiza PII). */
+export async function logTicketEvent(input: {
+  space: string;
+  ticketId: string;
+  type: Parameters<typeof logCommercialEvent>[0]["type"];
+  message: string;
+  userId?: string | null;
+  metadata?: Prisma.InputJsonValue;
+}): Promise<void> {
+  await logCommercialEvent({
+    space: input.space,
+    ticketId: input.ticketId,
+    type: input.type,
+    message: input.message,
+    userId: input.userId ?? null,
+    metadata: input.metadata,
   });
 }
 

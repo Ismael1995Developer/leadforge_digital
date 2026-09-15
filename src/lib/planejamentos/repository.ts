@@ -18,8 +18,14 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma, ProjectPlan } from "@prisma/client";
-import { NotFoundError, ConflictError } from "@/lib/api";
+import type {
+  Prisma,
+  ProjectPlan,
+  ProjectComplexity,
+  ProjectPlanOrigin,
+  ProjectPlanStageCode,
+} from "@prisma/client";
+import { BadRequestError, NotFoundError, ConflictError } from "@/lib/api";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
@@ -28,6 +34,9 @@ import { summarizeTaskStatuses, planPendingCount } from "@/lib/relatorios/calc";
 // Tipo apenas (sem valor em runtime) — `reunioes/types.ts` não importa nada
 // deste módulo, então isso não fecha ciclo nenhum.
 import type { ProjectPlanDTO } from "@/lib/reunioes/types";
+import { getPricingSettings } from "@/lib/precifica/repository";
+import { buildDefaultStages, validatePlanningMinutes } from "./stages";
+import { STAGE_TRANSITION_MESSAGES, planStageTransition } from "./stage-flow";
 
 /**
  * Movida de `lib/reunioes/repository.ts` pra cá (Fase "Lifecycle
@@ -230,5 +239,210 @@ export async function requestMoreWorkOnProjectPlan(
       metadata: { projectPlanId: id },
     });
     return toProjectPlanDTO(updated);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Criação de projeto (Fase C) — manual, de reunião ou de chamado
+// ---------------------------------------------------------------------------
+
+export interface CreateProjectPlanInput {
+  name: string;
+  objective?: string | null;
+  complexity?: ProjectComplexity | null;
+  startDate: Date;
+  endDate: Date;
+  /** Horas de planejamento (minutos). Ausente = default da configuração. */
+  planningMinutes?: number | null;
+  /** Reserva de correção do Beta (minutos). Ausente = default. */
+  betaReserveMinutes?: number | null;
+}
+
+/**
+ * Cria um projeto com as etapas do template, em UMA transação.
+ *
+ * `origin` é obrigatório e explícito: o default MEETING do schema existe só
+ * para o backfill das linhas antigas, e deixar o caminho de criação confiar
+ * nele marcaria projeto manual como se tivesse vindo de reunião.
+ *
+ * As horas de planejamento e a reserva do Beta ficam CONGELADAS nas etapas
+ * PLANNING e BETA — mudar a configuração depois não repreça projeto criado.
+ */
+export async function createProjectPlan(
+  input: CreateProjectPlanInput,
+  origin: ProjectPlanOrigin,
+  actorId?: string,
+  spaceOverride?: SpaceId,
+): Promise<ProjectPlanDTO> {
+  const tenantId = await getCurrentTenantId();
+  const space = spaceOverride ?? (await getActiveSpace()).id;
+  const settings = await getPricingSettings(space);
+
+  const planningMinutes =
+    input.planningMinutes ?? settings.planningDefaultMinutes;
+  const erro = validatePlanningMinutes(
+    planningMinutes,
+    settings.planningMaxMinutes,
+  );
+  if (erro) throw new BadRequestError(erro);
+
+  const stages = buildDefaultStages(settings, {
+    planningMinutes,
+    betaReserveMinutes: input.betaReserveMinutes ?? undefined,
+  });
+
+  const created = await prisma.projectPlan.create({
+    data: {
+      tenantId,
+      space,
+      origin,
+      name: input.name,
+      objective: input.objective ?? null,
+      complexity: input.complexity ?? null,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      plannedEstimatedMinutes: planningMinutes,
+      createdById: actorId ?? null,
+      stages: {
+        create: stages.map((stage) => ({
+          tenantId,
+          space,
+          code: stage.code,
+          label: stage.label,
+          position: stage.position,
+          estimatedMinutes: stage.estimatedMinutes,
+          createdById: actorId ?? null,
+        })),
+      },
+    },
+  });
+
+  await logInfo({
+    scope: "planejamentos",
+    action: "project-plan-created",
+    message: `Projeto criado (origem ${origin}).`,
+    tenantId,
+    space,
+    userId: actorId,
+    metadata: { projectPlanId: created.id, origin },
+  });
+
+  return toProjectPlanDTO(created);
+}
+
+// ---------------------------------------------------------------------------
+// Transição de etapa (Fase C §5) — ponto ÚNICO de avanço
+// ---------------------------------------------------------------------------
+
+export interface CompleteStageResult {
+  plan: ProjectPlanDTO;
+  completedCode: ProjectPlanStageCode;
+  startedCode: ProjectPlanStageCode | null;
+  /** Janela de garantia, quando a conclusão do Beta acabou de iniciá-la. */
+  warrantyStartedAt: Date | null;
+}
+
+/**
+ * Conclui a etapa ATUAL do projeto e inicia a seguinte.
+ *
+ * Único caminho de avanço: o frontend nunca escreve `status`/`completedAt` de
+ * etapa direto. A ordem é validada por `planStageTransition` (função pura) e
+ * a gravação acontece sob o MESMO advisory lock do ciclo de vida do plano —
+ * dois cliques em "concluir etapa" não avançam duas etapas.
+ *
+ * Concluir o BETA congela `warrantyDaysSnapshot` a partir da configuração
+ * vigente NAQUELE momento. É o que impede uma mudança futura de
+ * `warrantyDefaultDays` de encurtar a garantia já prometida.
+ */
+export async function completeProjectPlanStage(
+  planId: string,
+  code: ProjectPlanStageCode,
+  actorId?: string,
+): Promise<CompleteStageResult> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpace();
+  const settings = await getPricingSettings(space.id);
+
+  return prisma.$transaction(async (tx) => {
+    await acquireProjectPlanLock(tx, tenantId, planId);
+
+    const plan = await tx.projectPlan.findFirst({
+      where: { id: planId, tenantId, space: space.id, deletedAt: null },
+      include: { stages: { where: { deletedAt: null } } },
+    });
+    if (!plan) throw new NotFoundError("Projeto não encontrado");
+
+    const decision = planStageTransition(
+      plan.stages.map((s) => ({
+        code: s.code,
+        status: s.status,
+        completedAt: s.completedAt,
+      })),
+      code,
+    );
+    if (!decision.ok) {
+      throw new ConflictError(STAGE_TRANSITION_MESSAGES[decision.error]);
+    }
+
+    const now = new Date();
+    await tx.projectPlanStage.updateMany({
+      where: { projectPlanId: planId, code: decision.plan.completeCode },
+      data: { status: "DONE", completedAt: now },
+    });
+
+    if (decision.plan.startCode) {
+      // `startedAt` só na PRIMEIRA vez: reabrir uma etapa não deve reescrever
+      // quando o trabalho começou de verdade.
+      await tx.projectPlanStage.updateMany({
+        where: {
+          projectPlanId: planId,
+          code: decision.plan.startCode,
+          startedAt: null,
+        },
+        data: { status: "IN_PROGRESS", startedAt: now },
+      });
+      await tx.projectPlanStage.updateMany({
+        where: {
+          projectPlanId: planId,
+          code: decision.plan.startCode,
+          status: "PENDING",
+        },
+        data: { status: "IN_PROGRESS" },
+      });
+    }
+
+    const updated = await tx.projectPlan.update({
+      where: { id: planId },
+      data: decision.plan.startsWarranty
+        ? // Congela os dias de garantia AGORA. `??` preserva um snapshot já
+          // existente, para o caso de o Beta ser reconcluído.
+          {
+            warrantyDaysSnapshot:
+              plan.warrantyDaysSnapshot ?? settings.warrantyDefaultDays,
+          }
+        : {},
+    });
+
+    await logInfo({
+      scope: "planejamentos",
+      action: "project-plan-stage-completed",
+      message: `Etapa ${decision.plan.completeCode} concluída.`,
+      tenantId,
+      space: space.id,
+      userId: actorId,
+      metadata: {
+        projectPlanId: planId,
+        completed: decision.plan.completeCode,
+        started: decision.plan.startCode,
+        startsWarranty: decision.plan.startsWarranty,
+      },
+    });
+
+    return {
+      plan: toProjectPlanDTO(updated),
+      completedCode: decision.plan.completeCode,
+      startedCode: decision.plan.startCode,
+      warrantyStartedAt: decision.plan.startsWarranty ? now : null,
+    };
   });
 }

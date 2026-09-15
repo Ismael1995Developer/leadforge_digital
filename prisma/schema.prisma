@@ -3633,6 +3633,15 @@ model ProjectPlan {
   // leitura a partir de `complexity` — sempre o que foi persistido na
   // criação (ou, futuramente, editado explicitamente).
   plannedEstimatedMinutes Int?
+  /// Dias de garantia CONGELADOS quando o Beta encerra. Mudar
+  /// `PricingSettings.warrantyDefaultDays` depois não encurta nem estende a
+  /// garantia de um projeto que já começou a contar — é promessa feita ao
+  /// cliente, não parâmetro recalculável.
+  ///
+  /// O INÍCIO da garantia não é guardado aqui: é o `completedAt` da etapa
+  /// BETA, fonte única. Guardar a data nos dois lugares criaria divergência
+  /// na primeira correção de etapa.
+  warrantyDaysSnapshot    Int?
   createdById             String?
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt

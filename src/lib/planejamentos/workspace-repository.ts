@@ -1,0 +1,377 @@
+/**
+ * Área Projetos (MyFamily Fase C2) — orquestração de leitura e criação.
+ *
+ * Tudo aqui CONSOME regras já fechadas: etapas e transição
+ * (`stage-flow.ts` + `completeProjectPlanStage`), criação com template
+ * (`createProjectPlan`), reserva do Beta e garantia (`operational-summary.ts`)
+ * e faturabilidade dos chamados (C1). Nenhuma regra de negócio nova mora
+ * neste arquivo — ele só escopa por tenant/espaço e monta os DTOs da tela.
+ */
+
+import type { ProjectPlanOrigin } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { ConflictError, NotFoundError } from "@/lib/api";
+import { logInfo } from "@/lib/observability/logger";
+import { getActiveSpace } from "@/lib/spaces/server";
+import type { SpaceConfig } from "@/lib/spaces/config";
+import { getCurrentTenantId } from "@/lib/tenant/context";
+import { getPricingSettings } from "@/lib/precifica/repository";
+import type { ProjectPlanDTO } from "@/lib/reunioes/types";
+import { createProjectPlan } from "./repository";
+import { getProjectOperationalSummaries } from "./operational-summary";
+import { currentStage } from "./stage-flow";
+import type { CreateProjectWorkspaceInput } from "./validation";
+import {
+  complementaryHoursView,
+  countByStageFilter,
+  matchesStageFilter,
+  projectOverallStatus,
+  type LinkableMeetingDTO,
+  type ProjectCreateOptionsDTO,
+  type ProjectStageFilter,
+  type ProjectWorkspaceDetailDTO,
+  type ProjectWorkspaceListDTO,
+} from "./workspace";
+
+/**
+ * Espaço ativo com a área Projetos ligada — ou 404. Sem isso, a rota criaria
+ * projeto (com reserva de correção e garantia) num espaço que nem tem a tela.
+ */
+export async function requireProjectWorkspaceSpace(): Promise<SpaceConfig> {
+  const space = await getActiveSpace();
+  if (!space.showProjectWorkspace) {
+    throw new NotFoundError(
+      "A área Projetos não está disponível neste espaço.",
+    );
+  }
+  return space;
+}
+
+/**
+ * Listagem com filtro por etapa atual.
+ *
+ * Duas fases, com número FIXO de queries: uma leitura leve das etapas de
+ * todos os projetos do espaço (para classificar e contar os filtros) e o
+ * read-model em lote só dos projetos que passaram no filtro.
+ */
+export async function listProjectWorkspace(
+  filter: ProjectStageFilter,
+): Promise<ProjectWorkspaceListDTO> {
+  const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
+  const now = new Date();
+
+  const rows = await prisma.projectPlan.findMany({
+    where: { tenantId, space: space.id, deletedAt: null },
+    select: {
+      id: true,
+      warrantyDaysSnapshot: true,
+      stages: {
+        where: { deletedAt: null },
+        select: { code: true, status: true, completedAt: true },
+      },
+    },
+  });
+  const classified = rows.map((r) => ({
+    id: r.id,
+    currentStageCode: currentStage(r.stages)?.code ?? null,
+    overallStatus: projectOverallStatus({
+      stages: r.stages,
+      warrantyDaysSnapshot: r.warrantyDaysSnapshot,
+      now,
+    }),
+  }));
+
+  const summaries = await getProjectOperationalSummaries({
+    tenantId,
+    space: space.id,
+    projectPlanIds: classified
+      .filter((p) => matchesStageFilter(filter, p))
+      .map((p) => p.id),
+    now,
+  });
+
+  return {
+    filter,
+    counts: countByStageFilter(classified),
+    projects: summaries.map((s) => s.card),
+  };
+}
+
+/**
+ * Detalhe de um projeto: o mesmo read-model da listagem + tarefas
+ * planejadas, chamados relacionados e reuniões. `null` para projeto
+ * inexistente, apagado ou de outro tenant/espaço — sem distinguir os três.
+ */
+export async function getProjectWorkspaceDetail(
+  projectPlanId: string,
+): Promise<ProjectWorkspaceDetailDTO | null> {
+  const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
+
+  const [summary] = await getProjectOperationalSummaries({
+    tenantId,
+    space: space.id,
+    projectPlanIds: [projectPlanId],
+  });
+  if (!summary) return null;
+
+  const scope = { projectPlanId, tenantId, space: space.id, deletedAt: null };
+  const [tasks, tickets, meetings] = await Promise.all([
+    // Só PLANEJADAS: a Task de um chamado aparece na aba Chamados.
+    prisma.task.findMany({
+      where: { ...scope, ticketId: null },
+      orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        estimatedMinutes: true,
+        trackedSeconds: true,
+        dueDate: true,
+        projectPlanStageId: true,
+        assignee: { select: { name: true } },
+      },
+    }),
+    prisma.ticket.findMany({
+      where: { ...scope, projectLinkState: "APPROVED" },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        code: true,
+        subject: true,
+        requesterName: true,
+        status: true,
+        triageState: true,
+        projectStageCodeAtLink: true,
+        workKind: true,
+        billingKind: true,
+        estimatedMinutes: true,
+        complementaryHoursRequired: true,
+        taskId: true,
+      },
+    }),
+    prisma.meeting.findMany({
+      where: scope,
+      orderBy: { startedAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        startedAt: true,
+        endedAt: true,
+        durationSeconds: true,
+      },
+    }),
+  ]);
+
+  const ticketTaskIds = tickets
+    .map((t) => t.taskId)
+    .filter((v): v is string => Boolean(v));
+  const ticketTasks = ticketTaskIds.length
+    ? await prisma.task.findMany({
+        where: { id: { in: ticketTaskIds } },
+        select: { id: true, trackedSeconds: true },
+      })
+    : [];
+  const trackedByTask = new Map(
+    ticketTasks.map((t) => [t.id, t.trackedSeconds]),
+  );
+
+  const ticketRows = tickets.map((t) => ({
+    ...t,
+    trackedSeconds: t.taskId ? (trackedByTask.get(t.taskId) ?? 0) : 0,
+  }));
+
+  return {
+    project: summary.card,
+    stages: summary.stages,
+    unstaged: summary.unstaged,
+    occurrenceHours: summary.occurrenceHours,
+    complementaryHours: complementaryHoursView({
+      reserve: summary.betaReserve,
+      flaggedTickets: ticketRows.filter((t) => t.complementaryHoursRequired),
+    }),
+    tasks: tasks.map((t) => ({
+      id: t.id,
+      title: t.title,
+      status: t.status,
+      assigneeName: t.assignee?.name ?? null,
+      estimatedMinutes: t.estimatedMinutes,
+      trackedSeconds: t.trackedSeconds,
+      dueDate: t.dueDate ? t.dueDate.toISOString().slice(0, 10) : null,
+      projectPlanStageId: t.projectPlanStageId,
+    })),
+    tickets: ticketRows,
+    meetings: meetings.map((m) => ({
+      id: m.id,
+      title: m.title,
+      status: m.status,
+      startedAt: m.startedAt.toISOString(),
+      endedAt: m.endedAt ? m.endedAt.toISOString() : null,
+      durationSeconds: m.durationSeconds,
+    })),
+  };
+}
+
+/** Presets e limites do formulário — sempre da configuração do espaço. */
+export async function getProjectCreateOptions(): Promise<ProjectCreateOptionsDTO> {
+  const space = await requireProjectWorkspaceSpace();
+  const settings = await getPricingSettings(space.id);
+  return {
+    planning: {
+      defaultMinutes: settings.planningDefaultMinutes,
+      maxMinutes: settings.planningMaxMinutes,
+      presetMinutes: settings.planningPresetMinutes,
+    },
+    betaReserve: {
+      defaultMinutes: settings.betaReserveDefaultMinutes,
+      presetMinutes: settings.betaReservePresetMinutes,
+    },
+  };
+}
+
+/**
+ * "Novo projeto" — manual ou a partir de um chamado.
+ *
+ * O chamado é revalidado no MESMO tenant/espaço: a origem TICKET é auditoria,
+ * e aceitá-la de um id arbitrário marcaria origem falsa. O projeto nasce SEM
+ * vínculo com o chamado — um projeto em BACKLOG não é elegível a correção
+ * (C1), e o vínculo, quando couber, é a decisão administrativa de sempre.
+ * Template, limites de planejamento e snapshots ficam em `createProjectPlan`.
+ */
+export async function createProjectFromWorkspace(
+  input: CreateProjectWorkspaceInput,
+  actorId?: string,
+): Promise<ProjectPlanDTO> {
+  const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
+
+  let origin: ProjectPlanOrigin = "MANUAL";
+  if (input.ticketId) {
+    const ticket = await prisma.ticket.findFirst({
+      where: { id: input.ticketId, tenantId, space: space.id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!ticket)
+      throw new NotFoundError("Chamado não encontrado neste espaço.");
+    origin = "TICKET";
+  }
+
+  return createProjectPlan(
+    {
+      name: input.name,
+      objective: input.objective ?? null,
+      complexity: input.complexity ?? null,
+      startDate: new Date(`${input.startDate}T00:00:00.000Z`),
+      endDate: new Date(`${input.endDate}T00:00:00.000Z`),
+      planningMinutes: input.planningMinutes,
+      betaReserveMinutes: input.betaReserveMinutes,
+    },
+    origin,
+    actorId,
+    space.id,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Reuniões do projeto (N reuniões → 1 projeto, via `Meeting.projectPlanId`)
+// ---------------------------------------------------------------------------
+
+async function requireProjectInSpace(
+  projectPlanId: string,
+  tenantId: string,
+  space: string,
+): Promise<void> {
+  const plan = await prisma.projectPlan.findFirst({
+    where: { id: projectPlanId, tenantId, space, deletedAt: null },
+    select: { id: true },
+  });
+  if (!plan) throw new NotFoundError("Projeto não encontrado");
+}
+
+/**
+ * Reuniões do espaço que ainda não pertencem a projeto nenhum — candidatas a
+ * vínculo. Cancelada não entra: não houve reunião para registrar.
+ */
+export async function listLinkableMeetings(
+  projectPlanId: string,
+): Promise<LinkableMeetingDTO[]> {
+  const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
+  await requireProjectInSpace(projectPlanId, tenantId, space.id);
+
+  const meetings = await prisma.meeting.findMany({
+    where: {
+      tenantId,
+      space: space.id,
+      deletedAt: null,
+      projectPlanId: null,
+      status: { not: "CANCELLED" },
+    },
+    orderBy: { startedAt: "desc" },
+    take: 50,
+    select: { id: true, title: true, status: true, startedAt: true },
+  });
+  return meetings.map((m) => ({
+    ...m,
+    startedAt: m.startedAt.toISOString(),
+  }));
+}
+
+/**
+ * Vincula uma reunião EXISTENTE ao projeto.
+ *
+ * Projeto e reunião são revalidados no mesmo tenant/espaço. Idempotente para
+ * o mesmo projeto; reunião de OUTRO projeto é recusada em vez de trocada em
+ * silêncio — mover o histórico de uma reunião entre projetos é decisão que
+ * ninguém pediu. A gravação é condicional (`projectPlanId: null` no WHERE):
+ * dois vínculos concorrentes da mesma reunião não se sobrescrevem.
+ */
+export async function linkMeetingToProject(
+  projectPlanId: string,
+  meetingId: string,
+  actorId?: string,
+): Promise<{ alreadyLinked: boolean }> {
+  const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
+  await requireProjectInSpace(projectPlanId, tenantId, space.id);
+
+  const scope = { id: meetingId, tenantId, space: space.id, deletedAt: null };
+  const meeting = await prisma.meeting.findFirst({
+    where: scope,
+    select: { projectPlanId: true, status: true },
+  });
+  if (!meeting) throw new NotFoundError("Reunião não encontrada neste espaço.");
+  if (meeting.projectPlanId === projectPlanId) return { alreadyLinked: true };
+  if (meeting.projectPlanId) {
+    throw new ConflictError("Esta reunião já está vinculada a outro projeto.");
+  }
+  if (meeting.status === "CANCELLED") {
+    throw new ConflictError("Reunião cancelada não pode ser vinculada.");
+  }
+
+  const claimed = await prisma.meeting.updateMany({
+    where: { ...scope, projectPlanId: null },
+    data: { projectPlanId },
+  });
+  if (claimed.count === 0) {
+    const fresh = await prisma.meeting.findFirst({
+      where: scope,
+      select: { projectPlanId: true },
+    });
+    if (fresh?.projectPlanId === projectPlanId) return { alreadyLinked: true };
+    throw new ConflictError("Esta reunião já está vinculada a outro projeto.");
+  }
+
+  await logInfo({
+    scope: "planejamentos",
+    action: "project-plan-meeting-linked",
+    message: "Reunião vinculada ao projeto.",
+    tenantId,
+    space: space.id,
+    userId: actorId,
+    metadata: { projectPlanId, meetingId },
+  });
+  return { alreadyLinked: false };
+}

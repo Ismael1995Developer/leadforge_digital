@@ -1,57 +1,48 @@
 /**
- * Read-model operacional do projeto (MyFamily Fase C1).
+ * Read-model operacional do projeto (MyFamily Fase C1, em lote desde a C2).
  *
- * Responde, em poucas queries agregadas, o que a área Projetos vai precisar:
- * progresso, chamados relacionados, saldo da reserva do Beta e estado da
- * garantia. NÃO é a página — é a fonte de verdade que ela vai consumir, e o
- * que permite provar as regras por teste antes de existir tela.
+ * Responde, em poucas queries agregadas, o que a área Projetos precisa:
+ * progresso, chamados relacionados, saldo da reserva do Beta, estado da
+ * garantia e as horas por etapa. NÃO é a página — é a fonte de verdade que
+ * ela consome, e o que permite provar as regras por teste.
  *
  * Regra central, e o motivo deste arquivo existir separado do relatório
  * antigo: **chamado relacionado NÃO entra no progresso**. Um projeto com 8
  * de 10 tarefas concluídas está em 80% mesmo depois de abrir 5 chamados de
  * garantia — ele não virou 8 de 15. Chamado é ocorrência paralela, não
  * escopo planejado.
+ *
+ * Em LOTE: a listagem da área Projetos mostra vários projetos de uma vez, e
+ * uma consulta por projeto (mais uma por tarefa, mais uma por chamado) viraria
+ * N+1 imediatamente. O número de queries aqui é fixo, qualquer que seja a
+ * quantidade de projetos. O resumo de um projeto só é o lote de um.
  */
 
 import type { ProjectPlanStageCode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSpace } from "@/lib/spaces/config";
-import { currentStage, warrantyWindow, type StageSnapshot } from "./stage-flow";
+import { zonedDate } from "@/lib/usuarios/classify-hours";
+import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
 import {
   betaReserveBalance,
   type BetaReserve,
 } from "@/lib/tickets/project-link";
+import { currentStage, warrantyWindow, type StageSnapshot } from "./stage-flow";
+import {
+  projectOverallStatus,
+  projectPlannedHours,
+  type ProjectCardDTO,
+  type ProjectOccurrenceHoursDTO,
+  type ProjectProgressDTO,
+  type ProjectTicketTallyDTO,
+  type ProjectWarrantyViewDTO,
+  type StageWorkloadDTO,
+  type UnstagedWorkloadDTO,
+} from "./workspace";
 
-export interface ProjectTicketTally {
-  total: number;
-  /** Bugs com vínculo aprovado na etapa BETA (consomem a reserva). */
-  betaBugs: number;
-  /** Melhorias vinculadas durante o Beta — faturáveis, fora da reserva. */
-  betaImprovements: number;
-  /** Bugs cobertos pela garantia. */
-  warrantyBugs: number;
-  /** Segundos REAIS gastos em bugs do Beta. */
-  betaBugTrackedSeconds: number;
-  /** Chamados que já sinalizaram necessidade de horas complementares. */
-  complementaryHoursRequired: number;
-}
-
-export interface ProjectProgress {
-  /** Só tarefas PLANEJADAS: chamado relacionado nunca entra aqui. */
-  plannedTaskCount: number;
-  doneTaskCount: number;
-  /** `null` quando não há tarefa planejada — nunca divide por zero. */
-  progressPercent: number | null;
-  estimatedMinutes: number;
-  trackedSeconds: number;
-}
-
-export interface ProjectWarrantyView {
-  startAt: string | null;
-  endAt: string | null;
-  daysRemaining: number | null;
-  status: "NOT_STARTED" | "ACTIVE" | "EXPIRED";
-}
+export type ProjectTicketTally = ProjectTicketTallyDTO;
+export type ProjectProgress = ProjectProgressDTO;
+export type ProjectWarrantyView = ProjectWarrantyViewDTO;
 
 export interface ProjectOperationalSummary {
   projectPlanId: string;
@@ -61,73 +52,102 @@ export interface ProjectOperationalSummary {
   tickets: ProjectTicketTally;
   betaReserve: BetaReserve;
   warranty: ProjectWarrantyView;
+  // ---- C2: o que a área Projetos exibe além do resumo do C1 ----
+  card: ProjectCardDTO;
+  stages: StageWorkloadDTO[];
+  unstaged: UnstagedWorkloadDTO;
+  occurrenceHours: ProjectOccurrenceHoursDTO;
+}
+
+function toDateOnly(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** "Hoje" como data pura, no fuso da operação — mesma régua dos relatórios. */
+function todayDateOnly(now: Date): Date {
+  const { year, month, day } = zonedDate(now, DEFAULT_TIMEZONE);
+  return new Date(Date.UTC(year, month - 1, day));
 }
 
 /**
- * Resumo operacional de UM projeto.
+ * Resumo operacional de VÁRIOS projetos do mesmo tenant e espaço.
  *
- * Quatro queries agregadas, não uma por tarefa ou por chamado: a área
- * Projetos lista vários projetos e um `for` com consulta dentro viraria N+1
- * imediatamente.
+ * `projectPlanIds` ausente = todos do espaço; lista vazia = nenhum (sem
+ * query). Um id de outro tenant/espaço simplesmente não aparece: o filtro de
+ * escopo está na query, não numa checagem posterior.
  */
-export async function getProjectOperationalSummary(input: {
-  projectPlanId: string;
+export async function getProjectOperationalSummaries(input: {
   tenantId: string;
   space: string;
+  projectPlanIds?: readonly string[];
   now?: Date;
-}): Promise<ProjectOperationalSummary | null> {
+}): Promise<ProjectOperationalSummary[]> {
+  if (input.projectPlanIds && input.projectPlanIds.length === 0) return [];
   const now = input.now ?? new Date();
-  const spaceConfig = getSpace(input.space as never);
+  const doneStatuses = getSpace(input.space as never).board.doneStatuses;
 
-  const plan = await prisma.projectPlan.findFirst({
+  const plans = await prisma.projectPlan.findMany({
     where: {
-      id: input.projectPlanId,
       tenantId: input.tenantId,
       space: input.space,
       deletedAt: null,
+      ...(input.projectPlanIds
+        ? { id: { in: [...input.projectPlanIds] } }
+        : {}),
     },
+    orderBy: { createdAt: "desc" },
     select: {
       id: true,
       name: true,
+      objective: true,
+      origin: true,
+      status: true,
+      complexity: true,
+      startDate: true,
+      endDate: true,
       warrantyDaysSnapshot: true,
       stages: {
         where: { deletedAt: null },
+        orderBy: { position: "asc" },
         select: {
+          id: true,
           code: true,
+          label: true,
           status: true,
+          startedAt: true,
           completedAt: true,
           estimatedMinutes: true,
         },
       },
     },
   });
-  if (!plan) return null;
+  if (plans.length === 0) return [];
+  const planIds = plans.map((p) => p.id);
 
-  const [plannedAgg, plannedByStatus, ticketRows] = await Promise.all([
+  const [plannedGroups, ticketRows] = await Promise.all([
     // PLANEJADAS: vinculadas ao projeto e SEM chamado. O `ticketId: null` é
     // defesa em profundidade — hoje a Task de um chamado nem recebe
     // `projectPlanId`, mas se um dia receber, o progresso não pode mudar.
-    prisma.task.aggregate({
-      _count: { _all: true },
-      _sum: { estimatedMinutes: true, trackedSeconds: true },
+    // Um único groupBy dá contagem, estimativa e executado por projeto, por
+    // etapa e por status.
+    prisma.task.groupBy({
+      by: ["projectPlanId", "projectPlanStageId", "status"],
       where: {
-        projectPlanId: plan.id,
+        projectPlanId: { in: planIds },
         ticketId: null,
         deletedAt: null,
       },
-    }),
-    prisma.task.groupBy({
-      by: ["status"],
-      where: { projectPlanId: plan.id, ticketId: null, deletedAt: null },
       _count: { _all: true },
+      _sum: { estimatedMinutes: true, trackedSeconds: true },
     }),
     prisma.ticket.findMany({
       where: {
-        projectPlanId: plan.id,
+        projectPlanId: { in: planIds },
         projectLinkState: "APPROVED",
         deletedAt: null,
       },
       select: {
+        projectPlanId: true,
         workKind: true,
         projectStageCodeAtLink: true,
         complementaryHoursRequired: true,
@@ -136,72 +156,219 @@ export async function getProjectOperationalSummary(input: {
     }),
   ]);
 
-  const doneTaskCount = plannedByStatus
-    .filter((g) => spaceConfig.board.doneStatuses.includes(g.status))
-    .reduce((sum, g) => sum + g._count._all, 0);
-  const plannedTaskCount = plannedAgg._count._all;
-
-  // Horas reais dos bugs do Beta — uma query só para todas as Tasks deles.
-  const betaBugTaskIds = ticketRows
-    .filter((t) => t.workKind === "BUG" && t.projectStageCodeAtLink === "BETA")
+  // Horas REAIS dos chamados — uma query só para as Tasks de todos eles.
+  const ticketTaskIds = ticketRows
     .map((t) => t.taskId)
     .filter((v): v is string => Boolean(v));
-  const bugAgg = betaBugTaskIds.length
-    ? await prisma.task.aggregate({
-        _sum: { trackedSeconds: true },
-        where: { id: { in: betaBugTaskIds } },
+  const ticketTasks = ticketTaskIds.length
+    ? await prisma.task.findMany({
+        where: { id: { in: ticketTaskIds } },
+        select: { id: true, trackedSeconds: true },
       })
-    : { _sum: { trackedSeconds: 0 } };
-  const betaBugTrackedSeconds = bugAgg._sum.trackedSeconds ?? 0;
+    : [];
+  const trackedByTask = new Map(
+    ticketTasks.map((t) => [t.id, t.trackedSeconds]),
+  );
 
-  const stages: StageSnapshot[] = plan.stages;
-  const betaStage = plan.stages.find((s) => s.code === "BETA");
-  const window = warrantyWindow({
-    betaCompletedAt: betaStage?.completedAt ?? null,
-    warrantyDaysSnapshot: plan.warrantyDaysSnapshot,
-    now,
-  });
+  const groupsByPlan = new Map<string, typeof plannedGroups>();
+  for (const g of plannedGroups) {
+    if (!g.projectPlanId) continue;
+    const list = groupsByPlan.get(g.projectPlanId) ?? [];
+    list.push(g);
+    groupsByPlan.set(g.projectPlanId, list);
+  }
+  const ticketsByPlan = new Map<string, typeof ticketRows>();
+  for (const t of ticketRows) {
+    if (!t.projectPlanId) continue;
+    const list = ticketsByPlan.get(t.projectPlanId) ?? [];
+    list.push(t);
+    ticketsByPlan.set(t.projectPlanId, list);
+  }
+  const today = todayDateOnly(now);
 
-  return {
-    projectPlanId: plan.id,
-    name: plan.name,
-    currentStageCode: currentStage(stages)?.code ?? null,
-    progress: {
-      plannedTaskCount,
-      doneTaskCount,
-      progressPercent:
-        plannedTaskCount === 0
-          ? null
-          : Math.round((doneTaskCount / plannedTaskCount) * 100),
-      estimatedMinutes: plannedAgg._sum.estimatedMinutes ?? 0,
-      trackedSeconds: plannedAgg._sum.trackedSeconds ?? 0,
-    },
-    tickets: {
-      total: ticketRows.length,
-      betaBugs: ticketRows.filter(
-        (t) => t.workKind === "BUG" && t.projectStageCodeAtLink === "BETA",
-      ).length,
-      betaImprovements: ticketRows.filter(
-        (t) =>
-          t.workKind === "IMPROVEMENT" && t.projectStageCodeAtLink === "BETA",
-      ).length,
-      warrantyBugs: ticketRows.filter(
-        (t) => t.workKind === "BUG" && t.projectStageCodeAtLink === "WARRANTY",
-      ).length,
-      betaBugTrackedSeconds,
-      complementaryHoursRequired: ticketRows.filter(
-        (t) => t.complementaryHoursRequired,
-      ).length,
-    },
-    betaReserve: betaReserveBalance({
+  return plans.map((plan) => {
+    // ---- Tarefas planejadas: projeto, etapa e sem etapa ----
+    const stages: StageWorkloadDTO[] = plan.stages.map((s) => ({
+      id: s.id,
+      code: s.code,
+      label: s.label,
+      status: s.status,
+      startedAt: s.startedAt ? s.startedAt.toISOString() : null,
+      completedAt: s.completedAt ? s.completedAt.toISOString() : null,
+      estimatedMinutes: s.estimatedMinutes,
+      plannedTaskCount: 0,
+      doneTaskCount: 0,
+      plannedTaskEstimatedMinutes: 0,
+      plannedTaskTrackedSeconds: 0,
+    }));
+    const stageById = new Map(stages.map((s) => [s.id, s]));
+    const unstaged: UnstagedWorkloadDTO = {
+      plannedTaskCount: 0,
+      doneTaskCount: 0,
+      plannedTaskEstimatedMinutes: 0,
+      plannedTaskTrackedSeconds: 0,
+    };
+    const progress: ProjectProgress = {
+      plannedTaskCount: 0,
+      doneTaskCount: 0,
+      progressPercent: null,
+      estimatedMinutes: 0,
+      trackedSeconds: 0,
+    };
+    for (const g of groupsByPlan.get(plan.id) ?? []) {
+      const count = g._count._all;
+      const done = doneStatuses.includes(g.status) ? count : 0;
+      const estimate = g._sum.estimatedMinutes ?? 0;
+      const tracked = g._sum.trackedSeconds ?? 0;
+      // Etapa de OUTRO projeto (dado inconsistente) conta como sem etapa —
+      // nunca soma horas na etapa errada.
+      const target =
+        (g.projectPlanStageId && stageById.get(g.projectPlanStageId)) ||
+        unstaged;
+      target.plannedTaskCount += count;
+      target.doneTaskCount += done;
+      target.plannedTaskEstimatedMinutes += estimate;
+      target.plannedTaskTrackedSeconds += tracked;
+      progress.plannedTaskCount += count;
+      progress.doneTaskCount += done;
+      progress.estimatedMinutes += estimate;
+      progress.trackedSeconds += tracked;
+    }
+    progress.progressPercent =
+      progress.plannedTaskCount === 0
+        ? null
+        : Math.round(
+            (progress.doneTaskCount / progress.plannedTaskCount) * 100,
+          );
+
+    // ---- Chamados relacionados: contagem e horas reais ----
+    const tickets: ProjectTicketTally = {
+      total: 0,
+      betaBugs: 0,
+      betaImprovements: 0,
+      warrantyBugs: 0,
+      warrantyImprovements: 0,
+      betaBugTrackedSeconds: 0,
+      complementaryHoursRequired: 0,
+    };
+    const occurrenceHours: ProjectOccurrenceHoursDTO = {
+      betaBugSeconds: 0,
+      improvementSeconds: 0,
+      warrantyBugSeconds: 0,
+      warrantyTicketSeconds: 0,
+    };
+    for (const t of ticketsByPlan.get(plan.id) ?? []) {
+      const tracked = t.taskId ? (trackedByTask.get(t.taskId) ?? 0) : 0;
+      const atBeta = t.projectStageCodeAtLink === "BETA";
+      const atWarranty = t.projectStageCodeAtLink === "WARRANTY";
+      tickets.total += 1;
+      if (t.complementaryHoursRequired) tickets.complementaryHoursRequired += 1;
+      if (t.workKind === "BUG" && atBeta) {
+        tickets.betaBugs += 1;
+        occurrenceHours.betaBugSeconds += tracked;
+      }
+      if (t.workKind === "IMPROVEMENT" && atBeta) tickets.betaImprovements += 1;
+      if (t.workKind === "BUG" && atWarranty) {
+        tickets.warrantyBugs += 1;
+        occurrenceHours.warrantyBugSeconds += tracked;
+      }
+      if (t.workKind === "IMPROVEMENT" && atWarranty) {
+        tickets.warrantyImprovements += 1;
+      }
+      if (t.workKind === "IMPROVEMENT") {
+        occurrenceHours.improvementSeconds += tracked;
+      }
+      if (atWarranty) occurrenceHours.warrantyTicketSeconds += tracked;
+    }
+    tickets.betaBugTrackedSeconds = occurrenceHours.betaBugSeconds;
+
+    // ---- Etapa, reserva e garantia ----
+    const snapshots: StageSnapshot[] = plan.stages;
+    const current = currentStage(snapshots);
+    const currentRow = current
+      ? plan.stages.find((s) => s.code === current.code)
+      : undefined;
+    const betaStage = plan.stages.find((s) => s.code === "BETA");
+    const window = warrantyWindow({
+      betaCompletedAt: betaStage?.completedAt ?? null,
+      warrantyDaysSnapshot: plan.warrantyDaysSnapshot,
+      now,
+    });
+    const betaReserve = betaReserveBalance({
       reserveMinutes: betaStage?.estimatedMinutes ?? null,
-      bugTrackedSeconds: betaBugTrackedSeconds,
-    }),
-    warranty: {
+      bugTrackedSeconds: occurrenceHours.betaBugSeconds,
+    });
+    const warranty: ProjectWarrantyView = {
       startAt: window ? window.startAt.toISOString() : null,
       endAt: window ? window.endAt.toISOString() : null,
       daysRemaining: window ? window.daysRemaining : null,
       status: !window ? "NOT_STARTED" : window.active ? "ACTIVE" : "EXPIRED",
-    },
-  };
+    };
+    const overallStatus = projectOverallStatus({
+      stages: snapshots,
+      warrantyDaysSnapshot: plan.warrantyDaysSnapshot,
+      now,
+    });
+
+    const card: ProjectCardDTO = {
+      id: plan.id,
+      name: plan.name,
+      objective: plan.objective,
+      origin: plan.origin,
+      planStatus: plan.status,
+      complexity: plan.complexity,
+      startDate: toDateOnly(plan.startDate),
+      endDate: toDateOnly(plan.endDate),
+      overdue:
+        overallStatus !== "COMPLETED" &&
+        plan.endDate.getTime() < today.getTime(),
+      overallStatus,
+      currentStage: currentRow
+        ? {
+            code: currentRow.code,
+            label: currentRow.label,
+            status: currentRow.status,
+          }
+        : null,
+      progress,
+      hours: projectPlannedHours({
+        stages,
+        unstaged,
+        betaBugTrackedSeconds: occurrenceHours.betaBugSeconds,
+      }),
+      tickets,
+      betaReserve,
+      warranty,
+    };
+
+    return {
+      projectPlanId: plan.id,
+      name: plan.name,
+      currentStageCode: current?.code ?? null,
+      progress,
+      tickets,
+      betaReserve,
+      warranty,
+      card,
+      stages,
+      unstaged,
+      occurrenceHours,
+    };
+  });
+}
+
+/** Resumo operacional de UM projeto — o lote de um. */
+export async function getProjectOperationalSummary(input: {
+  projectPlanId: string;
+  tenantId: string;
+  space: string;
+  now?: Date;
+}): Promise<ProjectOperationalSummary | null> {
+  const [summary] = await getProjectOperationalSummaries({
+    tenantId: input.tenantId,
+    space: input.space,
+    projectPlanIds: [input.projectPlanId],
+    now: input.now,
+  });
+  return summary ?? null;
 }

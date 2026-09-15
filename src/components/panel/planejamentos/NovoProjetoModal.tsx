@@ -1,0 +1,358 @@
+"use client";
+
+/**
+ * "Novo projeto" — manual ou a partir de um chamado (MyFamily C2).
+ *
+ * Só coleta INTENÇÃO: nome, objetivo, complexidade, datas e as horas de
+ * planejamento e reserva do Beta (presets da configuração + Personalizado).
+ * As 7 etapas, os snapshots e a origem são criados no servidor — este
+ * formulário nunca monta etapa nenhuma.
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Modal } from "@/components/panel/Modal";
+import {
+  DateShortcuts,
+  PROJECT_DURATION_PRESETS,
+} from "@/components/ui/DateShortcuts";
+import {
+  addCalendarMonths,
+  addDays,
+  toDateInputValue,
+} from "@/lib/shared/dates";
+import {
+  PROJECT_COMPLEXITIES,
+  PROJECT_COMPLEXITY_LABELS,
+  PROJECT_COMPLEXITY_SUGGESTIONS,
+  type ProjectComplexity,
+} from "@/lib/planejamentos/complexity";
+import type { ProjectCreateOptionsDTO } from "@/lib/planejamentos/workspace";
+import { validatePlanningMinutes } from "@/lib/planejamentos/stages";
+import { formatMinutes } from "@/lib/tickets/triage";
+import { MinutePresetField } from "./MinutePresetField";
+
+const inputCls =
+  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40";
+const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
+
+type MinuteValue = {
+  minutes: number | null;
+  custom: boolean;
+  customText: string;
+};
+
+/** Valor inicial: o default da configuração, como preset se existir. */
+function initialMinutes(
+  defaultMinutes: number,
+  presets: number[],
+): MinuteValue {
+  return presets.includes(defaultMinutes)
+    ? { minutes: defaultMinutes, custom: false, customText: "" }
+    : {
+        minutes: defaultMinutes,
+        custom: true,
+        customText: String(defaultMinutes / 60).replace(".", ","),
+      };
+}
+
+export interface NovoProjetoInitial {
+  name?: string;
+  objective?: string;
+  /** Projeto a partir de chamado — o servidor revalida e marca origem TICKET. */
+  ticketId?: string;
+  ticketCode?: string;
+}
+
+export function NovoProjetoModal({
+  initial,
+  onClose,
+  onCreated,
+}: {
+  initial?: NovoProjetoInitial;
+  onClose: () => void;
+  onCreated: (projectPlanId: string) => void;
+}) {
+  const [options, setOptions] = useState<ProjectCreateOptionsDTO | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [name, setName] = useState(initial?.name ?? "");
+  const [objective, setObjective] = useState(initial?.objective ?? "");
+  const [complexity, setComplexity] = useState<ProjectComplexity | "">("");
+  const [startDate, setStartDate] = useState(() =>
+    toDateInputValue(new Date()),
+  );
+  const [endDate, setEndDate] = useState("");
+  const [planning, setPlanning] = useState<MinuteValue | null>(null);
+  const [betaReserve, setBetaReserve] = useState<MinuteValue | null>(null);
+  const endDateRef = useRef<HTMLInputElement>(null);
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setLoadError(null);
+    fetch("/api/painel/planejamentos/opcoes")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        const o: ProjectCreateOptionsDTO | undefined = j?.options;
+        if (!o) {
+          setLoadError("Não foi possível carregar as opções do projeto.");
+          return;
+        }
+        setOptions(o);
+        setPlanning(
+          initialMinutes(o.planning.defaultMinutes, o.planning.presetMinutes),
+        );
+        setBetaReserve(
+          initialMinutes(
+            o.betaReserve.defaultMinutes,
+            o.betaReserve.presetMinutes,
+          ),
+        );
+      })
+      .catch(() => setLoadError("Sem resposta do servidor."));
+  }, []);
+
+  useEffect(load, [load]);
+
+  // Complexidade só SUGERE o prazo, a partir do início escolhido — mesmo
+  // preset de duração do encerramento de reunião, nunca duplicado.
+  function applyComplexity(c: ProjectComplexity | "") {
+    setComplexity(c);
+    if (!c) return;
+    const preset = PROJECT_COMPLEXITY_SUGGESTIONS[c].durationPreset;
+    const base = new Date(`${startDate}T00:00:00`);
+    const target =
+      preset.months !== undefined
+        ? addCalendarMonths(base, preset.months)
+        : addDays(base, preset.days ?? 0);
+    setEndDate(toDateInputValue(target));
+  }
+
+  const planningError =
+    options && planning
+      ? planning.minutes == null
+        ? "Informe as horas de planejamento."
+        : validatePlanningMinutes(planning.minutes, options.planning.maxMinutes)
+      : null;
+  const betaError =
+    betaReserve && betaReserve.minutes == null
+      ? "Informe a reserva do Beta."
+      : null;
+  const datesError =
+    endDate && startDate && endDate < startDate
+      ? "O prazo previsto não pode ser antes da data inicial."
+      : null;
+  const canSubmit =
+    Boolean(options) &&
+    name.trim().length >= 2 &&
+    Boolean(startDate) &&
+    Boolean(endDate) &&
+    !datesError &&
+    !planningError &&
+    !betaError &&
+    !saving;
+
+  async function submit() {
+    if (!canSubmit || !planning?.minutes || betaReserve?.minutes == null)
+      return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/painel/planejamentos", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          objective: objective.trim() || undefined,
+          complexity: complexity || undefined,
+          startDate,
+          endDate,
+          planningMinutes: planning.minutes,
+          betaReserveMinutes: betaReserve.minutes,
+          ...(initial?.ticketId ? { ticketId: initial.ticketId } : {}),
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(json?.error || "Não foi possível criar o projeto.");
+        return;
+      }
+      onCreated(json.plan.id);
+    } catch {
+      setError("Falha de conexão.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={
+        initial?.ticketId ? "Criar projeto a partir do chamado" : "Novo projeto"
+      }
+      onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-white/10 px-4 py-2 text-sm text-navy-100/70 hover:bg-white/5"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!canSubmit}
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-500/90 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            Criar projeto
+          </button>
+        </div>
+      }
+    >
+      {loadError ? (
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4">
+          <p className="text-sm text-red-300">{loadError}</p>
+          <button
+            type="button"
+            onClick={load}
+            className="mt-3 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-navy-100/70 hover:bg-white/5"
+          >
+            Tentar de novo
+          </button>
+        </div>
+      ) : !options || !planning || !betaReserve ? (
+        <p className="text-sm text-navy-100/40">Carregando opções…</p>
+      ) : (
+        <div className="space-y-4">
+          {initial?.ticketId && (
+            <p className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-navy-100/60">
+              Origem: chamado{" "}
+              <strong className="text-white">{initial.ticketCode}</strong>. O
+              chamado não é vinculado automaticamente ao projeto.
+            </p>
+          )}
+
+          <div>
+            <label htmlFor="novo-projeto-nome" className={labelCls}>
+              Nome
+            </label>
+            <input
+              id="novo-projeto-nome"
+              className={inputCls}
+              value={name}
+              maxLength={200}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ex.: Integração B2B/B2C"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="novo-projeto-objetivo" className={labelCls}>
+              Objetivo / descrição
+            </label>
+            <textarea
+              id="novo-projeto-objetivo"
+              className={`${inputCls} min-h-[80px]`}
+              value={objective}
+              maxLength={4000}
+              onChange={(e) => setObjective(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="novo-projeto-complexidade" className={labelCls}>
+              Complexidade
+            </label>
+            <select
+              id="novo-projeto-complexidade"
+              className={inputCls}
+              value={complexity}
+              onChange={(e) =>
+                applyComplexity(e.target.value as ProjectComplexity | "")
+              }
+            >
+              <option value="">Não informada</option>
+              {PROJECT_COMPLEXITIES.map((c) => (
+                <option key={c} value={c}>
+                  {PROJECT_COMPLEXITY_LABELS[c]} — prazo sugerido{" "}
+                  {PROJECT_COMPLEXITY_SUGGESTIONS[c].durationPreset.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="novo-projeto-inicio" className={labelCls}>
+                Data inicial
+              </label>
+              <input
+                id="novo-projeto-inicio"
+                type="date"
+                className={inputCls}
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="novo-projeto-prazo" className={labelCls}>
+                Prazo previsto
+              </label>
+              <input
+                id="novo-projeto-prazo"
+                ref={endDateRef}
+                type="date"
+                className={inputCls}
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+              />
+              <div className="mt-2">
+                <DateShortcuts
+                  presets={PROJECT_DURATION_PRESETS}
+                  baseDate={
+                    startDate ? new Date(`${startDate}T00:00:00`) : undefined
+                  }
+                  onPick={setEndDate}
+                  customInputRef={endDateRef}
+                />
+              </div>
+              {datesError && (
+                <p className="mt-1 text-[11px] text-red-300">{datesError}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <MinutePresetField
+              label="Planejamento"
+              presetMinutes={options.planning.presetMinutes}
+              value={planning}
+              onChange={setPlanning}
+              hint={`Limite: ${formatMinutes(options.planning.maxMinutes)}. Vira a estimativa da etapa Planejamento.`}
+              error={planningError}
+            />
+            <MinutePresetField
+              label="Reserva Beta"
+              presetMinutes={options.betaReserve.presetMinutes}
+              value={betaReserve}
+              onChange={setBetaReserve}
+              hint="Horas de correção de bugs durante a homologação."
+              error={betaError}
+            />
+          </div>
+
+          {error && (
+            <p role="alert" className="text-sm text-red-300">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}

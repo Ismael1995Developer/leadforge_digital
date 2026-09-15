@@ -27,6 +27,7 @@ import {
   X,
   ChevronsLeft,
   ChevronsRight,
+  FolderKanban,
 } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/utils/utils";
@@ -246,6 +247,14 @@ export function PanelShell({
       label: "Jornada",
       icon: Timer,
       show: Boolean(space.showJourney),
+    },
+    {
+      // Projetos de ProjectPlan (MyFamily) — rota própria: /dashboard/projetos
+      // é o Kanban de engenharia solar (`showProjects`), outro domínio.
+      href: "/dashboard/planejamentos",
+      label: "Projetos",
+      icon: FolderKanban,
+      show: Boolean(space.showProjectWorkspace),
     },
     {
       href: "/dashboard/tickets",

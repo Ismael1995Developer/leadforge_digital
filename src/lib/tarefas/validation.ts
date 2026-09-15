@@ -222,6 +222,9 @@ const taskObject = z.object({
 // caso, nunca usado como fonte de verdade.
 export const createTaskSchema = taskObject.extend({
   projectPlanId: optStr(40),
+  // Etapa do projeto (área Projetos, MyFamily C2) — só junto de
+  // `projectPlanId`, e validada no backend como etapa DESSE projeto.
+  projectPlanStageId: optStr(40),
 });
 export const updateTaskSchema = taskObject.partial().extend({
   // PR12: distingue "campo não enviado" (chave ausente = mantém o valor

@@ -1,0 +1,412 @@
+"use client";
+
+/**
+ * Detalhe do projeto (MyFamily C2) — cabeçalho, abas e ações.
+ *
+ * Tudo exibido vem de `GET /api/painel/planejamentos/:id`. Ações:
+ * avançar etapa (admin, rota fina sobre o service central) e nova tarefa na
+ * etapa (TarefaForm de sempre). Nenhuma regra de etapa, reserva, garantia ou
+ * cobrança é recalculada no navegador.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { PanelPage } from "@/components/panel/PanelPage";
+import { Modal } from "@/components/panel/Modal";
+import { TarefaForm } from "@/components/panel/tarefas/TarefaForm";
+import type { SpaceConfig } from "@/lib/spaces/config";
+import type { ProjectWorkspaceDetailDTO } from "@/lib/planejamentos/workspace";
+import { fmtDuration } from "@/lib/tarefas/time";
+import {
+  BetaPanel,
+  GarantiaPanel,
+  HorasComplementaresAlert,
+} from "./BetaGarantiaPanels";
+import { EtapasTimeline } from "./EtapasTimeline";
+import { OVERALL_STATUS_VIEW, fmtDateOnly } from "./labels";
+import { ProgressBar } from "./ProjetoPlanoCard";
+import { ProjetoHorasTab } from "./ProjetoHorasTab";
+import { ProjetoReunioes } from "./ProjetoReunioes";
+import { ProjetoRelatoriosTab } from "./ProjetoRelatoriosTab";
+import { ProjetoTarefasTab } from "./ProjetoTarefasTab";
+import { ProjetoTicketsTab } from "./ProjetoTicketsTab";
+
+export const PROJECT_TABS = [
+  { id: "visao-geral", label: "Visão Geral" },
+  { id: "etapas", label: "Etapas" },
+  { id: "tarefas", label: "Tarefas" },
+  { id: "tickets", label: "Tickets" },
+  { id: "horas", label: "Horas" },
+  { id: "relatorios", label: "Relatórios" },
+] as const;
+
+type TabId = (typeof PROJECT_TABS)[number]["id"];
+
+function Kpi({
+  label,
+  value,
+  sub,
+  tone = "text-white",
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: string;
+}) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+      <p className="text-[11px] uppercase tracking-wider text-navy-100/40">
+        {label}
+      </p>
+      <p className={`mt-1 text-lg font-bold ${tone}`}>{value}</p>
+      {sub && <p className="text-xs text-navy-100/50">{sub}</p>}
+    </div>
+  );
+}
+
+export function ProjetoVisaoGeral({
+  detail,
+  onMeetingsChanged,
+}: {
+  detail: ProjectWorkspaceDetailDTO;
+  onMeetingsChanged?: () => void;
+}) {
+  const p = detail.project;
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <Kpi
+          label="Etapa atual"
+          value={p.currentStage?.label ?? "—"}
+          sub={OVERALL_STATUS_VIEW[p.overallStatus].label}
+        />
+        <Kpi
+          label="Progresso"
+          value={
+            p.progress.progressPercent == null
+              ? "—"
+              : `${p.progress.progressPercent}%`
+          }
+          sub="Só tarefas planejadas"
+        />
+        <Kpi
+          label="Horas"
+          value={fmtDuration(p.hours.executedSeconds)}
+          sub={`de ${fmtDuration(p.hours.estimatedMinutes * 60)} planejadas`}
+        />
+        <Kpi
+          label="Tarefas"
+          value={`${p.progress.doneTaskCount} / ${p.progress.plannedTaskCount}`}
+          sub="concluídas / total"
+        />
+        <Kpi
+          label="Tickets"
+          value={String(p.tickets.total)}
+          sub={`${p.tickets.betaBugs + p.tickets.warrantyBugs} bugs · ${p.tickets.betaImprovements + p.tickets.warrantyImprovements} melhorias`}
+        />
+        <Kpi
+          label="Prazo"
+          value={fmtDateOnly(p.endDate)}
+          sub={p.overdue ? "Atrasado" : `Início ${fmtDateOnly(p.startDate)}`}
+          tone={p.overdue ? "text-red-300" : "text-white"}
+        />
+      </div>
+
+      {/* O aviso aparece enquanto houver bug marcado ou reserva estourada,
+          mesmo depois de o Beta terminar — o excedente não some sozinho. */}
+      <HorasComplementaresAlert view={detail.complementaryHours} />
+      {p.currentStage?.code === "BETA" && <BetaPanel project={p} />}
+      <GarantiaPanel project={p} occurrenceHours={detail.occurrenceHours} />
+      <ProjetoReunioes
+        projectId={p.id}
+        meetings={detail.meetings}
+        onLinked={() => onMeetingsChanged?.()}
+      />
+
+      {p.objective && (
+        <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+          <p className="mb-1 text-[11px] uppercase tracking-wider text-navy-100/40">
+            Objetivo
+          </p>
+          <p className="whitespace-pre-wrap text-sm text-navy-100/80">
+            {p.objective}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ProjetoDetalheView({
+  projectId,
+  space,
+  isAdmin,
+  currentUserId,
+  currentUserName,
+}: {
+  projectId: string;
+  space: SpaceConfig;
+  isAdmin: boolean;
+  currentUserId?: string;
+  currentUserName?: string;
+}) {
+  const [detail, setDetail] = useState<ProjectWorkspaceDetailDTO | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<{
+    message: string;
+    notFound: boolean;
+  } | null>(null);
+  const [tab, setTab] = useState<TabId>("visao-geral");
+  const [newTask, setNewTask] = useState<{
+    stageId: string | null;
+    stageLabel: string;
+  } | null>(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    fetch(`/api/painel/planejamentos/${projectId}`)
+      .then(async (r) => {
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j?.detail) {
+          setError({
+            message: j?.error || "Não foi possível carregar o projeto.",
+            notFound: r.status === 404,
+          });
+          return;
+        }
+        setDetail(j.detail);
+      })
+      .catch(() =>
+        setError({ message: "Sem resposta do servidor.", notFound: false }),
+      )
+      .finally(() => setLoading(false));
+  }, [projectId]);
+
+  useEffect(load, [load]);
+
+  async function advanceStage(stageCode: string): Promise<string | null> {
+    try {
+      const res = await fetch(
+        `/api/painel/planejamentos/${projectId}/avancar-etapa`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ stageCode }),
+        },
+      );
+      const j = await res.json().catch(() => null);
+      // Recarrega sempre: se outra pessoa avançou, a tela passa a mostrar a
+      // etapa real em vez da que estava na memória.
+      load();
+      return res.ok ? null : j?.error || "Não foi possível avançar a etapa.";
+    } catch {
+      return "Falha de conexão.";
+    }
+  }
+
+  if (loading && !detail) {
+    return (
+      <PanelPage className="space-y-4">
+        <div
+          data-testid="projeto-detalhe-skeleton"
+          aria-busy="true"
+          aria-label="Carregando projeto"
+          className="h-28 animate-pulse rounded-xl border border-white/10 bg-white/5"
+        />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              className="h-20 animate-pulse rounded-xl border border-white/10 bg-white/5"
+            />
+          ))}
+        </div>
+      </PanelPage>
+    );
+  }
+
+  if (error || !detail) {
+    return (
+      <PanelPage className="space-y-4">
+        <Link
+          href="/dashboard/planejamentos"
+          className="inline-flex items-center gap-1 text-xs text-navy-100/60 hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+          Projetos
+        </Link>
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4">
+          <p className="text-sm text-red-300">
+            {error?.notFound
+              ? "Projeto não encontrado — pode ter sido removido ou pertencer a outro espaço."
+              : (error?.message ?? "Não foi possível carregar o projeto.")}
+          </p>
+          {!error?.notFound && (
+            <button
+              type="button"
+              onClick={load}
+              className="mt-3 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-navy-100/70 hover:bg-white/5"
+            >
+              Tentar de novo
+            </button>
+          )}
+        </div>
+      </PanelPage>
+    );
+  }
+
+  const p = detail.project;
+  const status = OVERALL_STATUS_VIEW[p.overallStatus];
+
+  return (
+    <PanelPage className="space-y-4">
+      <Link
+        href="/dashboard/planejamentos"
+        className="inline-flex items-center gap-1 text-xs text-navy-100/60 hover:text-white"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+        Projetos
+      </Link>
+
+      <header className="rounded-xl border border-white/10 bg-white/5 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-white">{p.name}</h1>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <span
+                className={`rounded-full border px-2 py-0.5 font-medium ${status.className}`}
+              >
+                <span aria-hidden>● </span>
+                {status.label}
+              </span>
+              <span className="text-navy-100/60">
+                {p.currentStage?.label ?? "Sem etapas"}
+              </span>
+            </div>
+          </div>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
+            <div>
+              <dt className="text-navy-100/40">Início</dt>
+              <dd className="text-white">{fmtDateOnly(p.startDate)}</dd>
+            </div>
+            <div>
+              <dt className="text-navy-100/40">Prazo</dt>
+              <dd className={p.overdue ? "text-red-300" : "text-white"}>
+                {fmtDateOnly(p.endDate)}
+                {p.overdue ? " · atrasado" : ""}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-navy-100/40">Horas estimadas</dt>
+              <dd className="text-white">
+                {fmtDuration(p.hours.estimatedMinutes * 60)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-navy-100/40">Horas executadas</dt>
+              <dd className="text-white">
+                {fmtDuration(p.hours.executedSeconds)}
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <div className="mt-4">
+          <div className="mb-1 flex justify-between text-xs">
+            <span className="text-navy-100/50">Progresso</span>
+            <span className="font-medium text-white">
+              {p.progress.progressPercent == null
+                ? "—"
+                : `${p.progress.progressPercent}%`}
+            </span>
+          </div>
+          <ProgressBar percent={p.progress.progressPercent} />
+        </div>
+      </header>
+
+      <div
+        role="tablist"
+        aria-label="Seções do projeto"
+        className="-mx-1 flex gap-1 overflow-x-auto border-b border-white/10 px-1"
+      >
+        {PROJECT_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-controls={`painel-${t.id}`}
+            onClick={() => setTab(t.id)}
+            className={`shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+              tab === t.id
+                ? "border-emerald-400 text-white"
+                : "border-transparent text-navy-100/50 hover:text-white"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel" id={`painel-${tab}`} aria-labelledby={`tab-${tab}`}>
+        {tab === "visao-geral" && (
+          <ProjetoVisaoGeral detail={detail} onMeetingsChanged={load} />
+        )}
+        {tab === "etapas" && (
+          <EtapasTimeline
+            stages={detail.stages}
+            currentStageCode={p.currentStage?.code ?? null}
+            betaBugTrackedSeconds={detail.occurrenceHours.betaBugSeconds}
+            canAdvance={isAdmin && p.overallStatus !== "COMPLETED"}
+            onAdvance={advanceStage}
+          />
+        )}
+        {tab === "tarefas" && (
+          <ProjetoTarefasTab
+            stages={detail.stages}
+            tasks={detail.tasks}
+            canCreate={p.planStatus === "IN_PROGRESS"}
+            onCreateInStage={(stageId, stageLabel) =>
+              setNewTask({ stageId, stageLabel })
+            }
+          />
+        )}
+        {tab === "tickets" && <ProjetoTicketsTab tickets={detail.tickets} />}
+        {tab === "horas" && <ProjetoHorasTab detail={detail} />}
+        {tab === "relatorios" && <ProjetoRelatoriosTab detail={detail} />}
+      </div>
+
+      {newTask && (
+        <Modal
+          title={`Nova tarefa — ${newTask.stageLabel}`}
+          onClose={() => setNewTask(null)}
+        >
+          <TarefaForm
+            defaultStatus={space.board.defaultStatus}
+            statusOptions={space.board.columns}
+            showClients={space.showClients}
+            showAssignee={space.showAssignee}
+            showTaskCategoryFields={space.showTaskCategoryFields}
+            showTaskDateShortcuts={space.showTaskDateShortcuts}
+            currentUserId={currentUserId}
+            currentUserName={currentUserName}
+            space={space.id}
+            doneStatuses={space.board.doneStatuses}
+            projectPlanId={p.id}
+            projectPlanName={p.name}
+            projectPlanStageId={newTask.stageId ?? undefined}
+            isAdmin={isAdmin}
+            accent={space.accent}
+            onCancel={() => setNewTask(null)}
+            onSuccess={() => {
+              setNewTask(null);
+              load();
+            }}
+          />
+        </Modal>
+      )}
+    </PanelPage>
+  );
+}

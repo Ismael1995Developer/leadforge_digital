@@ -175,3 +175,34 @@ export async function supersedeOpenApprovalTokens(
   });
   return result.count;
 }
+
+/**
+ * Marca como NÃO MAIS APLICÁVEIS as respostas já dadas pelo solicitante
+ * (aprovou ou recusou) de um chamado cuja cobrança deixou de existir.
+ *
+ * A resposta não é reescrita: `usedAt` continua preenchido — o link segue
+ * inutilizável e "já respondido" — e o `triageState` do chamado continua
+ * dizendo O QUE ele respondeu. Uma recusa nunca vira aprovação; ela só deixa
+ * de ser a razão de a execução estar travada.
+ */
+export async function supersedeAnsweredApprovalTokens(
+  tx: Prisma.TransactionClient,
+  input: {
+    ticketId: string;
+    reason: TicketApprovalSupersededReason;
+    now?: Date;
+  },
+): Promise<number> {
+  const result = await tx.ticketApprovalToken.updateMany({
+    where: {
+      ticketId: input.ticketId,
+      usedAt: { not: null },
+      supersededAt: null,
+    },
+    data: {
+      supersededAt: input.now ?? new Date(),
+      supersededReason: input.reason,
+    },
+  });
+  return result.count;
+}

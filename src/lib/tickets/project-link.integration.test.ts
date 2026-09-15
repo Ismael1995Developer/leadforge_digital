@@ -1029,24 +1029,180 @@ describe("C1.2 — ordem inversa: vínculo gratuito supera pedido de aprovação
     expect((await peekApprovalToken(token)).state).toBe("VALID");
   });
 
-  it("resposta do solicitante é preservada: recusa continua recusa, Task continua travada", async () => {
-    const user = await garantirUsuario();
-    const plan = await projetoEmBeta();
-    const { ticket, token } = await triadoAguardandoAprovacao();
-    await applyClientDecision({ token, decision: "REJECTED" });
+  describe("C1.3 — o solicitante já tinha respondido", () => {
+    const IP = "203.0.113.7";
+    const USER_AGENT = "Navegador de teste";
 
-    const r = await vincular(ticket.id, plan.id);
+    async function respondido(decision: "APPROVED" | "REJECTED") {
+      const { ticket, token } = await triadoAguardandoAprovacao();
+      const r = await applyClientDecision({
+        token,
+        decision,
+        ip: IP,
+        userAgent: USER_AGENT,
+      });
+      expect(r.outcome).toBe("APPLIED");
+      const antes = await prisma.ticket.findUniqueOrThrow({
+        where: { id: ticket.id },
+      });
+      return { ticket, token, antes };
+    }
 
-    expect(r.supersededApproval).toBeNull();
-    expect(r.ticket.triageState).toBe("REJECTED");
-    const tokenRow = await prisma.ticketApprovalToken.findUniqueOrThrow({
-      where: { tokenHash: hashApprovalToken(token) },
+    /** A história do pedido e da resposta continua exatamente como era. */
+    async function esperarHistoriaIntacta(
+      ticketId: string,
+      token: string,
+      antes: { clientDecisionAt: Date | null },
+      triageState: "APPROVED" | "REJECTED",
+    ) {
+      const row = await prisma.ticket.findUniqueOrThrow({
+        where: { id: ticketId },
+      });
+      expect(row.triageState).toBe(triageState);
+      expect(row.clientDecisionAt?.getTime()).toBe(
+        antes.clientDecisionAt?.getTime(),
+      );
+      expect(row.clientDecisionIp).toBe(IP);
+      expect(row.clientDecisionUserAgent).toBe(USER_AGENT);
+      // Valor e taxa apresentados ao solicitante continuam gravados.
+      expect(row.estimatedAmountCents).toBe(15000);
+      expect(row.hourlyRateCentsSnapshot).toBe(RATE_CENTS);
+
+      const tokens = await prisma.ticketApprovalToken.findMany({
+        where: { ticketId },
+      });
+      // Nenhum token novo para chamado gratuito; o antigo continua lá.
+      expect(tokens).toHaveLength(1);
+      expect(tokens[0].tokenHash).toBe(hashApprovalToken(token));
+      expect(tokens[0].usedAt).not.toBeNull();
+      return { row, tokenRow: tokens[0] };
+    }
+
+    it("BETA: recusa + BUG aprovado → gratuito, Task liberada, fora da exposição, recusa preservada", async () => {
+      const user = await garantirUsuario();
+      const plan = await projetoEmBeta();
+      const { ticket, token, antes } = await respondido("REJECTED");
+      await expect(
+        startTimerSession(ticket.taskId as string, user.id, "HUMAN", SPACE),
+      ).rejects.toThrow(/recusou/i);
+
+      const r = await vincular(ticket.id, plan.id);
+
+      // Cobrança atual: nenhuma.
+      expect(r.ticket.billingKind).toBe("NON_BILLABLE_PROJECT");
+      expect(r.ticket.billable).toBe(false);
+      expect(r.ticket.billableAmountCents).toBeNull();
+      expect(await openTicketExposureCents(prisma, SPACE)).toBe(
+        await openTicketExposureCents(prisma, SPACE, ticket.id),
+      );
+      expect(r.supersededApproval).toMatchObject({
+        clientDecision: "REJECTED",
+        supersededTokens: 0,
+        supersededAnsweredTokens: 1,
+        estimatedAmountCents: 15000,
+        executionReleased: true,
+      });
+
+      // História: a recusa NÃO foi reescrita — nem em READY, nem em APPROVED.
+      const { tokenRow } = await esperarHistoriaIntacta(
+        ticket.id,
+        token,
+        antes,
+        "REJECTED",
+      );
+      expect(tokenRow.supersededAt).not.toBeNull();
+      expect(tokenRow.supersededReason).toBe("PROJECT_LINK_NON_BILLABLE");
+
+      // Execução: a recusa era sobre a cobrança, que acabou.
+      const session = await startTimerSession(
+        ticket.taskId as string,
+        user.id,
+        "HUMAN",
+        SPACE,
+      );
+      expect(session.taskId).toBe(ticket.taskId);
     });
-    expect(tokenRow.usedAt).not.toBeNull();
-    expect(tokenRow.supersededAt).toBeNull();
-    await expect(
-      startTimerSession(ticket.taskId as string, user.id, "HUMAN", SPACE),
-    ).rejects.toThrow(/recusou/i);
+
+    it("GARANTIA: recusa + BUG aprovado → gratuito, Task liberada, recusa preservada", async () => {
+      const user = await garantirUsuario();
+      const plan = await projetoEmBeta();
+      await completeProjectPlanStage(plan.id, "BETA");
+      const { ticket, token, antes } = await respondido("REJECTED");
+
+      const r = await vincular(ticket.id, plan.id);
+
+      expect(r.ticket.billingKind).toBe("NON_BILLABLE_WARRANTY");
+      expect(r.ticket.billableAmountCents).toBeNull();
+      expect(await openTicketExposureCents(prisma, SPACE)).toBe(
+        await openTicketExposureCents(prisma, SPACE, ticket.id),
+      );
+      expect(r.supersededApproval?.clientDecision).toBe("REJECTED");
+      expect(r.supersededApproval?.executionReleased).toBe(true);
+      await esperarHistoriaIntacta(ticket.id, token, antes, "REJECTED");
+      const session = await startTimerSession(
+        ticket.taskId as string,
+        user.id,
+        "HUMAN",
+        SPACE,
+      );
+      expect(session.taskId).toBe(ticket.taskId);
+    });
+
+    it("link antigo continua inutilizável e não altera mais o chamado", async () => {
+      const plan = await projetoEmBeta();
+      const { ticket, token, antes } = await respondido("REJECTED");
+      await vincular(ticket.id, plan.id);
+
+      expect((await peekApprovalToken(token)).state).toBe("ALREADY_USED");
+      for (const decision of ["APPROVED", "REJECTED"] as const) {
+        const tentativa = await applyClientDecision({
+          token,
+          decision,
+          ip: "198.51.100.9",
+          userAgent: "Outro navegador",
+        });
+        expect(tentativa.outcome).toBe("ALREADY_USED");
+      }
+      // IP/User-Agent da resposta ORIGINAL continuam — ninguém sobrescreveu.
+      await esperarHistoriaIntacta(ticket.id, token, antes, "REJECTED");
+    });
+
+    it("MELHORIA após recusa continua recusada e travada — não ganha gratuidade", async () => {
+      const user = await garantirUsuario();
+      const plan = await projetoEmBeta();
+      const { ticket, token, antes } = await respondido("REJECTED");
+
+      const r = await vincular(ticket.id, plan.id, "IMPROVEMENT");
+
+      expect(r.supersededApproval).toBeNull();
+      expect(r.ticket.billingKind).toBe("BILLABLE");
+      expect(r.ticket.billableAmountCents).toBe(15000);
+      const { tokenRow } = await esperarHistoriaIntacta(
+        ticket.id,
+        token,
+        antes,
+        "REJECTED",
+      );
+      expect(tokenRow.supersededAt).toBeNull();
+      await expect(
+        startTimerSession(ticket.taskId as string, user.id, "HUMAN", SPACE),
+      ).rejects.toThrow(/recusou/i);
+    });
+
+    it("aprovação anterior + BUG gratuito: aprovação preservada, nunca confundida com recusa", async () => {
+      const plan = await projetoEmBeta();
+      const { ticket, token, antes } = await respondido("APPROVED");
+
+      const r = await vincular(ticket.id, plan.id);
+
+      expect(r.ticket.billingKind).toBe("NON_BILLABLE_PROJECT");
+      expect(r.supersededApproval).toMatchObject({
+        clientDecision: "APPROVED",
+        supersededAnsweredTokens: 1,
+        executionReleased: false, // já estava liberada
+      });
+      await esperarHistoriaIntacta(ticket.id, token, antes, "APPROVED");
+    });
   });
 });
 

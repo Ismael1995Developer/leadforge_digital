@@ -8,10 +8,18 @@
  * O e-mail é best-effort: uma falha de SMTP não pode desfazer uma triagem já
  * gravada. A consequência de falhar fica visível na resposta (`emailSent`),
  * para a tela poder avisar em vez de fingir que saiu.
+ *
+ * Admin apenas (GET e POST). Concluir a triagem decide prioridade,
+ * estimativa, valor/hora congelado, faturabilidade, exposição e se o
+ * solicitante precisa aprovar cobrança — o mesmo nível das configurações de
+ * precificação e do faturável (`requireAdmin`). A prévia do GET expõe valor/
+ * hora e exposição do espaço, então segue a mesma regra. O modelo do projeto
+ * tem só admin × colaborador; não há permissão mais fina a reaproveitar.
+ * Tenant e espaço continuam validados no repositório.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { sendEmail } from "@/lib/email";
@@ -44,7 +52,7 @@ export async function GET(
   ctx: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAuth();
+    await requireAdmin();
     const { id } = await ctx.params;
     const space = await getActiveSpaceId();
     const settings = await getPricingSettings(space);
@@ -70,7 +78,7 @@ export async function POST(
   ctx: { params: Promise<{ id: string }> },
 ) {
   try {
-    const me = await requireAuth();
+    const me = await requireAdmin();
     const { id } = await ctx.params;
     const body = await req.json().catch(() => ({}));
     const parsed = triageTicketSchema.safeParse(body);

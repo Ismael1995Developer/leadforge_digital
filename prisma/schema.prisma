@@ -3046,10 +3046,11 @@ model TicketApprovalToken {
   expiresAt DateTime
   usedAt    DateTime?
 
-  /// Solicitação SUPERADA antes de alguém responder — o link deixa de
-  /// decidir, mas o registro fica: quando foi emitido, até quando valia e por
-  /// que caiu. Nunca apagar a linha: ela é a prova de que a cobrança chegou
-  /// a ser pedida.
+  /// Solicitação SUPERADA — a cobrança a que ela se referia deixou de existir.
+  /// Sem `usedAt`: o link deixa de decidir sem ninguém ter respondido. Com
+  /// `usedAt`: a resposta dada continua gravada como foi (recusa não vira
+  /// aprovação), só deixa de ser aplicável. Nunca apagar a linha: ela é a
+  /// prova de que a cobrança chegou a ser pedida.
   supersededAt     DateTime?
   supersededReason TicketApprovalSupersededReason?
 
@@ -3114,9 +3115,9 @@ enum TicketProjectLinkState {
 enum TicketTriageState {
   PENDING_TRIAGE // recém-aberto: ninguém analisou ainda; execução travada
   READY // triado abaixo do limite — execução liberada, sem aprovação externa
-  AWAITING_CLIENT_APPROVAL // triado acima do limite — travado até o solicitante responder
+  AWAITING_CLIENT_APPROVAL // triado acima do limite — travado até o solicitante responder (ou a cobrança deixar de existir)
   APPROVED // solicitante aprovou — execução liberada
-  REJECTED // solicitante recusou — execução permanece travada
+  REJECTED // solicitante recusou — travado enquanto houver cobrança; a recusa é histórico e nunca é reescrita
 }
 
 // ---------- ARQUIVOS / RELATÓRIOS ARQUIVADOS (retenção) ----------

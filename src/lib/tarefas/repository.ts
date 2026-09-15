@@ -227,13 +227,19 @@ async function assertTicketExecutionAllowed(
 
   const ticket = await tx.ticket.findUnique({
     where: { id: task.ticketId },
-    select: { code: true, triageState: true, deletedAt: true },
+    select: {
+      code: true,
+      triageState: true,
+      billingKind: true,
+      deletedAt: true,
+    },
   });
   // Chamado apagado não pode travar a Task para sempre.
   if (!ticket || ticket.deletedAt) return;
 
   const reason = executionBlockReason({
     triageState: ticket.triageState,
+    billingKind: ticket.billingKind,
     code: ticket.code,
   });
   if (reason) throw new ConflictError(reason);

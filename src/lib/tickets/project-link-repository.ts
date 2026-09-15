@@ -26,7 +26,11 @@ import {
   isProjectCoveredBilling,
   type BetaReserve,
 } from "./project-link";
-import { supersedeOpenApprovalTokens } from "./approval";
+import {
+  supersedeAnsweredApprovalTokens,
+  supersedeOpenApprovalTokens,
+} from "./approval";
+import { isExecutionAllowed } from "./triage";
 import { betaReserveForProject, toTicketDTO } from "./repository";
 import type { TicketDTO } from "./types";
 
@@ -120,7 +124,14 @@ export interface SupersededApprovalDTO {
   approvalRequestedAt: string | null;
   /** Links sem resposta que deixaram de decidir. */
   supersededTokens: number;
-  /** A Task saiu do bloqueio "aguardando aprovação". */
+  /** Respostas já dadas que deixaram de ser aplicáveis (continuam gravadas). */
+  supersededAnsweredTokens: number;
+  /**
+   * O que o solicitante respondeu, PRESERVADO — `null` se não respondeu.
+   * Uma recusa continua recusa: só deixou de travar a execução.
+   */
+  clientDecision: "APPROVED" | "REJECTED" | null;
+  /** A Task saiu de um bloqueio causado pela cobrança. */
   executionReleased: boolean;
 }
 
@@ -271,29 +282,30 @@ export async function decideTicketProjectLink(
     // de tornar gratuita. O pedido cai AQUI — nunca sobra um link capaz de
     // aprovar cobrança que não existe mais. Tokens antes do chamado: mesma
     // ordem de locks do consumo do link.
-    let supersededApproval: SupersededApprovalDTO | null = null;
-    if (isProjectCoveredBilling(billingKind)) {
-      const supersededTokens = await supersedeOpenApprovalTokens(tx, {
+    const coveredByProject = isProjectCoveredBilling(billingKind);
+    let supersededTokens = 0;
+    let supersededAnsweredTokens = 0;
+    if (coveredByProject) {
+      supersededTokens = await supersedeOpenApprovalTokens(tx, {
         ticketId: ticket.id,
         reason: "PROJECT_LINK_NON_BILLABLE",
         now,
       });
-      // Condicional no WHERE: se o solicitante respondeu nesse meio-tempo,
-      // a resposta dele é preservada e nada é "liberado" por cima.
-      const released = await tx.ticket.updateMany({
+      // Resposta JÁ DADA (aprovou ou recusou) fica gravada como foi — só
+      // deixa de ser aplicável, porque a cobrança a que respondia acabou.
+      supersededAnsweredTokens = await supersedeAnsweredApprovalTokens(tx, {
+        ticketId: ticket.id,
+        reason: "PROJECT_LINK_NON_BILLABLE",
+        now,
+      });
+      // Sem resposta ainda: sai da espera. Condicional no WHERE: se o
+      // solicitante respondeu nesse meio-tempo, a resposta é preservada.
+      // Recusa NÃO vira READY — `triageState` é o registro do que ele
+      // respondeu; quem deixa de travar é a regra de execução.
+      await tx.ticket.updateMany({
         where: { id: ticket.id, triageState: "AWAITING_CLIENT_APPROVAL" },
         data: { triageState: "READY", requiresClientApproval: false },
       });
-      if (supersededTokens > 0 || released.count > 0) {
-        supersededApproval = {
-          estimatedAmountCents: ticket.estimatedAmountCents,
-          approvalRequestedAt: ticket.triagedAt
-            ? ticket.triagedAt.toISOString()
-            : null,
-          supersededTokens,
-          executionReleased: released.count > 0,
-        };
-      }
     }
 
     const updated = await tx.ticket.update({
@@ -310,6 +322,31 @@ export async function decideTicketProjectLink(
         ...billingFieldsFor(billingKind),
       },
     });
+
+    // Liberação derivada da MESMA regra que trava a Task, antes e depois —
+    // nunca uma segunda versão da condição.
+    const executionReleased =
+      !isExecutionAllowed(ticket) && isExecutionAllowed(updated);
+    const supersededApproval: SupersededApprovalDTO | null =
+      coveredByProject &&
+      (supersededTokens > 0 ||
+        supersededAnsweredTokens > 0 ||
+        executionReleased)
+        ? {
+            estimatedAmountCents: ticket.estimatedAmountCents,
+            approvalRequestedAt: ticket.triagedAt
+              ? ticket.triagedAt.toISOString()
+              : null,
+            supersededTokens,
+            supersededAnsweredTokens,
+            clientDecision:
+              updated.triageState === "APPROVED" ||
+              updated.triageState === "REJECTED"
+                ? updated.triageState
+                : null,
+            executionReleased,
+          }
+        : null;
 
     return {
       ticket: toTicketDTO(updated),

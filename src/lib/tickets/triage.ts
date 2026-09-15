@@ -7,6 +7,9 @@
  * destas funções.
  */
 
+import type { TicketBillingKind } from "@prisma/client";
+import { isProjectCoveredBilling } from "./project-link";
+
 /**
  * Valor estimado em centavos: minutos × (centavos/hora) ÷ 60.
  *
@@ -163,41 +166,50 @@ export function toMinutePresets(raw: readonly number[]): MinutePreset[] {
     .map((minutes) => ({ minutes, label: formatMinutes(minutes) }));
 }
 
+export interface ExecutionState {
+  triageState:
+    | "PENDING_TRIAGE"
+    | "READY"
+    | "AWAITING_CLIENT_APPROVAL"
+    | "APPROVED"
+    | "REJECTED";
+  /** Obrigatório: a resposta do solicitante só trava enquanto há cobrança. */
+  billingKind: TicketBillingKind;
+}
+
 /**
  * A execução está liberada? Única fonte desta resposta — rota, timer e
  * mudança de status consultam esta função, nunca reimplementam a condição.
  */
-export function isExecutionAllowed(state: {
-  triageState:
-    | "PENDING_TRIAGE"
-    | "READY"
-    | "AWAITING_CLIENT_APPROVAL"
-    | "APPROVED"
-    | "REJECTED";
-}): boolean {
-  return state.triageState === "READY" || state.triageState === "APPROVED";
+export function isExecutionAllowed(state: ExecutionState): boolean {
+  return executionBlockReason(state) === null;
 }
 
-/** Motivo humano do bloqueio, ou `null` quando a execução está liberada. */
-export function executionBlockReason(state: {
-  triageState:
-    | "PENDING_TRIAGE"
-    | "READY"
-    | "AWAITING_CLIENT_APPROVAL"
-    | "APPROVED"
-    | "REJECTED";
-  code?: string;
-}): string | null {
+/**
+ * Motivo humano do bloqueio, ou `null` quando a execução está liberada.
+ *
+ * Aguardar ou ter recusado o aval do solicitante trava a execução por causa
+ * da COBRANÇA que ele foi chamado a aprovar. Quando o chamado vira bug
+ * coberto por projeto ou garantia, essa cobrança deixa de existir: a
+ * resposta dele continua registrada (`triageState` não é reescrito), mas não
+ * trava mais nada. Triagem pendente continua travando sempre — sem ela não
+ * há estimativa.
+ */
+export function executionBlockReason(
+  state: ExecutionState & { code?: string },
+): string | null {
   const ref = state.code ? ` (${state.code})` : "";
   switch (state.triageState) {
     case "PENDING_TRIAGE":
       return `O chamado${ref} ainda não passou pela triagem. Conclua a triagem antes de iniciar a execução.`;
-    case "AWAITING_CLIENT_APPROVAL":
-      return `O chamado${ref} aguarda a aprovação do solicitante. A execução fica bloqueada até a resposta.`;
-    case "REJECTED":
-      return `O solicitante recusou a execução do chamado${ref}.`;
     case "READY":
     case "APPROVED":
       return null;
+    case "AWAITING_CLIENT_APPROVAL":
+      if (isProjectCoveredBilling(state.billingKind)) return null;
+      return `O chamado${ref} aguarda a aprovação do solicitante. A execução fica bloqueada até a resposta.`;
+    case "REJECTED":
+      if (isProjectCoveredBilling(state.billingKind)) return null;
+      return `O solicitante recusou a execução do chamado${ref}.`;
   }
 }

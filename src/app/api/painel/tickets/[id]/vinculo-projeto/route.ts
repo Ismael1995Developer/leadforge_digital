@@ -70,19 +70,33 @@ export async function POST(req: NextRequest, { params }: Params) {
       },
     });
     if (result.supersededApproval) {
+      const superseded = result.supersededApproval;
+      const cobertura =
+        ticket.billingKind === "NON_BILLABLE_WARRANTY" ? "garantia" : "projeto";
+      // Evento NOVO por cima do histórico: a resposta do solicitante (se
+      // houve) continua registrada como foi — este registro só diz que a
+      // cobrança a que ela se referia deixou de existir.
+      const resposta =
+        superseded.clientDecision === "REJECTED"
+          ? " A recusa do solicitante continua registrada."
+          : superseded.clientDecision === "APPROVED"
+            ? " A aprovação do solicitante continua registrada."
+            : "";
       await logTicketEvent({
         space,
         ticketId: ticket.id,
         type: "ticket.approval_superseded",
-        message: `Pedido de aprovação do chamado ${ticket.code} superado: o vínculo com projeto tornou a correção gratuita.`,
+        message: `Cobrança do chamado ${ticket.code} superada após classificação como bug de ${cobertura}.${resposta}`,
         userId: me.id,
         metadata: {
           code: ticket.code,
           billingKind: ticket.billingKind,
-          estimatedAmountCents: result.supersededApproval.estimatedAmountCents,
-          approvalRequestedAt: result.supersededApproval.approvalRequestedAt,
-          supersededTokens: result.supersededApproval.supersededTokens,
-          executionReleased: result.supersededApproval.executionReleased,
+          estimatedAmountCents: superseded.estimatedAmountCents,
+          approvalRequestedAt: superseded.approvalRequestedAt,
+          supersededTokens: superseded.supersededTokens,
+          supersededAnsweredTokens: superseded.supersededAnsweredTokens,
+          clientDecision: superseded.clientDecision,
+          executionReleased: superseded.executionReleased,
         },
       });
     }

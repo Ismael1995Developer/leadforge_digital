@@ -10,7 +10,21 @@
 
 import type { Priority, TaskStatus } from "@/lib/tarefas/types";
 import type { MeetingStatus } from "@/lib/reunioes/types";
-import type { ProjectComplexity, ProjectPlanStatus } from "@prisma/client";
+import type {
+  ProjectComplexity,
+  ProjectPlanStageCode,
+  ProjectPlanStatus,
+  TicketBillingKind,
+  TicketStatus,
+  TicketTriageState,
+  TicketWorkKind,
+} from "@prisma/client";
+import type { BetaReserve } from "@/lib/tickets/project-link";
+import type {
+  ProjectOverallStatus,
+  ProjectWarrantyViewDTO,
+} from "@/lib/planejamentos/workspace";
+import type { ReportGranularity } from "./period";
 
 export interface Pagination {
   page: number;
@@ -67,7 +81,34 @@ export interface TarefasReportDTO {
   trackedSeconds: number;
   /** `trackedSeconds / estimatedSeconds * 100`, arredondado — null sem estimativas. */
   adherencePercent: number | null;
+  // ---- Fase C3 ----
+  /** `done / totalCreated * 100` — null sem tarefas. */
+  completionRatePercent: number | null;
+  byStatus: ReportCountRow[];
+  byAssignee: TaskGroupRow[];
+  byProject: TaskGroupRow[];
+  granularity: ReportGranularity;
+  /** Criadas (por `createdAt`) × concluídas (por `completedAt`) no período. */
+  evolution: TaskEvolutionPoint[];
   tasks: PaginatedResult<TarefaReportRow>;
+}
+
+export interface TaskGroupRow {
+  /** userId/projectPlanId — `null` = sem responsável/sem projeto. */
+  key: string | null;
+  label: string;
+  total: number;
+  done: number;
+  pending: number;
+  estimatedSeconds: number;
+  trackedSeconds: number;
+}
+
+export interface TaskEvolutionPoint {
+  key: string;
+  label: string;
+  created: number;
+  completed: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -136,6 +177,8 @@ export interface ReunioesReportFilters extends Pagination {
   status?: MeetingStatus;
   /** Quem conduziu a reunião (Meeting.createdById). */
   responsavelId?: string;
+  /** Projeto vinculado à reunião (Meeting.projectPlanId). */
+  projectPlanId?: string;
 }
 
 export interface ReuniaoReportRow {
@@ -161,5 +204,254 @@ export interface ReunioesReportDTO {
   totalMeetings: number;
   totalDurationSeconds: number;
   byStatus: Record<MeetingStatus, number>;
+  // ---- Fase C3 ----
+  /** Tarefas com `Task.meetingId` nas reuniões filtradas — vínculo real,
+   *  gravado quando a reunião gera as ações. */
+  tasksGenerated: number;
+  tasksGeneratedPending: number;
+  /** Projetos distintos vinculados às reuniões (`Meeting.projectPlanId`). */
+  relatedProjects: number;
+  /** Projetos criados A PARTIR das reuniões (`ProjectPlan.meetingId`). */
+  originatedProjects: number;
+  byProject: ReportCountRow[];
+  granularity: ReportGranularity;
+  evolution: {
+    key: string;
+    label: string;
+    count: number;
+    durationSeconds: number;
+  }[];
   meetings: PaginatedResult<ReuniaoReportRow>;
+}
+
+// ---------------------------------------------------------------------------
+// Fase C3 — linhas genéricas
+// ---------------------------------------------------------------------------
+
+export interface ReportCountRow {
+  /** Valor cru (status, id…) — `null` = "sem" (sem projeto, sem categoria). */
+  key: string | null;
+  label: string;
+  count: number;
+}
+
+// ---------------------------------------------------------------------------
+// Fase C3 — Tickets / SLA
+// ---------------------------------------------------------------------------
+
+export type TicketSlaState =
+  | "WITHIN" // triado dentro do prazo
+  | "OUTSIDE" // triado depois do prazo
+  | "OVERDUE" // sem triagem, prazo vencido, chamado ainda ativo
+  | "PENDING" // sem triagem, ainda no prazo
+  | "NO_SLA"; // sem prazo registrado, ou encerrado sem triagem
+
+export interface TicketReportRow {
+  id: string;
+  code: string;
+  title: string;
+  categoryLabel: string;
+  status: TicketStatus;
+  priority: Priority;
+  workKind: TicketWorkKind | null;
+  billingKind: TicketBillingKind;
+  triageState: TicketTriageState;
+  projectPlanId: string | null;
+  projectName: string | null;
+  createdAt: string;
+  triageDueAt: string | null;
+  triagedAt: string | null;
+  slaState: TicketSlaState;
+  /** SÓ admin — a chave nem existe para colaborador. */
+  estimatedAmountCents?: number | null;
+}
+
+export interface TicketsSlaDTO {
+  /** Triados com prazo registrado (base do %). */
+  triagedWithSla: number;
+  withinSla: number;
+  outsideSla: number;
+  withinPercent: number | null;
+  /** Sem triagem, prazo vencido, chamado ainda ativo — agora. */
+  overdueNow: number;
+  pendingWithinSla: number;
+  withoutSla: number;
+  avgTriageSeconds: number | null;
+  medianTriageSeconds: number | null;
+}
+
+export interface TicketsFinancialDTO {
+  billableCount: number;
+  billableEstimatedMinutes: number;
+  billableEstimatedAmountCents: number;
+}
+
+export interface TicketsReportDTO {
+  from: string;
+  to: string;
+  totals: {
+    created: number;
+    /** Resolvidos ou fechados (situação ATUAL dos criados no período). */
+    concluded: number;
+    open: number;
+    cancelled: number;
+  };
+  byStatus: ReportCountRow[];
+  byPriority: ReportCountRow[];
+  byCategory: ReportCountRow[];
+  byProject: ReportCountRow[];
+  byWorkKind: ReportCountRow[];
+  byBillingKind: ReportCountRow[];
+  classification: {
+    billable: number;
+    betaBugs: number;
+    warrantyBugs: number;
+    improvements: number;
+    nonBillableOther: number;
+    pendingBilling: number;
+  };
+  sla: TicketsSlaDTO;
+  granularity: ReportGranularity;
+  /** Por data de ABERTURA: criados e, destes, quantos já estão concluídos. */
+  evolution: {
+    key: string;
+    label: string;
+    created: number;
+    concluded: number;
+  }[];
+  /** `null` para colaborador — decidido no servidor. */
+  financial: TicketsFinancialDTO | null;
+  tickets: PaginatedResult<TicketReportRow>;
+}
+
+// ---------------------------------------------------------------------------
+// Fase C3 — Projetos
+// ---------------------------------------------------------------------------
+
+/**
+ * Horas do projeto já no formato da Fase D: baseline + adicional aprovado =
+ * autorizado; executado; desvio contra o autorizado. HOJE o adicional é
+ * sempre 0 (a aprovação de horas complementares ainda não existe) — o campo
+ * existe para a Fase D preencher sem mudar a tela nem o PDF.
+ */
+export interface ProjectHoursBudgetDTO {
+  baselineMinutes: number;
+  approvedAdditionalMinutes: number;
+  authorizedMinutes: number;
+  executedMinutes: number;
+  deviationMinutes: number;
+  deviationPercent: number | null;
+}
+
+export interface ProjectReportRow {
+  id: string;
+  name: string;
+  overallStatus: ProjectOverallStatus;
+  currentStageCode: ProjectPlanStageCode | null;
+  currentStageLabel: string | null;
+  createdAt: string;
+  /** Conclusão da última etapa, quando o projeto está concluído. */
+  completedAt: string | null;
+  progress: {
+    plannedTaskCount: number;
+    doneTaskCount: number;
+    progressPercent: number | null;
+  };
+  hours: ProjectHoursBudgetDTO;
+  /** Chamados de CORREÇÃO (vínculo aprovado) — nunca o chamado de origem. */
+  tickets: {
+    linkedTotal: number;
+    inPeriod: number;
+    betaBugsInPeriod: number;
+    warrantyInPeriod: number;
+    improvementsInPeriod: number;
+  };
+  betaReserve: BetaReserve;
+  warranty: ProjectWarrantyViewDTO & {
+    tickets: number;
+    trackedSeconds: number;
+  };
+  /** SÓ admin — valor estimado dos chamados faturáveis abertos no período. */
+  billableAmountInPeriodCents?: number;
+}
+
+export interface ProjectsReportDTO {
+  from: string;
+  to: string;
+  totals: {
+    listed: number;
+    createdInPeriod: number;
+    completedInPeriod: number;
+    active: number;
+    inBeta: number;
+    inWarranty: number;
+    warrantyEnded: number;
+    completed: number;
+  };
+  byStage: ReportCountRow[];
+  hours: ProjectHoursBudgetDTO;
+  beta: {
+    reserveMinutes: number;
+    usedMinutes: number;
+    remainingMinutes: number;
+    overflowMinutes: number;
+  };
+  warranty: {
+    active: number;
+    ended: number;
+    tickets: number;
+    trackedSeconds: number;
+  };
+  financialVisible: boolean;
+  projects: ProjectReportRow[];
+}
+
+// ---------------------------------------------------------------------------
+// Fase C3 — Executivo
+// ---------------------------------------------------------------------------
+
+export interface ExecutiveReportDTO {
+  from: string;
+  to: string;
+  /** `null` quando o espaço não tem a área Projetos. */
+  projects: {
+    active: number;
+    inBeta: number;
+    inWarranty: number;
+    createdInPeriod: number;
+    completedInPeriod: number;
+    byStage: ReportCountRow[];
+  } | null;
+  tasks: {
+    created: number;
+    done: number;
+    pending: number;
+    overdue: number;
+    cancelled: number;
+    completionRatePercent: number | null;
+  };
+  /** `null` quando o espaço não tem chamados. */
+  tickets: {
+    created: number;
+    concluded: number;
+    open: number;
+    cancelled: number;
+    slaWithinPercent: number | null;
+    overdueNow: number;
+  } | null;
+  hours: {
+    /** Estimativa das tarefas criadas no período. */
+    plannedSeconds: number;
+    /** Executado nessas mesmas tarefas. */
+    executedSeconds: number;
+    deviationSeconds: number;
+    deviationPercent: number | null;
+    /** Tempo apontado no período (sessões da Jornada), qualquer tarefa. */
+    registeredSeconds: number;
+  };
+  meetings: {
+    count: number;
+    durationSeconds: number;
+    tasksGenerated: number;
+  };
 }

@@ -17,7 +17,7 @@ export interface EmailOptions {
   bcc?: string | string[];
   attachments?: Array<{
     filename: string;
-    content?: string;
+    content?: string | Buffer;
     path?: string;
     contentType?: string;
   }>;

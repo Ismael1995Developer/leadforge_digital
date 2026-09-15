@@ -4,18 +4,29 @@
  * nova, nenhum campo novo — "participantes" e "assunto" já vêm de
  * `Meeting.answers`/`Meeting.title` (ver lib/reunioes/templates.ts, a
  * pergunta "Participantes" existe nos 3 templates built-in).
+ *
+ * Fase C3: filtro por projeto (`Meeting.projectPlanId`), evolução por
+ * período agrupada no banco e totais do que as reuniões originaram — só o
+ * que tem vínculo gravado (tarefa com `meetingId`, projeto com `meetingId`),
+ * nada inferido por título ou data.
  */
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
-import { zonedTimeToUtc } from "@/lib/usuarios/classify-hours";
-import { DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
-import { parseDateStr, nextDateStr } from "@/lib/shared/dates";
 import { participantesFrom } from "./calc";
+import {
+  fillBuckets,
+  pickGranularity,
+  reportBuckets,
+  reportPeriodBounds,
+} from "./period";
+import { sqlAnd, sqlBucket, sqlTs } from "./sql";
+import type { ReportContext } from "./context";
 import type { MeetingStatus } from "@/lib/reunioes/types";
 import type {
+  ReportCountRow,
   ReunioesReportFilters,
   ReunioesReportDTO,
   ReuniaoReportRow,
@@ -23,39 +34,135 @@ import type {
 
 const MEETING_STATUSES: MeetingStatus[] = ["IN_PROGRESS", "ENDED", "CANCELLED"];
 
-function periodBounds(from: string, to: string) {
-  const { year: fy, month: fm, day: fd } = parseDateStr(from);
-  const { year: ty, month: tm, day: td } = parseDateStr(nextDateStr(to));
-  return {
-    gte: zonedTimeToUtc(fy, fm, fd, 0, DEFAULT_TIMEZONE),
-    lt: zonedTimeToUtc(ty, tm, td, 0, DEFAULT_TIMEZONE),
+type MeetingKpiFilters = Omit<ReunioesReportFilters, "page" | "pageSize">;
+
+function meetingScope(ctx: ReportContext, filters: MeetingKpiFilters) {
+  const bounds = reportPeriodBounds(filters.from, filters.to);
+  const where: Prisma.MeetingWhereInput = {
+    tenantId: ctx.tenantId,
+    space: ctx.space.id,
+    deletedAt: null,
+    startedAt: bounds,
+    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.responsavelId ? { createdById: filters.responsavelId } : {}),
+    ...(filters.projectPlanId ? { projectPlanId: filters.projectPlanId } : {}),
   };
+  const parts: Prisma.Sql[] = [
+    Prisma.sql`m."tenantId" = ${ctx.tenantId}`,
+    Prisma.sql`m."space" = ${ctx.space.id}`,
+    Prisma.sql`m."deletedAt" IS NULL`,
+    Prisma.sql`m."startedAt" >= ${sqlTs(bounds.gte)}`,
+    Prisma.sql`m."startedAt" < ${sqlTs(bounds.lt)}`,
+  ];
+  if (filters.status)
+    parts.push(Prisma.sql`m."status"::text = ${filters.status}`);
+  if (filters.responsavelId)
+    parts.push(Prisma.sql`m."createdById" = ${filters.responsavelId}`);
+  if (filters.projectPlanId)
+    parts.push(Prisma.sql`m."projectPlanId" = ${filters.projectPlanId}`);
+  return { where, sql: sqlAnd(parts) };
+}
+
+interface GeneratedRow {
+  tasks: number;
+  pending: number;
+  related: number;
+  originated: number;
+}
+
+/** Contagens do conjunto filtrado — o que o Executivo usa, sem linhas. */
+export async function loadMeetingKpis(
+  ctx: ReportContext,
+  filters: MeetingKpiFilters,
+) {
+  const scope = meetingScope(ctx, filters);
+  const inactive = ctx.space.board.inactiveStatuses;
+  const inactiveSql = inactive.length
+    ? Prisma.join(inactive.map((s) => Prisma.sql`${s}`))
+    : Prisma.sql`''`;
+
+  const [totalMeetings, durationSum, generated] = await Promise.all([
+    prisma.meeting.count({ where: scope.where }),
+    prisma.meeting.aggregate({
+      where: scope.where,
+      _sum: { durationSeconds: true },
+    }),
+    prisma.$queryRaw<GeneratedRow[]>(Prisma.sql`
+      SELECT
+        (SELECT count(*)::int FROM "Task" t
+          JOIN "Meeting" m ON m."id" = t."meetingId"
+          WHERE ${scope.sql} AND t."deletedAt" IS NULL) AS tasks,
+        (SELECT count(*)::int FROM "Task" t
+          JOIN "Meeting" m ON m."id" = t."meetingId"
+          WHERE ${scope.sql} AND t."deletedAt" IS NULL
+            AND t."status"::text NOT IN (${inactiveSql})) AS pending,
+        (SELECT count(DISTINCT m."projectPlanId")::int FROM "Meeting" m
+          WHERE ${scope.sql} AND m."projectPlanId" IS NOT NULL) AS related,
+        (SELECT count(*)::int FROM "ProjectPlan" p
+          JOIN "Meeting" m ON m."id" = p."meetingId"
+          WHERE ${scope.sql} AND p."deletedAt" IS NULL
+            AND p."tenantId" = ${ctx.tenantId}
+            AND p."space" = ${ctx.space.id}) AS originated
+    `),
+  ]);
+
+  const g = generated[0];
+  return {
+    scope,
+    totalMeetings,
+    totalDurationSeconds: durationSum._sum.durationSeconds ?? 0,
+    tasksGenerated: g?.tasks ?? 0,
+    tasksGeneratedPending: g?.pending ?? 0,
+    relatedProjects: g?.related ?? 0,
+    originatedProjects: g?.originated ?? 0,
+  };
+}
+
+async function defaultContext(): Promise<ReportContext> {
+  const [space, tenantId] = await Promise.all([
+    getActiveSpace(),
+    getCurrentTenantId(),
+  ]);
+  return { tenantId, space, viewerId: "", isAdmin: false, now: new Date() };
 }
 
 export async function getReunioesReport(
   filters: ReunioesReportFilters,
+  context?: ReportContext,
 ): Promise<ReunioesReportDTO> {
-  const space = await getActiveSpace();
-  const tenantId = await getCurrentTenantId();
-
-  const where: Prisma.MeetingWhereInput = {
-    tenantId,
-    space: space.id,
-    deletedAt: null,
-    startedAt: periodBounds(filters.from, filters.to),
-    ...(filters.status ? { status: filters.status } : {}),
-    ...(filters.responsavelId ? { createdById: filters.responsavelId } : {}),
-  };
+  const ctx = context ?? (await defaultContext());
+  const space = ctx.space;
+  const granularity = pickGranularity(filters.from, filters.to);
 
   const page = filters.page;
   const pageSize = filters.pageSize;
 
-  const [totalMeetings, statusGroups, durationSum, rows] = await Promise.all([
-    prisma.meeting.count({ where }),
-    prisma.meeting.groupBy({ by: ["status"], where, _count: { _all: true } }),
-    prisma.meeting.aggregate({ where, _sum: { durationSeconds: true } }),
+  const kpis = await loadMeetingKpis(ctx, filters);
+  const { scope } = kpis;
+
+  const [statusGroups, projectGroups, evolutionRows, rows] = await Promise.all([
+    prisma.meeting.groupBy({
+      by: ["status"],
+      where: scope.where,
+      _count: { _all: true },
+    }),
+    prisma.meeting.groupBy({
+      by: ["projectPlanId"],
+      where: scope.where,
+      _count: { _all: true },
+    }),
+    prisma.$queryRaw<
+      { bucket: string; count: number; durationSeconds: number }[]
+    >(Prisma.sql`
+      SELECT ${sqlBucket('m."startedAt"', granularity)} AS bucket,
+        count(*)::int AS "count",
+        COALESCE(sum(m."durationSeconds"), 0)::int AS "durationSeconds"
+      FROM "Meeting" m
+      WHERE ${scope.sql}
+      GROUP BY 1
+    `),
     prisma.meeting.findMany({
-      where,
+      where: scope.where,
       orderBy: [{ startedAt: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
@@ -82,11 +189,14 @@ export async function getReunioesReport(
   const responsavelIds = [
     ...new Set(rows.map((r) => r.createdById).filter(Boolean)),
   ] as string[];
+  const projectIds = projectGroups
+    .map((g) => g.projectPlanId)
+    .filter((id): id is string => Boolean(id));
 
   // `in: []` (meetingIds/responsavelIds vazios) devolve resultado vazio
   // direto do Postgres — sem guarda condicional, mesmo raciocínio de
   // `relatorios/planejamentos-report.ts`.
-  const [users, taskGroups, plans] = await Promise.all([
+  const [users, taskGroups, plans, projects] = await Promise.all([
     prisma.user.findMany({
       where: { id: { in: responsavelIds } },
       select: { id: true, name: true },
@@ -100,10 +210,19 @@ export async function getReunioesReport(
       where: { meetingId: { in: meetingIds }, deletedAt: null },
       select: { meetingId: true },
     }),
+    prisma.projectPlan.findMany({
+      where: {
+        id: { in: projectIds },
+        tenantId: ctx.tenantId,
+        space: space.id,
+      },
+      select: { id: true, name: true },
+    }),
   ]);
 
   const userNameById = new Map(users.map((u) => [u.id, u.name]));
   const planGeneratedByMeeting = new Set(plans.map((p) => p.meetingId));
+  const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
   const tasksByMeeting = new Map<string, { total: number; pending: number }>();
   for (const g of taskGroups) {
     if (!g.meetingId) continue;
@@ -134,12 +253,33 @@ export async function getReunioesReport(
     };
   });
 
+  const byProject: ReportCountRow[] = projectGroups
+    .map((g) => ({
+      key: g.projectPlanId,
+      label: g.projectPlanId
+        ? (projectNameById.get(g.projectPlanId) ?? "Projeto removido")
+        : "Sem projeto",
+      count: g._count._all,
+    }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+
   return {
     from: filters.from,
     to: filters.to,
-    totalMeetings,
-    totalDurationSeconds: durationSum._sum.durationSeconds ?? 0,
+    totalMeetings: kpis.totalMeetings,
+    totalDurationSeconds: kpis.totalDurationSeconds,
     byStatus,
-    meetings: { items, total: totalMeetings, page, pageSize },
+    tasksGenerated: kpis.tasksGenerated,
+    tasksGeneratedPending: kpis.tasksGeneratedPending,
+    relatedProjects: kpis.relatedProjects,
+    originatedProjects: kpis.originatedProjects,
+    byProject,
+    granularity,
+    evolution: fillBuckets(
+      reportBuckets(filters.from, filters.to, granularity),
+      evolutionRows,
+      { count: 0, durationSeconds: 0 },
+    ),
+    meetings: { items, total: kpis.totalMeetings, page, pageSize },
   };
 }

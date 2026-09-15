@@ -331,3 +331,84 @@ describe("getTarefasReport — filtros e agregados sobre dados reais", () => {
     ).toBe(true);
   });
 });
+
+describe("getTarefasReport — Fase C3 (evolução e cortes)", () => {
+  async function concluidaEm(taskId: string, iso: string) {
+    await prisma.task.update({
+      where: { id: taskId },
+      data: { completedAt: new Date(iso) },
+    });
+  }
+
+  it("10. evolução: criadas por createdAt × concluídas por completedAt, taxa de conclusão e por responsável", async () => {
+    const user = await createUser("Fixture C3");
+    const a = await createTask({
+      assigneeId: user.id,
+      status: "DONE",
+      createdAt: new Date("2018-03-05T12:00:00.000Z"),
+      estimatedMinutes: 60,
+      trackedSeconds: 1800,
+    });
+    await concluidaEm(a.id, "2018-03-06T15:00:00.000Z");
+    await createTask({
+      assigneeId: user.id,
+      createdAt: new Date("2018-03-05T13:00:00.000Z"),
+    });
+    // Criada em fevereiro, concluída em março: só na série de concluídas.
+    const b = await createTask({
+      assigneeId: user.id,
+      status: "DONE",
+      createdAt: new Date("2018-02-20T12:00:00.000Z"),
+    });
+    await concluidaEm(b.id, "2018-03-10T12:00:00.000Z");
+
+    const r = await getTarefasReport({
+      from: "2018-03-01",
+      to: "2018-03-31",
+      assigneeId: user.id,
+      page: 1,
+      pageSize: 20,
+    });
+
+    expect(r.totalCreated).toBe(2);
+    expect(r.completionRatePercent).toBe(50);
+    expect(r.granularity).toBe("day");
+    const dia = (k: string) => r.evolution.find((p) => p.key === k);
+    expect(dia("2018-03-05")).toMatchObject({ created: 2, completed: 0 });
+    expect(dia("2018-03-06")).toMatchObject({ created: 0, completed: 1 });
+    expect(dia("2018-03-10")).toMatchObject({ created: 0, completed: 1 });
+    expect(r.byAssignee).toEqual([
+      {
+        key: user.id,
+        label: "Fixture C3",
+        total: 2,
+        done: 1,
+        pending: 1,
+        estimatedSeconds: 3600,
+        trackedSeconds: 1800,
+      },
+    ]);
+    expect(r.byProject).toEqual([
+      expect.objectContaining({ key: null, label: "Sem projeto", total: 2 }),
+    ]);
+  });
+
+  it("11. ano inteiro: Jan..Dez com duas queries agrupadas (sem uma por mês)", async () => {
+    const user = await createUser("Fixture C3 ano");
+    await createTask({
+      assigneeId: user.id,
+      createdAt: new Date("2018-07-15T12:00:00.000Z"),
+    });
+    const spy = vi.spyOn(prisma, "$queryRaw");
+    const r = await getTarefasReport({
+      from: "2018-01-01",
+      to: "2018-12-31",
+      assigneeId: user.id,
+      page: 1,
+      pageSize: 20,
+    });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(r.evolution).toHaveLength(12);
+    expect(r.evolution[6]).toMatchObject({ label: "Jul", created: 1 });
+  });
+});

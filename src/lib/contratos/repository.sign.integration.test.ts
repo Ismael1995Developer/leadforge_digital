@@ -55,6 +55,12 @@ import type { SpaceId } from "@/lib/spaces/config";
 import { computeFinalTotal } from "../propostas/status";
 import type { ProposalItem } from "../propostas/types";
 import { markPaid } from "@/lib/financeiro/repository";
+import { systemFinanceTenantId } from "@/lib/financeiro/tenant";
+// O repositório exige tenant explícito desde o hotfix financeiro: nada de
+// herdar "leadforge" por omissão. Aqui os lançamentos nascem no tenant padrão
+// e o teste diz isso em voz alta. `canSeeSensitive: true` porque a baixa em si
+// não é o objeto destes testes — a proteção de remuneração tem suíte própria.
+const ESCOPO = { tenantId: systemFinanceTenantId(), canSeeSensitive: true };
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -311,7 +317,7 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     });
     expect(dealAfterSign.stage).not.toBe("WON");
 
-    await markPaid(recurring!.id);
+    await markPaid(recurring!.id, ESCOPO);
     const dealAfterPayment = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
     });
@@ -356,7 +362,7 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     });
     expect(dealAfterSign.stage).not.toBe("WON");
 
-    await markPaid(initialRecurring[0]!.id);
+    await markPaid(initialRecurring[0]!.id, ESCOPO);
     const dealAfterPayment = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
     });

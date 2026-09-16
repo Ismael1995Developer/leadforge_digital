@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   listInvoices,
@@ -9,6 +8,7 @@ import {
 import { createInvoiceSchema } from "@/lib/financeiro/validation";
 import { assertClientNotBlocked } from "@/lib/clientes/blocking";
 import type { InvoiceType, InvoiceStatus } from "@/lib/financeiro/types";
+import { requireFinance, financeScope } from "@/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ const STATUSES: InvoiceStatus[] = ["PENDING", "PAID", "CANCELLED"];
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth();
+    const access = await requireFinance("read");
     const { searchParams } = new URL(req.url);
     const q = searchParams.get("q")?.trim() || undefined;
     const typeParam = searchParams.get("type");
@@ -42,9 +42,10 @@ export async function GET(req: NextRequest) {
     const yearParam = searchParams.get("year");
     const year = yearParam && /^\d{4}$/.test(yearParam) ? yearParam : undefined;
 
+    const escopo = financeScope(access);
     const [invoices, stats] = await Promise.all([
-      listInvoices({ q, type, status, category, overdueOnly }),
-      getFinanceStats({ category, month, year }),
+      listInvoices({ q, type, status, category, overdueOnly }, escopo),
+      getFinanceStats({ category, month, year }, escopo),
     ]);
     return NextResponse.json({ invoices, stats });
   } catch (error) {
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const user = await requireAuth();
+    const access = await requireFinance("write");
     const body = await req.json();
     const parsed = createInvoiceSchema.safeParse(body);
     if (!parsed.success) {
@@ -67,7 +68,12 @@ export async function POST(req: NextRequest) {
     if (parsed.data.type !== "PAYABLE") {
       await assertClientNotBlocked(parsed.data.clientId ?? null);
     }
-    const invoice = await createInvoice(parsed.data, user.id);
+    const invoice = await createInvoice(
+      parsed.data,
+      access.user.id,
+      undefined,
+      access.tenantId,
+    );
     return NextResponse.json({ invoice }, { status: 201 });
   } catch (error) {
     return handleApiError(error);

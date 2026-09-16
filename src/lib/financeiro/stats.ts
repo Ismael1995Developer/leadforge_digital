@@ -5,7 +5,8 @@
  * `repository.ts` reexporta os símbolos públicos abaixo — consumidores atuais
  * de "@/lib/financeiro/repository" não precisam mudar o import.
  *
- * `TENANT_ID` vem de `./shared` (nunca de `./repository`) — Fase 5.3 removeu
+ * O tenant vem de `./tenant` (resolvido e conferido por requisição, nunca uma
+ * constante) — Fase 5.3 removeu
  * o ciclo `repository.ts → stats.ts → repository.ts` que a Fase 5.2 tinha
  * introduzido. `startOfDay` vem de `@/lib/shared/dates` (Fase 6.1) — mesma
  * função pura reaproveitada por outros módulos, não exclusiva do Financeiro.
@@ -15,8 +16,8 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
-import type { FinanceStats } from "./types";
-import { TENANT_ID } from "./shared";
+import type { FinanceStats, FinanceScope } from "./types";
+import { applySensitiveScope } from "./sensitive";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
 function monthRangeUTC(year: number, month: number) {
@@ -67,16 +68,32 @@ async function dueDateRangeFilter(
   };
 }
 
+/**
+ * Indicadores do Financeiro.
+ *
+ * `canSeeSensitive` corta a remuneração de TODOS os agregados, não só da
+ * lista. É o ponto que mais importa: com o total cheio e a lista sem a folha,
+ * bastaria subtrair para achar o valor da folha — a proteção da lista seria
+ * decorativa.
+ *
+ * Havendo corte, `partial` volta `true` para a tela rotular o número como
+ * parcial em vez de apresentá-lo como o total da empresa.
+ */
 export async function getFinanceStats(
   filters: { category?: string; month?: string; year?: string } = {},
+  scope: FinanceScope,
 ): Promise<FinanceStats> {
   const space = await getActiveSpaceId();
-  const base: Prisma.InvoiceWhereInput = {
-    tenantId: TENANT_ID,
-    space,
-    deletedAt: null,
-    ...(filters.category ? { category: filters.category } : {}),
-  };
+  const { tenantId } = scope;
+  const base: Prisma.InvoiceWhereInput = applySensitiveScope(
+    {
+      tenantId,
+      space,
+      deletedAt: null,
+      ...(filters.category ? { category: filters.category } : {}),
+    },
+    scope.canSeeSensitive,
+  );
   const today = startOfToday();
   const dateFilter = await dueDateRangeFilter(
     base,
@@ -138,8 +155,8 @@ export async function getFinanceStats(
         AND: [base, dateFilter, { status: "PENDING", dueDate: { lt: today } }],
       },
     }),
-    getCashBalance(space),
-    getDistributableProfit(space),
+    getCashBalance(space, tenantId),
+    getDistributableProfit(space, tenantId),
   ]);
 
   const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
@@ -148,6 +165,9 @@ export async function getFinanceStats(
   const recebidoV = n(recebido._sum.amount);
 
   return {
+    // Sinaliza que os números acima excluem remuneração — a tela rotula,
+    // em vez de apresentar um parcial como se fosse o total da empresa.
+    partial: !scope.canSeeSensitive,
     aReceber: aReceberV,
     recebido: recebidoV,
     aPagar: aPagarV,
@@ -155,9 +175,14 @@ export async function getFinanceStats(
     emAtrasoCount: emAtraso._count._all,
     emAtrasoTotal: n(emAtraso._sum.amount),
     saldoPrevisto: aReceberV - aPagarV,
-    saldoCaixa,
+    // Saldo de caixa e lucro acumulado embutem remuneração por definição:
+    // devolvê-los a quem não pode vê-la deixaria deduzir a folha por
+    // diferença — foi assim que o payout vazou em `lucroAcumulado`. Sem
+    // permissão eles vêm NULOS, não zerados: zero seria uma informação
+    // falsa.
+    saldoCaixa: scope.canSeeSensitive ? saldoCaixa : null,
     lucroPeriodo: recebidoV - n(despesaOperPaga._sum.amount),
-    lucroAcumulado,
+    lucroAcumulado: scope.canSeeSensitive ? lucroAcumulado : null,
   };
 }
 
@@ -169,12 +194,15 @@ export async function getFinanceStats(
  * circular no lucro operacional do mês). Representa o dinheiro que realmente
  * ficou "dentro" da empresa.
  */
-export async function getCashBalance(space: SpaceId): Promise<number> {
+export async function getCashBalance(
+  space: SpaceId,
+  tenantId: string,
+): Promise<number> {
   const [receitas, despesas] = await Promise.all([
     prisma.invoice.aggregate({
       _sum: { amount: true },
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         deletedAt: null,
         type: "RECEIVABLE",
@@ -184,7 +212,7 @@ export async function getCashBalance(space: SpaceId): Promise<number> {
     prisma.invoice.aggregate({
       _sum: { amount: true },
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         deletedAt: null,
         type: "PAYABLE",
@@ -198,7 +226,10 @@ export async function getCashBalance(space: SpaceId): Promise<number> {
 
 /** Categoria usada nos lançamentos de distribuição de lucro — excluída do
  *  cálculo do lucro pra não subtrair a própria distribuição já feita. */
-export const PARTNER_PAYOUT_CATEGORY = "Distribuição de lucro";
+// O nome vive em `./sensitive.ts` (fronteira de segurança); aqui só se
+// reexporta para não quebrar quem já importava daqui.
+export { PARTNER_PAYOUT_CATEGORY } from "./sensitive";
+import { PARTNER_PAYOUT_CATEGORY } from "./sensitive";
 
 /** Filtro Prisma "não é distribuição de lucro" (cobre category NULL, que o
  *  `not` sozinho excluiria pela lógica de 3 valores do SQL). */
@@ -214,13 +245,16 @@ const NOT_PAYOUT: Prisma.InvoiceWhereInput = {
  * que a empresa gerou e ainda não repassou aos sócios. Pode ser distribuído
  * mesmo que o mês corrente não tenha lucro isolado.
  */
-export async function getDistributableProfit(space: SpaceId): Promise<number> {
+export async function getDistributableProfit(
+  space: SpaceId,
+  tenantId: string,
+): Promise<number> {
   const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
   const [receitas, despesasOper, payouts] = await Promise.all([
     prisma.invoice.aggregate({
       _sum: { amount: true },
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         deletedAt: null,
         type: "RECEIVABLE",
@@ -230,7 +264,7 @@ export async function getDistributableProfit(space: SpaceId): Promise<number> {
     prisma.invoice.aggregate({
       _sum: { amount: true },
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         deletedAt: null,
         type: "PAYABLE",
@@ -242,7 +276,7 @@ export async function getDistributableProfit(space: SpaceId): Promise<number> {
     prisma.invoice.aggregate({
       _sum: { amount: true },
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         deletedAt: null,
         type: "PAYABLE",
@@ -268,17 +302,19 @@ export async function getRealizedProfit({
   space,
   month,
   year,
+  tenantId,
 }: {
   space: SpaceId;
   month: number;
   year: number;
+  tenantId: string;
 }): Promise<number> {
   const range = monthRangeUTC(year, month);
   const [receitas, despesas] = await Promise.all([
     prisma.invoice.aggregate({
       _sum: { amount: true },
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         deletedAt: null,
         type: "RECEIVABLE",
@@ -289,7 +325,7 @@ export async function getRealizedProfit({
     prisma.invoice.aggregate({
       _sum: { amount: true },
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         deletedAt: null,
         type: "PAYABLE",

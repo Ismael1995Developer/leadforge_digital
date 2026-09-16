@@ -65,6 +65,12 @@ import {
 } from "./repository";
 import { resolveInvoiceCheckout } from "./gate";
 import { markPaid } from "@/lib/financeiro/repository";
+import { systemFinanceTenantId } from "@/lib/financeiro/tenant";
+// O repositório exige tenant explícito desde o hotfix financeiro: nada de
+// herdar "leadforge" por omissão. Aqui os lançamentos nascem no tenant padrão
+// e o teste diz isso em voz alta. `canSeeSensitive: true` porque a baixa em si
+// não é o objeto destes testes — a proteção de remuneração tem suíte própria.
+const ESCOPO = { tenantId: systemFinanceTenantId(), canSeeSensitive: true };
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
@@ -612,8 +618,8 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
     activateMock.mockResolvedValue(undefined);
 
     const results = await Promise.allSettled([
-      markPaid(invoice.id, "user-a"),
-      markPaid(invoice.id, "user-b"),
+      markPaid(invoice.id, ESCOPO, "user-a"),
+      markPaid(invoice.id, ESCOPO, "user-b"),
     ]);
     // Hotfix pós-#281 (item 6): quem perde o CAS não é mais um "já está
     // paga" genérico — vê PAID manual (paymentId null) e reexecuta a
@@ -686,9 +692,9 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
       "@/lib/financeiro/repository"
     );
 
-    await expect(markPaidFirstAttempt(invoice.id, "user-a")).rejects.toThrow(
-      /falha simulada/,
-    );
+    await expect(
+      markPaidFirstAttempt(invoice.id, ESCOPO, "user-a"),
+    ).rejects.toThrow(/falha simulada/);
 
     const afterFirst = await prisma.invoice.findUniqueOrThrow({
       where: { id: invoice.id },
@@ -716,7 +722,7 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
     const { markPaid: markPaidRetry } = await import(
       "@/lib/financeiro/repository"
     );
-    const retryResult = await markPaidRetry(invoice.id, "user-a");
+    const retryResult = await markPaidRetry(invoice.id, ESCOPO, "user-a");
     expect(retryResult.status).toBe("PAID");
 
     const afterRetry = await prisma.invoice.findUniqueOrThrow({
@@ -766,7 +772,7 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
     expect(afterGateway.status).toBe("PAID");
     expect(afterGateway.paymentId).toBe(payment.id);
 
-    await expect(markPaid(invoice.id, "user-a")).rejects.toThrow(
+    await expect(markPaid(invoice.id, ESCOPO, "user-a")).rejects.toThrow(
       /já está paga/,
     );
 
@@ -790,7 +796,7 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
     });
     activateMock.mockResolvedValue(undefined);
 
-    const manualResult = await markPaid(invoice.id, "user-a");
+    const manualResult = await markPaid(invoice.id, ESCOPO, "user-a");
     expect(manualResult.status).toBe("PAID");
     const afterManual = await prisma.invoice.findUniqueOrThrow({
       where: { id: invoice.id },
@@ -917,7 +923,9 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
       data: { status: "CANCELLED" },
     });
 
-    await expect(markPaid(invoice.id, "user-a")).rejects.toThrow(/cancelada/);
+    await expect(markPaid(invoice.id, ESCOPO, "user-a")).rejects.toThrow(
+      /cancelada/,
+    );
     const after = await prisma.invoice.findUniqueOrThrow({
       where: { id: invoice.id },
     });
@@ -952,7 +960,7 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
     });
     createdInvoiceIds.push(invoice.id);
 
-    await expect(markPaid(invoice.id, "user-a")).rejects.toThrow(
+    await expect(markPaid(invoice.id, ESCOPO, "user-a")).rejects.toThrow(
       /não encontrado/,
     );
     const after = await prisma.invoice.findUniqueOrThrow({

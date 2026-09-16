@@ -12,6 +12,7 @@ import {
 } from "@/lib/2fa/service";
 import { verifyTrustToken, TRUST_COOKIE } from "@/lib/2fa/trusted-device";
 import { verifyTurnstile } from "@/lib/turnstile";
+import { shouldRecheck, tokenRevoked } from "@/lib/monitoramento/revocation";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -39,8 +40,76 @@ function readCookie(
   return undefined;
 }
 
+/**
+ * Janela em que um token já conferido é aceito sem nova ida ao banco.
+ *
+ * Sem cache, cada requisição autenticada viraria uma query a mais. Com ela,
+ * "encerrar sessões" leva no máximo este intervalo para derrubar o cookie —
+ * um minuto, explicitado na tela para ninguém achar que foi instantâneo.
+ */
+const REVOCATION_CACHE_MS = 60_000;
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
+  callbacks: {
+    ...authConfig.callbacks,
+    /**
+     * Revogação real num modelo sem tabela de sessão.
+     *
+     * O cookie é a sessão: apagar linha nenhuma o invalida. Então todo token
+     * é conferido contra `User.sessionsValidFrom` — emitido antes do marco,
+     * ou de usuário desativado, o callback devolve `null` e o NextAuth
+     * descarta a sessão. É o que separa revogar de "mudar um status visual".
+     *
+     * Mora aqui, e não em `auth.config.ts`, porque aquele arquivo roda também
+     * no middleware (runtime edge, sem Prisma). Consequência assumida: o
+     * middleware continua deixando a navegação passar, mas toda leitura e
+     * escrita do painel passa por `auth()` daqui e é barrada.
+     */
+    async jwt(params) {
+      const base = authConfig.callbacks?.jwt;
+      const token = base ? await base(params) : params.token;
+      if (!token) return token;
+
+      const userId = token.id as string | undefined;
+      if (!userId) return token;
+
+      // Login recém-feito já é confiável — e é o instante em que o marco
+      // passa a valer para os cookies ANTIGOS, não para este.
+      if (params.user) {
+        token.checkedAt = Date.now();
+        return token;
+      }
+
+      const agora = Date.now();
+      if (
+        !shouldRecheck(
+          token.checkedAt as number | undefined,
+          agora,
+          REVOCATION_CACHE_MS,
+        )
+      ) {
+        return token;
+      }
+
+      const record = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { active: true, sessionsValidFrom: true },
+      });
+      if (
+        !record ||
+        tokenRevoked({
+          issuedAtSeconds: token.iat as number | undefined,
+          sessionsValidFrom: record.sessionsValidFrom,
+          active: record.active,
+        })
+      ) {
+        return null;
+      }
+      token.checkedAt = agora;
+      return token;
+    },
+  },
   providers: [
     Credentials({
       authorize: async (credentials, request) => {

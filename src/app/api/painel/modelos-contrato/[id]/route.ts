@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth, requireAdmin } from "@/lib/auth-guard";
+import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   getTemplate,
@@ -7,6 +7,7 @@ import {
   deleteTemplate,
 } from "@/lib/contratos/template-repository";
 import { updateTemplateSchema } from "@/lib/contratos/template-validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const { id } = await ctx.params;
     const body = await req.json();
     const parsed = updateTemplateSchema.safeParse(body);
@@ -51,7 +52,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
 
 export async function DELETE(_req: NextRequest, ctx: Ctx) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const { id } = await ctx.params;
     await deleteTemplate(id);
     return NextResponse.json({ ok: true });

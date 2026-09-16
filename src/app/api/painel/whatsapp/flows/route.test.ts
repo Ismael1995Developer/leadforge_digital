@@ -3,12 +3,24 @@
  * módulo (`spaces ∩ whatsappSpaces`), nunca só acesso geral ao espaço.
  * Sem Postgres: `requireAdmin` e o repositório são mockados.
  */
+
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
+// Escrita de configuração passou a exigir o dono da conta (ver
+// tenant/ownership, com suíte própria). Aqui o guard é simulado: este arquivo
+// testa a ROTA, não a autorização.
+// `@/lib/auth-guard` continua mockado (mesmo que a rota não o use direto):
+// `whatsapp/guard` o importa, e o módulo real arrasta o NextAuth para dentro
+// do teste.
 vi.mock("@/lib/auth-guard", () => ({
-  requireAdmin: vi.fn(),
+  requireAuth: vi.fn(),
 }));
+vi.mock("@/lib/tenant/ownership", () => ({
+  requireTenantAdmin: vi.fn(),
+}));
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
+
 vi.mock("@/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
 }));
@@ -17,12 +29,25 @@ vi.mock("@/lib/whatsapp/flows/repository", () => ({
   createFlow: vi.fn().mockResolvedValue({ id: "flow-1" }),
 }));
 
-import { requireAdmin, type AuthUser } from "@/lib/auth-guard";
+import type { AuthUser } from "@/lib/auth-guard";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { listFlows, createFlow } from "@/lib/whatsapp/flows/repository";
 import { GET, POST } from "./route";
 
-const requireAdminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;
+const requireAdminMock = requireTenantAdmin as unknown as ReturnType<
+  typeof vi.fn
+>;
+
+/** Contexto que `requireTenantAdmin` devolve, a partir de um AuthUser. */
+function acesso(user: AuthUser) {
+  return {
+    user,
+    tenantId: "leadforge",
+    master: false,
+    owner: true,
+    crossTenant: false,
+  };
+}
 const listFlowsMock = listFlows as unknown as ReturnType<typeof vi.fn>;
 const createFlowMock = createFlow as unknown as ReturnType<typeof vi.fn>;
 const getActiveSpaceIdMock = getActiveSpaceId as unknown as ReturnType<
@@ -50,12 +75,14 @@ beforeEach(() => {
 
 describe("GET /api/painel/whatsapp/flows", () => {
   it("admin de verdade vê qualquer espaço, mesmo sem whatsappSpaces explícito", async () => {
-    requireAdminMock.mockResolvedValue({
-      id: "u1",
-      role: "admin",
-      spaces: [],
-      whatsappSpaces: [],
-    });
+    requireAdminMock.mockResolvedValue(
+      acesso({
+        id: "u1",
+        role: "admin",
+        spaces: [],
+        whatsappSpaces: [],
+      }),
+    );
 
     const response = await GET(
       req("/api/painel/whatsapp/flows?space=myfamily"),
@@ -66,7 +93,7 @@ describe("GET /api/painel/whatsapp/flows", () => {
   });
 
   it("espaço fora da interseção spaces∩whatsappSpaces do usuário autenticado → 403, nunca chama o repositório", async () => {
-    requireAdminMock.mockResolvedValue(adminScopedTo(["marketing"]));
+    requireAdminMock.mockResolvedValue(acesso(adminScopedTo(["marketing"])));
 
     const response = await GET(
       req("/api/painel/whatsapp/flows?space=myfamily"),
@@ -77,7 +104,7 @@ describe("GET /api/painel/whatsapp/flows", () => {
   });
 
   it("sem ?space=, cai no ativo — mas só se estiver na interseção permitida", async () => {
-    requireAdminMock.mockResolvedValue(adminScopedTo(["marketing"]));
+    requireAdminMock.mockResolvedValue(acesso(adminScopedTo(["marketing"])));
     getActiveSpaceIdMock.mockResolvedValue("myfamily");
 
     const response = await GET(req("/api/painel/whatsapp/flows"));
@@ -89,7 +116,7 @@ describe("GET /api/painel/whatsapp/flows", () => {
 
 describe("POST /api/painel/whatsapp/flows", () => {
   it("espaço do payload fora da permissão → 403, nunca chama o repositório", async () => {
-    requireAdminMock.mockResolvedValue(adminScopedTo(["marketing"]));
+    requireAdminMock.mockResolvedValue(acesso(adminScopedTo(["marketing"])));
 
     const response = await POST(
       new NextRequest("http://localhost/api/painel/whatsapp/flows", {
@@ -108,12 +135,14 @@ describe("POST /api/painel/whatsapp/flows", () => {
   });
 
   it("admin de verdade cria fluxo em qualquer espaço", async () => {
-    requireAdminMock.mockResolvedValue({
-      id: "u1",
-      role: "admin",
-      spaces: [],
-      whatsappSpaces: [],
-    });
+    requireAdminMock.mockResolvedValue(
+      acesso({
+        id: "u1",
+        role: "admin",
+        spaces: [],
+        whatsappSpaces: [],
+      }),
+    );
 
     const response = await POST(
       new NextRequest("http://localhost/api/painel/whatsapp/flows", {

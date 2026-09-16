@@ -7,7 +7,6 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   createProjectTemplate,
@@ -15,13 +14,14 @@ import {
   projectTemplateLimits,
 } from "@/lib/planejamentos/templates-repository";
 import { projectTemplateSchema } from "@/lib/planejamentos/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const onlyActive = req.nextUrl.searchParams.get("ativos") === "1";
     const templates = await listProjectTemplates({ onlyActive });
     const limits = await projectTemplateLimits();
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const me = await requireAdmin();
+    const access = await requireTenantAdmin();
     const body = await req.json().catch(() => ({}));
     const parsed = projectTemplateSchema.safeParse(body);
     if (!parsed.success) {
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const template = await createProjectTemplate(parsed.data, me.id);
+    const template = await createProjectTemplate(parsed.data, access.user.id);
     return NextResponse.json({ template }, { status: 201 });
   } catch (error) {
     return handleApiError(error);

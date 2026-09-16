@@ -4,20 +4,20 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   listSlaProfiles,
   createSlaProfile,
   slaProfileSchema,
 } from "@/lib/precifica/catalogo";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const profiles = await listSlaProfiles();
     return NextResponse.json({ profiles });
   } catch (error) {
@@ -27,7 +27,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const body = await req.json();
     const parsed = slaProfileSchema.safeParse(body);
     if (!parsed.success) {

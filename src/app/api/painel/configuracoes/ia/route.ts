@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import {
@@ -8,6 +7,7 @@ import {
   isAiGloballyEnabled,
 } from "@/lib/ai/policy";
 import { getCurrentTenantId } from "@/lib/tenant/context";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,7 +39,7 @@ async function readSettings() {
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     return NextResponse.json({ settings: await readSettings() });
   } catch (error) {
     return handleApiError(error);
@@ -48,7 +48,7 @@ export async function GET() {
 
 export async function PUT(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const parsed = schema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
       return NextResponse.json(

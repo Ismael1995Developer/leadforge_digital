@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth, requireAdmin } from "@/lib/auth-guard";
+import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { listClauses, createClause } from "@/lib/contratos/clause-repository";
 import { createClauseSchema } from "@/lib/contratos/clause-validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const body = await req.json();
     const parsed = createClauseSchema.safeParse(body);
     if (!parsed.success) {

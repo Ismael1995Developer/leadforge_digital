@@ -8,7 +8,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { requireAuth, requireAdmin } from "@/lib/auth-guard";
+import { requireAuth } from "@/lib/auth-guard";
 import { ForbiddenError, handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
@@ -18,6 +18,7 @@ import {
   listDepartments,
 } from "@/lib/whatsapp/departments/repository";
 import { createDepartmentSchema } from "@/lib/whatsapp/departments/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const user = await requireAdmin();
+    const access = await requireTenantAdmin();
     const parsed = createDepartmentSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json(
@@ -62,7 +63,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const allowed = getAllowedWhatsAppSpaceIds(user);
+    const allowed = getAllowedWhatsAppSpaceIds(access.user);
     if (!isSpaceId(parsed.data.space) || !allowed.includes(parsed.data.space)) {
       throw new ForbiddenError("Sem acesso a este espaço.");
     }

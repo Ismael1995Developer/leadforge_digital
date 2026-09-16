@@ -3,12 +3,20 @@
  * whatsappSpaces`), nunca só acesso geral ao espaço (ver lib/whatsapp/guard.ts).
  * Sem Postgres: `requireAuth`/`requireAdmin` e o repositório são mockados.
  */
+
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
+// Escrita de configuração passou a exigir o dono da conta (ver
+// tenant/ownership, com suíte própria). Aqui o guard é simulado: este arquivo
+// testa a ROTA, não a autorização.
+vi.mock("@/lib/tenant/ownership", () => ({
+  requireTenantAdmin: vi.fn(),
+}));
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
+
 vi.mock("@/lib/auth-guard", () => ({
   requireAuth: vi.fn(),
-  requireAdmin: vi.fn(),
 }));
 vi.mock("@/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
@@ -18,7 +26,7 @@ vi.mock("@/lib/whatsapp/departments/repository", () => ({
   createDepartment: vi.fn().mockResolvedValue({ id: "dept-1" }),
 }));
 
-import { requireAuth, requireAdmin, type AuthUser } from "@/lib/auth-guard";
+import { requireAuth, type AuthUser } from "@/lib/auth-guard";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import {
   listDepartments,
@@ -27,7 +35,20 @@ import {
 import { GET, POST } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;
-const requireAdminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;
+const requireAdminMock = requireTenantAdmin as unknown as ReturnType<
+  typeof vi.fn
+>;
+
+/** Contexto que `requireTenantAdmin` devolve, a partir de um AuthUser. */
+function acesso(user: AuthUser) {
+  return {
+    user,
+    tenantId: "leadforge",
+    master: false,
+    owner: true,
+    crossTenant: false,
+  };
+}
 const listDepartmentsMock = listDepartments as unknown as ReturnType<
   typeof vi.fn
 >;
@@ -127,7 +148,7 @@ describe("GET /api/painel/whatsapp/departments — acesso geral ao espaço não 
 describe("POST /api/painel/whatsapp/departments — mesma regra pra escrita", () => {
   it("admin sem whatsappSpaces pro espaço do payload → ainda permitido (admin vê tudo)", async () => {
     requireAdminMock.mockResolvedValue(
-      collaborator({ role: "admin", spaces: [], whatsappSpaces: [] }),
+      acesso(collaborator({ role: "admin", spaces: [], whatsappSpaces: [] })),
     );
 
     const response = await POST(

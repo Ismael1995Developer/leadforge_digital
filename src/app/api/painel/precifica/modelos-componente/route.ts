@@ -4,20 +4,20 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   listComponentTemplates,
   createComponentTemplate,
   componentTemplateSchema,
 } from "@/lib/precifica/catalogo";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const templates = await listComponentTemplates();
     return NextResponse.json({ templates });
   } catch (error) {
@@ -27,7 +27,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const body = await req.json();
     const parsed = componentTemplateSchema.safeParse(body);
     if (!parsed.success) {

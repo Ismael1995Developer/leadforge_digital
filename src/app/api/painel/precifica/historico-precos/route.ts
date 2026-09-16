@@ -5,9 +5,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { listAllPriceVersions } from "@/lib/precifica/versioning";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ const MAX_PAGE_SIZE = 100;
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const params = req.nextUrl.searchParams;
     const page = Math.max(1, Number(params.get("page")) || 1);
     const pageSize = Math.min(

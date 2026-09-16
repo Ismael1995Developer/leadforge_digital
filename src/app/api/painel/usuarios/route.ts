@@ -5,6 +5,7 @@ import { listUsers, createUser } from "@/lib/usuarios/repository";
 import { createUserSchema } from "@/lib/usuarios/validation";
 import { replaceUserSpaceRoles } from "@/lib/vinculos/repository";
 import { userSpaceRolesSchema } from "@/lib/vinculos/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export async function GET() {
 /** POST /api/painel/usuarios — cria um usuário (admin). */
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const body = await req.json();
     const parsed = createUserSchema.safeParse(body);
     if (!parsed.success) {

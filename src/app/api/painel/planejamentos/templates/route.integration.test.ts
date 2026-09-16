@@ -7,12 +7,25 @@
  */
 
 import { randomUUID } from "crypto";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("c22-template-routes"),
+}));
+// `requireTenantAdmin` lê o cookie de tenant-alvo do Master.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined }),
 }));
 vi.mock("@/lib/spaces/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
@@ -75,6 +88,37 @@ const put = (id: string, payload: unknown) =>
     }),
     { params: Promise.resolve({ id }) },
   );
+
+beforeAll(async () => {
+  // Configuração agora exige o DONO da conta — não basta ser admin.
+  await prisma.tenant.upsert({
+    where: { id: TENANT },
+    create: { id: TENANT, slug: TENANT, name: TENANT },
+    update: {},
+  });
+  await prisma.user.upsert({
+    where: { id: ADMIN.id },
+    create: {
+      id: ADMIN.id,
+      email: `${ADMIN.id}@exemplo.test`,
+      password: "x",
+      name: "Admin dono",
+      role: "admin",
+    },
+    update: { active: true },
+  });
+  await prisma.tenantMembership.upsert({
+    where: { tenantId_userId: { tenantId: TENANT, userId: ADMIN.id } },
+    create: { tenantId: TENANT, userId: ADMIN.id, role: "owner", active: true },
+    update: { role: "owner", active: true },
+  });
+});
+
+afterAll(async () => {
+  await prisma.tenantMembership.deleteMany({ where: { userId: ADMIN.id } });
+  await prisma.user.deleteMany({ where: { id: ADMIN.id } });
+  await prisma.tenant.deleteMany({ where: { id: TENANT } });
+});
 
 beforeEach(() => {
   vi.mocked(getActiveSpaceId).mockResolvedValue(SPACE);

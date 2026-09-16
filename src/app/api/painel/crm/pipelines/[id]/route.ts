@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth, requireAdmin } from "@/lib/auth-guard";
+import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getPipeline, updatePipeline } from "@/lib/crm/pipelines/repository";
 import { updatePipelineSchema } from "@/lib/crm/pipelines/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
 /** PATCH — renomear, reordenar, marcar padrão, ativar/arquivar (admin). */
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const space = await getActiveSpaceId();
     const tenantId = await getCurrentTenantId();
     const { id } = await params;

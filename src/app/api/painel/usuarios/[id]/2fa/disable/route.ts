@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ type Params = { params: Promise<{ id: string }> };
  */
 export async function POST(_req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const { id } = await params;
 
     const user = await prisma.user.findUnique({ where: { id } });

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   PostizProvider,
   PostizProviderError,
 } from "@/lib/social-publications/postiz-provider";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 /** Lista mínima para um seletor administrativo; não devolve credenciais. */
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     return NextResponse.json({
       groups: await new PostizProvider().listGroups(),
     });

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getN8nConnectionInfo, saveN8nConnection } from "@/lib/n8n/client";
 import { n8nConnectionSchema } from "@/lib/n8n/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/painel/configuracoes/n8n — estado seguro, sem expor a API key. */
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     return NextResponse.json({ connection: await getN8nConnectionInfo() });
   } catch (error) {
     return handleApiError(error);
@@ -20,7 +20,7 @@ export async function GET() {
 /** PUT /api/painel/configuracoes/n8n — persiste URL + key criptografada. */
 export async function PUT(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const parsed = n8nConnectionSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json(

@@ -5,12 +5,20 @@
  * interseção do resto do módulo (ver lib/whatsapp/guard.ts).
  * Sem Postgres: `requireAuth`/`requireAdmin` e o repositório são mockados.
  */
+
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
+// Escrita de configuração passou a exigir o dono da conta (ver
+// tenant/ownership, com suíte própria). Aqui o guard é simulado: este arquivo
+// testa a ROTA, não a autorização.
+vi.mock("@/lib/tenant/ownership", () => ({
+  requireTenantAdmin: vi.fn(),
+}));
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
+
 vi.mock("@/lib/auth-guard", () => ({
   requireAuth: vi.fn(),
-  requireAdmin: vi.fn(),
 }));
 vi.mock("@/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
@@ -20,7 +28,7 @@ vi.mock("@/lib/whatsapp/quick-replies/repository", () => ({
   createQuickReply: vi.fn().mockResolvedValue({ id: "qr-1" }),
 }));
 
-import { requireAuth, requireAdmin, type AuthUser } from "@/lib/auth-guard";
+import { requireAuth, type AuthUser } from "@/lib/auth-guard";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import {
   listQuickReplies,
@@ -29,7 +37,20 @@ import {
 import { GET, POST } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;
-const requireAdminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;
+const requireAdminMock = requireTenantAdmin as unknown as ReturnType<
+  typeof vi.fn
+>;
+
+/** Contexto que `requireTenantAdmin` devolve, a partir de um AuthUser. */
+function acesso(user: AuthUser) {
+  return {
+    user,
+    tenantId: "leadforge",
+    master: false,
+    owner: true,
+    crossTenant: false,
+  };
+}
 const listQuickRepliesMock = listQuickReplies as unknown as ReturnType<
   typeof vi.fn
 >;
@@ -125,12 +146,14 @@ describe("GET /api/painel/whatsapp/quick-replies — o caso real: acesso geral a
 
 describe("POST /api/painel/whatsapp/quick-replies", () => {
   it("admin cria atalho em qualquer espaço", async () => {
-    requireAdminMock.mockResolvedValue({
-      id: "u1",
-      role: "admin",
-      spaces: [],
-      whatsappSpaces: [],
-    });
+    requireAdminMock.mockResolvedValue(
+      acesso({
+        id: "u1",
+        role: "admin",
+        spaces: [],
+        whatsappSpaces: [],
+      }),
+    );
 
     const response = await POST(
       new NextRequest("http://localhost/api/painel/whatsapp/quick-replies", {

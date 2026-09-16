@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth, requireAdmin } from "@/lib/auth-guard";
+import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { listPipelines, createPipeline } from "@/lib/crm/pipelines/repository";
 import { createPipelineSchema } from "@/lib/crm/pipelines/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
 /** POST /api/painel/crm/pipelines — cria um pipeline novo (admin). */
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const space = await getActiveSpaceId();
     const tenantId = await getCurrentTenantId();
     const parsed = createPipelineSchema.safeParse(await req.json());

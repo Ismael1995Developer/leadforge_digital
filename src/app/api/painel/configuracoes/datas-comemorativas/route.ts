@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth, requireAdmin } from "@/lib/auth-guard";
+import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   listCustomHolidays,
   createCustomHoliday,
 } from "@/lib/calendario-editorial/custom-holidays-repository";
 import { customHolidayCreateSchema } from "@/lib/calendario-editorial/custom-holidays-validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export async function GET() {
   try {
@@ -19,7 +20,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const body = await req.json();
     const input = customHolidayCreateSchema.parse(body);
     const holiday = await createCustomHoliday(input);

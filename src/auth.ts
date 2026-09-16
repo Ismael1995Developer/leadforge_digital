@@ -12,6 +12,10 @@ import {
 } from "@/lib/2fa/service";
 import { verifyTrustToken, TRUST_COOKIE } from "@/lib/2fa/trusted-device";
 import { verifyTurnstile } from "@/lib/turnstile";
+import { shouldRecheck, tokenRevoked } from "@/lib/monitoramento/revocation";
+import { recordAccess } from "@/lib/monitoramento/access";
+import { recordActivity } from "@/lib/auditoria/repository";
+import { getDefaultTenantId } from "@/lib/tenant/context";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -39,17 +43,112 @@ function readCookie(
   return undefined;
 }
 
+/**
+ * Janela em que um token já conferido é aceito sem nova ida ao banco.
+ *
+ * Sem cache, cada requisição autenticada viraria uma query a mais. Com ela,
+ * "encerrar sessões" leva no máximo este intervalo para derrubar o cookie —
+ * um minuto, explicitado na tela para ninguém achar que foi instantâneo.
+ */
+const REVOCATION_CACHE_MS = 60_000;
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
+  callbacks: {
+    ...authConfig.callbacks,
+    /**
+     * Revogação real num modelo sem tabela de sessão.
+     *
+     * O cookie é a sessão: apagar linha nenhuma o invalida. Então todo token
+     * é conferido contra `User.sessionsValidFrom` — emitido antes do marco,
+     * ou de usuário desativado, o callback devolve `null` e o NextAuth
+     * descarta a sessão. É o que separa revogar de "mudar um status visual".
+     *
+     * Mora aqui, e não em `auth.config.ts`, porque aquele arquivo roda também
+     * no middleware (runtime edge, sem Prisma). Consequência assumida: o
+     * middleware continua deixando a navegação passar, mas toda leitura e
+     * escrita do painel passa por `auth()` daqui e é barrada.
+     */
+    async jwt(params) {
+      const base = authConfig.callbacks?.jwt;
+      const token = base ? await base(params) : params.token;
+      if (!token) return token;
+
+      const userId = token.id as string | undefined;
+      if (!userId) return token;
+
+      // Login recém-feito já é confiável — e é o instante em que o marco
+      // passa a valer para os cookies ANTIGOS, não para este.
+      if (params.user) {
+        token.checkedAt = Date.now();
+        return token;
+      }
+
+      const agora = Date.now();
+      if (
+        !shouldRecheck(
+          token.checkedAt as number | undefined,
+          agora,
+          REVOCATION_CACHE_MS,
+        )
+      ) {
+        return token;
+      }
+
+      const record = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { active: true, sessionsValidFrom: true },
+      });
+      if (
+        !record ||
+        tokenRevoked({
+          issuedAtSeconds: token.iat as number | undefined,
+          sessionsValidFrom: record.sessionsValidFrom,
+          active: record.active,
+        })
+      ) {
+        return null;
+      }
+      token.checkedAt = agora;
+      return token;
+    },
+  },
   providers: [
     Credentials({
       authorize: async (credentials, request) => {
         const parsed = loginSchema.safeParse(credentials);
         if (!parsed.success) return null;
 
+        // Contexto do acesso — coletado uma vez e usado em qualquer saída.
+        // User-Agent vira resumo ("Chrome · Windows") dentro de
+        // `recordAccess`; o cru nunca é gravado.
+        const userAgent = request?.headers.get("user-agent") ?? null;
+        const origem = () => ({
+          ip:
+            request?.headers.get("cf-connecting-ip") ||
+            request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+            null,
+          userAgent,
+        });
+        /**
+         * Falha de login. `authorize` devolvia `null` em silêncio em cinco
+         * pontos diferentes — sem isto não havia como investigar tentativa de
+         * invasão. Nunca registra a senha nem o código 2FA, só o e-mail
+         * tentado.
+         */
+        const recusar = async (tenantId?: string) => {
+          await recordAccess({
+            tenantId: tenantId ?? getDefaultTenantId(),
+            kind: "LOGIN_FAILED",
+            emailAttempted: parsed.data.email,
+            ...origem(),
+          });
+          return null;
+        };
+
         // Anti força-bruta: bloqueia após muitas tentativas (por e-mail).
         const key = `login:${parsed.data.email.toLowerCase()}`;
-        if (!rateLimit(key, 8, 15 * 60 * 1000).ok) return null;
+        if (!rateLimit(key, 8, 15 * 60 * 1000).ok) return recusar();
 
         // Anti-bot (Cloudflare Turnstile) — no-op se não configurado no .env.
         const ip =
@@ -57,7 +156,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
           undefined;
         if (!(await verifyTurnstile(parsed.data.turnstileToken, ip))) {
-          return null;
+          return recusar();
         }
 
         const user = await prisma.user.findUnique({
@@ -71,11 +170,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             },
           },
         });
-        if (!user) return null;
-        if (!user.active) return null; // acesso desligado
+        if (!user) return recusar();
+        if (!user.active) return recusar(); // acesso desligado
 
         const valid = await bcrypt.compare(parsed.data.password, user.password);
-        if (!valid) return null;
+        if (!valid) return recusar(user.tenantMemberships[0]?.tenantId);
 
         // 2FA (step-up): só exige o código se o usuário ativou E o dispositivo
         // NÃO é confiável, OU há sinal de risco (≥3 tentativas recentes para
@@ -89,7 +188,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
           if (!trusted || risky) {
             const code = (parsed.data.token ?? "").replace(/\s+/g, "");
-            if (!code) return null;
+            if (!code) return recusar(user.tenantMemberships[0]?.tenantId);
 
             let ok = false;
             if (user.twoFactorSecret) {
@@ -113,7 +212,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 });
               }
             }
-            if (!ok) return null;
+            if (!ok) return recusar(user.tenantMemberships[0]?.tenantId);
           }
         }
 
@@ -122,6 +221,29 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           where: { id: user.id },
           data: { lastLoginAt: new Date() },
         });
+
+        const tenantId =
+          user.tenantMemberships[0]?.tenantId ??
+          process.env.DEFAULT_TENANT_ID?.trim() ??
+          getDefaultTenantId();
+        await Promise.all([
+          recordAccess({
+            tenantId,
+            kind: "LOGIN_SUCCESS",
+            userId: user.id,
+            ...origem(),
+          }),
+          recordActivity({
+            tenantId,
+            userId: user.id,
+            actorName: user.name,
+            type: "LOGIN",
+            module: "acesso",
+            entity: "User",
+            entityId: user.id,
+          }),
+        ]);
+
         return {
           id: user.id,
           email: user.email,

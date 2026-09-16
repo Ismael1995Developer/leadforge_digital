@@ -41,6 +41,12 @@ model User {
   // só este id numérico da conversa.
   telegramChatId       String?   @unique
   lastLoginAt          DateTime? // último login bem-sucedido (null = nunca logou)
+  /// Marco de revogação de sessão. Todo JWT emitido ANTES deste instante é
+  /// recusado no callback `jwt` (ver src/auth.ts). É o que torna "encerrar
+  /// sessões" uma revogação de verdade num modelo sem tabela de sessão:
+  /// mexer só num status visual deixaria o cookie continuar valendo.
+  /// Revoga TODAS as sessões do usuário — o JWT não carrega dispositivo.
+  sessionsValidFrom    DateTime?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
@@ -48,12 +54,14 @@ model User {
   telegramLinkTokens  TelegramLinkToken[]
   // Uma jornada POR ESPAÇO (Fase 8.4) — não é mais 1:1 com o usuário.
   schedules           WorkSchedule[]
-  assignedTasks       Task[]               @relation("TaskAssignee")
-  assignedDeals       Deal[]               @relation("DealAssignee")
+  assignedTasks       Task[]                @relation("TaskAssignee")
+  assignedDeals       Deal[]                @relation("DealAssignee")
   roles               UserSpaceRole[]
   tenantMemberships   TenantMembership[]
   activeTimerSessions TaskActiveSession[]
   activityAlerts      UserActivityAlert[]
+  presenceSessions    UserPresenceSession[]
+  accessEvents        UserAccessEvent[]
   notifications       Notification[]
   laborCostRates      LaborCostRate[]
   billableRates       BillableRate[]
@@ -212,6 +220,127 @@ model UserActivityAlert {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, userId, space])
+}
+
+// ---------- MONITORAMENTO DE USUÁRIOS (presença, acessos, auditoria) ----------
+// Três trilhas separadas de propósito: presença é estado VIVO (poucas linhas,
+// muito update), acesso e atividade são APPEND-ONLY (muitas linhas, zero
+// update). Misturar as três numa tabela só daria escrita concorrente em cima
+// do histórico.
+
+/// Presença por DISPOSITIVO (não por aba): o heartbeat casa pelo `deviceId`
+/// de um cookie próprio, então dez abas abertas continuam sendo uma linha e
+/// o tempo ativo não multiplica. Não é a sessão do NextAuth — é o registro
+/// observável dela, já que o JWT não deixa rastro no servidor.
+model UserPresenceSession {
+  id       String  @id @default(cuid())
+  tenantId String
+  userId   String
+  deviceId String
+  /// Último espaço em que o usuário deu sinal — só rótulo, nunca autorização.
+  space    String?
+  /// Navegador/SO já resumidos na borda (ex.: "Chrome · Windows"). Nunca o
+  /// User-Agent cru: isso seria fingerprint, que o §9 proíbe.
+  client   String?
+  /// Origem do acesso. Dado pessoal: só o proprietário do tenant e o Master
+  /// leem (ver lib/monitoramento/repository.ts).
+  ip       String?
+
+  startedAt     DateTime  @default(now())
+  lastSeenAt    DateTime  @default(now())
+  /// Segundos de uso ATIVO acumulados. Cresce só com heartbeat de aba
+  /// visível e interação recente, e cada batida soma no máximo o intervalo
+  /// combinado — aba esquecida aberta não vira "trabalho executado".
+  activeSeconds Int       @default(0)
+  endedAt       DateTime?
+  /// Encerrada por um administrador (revogação), não pelo próprio usuário.
+  revokedAt     DateTime?
+  revokedById   String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId, deviceId])
+  @@index([tenantId, lastSeenAt])
+  @@index([userId, lastSeenAt])
+}
+
+enum UserAccessKind {
+  LOGIN_SUCCESS
+  LOGIN_FAILED
+  LOGOUT
+  SESSION_REVOKED
+}
+
+/// Trilha de ACESSO — append-only. `userId` é nulo quando a tentativa falhou
+/// num e-mail que não existe; `emailAttempted` guarda o que foi digitado
+/// porque investigar força bruta exige saber o alvo. Senha, token e código
+/// 2FA nunca chegam aqui.
+model UserAccessEvent {
+  id             String         @id @default(cuid())
+  tenantId       String
+  userId         String?
+  emailAttempted String?
+  kind           UserAccessKind
+  ip             String?
+  client         String?
+  createdAt      DateTime       @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([userId, createdAt])
+  @@index([tenantId, kind, createdAt])
+}
+
+/// Trilha de ATIVIDADE — append-only, escrita pelos serviços em pontos
+/// escolhidos a dedo (nunca um rastreador de cliques). `actorName` congela o
+/// nome de quem agiu: o histórico precisa continuar legível depois que o
+/// usuário for excluído. `changes` guarda só campos de uma allowlist, em
+/// pares antes/depois — nunca o payload inteiro.
+model UserActivityEvent {
+  id         String   @id @default(cuid())
+  tenantId   String
+  space      String?
+  userId     String?
+  actorName  String?
+  /// Ex.: LOGIN, USER_UPDATED, PROJECT_STAGE_CHANGED. Catálogo fechado em
+  /// lib/auditoria/events.ts.
+  type       String
+  /// Módulo de origem: "usuarios", "planejamentos", "tickets"...
+  module     String
+  /// Entidade afetada e seu id, para chegar no registro original.
+  entity     String?
+  entityId   String?
+  /// OK | DENIED | ERROR — tentativa negada também é auditoria.
+  result     String   @default("OK")
+  /// Duração REAL da ação, quando o serviço souber medir. Nunca inferida
+  /// pela diferença entre dois eventos.
+  durationMs Int?
+  changes    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, type, createdAt])
+  @@index([tenantId, module, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// Tempo ativo já somado por usuário/dia/espaço. Existe para o gráfico não
+/// varrer sessões a cada abertura de tela: o heartbeat incrementa aqui no
+/// mesmo passo em que atualiza a presença.
+model UserActiveDaily {
+  id            String   @id @default(cuid())
+  tenantId      String
+  userId        String
+  /// "YYYY-MM-DD" no fuso da operação (America/Sao_Paulo), não em UTC.
+  day           String
+  space         String   @default("-")
+  activeSeconds Int      @default(0)
+  updatedAt     DateTime @updatedAt
+
+  @@unique([tenantId, userId, day, space])
+  @@index([tenantId, day])
+  @@index([userId, day])
 }
 
 // Central de Notificações persistente (Fase 11) — evento já traduzido em algo

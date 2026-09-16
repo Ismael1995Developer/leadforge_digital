@@ -42,6 +42,9 @@ export const AUDIT_TYPES = [
   "REPORT_SENT",
   "REPORT_EXPORTED",
   "SETTINGS_CHANGED",
+  // Cofre de Acessos
+  "VAULT_EXPORTED",
+  "VAULT_SECRET_REVEALED",
   // Acesso administrativo entre tenants (Master)
   "TENANT_CONTEXT_SWITCHED",
 ] as const;
@@ -56,6 +59,7 @@ export const AUDIT_MODULES = [
   "tickets",
   "relatorios",
   "configuracoes",
+  "acessos",
 ] as const;
 
 export type AuditModule = (typeof AUDIT_MODULES)[number];
@@ -86,6 +90,8 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   REPORT_SENT: "Relatório enviado",
   REPORT_EXPORTED: "Relatório exportado",
   SETTINGS_CHANGED: "Configuração alterada",
+  VAULT_EXPORTED: "Cofre de acessos exportado",
+  VAULT_SECRET_REVEALED: "Senha do cofre revelada",
   TENANT_CONTEXT_SWITCHED: "Acesso administrativo a outro tenant",
 };
 

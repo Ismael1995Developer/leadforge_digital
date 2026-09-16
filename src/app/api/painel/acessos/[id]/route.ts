@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
+import { recordActivity } from "@/lib/auditoria/repository";
+import { getCurrentTenantId } from "@/lib/tenant/context";
+import { getActiveSpaceId } from "@/lib/spaces/server";
 import {
   getAccess,
   updateAccess,
@@ -13,13 +17,64 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
+/**
+ * Devolve UM acesso, com a senha decifrada — é o que a tela de edição usa.
+ *
+ * Continua disponível a quem trabalha no espaço (tirar isso quebraria o uso
+ * diário: quem opera a conta do cliente precisa da senha). O que mudou é que
+ * a revelação deixou de ser invisível: cada uma entra na trilha e passa por
+ * limite de taxa, então varrer o cofre inteiro registro a registro para de
+ * ser indistinguível do uso normal.
+ *
+ * A trilha guarda QUEM revelou e QUAL registro — nunca o valor.
+ */
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
     const { id } = await params;
+
+    // Uso normal abre alguns acessos por vez; varredura do cofre inteiro bate
+    // no teto e fica registrada como recusa.
+    const limite = rateLimit(`vault-reveal:${user.id}`, 40, 10 * 60 * 1000);
+    if (!limite.ok) {
+      return NextResponse.json(
+        {
+          error: "Muitas consultas seguidas ao cofre. Aguarde alguns minutos.",
+        },
+        { status: 429, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     const access = await getAccess(id);
     if (!access) throw new NotFoundError("Acesso não encontrado");
-    return NextResponse.json({ access });
+
+    if (access.password) {
+      const [tenantId, space] = await Promise.all([
+        getCurrentTenantId(),
+        getActiveSpaceId(),
+      ]);
+      await recordActivity({
+        tenantId,
+        userId: user.id,
+        actorName: user.name,
+        space,
+        type: "VAULT_SECRET_REVEALED",
+        module: "acessos",
+        entity: "ClientAccess",
+        entityId: id,
+        // Plataforma identifica o registro sem expor credencial.
+        changes: [{ field: "plataforma", from: null, to: access.platform }],
+      });
+    }
+
+    return NextResponse.json(
+      { access },
+      {
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, private",
+        },
+      },
+    );
   } catch (error) {
     return handleApiError(error);
   }

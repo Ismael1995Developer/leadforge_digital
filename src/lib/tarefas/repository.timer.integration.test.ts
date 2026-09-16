@@ -1227,11 +1227,18 @@ describe("proteção financeira do cronômetro — TaskTimeEntry nunca gera Invo
   it("MyFamily: timer, LaborCostRate e BillableRate registram normalmente sem criar Invoice", async () => {
     const user = await createTestUser();
     const task = await createTestTask(MYFAMILY, "Tarefa MyFamily");
-    const beforeStart = new Date();
-    const breakStart = new Date(beforeStart.getTime() + 60_000);
-    const sweepAt = new Date(beforeStart.getTime() + 120_000);
-    const breakStartHm = `${String(breakStart.getUTCHours()).padStart(2, "0")}:${String(breakStart.getUTCMinutes()).padStart(2, "0")}`;
+    // O intervalo é escrito em HH:MM, então ele sempre cai num minuto
+    // cheio. Ancorar no PRÓXIMO minuto deixava a pausa a menos de 1s do
+    // Start quando o relógio virava o minuto durante o setup: o sweep
+    // fechava a sessão com 0s e, por regra, 0s não gera TaskTimeEntry —
+    // o teste quebrava sozinho ~1 vez a cada 60. Ancorar dois minutos
+    // adiante garante pelo menos 60s de sessão, com o mesmo cenário.
+    const minuteStart = new Date();
+    minuteStart.setUTCSeconds(0, 0);
+    const breakStart = new Date(minuteStart.getTime() + 120_000);
     const breakEnd = new Date(breakStart.getTime() + 60_000);
+    const sweepAt = new Date(breakStart.getTime() + 30_000); // dentro da pausa
+    const breakStartHm = `${String(breakStart.getUTCHours()).padStart(2, "0")}:${String(breakStart.getUTCMinutes()).padStart(2, "0")}`;
     const breakEndHm = `${String(breakEnd.getUTCHours()).padStart(2, "0")}:${String(breakEnd.getUTCMinutes()).padStart(2, "0")}`;
 
     await upsertSchedule(

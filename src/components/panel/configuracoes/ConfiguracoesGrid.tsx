@@ -9,6 +9,7 @@ import {
   CalendarDays,
   Calculator,
   FileText,
+  FolderKanban,
   History,
   Inbox,
   ListChecks,
@@ -45,6 +46,7 @@ import { ActivityTemplatesSettings } from "./ActivityTemplatesSettings";
 import { CrmPipelinesSettings } from "./CrmPipelinesSettings";
 import { CrmCatalogSettings } from "./CrmCatalogSettings";
 import { CrmGoalsSettings } from "./CrmGoalsSettings";
+import { ProjectTemplatesSettings } from "./ProjectTemplatesSettings";
 
 interface Feature {
   key: string;
@@ -72,6 +74,16 @@ interface Feature {
  */
 function buildAdminFeatures(space: SpaceConfig): Feature[] {
   return [
+    {
+      key: "projetos-modelos",
+      icon: FolderKanban,
+      iconColor: "text-emerald-300",
+      title: "Projetos — Modelos",
+      description:
+        "Modelos de projeto deste espaço: tarefas padrão por etapa, com estimativa e marcação de obrigatória. Servem só para CRIAR — o projeto recebe uma cópia, então mudar o modelo depois não altera projeto já criado.",
+      visible: space.showProjectWorkspace,
+      render: () => <ProjectTemplatesSettings />,
+    },
     {
       key: "precificacao",
       icon: Calculator,

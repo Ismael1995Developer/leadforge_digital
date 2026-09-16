@@ -9,6 +9,7 @@
 import type { ProjectPlanStageCode } from "@prisma/client";
 import { z } from "zod";
 import { PROJECT_STAGE_FILTERS } from "./workspace";
+import { TEMPLATE_TASK_LIMIT, TEMPLATE_TASK_MINUTES_MAX } from "./templates";
 
 const STAGE_CODES = [
   "BACKLOG",
@@ -28,6 +29,47 @@ const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida");
 export const projectListQuerySchema = z.object({
   filtro: z.enum(PROJECT_STAGE_FILTERS).default("ALL"),
 });
+
+/**
+ * Tarefa inicial do projeto (vinda do modelo e revisável antes de criar).
+ * `stageCode` é enum: um code arbitrário nunca chega ao banco.
+ */
+export const projectTaskTemplateSchema = z
+  .object({
+    stageCode: z.enum(STAGE_CODES),
+    title: z.string().trim().min(2, "Informe o título da tarefa").max(200),
+    description: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(2000).optional(),
+    ),
+    estimatedMinutes: z.number().int().min(0).max(TEMPLATE_TASK_MINUTES_MAX),
+    requiredForStageCompletion: z.boolean(),
+  })
+  .strict();
+
+const templateTasksSchema = z
+  .array(projectTaskTemplateSchema)
+  .max(TEMPLATE_TASK_LIMIT, `No máximo ${TEMPLATE_TASK_LIMIT} tarefas.`);
+
+/** Criar/editar um modelo de projeto (admin). */
+export const projectTemplateSchema = z
+  .object({
+    name: z.string().trim().min(2, "Informe o nome do modelo").max(120),
+    description: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(2000).optional(),
+    ),
+    complexity: z.preprocess(
+      emptyToUndef,
+      z.enum(["SIMPLE", "MEDIUM", "HIGH", "VERY_HIGH"]).optional(),
+    ),
+    active: z.boolean().default(true),
+    isDefault: z.boolean().default(false),
+    tasks: templateTasksSchema.default([]),
+  })
+  .strict();
+
+export type ProjectTemplateBody = z.infer<typeof projectTemplateSchema>;
 
 export const createProjectWorkspaceSchema = z
   .object({
@@ -51,6 +93,13 @@ export const createProjectWorkspaceSchema = z
       emptyToUndef,
       z.string().trim().min(1).max(64).optional(),
     ),
+    /** Modelo usado — revalidado no tenant/espaço; só referência histórica. */
+    templateId: z.preprocess(
+      emptyToUndef,
+      z.string().trim().min(1).max(64).optional(),
+    ),
+    /** Tarefas já revisadas pelo usuário (podem diferir do modelo). */
+    tasks: templateTasksSchema.optional(),
   })
   .strict()
   .refine((v) => v.endDate >= v.startDate, {

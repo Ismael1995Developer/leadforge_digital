@@ -3772,6 +3772,11 @@ model ProjectPlan {
   requestedByTickets Ticket[]                     @relation("TicketRequestedProject")
   stageTransitions   ProjectPlanStageTransition[]
 
+  /// Template usado na CRIAÇÃO (Fase C2.2) — referência histórica, soft-FK.
+  /// NÃO é vínculo vivo: mudar o template depois não altera este projeto, que
+  /// guarda o snapshot das tarefas/estimativas do momento da criação.
+  sourceTemplateId String?
+
   @@index([tenantId, space])
   @@index([tenantId, space, status])
 }
@@ -3801,6 +3806,45 @@ model ProjectPlanStageTransition {
 
   @@index([projectPlanId, createdAt])
   @@index([tenantId, space, createdAt])
+}
+
+// Fase C2.2 — modelo de projeto (tenant + espaço, nunca global entre
+// clientes). Serve só para CRIAR: as tarefas viram cópias no projeto novo.
+model ProjectTemplate {
+  id          String             @id @default(cuid())
+  tenantId    String
+  space       String
+  name        String
+  description String?
+  active      Boolean            @default(true)
+  /// Pré-selecionado no "Novo projeto" (um por tenant+espaço, garantido no
+  /// service sob lock — não há índice parcial no schema).
+  isDefault   Boolean            @default(false)
+  complexity  ProjectComplexity?
+  createdById String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  deletedAt   DateTime?
+
+  tasks ProjectTemplateTask[]
+
+  @@index([tenantId, space, deletedAt])
+}
+
+model ProjectTemplateTask {
+  id                         String               @id @default(cuid())
+  templateId                 String
+  stageCode                  ProjectPlanStageCode
+  title                      String
+  description                String?
+  estimatedMinutes           Int                  @default(0)
+  requiredForStageCompletion Boolean              @default(true)
+  position                   Int                  @default(0)
+  createdAt                  DateTime             @default(now())
+
+  template ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([templateId, stageCode, position])
 }
 
 enum ProjectPlanStageTransitionKind {

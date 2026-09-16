@@ -17,6 +17,45 @@ const OPTIONS = {
     presetMinutes: [120, 180, 240, 300],
   },
   betaReserve: { defaultMinutes: 120, presetMinutes: [60, 120, 180, 240] },
+  templates: [],
+  defaultTemplateId: null,
+};
+
+const TEMPLATE = {
+  id: "tpl-1",
+  name: "Integração",
+  description: null,
+  active: true,
+  isDefault: true,
+  complexity: null,
+  taskCount: 2,
+  totalTaskMinutes: 660,
+  tasks: [
+    {
+      id: "i1",
+      stageCode: "DEVELOPMENT" as const,
+      title: "Criar integração",
+      description: null,
+      estimatedMinutes: 480,
+      requiredForStageCompletion: true,
+      position: 0,
+    },
+    {
+      id: "i2",
+      stageCode: "QA" as const,
+      title: "Testes de ponta a ponta",
+      description: null,
+      estimatedMinutes: 180,
+      requiredForStageCompletion: false,
+      position: 0,
+    },
+  ],
+};
+
+const WITH_TEMPLATE = {
+  ...OPTIONS,
+  templates: [TEMPLATE],
+  defaultTemplateId: TEMPLATE.id,
 };
 
 const fetchMock = vi.fn();
@@ -123,5 +162,96 @@ describe("NovoProjetoModal", () => {
     expect(
       await screen.findByRole("button", { name: "Tentar de novo" }),
     ).toBeVisible();
+  });
+});
+
+describe("NovoProjetoModal — modelos (C2.2)", () => {
+  it("pré-seleciona o padrão, mostra prévia por etapa e total", async () => {
+    fetchMock.mockReturnValueOnce(respond({ options: WITH_TEMPLATE }));
+    render(<NovoProjetoModal onClose={() => {}} onCreated={() => {}} />);
+
+    expect(await screen.findByLabelText("Modelo")).toHaveValue("tpl-1");
+    const previa = screen.getByRole("region", { name: "Prévia do projeto" });
+    expect(previa).toHaveTextContent("Desenvolvimento");
+    expect(previa).toHaveTextContent("8h");
+    expect(previa).toHaveTextContent("Testes internos / QA");
+    expect(previa).toHaveTextContent("3h");
+    // Planejamento (2h) + Beta (2h) das horas escolhidas + 8h + 3h.
+    expect(previa).toHaveTextContent("Total estimado");
+    expect(previa).toHaveTextContent("15h");
+    expect(previa).toHaveTextContent("Tarefas");
+  });
+
+  it("revisar tarefas altera só o projeto novo e vai no corpo da criação", async () => {
+    const onCreated = vi.fn();
+    fetchMock.mockReturnValueOnce(respond({ options: WITH_TEMPLATE }));
+    render(<NovoProjetoModal onClose={() => {}} onCreated={onCreated} />);
+    await screen.findByLabelText("Modelo");
+
+    fireEvent.click(screen.getByRole("button", { name: "Revisar tarefas" }));
+    fireEvent.change(
+      screen.getByLabelText("Título da tarefa 1 de Desenvolvimento"),
+      { target: { value: "Criar integração B2B" } },
+    );
+    fireEvent.change(
+      screen.getByLabelText("Horas da tarefa 1 de Desenvolvimento"),
+      { target: { value: "10" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remover Testes de ponta a ponta/ }),
+    );
+
+    fireEvent.change(screen.getByLabelText("Nome"), {
+      target: { value: "Portal B2B" },
+    });
+    fireEvent.change(screen.getByLabelText("Prazo previsto"), {
+      target: { value: "2026-12-01" },
+    });
+    fetchMock.mockReturnValueOnce(respond({ plan: { id: "novo" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Criar projeto" }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("novo"));
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        url === "/api/painel/planejamentos" && init?.method === "POST",
+    )!;
+    const body = JSON.parse(call[1].body);
+    expect(body.templateId).toBe("tpl-1");
+    expect(body.tasks).toEqual([
+      {
+        stageCode: "DEVELOPMENT",
+        title: "Criar integração B2B",
+        estimatedMinutes: 600,
+        requiredForStageCompletion: true,
+      },
+    ]);
+  });
+
+  it("sem modelo: cria projeto vazio, sem tarefas no corpo", async () => {
+    const onCreated = vi.fn();
+    fetchMock.mockReturnValueOnce(respond({ options: WITH_TEMPLATE }));
+    render(<NovoProjetoModal onClose={() => {}} onCreated={onCreated} />);
+    await screen.findByLabelText("Modelo");
+
+    fireEvent.change(screen.getByLabelText("Modelo"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByLabelText("Nome"), {
+      target: { value: "Projeto vazio" },
+    });
+    fireEvent.change(screen.getByLabelText("Prazo previsto"), {
+      target: { value: "2026-12-01" },
+    });
+    fetchMock.mockReturnValueOnce(respond({ plan: { id: "p2" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Criar projeto" }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("p2"));
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        url === "/api/painel/planejamentos" && init?.method === "POST",
+    )!;
+    const body = JSON.parse(call[1].body);
+    expect(body.templateId).toBeUndefined();
+    expect(body.tasks).toBeUndefined();
   });
 });

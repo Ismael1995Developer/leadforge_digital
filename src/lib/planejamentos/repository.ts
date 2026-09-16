@@ -36,6 +36,7 @@ import { summarizeTaskStatuses, planPendingCount } from "@/lib/relatorios/calc";
 import type { ProjectPlanDTO } from "@/lib/reunioes/types";
 import { getPricingSettings } from "@/lib/precifica/repository";
 import { buildDefaultStages, validatePlanningMinutes } from "./stages";
+import type { TemplateTaskInput } from "./templates";
 import {
   STAGE_GATE_TITLES_LIMIT,
   STAGE_REVERT_MESSAGES,
@@ -270,6 +271,14 @@ export interface CreateProjectPlanInput {
    * Quem chama valida o chamado no tenant/espaço antes.
    */
   originTicketId?: string | null;
+  /**
+   * Tarefas iniciais (Fase C2.2) — CÓPIA já revisada pelo usuário, nunca uma
+   * referência ao template: mudar o template depois não mexe neste projeto.
+   * Cada uma nasce na etapa do seu `stageCode`.
+   */
+  tasks?: readonly TemplateTaskInput[];
+  /** Template de origem — referência histórica, sem vínculo vivo. */
+  sourceTemplateId?: string | null;
 }
 
 /**
@@ -305,31 +314,66 @@ export async function createProjectPlan(
     betaReserveMinutes: input.betaReserveMinutes ?? undefined,
   });
 
-  const created = await prisma.projectPlan.create({
-    data: {
-      tenantId,
-      space,
-      origin,
-      originTicketId: input.originTicketId ?? null,
-      name: input.name,
-      objective: input.objective ?? null,
-      complexity: input.complexity ?? null,
-      startDate: input.startDate,
-      endDate: input.endDate,
-      plannedEstimatedMinutes: planningMinutes,
-      createdById: actorId ?? null,
-      stages: {
-        create: stages.map((stage) => ({
+  // Projeto + etapas + tarefas do modelo em UMA transação: se qualquer parte
+  // falhar, não sobra projeto meio populado (§19).
+  const created = await prisma.$transaction(async (tx) => {
+    const plan = await tx.projectPlan.create({
+      data: {
+        tenantId,
+        space,
+        origin,
+        originTicketId: input.originTicketId ?? null,
+        sourceTemplateId: input.sourceTemplateId ?? null,
+        name: input.name,
+        objective: input.objective ?? null,
+        complexity: input.complexity ?? null,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        plannedEstimatedMinutes: planningMinutes,
+        createdById: actorId ?? null,
+        stages: {
+          create: stages.map((stage) => ({
+            tenantId,
+            space,
+            code: stage.code,
+            label: stage.label,
+            position: stage.position,
+            estimatedMinutes: stage.estimatedMinutes,
+            createdById: actorId ?? null,
+          })),
+        },
+      },
+    });
+
+    if (input.tasks?.length) {
+      const created = await tx.projectPlanStage.findMany({
+        where: { projectPlanId: plan.id },
+        select: { id: true, code: true },
+      });
+      const stageIdByCode = new Map(created.map((s) => [s.code, s.id]));
+      const status = getSpace(space).board.defaultStatus;
+      // Fim da coluna do board, como em `createTask`.
+      const base = await tx.task.count({
+        where: { tenantId, space, status, deletedAt: null },
+      });
+      await tx.task.createMany({
+        data: input.tasks.map((task, index) => ({
           tenantId,
           space,
-          code: stage.code,
-          label: stage.label,
-          position: stage.position,
-          estimatedMinutes: stage.estimatedMinutes,
+          title: task.title,
+          description: task.description ?? null,
+          status,
+          position: base + index,
+          estimatedMinutes: task.estimatedMinutes || null,
+          projectPlanId: plan.id,
+          projectName: plan.name,
+          projectPlanStageId: stageIdByCode.get(task.stageCode) ?? null,
+          requiredForStageCompletion: task.requiredForStageCompletion,
           createdById: actorId ?? null,
         })),
-      },
-    },
+      });
+    }
+    return plan;
   });
 
   await logInfo({
@@ -339,7 +383,12 @@ export async function createProjectPlan(
     tenantId,
     space,
     userId: actorId,
-    metadata: { projectPlanId: created.id, origin },
+    metadata: {
+      projectPlanId: created.id,
+      origin,
+      taskCount: input.tasks?.length ?? 0,
+      sourceTemplateId: input.sourceTemplateId ?? null,
+    },
   });
 
   return toProjectPlanDTO(created);

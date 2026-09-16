@@ -25,6 +25,7 @@ import type {
   MeetingStatus,
 } from "@prisma/client";
 import type { BetaReserve } from "@/lib/tickets/project-link";
+import type { ProjectTemplateDTO } from "./templates";
 import {
   currentStage,
   STAGE_ORDER,
@@ -506,6 +507,10 @@ export interface ProjectCreateOptionsDTO {
     presetMinutes: number[];
   };
   betaReserve: { defaultMinutes: number; presetMinutes: number[] };
+  /** Modelos ATIVOS do espaço (C2.2) — servem só para criar. */
+  templates: ProjectTemplateDTO[];
+  /** Pré-selecionado: o padrão, ou o único ativo. */
+  defaultTemplateId: string | null;
 }
 
 /** Reunião que pode ser vinculada ao projeto (sem projeto, não cancelada). */

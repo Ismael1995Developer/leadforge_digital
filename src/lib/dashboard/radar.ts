@@ -14,7 +14,9 @@ import { TERMINAL_STAGES, DEAL_STAGE_LABELS } from "@/lib/crm/types";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
 import { excludeSensitiveWhere } from "@/lib/financeiro/sensitive";
 
-const TENANT_ID = "leadforge";
+// O tenant desce de quem chamou (`getMeuDia` já o resolve) — era uma
+// constante "leadforge" aqui, que num segundo inquilino mostraria o caixa
+// do primeiro no Dashboard.
 
 /**
  * Dias (a partir do último update) para considerar um negócio "parado" —
@@ -88,14 +90,17 @@ const SEVERITY_RANK: Record<RadarSeverity, number> = {
   info: 2,
 };
 
-async function crmReminders(spaceId: string): Promise<RadarReminder[]> {
+async function crmReminders(
+  spaceId: string,
+  tenantId: string,
+): Promise<RadarReminder[]> {
   const now = new Date();
   const today = startOfToday();
   const tomorrow = addDays(today, 1);
 
   const deals = await prisma.deal.findMany({
     where: {
-      tenantId: TENANT_ID,
+      tenantId,
       space: spaceId,
       deletedAt: null,
       stage: { notIn: TERMINAL_STAGES },
@@ -174,13 +179,16 @@ async function crmReminders(spaceId: string): Promise<RadarReminder[]> {
  * do negócio sem passar por lá, pra nenhum negócio ficar "esquecido" mesmo
  * que a próxima ação do Deal não tenha sido atualizada.
  */
-async function followUpReminders(spaceId: string): Promise<RadarReminder[]> {
+async function followUpReminders(
+  spaceId: string,
+  tenantId: string,
+): Promise<RadarReminder[]> {
   const now = new Date();
   const today = startOfToday();
 
   const tasks = await prisma.task.findMany({
     where: {
-      tenantId: TENANT_ID,
+      tenantId,
       space: spaceId,
       deletedAt: null,
       type: "FOLLOW_UP",
@@ -222,6 +230,7 @@ async function followUpReminders(spaceId: string): Promise<RadarReminder[]> {
  */
 async function financeReminders(
   spaceId: string,
+  tenantId: string,
   canSeeSensitive: boolean,
 ): Promise<RadarReminder[]> {
   const now = new Date();
@@ -231,7 +240,7 @@ async function financeReminders(
 
   const invoices = await prisma.invoice.findMany({
     where: {
-      tenantId: TENANT_ID,
+      tenantId,
       space: spaceId,
       deletedAt: null,
       status: "PENDING",
@@ -288,13 +297,19 @@ async function financeReminders(
  */
 export async function getRadar(
   spaceId: string,
-  opts: { crm: boolean; finance: boolean; sensitive: boolean },
+  opts: {
+    crm: boolean;
+    finance: boolean;
+    sensitive: boolean;
+    /** Tenant já resolvido por quem chamou. */
+    tenantId: string;
+  },
 ): Promise<RadarResult> {
   const groups = await Promise.all([
-    opts.crm ? crmReminders(spaceId) : Promise.resolve([]),
-    opts.crm ? followUpReminders(spaceId) : Promise.resolve([]),
+    opts.crm ? crmReminders(spaceId, opts.tenantId) : Promise.resolve([]),
+    opts.crm ? followUpReminders(spaceId, opts.tenantId) : Promise.resolve([]),
     opts.finance
-      ? financeReminders(spaceId, opts.sensitive)
+      ? financeReminders(spaceId, opts.tenantId, opts.sensitive)
       : Promise.resolve([]),
   ]);
   const reminders = groups.flat();

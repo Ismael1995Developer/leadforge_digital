@@ -52,9 +52,19 @@ async function lancamento(category: string | null, description: string) {
 }
 
 const semAcesso = () =>
-  getRadar(SPACE, { crm: false, finance: true, sensitive: false });
+  getRadar(SPACE, {
+    crm: false,
+    finance: true,
+    sensitive: false,
+    tenantId: TENANT,
+  });
 const comAcesso = () =>
-  getRadar(SPACE, { crm: false, finance: true, sensitive: true });
+  getRadar(SPACE, {
+    crm: false,
+    finance: true,
+    sensitive: true,
+    tenantId: TENANT,
+  });
 
 afterEach(async () => {
   const ids = criados.splice(0);

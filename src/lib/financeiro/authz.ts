@@ -54,7 +54,7 @@ export interface FinanceAccess {
  * Quem protege é sempre `requireFinance`; esconder botão não é controle de
  * acesso.
  */
-export async function getFinanceAccess(): Promise<FinanceAccess | null> {
+async function getFinanceAccess(): Promise<FinanceAccess | null> {
   const admin = await getAdminAccess();
   if (!admin) return null;
   const space = await getActiveSpace();
@@ -82,6 +82,23 @@ export async function getFinanceAccess(): Promise<FinanceAccess | null> {
  */
 export function financeScope(access: FinanceAccess): FinanceScope {
   return { tenantId: access.tenantId, canSeeSensitive: access.sensitive };
+}
+
+/**
+ * Só a resposta de "esta pessoa pode ver remuneração?" — nada mais.
+ *
+ * Existe para quem precisa apenas ESCONDER dado sensível sem estar atrás do
+ * guard do Financeiro (hoje: o radar do Dashboard, que qualquer pessoa
+ * autenticada abre). Devolver o `FinanceAccess` inteiro aqui seria uma
+ * armadilha: ele tem `tenantId`, e com ele daria para montar um
+ * `FinanceScope` sem nunca ter passado por `requireFinance`. Por isso
+ * `getFinanceAccess` não é exportada e isto devolve um booleano.
+ *
+ * Falha fechada: sem sessão utilizável, `false`.
+ */
+export async function canSeeFinanceSensitive(): Promise<boolean> {
+  const access = await getFinanceAccess().catch(() => null);
+  return access?.sensitive ?? false;
 }
 
 /** `true` quando o perfil pode operar o caixa (ler/escrever lançamento). */

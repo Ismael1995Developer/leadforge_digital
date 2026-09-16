@@ -518,6 +518,16 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         </p>
       )}
 
+      {/* Um parcial rotulado como total é desinformação: quem não pode ver
+          remuneração recebe números que a excluem, e precisa saber disso. */}
+      {stats?.partial && (
+        <p className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-xs text-amber-200/90">
+          Estes números não incluem salários nem distribuição de lucro — eles
+          são restritos a quem responde pela conta. Os totais abaixo são
+          parciais.
+        </p>
+      )}
+
       {/* KPIs */}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
         {kpis.map((k) => (

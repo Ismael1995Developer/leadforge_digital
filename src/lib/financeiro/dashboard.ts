@@ -10,9 +10,8 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { monthLabel } from "./dateGroups";
-import { getFinanceAccess } from "./authz";
+import { requireFinance } from "./authz";
 import { excludeSensitiveWhere } from "./sensitive";
-import { ForbiddenError } from "@/lib/api";
 
 // Precisam bater EXATAMENTE com as strings em SPACES.particular.categories
 // (src/lib/spaces/config.ts). Se renomear lá, atualize aqui também.
@@ -20,6 +19,9 @@ const RESERVE_CATEGORY = "Fundo de Reserva";
 const INVESTMENT_CATEGORY = "Investimentos";
 
 export interface PersonalFinanceDashboard {
+  /** `true` quando os números abaixo excluem remuneração — a tela rotula em
+   *  vez de apresentar um parcial como se fosse o total do espaço. */
+  partial: boolean;
   receitaMes: number;
   receitaAno: number;
   despesaMes: number;
@@ -61,11 +63,16 @@ export async function getPersonalFinanceDashboard(
   filters: { month?: string; year?: string } = {},
 ): Promise<PersonalFinanceDashboard> {
   // Esta visão soma despesa POR CATEGORIA — e "Folha de pagamento" é uma
-  // categoria. Sem a régua do Financeiro, o total da folha do espaço saía
-  // por aqui para qualquer pessoa autenticada, ainda que a tela do
-  // Financeiro já o escondesse.
-  const acesso = await getFinanceAccess();
-  if (!acesso) throw new ForbiddenError();
+  // categoria. Enquanto a rota tinha só `requireAuth`, o total da folha do
+  // espaço saía por aqui para qualquer pessoa autenticada, ainda que a tela
+  // do Financeiro já o escondesse.
+  //
+  // MUDANÇA DE COMPORTAMENTO: passa a exigir a mesma capacidade do resto do
+  // Financeiro. Um dashboard que soma receita e despesa É Financeiro, e a
+  // regra vigente é que colaborador não entra nele. Quem opera o caixa
+  // (admin, dono, Master) segue vendo; o corte de remuneração continua
+  // valendo por cima, então o admin vê o operacional sem a folha.
+  const acesso = await requireFinance("read");
   const space = await getActiveSpaceId();
   const now = new Date();
   const { startOfMonth, startOfNextMonth, startOfYear, startOfNextYear } =
@@ -206,6 +213,7 @@ export async function getPersonalFinanceDashboard(
   );
 
   return {
+    partial: !acesso.sensitive,
     receitaMes: n(receitaMesAgg._sum.amount),
     receitaAno: n(receitaAnoAgg._sum.amount),
     despesaMes: n(despesaMesAgg._sum.amount),

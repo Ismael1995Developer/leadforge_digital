@@ -13,6 +13,9 @@ import {
 import { verifyTrustToken, TRUST_COOKIE } from "@/lib/2fa/trusted-device";
 import { verifyTurnstile } from "@/lib/turnstile";
 import { shouldRecheck, tokenRevoked } from "@/lib/monitoramento/revocation";
+import { recordAccess } from "@/lib/monitoramento/access";
+import { recordActivity } from "@/lib/auditoria/repository";
+import { getDefaultTenantId } from "@/lib/tenant/context";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -116,9 +119,36 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const parsed = loginSchema.safeParse(credentials);
         if (!parsed.success) return null;
 
+        // Contexto do acesso — coletado uma vez e usado em qualquer saída.
+        // User-Agent vira resumo ("Chrome · Windows") dentro de
+        // `recordAccess`; o cru nunca é gravado.
+        const userAgent = request?.headers.get("user-agent") ?? null;
+        const origem = () => ({
+          ip:
+            request?.headers.get("cf-connecting-ip") ||
+            request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+            null,
+          userAgent,
+        });
+        /**
+         * Falha de login. `authorize` devolvia `null` em silêncio em cinco
+         * pontos diferentes — sem isto não havia como investigar tentativa de
+         * invasão. Nunca registra a senha nem o código 2FA, só o e-mail
+         * tentado.
+         */
+        const recusar = async (tenantId?: string) => {
+          await recordAccess({
+            tenantId: tenantId ?? getDefaultTenantId(),
+            kind: "LOGIN_FAILED",
+            emailAttempted: parsed.data.email,
+            ...origem(),
+          });
+          return null;
+        };
+
         // Anti força-bruta: bloqueia após muitas tentativas (por e-mail).
         const key = `login:${parsed.data.email.toLowerCase()}`;
-        if (!rateLimit(key, 8, 15 * 60 * 1000).ok) return null;
+        if (!rateLimit(key, 8, 15 * 60 * 1000).ok) return recusar();
 
         // Anti-bot (Cloudflare Turnstile) — no-op se não configurado no .env.
         const ip =
@@ -126,7 +156,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
           undefined;
         if (!(await verifyTurnstile(parsed.data.turnstileToken, ip))) {
-          return null;
+          return recusar();
         }
 
         const user = await prisma.user.findUnique({
@@ -140,11 +170,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             },
           },
         });
-        if (!user) return null;
-        if (!user.active) return null; // acesso desligado
+        if (!user) return recusar();
+        if (!user.active) return recusar(); // acesso desligado
 
         const valid = await bcrypt.compare(parsed.data.password, user.password);
-        if (!valid) return null;
+        if (!valid) return recusar(user.tenantMemberships[0]?.tenantId);
 
         // 2FA (step-up): só exige o código se o usuário ativou E o dispositivo
         // NÃO é confiável, OU há sinal de risco (≥3 tentativas recentes para
@@ -158,7 +188,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
           if (!trusted || risky) {
             const code = (parsed.data.token ?? "").replace(/\s+/g, "");
-            if (!code) return null;
+            if (!code) return recusar(user.tenantMemberships[0]?.tenantId);
 
             let ok = false;
             if (user.twoFactorSecret) {
@@ -182,7 +212,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 });
               }
             }
-            if (!ok) return null;
+            if (!ok) return recusar(user.tenantMemberships[0]?.tenantId);
           }
         }
 
@@ -191,6 +221,29 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           where: { id: user.id },
           data: { lastLoginAt: new Date() },
         });
+
+        const tenantId =
+          user.tenantMemberships[0]?.tenantId ??
+          process.env.DEFAULT_TENANT_ID?.trim() ??
+          getDefaultTenantId();
+        await Promise.all([
+          recordAccess({
+            tenantId,
+            kind: "LOGIN_SUCCESS",
+            userId: user.id,
+            ...origem(),
+          }),
+          recordActivity({
+            tenantId,
+            userId: user.id,
+            actorName: user.name,
+            type: "LOGIN",
+            module: "acesso",
+            entity: "User",
+            entityId: user.id,
+          }),
+        ]);
+
         return {
           id: user.id,
           email: user.email,

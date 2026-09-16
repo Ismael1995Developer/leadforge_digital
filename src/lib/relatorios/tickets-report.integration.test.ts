@@ -224,6 +224,22 @@ afterAll(async () => {
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
 });
 
+/** Todo caminho de campo monetário dentro do payload (vazio = nada vazou). */
+function moneyKeys(value: unknown, path = ""): string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((v, i) => moneyKeys(v, `${path}[${i}]`));
+  }
+  if (value && typeof value === "object") {
+    return Object.entries(value).flatMap(([k, v]) => {
+      const here = path ? `${path}.${k}` : k;
+      return /cents|amount|valor|preco|price/i.test(k)
+        ? [here]
+        : moneyKeys(v, here);
+    });
+  }
+  return [];
+}
+
 describe("getTicketsReport", () => {
   it("totais do período no fuso da operação, sem outro espaço/tenant/excluído", async () => {
     const r = await getTicketsReport(ctx(true), { ...MARCO, ...PAGE });
@@ -317,13 +333,19 @@ describe("getTicketsReport", () => {
     expect(
       admin.tickets.items.some((t) => t.estimatedAmountCents === 30000),
     ).toBe(true);
+    // Contraprova do detector abaixo: no payload do ADMIN ele acha os campos.
+    expect(moneyKeys(admin).length).toBeGreaterThan(0);
 
     const colab = await getTicketsReport(ctx(false), { ...MARCO, ...PAGE });
     expect(colab.financial).toBeNull();
     for (const t of colab.tickets.items) {
       expect(t).not.toHaveProperty("estimatedAmountCents");
     }
-    expect(JSON.stringify(colab)).not.toContain("30000");
+    // Varre o payload inteiro: o que não pode atravessar é CAMPO EM DINHEIRO,
+    // em qualquer profundidade. Procurar o número 30000 no JSON cru era frágil
+    // — `avgTriageSeconds`/`medianTriageSeconds` são segundos agregados sobre
+    // todos os chamados do período e podem coincidir com ele.
+    expect(moneyKeys(colab)).toEqual([]);
   });
 
   it("filtro por projeto usa só o vínculo de correção", async () => {

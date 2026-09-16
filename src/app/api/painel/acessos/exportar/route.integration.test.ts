@@ -8,6 +8,12 @@
  *   npm run test -- acessos/exportar/route.integration
  */
 
+// A cripto do Cofre exige chave no ambiente e o CI só define as URLs do
+// banco — sem isto, `encryptSecret` lança antes do primeiro `expect`. Valor
+// de teste para banco efêmero, nunca uma chave real: produção continua
+// usando ACCESS_VAULT_KEY do ambiente. `??=` respeita quem já tiver a sua.
+process.env.ACCESS_VAULT_KEY ??= "chave-de-teste-do-cofre-no-ci";
+
 import { randomUUID } from "crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";

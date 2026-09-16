@@ -10,8 +10,9 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { monthLabel } from "./dateGroups";
-
-const TENANT_ID = "leadforge";
+import { getFinanceAccess } from "./authz";
+import { excludeSensitiveWhere } from "./sensitive";
+import { ForbiddenError } from "@/lib/api";
 
 // Precisam bater EXATAMENTE com as strings em SPACES.particular.categories
 // (src/lib/spaces/config.ts). Se renomear lá, atualize aqui também.
@@ -59,16 +60,23 @@ function monthYearBoundsUTC(now: Date) {
 export async function getPersonalFinanceDashboard(
   filters: { month?: string; year?: string } = {},
 ): Promise<PersonalFinanceDashboard> {
+  // Esta visão soma despesa POR CATEGORIA — e "Folha de pagamento" é uma
+  // categoria. Sem a régua do Financeiro, o total da folha do espaço saía
+  // por aqui para qualquer pessoa autenticada, ainda que a tela do
+  // Financeiro já o escondesse.
+  const acesso = await getFinanceAccess();
+  if (!acesso) throw new ForbiddenError();
   const space = await getActiveSpaceId();
   const now = new Date();
   const { startOfMonth, startOfNextMonth, startOfYear, startOfNextYear } =
     monthYearBoundsUTC(now);
 
   const base: Prisma.InvoiceWhereInput = {
-    tenantId: TENANT_ID,
+    tenantId: acesso.tenantId,
     space,
     deletedAt: null,
     status: { not: "CANCELLED" },
+    ...(acesso.sensitive ? {} : excludeSensitiveWhere()),
   };
   const n = (v: Prisma.Decimal | null | undefined) =>
     v == null ? 0 : Number(v);

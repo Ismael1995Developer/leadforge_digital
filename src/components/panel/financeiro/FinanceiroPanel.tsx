@@ -238,14 +238,21 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
                 ? "text-emerald-300"
                 : "text-red-300",
           },
-          {
-            label: "Lucro acum. disponível",
-            value: stats?.lucroAcumulado ?? 0,
-            accent:
-              (stats?.lucroAcumulado ?? 0) >= 0
-                ? "text-emerald-300"
-                : "text-red-300",
-          },
+          // `lucroAcumulado` embute a folha: o backend devolve `null` a quem
+          // não pode ver remuneração. Cair num `?? 0` mostraria "R$ 0,00" como
+          // se fosse o lucro real da empresa — omitir é o honesto.
+          ...(stats && stats.lucroAcumulado !== null
+            ? [
+                {
+                  label: "Lucro acum. disponível",
+                  value: stats.lucroAcumulado,
+                  accent:
+                    stats.lucroAcumulado >= 0
+                      ? "text-emerald-300"
+                      : "text-red-300",
+                },
+              ]
+            : []),
         ]
       : []),
     {
@@ -259,12 +266,17 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       accent:
         (stats?.saldoPrevisto ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
     },
-    {
-      label: "Saldo de caixa",
-      value: stats?.saldoCaixa ?? 0,
-      accent:
-        (stats?.saldoCaixa ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
-    },
+    // Mesmo motivo do lucro acumulado: sem permissão o saldo de caixa vem
+    // nulo, e um zero inventado seria pior que a ausência do cartão.
+    ...(stats && stats.saldoCaixa !== null
+      ? [
+          {
+            label: "Saldo de caixa",
+            value: stats.saldoCaixa,
+            accent: stats.saldoCaixa >= 0 ? "text-emerald-300" : "text-red-300",
+          },
+        ]
+      : []),
   ];
 
   const allGroups = groupByMonth(invoices);

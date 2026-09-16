@@ -12,6 +12,7 @@
 import { prisma } from "@/lib/prisma";
 import { TERMINAL_STAGES, DEAL_STAGE_LABELS } from "@/lib/crm/types";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
+import { excludeSensitiveWhere } from "@/lib/financeiro/sensitive";
 
 const TENANT_ID = "leadforge";
 
@@ -210,7 +211,19 @@ async function followUpReminders(spaceId: string): Promise<RadarReminder[]> {
   });
 }
 
-async function financeReminders(spaceId: string): Promise<RadarReminder[]> {
+/**
+ * Lembretes de vencimento do Financeiro.
+ *
+ * O radar mostra descrição e valor de cada lançamento a vencer. A folha de
+ * pagamento é PAYABLE, recorrente e pendente — ou seja, casava com o filtro e
+ * aparecia aqui com o nome da pessoa e o salário, para qualquer um que
+ * abrisse o Dashboard. Era a mesma exposição que o hotfix fechou na tela do
+ * Financeiro, por outra porta.
+ */
+async function financeReminders(
+  spaceId: string,
+  canSeeSensitive: boolean,
+): Promise<RadarReminder[]> {
   const now = new Date();
   const today = startOfToday();
   const tomorrow = addDays(today, 1);
@@ -223,6 +236,7 @@ async function financeReminders(spaceId: string): Promise<RadarReminder[]> {
       deletedAt: null,
       status: "PENDING",
       dueDate: { lt: limit },
+      ...(canSeeSensitive ? {} : excludeSensitiveWhere()),
     },
     select: {
       id: true,
@@ -274,12 +288,14 @@ async function financeReminders(spaceId: string): Promise<RadarReminder[]> {
  */
 export async function getRadar(
   spaceId: string,
-  opts: { crm: boolean; finance: boolean },
+  opts: { crm: boolean; finance: boolean; sensitive: boolean },
 ): Promise<RadarResult> {
   const groups = await Promise.all([
     opts.crm ? crmReminders(spaceId) : Promise.resolve([]),
     opts.crm ? followUpReminders(spaceId) : Promise.resolve([]),
-    opts.finance ? financeReminders(spaceId) : Promise.resolve([]),
+    opts.finance
+      ? financeReminders(spaceId, opts.sensitive)
+      : Promise.resolve([]),
   ]);
   const reminders = groups.flat();
 

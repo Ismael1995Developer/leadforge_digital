@@ -13,6 +13,7 @@ import { toProjectDTO } from "@/lib/projetos/repository";
 import { DONE_STAGE_IDS } from "@/lib/projetos/config";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { getRadar, type RadarResult } from "./radar";
+import { getFinanceAccess } from "@/lib/financeiro/authz";
 import type { TaskDTO, TaskStatus } from "@/lib/tarefas/types";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
@@ -178,9 +179,13 @@ export async function getMeuDia(): Promise<MeuDiaResult> {
 
   // Radar só faz sentido onde há CRM e/ou Financeiro (hoje: marketing).
   if (space.showCrm || space.showFinance) {
+    // Quem não responde pela conta não recebe lembrete de salário nem de
+    // distribuição de lucro — o radar usa a MESMA régua do Financeiro.
+    const financeiro = await getFinanceAccess();
     result.radar = await getRadar(space.id, {
       crm: space.showCrm,
       finance: space.showFinance,
+      sensitive: financeiro?.sensitive ?? false,
     });
   }
   return result;

@@ -8,12 +8,17 @@
  * recusa com 409 em vez de avançar outra.
  *
  * Admin: concluir o Beta inicia a janela de garantia (correções gratuitas).
+ *
+ * Gate (C2.2): com tarefa obrigatória aberta na etapa, responde 409 com
+ * `code: "REQUIRED_TASKS_PENDING"` e `remainingRequiredTasks { count, titles }`.
+ * O Kanban usa esta MESMA rota ao arrastar o card para a próxima etapa.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { completeProjectPlanStage } from "@/lib/planejamentos/repository";
+import { StageGateBlockedError } from "@/lib/planejamentos/stage-flow";
 import { advanceStageSchema } from "@/lib/planejamentos/validation";
 import { requireProjectWorkspaceSpace } from "@/lib/planejamentos/workspace-repository";
 
@@ -49,6 +54,17 @@ export async function POST(req: NextRequest, { params }: Params) {
         : null,
     });
   } catch (error) {
+    // Gate (C2.2): 409 com o que falta, para a tela listar as tarefas.
+    if (error instanceof StageGateBlockedError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+          remainingRequiredTasks: error.remainingRequiredTasks,
+        },
+        { status: 409 },
+      );
+    }
     return handleApiError(error);
   }
 }

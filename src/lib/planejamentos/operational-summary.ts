@@ -30,6 +30,7 @@ import {
 import {
   currentStage,
   projectAcceptsCorrectionTickets,
+  stagePosition,
   warrantyWindow,
   type StageSnapshot,
 } from "./stage-flow";
@@ -138,7 +139,12 @@ export async function getProjectOperationalSummaries(input: {
     // Um único groupBy dá contagem, estimativa e executado por projeto, por
     // etapa e por status.
     prisma.task.groupBy({
-      by: ["projectPlanId", "projectPlanStageId", "status"],
+      by: [
+        "projectPlanId",
+        "projectPlanStageId",
+        "status",
+        "requiredForStageCompletion",
+      ],
       where: {
         projectPlanId: { in: planIds },
         ticketId: null,
@@ -207,6 +213,9 @@ export async function getProjectOperationalSummaries(input: {
       doneTaskCount: 0,
       plannedTaskEstimatedMinutes: 0,
       plannedTaskTrackedSeconds: 0,
+      requiredTaskCount: 0,
+      requiredDoneCount: 0,
+      requiredOpenCount: 0,
     }));
     const stageById = new Map(stages.map((s) => [s.id, s]));
     const unstaged: UnstagedWorkloadDTO = {
@@ -236,6 +245,17 @@ export async function getProjectOperationalSummaries(input: {
       target.doneTaskCount += done;
       target.plannedTaskEstimatedMinutes += estimate;
       target.plannedTaskTrackedSeconds += tracked;
+      // Gate (C2.2): só conta obrigatória DENTRO de uma etapa deste projeto
+      // — mesma régua de `stageGateBlockers` (cancelada não trava).
+      const stageTarget =
+        g.projectPlanStageId && stageById.get(g.projectPlanStageId);
+      if (stageTarget && g.requiredForStageCompletion) {
+        stageTarget.requiredTaskCount += count;
+        stageTarget.requiredDoneCount += done;
+        if (!doneStatuses.includes(g.status) && g.status !== "CANCELLED") {
+          stageTarget.requiredOpenCount += count;
+        }
+      }
       progress.plannedTaskCount += count;
       progress.doneTaskCount += done;
       progress.estimatedMinutes += estimate;
@@ -335,8 +355,24 @@ export async function getProjectOperationalSummaries(input: {
             code: currentRow.code,
             label: currentRow.label,
             status: currentRow.status,
+            number:
+              [...plan.stages]
+                .sort((a, b) => stagePosition(a.code) - stagePosition(b.code))
+                .findIndex((s) => s.code === currentRow.code) + 1,
           }
         : null,
+      stageCount: plan.stages.length,
+      stageGate: (() => {
+        if (!currentRow || overallStatus === "COMPLETED") return null;
+        const w = stages.find((s) => s.id === currentRow.id);
+        return w
+          ? {
+              requiredTotal: w.requiredTaskCount,
+              requiredDone: w.requiredDoneCount,
+              requiredOpen: w.requiredOpenCount,
+            }
+          : null;
+      })(),
       progress,
       hours: projectPlannedHours({
         stages,

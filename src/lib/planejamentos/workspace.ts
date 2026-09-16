@@ -25,7 +25,13 @@ import type {
   MeetingStatus,
 } from "@prisma/client";
 import type { BetaReserve } from "@/lib/tickets/project-link";
-import { currentStage, warrantyWindow, type StageSnapshot } from "./stage-flow";
+import type { ProjectTemplateDTO } from "./templates";
+import {
+  currentStage,
+  STAGE_ORDER,
+  warrantyWindow,
+  type StageSnapshot,
+} from "./stage-flow";
 
 // ---------------------------------------------------------------------------
 // Filtros por etapa
@@ -58,6 +64,45 @@ const FILTER_CODES: Record<
   BETA: ["BETA"],
   WARRANTY: ["WARRANTY"],
 };
+
+// ---------------------------------------------------------------------------
+// Kanban (Fase C2.2)
+// ---------------------------------------------------------------------------
+
+export type KanbanMove =
+  | { kind: "FORWARD" }
+  | { kind: "BACKWARD" }
+  | { kind: "INVALID"; reason: string };
+
+/**
+ * O que um arraste de card significa. Só vizinho: a etapa seguinte (avanço)
+ * ou a imediatamente anterior (retorno, com justificativa). Pular etapa não
+ * existe — nem aqui, nem no servidor, que é quem decide de fato.
+ */
+export function planKanbanMove(
+  fromCode: ProjectPlanStageCode | null,
+  toCode: ProjectPlanStageCode,
+): KanbanMove {
+  if (!fromCode) {
+    return {
+      kind: "INVALID",
+      reason: "Projeto sem etapas: inicialize as etapas padrão primeiro.",
+    };
+  }
+  const from = STAGE_ORDER.indexOf(fromCode);
+  const to = STAGE_ORDER.indexOf(toCode);
+  if (from < 0 || to < 0) {
+    return { kind: "INVALID", reason: "Etapa desconhecida." };
+  }
+  if (to === from) return { kind: "INVALID", reason: "O card já está aqui." };
+  if (to === from + 1) return { kind: "FORWARD" };
+  if (to === from - 1) return { kind: "BACKWARD" };
+  return {
+    kind: "INVALID",
+    reason:
+      "Só dá para mover uma etapa por vez — para a seguinte ou para a anterior.",
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Status geral
@@ -155,6 +200,11 @@ export interface StageWorkloadDTO {
   doneTaskCount: number;
   plannedTaskEstimatedMinutes: number;
   plannedTaskTrackedSeconds: number;
+  /** Gate (C2.2): tarefas planejadas obrigatórias desta etapa. */
+  requiredTaskCount: number;
+  requiredDoneCount: number;
+  /** Obrigatórias nem concluídas nem canceladas — o que trava o avanço. */
+  requiredOpenCount: number;
 }
 
 /** Tarefas planejadas do projeto sem etapa definida. */
@@ -294,6 +344,16 @@ export interface ProjectCurrentStageDTO {
   code: ProjectPlanStageCode;
   label: string;
   status: ProjectPlanStageStatus;
+  /** Posição 1-based entre as etapas do projeto ("Etapa X de N"). */
+  number: number;
+}
+
+/** Gate da etapa atual, para card, lista e detalhe (C2.2). */
+export interface ProjectStageGateDTO {
+  requiredTotal: number;
+  requiredDone: number;
+  /** > 0 = avanço bloqueado no backend. */
+  requiredOpen: number;
 }
 
 export interface ProjectProgressDTO {
@@ -350,6 +410,10 @@ export interface ProjectCardDTO {
   overdue: boolean;
   overallStatus: ProjectOverallStatus;
   currentStage: ProjectCurrentStageDTO | null;
+  /** 0 = projeto legado sem etapas (precisa inicializar). */
+  stageCount: number;
+  /** Gate da etapa atual; `null` sem etapas ou com o projeto concluído. */
+  stageGate: ProjectStageGateDTO | null;
   progress: ProjectProgressDTO;
   /** Baseline planejado × executado (ver `projectPlannedHours`). */
   hours: { estimatedMinutes: number; executedSeconds: number };
@@ -368,6 +432,18 @@ export interface ProjectTaskRowDTO {
   dueDate: string | null;
   /** `null` = tarefa planejada sem etapa definida. */
   projectPlanStageId: string | null;
+  /** Bloqueia a conclusão da etapa enquanto aberta (C2.2). */
+  requiredForStageCompletion: boolean;
+}
+
+export interface ProjectStageTransitionRowDTO {
+  id: string;
+  kind: "FORWARD" | "BACKWARD" | "INITIALIZE";
+  fromCode: ProjectPlanStageCode | null;
+  toCode: ProjectPlanStageCode | null;
+  reason: string | null;
+  actorName: string | null;
+  createdAt: string;
 }
 
 export interface ProjectTicketRowDTO {
@@ -412,6 +488,8 @@ export interface ProjectWorkspaceDetailDTO {
   tasks: ProjectTaskRowDTO[];
   tickets: ProjectTicketRowDTO[];
   meetings: ProjectMeetingRowDTO[];
+  /** Histórico de transições de etapa, mais recente primeiro (C2.2). */
+  transitions: ProjectStageTransitionRowDTO[];
 }
 
 export interface ProjectWorkspaceListDTO {
@@ -429,6 +507,10 @@ export interface ProjectCreateOptionsDTO {
     presetMinutes: number[];
   };
   betaReserve: { defaultMinutes: number; presetMinutes: number[] };
+  /** Modelos ATIVOS do espaço (C2.2) — servem só para criar. */
+  templates: ProjectTemplateDTO[];
+  /** Pré-selecionado: o padrão, ou o único ativo. */
+  defaultTemplateId: string | null;
 }
 
 /** Reunião que pode ser vinculada ao projeto (sem projeto, não cancelada). */

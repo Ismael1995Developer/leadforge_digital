@@ -5,11 +5,14 @@
  *
  * Os filtros mandam o CODE para o servidor (`?filtro=BETA`); o rótulo é só
  * o texto do chip. A contagem de cada chip vem da mesma resposta.
+ *
+ * C2.2: Kanban (por etapa atual, com arraste) e Lista, sobre exatamente os
+ * mesmos dados — trocar de modo não refaz consulta nem muda número nenhum.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FolderKanban, Plus } from "lucide-react";
+import { FolderKanban, LayoutGrid, List, Plus } from "lucide-react";
 import { PanelPage } from "@/components/panel/PanelPage";
 import {
   PROJECT_STAGE_FILTERS,
@@ -19,10 +22,36 @@ import {
 import { FILTER_LABELS } from "./labels";
 import { NovoProjetoModal } from "./NovoProjetoModal";
 import { ProjetoPlanoCard } from "./ProjetoPlanoCard";
+import { ProjetosKanban } from "./ProjetosKanban";
+import { ProjetosLista } from "./ProjetosLista";
+
+type ViewMode = "kanban" | "lista";
+const VIEW_STORAGE_KEY = "lf:projetos:view";
 
 export function ProjetosWorkspaceView({ isAdmin }: { isAdmin: boolean }) {
   const router = useRouter();
   const [filter, setFilter] = useState<ProjectStageFilter>("ALL");
+  const [view, setView] = useState<ViewMode>("kanban");
+
+  // Preferência de visualização por navegador — só conveniência; o servidor
+  // devolve os mesmos projetos nas duas.
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
+      if (saved === "kanban" || saved === "lista") setView(saved);
+    } catch {
+      /* storage indisponível */
+    }
+  }, []);
+
+  function changeView(next: ViewMode) {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      /* storage indisponível */
+    }
+  }
   const [data, setData] = useState<ProjectWorkspaceListDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +93,36 @@ export function ProjetosWorkspaceView({ isAdmin }: { isAdmin: boolean }) {
           <FolderKanban className="h-5 w-5 text-emerald-300" aria-hidden />
           <h1 className="text-lg font-bold text-white">Projetos</h1>
         </div>
-        {novoProjeto}
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="Visualização"
+            className="flex rounded-lg border border-white/10 p-0.5"
+          >
+            {(
+              [
+                ["kanban", "Kanban", LayoutGrid],
+                ["lista", "Lista", List],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={view === id}
+                onClick={() => changeView(id)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  view === id
+                    ? "bg-white/10 text-white"
+                    : "text-navy-100/60 hover:text-white"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden />
+                {label}
+              </button>
+            ))}
+          </div>
+          {novoProjeto}
+        </div>
       </header>
 
       <div
@@ -133,11 +191,23 @@ export function ProjetosWorkspaceView({ isAdmin }: { isAdmin: boolean }) {
           {filter === "ALL" && novoProjeto}
         </div>
       ) : data ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {data.projects.map((p) => (
-            <ProjetoPlanoCard key={p.id} project={p} />
-          ))}
-        </div>
+        // Kanban e Lista consomem a MESMA resposta; "Concluídos" é lista
+        // (coluna de concluídos deixaria o Kanban largo demais).
+        view === "kanban" && filter !== "COMPLETED" ? (
+          <ProjetosKanban
+            projects={data.projects}
+            isAdmin={isAdmin}
+            onChanged={load}
+          />
+        ) : view === "lista" || filter === "COMPLETED" ? (
+          <ProjetosLista projects={data.projects} />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {data.projects.map((p) => (
+              <ProjetoPlanoCard key={p.id} project={p} />
+            ))}
+          </div>
+        )
       ) : null}
 
       {creating && (

@@ -225,6 +225,9 @@ export const createTaskSchema = taskObject.extend({
   // Etapa do projeto (área Projetos, MyFamily C2) — só junto de
   // `projectPlanId`, e validada no backend como etapa DESSE projeto.
   projectPlanStageId: optStr(40),
+  // Fase C2.2: tarefa obrigatória para concluir a etapa. Só vale junto de
+  // `projectPlanStageId` — o backend grava false em qualquer outro caso.
+  requiredForStageCompletion: z.boolean().optional(),
 });
 export const updateTaskSchema = taskObject.partial().extend({
   // PR12: distingue "campo não enviado" (chave ausente = mantém o valor

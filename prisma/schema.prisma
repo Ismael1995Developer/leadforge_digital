@@ -658,67 +658,67 @@ enum SocialPublicationEventType {
 // ---------- TAREFAS / KANBAN (LeadForge OS — Fase 1) ----------
 // Núcleo do "sair do ClickUp": quadro Kanban + próxima ação obrigatória.
 model Task {
-  id                  String           @id @default(cuid())
-  tenantId            String           @default("leadforge")
-  space               String           @default("marketing") // espaço de trabalho: marketing | solar
-  title               String
-  description         String?
-  clientId            String?
-  status              TaskStatus       @default(BACKLOG)
-  priority            Priority         @default(MEDIUM)
-  dueDate             DateTime?
-  nextAction          String? // "próxima ação obrigatória"
-  nextActionAt        DateTime?
-  checklist           Json? // [{ text, done, completedById?, completedByName?, completedAt? }]
-  tags                String[]         @default([]) // etiquetas livres (busca/filtro na Kanban)
-  estimatedMinutes    Int? // tempo estimado em minutos
-  trackedSeconds      Int              @default(0) // tempo executado acumulado em segundos
-  position            Int              @default(0) // ordem dentro da coluna (drag-and-drop)
-  assigneeId          String? // colaborador responsável pela tarefa (vínculo de usuário)
+  id                         String           @id @default(cuid())
+  tenantId                   String           @default("leadforge")
+  space                      String           @default("marketing") // espaço de trabalho: marketing | solar
+  title                      String
+  description                String?
+  clientId                   String?
+  status                     TaskStatus       @default(BACKLOG)
+  priority                   Priority         @default(MEDIUM)
+  dueDate                    DateTime?
+  nextAction                 String? // "próxima ação obrigatória"
+  nextActionAt               DateTime?
+  checklist                  Json? // [{ text, done, completedById?, completedByName?, completedAt? }]
+  tags                       String[]         @default([]) // etiquetas livres (busca/filtro na Kanban)
+  estimatedMinutes           Int? // tempo estimado em minutos
+  trackedSeconds             Int              @default(0) // tempo executado acumulado em segundos
+  position                   Int              @default(0) // ordem dentro da coluna (drag-and-drop)
+  assigneeId                 String? // colaborador responsável pela tarefa (vínculo de usuário)
   // Quando a tarefa entrou num status "concluído" do espaço (Kanban) —
   // permite ocultar concluídas antigas (+30 dias) sem apagar nada; limpo se
   // ela voltar para um status ativo. Registros concluídos ANTES desta coluna
   // existir não têm valor aqui — a UI cai para `updatedAt` nesse caso.
-  completedAt         DateTime?
+  completedAt                DateTime?
   // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
-  teamRoleId          String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
-  dependsOnId         String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
-  slaHours            Int? // prazo informativo de atendimento
-  approvalType        ApprovalType     @default(NONE)
-  contractId          String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
+  teamRoleId                 String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
+  dependsOnId                String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
+  slaHours                   Int? // prazo informativo de atendimento
+  approvalType               ApprovalType     @default(NONE)
+  contractId                 String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
   // Origem alternativa (2026-07-23): serviço avulso (proposta SEM recorrência)
   // liberado ao pagar a cobrança de 24h — não gera contrato, então a ativação
   // é chaveada por esta proposta (soft-FK + idempotência), igual ao contractId.
-  proposalId          String?
+  proposalId                 String?
   // Negócio do CRM ao qual esta atividade pertence (CRM Fase 1 — aba
   // "Tarefas" do detalhe do negócio). Soft-FK, mesmo padrão de
   // proposalId/contractId — uma task de follow-up comercial não precisa
   // travar exclusão do Deal nem o inverso.
-  dealId              String?
+  dealId                     String?
   // Chamado (Ticket) que gerou esta task automaticamente — soft-FK, mesmo
   // padrão de contractId/proposalId/dealId, mas TAMBÉM único: defesa em
   // profundidade pro 1:1 (junto de Ticket.taskId @unique e do advisory lock
   // em ensureTicketTask) — nunca 2 Tasks conseguem apontar pro mesmo Ticket,
   // mesmo que um bug futuro pule o lock.
-  ticketId            String?          @unique
+  ticketId                   String?          @unique
   // ---- CRM Fase 4: tipo de atividade, follow-up e recorrência (§9-10) ----
-  type                TaskType         @default(TASK)
+  type                       TaskType         @default(TASK)
   // Contato do CRM envolvido (ex.: quem vai ser ligado/visitado). Soft-FK,
   // mesmo padrão de dealId — uma task não trava exclusão de contato.
-  contactId           String?
+  contactId                  String?
   // Resultado/observação de fechamento livre (qualquer tipo de atividade).
-  outcome             String?
+  outcome                    String?
   // Resultado estruturado — só relevante quando type = FOLLOW_UP (funil de
   // motivos, ver TarefasTab "concluir follow-up"). Enum próprio: os valores
   // do briefing (§10) são vocabulário fixo do funil comercial, não um
   // catálogo configurável como Tag/Objeção/MotivoDePerda.
-  followUpResult      FollowUpResult?
+  followUpResult             FollowUpResult?
   // Recorrência da atividade — enum PRÓPRIO (não o `Recurrence` de
   // faturamento): follow-up comercial pede cadência diária/semanal, que o
   // motor de meses (addMonths/monthsForCadence) não expressa. Ao concluir
   // uma task com `recurrence` setado, uma próxima ocorrência é gerada
   // automaticamente (mesmo padrão de spawnNextOccurrence do Financeiro).
-  recurrence          TaskRecurrence?
+  recurrence                 TaskRecurrence?
   // Âncora IMUTÁVEL da recorrência (Fase 9 — rotinas operacionais):
   // dia-da-semana + horário (DAILY/WEEKLY/BIWEEKLY) e dia-do-mês + horário
   // (MONTHLY) são todos derivados deste único campo, nunca recalculados a
@@ -728,21 +728,21 @@ model Task {
   // Setado quando a recorrência é criada/reconfigurada (dueDate vigente
   // nesse momento) e copiado sem alteração pra cada ocorrência seguinte —
   // nunca aceito direto do client (ver addTaskRecurrence/spawnNextTaskOccurrence).
-  recurrenceBaseDate  DateTime?
+  recurrenceBaseDate         DateTime?
   // Lembrete antecipado (minutos antes de `dueDate`) — consumido pelo radar
   // do "Meu Dia" (lib/dashboard/radar.ts), não é notificação push.
-  remindBeforeMinutes Int?
+  remindBeforeMinutes        Int?
   // ---- Fase 8.4: Tarefa como unidade operacional ----
   // Classificação do TIPO DE TRABALHO (vocabulário fixo, igual TaskType/
   // Priority) — distinto de `type` (natureza da atividade: ligação, reunião,
   // follow-up...) e de `departamento` (QUEM/qual time — reaproveita
   // UserSpaceRole.departamentos, não é enum Prisma porque aquele catálogo já
   // vive como string[] configurável em lib/vinculos/types.ts).
-  category            TaskCategory?
+  category                   TaskCategory?
   // Valor controlado pelo catálogo DEPARTAMENTOS (lib/vinculos/types.ts —
   // mesmo usado em UserSpaceRole.departamentos) — String simples porque o
   // catálogo de origem também é string[], não enum Prisma; validado no Zod.
-  departamento        String?
+  departamento               String?
   // Agrupamento leve por projeto — NÃO é FK para o model `Project` (esse é
   // outro domínio: Kanban de engenharia elétrica do espaço solar, com
   // flow/stage/serviceType próprios, usado SÓ quando showProjects=true).
@@ -751,14 +751,14 @@ model Task {
   // necessidade de agrupamento/rótulo. String simples é a menor representação
   // segura: se um dia existir uma entidade Project genérica pra esses
   // espaços, os valores distintos aqui viram o backfill natural.
-  projectName         String?
+  projectName                String?
   // Plano de projeto gerado a partir de uma Reunião (Evolução Reuniões
   // MyFamily) — soft-FK pro novo model `ProjectPlan` abaixo, mesmo padrão de
   // contractId/proposalId/dealId (sem @relation Prisma, não único: N
   // tarefas por plano). Quando presente, `projectName` também é preenchido
   // com `ProjectPlan.name` pra manter o agrupamento visível nos lugares que
   // já leem `projectName` (card do Kanban, filtros), sem exigir UI nova.
-  projectPlanId       String?
+  projectPlanId              String?
   // Etapa do projeto a que esta tarefa PLANEJADA pertence (Fase C) — soft-FK,
   // mesma convenção de `projectPlanId` logo acima. É o que permite somar
   // estimado × executado POR ETAPA sem guardar total redundante em lugar
@@ -766,11 +766,16 @@ model Task {
   // que não é de projeto. NUNCA preenchido para a Task de um chamado: Ticket
   // relacionado não vira tarefa planejada (ver docs — o progresso do projeto
   // não pode mudar porque alguém abriu um chamado).
-  projectPlanStageId  String?
+  projectPlanStageId         String?
+  // Fase C2.2: tarefa PLANEJADA que bloqueia a conclusão da etapa. Default
+  // false de propósito — tarefa antiga nunca passa a travar etapa sozinha;
+  // quem marca true é o template e a criação explícita na etapa. Tarefa de
+  // chamado nunca bloqueia (o gate exige ticketId nulo).
+  requiredForStageCompletion Boolean          @default(false)
   // Reunião de origem desta tarefa ("Gerar ações da reunião" — Evolução
   // MyFamily), soft-FK igual às demais origens automáticas acima. Não
   // único: uma reunião pode gerar N tarefas (itens "own"/"group").
-  meetingId           String?
+  meetingId                  String?
   // PR12 — classificação explícita de PARA QUEM/QUAL CONTEXTO é o trabalho
   // (distinta de `category`, que responde "que TIPO de trabalho"):
   // INTERNAL (sem cliente), COMMERCIAL (pré-venda, ligado a um Deal/Proposal
@@ -781,16 +786,16 @@ model Task {
   // editável. Uma Task com `contractId` é SEMPRE tratada como
   // CLIENT_OPERATIONAL no código (server-side), independente do valor
   // aqui — nunca confiar neste campo sozinho pra Tasks de contrato.
-  workContext         TaskWorkContext?
+  workContext                TaskWorkContext?
   // Quando a tarefa efetivamente entrou em andamento pela 1ª vez (saiu do
   // status inicial do Kanban do espaço) — nunca sobrescrito depois (mesmo
   // padrão de won't-overwrite do checklist.completedAt). null = nunca saiu
   // do status inicial.
-  startedAt           DateTime?
-  createdById         String?
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
-  deletedAt           DateTime?
+  startedAt                  DateTime?
+  createdById                String?
+  createdAt                  DateTime         @default(now())
+  updatedAt                  DateTime         @updatedAt
+  deletedAt                  DateTime?
 
   client        Client?            @relation(fields: [clientId], references: [id])
   assignee      User?              @relation("TaskAssignee", fields: [assigneeId], references: [id])
@@ -3762,12 +3767,90 @@ model ProjectPlan {
   meetings           Meeting[]
   /// Chamados relacionados (correções no Beta, garantia, melhorias). NÃO são
   /// tarefas planejadas: não entram no progresso nem no baseline do projeto.
-  tickets            Ticket[]           @relation("TicketCorrectionProject")
+  tickets            Ticket[]                     @relation("TicketCorrectionProject")
   /// Chamados em que o solicitante INDICOU este projeto (pedido, não vínculo).
-  requestedByTickets Ticket[]           @relation("TicketRequestedProject")
+  requestedByTickets Ticket[]                     @relation("TicketRequestedProject")
+  stageTransitions   ProjectPlanStageTransition[]
+
+  /// Template usado na CRIAÇÃO (Fase C2.2) — referência histórica, soft-FK.
+  /// NÃO é vínculo vivo: mudar o template depois não altera este projeto, que
+  /// guarda o snapshot das tarefas/estimativas do momento da criação.
+  sourceTemplateId String?
 
   @@index([tenantId, space])
   @@index([tenantId, space, status])
+}
+
+// Fase C2.2 — trilha de transições de etapa do projeto (avanço, retorno com
+// justificativa, inicialização de projeto legado). Linha só é inserida, nunca
+// editada: é o histórico que responde "de onde, para onde, quem, quando e
+// por quê". Log técnico não serve de auditoria (INFO nem chega ao banco).
+model ProjectPlanStageTransition {
+  id                  String                         @id @default(cuid())
+  tenantId            String
+  space               String
+  projectPlanId       String
+  kind                ProjectPlanStageTransitionKind
+  /// null = projeto sem etapas (INITIALIZE) ou já concluído (retorno)
+  fromCode            ProjectPlanStageCode?
+  /// null = a transição concluiu o projeto (avanço da última etapa)
+  toCode              ProjectPlanStageCode?
+  /// Obrigatória no retorno (validada no service e na rota)
+  reason              String?
+  /// Data de conclusão que a etapa reaberta perdeu — some da etapa, fica aqui
+  reopenedCompletedAt DateTime?
+  actorId             String? // soft-FK — o histórico sobrevive à exclusão do usuário
+  createdAt           DateTime                       @default(now())
+
+  projectPlan ProjectPlan @relation(fields: [projectPlanId], references: [id], onDelete: Cascade)
+
+  @@index([projectPlanId, createdAt])
+  @@index([tenantId, space, createdAt])
+}
+
+// Fase C2.2 — modelo de projeto (tenant + espaço, nunca global entre
+// clientes). Serve só para CRIAR: as tarefas viram cópias no projeto novo.
+model ProjectTemplate {
+  id          String             @id @default(cuid())
+  tenantId    String
+  space       String
+  name        String
+  description String?
+  active      Boolean            @default(true)
+  /// Pré-selecionado no "Novo projeto" (um por tenant+espaço, garantido no
+  /// service sob lock — não há índice parcial no schema).
+  isDefault   Boolean            @default(false)
+  complexity  ProjectComplexity?
+  createdById String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  deletedAt   DateTime?
+
+  tasks ProjectTemplateTask[]
+
+  @@index([tenantId, space, deletedAt])
+}
+
+model ProjectTemplateTask {
+  id                         String               @id @default(cuid())
+  templateId                 String
+  stageCode                  ProjectPlanStageCode
+  title                      String
+  description                String?
+  estimatedMinutes           Int                  @default(0)
+  requiredForStageCompletion Boolean              @default(true)
+  position                   Int                  @default(0)
+  createdAt                  DateTime             @default(now())
+
+  template ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([templateId, stageCode, position])
+}
+
+enum ProjectPlanStageTransitionKind {
+  FORWARD
+  BACKWARD
+  INITIALIZE
 }
 
 /// Etapa OPERACIONAL do desenvolvimento — não confundir com

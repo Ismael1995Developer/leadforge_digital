@@ -6,7 +6,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
   within,
 } from "@testing-library/react";
 
@@ -104,14 +103,12 @@ describe("ProjetoDetalheView — cabeçalho e abas", () => {
 });
 
 describe("EtapasTimeline", () => {
-  it("status em texto (não só cor) e etapa atual marcada", () => {
+  it("status em texto (não só cor), etapa atual marcada e sem ação duplicada", () => {
     render(
       <EtapasTimeline
         stages={makeStages("BETA")}
         currentStageCode="BETA"
         betaBugTrackedSeconds={0}
-        canAdvance={false}
-        onAdvance={async () => null}
       />,
     );
     const atual = screen
@@ -122,29 +119,19 @@ describe("EtapasTimeline", () => {
       within(atual as HTMLElement).getByText(/Atual · Em andamento/),
     ).toBeVisible();
     expect(screen.getAllByText("Concluída")).toHaveLength(4);
-    expect(screen.queryByRole("button", { name: "Avançar etapa" })).toBeNull();
+    // Avançar/voltar ficam só no controle do topo.
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("avançar envia a etapa atual e mostra o erro do servidor", async () => {
-    const onAdvance = vi.fn().mockResolvedValue("Esta etapa já foi concluída.");
+  it("projeto sem etapas explica onde inicializar", () => {
     render(
       <EtapasTimeline
-        stages={makeStages("QA")}
-        currentStageCode="QA"
+        stages={[]}
+        currentStageCode={null}
         betaBugTrackedSeconds={0}
-        canAdvance
-        onAdvance={onAdvance}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Avançar etapa" }));
-    expect(screen.getByText(/Concluir/)).toHaveTextContent(
-      "Concluir Testes internos / QA e iniciar Beta / Homologação?",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
-    await waitFor(() => expect(onAdvance).toHaveBeenCalledWith("QA"));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Esta etapa já foi concluída.",
-    );
+    expect(screen.getByText(/Inicializar etapas padrão/)).toBeVisible();
   });
 });
 
@@ -164,6 +151,7 @@ describe("ProjetoTarefasTab", () => {
             trackedSeconds: 3600,
             dueDate: "2026-09-20",
             projectPlanStageId: "stage-DEVELOPMENT",
+            requiredForStageCompletion: true,
           },
           {
             id: "t2",
@@ -174,6 +162,7 @@ describe("ProjetoTarefasTab", () => {
             trackedSeconds: 0,
             dueDate: null,
             projectPlanStageId: null,
+            requiredForStageCompletion: false,
           },
         ]}
         canCreate

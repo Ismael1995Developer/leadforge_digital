@@ -742,11 +742,13 @@ async function resolveProjectPlanLink(
   tenantId: string,
   space: SpaceId,
   projectPlanStageId?: string | null,
+  requiredForStageCompletion?: boolean,
 ): Promise<
   | {
       projectPlanId: string;
       projectName: string;
       projectPlanStageId: string | null;
+      requiredForStageCompletion: boolean;
     }
   | undefined
 > {
@@ -796,6 +798,9 @@ async function resolveProjectPlanLink(
     projectPlanId,
     projectName: plan.name,
     projectPlanStageId: projectPlanStageId ?? null,
+    // Obrigatória só existe dentro de uma etapa (C2.2).
+    requiredForStageCompletion:
+      Boolean(projectPlanStageId) && requiredForStageCompletion === true,
   };
 }
 
@@ -966,6 +971,7 @@ export async function createTask(
       tenantId,
       space.id,
       input.projectPlanStageId,
+      input.requiredForStageCompletion,
     );
     // Nova tarefa entra no fim da coluna (dentro do espaço).
     const count = await tx.task.count({
@@ -991,6 +997,8 @@ export async function createTask(
         ...(status !== space.board.defaultStatus
           ? { startedAt: new Date() }
           : {}),
+        // Sem projeto/etapa, nunca obrigatória — mesmo que o body mande true.
+        requiredForStageCompletion: false,
         // Por último: sobrescreve qualquer projectPlanId/projectName vindos
         // do spread acima com os valores DERIVADOS/validados — nunca o
         // projectName que o client possa ter enviado no mesmo body.

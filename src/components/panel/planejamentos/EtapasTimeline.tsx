@@ -3,15 +3,12 @@
 /**
  * Timeline das 7 etapas do projeto.
  *
- * O status de cada etapa aparece em ÍCONE + TEXTO (nunca só cor). A ação
- * "Avançar etapa" só envia qual etapa o usuário viu como atual; ordem,
- * estado e o início da garantia são decididos no servidor
- * (`completeProjectPlanStage`). Se outra pessoa já avançou, o servidor
- * recusa e a mensagem dele é exibida.
+ * O status de cada etapa aparece em ÍCONE + TEXTO (nunca só cor). Desde a
+ * C2.2 a timeline só EXIBE: avançar/voltar ficam no controle de etapa do
+ * topo do detalhe (`StageControl`), um único lugar para a ação.
  */
 
-import { useState } from "react";
-import { Check, Circle, CircleDot, Loader2, MinusCircle } from "lucide-react";
+import { Check, Circle, CircleDot, MinusCircle } from "lucide-react";
 import type { ProjectPlanStageStatus } from "@prisma/client";
 import {
   stageBaselineMinutes,
@@ -42,42 +39,29 @@ export function EtapasTimeline({
   stages,
   currentStageCode,
   betaBugTrackedSeconds,
-  canAdvance,
-  onAdvance,
 }: {
   stages: StageWorkloadDTO[];
   currentStageCode: string | null;
   betaBugTrackedSeconds: number;
-  /** Admin e projeto ainda não concluído. */
-  canAdvance: boolean;
-  /** Resolve com a mensagem de erro do servidor, ou `null` em sucesso. */
-  onAdvance: (stageCode: string) => Promise<string | null>;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const [advancing, setAdvancing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
   const current = stages.find((s) => s.code === currentStageCode);
   const currentIsOpen =
     current && current.status !== "DONE" && current.status !== "SKIPPED";
-  const next = current
-    ? stages
-        .slice(stages.indexOf(current) + 1)
-        .find((s) => s.status !== "DONE" && s.status !== "SKIPPED")
-    : undefined;
 
-  async function confirmAdvance() {
-    if (!current) return;
-    setAdvancing(true);
-    setError(null);
-    const message = await onAdvance(current.code);
-    setAdvancing(false);
-    setConfirming(false);
-    if (message) setError(message);
+  if (stages.length === 0) {
+    return (
+      <p className="rounded-xl border border-dashed border-white/10 p-6 text-center text-sm text-navy-100/50">
+        Este projeto ainda não tem etapas. Use “Inicializar etapas padrão” no
+        topo da página.
+      </p>
+    );
   }
 
   return (
     <section className="space-y-4">
+      <p className="text-xs text-navy-100/50">
+        Avançar e voltar etapa ficam no topo da página.
+      </p>
       <ol className="flex flex-col gap-3 md:flex-row md:gap-2 md:overflow-x-auto md:pb-2">
         {stages.map((s) => {
           const isCurrent =
@@ -125,6 +109,14 @@ export function EtapasTimeline({
                   </dd>
                 </div>
                 <div className="flex justify-between gap-2">
+                  <dt className="text-navy-100/50">Obrigatórias</dt>
+                  <dd className="text-white">
+                    {s.requiredTaskCount === 0
+                      ? "—"
+                      : `${s.requiredDoneCount} / ${s.requiredTaskCount}`}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
                   <dt className="text-navy-100/50">Início</dt>
                   <dd className="text-white">{fmtInstantDate(s.startedAt)}</dd>
                 </div>
@@ -139,62 +131,6 @@ export function EtapasTimeline({
           );
         })}
       </ol>
-
-      {canAdvance && current && currentIsOpen && (
-        <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-          {!confirming ? (
-            <button
-              type="button"
-              onClick={() => setConfirming(true)}
-              className="rounded-lg bg-sky-500/90 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500"
-            >
-              Avançar etapa
-            </button>
-          ) : (
-            <div className="space-y-3">
-              <p className="text-sm text-navy-100/80">
-                Concluir <strong className="text-white">{current.label}</strong>
-                {next ? (
-                  <>
-                    {" "}
-                    e iniciar{" "}
-                    <strong className="text-white">{next.label}</strong>
-                  </>
-                ) : (
-                  " (última etapa)"
-                )}
-                ?
-                {current.code === "BETA" &&
-                  " Concluir o Beta inicia a garantia do projeto."}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={confirmAdvance}
-                  disabled={advancing}
-                  className="inline-flex items-center gap-2 rounded-lg bg-sky-500/90 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
-                >
-                  {advancing && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Confirmar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirming(false)}
-                  disabled={advancing}
-                  className="rounded-lg border border-white/10 px-4 py-2 text-sm text-navy-100/70 hover:bg-white/5"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          )}
-          {error && (
-            <p role="alert" className="mt-3 text-sm text-red-300">
-              {error}
-            </p>
-          )}
-        </div>
-      )}
     </section>
   );
 }

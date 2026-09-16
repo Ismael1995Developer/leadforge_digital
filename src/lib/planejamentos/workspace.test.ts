@@ -11,6 +11,7 @@ import {
   complementaryHoursView,
   countByStageFilter,
   matchesStageFilter,
+  planKanbanMove,
   projectOverallStatus,
   projectExecutedSeconds,
   projectPlannedHours,
@@ -149,6 +150,9 @@ function stage(overrides: Partial<StageWorkloadDTO>): StageWorkloadDTO {
     doneTaskCount: 0,
     plannedTaskEstimatedMinutes: 0,
     plannedTaskTrackedSeconds: 0,
+    requiredTaskCount: 0,
+    requiredDoneCount: 0,
+    requiredOpenCount: 0,
     ...overrides,
   };
 }
@@ -330,5 +334,26 @@ describe("total executado — cada lançamento conta uma vez", () => {
       betaBugTrackedSeconds: betaBugSeconds,
     });
     expect(executedSeconds).toBe(16 * H);
+  });
+});
+
+describe("planKanbanMove (Kanban C2.2)", () => {
+  it("vizinho à frente avança; vizinho atrás volta", () => {
+    expect(planKanbanMove("PLANNING", "DEVELOPMENT")).toEqual({
+      kind: "FORWARD",
+    });
+    expect(planKanbanMove("QA", "DEVELOPMENT")).toEqual({ kind: "BACKWARD" });
+  });
+
+  it("pular etapa, mesma coluna e projeto sem etapas são recusados", () => {
+    expect(planKanbanMove("BACKLOG", "QA")).toMatchObject({ kind: "INVALID" });
+    expect(planKanbanMove("BETA", "BACKLOG")).toMatchObject({
+      kind: "INVALID",
+    });
+    expect(planKanbanMove("QA", "QA")).toMatchObject({ kind: "INVALID" });
+    expect(planKanbanMove(null, "BACKLOG")).toMatchObject({
+      kind: "INVALID",
+      reason: expect.stringContaining("inicialize") as unknown as string,
+    });
   });
 });

@@ -3,9 +3,9 @@
 /**
  * Detalhe do projeto (MyFamily C2) — cabeçalho, abas e ações.
  *
- * Tudo exibido vem de `GET /api/painel/planejamentos/:id`. Ações:
- * avançar etapa (admin, rota fina sobre o service central) e nova tarefa na
- * etapa (TarefaForm de sempre). Nenhuma regra de etapa, reserva, garantia ou
+ * Tudo exibido vem de `GET /api/painel/planejamentos/:id`. Ações: avançar
+ * e voltar etapa no controle do topo (admin, rotas finas sobre o service
+ * central), classificar tarefa e nova tarefa na etapa (TarefaForm de sempre). Nenhuma regra de etapa, reserva, garantia ou
  * cobrança é recalculada no navegador.
  */
 
@@ -32,6 +32,8 @@ import { ProjetoReunioes } from "./ProjetoReunioes";
 import { ProjetoRelatoriosTab } from "./ProjetoRelatoriosTab";
 import { ProjetoTarefasTab } from "./ProjetoTarefasTab";
 import { ProjetoTicketsTab } from "./ProjetoTicketsTab";
+import { StageControl } from "./StageControl";
+import { StageHistory } from "./StageHistory";
 
 export const PROJECT_TABS = [
   { id: "visao-geral", label: "Visão Geral" },
@@ -128,6 +130,8 @@ export function ProjetoVisaoGeral({
         canLink={isAdmin}
       />
 
+      <StageHistory transitions={detail.transitions} stages={detail.stages} />
+
       {p.objective && (
         <div className="rounded-xl border border-white/10 bg-white/5 p-4">
           <p className="mb-1 text-[11px] uppercase tracking-wider text-navy-100/40">
@@ -190,21 +194,25 @@ export function ProjetoDetalheView({
 
   useEffect(load, [load]);
 
-  async function advanceStage(stageCode: string): Promise<string | null> {
+  async function classifyTask(
+    taskId: string,
+    patch: {
+      projectPlanStageId?: string | null;
+      requiredForStageCompletion?: boolean;
+    },
+  ): Promise<string | null> {
     try {
       const res = await fetch(
-        `/api/painel/planejamentos/${projectId}/avancar-etapa`,
+        `/api/painel/planejamentos/${projectId}/tarefas/${taskId}`,
         {
-          method: "POST",
+          method: "PATCH",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ stageCode }),
+          body: JSON.stringify(patch),
         },
       );
       const j = await res.json().catch(() => null);
-      // Recarrega sempre: se outra pessoa avançou, a tela passa a mostrar a
-      // etapa real em vez da que estava na memória.
       load();
-      return res.ok ? null : j?.error || "Não foi possível avançar a etapa.";
+      return res.ok ? null : j?.error || "Não foi possível alterar a tarefa.";
     } catch {
       return "Falha de conexão.";
     }
@@ -263,6 +271,19 @@ export function ProjetoDetalheView({
 
   const p = detail.project;
   const status = OVERALL_STATUS_VIEW[p.overallStatus];
+  // Só exibição: o gate de verdade é o do servidor.
+  const currentStageId = detail.stages.find(
+    (s) => s.code === p.currentStage?.code,
+  )?.id;
+  const pendingRequiredTitles = detail.tasks
+    .filter(
+      (t) =>
+        t.projectPlanStageId === currentStageId &&
+        t.requiredForStageCompletion &&
+        !space.board.doneStatuses.includes(t.status) &&
+        t.status !== "CANCELLED",
+    )
+    .map((t) => t.title);
 
   return (
     <PanelPage className="space-y-4">
@@ -285,9 +306,9 @@ export function ProjetoDetalheView({
                 <span aria-hidden>● </span>
                 {status.label}
               </span>
-              <span className="text-navy-100/60">
-                {p.currentStage?.label ?? "Sem etapas"}
-              </span>
+              {p.currentStage && (
+                <span className="text-navy-100/60">{p.currentStage.label}</span>
+              )}
             </div>
             {/* Rastreabilidade de ORIGEM — não é vínculo de correção. */}
             {detail.originTicket && (
@@ -358,6 +379,14 @@ export function ProjetoDetalheView({
         </div>
       </header>
 
+      <StageControl
+        project={p}
+        stages={detail.stages}
+        pendingRequiredTitles={pendingRequiredTitles}
+        isAdmin={isAdmin}
+        onChanged={load}
+      />
+
       <div
         role="tablist"
         aria-label="Seções do projeto"
@@ -396,8 +425,6 @@ export function ProjetoDetalheView({
             stages={detail.stages}
             currentStageCode={p.currentStage?.code ?? null}
             betaBugTrackedSeconds={detail.occurrenceHours.betaBugSeconds}
-            canAdvance={isAdmin && p.overallStatus !== "COMPLETED"}
-            onAdvance={advanceStage}
           />
         )}
         {tab === "tarefas" && (
@@ -408,6 +435,8 @@ export function ProjetoDetalheView({
             onCreateInStage={(stageId, stageLabel) =>
               setNewTask({ stageId, stageLabel })
             }
+            canClassify={isAdmin}
+            onClassify={classifyTask}
           />
         )}
         {tab === "tickets" && <ProjetoTicketsTab tickets={detail.tickets} />}

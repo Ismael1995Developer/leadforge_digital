@@ -3,8 +3,9 @@
 /**
  * "Novo projeto" — manual ou a partir de um chamado (MyFamily C2).
  *
- * Só coleta INTENÇÃO: nome, objetivo, complexidade, datas e as horas de
- * planejamento e reserva do Beta (presets da configuração + Personalizado).
+ * Só coleta INTENÇÃO: nome, objetivo, complexidade, datas, horas de
+ * planejamento/reserva do Beta (presets da configuração + Personalizado) e as
+ * tarefas iniciais (do modelo escolhido, revisáveis antes de criar).
  * As 7 etapas, os snapshots e a origem são criados no servidor — este
  * formulário nunca monta etapa nenhuma.
  */
@@ -31,6 +32,12 @@ import type { ProjectCreateOptionsDTO } from "@/lib/planejamentos/workspace";
 import { validatePlanningMinutes } from "@/lib/planejamentos/stages";
 import { formatMinutes } from "@/lib/tickets/triage";
 import { MinutePresetField } from "./MinutePresetField";
+import { NovoProjetoPreview, NovoProjetoTarefas } from "./NovoProjetoTarefas";
+import {
+  instanceTasksFromTemplate,
+  type ProjectTemplateDTO,
+  type TemplateTaskInput,
+} from "@/lib/planejamentos/templates";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40";
@@ -83,6 +90,9 @@ export function NovoProjetoModal({
     toDateInputValue(new Date()),
   );
   const [endDate, setEndDate] = useState("");
+  const [templateId, setTemplateId] = useState("");
+  const [tasks, setTasks] = useState<TemplateTaskInput[]>([]);
+  const [reviewing, setReviewing] = useState(false);
   const [planning, setPlanning] = useState<MinuteValue | null>(null);
   const [betaReserve, setBetaReserve] = useState<MinuteValue | null>(null);
   const endDateRef = useRef<HTMLInputElement>(null);
@@ -101,6 +111,11 @@ export function NovoProjetoModal({
           return;
         }
         setOptions(o);
+        // Pré-seleciona o padrão (ou o único ativo) e já traz as tarefas dele.
+        const preselected = o.defaultTemplateId ?? "";
+        setTemplateId(preselected);
+        const template = o.templates.find((t) => t.id === preselected);
+        setTasks(template ? instanceTasksFromTemplate(template) : []);
         setPlanning(
           initialMinutes(o.planning.defaultMinutes, o.planning.presetMinutes),
         );
@@ -115,6 +130,13 @@ export function NovoProjetoModal({
   }, []);
 
   useEffect(load, [load]);
+
+  function applyTemplate(id: string, list: ProjectTemplateDTO[]) {
+    setTemplateId(id);
+    const template = list.find((t) => t.id === id);
+    setTasks(template ? instanceTasksFromTemplate(template) : []);
+    setReviewing(false);
+  }
 
   // Complexidade só SUGERE o prazo, a partir do início escolhido — mesmo
   // preset de duração do encerramento de reunião, nunca duplicado.
@@ -152,6 +174,8 @@ export function NovoProjetoModal({
     !datesError &&
     !planningError &&
     !betaError &&
+    // Tarefa sem título não pode ir para o backend (o Zod recusaria o lote).
+    tasks.every((t) => t.title.trim().length >= 2) &&
     !saving;
 
   async function submit() {
@@ -172,6 +196,19 @@ export function NovoProjetoModal({
           planningMinutes: planning.minutes,
           betaReserveMinutes: betaReserve.minutes,
           ...(initial?.ticketId ? { ticketId: initial.ticketId } : {}),
+          ...(templateId ? { templateId } : {}),
+          // Tarefas REVISADAS: é isso que o projeto recebe, não o modelo.
+          ...(tasks.length
+            ? {
+                tasks: tasks.map((t) => ({
+                  stageCode: t.stageCode,
+                  title: t.title.trim(),
+                  ...(t.description ? { description: t.description } : {}),
+                  estimatedMinutes: t.estimatedMinutes,
+                  requiredForStageCompletion: t.requiredForStageCompletion,
+                })),
+              }
+            : {}),
         }),
       });
       const json = await res.json().catch(() => null);
@@ -344,6 +381,55 @@ export function NovoProjetoModal({
               hint="Horas de correção de bugs durante a homologação."
               error={betaError}
             />
+          </div>
+
+          {options.templates.length > 0 && (
+            <div>
+              <label htmlFor="novo-projeto-template" className={labelCls}>
+                Modelo
+              </label>
+              <select
+                id="novo-projeto-template"
+                className={inputCls}
+                value={templateId}
+                onChange={(e) =>
+                  applyTemplate(e.target.value, options.templates)
+                }
+              >
+                <option value="">Sem modelo (projeto vazio)</option>
+                {options.templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                    {t.isDefault ? " (padrão)" : ""} — {t.taskCount} tarefa(s)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <NovoProjetoPreview
+            tasks={tasks}
+            planningMinutes={planning.minutes ?? 0}
+            betaReserveMinutes={betaReserve.minutes ?? 0}
+          />
+
+          <div>
+            <button
+              type="button"
+              onClick={() => setReviewing((v) => !v)}
+              className="rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/80 hover:bg-white/5 hover:text-white"
+            >
+              {reviewing ? "Ocultar tarefas" : "Revisar tarefas"}
+            </button>
+            {reviewing && (
+              <div className="mt-3">
+                <p className="mb-2 text-[11px] text-navy-100/40">
+                  Alterações aqui valem só para este projeto — o modelo não
+                  muda.
+                </p>
+                <NovoProjetoTarefas tasks={tasks} onChange={setTasks} />
+              </div>
+            )}
           </div>
 
           {error && (

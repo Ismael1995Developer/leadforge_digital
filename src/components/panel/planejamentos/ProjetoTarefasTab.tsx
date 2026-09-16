@@ -7,8 +7,13 @@
  * Tarefa nova usa o mesmo `TarefaForm`, já no projeto e na etapa; o backend
  * valida que a etapa é deste projeto. A tarefa de um chamado nunca aparece
  * aqui — ela está na aba Tickets.
+ *
+ * C2.2: "Obrigatória" marca a tarefa que trava a conclusão da etapa. O admin
+ * classifica cada tarefa (etapa e obrigatoriedade) — é assim que as tarefas
+ * antigas saem de "Sem etapa"; nada é deduzido pelo título.
  */
 
+import { useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import type {
@@ -19,30 +24,109 @@ import { TASK_STATUS_LABELS } from "@/lib/tarefas/types";
 import { fmtDuration } from "@/lib/tarefas/time";
 import { fmtDateOnly } from "./labels";
 
-function TaskRow({ task }: { task: ProjectTaskRowDTO }) {
+export type ClassifyTask = (
+  taskId: string,
+  patch: {
+    projectPlanStageId?: string | null;
+    requiredForStageCompletion?: boolean;
+  },
+) => Promise<string | null>;
+
+function TaskRow({
+  task,
+  stages,
+  canClassify,
+  onClassify,
+}: {
+  task: ProjectTaskRowDTO;
+  stages: StageWorkloadDTO[];
+  canClassify: boolean;
+  onClassify?: ClassifyTask;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function patch(p: Parameters<ClassifyTask>[1]) {
+    if (!onClassify) return;
+    setSaving(true);
+    setError(null);
+    const message = await onClassify(task.id, p);
+    setSaving(false);
+    if (message) setError(message);
+  }
+
   return (
-    <li className="grid gap-1 rounded-lg border border-white/5 bg-navy-950/40 px-3 py-2 text-sm sm:grid-cols-[minmax(0,2fr)_1fr_1fr_1fr_auto] sm:items-center sm:gap-3">
-      <Link
-        href={`/dashboard/tarefas?taskId=${task.id}`}
-        className="truncate font-medium text-white hover:underline"
-      >
-        {task.title}
-      </Link>
-      <span className="text-xs text-navy-100/60">
-        {task.assigneeName ?? "Sem responsável"}
-      </span>
-      <span className="text-xs text-navy-100/60">
-        {TASK_STATUS_LABELS[task.status]}
-      </span>
-      <span className="text-xs text-navy-100/60">
-        {fmtDuration(task.trackedSeconds)}
-        {task.estimatedMinutes
-          ? ` / ${fmtDuration(task.estimatedMinutes * 60)}`
-          : ""}
-      </span>
-      <span className="text-xs text-navy-100/60">
-        Prazo {fmtDateOnly(task.dueDate)}
-      </span>
+    <li className="rounded-lg border border-white/5 bg-navy-950/40 px-3 py-2 text-sm">
+      <div className="grid gap-1 sm:grid-cols-[minmax(0,2fr)_1fr_1fr_1fr_auto] sm:items-center sm:gap-3">
+        <span className="flex min-w-0 items-center gap-2">
+          <Link
+            href={`/dashboard/tarefas?taskId=${task.id}`}
+            className="truncate font-medium text-white hover:underline"
+          >
+            {task.title}
+          </Link>
+          {task.requiredForStageCompletion && (
+            <span className="shrink-0 rounded-full border border-amber-400/40 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-100">
+              Obrigatória
+            </span>
+          )}
+        </span>
+        <span className="text-xs text-navy-100/60">
+          {task.assigneeName ?? "Sem responsável"}
+        </span>
+        <span className="text-xs text-navy-100/60">
+          {TASK_STATUS_LABELS[task.status]}
+        </span>
+        <span className="text-xs text-navy-100/60">
+          {fmtDuration(task.trackedSeconds)}
+          {task.estimatedMinutes
+            ? ` / ${fmtDuration(task.estimatedMinutes * 60)}`
+            : ""}
+        </span>
+        <span className="text-xs text-navy-100/60">
+          Prazo {fmtDateOnly(task.dueDate)}
+        </span>
+      </div>
+      {canClassify && stages.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-white/5 pt-2 text-xs">
+          <label className="inline-flex items-center gap-1.5 text-navy-100/60">
+            Etapa
+            <select
+              aria-label={`Etapa de ${task.title}`}
+              value={task.projectPlanStageId ?? ""}
+              disabled={saving}
+              onChange={(e) =>
+                patch({ projectPlanStageId: e.target.value || null })
+              }
+              className="rounded-md border border-white/10 bg-navy-950/60 px-2 py-1 text-xs text-white"
+            >
+              <option value="">Sem etapa</option>
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-navy-100/60">
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5 accent-amber-500"
+              checked={task.requiredForStageCompletion}
+              disabled={saving || !task.projectPlanStageId}
+              onChange={(e) =>
+                patch({ requiredForStageCompletion: e.target.checked })
+              }
+            />
+            Obrigatória para concluir a etapa
+          </label>
+          {error && (
+            <span role="alert" className="text-red-300">
+              {error}
+            </span>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -52,12 +136,17 @@ export function ProjetoTarefasTab({
   tasks,
   canCreate,
   onCreateInStage,
+  canClassify = false,
+  onClassify,
 }: {
   stages: StageWorkloadDTO[];
   tasks: ProjectTaskRowDTO[];
   /** Tarefa nova só entra em projeto com planejamento em andamento. */
   canCreate: boolean;
   onCreateInStage: (stageId: string | null, stageLabel: string) => void;
+  /** Admin: classificar etapa e obrigatoriedade. */
+  canClassify?: boolean;
+  onClassify?: ClassifyTask;
 }) {
   const stageIds = new Set(stages.map((s) => s.id));
   const unstaged = tasks.filter(
@@ -86,8 +175,9 @@ export function ProjetoTarefasTab({
   return (
     <div className="space-y-4">
       <p className="text-xs text-navy-100/50">
-        Só tarefas planejadas contam no progresso. Chamados relacionados ficam
-        na aba Tickets.
+        Só tarefas planejadas contam no progresso. Tarefas obrigatórias travam o
+        avanço da etapa enquanto abertas. Chamados relacionados ficam na aba
+        Tickets.
       </p>
       {groups.map((g) => (
         <section key={g.key} aria-label={g.label} className="space-y-2">
@@ -114,7 +204,13 @@ export function ProjetoTarefasTab({
           ) : (
             <ul className="space-y-1.5">
               {g.tasks.map((t) => (
-                <TaskRow key={t.id} task={t} />
+                <TaskRow
+                  key={t.id}
+                  task={t}
+                  stages={stages}
+                  canClassify={canClassify}
+                  onClassify={onClassify}
+                />
               ))}
             </ul>
           )}

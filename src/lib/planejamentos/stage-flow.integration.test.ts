@@ -141,11 +141,15 @@ describe("createProjectPlan", () => {
   });
 
   it("planejamento acima do teto é recusado, e nada é criado", async () => {
-    const antes = await prisma.projectPlan.count();
-    await expect(novoProjeto({ planningMinutes: 100_000 })).rejects.toThrow(
-      /planejamento/i,
+    // Conta pelo nome único: outras suítes criam projetos em paralelo, então
+    // o total geral de projetos não prova nada.
+    const name = `Acima do teto ${randomUUID()}`;
+    await expect(
+      novoProjeto({ name, planningMinutes: 100_000 }),
+    ).rejects.toThrow(/planejamento/i);
+    await expect(prisma.projectPlan.count({ where: { name } })).resolves.toBe(
+      0,
     );
-    await expect(prisma.projectPlan.count()).resolves.toBe(antes);
   });
 
   it("objetivo livre é persistido", async () => {

@@ -12,7 +12,9 @@
 import type {
   ProjectPlanStageCode,
   ProjectPlanStageStatus,
+  TaskStatus,
 } from "@prisma/client";
+import { ConflictError } from "@/lib/api-errors";
 import { PROJECT_PLAN_STAGE_TEMPLATE } from "./stages";
 
 /** Ordem canônica dos codes, derivada do próprio template. */
@@ -111,6 +113,210 @@ export const STAGE_TRANSITION_MESSAGES: Record<StageTransitionError, string> = {
   OUT_OF_ORDER:
     "Só a etapa atual pode ser concluída. Para saltar uma etapa, marque-a como dispensada primeiro.",
 };
+
+// ---------------------------------------------------------------------------
+// Retorno de etapa (Fase C2.2)
+// ---------------------------------------------------------------------------
+
+export type StageRevertError = "NO_STAGES" | "OUT_OF_ORDER" | "NO_PREVIOUS";
+
+export interface StageRevertPlan {
+  /** Etapa que volta a ficar em andamento (perde a data de conclusão). */
+  reopenCode: ProjectPlanStageCode;
+  /** Etapa atual que volta a pendente; `null` quando o projeto estava
+   *  concluído (só a última etapa concluída é reaberta). */
+  resetCode: ProjectPlanStageCode | null;
+  /** O projeto estava concluído antes do retorno. */
+  fromCompleted: boolean;
+}
+
+function isClosed(s: StageSnapshot): boolean {
+  return s.status === "DONE" || s.status === "SKIPPED";
+}
+
+/**
+ * Decide o retorno a partir da etapa que o usuário viu como ATUAL.
+ *
+ * Só volta UMA etapa: a imediatamente anterior na ordem do template. Projeto
+ * concluído (todas fechadas) reabre a última etapa concluída — é o "desfazer"
+ * de quem avançou a última etapa por engano. Pular para trás mais de uma
+ * etapa não existe: cada retorno fica registrado, com justificativa.
+ */
+export function planStageRevert(
+  stages: readonly StageSnapshot[],
+  code: ProjectPlanStageCode,
+):
+  | { ok: true; plan: StageRevertPlan }
+  | { ok: false; error: StageRevertError } {
+  if (stages.length === 0) return { ok: false, error: "NO_STAGES" };
+  const current = currentStage(stages);
+  if (!current || current.code !== code) {
+    return { ok: false, error: "OUT_OF_ORDER" };
+  }
+  const ordered = [...stages].sort(
+    (a, b) => stagePosition(a.code) - stagePosition(b.code),
+  );
+
+  if (ordered.every(isClosed)) {
+    const lastDone = [...ordered].reverse().find((s) => s.status === "DONE");
+    if (!lastDone) return { ok: false, error: "NO_PREVIOUS" };
+    return {
+      ok: true,
+      plan: { reopenCode: lastDone.code, resetCode: null, fromCompleted: true },
+    };
+  }
+
+  const idx = ordered.findIndex((s) => s.code === current.code);
+  const previous = idx > 0 ? ordered[idx - 1] : undefined;
+  if (!previous) return { ok: false, error: "NO_PREVIOUS" };
+  return {
+    ok: true,
+    plan: {
+      reopenCode: previous.code,
+      resetCode: current.code,
+      fromCompleted: false,
+    },
+  };
+}
+
+export const STAGE_REVERT_MESSAGES: Record<StageRevertError, string> = {
+  NO_STAGES: "Este projeto ainda não tem etapas. Inicialize as etapas padrão.",
+  OUT_OF_ORDER:
+    "A etapa atual mudou enquanto você olhava. Atualize a página e tente de novo.",
+  NO_PREVIOUS: "Não há etapa anterior para voltar.",
+};
+
+/** Justificativa de retorno: obrigatória e com conteúdo de verdade. */
+export const REVERT_REASON_MAX = 1000;
+
+export function normalizeRevertReason(reason: unknown): string | null {
+  if (typeof reason !== "string") return null;
+  const trimmed = reason.trim();
+  return trimmed.length >= 3 ? trimmed.slice(0, REVERT_REASON_MAX) : null;
+}
+
+/**
+ * O que os botões "Voltar" e "Próxima etapa" fariam AGORA — rótulos para a
+ * tela, derivados das MESMAS funções que o servidor usa. Serve só para
+ * exibir a pergunta de confirmação; quem decide de fato é o servidor.
+ */
+export interface StageMoves {
+  current: { code: ProjectPlanStageCode; label: string } | null;
+  advance: {
+    fromCode: ProjectPlanStageCode;
+    fromLabel: string;
+    toCode: ProjectPlanStageCode | null;
+    toLabel: string | null;
+  } | null;
+  revert: {
+    /** Etapa que a tela manda como "atual" para o servidor. */
+    stageCode: ProjectPlanStageCode;
+    fromLabel: string | null;
+    toCode: ProjectPlanStageCode;
+    toLabel: string;
+    warrantyWarning: boolean;
+  } | null;
+}
+
+export function describeStageMoves(
+  stages: readonly (Pick<StageSnapshot, "code" | "status"> & {
+    label: string;
+  })[],
+): StageMoves {
+  const snapshots: StageSnapshot[] = stages.map((s) => ({
+    code: s.code,
+    status: s.status,
+    completedAt: null,
+  }));
+  const labelOf = (code: ProjectPlanStageCode) =>
+    stages.find((s) => s.code === code)?.label ?? code;
+  const current = currentStage(snapshots);
+  if (!current) return { current: null, advance: null, revert: null };
+
+  const forward = planStageTransition(snapshots, current.code);
+  const back = planStageRevert(snapshots, current.code);
+  return {
+    current: { code: current.code, label: labelOf(current.code) },
+    advance: forward.ok
+      ? {
+          fromCode: forward.plan.completeCode,
+          fromLabel: labelOf(forward.plan.completeCode),
+          toCode: forward.plan.startCode,
+          toLabel: forward.plan.startCode
+            ? labelOf(forward.plan.startCode)
+            : null,
+        }
+      : null,
+    revert: back.ok
+      ? {
+          stageCode: current.code,
+          fromLabel: back.plan.fromCompleted ? null : labelOf(current.code),
+          toCode: back.plan.reopenCode,
+          toLabel: labelOf(back.plan.reopenCode),
+          warrantyWarning:
+            back.plan.reopenCode === "BETA" &&
+            back.plan.resetCode === "WARRANTY",
+        }
+      : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Gate da etapa (Fase C2.2)
+// ---------------------------------------------------------------------------
+
+export interface StageGateTask {
+  title: string;
+  status: TaskStatus;
+  requiredForStageCompletion: boolean;
+  /** Tarefa de chamado nunca bloqueia a etapa planejada. */
+  ticketId: string | null;
+}
+
+/**
+ * Tarefas que IMPEDEM concluir a etapa: planejadas (sem chamado), marcadas
+ * como obrigatórias, nem concluídas nem canceladas. Cancelada não bloqueia:
+ * foi tirada do escopo, não está "pendente". A query do repositório aplica
+ * exatamente este filtro; esta função é a regra testável.
+ */
+export function stageGateBlockers(
+  tasks: readonly StageGateTask[],
+  doneStatuses: readonly TaskStatus[],
+): StageGateTask[] {
+  return tasks.filter(
+    (t) =>
+      t.requiredForStageCompletion &&
+      t.ticketId === null &&
+      !doneStatuses.includes(t.status) &&
+      t.status !== "CANCELLED",
+  );
+}
+
+export interface RemainingRequiredTasks {
+  count: number;
+  titles: string[];
+}
+
+/**
+ * Avanço recusado pelo gate. É um 409 comum para quem só lê a mensagem, e
+ * carrega o detalhe estruturado para a tela listar o que falta.
+ */
+export class StageGateBlockedError extends ConflictError {
+  readonly code = "REQUIRED_TASKS_PENDING";
+  constructor(readonly remainingRequiredTasks: RemainingRequiredTasks) {
+    super(stageGateMessage(remainingRequiredTasks.count));
+    this.name = "StageGateBlockedError";
+  }
+}
+
+/** Quantos títulos devolver para a tela — o total vem sempre em `count`. */
+export const STAGE_GATE_TITLES_LIMIT = 10;
+
+export function stageGateMessage(count: number): string {
+  return count === 1
+    ? "Não é possível avançar: falta 1 tarefa obrigatória desta etapa."
+    : `Não é possível avançar: faltam ${count} tarefas obrigatórias desta etapa.`;
+}
 
 // ---------------------------------------------------------------------------
 // Garantia

@@ -17,10 +17,12 @@ import { getActiveSpace } from "@/lib/spaces/server";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getPricingSettings } from "@/lib/precifica/repository";
+import { listProjectTemplates } from "./templates-repository";
 import type { ProjectPlanDTO } from "@/lib/reunioes/types";
-import { createProjectPlan } from "./repository";
+import { createProjectPlan, listProjectStageTransitions } from "./repository";
 import { getProjectOperationalSummaries } from "./operational-summary";
 import { currentStage } from "./stage-flow";
+import { preselectedTemplateId } from "./templates";
 import type { CreateProjectWorkspaceInput } from "./validation";
 import {
   complementaryHoursView,
@@ -118,7 +120,7 @@ export async function getProjectWorkspaceDetail(
   if (!summary) return null;
 
   const scope = { projectPlanId, tenantId, space: space.id, deletedAt: null };
-  const [origin, tasks, tickets, meetings] = await Promise.all([
+  const [origin, tasks, tickets, meetings, transitions] = await Promise.all([
     // Chamado de ORIGEM, no mesmo tenant/espaço. Chamado apagado depois
     // continua aparecendo: origem é histórico, não vínculo ativo.
     prisma.projectPlan.findFirst({
@@ -142,6 +144,7 @@ export async function getProjectWorkspaceDetail(
         trackedSeconds: true,
         dueDate: true,
         projectPlanStageId: true,
+        requiredForStageCompletion: true,
         assignee: { select: { name: true } },
       },
     }),
@@ -174,6 +177,11 @@ export async function getProjectWorkspaceDetail(
         endedAt: true,
         durationSeconds: true,
       },
+    }),
+    listProjectStageTransitions({
+      projectPlanId,
+      tenantId,
+      space: space.id,
     }),
   ]);
 
@@ -227,6 +235,7 @@ export async function getProjectWorkspaceDetail(
       trackedSeconds: t.trackedSeconds,
       dueDate: t.dueDate ? t.dueDate.toISOString().slice(0, 10) : null,
       projectPlanStageId: t.projectPlanStageId,
+      requiredForStageCompletion: t.requiredForStageCompletion,
     })),
     tickets: ticketRows,
     meetings: meetings.map((m) => ({
@@ -237,6 +246,7 @@ export async function getProjectWorkspaceDetail(
       endedAt: m.endedAt ? m.endedAt.toISOString() : null,
       durationSeconds: m.durationSeconds,
     })),
+    transitions,
   };
 }
 
@@ -244,6 +254,7 @@ export async function getProjectWorkspaceDetail(
 export async function getProjectCreateOptions(): Promise<ProjectCreateOptionsDTO> {
   const space = await requireProjectWorkspaceSpace();
   const settings = await getPricingSettings(space.id);
+  const templates = await listProjectTemplates({ onlyActive: true });
   return {
     planning: {
       defaultMinutes: settings.planningDefaultMinutes,
@@ -254,6 +265,8 @@ export async function getProjectCreateOptions(): Promise<ProjectCreateOptionsDTO
       defaultMinutes: settings.betaReserveDefaultMinutes,
       presetMinutes: settings.betaReservePresetMinutes,
     },
+    templates,
+    defaultTemplateId: preselectedTemplateId(templates),
   };
 }
 
@@ -277,6 +290,25 @@ export async function createProjectFromWorkspace(
 ): Promise<ProjectPlanDTO> {
   const space = await requireProjectWorkspaceSpace();
   const tenantId = await getCurrentTenantId();
+
+  // Modelo: precisa ser DESTE tenant/espaço e estar ativo. As tarefas que
+  // valem são as que chegaram no corpo (o usuário pôde revisar) — o template
+  // não é lido de novo na criação, então editá-lo depois não muda nada aqui.
+  if (input.templateId) {
+    const template = await prisma.projectTemplate.findFirst({
+      where: {
+        id: input.templateId,
+        tenantId,
+        space: space.id,
+        deletedAt: null,
+        active: true,
+      },
+      select: { id: true },
+    });
+    if (!template) {
+      throw new NotFoundError("Modelo não encontrado neste espaço.");
+    }
+  }
 
   let origin: ProjectPlanOrigin = "MANUAL";
   if (input.ticketId) {
@@ -305,6 +337,8 @@ export async function createProjectFromWorkspace(
         planningMinutes: input.planningMinutes,
         betaReserveMinutes: input.betaReserveMinutes,
         originTicketId: input.ticketId ?? null,
+        sourceTemplateId: input.templateId ?? null,
+        tasks: input.tasks,
       },
       origin,
       actorId,

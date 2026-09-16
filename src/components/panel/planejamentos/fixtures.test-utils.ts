@@ -36,6 +36,9 @@ export function makeStages(
     doneTaskCount: 0,
     plannedTaskEstimatedMinutes: 0,
     plannedTaskTrackedSeconds: 0,
+    requiredTaskCount: 0,
+    requiredDoneCount: 0,
+    requiredOpenCount: 0,
   }));
 }
 
@@ -57,7 +60,10 @@ export function makeCard(
       code: "BETA",
       label: "Beta / Homologação",
       status: "IN_PROGRESS",
+      number: 5,
     },
+    stageCount: 7,
+    stageGate: { requiredTotal: 0, requiredDone: 0, requiredOpen: 0 },
     progress: {
       plannedTaskCount: 10,
       doneTaskCount: 8,
@@ -122,6 +128,7 @@ export function makeDetail(
     tasks: [],
     tickets: [],
     meetings: [],
+    transitions: [],
     ...overrides,
   };
 }

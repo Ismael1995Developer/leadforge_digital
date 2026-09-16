@@ -658,22 +658,22 @@ enum SocialPublicationEventType {
 // ---------- TAREFAS / KANBAN (LeadForge OS — Fase 1) ----------
 // Núcleo do "sair do ClickUp": quadro Kanban + próxima ação obrigatória.
 model Task {
-  id                         String           @id @default(cuid())
-  tenantId                   String           @default("leadforge")
-  space                      String           @default("marketing") // espaço de trabalho: marketing | solar
+  id                         String             @id @default(cuid())
+  tenantId                   String             @default("leadforge")
+  space                      String             @default("marketing") // espaço de trabalho: marketing | solar
   title                      String
   description                String?
   clientId                   String?
-  status                     TaskStatus       @default(BACKLOG)
-  priority                   Priority         @default(MEDIUM)
+  status                     TaskStatus         @default(BACKLOG)
+  priority                   Priority           @default(MEDIUM)
   dueDate                    DateTime?
   nextAction                 String? // "próxima ação obrigatória"
   nextActionAt               DateTime?
   checklist                  Json? // [{ text, done, completedById?, completedByName?, completedAt? }]
-  tags                       String[]         @default([]) // etiquetas livres (busca/filtro na Kanban)
+  tags                       String[]           @default([]) // etiquetas livres (busca/filtro na Kanban)
   estimatedMinutes           Int? // tempo estimado em minutos
-  trackedSeconds             Int              @default(0) // tempo executado acumulado em segundos
-  position                   Int              @default(0) // ordem dentro da coluna (drag-and-drop)
+  trackedSeconds             Int                @default(0) // tempo executado acumulado em segundos
+  position                   Int                @default(0) // ordem dentro da coluna (drag-and-drop)
   assigneeId                 String? // colaborador responsável pela tarefa (vínculo de usuário)
   // Quando a tarefa entrou num status "concluído" do espaço (Kanban) —
   // permite ocultar concluídas antigas (+30 dias) sem apagar nada; limpo se
@@ -684,7 +684,7 @@ model Task {
   teamRoleId                 String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
   dependsOnId                String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
   slaHours                   Int? // prazo informativo de atendimento
-  approvalType               ApprovalType     @default(NONE)
+  approvalType               ApprovalType       @default(NONE)
   contractId                 String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
   // Origem alternativa (2026-07-23): serviço avulso (proposta SEM recorrência)
   // liberado ao pagar a cobrança de 24h — não gera contrato, então a ativação
@@ -700,9 +700,9 @@ model Task {
   // profundidade pro 1:1 (junto de Ticket.taskId @unique e do advisory lock
   // em ensureTicketTask) — nunca 2 Tasks conseguem apontar pro mesmo Ticket,
   // mesmo que um bug futuro pule o lock.
-  ticketId                   String?          @unique
+  ticketId                   String?            @unique
   // ---- CRM Fase 4: tipo de atividade, follow-up e recorrência (§9-10) ----
-  type                       TaskType         @default(TASK)
+  type                       TaskType           @default(TASK)
   // Contato do CRM envolvido (ex.: quem vai ser ligado/visitado). Soft-FK,
   // mesmo padrão de dealId — uma task não trava exclusão de contato.
   contactId                  String?
@@ -771,7 +771,11 @@ model Task {
   // false de propósito — tarefa antiga nunca passa a travar etapa sozinha;
   // quem marca true é o template e a criação explícita na etapa. Tarefa de
   // chamado nunca bloqueia (o gate exige ticketId nulo).
-  requiredForStageCompletion Boolean          @default(false)
+  requiredForStageCompletion Boolean            @default(false)
+  // Complexidade de REFERÊNCIA da tarefa (Fase C2.2): copiada na criação a
+  // partir do modelo/complexidade do projeto. `estimatedMinutes` continua
+  // sendo a decisão final — este campo só registra de onde veio a sugestão.
+  complexity                 ProjectComplexity?
   // Reunião de origem desta tarefa ("Gerar ações da reunião" — Evolução
   // MyFamily), soft-FK igual às demais origens automáticas acima. Não
   // único: uma reunião pode gerar N tarefas (itens "own"/"group").
@@ -793,8 +797,8 @@ model Task {
   // do status inicial.
   startedAt                  DateTime?
   createdById                String?
-  createdAt                  DateTime         @default(now())
-  updatedAt                  DateTime         @updatedAt
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
   deletedAt                  DateTime?
 
   client        Client?            @relation(fields: [clientId], references: [id])
@@ -3832,15 +3836,24 @@ model ProjectTemplate {
 }
 
 model ProjectTemplateTask {
-  id                         String               @id @default(cuid())
-  templateId                 String
-  stageCode                  ProjectPlanStageCode
-  title                      String
-  description                String?
-  estimatedMinutes           Int                  @default(0)
-  requiredForStageCompletion Boolean              @default(true)
-  position                   Int                  @default(0)
-  createdAt                  DateTime             @default(now())
+  id               String               @id @default(cuid())
+  templateId       String
+  stageCode        ProjectPlanStageCode
+  title            String
+  description      String?
+  /// Estimativa BASE (fallback): vale quando o nível de complexidade
+  /// escolhido não tem valor próprio preenchido abaixo.
+  estimatedMinutes Int                  @default(0)
+
+  /// Sugestão por complexidade — a tabela do modelo É a fonte da sugestão,
+  /// sem fórmula nem multiplicador escondido.
+  simpleEstimatedMinutes     Int?
+  mediumEstimatedMinutes     Int?
+  highEstimatedMinutes       Int?
+  veryHighEstimatedMinutes   Int?
+  requiredForStageCompletion Boolean  @default(true)
+  position                   Int      @default(0)
+  createdAt                  DateTime @default(now())
 
   template ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
 
@@ -4288,6 +4301,11 @@ model PricingSettings {
 
   /// Horas de planejamento de um projeto novo, em minutos. Default 2h; teto 5h.
   /// Vira a estimativa da etapa PLANNING no momento da criação (snapshot).
+  /// Teto da estimativa de UMA tarefa (modelo de projeto e tarefas criadas a
+  /// partir dele). Configurável em Configurações → Precificação → Operação:
+  /// 40h é só o default de fábrica.
+  taskEstimateMaxMinutes Int @default(2400)
+
   planningDefaultMinutes Int   @default(120)
   planningMaxMinutes     Int   @default(300)
   planningPresetMinutes  Int[] @default([120, 180, 240, 300])

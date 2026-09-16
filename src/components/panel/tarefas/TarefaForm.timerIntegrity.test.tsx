@@ -84,6 +84,7 @@ function makeInitial(overrides: Partial<TaskDTO> = {}): TaskDTO {
     projectPlanId: null,
     projectPlanStageId: null,
     requiredForStageCompletion: false,
+    complexity: null,
     meetingId: null,
     workContext: null,
     ...overrides,

@@ -80,7 +80,7 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
       iconColor: "text-emerald-300",
       title: "Projetos — Modelos",
       description:
-        "Modelos de projeto deste espaço: tarefas padrão por etapa, com estimativa e marcação de obrigatória. Servem só para CRIAR — o projeto recebe uma cópia, então mudar o modelo depois não altera projeto já criado.",
+        "Modelos de projeto deste espaço: tarefas padrão por etapa, com tempo por complexidade e marcação de obrigatória. Servem só para CRIAR — o projeto recebe uma cópia, então mudar o modelo depois não altera projeto já criado.",
       visible: space.showProjectWorkspace,
       render: () => <ProjectTemplatesSettings />,
     },

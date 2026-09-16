@@ -11,10 +11,15 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { NotFoundError } from "@/lib/api";
+import { BadRequestError, NotFoundError } from "@/lib/api";
+import { getPricingSettings } from "@/lib/precifica/repository";
 import { logInfo } from "@/lib/observability/logger";
 import { getCurrentTenantId } from "@/lib/tenant/context";
-import type { ProjectTemplateDTO, TemplateTaskInput } from "./templates";
+import {
+  assertEstimateWithinLimit,
+  type ProjectTemplateDTO,
+  type TemplateItemInput,
+} from "./templates";
 import { requireProjectWorkspaceSpace } from "./workspace-repository";
 
 type TemplateRow = Prisma.ProjectTemplateGetPayload<{
@@ -30,6 +35,10 @@ function toDTO(row: TemplateRow): ProjectTemplateDTO {
       title: t.title,
       description: t.description,
       estimatedMinutes: t.estimatedMinutes,
+      simpleEstimatedMinutes: t.simpleEstimatedMinutes,
+      mediumEstimatedMinutes: t.mediumEstimatedMinutes,
+      highEstimatedMinutes: t.highEstimatedMinutes,
+      veryHighEstimatedMinutes: t.veryHighEstimatedMinutes,
       requiredForStageCompletion: t.requiredForStageCompletion,
       position: t.position,
     }));
@@ -67,7 +76,7 @@ export interface ProjectTemplateInput {
   complexity?: ProjectTemplateDTO["complexity"];
   active: boolean;
   isDefault: boolean;
-  tasks: TemplateTaskInput[];
+  tasks: TemplateItemInput[];
 }
 
 export async function listProjectTemplates(options?: {
@@ -87,6 +96,15 @@ export async function listProjectTemplates(options?: {
   return rows.map(toDTO);
 }
 
+/** Limites configurados que a tela de modelos precisa mostrar. */
+export async function projectTemplateLimits(): Promise<{
+  taskEstimateMaxMinutes: number;
+}> {
+  const space = await requireProjectWorkspaceSpace();
+  const { taskEstimateMaxMinutes } = await getPricingSettings(space.id);
+  return { taskEstimateMaxMinutes };
+}
+
 export async function getProjectTemplate(
   id: string,
 ): Promise<ProjectTemplateDTO | null> {
@@ -98,7 +116,7 @@ export async function getProjectTemplate(
   return row ? toDTO(row) : null;
 }
 
-function taskData(tasks: readonly TemplateTaskInput[]) {
+function taskData(tasks: readonly TemplateItemInput[]) {
   // Posição por etapa, na ordem em que chegaram.
   const byStage = new Map<string, number>();
   return tasks.map((t) => {
@@ -109,10 +127,42 @@ function taskData(tasks: readonly TemplateTaskInput[]) {
       title: t.title,
       description: t.description ?? null,
       estimatedMinutes: t.estimatedMinutes,
+      simpleEstimatedMinutes: t.simpleEstimatedMinutes ?? null,
+      mediumEstimatedMinutes: t.mediumEstimatedMinutes ?? null,
+      highEstimatedMinutes: t.highEstimatedMinutes ?? null,
+      veryHighEstimatedMinutes: t.veryHighEstimatedMinutes ?? null,
       requiredForStageCompletion: t.requiredForStageCompletion,
       position,
     };
   });
+}
+
+/**
+ * Teto de tempo por tarefa — vem da configuração do espaço, não de um número
+ * solto no código. Vale para a estimativa base e para cada nível da tabela.
+ */
+async function assertTemplateEstimates(
+  tasks: readonly TemplateItemInput[],
+  space: string,
+): Promise<void> {
+  if (tasks.length === 0) return;
+  const { taskEstimateMaxMinutes } = await getPricingSettings(space);
+  for (const t of tasks) {
+    for (const minutes of [
+      t.estimatedMinutes,
+      t.simpleEstimatedMinutes,
+      t.mediumEstimatedMinutes,
+      t.highEstimatedMinutes,
+      t.veryHighEstimatedMinutes,
+    ]) {
+      const erro = assertEstimateWithinLimit(
+        minutes,
+        taskEstimateMaxMinutes,
+        t.title,
+      );
+      if (erro) throw new BadRequestError(erro);
+    }
+  }
 }
 
 export async function createProjectTemplate(
@@ -120,6 +170,7 @@ export async function createProjectTemplate(
   actorId?: string,
 ): Promise<ProjectTemplateDTO> {
   const { tenantId, space } = await scope();
+  await assertTemplateEstimates(input.tasks, space);
   const row = await prisma.$transaction(async (tx) => {
     await lockTemplates(tx, tenantId, space);
     if (input.isDefault) {
@@ -165,6 +216,7 @@ export async function updateProjectTemplate(
   actorId?: string,
 ): Promise<ProjectTemplateDTO> {
   const { tenantId, space } = await scope();
+  await assertTemplateEstimates(input.tasks, space);
   const row = await prisma.$transaction(async (tx) => {
     await lockTemplates(tx, tenantId, space);
     const existing = await tx.projectTemplate.findFirst({

@@ -265,6 +265,7 @@ export async function getProjectCreateOptions(): Promise<ProjectCreateOptionsDTO
       defaultMinutes: settings.betaReserveDefaultMinutes,
       presetMinutes: settings.betaReservePresetMinutes,
     },
+    taskEstimateMaxMinutes: settings.taskEstimateMaxMinutes,
     templates,
     defaultTemplateId: preselectedTemplateId(templates),
   };

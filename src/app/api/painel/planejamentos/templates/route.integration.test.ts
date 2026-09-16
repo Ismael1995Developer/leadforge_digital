@@ -168,6 +168,69 @@ describe("rotas de modelos de projeto", () => {
     });
   });
 
+  it("a tabela de tempos por complexidade vai e volta inteira", async () => {
+    sessao(ADMIN);
+    const res = await post(
+      body({
+        complexity: "MEDIUM",
+        tasks: [
+          {
+            stageCode: "DEVELOPMENT",
+            title: "Criar integração",
+            estimatedMinutes: 480,
+            simpleEstimatedMinutes: 480,
+            mediumEstimatedMinutes: 960,
+            highEstimatedMinutes: 1920,
+            requiredForStageCompletion: true,
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(201);
+    const { template } = await res.json();
+    templateIds.push(template.id);
+    expect(template.complexity).toBe("MEDIUM");
+    expect(template.tasks[0]).toMatchObject({
+      simpleEstimatedMinutes: 480,
+      mediumEstimatedMinutes: 960,
+      highEstimatedMinutes: 1920,
+      veryHighEstimatedMinutes: null,
+    });
+
+    // A listagem entrega o teto configurado junto: a tela não adivinha limite.
+    const listed = await (await list(new NextRequest(url))).json();
+    expect(listed.taskEstimateMaxMinutes).toBeGreaterThan(0);
+  });
+
+  it("item sem tempo nenhum, tempo fracionado ou acima do teto: 400", async () => {
+    sessao(ADMIN);
+    const item = (extra: Record<string, unknown>) => ({
+      stageCode: "DEVELOPMENT",
+      title: "Criar integração",
+      estimatedMinutes: 0,
+      requiredForStageCompletion: true,
+      ...extra,
+    });
+    // Nem padrão, nem complexidade: não há sugestão possível.
+    expect((await post(body({ tasks: [item({})] }))).status).toBe(400);
+    expect(
+      (await post(body({ tasks: [item({ simpleEstimatedMinutes: 90.5 })] })))
+        .status,
+    ).toBe(400);
+    const { taskEstimateMaxMinutes } = await (
+      await list(new NextRequest(url))
+    ).json();
+    expect(
+      (
+        await post(
+          body({
+            tasks: [item({ highEstimatedMinutes: taskEstimateMaxMinutes + 1 })],
+          }),
+        )
+      ).status,
+    ).toBe(400);
+  });
+
   it("modelo de outro espaço: 404 na edição", async () => {
     const alheio = await prisma.projectTemplate.create({
       data: { tenantId: TENANT, space: "marketing", name: "Alheio" },

@@ -6,6 +6,9 @@
  * Modelo é do tenant + espaço ativo e serve só para CRIAR projeto: editar um
  * modelo NÃO mexe em projeto já criado (o projeto copiou as tarefas). Salvar
  * substitui a lista de itens inteira, como o servidor faz.
+ *
+ * Cada item guarda a TABELA de tempos por complexidade — é dela que sai a
+ * sugestão na criação do projeto, sem fórmula nem multiplicador.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -17,11 +20,11 @@ import {
 } from "@/lib/planejamentos/complexity";
 import type {
   ProjectTemplateDTO,
-  TemplateTaskInput,
+  TemplateItemInput,
 } from "@/lib/planejamentos/templates";
-import { instanceTasksFromTemplate } from "@/lib/planejamentos/templates";
+import { templateItemsFromTemplate } from "@/lib/planejamentos/templates";
 import { formatMinutes } from "@/lib/tickets/triage";
-import { NovoProjetoTarefas } from "@/components/panel/planejamentos/NovoProjetoTarefas";
+import { ModeloTarefas } from "@/components/panel/planejamentos/ModeloTarefas";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none";
@@ -34,7 +37,7 @@ interface FormState {
   complexity: ProjectComplexity | "";
   active: boolean;
   isDefault: boolean;
-  tasks: TemplateTaskInput[];
+  tasks: TemplateItemInput[];
 }
 
 const EMPTY: FormState = {
@@ -49,6 +52,7 @@ const EMPTY: FormState = {
 
 export function ProjectTemplatesSettings() {
   const [templates, setTemplates] = useState<ProjectTemplateDTO[] | null>(null);
+  const [maxMinutes, setMaxMinutes] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
@@ -64,6 +68,7 @@ export function ProjectTemplatesSettings() {
           return;
         }
         setTemplates(j.templates);
+        setMaxMinutes(j.taskEstimateMaxMinutes ?? null);
       })
       .catch(() => setLoadError("Sem resposta do servidor."));
   }, []);
@@ -93,6 +98,10 @@ export function ProjectTemplatesSettings() {
               title: t.title.trim(),
               ...(t.description ? { description: t.description } : {}),
               estimatedMinutes: t.estimatedMinutes,
+              simpleEstimatedMinutes: t.simpleEstimatedMinutes ?? null,
+              mediumEstimatedMinutes: t.mediumEstimatedMinutes ?? null,
+              highEstimatedMinutes: t.highEstimatedMinutes ?? null,
+              veryHighEstimatedMinutes: t.veryHighEstimatedMinutes ?? null,
               requiredForStageCompletion: t.requiredForStageCompletion,
             })),
           }),
@@ -124,10 +133,25 @@ export function ProjectTemplatesSettings() {
     }
   }
 
+  const limite = maxMinutes ?? Infinity;
   const canSave =
     form !== null &&
     form.name.trim().length >= 2 &&
-    form.tasks.every((t) => t.title.trim().length >= 2) &&
+    form.tasks.every((t) => {
+      const tempos = [
+        t.estimatedMinutes,
+        t.simpleEstimatedMinutes,
+        t.mediumEstimatedMinutes,
+        t.highEstimatedMinutes,
+        t.veryHighEstimatedMinutes,
+      ];
+      return (
+        t.title.trim().length >= 2 &&
+        // Ao menos um tempo, e nenhum acima do teto configurado.
+        tempos.some((m) => (m ?? 0) > 0) &&
+        tempos.every((m) => (m ?? 0) <= limite)
+      );
+    }) &&
     !saving;
 
   return (
@@ -204,7 +228,7 @@ export function ProjectTemplatesSettings() {
                           complexity: t.complexity ?? "",
                           active: t.active,
                           isDefault: t.isDefault,
-                          tasks: instanceTasksFromTemplate(t),
+                          tasks: templateItemsFromTemplate(t),
                         })
                       }
                       className="rounded-md p-2 text-navy-100/60 hover:bg-white/5 hover:text-white"
@@ -310,9 +334,10 @@ export function ProjectTemplatesSettings() {
             <h3 className="mb-2 text-sm font-semibold text-white">
               Tarefas por etapa
             </h3>
-            <NovoProjetoTarefas
+            <ModeloTarefas
               tasks={form.tasks}
               onChange={(tasks) => setForm({ ...form, tasks })}
+              maxMinutes={maxMinutes ?? 0}
             />
           </div>
 

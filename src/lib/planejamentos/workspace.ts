@@ -507,6 +507,8 @@ export interface ProjectCreateOptionsDTO {
     presetMinutes: number[];
   };
   betaReserve: { defaultMinutes: number; presetMinutes: number[] };
+  /** Teto configurado da estimativa de UMA tarefa (minutos). */
+  taskEstimateMaxMinutes: number;
   /** Modelos ATIVOS do espaço (C2.2) — servem só para criar. */
   templates: ProjectTemplateDTO[];
   /** Pré-selecionado: o padrão, ou o único ativo. */

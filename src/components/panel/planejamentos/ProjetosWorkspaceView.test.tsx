@@ -46,13 +46,13 @@ afterEach(() => {
 describe("ProjetosWorkspaceView", () => {
   it("mostra skeleton enquanto carrega", () => {
     fetchMock.mockReturnValue(new Promise(() => {}));
-    render(<ProjetosWorkspaceView isAdmin />);
+    render(<ProjetosWorkspaceView isAdmin label="Projetos" />);
     expect(screen.getAllByTestId("projeto-skeleton").length).toBeGreaterThan(0);
   });
 
   it("erro com retry — nunca tela branca", async () => {
     fetchMock.mockReturnValueOnce(respond({ error: "Falhou" }, false, 500));
-    render(<ProjetosWorkspaceView isAdmin />);
+    render(<ProjetosWorkspaceView isAdmin label="Projetos" />);
     expect(await screen.findByText("Falhou")).toBeVisible();
 
     fetchMock.mockReturnValueOnce(
@@ -70,7 +70,7 @@ describe("ProjetosWorkspaceView", () => {
         projects: [],
       }),
     );
-    render(<ProjetosWorkspaceView isAdmin />);
+    render(<ProjetosWorkspaceView isAdmin label="Projetos" />);
     expect(await screen.findByText("Nenhum projeto criado.")).toBeVisible();
     expect(
       screen.getAllByRole("button", { name: /Novo projeto/ }).length,
@@ -81,7 +81,7 @@ describe("ProjetosWorkspaceView", () => {
     fetchMock.mockReturnValue(
       respond({ filter: "ALL", counts: COUNTS, projects: [makeCard()] }),
     );
-    render(<ProjetosWorkspaceView isAdmin={false} />);
+    render(<ProjetosWorkspaceView isAdmin={false} label="Projetos" />);
     await screen.findByText("Integração B2B/B2C");
     expect(screen.queryByRole("button", { name: /Novo projeto/ })).toBeNull();
   });
@@ -90,7 +90,7 @@ describe("ProjetosWorkspaceView", () => {
     fetchMock.mockReturnValue(
       respond({ filter: "ALL", counts: COUNTS, projects: [makeCard()] }),
     );
-    render(<ProjetosWorkspaceView isAdmin />);
+    render(<ProjetosWorkspaceView isAdmin label="Projetos" />);
     await screen.findByText("Integração B2B/B2C");
     expect(screen.getByText("80%")).toBeVisible();
     expect(screen.getByText("31h / 42h")).toBeVisible();
@@ -111,7 +111,7 @@ describe("ProjetosWorkspaceView", () => {
     fetchMock.mockReturnValue(
       respond({ filter: "ALL", counts: COUNTS, projects: [makeCard()] }),
     );
-    render(<ProjetosWorkspaceView isAdmin />);
+    render(<ProjetosWorkspaceView isAdmin label="Projetos" />);
     await screen.findByText("Integração B2B/B2C");
     const antes = fetchMock.mock.calls.length;
 
@@ -129,7 +129,7 @@ describe("ProjetosWorkspaceView", () => {
     fetchMock.mockReturnValue(
       respond({ filter: "ALL", counts: COUNTS, projects: [makeCard()] }),
     );
-    render(<ProjetosWorkspaceView isAdmin />);
+    render(<ProjetosWorkspaceView isAdmin label="Projetos" />);
     await screen.findByText("Integração B2B/B2C");
 
     fireEvent.click(screen.getByRole("tab", { name: /Beta/ }));

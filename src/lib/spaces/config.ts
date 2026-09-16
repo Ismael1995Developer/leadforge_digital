@@ -155,6 +155,13 @@ export interface SpaceConfig {
     board: string;
     /** Aba Financeiro — default "Financeiro" quando ausente. */
     finance?: string;
+    /**
+     * Aba da área de Projetos (ProjectPlan) — default "Projetos" quando
+     * ausente (ex.: "Desenvolvimento" no Ultratech Sistemas). É só RÓTULO:
+     * a feature, a rota (/dashboard/planejamentos), os models e as APIs são
+     * os mesmos em todo espaço que a tenha ligada.
+     */
+    projects?: string;
     /** Aba Ferramentas — default "Ferramentas" quando ausente (ex.:
      *  "Assinaturas" no espaço Particular). */
     tools?: string;
@@ -245,6 +252,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showProfitDistribution: true,
     showAutomations: false,
     showProjects: true,
+    showProjectWorkspace: true,
     showJourney: true,
     showFiles: true,
     showMeetings: true,
@@ -256,7 +264,10 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       "poder público",
       "outro",
     ],
-    nav: { home: "Meu Dia", board: "Projetos" },
+    // "Desenvolvimento" é a MESMA área de Projetos do MyFamily (mesma rota,
+    // mesmos models) — só o rótulo muda. `board` aqui continua sendo o
+    // Kanban de engenharia solar (/dashboard/projetos), outro domínio.
+    nav: { home: "Meu Dia", board: "Projetos", projects: "Desenvolvimento" },
     board: {
       columns: [
         { status: "SOLAR_LEAD", label: "Lead" },
@@ -453,6 +464,15 @@ export function spaceForTicketsVanityPath(pathname: string): SpaceId | null {
   // configurado como "/" sequestraria a home do site inteiro.
   if (!normalized) return null;
   return TICKETS_VANITY_PATHS[normalized]?.space ?? null;
+}
+
+/**
+ * Rótulo da área de Projetos neste espaço — "Projetos" por padrão. Existe
+ * para que nenhuma tela precise perguntar QUAL espaço está ativo: espaço é
+ * contexto, a feature é da plataforma, e a diferença é só este texto.
+ */
+export function projectsLabel(space: SpaceConfig): string {
+  return space.nav.projects ?? "Projetos";
 }
 
 /** Caminho público do formulário deste espaço: o comercial quando existe,

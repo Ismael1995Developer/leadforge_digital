@@ -212,10 +212,40 @@ describe("CRUD de modelos", () => {
     expect(await prisma.projectTemplate.count({ where: { id: t.id } })).toBe(1);
   });
 
+  it("espaços com a MESMA área não compartilham modelo (MyFamily × Ultratech)", async () => {
+    // C2.3: Ultratech Sistemas passou a ter a área (com o rótulo
+    // "Desenvolvimento"), então o isolamento por espaço deixou de ser
+    // teórico — dá para ligar o espaço ativo no outro e conferir.
+    espaco(SPACE);
+    const doMyFamily = await modelo();
+    espaco("solar");
+    const doUltratech = await modelo();
+
+    const listaUltratech = await listProjectTemplates();
+    expect(listaUltratech.map((t) => t.id)).toContain(doUltratech.id);
+    expect(listaUltratech.map((t) => t.id)).not.toContain(doMyFamily.id);
+    expect(await getProjectTemplate(doMyFamily.id)).toBeNull();
+
+    espaco(SPACE);
+    const listaMyFamily = await listProjectTemplates();
+    expect(listaMyFamily.map((t) => t.id)).toContain(doMyFamily.id);
+    expect(listaMyFamily.map((t) => t.id)).not.toContain(doUltratech.id);
+    expect(await getProjectTemplate(doUltratech.id)).toBeNull();
+    await expect(
+      updateProjectTemplate(doUltratech.id, {
+        name: "Sequestrado",
+        description: null,
+        active: true,
+        isDefault: false,
+        tasks: [],
+      }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
   it("modelo é do tenant + espaço: o de outro espaço não é visto nem editado", async () => {
     espaco(SPACE);
-    // Criado direto no banco em OUTRO espaço (a área Projetos só existe no
-    // MyFamily, então não dá para trocar o espaço ativo e repetir a leitura).
+    // Criado direto no banco em OUTRO espaço (marketing não tem a área, então
+    // não dá para trocar o espaço ativo e repetir a leitura por lá).
     const alheio = await prisma.projectTemplate.create({
       data: {
         tenantId: TENANT,

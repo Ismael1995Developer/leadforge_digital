@@ -39,6 +39,7 @@ import { NotificationBell } from "@/components/panel/notificacoes/NotificationBe
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useWhatsApp } from "@/components/panel/whatsapp/WhatsAppProvider";
 import {
+  projectsLabel,
   SPACE_OPTIONS,
   type SpaceConfig,
   type SpaceOption,
@@ -249,10 +250,11 @@ export function PanelShell({
       show: Boolean(space.showJourney),
     },
     {
-      // Projetos de ProjectPlan (MyFamily) — rota própria: /dashboard/projetos
-      // é o Kanban de engenharia solar (`showProjects`), outro domínio.
+      // Área de Projetos (ProjectPlan) — rota própria: /dashboard/projetos
+      // é o Kanban de engenharia solar (`showProjects`), outro domínio. O
+      // rótulo vem do espaço ("Desenvolvimento" no Ultratech Sistemas).
       href: "/dashboard/planejamentos",
-      label: "Projetos",
+      label: projectsLabel(space),
       icon: FolderKanban,
       show: Boolean(space.showProjectWorkspace),
     },

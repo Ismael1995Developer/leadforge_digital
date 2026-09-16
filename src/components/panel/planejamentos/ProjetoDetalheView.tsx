@@ -15,7 +15,7 @@ import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { PanelPage } from "@/components/panel/PanelPage";
 import { Modal } from "@/components/panel/Modal";
 import { TarefaForm } from "@/components/panel/tarefas/TarefaForm";
-import type { SpaceConfig } from "@/lib/spaces/config";
+import { projectsLabel, type SpaceConfig } from "@/lib/spaces/config";
 import type { ProjectWorkspaceDetailDTO } from "@/lib/planejamentos/workspace";
 import { fmtDuration } from "@/lib/tarefas/time";
 import {
@@ -247,7 +247,7 @@ export function ProjetoDetalheView({
           className="inline-flex items-center gap-1 text-xs text-navy-100/60 hover:text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-          Projetos
+          {projectsLabel(space)}
         </Link>
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4">
           <p className="text-sm text-red-300">
@@ -292,7 +292,7 @@ export function ProjetoDetalheView({
         className="inline-flex items-center gap-1 text-xs text-navy-100/60 hover:text-white"
       >
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-        Projetos
+        {projectsLabel(space)}
       </Link>
 
       <header className="rounded-xl border border-white/10 bg-white/5 p-4">

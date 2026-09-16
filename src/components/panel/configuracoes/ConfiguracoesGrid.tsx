@@ -27,7 +27,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import type { SpaceConfig } from "@/lib/spaces/config";
+import { projectsLabel, type SpaceConfig } from "@/lib/spaces/config";
 import { PrecificaSettings } from "./precifica/PrecificaSettings";
 import { HistoricoVersoesSettings } from "./HistoricoVersoesSettings";
 import { HistoricoPrecosSettings } from "./HistoricoPrecosSettings";
@@ -78,7 +78,7 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
       key: "projetos-modelos",
       icon: FolderKanban,
       iconColor: "text-emerald-300",
-      title: "Projetos — Modelos",
+      title: `${projectsLabel(space)} — Modelos`,
       description:
         "Modelos de projeto deste espaço: tarefas padrão por etapa, com tempo por complexidade e marcação de obrigatória. Servem só para CRIAR — o projeto recebe uma cópia, então mudar o modelo depois não altera projeto já criado.",
       visible: space.showProjectWorkspace,

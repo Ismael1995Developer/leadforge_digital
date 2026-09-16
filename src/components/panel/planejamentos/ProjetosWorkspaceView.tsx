@@ -28,7 +28,14 @@ import { ProjetosLista } from "./ProjetosLista";
 type ViewMode = "kanban" | "lista";
 const VIEW_STORAGE_KEY = "lf:projetos:view";
 
-export function ProjetosWorkspaceView({ isAdmin }: { isAdmin: boolean }) {
+export function ProjetosWorkspaceView({
+  isAdmin,
+  label,
+}: {
+  isAdmin: boolean;
+  /** Rótulo da área neste espaço (`projectsLabel`) — a feature é a mesma. */
+  label: string;
+}) {
   const router = useRouter();
   const [filter, setFilter] = useState<ProjectStageFilter>("ALL");
   const [view, setView] = useState<ViewMode>("kanban");
@@ -91,7 +98,7 @@ export function ProjetosWorkspaceView({ isAdmin }: { isAdmin: boolean }) {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <FolderKanban className="h-5 w-5 text-emerald-300" aria-hidden />
-          <h1 className="text-lg font-bold text-white">Projetos</h1>
+          <h1 className="text-lg font-bold text-white">{label}</h1>
         </div>
         <div className="flex items-center gap-2">
           <div

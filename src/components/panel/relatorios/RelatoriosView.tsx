@@ -26,7 +26,7 @@ import {
 } from "./ReportFiltersBar";
 import { periodLabel } from "@/lib/relatorios/period";
 import type { ReportKind } from "@/lib/relatorios/validation";
-import type { SpaceConfig } from "@/lib/spaces/config";
+import { projectsLabel, type SpaceConfig } from "@/lib/spaces/config";
 import type { UserDTO } from "@/lib/usuarios/types";
 
 interface RelatoriosViewProps {
@@ -53,7 +53,11 @@ function tabsFor(space: SpaceConfig): TabDef[] {
     { id: "tarefas", label: "Tarefas", icon: ListChecks },
   ];
   if (space.showProjectWorkspace) {
-    tabs.push({ id: "projetos", label: "Projetos", icon: FolderKanban });
+    tabs.push({
+      id: "projetos",
+      label: projectsLabel(space),
+      icon: FolderKanban,
+    });
   } else {
     tabs.push({
       id: "planejamentos",

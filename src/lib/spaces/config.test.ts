@@ -1,5 +1,6 @@
+import { readdirSync, readFileSync } from "fs";
 import { describe, it, expect } from "vitest";
-import { getSpace } from "./config";
+import { getSpace, projectsLabel } from "./config";
 
 /**
  * Solar (showMeetings: true) recebe reuniões canceláveis como qualquer outro
@@ -36,5 +37,48 @@ describe("SPACES.solar — inactiveStatuses reconhece CANCELLED (Task-âncora de
       "SOLAR_DONE",
     ]);
     expect(statuses).not.toContain("CANCELLED");
+  });
+});
+
+/**
+ * C2.3 — a área de Projetos é UMA feature da plataforma; o espaço só escolhe
+ * o rótulo. Ultratech Sistemas mostra "Desenvolvimento", MyFamily mostra
+ * "Projetos", e os dois passam pela mesma rota, models e APIs.
+ */
+describe("rótulo da área de Projetos por espaço", () => {
+  it("MyFamily continua 'Projetos' (default de quem não configura)", () => {
+    const space = getSpace("myfamily");
+    expect(space.nav.projects).toBeUndefined();
+    expect(projectsLabel(space)).toBe("Projetos");
+  });
+
+  it("Ultratech Sistemas mostra 'Desenvolvimento' — sem renomear o espaço", () => {
+    const space = getSpace("solar");
+    expect(space.name).toBe("Ultratech Sistemas");
+    expect(projectsLabel(space)).toBe("Desenvolvimento");
+  });
+
+  it("é a MESMA feature nos dois: mesma flag, nada de módulo paralelo", () => {
+    expect(getSpace("myfamily").showProjectWorkspace).toBe(true);
+    expect(getSpace("solar").showProjectWorkspace).toBe(true);
+  });
+
+  it("espaço sem a área não ganha rótulo nenhum", () => {
+    expect(getSpace("marketing").showProjectWorkspace).toBeFalsy();
+    expect(projectsLabel(getSpace("marketing"))).toBe("Projetos");
+  });
+
+  it("rótulo é só texto: nenhuma rota ou model paralelo por espaço", () => {
+    const schema = readFileSync("prisma/schema.prisma", "utf8");
+    // Um "UltratechProject"/"DevelopmentProject" seria o fork que o C2.3
+    // proíbe — a área continua em ProjectPlan/ProjectTemplate.
+    expect(schema).not.toMatch(/model\s+(Ultratech|Development)\w*/);
+    expect(schema).toMatch(/model\s+ProjectPlan\b/);
+
+    const rotas = readdirSync("src/app/(panel)/dashboard");
+    expect(rotas.filter((d) => /desenvolvimento|development/i.test(d))).toEqual(
+      [],
+    );
+    expect(rotas).toContain("planejamentos");
   });
 });

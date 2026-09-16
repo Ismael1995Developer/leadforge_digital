@@ -17,8 +17,8 @@
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import type { ProjectPlanStageCode } from "@prisma/client";
 import {
-  PROJECT_COMPLEXITIES,
   PROJECT_COMPLEXITY_LABELS,
+  PROJECT_COMPLEXITY_OPTIONS,
   type ProjectComplexity,
 } from "@/lib/planejamentos/complexity";
 import { PROJECT_PLAN_STAGE_TEMPLATE } from "@/lib/planejamentos/stages";
@@ -203,7 +203,7 @@ export function NovoProjetoTarefas({
                         }
                       >
                         <option value="">Do projeto</option>
-                        {PROJECT_COMPLEXITIES.map((c) => (
+                        {PROJECT_COMPLEXITY_OPTIONS.map((c) => (
                           <option key={c} value={c}>
                             {PROJECT_COMPLEXITY_LABELS[c]}
                           </option>

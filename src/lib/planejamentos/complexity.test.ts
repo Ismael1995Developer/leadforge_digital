@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { PROJECT_DURATION_PRESETS } from "@/components/ui/DateShortcuts";
 import {
+  DEFAULT_PROJECT_COMPLEXITY,
   PROJECT_COMPLEXITIES,
   PROJECT_COMPLEXITY_LABELS,
+  PROJECT_COMPLEXITY_OPTIONS,
   PROJECT_COMPLEXITY_SUGGESTIONS,
 } from "./complexity";
 
@@ -21,9 +23,9 @@ describe("PROJECT_COMPLEXITY_SUGGESTIONS — mapeamento fixo, sem IA", () => {
     expect(s.durationPreset.label).toBe("15 dias");
   });
 
-  it("HIGH → Alta, 60h (3600min), preset '1 mês'", () => {
+  it("HIGH → Complexa, 60h (3600min), preset '1 mês'", () => {
     const s = PROJECT_COMPLEXITY_SUGGESTIONS.HIGH;
-    expect(s.label).toBe("Alta");
+    expect(s.label).toBe("Complexa");
     expect(s.plannedEstimatedMinutes).toBe(3600);
     expect(s.durationPreset.label).toBe("1 mês");
   });
@@ -53,5 +55,30 @@ describe("PROJECT_COMPLEXITY_SUGGESTIONS — mapeamento fixo, sem IA", () => {
       expect(typeof PROJECT_COMPLEXITY_LABELS[complexity]).toBe("string");
       expect(PROJECT_COMPLEXITY_LABELS[complexity].length).toBeGreaterThan(0);
     }
+  });
+});
+
+/**
+ * C2.3 — os formulários oferecem três níveis (Simples, Média, Complexa).
+ * `VERY_HIGH` continua existindo no banco para não invalidar projeto antigo,
+ * mas saiu da escolha.
+ */
+describe("níveis oferecidos nos formulários", () => {
+  it("são exatamente Simples, Média e Complexa", () => {
+    expect(PROJECT_COMPLEXITY_OPTIONS).toEqual(["SIMPLE", "MEDIUM", "HIGH"]);
+    expect(
+      PROJECT_COMPLEXITY_OPTIONS.map((c) => PROJECT_COMPLEXITY_LABELS[c]),
+    ).toEqual(["Simples", "Média", "Complexa"]);
+  });
+
+  it("VERY_HIGH sai da escolha mas continua com rótulo (dado legado)", () => {
+    expect(PROJECT_COMPLEXITY_OPTIONS).not.toContain("VERY_HIGH");
+    expect(PROJECT_COMPLEXITIES).toContain("VERY_HIGH");
+    expect(PROJECT_COMPLEXITY_LABELS.VERY_HIGH).toBe("Muito alta");
+  });
+
+  it("o padrão do modelo novo é Média", () => {
+    expect(DEFAULT_PROJECT_COMPLEXITY).toBe("MEDIUM");
+    expect(PROJECT_COMPLEXITY_OPTIONS).toContain(DEFAULT_PROJECT_COMPLEXITY);
   });
 });

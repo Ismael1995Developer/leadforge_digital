@@ -15,8 +15,15 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import type { ProjectPlanStageCode } from "@prisma/client";
+import {
+  PROJECT_COMPLEXITY_LABELS,
+  PROJECT_COMPLEXITY_OPTIONS,
+} from "@/lib/planejamentos/complexity";
 import { PROJECT_PLAN_STAGE_TEMPLATE } from "@/lib/planejamentos/stages";
-import type { TemplateItemInput } from "@/lib/planejamentos/templates";
+import {
+  COMPLEXITY_ESTIMATE_FIELD,
+  type TemplateItemInput,
+} from "@/lib/planejamentos/templates";
 import { formatMinutes } from "@/lib/tickets/triage";
 
 const inputCls =
@@ -31,12 +38,16 @@ type TierField = Exclude<
   "estimatedMinutes" | undefined
 >;
 
-const TIERS: { field: TierField; label: string }[] = [
-  { field: "simpleEstimatedMinutes", label: "Simples" },
-  { field: "mediumEstimatedMinutes", label: "Média" },
-  { field: "highEstimatedMinutes", label: "Alta" },
-  { field: "veryHighEstimatedMinutes", label: "Muito alta" },
-];
+/**
+ * As colunas de tempo do editor, na ordem. Espelham
+ * `PROJECT_COMPLEXITY_OPTIONS`: `veryHighEstimatedMinutes` continua no banco
+ * (modelo antigo não perde o valor) mas saiu do formulário junto com o nível.
+ */
+const TIERS: { field: TierField; label: string }[] =
+  PROJECT_COMPLEXITY_OPTIONS.map((c) => ({
+    field: COMPLEXITY_ESTIMATE_FIELD[c] as TierField,
+    label: PROJECT_COMPLEXITY_LABELS[c],
+  }));
 
 function hoursValue(minutes: number | null | undefined): string {
   if (!minutes) return "";
@@ -162,7 +173,7 @@ export function ModeloTarefas({
                           <Trash2 className="h-4 w-4" aria-hidden />
                         </button>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <label className="text-[11px] text-navy-100/50">
                           Padrão (h)
                           <input

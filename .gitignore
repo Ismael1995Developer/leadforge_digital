@@ -87,3 +87,6 @@ next-env.d.ts
 
 # Resultados e cache da orquestração local (não versionar material do código)
 /.agent-cache/
+
+# Dumps locais do banco (dados reais — nunca versionar)
+/.backups/

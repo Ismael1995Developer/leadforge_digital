@@ -25,6 +25,7 @@ import {
 
 export type { ProjectComplexity };
 
+/** Todos os níveis que existem no banco — inclui o legado `VERY_HIGH`. */
 export const PROJECT_COMPLEXITIES: ProjectComplexity[] = [
   "SIMPLE",
   "MEDIUM",
@@ -32,10 +33,25 @@ export const PROJECT_COMPLEXITIES: ProjectComplexity[] = [
   "VERY_HIGH",
 ];
 
+/**
+ * Níveis OFERECIDOS nos formulários: Simples, Média e Complexa. `VERY_HIGH`
+ * fica de fora — continua válido no banco (projeto antigo não perde o que
+ * escolheu, e a tela sabe exibir o rótulo dele), só não é mais uma opção
+ * nova. Toda tela de escolha usa esta lista; nunca a de cima.
+ */
+export const PROJECT_COMPLEXITY_OPTIONS: ProjectComplexity[] = [
+  "SIMPLE",
+  "MEDIUM",
+  "HIGH",
+];
+
+/** Complexidade pré-selecionada quando nada foi escolhido ainda. */
+export const DEFAULT_PROJECT_COMPLEXITY: ProjectComplexity = "MEDIUM";
+
 export const PROJECT_COMPLEXITY_LABELS: Record<ProjectComplexity, string> = {
   SIMPLE: "Simples",
   MEDIUM: "Média",
-  HIGH: "Alta",
+  HIGH: "Complexa",
   VERY_HIGH: "Muito alta",
 };
 

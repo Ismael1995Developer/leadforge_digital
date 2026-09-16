@@ -15,8 +15,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import type { ProjectComplexity } from "@prisma/client";
 import {
-  PROJECT_COMPLEXITIES,
+  DEFAULT_PROJECT_COMPLEXITY,
   PROJECT_COMPLEXITY_LABELS,
+  PROJECT_COMPLEXITY_OPTIONS,
 } from "@/lib/planejamentos/complexity";
 import type {
   ProjectTemplateDTO,
@@ -44,7 +45,8 @@ const EMPTY: FormState = {
   id: null,
   name: "",
   description: "",
-  complexity: "",
+  // Modelo novo já nasce na complexidade padrão — configurável em seguida.
+  complexity: DEFAULT_PROJECT_COMPLEXITY,
   active: true,
   isDefault: false,
   tasks: [],
@@ -283,7 +285,7 @@ export function ProjectTemplatesSettings() {
                 }
               >
                 <option value="">Não informada</option>
-                {PROJECT_COMPLEXITIES.map((c) => (
+                {PROJECT_COMPLEXITY_OPTIONS.map((c) => (
                   <option key={c} value={c}>
                     {PROJECT_COMPLEXITY_LABELS[c]}
                   </option>

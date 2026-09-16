@@ -27,8 +27,8 @@ import {
   toDateInputValue,
 } from "@/lib/shared/dates";
 import {
-  PROJECT_COMPLEXITIES,
   PROJECT_COMPLEXITY_LABELS,
+  PROJECT_COMPLEXITY_OPTIONS,
   PROJECT_COMPLEXITY_SUGGESTIONS,
   type ProjectComplexity,
 } from "@/lib/planejamentos/complexity";
@@ -342,7 +342,7 @@ export function NovoProjetoModal({
               }
             >
               <option value="">Não informada</option>
-              {PROJECT_COMPLEXITIES.map((c) => (
+              {PROJECT_COMPLEXITY_OPTIONS.map((c) => (
                 <option key={c} value={c}>
                   {PROJECT_COMPLEXITY_LABELS[c]} — prazo sugerido{" "}
                   {PROJECT_COMPLEXITY_SUGGESTIONS[c].durationPreset.label}

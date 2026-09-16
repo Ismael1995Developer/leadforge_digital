@@ -155,6 +155,11 @@ export interface StageWorkloadDTO {
   doneTaskCount: number;
   plannedTaskEstimatedMinutes: number;
   plannedTaskTrackedSeconds: number;
+  /** Gate (C2.2): tarefas planejadas obrigatórias desta etapa. */
+  requiredTaskCount: number;
+  requiredDoneCount: number;
+  /** Obrigatórias nem concluídas nem canceladas — o que trava o avanço. */
+  requiredOpenCount: number;
 }
 
 /** Tarefas planejadas do projeto sem etapa definida. */
@@ -294,6 +299,16 @@ export interface ProjectCurrentStageDTO {
   code: ProjectPlanStageCode;
   label: string;
   status: ProjectPlanStageStatus;
+  /** Posição 1-based entre as etapas do projeto ("Etapa X de N"). */
+  number: number;
+}
+
+/** Gate da etapa atual, para card, lista e detalhe (C2.2). */
+export interface ProjectStageGateDTO {
+  requiredTotal: number;
+  requiredDone: number;
+  /** > 0 = avanço bloqueado no backend. */
+  requiredOpen: number;
 }
 
 export interface ProjectProgressDTO {
@@ -350,6 +365,10 @@ export interface ProjectCardDTO {
   overdue: boolean;
   overallStatus: ProjectOverallStatus;
   currentStage: ProjectCurrentStageDTO | null;
+  /** 0 = projeto legado sem etapas (precisa inicializar). */
+  stageCount: number;
+  /** Gate da etapa atual; `null` sem etapas ou com o projeto concluído. */
+  stageGate: ProjectStageGateDTO | null;
   progress: ProjectProgressDTO;
   /** Baseline planejado × executado (ver `projectPlannedHours`). */
   hours: { estimatedMinutes: number; executedSeconds: number };
@@ -368,6 +387,18 @@ export interface ProjectTaskRowDTO {
   dueDate: string | null;
   /** `null` = tarefa planejada sem etapa definida. */
   projectPlanStageId: string | null;
+  /** Bloqueia a conclusão da etapa enquanto aberta (C2.2). */
+  requiredForStageCompletion: boolean;
+}
+
+export interface ProjectStageTransitionRowDTO {
+  id: string;
+  kind: "FORWARD" | "BACKWARD" | "INITIALIZE";
+  fromCode: ProjectPlanStageCode | null;
+  toCode: ProjectPlanStageCode | null;
+  reason: string | null;
+  actorName: string | null;
+  createdAt: string;
 }
 
 export interface ProjectTicketRowDTO {
@@ -412,6 +443,8 @@ export interface ProjectWorkspaceDetailDTO {
   tasks: ProjectTaskRowDTO[];
   tickets: ProjectTicketRowDTO[];
   meetings: ProjectMeetingRowDTO[];
+  /** Histórico de transições de etapa, mais recente primeiro (C2.2). */
+  transitions: ProjectStageTransitionRowDTO[];
 }
 
 export interface ProjectWorkspaceListDTO {

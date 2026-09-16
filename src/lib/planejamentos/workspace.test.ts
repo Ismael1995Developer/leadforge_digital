@@ -149,6 +149,9 @@ function stage(overrides: Partial<StageWorkloadDTO>): StageWorkloadDTO {
     doneTaskCount: 0,
     plannedTaskEstimatedMinutes: 0,
     plannedTaskTrackedSeconds: 0,
+    requiredTaskCount: 0,
+    requiredDoneCount: 0,
+    requiredOpenCount: 0,
     ...overrides,
   };
 }

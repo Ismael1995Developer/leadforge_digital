@@ -1,0 +1,202 @@
+"use client";
+
+/**
+ * Controle de etapa no topo do detalhe do projeto (C2.2): etapa atual em
+ * destaque, "Etapa X de N", gate das tarefas obrigatórias e as ações
+ * [← Voltar] / [Próxima etapa →]. Colaborador vê tudo, sem as ações.
+ *
+ * O botão bloqueado é só aviso: o servidor recusa o avanço de qualquer jeito
+ * enquanto houver obrigatória aberta.
+ */
+
+import { useState } from "react";
+import { ArrowLeft, ArrowRight, Layers, Lock } from "lucide-react";
+import type {
+  ProjectCardDTO,
+  StageWorkloadDTO,
+} from "@/lib/planejamentos/workspace";
+import { describeStageMoves } from "@/lib/planejamentos/stage-flow";
+import {
+  StageAdvanceDialog,
+  StageInitializeDialog,
+  StageRevertDialog,
+} from "./StageDialogs";
+import {
+  requestStageAdvance,
+  requestStageInitialize,
+  requestStageRevert,
+} from "./stage-actions";
+
+type Dialog = "advance" | "revert" | "initialize" | null;
+
+export function StageControl({
+  project,
+  stages,
+  pendingRequiredTitles,
+  isAdmin,
+  onChanged,
+}: {
+  project: ProjectCardDTO;
+  stages: StageWorkloadDTO[];
+  /** Títulos das obrigatórias abertas da etapa atual (só exibição). */
+  pendingRequiredTitles: string[];
+  isAdmin: boolean;
+  onChanged: () => void;
+}) {
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const moves = describeStageMoves(stages);
+  const completed = project.overallStatus === "COMPLETED";
+  const gate = project.stageGate;
+  const locked = Boolean(gate && gate.requiredOpen > 0);
+
+  const done = () => {
+    setDialog(null);
+    onChanged();
+  };
+
+  if (project.stageCount === 0) {
+    return (
+      <section
+        aria-label="Etapa do projeto"
+        className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="flex items-center gap-2 text-sm font-semibold text-amber-100">
+              <Layers className="h-4 w-4" aria-hidden />
+              Projeto sem etapas
+            </p>
+            <p className="mt-1 text-xs text-navy-100/60">
+              Criado antes das etapas existirem. Tarefas antigas ficam em “Sem
+              etapa” até serem classificadas.
+            </p>
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setDialog("initialize")}
+              className="rounded-lg bg-emerald-500/90 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+            >
+              Inicializar etapas padrão
+            </button>
+          )}
+        </div>
+        {dialog === "initialize" && (
+          <StageInitializeDialog
+            onCancel={() => setDialog(null)}
+            onConfirm={() => requestStageInitialize(project.id)}
+            onDone={done}
+          />
+        )}
+      </section>
+    );
+  }
+
+  const label = completed
+    ? "Concluído"
+    : (project.currentStage?.label ?? moves.current?.label ?? "—");
+
+  return (
+    <section
+      aria-label="Etapa do projeto"
+      className="rounded-xl border border-sky-400/30 bg-sky-400/5 p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[11px] uppercase tracking-wider text-sky-200/70">
+            {completed ? "Projeto" : "Etapa atual"}
+          </p>
+          <p className="text-2xl font-bold uppercase tracking-wide text-white">
+            {label}
+          </p>
+          <p className="text-xs text-navy-100/60">
+            {completed
+              ? `${project.stageCount} de ${project.stageCount} etapas`
+              : `Etapa ${project.currentStage?.number ?? "—"} de ${project.stageCount}`}
+          </p>
+          {!completed && gate && (
+            <p
+              className={`mt-1 text-sm ${locked ? "text-amber-200" : "text-emerald-200"}`}
+            >
+              {gate.requiredTotal === 0
+                ? "Nenhuma tarefa obrigatória nesta etapa."
+                : `${gate.requiredDone}/${gate.requiredTotal} tarefas obrigatórias concluídas.`}
+            </p>
+          )}
+        </div>
+
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDialog("revert")}
+              disabled={!moves.revert}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/80 hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+              Voltar
+            </button>
+            {!completed && (
+              <button
+                type="button"
+                onClick={() => setDialog("advance")}
+                disabled={!moves.advance || locked}
+                aria-describedby={locked ? "stage-gate-pending" : undefined}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/90 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Próxima etapa
+                {locked ? (
+                  <Lock className="h-4 w-4" aria-label="bloqueado" />
+                ) : (
+                  <ArrowRight className="h-4 w-4" aria-hidden />
+                )}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {!completed && locked && gate && (
+        <div id="stage-gate-pending" className="mt-3 text-sm text-amber-100">
+          <p>
+            {gate.requiredOpen === 1
+              ? "Falta 1 tarefa obrigatória."
+              : `Faltam ${gate.requiredOpen} tarefas obrigatórias.`}
+          </p>
+          {pendingRequiredTitles.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-xs text-amber-100/80">
+              {pendingRequiredTitles.map((t, i) => (
+                <li key={`${t}-${i}`}>{t}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {dialog === "advance" && moves.advance && (
+        <StageAdvanceDialog
+          fromLabel={moves.advance.fromLabel}
+          toLabel={moves.advance.toLabel}
+          isBeta={moves.advance.fromCode === "BETA"}
+          onCancel={() => setDialog(null)}
+          onConfirm={() =>
+            requestStageAdvance(project.id, moves.advance!.fromCode)
+          }
+          onDone={done}
+        />
+      )}
+      {dialog === "revert" && moves.revert && (
+        <StageRevertDialog
+          fromLabel={moves.revert.fromLabel}
+          toLabel={moves.revert.toLabel}
+          warrantyWarning={moves.revert.warrantyWarning}
+          onCancel={() => setDialog(null)}
+          onConfirm={(reason) =>
+            requestStageRevert(project.id, moves.revert!.stageCode, reason)
+          }
+          onDone={done}
+        />
+      )}
+    </section>
+  );
+}

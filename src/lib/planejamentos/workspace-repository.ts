@@ -18,7 +18,7 @@ import type { SpaceConfig } from "@/lib/spaces/config";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getPricingSettings } from "@/lib/precifica/repository";
 import type { ProjectPlanDTO } from "@/lib/reunioes/types";
-import { createProjectPlan } from "./repository";
+import { createProjectPlan, listProjectStageTransitions } from "./repository";
 import { getProjectOperationalSummaries } from "./operational-summary";
 import { currentStage } from "./stage-flow";
 import type { CreateProjectWorkspaceInput } from "./validation";
@@ -118,7 +118,7 @@ export async function getProjectWorkspaceDetail(
   if (!summary) return null;
 
   const scope = { projectPlanId, tenantId, space: space.id, deletedAt: null };
-  const [origin, tasks, tickets, meetings] = await Promise.all([
+  const [origin, tasks, tickets, meetings, transitions] = await Promise.all([
     // Chamado de ORIGEM, no mesmo tenant/espaço. Chamado apagado depois
     // continua aparecendo: origem é histórico, não vínculo ativo.
     prisma.projectPlan.findFirst({
@@ -142,6 +142,7 @@ export async function getProjectWorkspaceDetail(
         trackedSeconds: true,
         dueDate: true,
         projectPlanStageId: true,
+        requiredForStageCompletion: true,
         assignee: { select: { name: true } },
       },
     }),
@@ -174,6 +175,11 @@ export async function getProjectWorkspaceDetail(
         endedAt: true,
         durationSeconds: true,
       },
+    }),
+    listProjectStageTransitions({
+      projectPlanId,
+      tenantId,
+      space: space.id,
     }),
   ]);
 
@@ -227,6 +233,7 @@ export async function getProjectWorkspaceDetail(
       trackedSeconds: t.trackedSeconds,
       dueDate: t.dueDate ? t.dueDate.toISOString().slice(0, 10) : null,
       projectPlanStageId: t.projectPlanStageId,
+      requiredForStageCompletion: t.requiredForStageCompletion,
     })),
     tickets: ticketRows,
     meetings: meetings.map((m) => ({
@@ -237,6 +244,7 @@ export async function getProjectWorkspaceDetail(
       endedAt: m.endedAt ? m.endedAt.toISOString() : null,
       durationSeconds: m.durationSeconds,
     })),
+    transitions,
   };
 }
 

@@ -11,7 +11,11 @@ import type { ProjectPlanStageCode } from "@prisma/client";
 import {
   STAGE_ORDER,
   currentStage,
+  normalizeRevertReason,
+  planStageRevert,
   planStageTransition,
+  stageGateBlockers,
+  stageGateMessage,
   projectAcceptsCorrectionTickets,
   stagePosition,
   warrantyWindow,
@@ -281,5 +285,100 @@ describe("projeto elegível a chamado de correção", () => {
       now: NOW,
     });
     expect(r.eligible).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fase C2.2 — retorno de etapa e gate
+// ---------------------------------------------------------------------------
+
+describe("planStageRevert", () => {
+  it("volta só para a etapa imediatamente anterior", () => {
+    const r = planStageRevert(stages(["BACKLOG", "PLANNING"]), "DEVELOPMENT");
+    expect(r).toEqual({
+      ok: true,
+      plan: {
+        reopenCode: "PLANNING",
+        resetCode: "DEVELOPMENT",
+        fromCompleted: false,
+      },
+    });
+  });
+
+  it("recusa etapa que não é a atual (não pula para trás)", () => {
+    expect(planStageRevert(stages(["BACKLOG", "PLANNING"]), "QA")).toEqual({
+      ok: false,
+      error: "OUT_OF_ORDER",
+    });
+  });
+
+  it("primeira etapa não tem para onde voltar; sem etapas também não", () => {
+    expect(planStageRevert(stages([]), "BACKLOG")).toEqual({
+      ok: false,
+      error: "NO_PREVIOUS",
+    });
+    expect(planStageRevert([], "BACKLOG")).toEqual({
+      ok: false,
+      error: "NO_STAGES",
+    });
+  });
+
+  it("projeto concluído reabre a última etapa concluída", () => {
+    const all = stages([...STAGE_ORDER]);
+    expect(planStageRevert(all, "CLOSING")).toEqual({
+      ok: true,
+      plan: { reopenCode: "CLOSING", resetCode: null, fromCompleted: true },
+    });
+    const semEncerramento = stages(
+      ["BACKLOG", "PLANNING", "DEVELOPMENT", "QA", "BETA", "WARRANTY"],
+      { CLOSING: { status: "SKIPPED" } },
+    );
+    expect(planStageRevert(semEncerramento, "CLOSING")).toMatchObject({
+      ok: true,
+      plan: { reopenCode: "WARRANTY", resetCode: null },
+    });
+  });
+});
+
+describe("justificativa do retorno", () => {
+  it("vazia, só espaços ou curta demais é recusada", () => {
+    expect(normalizeRevertReason("")).toBeNull();
+    expect(normalizeRevertReason("   ")).toBeNull();
+    expect(normalizeRevertReason("ok")).toBeNull();
+    expect(normalizeRevertReason(undefined)).toBeNull();
+    expect(normalizeRevertReason("  revisão do escopo ")).toBe(
+      "revisão do escopo",
+    );
+  });
+});
+
+describe("stageGateBlockers", () => {
+  const base = { ticketId: null, requiredForStageCompletion: true };
+  it("só obrigatória planejada e aberta bloqueia", () => {
+    const blockers = stageGateBlockers(
+      [
+        { ...base, title: "Validar API", status: "TODO" },
+        { ...base, title: "Executar testes", status: "IN_PROGRESS" },
+        { ...base, title: "Pronta", status: "DONE" },
+        { ...base, title: "Cancelada", status: "CANCELLED" },
+        {
+          ...base,
+          title: "Auxiliar",
+          status: "TODO",
+          requiredForStageCompletion: false,
+        },
+        { ...base, title: "Do chamado", status: "TODO", ticketId: "tk1" },
+      ],
+      ["DONE"],
+    );
+    expect(blockers.map((b) => b.title)).toEqual([
+      "Validar API",
+      "Executar testes",
+    ]);
+  });
+
+  it("mensagem no singular e no plural", () => {
+    expect(stageGateMessage(1)).toContain("falta 1 tarefa obrigatória");
+    expect(stageGateMessage(2)).toContain("faltam 2 tarefas obrigatórias");
   });
 });

@@ -251,6 +251,10 @@ export function TarefaForm({
   );
   const isLocked = space === "myfamily" && isConcluded;
   const [concluding, setConcluding] = useState(false);
+  // C2.2: tarefa criada numa etapa do projeto nasce obrigatória para
+  // concluir a etapa (desmarcável = tarefa auxiliar). O backend só grava
+  // true quando a etapa é válida para o projeto.
+  const [requiredForStage, setRequiredForStage] = useState(true);
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
@@ -470,7 +474,12 @@ export function TarefaForm({
       ...(!isEdit && projectPlanId
         ? {
             projectPlanId,
-            ...(projectPlanStageId ? { projectPlanStageId } : {}),
+            ...(projectPlanStageId
+              ? {
+                  projectPlanStageId,
+                  requiredForStageCompletion: requiredForStage,
+                }
+              : {}),
           }
         : {}),
     };
@@ -796,6 +805,17 @@ export function TarefaForm({
                 ))}
               </select>
             </div>
+          )}
+          {!isEdit && projectPlanId && projectPlanStageId && (
+            <label className="flex items-center gap-2 text-sm text-navy-100/80 sm:col-span-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-amber-500"
+                checked={requiredForStage}
+                onChange={(e) => setRequiredForStage(e.target.checked)}
+              />
+              Obrigatória para concluir a etapa
+            </label>
           )}
           {/* MyFamily: campo "Projeto" retirado da experiência (simplificação
            *  do formulário) — a vinculação com ProjectPlan continua existindo

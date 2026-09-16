@@ -73,6 +73,35 @@ export const advanceStageSchema = z
   })
   .strict();
 
+/**
+ * "Voltar etapa": etapa que o usuário viu como atual + justificativa. O
+ * service valida de novo (vazio, só espaços) — a rota não é a única defesa.
+ */
+export const revertStageSchema = z
+  .object({
+    stageCode: z.enum(STAGE_CODES),
+    reason: z
+      .string()
+      .trim()
+      .min(3, "Informe a justificativa para voltar a etapa.")
+      .max(1000),
+  })
+  .strict();
+
+/** Classificação manual de tarefa planejada: etapa e/ou obrigatoriedade. */
+export const classifyProjectTaskSchema = z
+  .object({
+    projectPlanStageId: z.string().trim().min(1).max(64).nullable().optional(),
+    requiredForStageCompletion: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.projectPlanStageId !== undefined ||
+      v.requiredForStageCompletion !== undefined,
+    { message: "Nada para alterar." },
+  );
+
 /** Vincular reunião existente ao projeto — só o id; escopo é do backend. */
 export const linkMeetingSchema = z
   .object({

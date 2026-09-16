@@ -132,11 +132,6 @@ export function ProjectTemplatesSettings() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-navy-100/60">
-        Modelos deste espaço. Servem para criar projeto: as tarefas viram cópias
-        no projeto novo — mudar o modelo depois não altera projeto já criado.
-      </p>
-
       {loadError && (
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4">
           <p className="text-sm text-red-300">{loadError}</p>

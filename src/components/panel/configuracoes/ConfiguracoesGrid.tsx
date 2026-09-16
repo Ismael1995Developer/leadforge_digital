@@ -298,7 +298,7 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
  * "Usuários" só pra admin, mesma regra que já tinha na sidebar.
  */
 function buildPersonalFeatures(
-  isAdmin: boolean,
+  isTenantAdmin: boolean,
   isMasterAdmin: boolean,
 ): Feature[] {
   return [
@@ -317,7 +317,10 @@ function buildPersonalFeatures(
       title: "Usuários",
       description: "Convide, edite e gerencie o acesso da equipe ao painel.",
       href: "/dashboard/usuarios",
-      visible: isAdmin,
+      // Cadastro e monitoramento de usuários é Configurações: dono da conta
+      // ou Master. Esconder o ícone não é o controle — a página e as APIs
+      // repetem a checagem no servidor.
+      visible: isTenantAdmin,
     },
     {
       key: "observabilidade",
@@ -337,19 +340,23 @@ function buildPersonalFeatures(
 
 export function ConfiguracoesGrid({
   space,
-  isAdmin,
+  isTenantAdmin,
   isMasterAdmin,
 }: {
   space: SpaceConfig;
-  isAdmin: boolean;
+  /** Dono da conta ou Master — quem pode configurar o sistema. */
+  isTenantAdmin: boolean;
   isMasterAdmin: boolean;
 }) {
-  const features = isAdmin
+  // "Conta" é de todo mundo; o resto de Configurações é do dono da conta (ou
+  // Master). Admin operacional continua com o painel inteiro, só não
+  // configura o sistema.
+  const features = isTenantAdmin
     ? [
-        ...buildPersonalFeatures(isAdmin, isMasterAdmin),
+        ...buildPersonalFeatures(isTenantAdmin, isMasterAdmin),
         ...buildAdminFeatures(space),
       ]
-    : buildPersonalFeatures(isAdmin, isMasterAdmin);
+    : buildPersonalFeatures(isTenantAdmin, isMasterAdmin);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const active = features.find((f) => f.key === activeKey && f.render) ?? null;
 

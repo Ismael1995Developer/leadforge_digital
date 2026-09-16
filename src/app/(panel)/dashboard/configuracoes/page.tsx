@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Settings } from "lucide-react";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { isMasterAdmin } from "@/lib/auth-guard";
+import { getAdminAccess } from "@/lib/tenant/ownership";
 import { ConfiguracoesGrid } from "@/components/panel/configuracoes/ConfiguracoesGrid";
 import { PanelPage } from "@/components/panel/PanelPage";
 
@@ -27,6 +28,10 @@ export default async function ConfiguracoesPage() {
   // `requireMasterAdmin()` no próprio server component da página dedicada.
   const isMaster =
     isAdmin && session.user.id ? await isMasterAdmin(session.user.id) : false;
+  // Configurar o sistema é do DONO da conta (ou Master). Admin operacional
+  // continua com o painel, só não configura — ver lib/tenant/ownership.
+  const acesso = await getAdminAccess();
+  const isTenantAdmin = Boolean(acesso && (acesso.master || acesso.owner));
 
   const space = await getActiveSpace();
 
@@ -46,7 +51,7 @@ export default async function ConfiguracoesPage() {
 
       <ConfiguracoesGrid
         space={space}
-        isAdmin={isAdmin}
+        isTenantAdmin={isTenantAdmin}
         isMasterAdmin={isMaster}
       />
     </PanelPage>

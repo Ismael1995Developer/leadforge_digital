@@ -1,13 +1,20 @@
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
-import { UsuariosView } from "@/components/panel/usuarios/UsuariosView";
+import { MonitoramentoPanel } from "@/components/panel/usuarios/MonitoramentoPanel";
+import { getAdminAccess } from "@/lib/tenant/ownership";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Configurações → Usuários (cadastro + monitoramento).
+ *
+ * Exclusiva do DONO da conta e do Administrador Master. Admin operacional e
+ * colaborador não entram — nem por URL direta. Este redirect é conveniência
+ * de navegação; quem realmente protege são os guards das APIs, que repetem a
+ * checagem no servidor a cada chamada.
+ */
 export default async function UsuariosPage() {
-  const session = await auth();
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  // Área exclusiva de administradores.
-  if (role !== "admin") redirect("/dashboard");
-  return <UsuariosView />;
+  const access = await getAdminAccess();
+  if (!access) redirect("/login");
+  if (!access.master && !access.owner) redirect("/dashboard");
+  return <MonitoramentoPanel />;
 }

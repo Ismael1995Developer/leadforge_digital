@@ -25,7 +25,12 @@ import type {
   MeetingStatus,
 } from "@prisma/client";
 import type { BetaReserve } from "@/lib/tickets/project-link";
-import { currentStage, warrantyWindow, type StageSnapshot } from "./stage-flow";
+import {
+  currentStage,
+  STAGE_ORDER,
+  warrantyWindow,
+  type StageSnapshot,
+} from "./stage-flow";
 
 // ---------------------------------------------------------------------------
 // Filtros por etapa
@@ -58,6 +63,45 @@ const FILTER_CODES: Record<
   BETA: ["BETA"],
   WARRANTY: ["WARRANTY"],
 };
+
+// ---------------------------------------------------------------------------
+// Kanban (Fase C2.2)
+// ---------------------------------------------------------------------------
+
+export type KanbanMove =
+  | { kind: "FORWARD" }
+  | { kind: "BACKWARD" }
+  | { kind: "INVALID"; reason: string };
+
+/**
+ * O que um arraste de card significa. Só vizinho: a etapa seguinte (avanço)
+ * ou a imediatamente anterior (retorno, com justificativa). Pular etapa não
+ * existe — nem aqui, nem no servidor, que é quem decide de fato.
+ */
+export function planKanbanMove(
+  fromCode: ProjectPlanStageCode | null,
+  toCode: ProjectPlanStageCode,
+): KanbanMove {
+  if (!fromCode) {
+    return {
+      kind: "INVALID",
+      reason: "Projeto sem etapas: inicialize as etapas padrão primeiro.",
+    };
+  }
+  const from = STAGE_ORDER.indexOf(fromCode);
+  const to = STAGE_ORDER.indexOf(toCode);
+  if (from < 0 || to < 0) {
+    return { kind: "INVALID", reason: "Etapa desconhecida." };
+  }
+  if (to === from) return { kind: "INVALID", reason: "O card já está aqui." };
+  if (to === from + 1) return { kind: "FORWARD" };
+  if (to === from - 1) return { kind: "BACKWARD" };
+  return {
+    kind: "INVALID",
+    reason:
+      "Só dá para mover uma etapa por vez — para a seguinte ou para a anterior.",
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Status geral

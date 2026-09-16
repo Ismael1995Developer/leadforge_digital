@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
   waitFor,
 } from "@testing-library/react";
 
@@ -85,7 +86,7 @@ describe("ProjetosWorkspaceView", () => {
     expect(screen.queryByRole("button", { name: /Novo projeto/ })).toBeNull();
   });
 
-  it("card mostra progresso das tarefas planejadas, horas, tickets e reserva", async () => {
+  it("Kanban (padrão): card com progresso, horas, tickets e reserva do Beta", async () => {
     fetchMock.mockReturnValue(
       respond({ filter: "ALL", counts: COUNTS, projects: [makeCard()] }),
     );
@@ -94,12 +95,34 @@ describe("ProjetosWorkspaceView", () => {
     expect(screen.getByText("80%")).toBeVisible();
     expect(screen.getByText("31h / 42h")).toBeVisible();
     expect(screen.getByText("8 / 10")).toBeVisible();
-    expect(screen.getByText("5")).toBeVisible();
     expect(screen.getByText("1h40 restante")).toBeVisible();
-    expect(screen.getByRole("link", { name: /Abrir projeto/ })).toHaveAttribute(
-      "href",
-      "/dashboard/planejamentos/plan-1",
+    expect(
+      screen.getByRole("link", { name: /Abrir Integração B2B\/B2C/ }),
+    ).toHaveAttribute("href", "/dashboard/planejamentos/plan-1");
+    // A coluna da etapa atual é quem recebe o card.
+    expect(
+      within(
+        screen.getByRole("region", { name: "Beta / Homologação" }),
+      ).getByText("Integração B2B/B2C"),
+    ).toBeVisible();
+  });
+
+  it("Lista usa os MESMOS dados, sem nova consulta", async () => {
+    fetchMock.mockReturnValue(
+      respond({ filter: "ALL", counts: COUNTS, projects: [makeCard()] }),
     );
+    render(<ProjetosWorkspaceView isAdmin />);
+    await screen.findByText("Integração B2B/B2C");
+    const antes = fetchMock.mock.calls.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Lista" }));
+
+    expect(screen.getByRole("table")).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: /Progresso/ }),
+    ).toBeVisible();
+    expect(screen.getByText("Beta / Homologação (5/7)")).toBeVisible();
+    expect(fetchMock.mock.calls.length).toBe(antes);
   });
 
   it("filtro envia o CODE da etapa, não o rótulo", async () => {

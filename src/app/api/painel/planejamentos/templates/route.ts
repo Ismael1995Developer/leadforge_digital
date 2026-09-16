@@ -12,6 +12,7 @@ import { handleApiError } from "@/lib/api";
 import {
   createProjectTemplate,
   listProjectTemplates,
+  projectTemplateLimits,
 } from "@/lib/planejamentos/templates-repository";
 import { projectTemplateSchema } from "@/lib/planejamentos/validation";
 
@@ -23,7 +24,8 @@ export async function GET(req: NextRequest) {
     await requireAdmin();
     const onlyActive = req.nextUrl.searchParams.get("ativos") === "1";
     const templates = await listProjectTemplates({ onlyActive });
-    return NextResponse.json({ templates });
+    const limits = await projectTemplateLimits();
+    return NextResponse.json({ templates, ...limits });
   } catch (error) {
     return handleApiError(error);
   }

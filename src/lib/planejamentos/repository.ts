@@ -36,7 +36,7 @@ import { summarizeTaskStatuses, planPendingCount } from "@/lib/relatorios/calc";
 import type { ProjectPlanDTO } from "@/lib/reunioes/types";
 import { getPricingSettings } from "@/lib/precifica/repository";
 import { buildDefaultStages, validatePlanningMinutes } from "./stages";
-import type { TemplateTaskInput } from "./templates";
+import { assertEstimateWithinLimit, type TemplateTaskInput } from "./templates";
 import {
   STAGE_GATE_TITLES_LIMIT,
   STAGE_REVERT_MESSAGES,
@@ -309,6 +309,17 @@ export async function createProjectPlan(
   );
   if (erro) throw new BadRequestError(erro);
 
+  // Teto por tarefa: o cliente manda o tempo FINAL, então o limite
+  // configurado é reconferido aqui — botão desabilitado não é validação.
+  for (const task of input.tasks ?? []) {
+    const limite = assertEstimateWithinLimit(
+      task.estimatedMinutes,
+      settings.taskEstimateMaxMinutes,
+      task.title,
+    );
+    if (limite) throw new BadRequestError(limite);
+  }
+
   const stages = buildDefaultStages(settings, {
     planningMinutes,
     betaReserveMinutes: input.betaReserveMinutes ?? undefined,
@@ -365,6 +376,9 @@ export async function createProjectPlan(
           status,
           position: base + index,
           estimatedMinutes: task.estimatedMinutes || null,
+          // SNAPSHOT: complexidade de referência da tarefa (override
+          // individual, senão a do projeto) e o tempo final, congelados aqui.
+          complexity: task.complexity ?? input.complexity ?? null,
           projectPlanId: plan.id,
           projectName: plan.name,
           projectPlanStageId: stageIdByCode.get(task.stageCode) ?? null,

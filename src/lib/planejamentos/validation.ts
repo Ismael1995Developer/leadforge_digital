@@ -6,7 +6,7 @@
  * faturabilidade continuam decididos no backend.
  */
 
-import type { ProjectPlanStageCode } from "@prisma/client";
+import type { ProjectComplexity, ProjectPlanStageCode } from "@prisma/client";
 import { z } from "zod";
 import { PROJECT_STAGE_FILTERS } from "./workspace";
 import { TEMPLATE_TASK_LIMIT, TEMPLATE_TASK_MINUTES_MAX } from "./templates";
@@ -20,6 +20,13 @@ const STAGE_CODES = [
   "WARRANTY",
   "CLOSING",
 ] as const satisfies readonly ProjectPlanStageCode[];
+
+const COMPLEXITY_CODES = [
+  "SIMPLE",
+  "MEDIUM",
+  "HIGH",
+  "VERY_HIGH",
+] as const satisfies readonly ProjectComplexity[];
 
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
@@ -42,14 +49,82 @@ export const projectTaskTemplateSchema = z
       emptyToUndef,
       z.string().trim().max(2000).optional(),
     ),
-    estimatedMinutes: z.number().int().min(0).max(TEMPLATE_TASK_MINUTES_MAX),
+    // Minutos inteiros e sempre > 0. O TETO de verdade é o configurado
+    // (`taskEstimateMaxMinutes`) e é checado no service — aqui só se barra o
+    // absurdo.
+    estimatedMinutes: z
+      .number()
+      .int("Informe a estimativa em minutos inteiros.")
+      .min(1, "A estimativa da tarefa precisa ser maior que zero.")
+      .max(TEMPLATE_TASK_MINUTES_MAX),
     requiredForStageCompletion: z.boolean(),
+    /**
+     * Complexidade de REFERÊNCIA da tarefa (override individual, ou a do
+     * projeto). Só registra de onde veio a sugestão: quem decide o tempo é
+     * `estimatedMinutes`.
+     */
+    complexity: z.preprocess(
+      emptyToUndef,
+      z.enum(COMPLEXITY_CODES).nullable().optional(),
+    ),
   })
   .strict();
 
 const templateTasksSchema = z
   .array(projectTaskTemplateSchema)
   .max(TEMPLATE_TASK_LIMIT, `No máximo ${TEMPLATE_TASK_LIMIT} tarefas.`);
+
+const tierMinutes = z.preprocess(
+  emptyToUndef,
+  z
+    .number()
+    .int("Informe os tempos em minutos inteiros.")
+    .min(1, "O tempo de cada complexidade precisa ser maior que zero.")
+    .max(TEMPLATE_TASK_MINUTES_MAX)
+    .nullable()
+    .optional(),
+);
+
+/**
+ * Item do MODELO: estimativa base mais o tempo de cada complexidade. A tabela
+ * é a fonte da sugestão — nível em branco cai na estimativa base, e por isso
+ * pelo menos um dos tempos precisa existir.
+ */
+export const projectTemplateItemSchema = z
+  .object({
+    stageCode: z.enum(STAGE_CODES),
+    title: z.string().trim().min(2, "Informe o título da tarefa").max(200),
+    description: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(2000).optional(),
+    ),
+    estimatedMinutes: z
+      .number()
+      .int("Informe a estimativa em minutos inteiros.")
+      .min(0)
+      .max(TEMPLATE_TASK_MINUTES_MAX),
+    simpleEstimatedMinutes: tierMinutes,
+    mediumEstimatedMinutes: tierMinutes,
+    highEstimatedMinutes: tierMinutes,
+    veryHighEstimatedMinutes: tierMinutes,
+    requiredForStageCompletion: z.boolean(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.estimatedMinutes > 0 ||
+      [
+        v.simpleEstimatedMinutes,
+        v.mediumEstimatedMinutes,
+        v.highEstimatedMinutes,
+        v.veryHighEstimatedMinutes,
+      ].some((m) => (m ?? 0) > 0),
+    {
+      message:
+        "Informe ao menos um tempo: a estimativa padrão ou a de alguma complexidade.",
+      path: ["estimatedMinutes"],
+    },
+  );
 
 /** Criar/editar um modelo de projeto (admin). */
 export const projectTemplateSchema = z
@@ -59,13 +134,13 @@ export const projectTemplateSchema = z
       emptyToUndef,
       z.string().trim().max(2000).optional(),
     ),
-    complexity: z.preprocess(
-      emptyToUndef,
-      z.enum(["SIMPLE", "MEDIUM", "HIGH", "VERY_HIGH"]).optional(),
-    ),
+    complexity: z.preprocess(emptyToUndef, z.enum(COMPLEXITY_CODES).optional()),
     active: z.boolean().default(true),
     isDefault: z.boolean().default(false),
-    tasks: templateTasksSchema.default([]),
+    tasks: z
+      .array(projectTemplateItemSchema)
+      .max(TEMPLATE_TASK_LIMIT, `No máximo ${TEMPLATE_TASK_LIMIT} tarefas.`)
+      .default([]),
   })
   .strict();
 
@@ -78,10 +153,7 @@ export const createProjectWorkspaceSchema = z
       emptyToUndef,
       z.string().trim().max(4000).optional(),
     ),
-    complexity: z.preprocess(
-      emptyToUndef,
-      z.enum(["SIMPLE", "MEDIUM", "HIGH", "VERY_HIGH"]).optional(),
-    ),
+    complexity: z.preprocess(emptyToUndef, z.enum(COMPLEXITY_CODES).optional()),
     startDate: dateOnly,
     endDate: dateOnly,
     // Limite de planejamento é validado contra a configuração no service —

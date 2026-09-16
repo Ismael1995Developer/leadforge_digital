@@ -80,6 +80,7 @@ export const pricingSettingsSchema = z.object({
   ticketTriageSlaHours: positiveIntOpt(1, 720), // até 30 dias
   ticketTriagePresetHours: presetList(1, 720),
   ticketEstimatePresetMinutes: presetList(1, 100_000),
+  taskEstimateMaxMinutes: positiveIntOpt(1, 100_000),
   planningDefaultMinutes: positiveIntOpt(1, 100_000),
   planningMaxMinutes: positiveIntOpt(1, 100_000),
   planningPresetMinutes: presetList(1, 100_000),

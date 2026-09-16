@@ -25,7 +25,8 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 import { prisma } from "@/lib/prisma";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
-import { NotFoundError } from "@/lib/api";
+import { BadRequestError, NotFoundError } from "@/lib/api";
+import { getPricingSettings } from "@/lib/precifica/repository";
 import {
   createProjectTemplate,
   deleteProjectTemplate,
@@ -33,7 +34,13 @@ import {
   listProjectTemplates,
   updateProjectTemplate,
 } from "./templates-repository";
-import type { TemplateTaskInput } from "./templates";
+import {
+  applyManualEstimate,
+  applyTaskComplexity,
+  draftsFromTemplate,
+  draftsToTaskInputs,
+  type TemplateItemInput,
+} from "./templates";
 import {
   createProjectFromWorkspace,
   getProjectCreateOptions,
@@ -50,7 +57,7 @@ function espaco(id: SpaceId) {
   vi.mocked(getActiveSpace).mockResolvedValue(getSpace(id));
 }
 
-const TASKS: TemplateTaskInput[] = [
+const TASKS: TemplateItemInput[] = [
   {
     stageCode: "DEVELOPMENT",
     title: "Criar integração",
@@ -64,6 +71,30 @@ const TASKS: TemplateTaskInput[] = [
     description: null,
     estimatedMinutes: 300,
     requiredForStageCompletion: false,
+  },
+];
+
+/** Tabela de tempos por complexidade — a fonte da sugestão. */
+const TABELA: TemplateItemInput[] = [
+  {
+    stageCode: "PLANNING",
+    title: "Arquitetura",
+    description: null,
+    estimatedMinutes: 120,
+    simpleEstimatedMinutes: 120,
+    mediumEstimatedMinutes: 240,
+    highEstimatedMinutes: 480,
+    requiredForStageCompletion: true,
+  },
+  {
+    stageCode: "DEVELOPMENT",
+    title: "Desenvolvimento",
+    description: null,
+    estimatedMinutes: 480,
+    simpleEstimatedMinutes: 480,
+    mediumEstimatedMinutes: 960,
+    highEstimatedMinutes: 1920,
+    requiredForStageCompletion: true,
   },
 ];
 
@@ -329,6 +360,107 @@ describe("criação a partir de modelo", () => {
     ]);
   });
 
+  it("a complexidade escolhida define o tempo copiado para as tarefas", async () => {
+    espaco(SPACE);
+    const t = await modelo({ tasks: TABELA });
+
+    const alto = draftsFromTemplate(t, "HIGH");
+    const plan = await projeto({
+      templateId: t.id,
+      complexity: "HIGH",
+      tasks: draftsToTaskInputs(alto),
+    });
+
+    const tasks = await prisma.task.findMany({
+      where: { projectPlanId: plan.id },
+      orderBy: { position: "asc" },
+      select: { title: true, estimatedMinutes: true, complexity: true },
+    });
+    expect(tasks).toEqual([
+      { title: "Arquitetura", estimatedMinutes: 480, complexity: "HIGH" },
+      { title: "Desenvolvimento", estimatedMinutes: 1920, complexity: "HIGH" },
+    ]);
+
+    // O MESMO modelo, na complexidade simples, sugere outros tempos.
+    expect(
+      draftsFromTemplate(t, "SIMPLE").map((d) => d.estimatedMinutes),
+    ).toEqual([120, 480]);
+  });
+
+  it("tempo manual prevalece e a complexidade da tarefa fica registrada", async () => {
+    espaco(SPACE);
+    const t = await modelo({ tasks: TABELA });
+    let drafts = draftsFromTemplate(t, "SIMPLE");
+    // Override individual numa tarefa, tempo digitado na outra.
+    drafts = applyTaskComplexity(drafts, 0, "VERY_HIGH", "SIMPLE");
+    drafts = applyManualEstimate(drafts, 1, 75);
+
+    const plan = await projeto({
+      templateId: t.id,
+      complexity: "SIMPLE",
+      tasks: draftsToTaskInputs(drafts),
+    });
+    const tasks = await prisma.task.findMany({
+      where: { projectPlanId: plan.id },
+      orderBy: { position: "asc" },
+      select: { title: true, estimatedMinutes: true, complexity: true },
+    });
+    expect(tasks).toEqual([
+      // Sem tempo em VERY_HIGH no modelo: cai no padrão do item.
+      { title: "Arquitetura", estimatedMinutes: 120, complexity: "VERY_HIGH" },
+      // Decisão humana: o tempo digitado vence a sugestão do nível SIMPLE.
+      { title: "Desenvolvimento", estimatedMinutes: 75, complexity: "SIMPLE" },
+    ]);
+  });
+
+  it("mudar a tabela do modelo depois não muda os tempos do projeto", async () => {
+    espaco(SPACE);
+    const t = await modelo({ tasks: TABELA });
+    const plan = await projeto({
+      templateId: t.id,
+      complexity: "MEDIUM",
+      tasks: draftsToTaskInputs(draftsFromTemplate(t, "MEDIUM")),
+    });
+
+    await updateProjectTemplate(t.id, {
+      name: t.name,
+      description: null,
+      active: true,
+      isDefault: false,
+      tasks: TABELA.map((i) => ({
+        ...i,
+        mediumEstimatedMinutes: (i.mediumEstimatedMinutes ?? 0) * 2,
+      })),
+    });
+
+    const tasks = await prisma.task.findMany({
+      where: { projectPlanId: plan.id },
+      orderBy: { position: "asc" },
+      select: { estimatedMinutes: true },
+    });
+    expect(tasks.map((x) => x.estimatedMinutes)).toEqual([240, 960]);
+  });
+
+  it("estimativa acima do teto configurado é recusada — no modelo e no projeto", async () => {
+    espaco(SPACE);
+    const { taskEstimateMaxMinutes } = await getPricingSettings(SPACE);
+    const acima = taskEstimateMaxMinutes + 1;
+
+    await expect(
+      modelo({
+        tasks: [{ ...TABELA[0], highEstimatedMinutes: acima }],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestError);
+
+    const t = await modelo({ tasks: TABELA });
+    await expect(
+      projeto({
+        templateId: t.id,
+        tasks: [{ ...TASKS[0], estimatedMinutes: acima }],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestError);
+  });
+
   it("modelo de outro espaço é recusado na criação", async () => {
     espaco(SPACE);
     const alheio = await prisma.projectTemplate.create({
@@ -350,14 +482,14 @@ describe("criação a partir de modelo", () => {
     await expect(
       projeto({
         name,
-        // Acima do int do Postgres: a inserção das tarefas falha DEPOIS de o
-        // projeto e as etapas terem sido criados na mesma transação.
+        // Byte nulo: o Postgres recusa o texto na hora de inserir as tarefas,
+        // DEPOIS de o projeto e as etapas terem sido criados na transação.
         tasks: [
           {
             stageCode: "DEVELOPMENT",
             title: "Estouro",
-            description: null,
-            estimatedMinutes: 2 ** 31,
+            description: "quebra \u0000 aqui",
+            estimatedMinutes: 60,
             requiredForStageCompletion: true,
           },
         ],

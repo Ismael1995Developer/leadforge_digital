@@ -108,22 +108,38 @@ export async function updatePricingSettings(
   input: PricingSettingsInput,
   userId?: string,
 ): Promise<PricingSettingsDTO> {
+  // Duas telas gravam aqui, cada uma dona de METADE dos campos (ver
+  // `pricingSettingsSchema`). Campo ausente significa "não mexi nisto", então
+  // as regras que cruzam campos têm que julgar o resultado FINAL — o que veio
+  // no payload sobre o que já está salvo. Julgar o payload cru deixaria a
+  // checagem passar com `undefined` e ela viraria letra morta.
+  const atual = await getPricingSettings();
+  const final = {
+    defaultMargin: input.defaultMargin ?? atual.defaultMargin,
+    minimumMargin: input.minimumMargin ?? atual.minimumMargin,
+    defaultTaxRate: input.defaultTaxRate ?? atual.defaultTaxRate,
+    defaultCommission: input.defaultCommission ?? atual.defaultCommission,
+    planningDefaultMinutes:
+      input.planningDefaultMinutes ?? atual.planningDefaultMinutes,
+    planningMaxMinutes: input.planningMaxMinutes ?? atual.planningMaxMinutes,
+  };
+
   const pctSum =
-    input.defaultMargin + input.defaultTaxRate + input.defaultCommission;
+    final.defaultMargin + final.defaultTaxRate + final.defaultCommission;
   if (pctSum >= 1) {
     throw new BadRequestError(
       "A soma de margem, impostos e comissão não pode chegar a 100%.",
     );
   }
-  if (input.minimumMargin > input.defaultMargin) {
+  if (final.minimumMargin > final.defaultMargin) {
     throw new BadRequestError(
       "A margem mínima não pode ser maior que a margem padrão.",
     );
   }
   if (
-    input.planningDefaultMinutes != null &&
-    input.planningMaxMinutes != null &&
-    input.planningDefaultMinutes > input.planningMaxMinutes
+    final.planningDefaultMinutes != null &&
+    final.planningMaxMinutes != null &&
+    final.planningDefaultMinutes > final.planningMaxMinutes
   ) {
     throw new BadRequestError(
       "As horas padrão de planejamento não podem passar do máximo permitido.",
@@ -149,24 +165,35 @@ export async function updatePricingSettings(
     ...optional("warrantyPresetDays", input),
   };
 
+  // Os campos de preço seguem a MESMA regra dos de operação: só são gravados
+  // quando vêm. Sem isso, salvar a aba Operação zeraria margem e impostos.
+  const pricing = {
+    ...optional("productiveHoursMonth", input),
+    ...optional("defaultMargin", input),
+    ...optional("minimumMargin", input),
+    ...optional("operationalReserve", input),
+    ...optional("defaultTaxRate", input),
+    ...optional("defaultCommission", input),
+  };
+
   const data = {
-    productiveHoursMonth: input.productiveHoursMonth,
-    defaultMargin: input.defaultMargin,
-    minimumMargin: input.minimumMargin,
-    operationalReserve: input.operationalReserve,
-    defaultTaxRate: input.defaultTaxRate,
-    defaultCommission: input.defaultCommission,
+    ...pricing,
     // roundingMode só é gravado quando vem no payload — não sobrescreve a
     // escolha salva quando um cliente antigo envia apenas roundingRule.
     ...(input.roundingMode ? { roundingMode: input.roundingMode } : {}),
-    roundingRule: input.roundingRule ?? DEFAULT_SETTINGS.roundingRule,
+    // `?? DEFAULT` aqui reescrevia o valor salvo toda vez que o payload
+    // omitia o campo — a aba Operação nunca o envia. Mesma regra dos demais.
+    ...optional("roundingRule", input),
     ...operational,
     updatedById: userId ?? null,
   };
   const space = await activePricingSpace();
   const saved = await prisma.pricingSettings.upsert({
     where: { tenantId_space: { tenantId: TENANT_ID, space } },
-    create: { tenantId: TENANT_ID, space, ...data },
+    // `getPricingSettings` acima já garante a linha, então este `create` é
+    // um caminho de corrida (linha apagada no meio). Os defaults entram por
+    // baixo do payload para que um payload parcial nunca vire coluna vazia.
+    create: { tenantId: TENANT_ID, space, ...DEFAULT_SETTINGS, ...data },
     update: data,
   });
   return toSettingsDTO(saved);

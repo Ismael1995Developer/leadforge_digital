@@ -16,6 +16,7 @@
 import { useEffect, useState } from "react";
 import { Check, Loader2, Timer, FolderKanban, Coins } from "lucide-react";
 import type { PricingSettingsDTO } from "@/lib/precifica/types";
+import { describeApiError } from "@/lib/shared/api-errors";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -266,7 +267,7 @@ export function OperacaoTab() {
         }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Erro ao salvar.");
+      if (!res.ok) throw new Error(describeApiError(json));
 
       // Valor/hora é outro recurso (BillableRate, com vigência própria): só
       // grava quando o admin digitou algo, e nunca some junto do resto.

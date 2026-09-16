@@ -6,6 +6,7 @@ import {
   ExternalLink,
   KeyRound,
   Loader2,
+  FileDown,
   Lock,
   Plus,
   Trash2,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { PanelPage } from "@/components/panel/PanelPage";
+import { ExportarCofreModal } from "./ExportarCofreModal";
 import { AccessForm } from "./AccessForm";
 import {
   ACCESS_STATUS_LABELS,
@@ -23,6 +25,7 @@ import {
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 export function AcessosPanel({ space }: { space: SpaceConfig }) {
+  const [exporting, setExporting] = useState(false);
   const [accesses, setAccesses] = useState<AccessDTO[]>([]);
   const [stats, setStats] = useState<AccessStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -155,6 +158,14 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
           />
           <button
             type="button"
+            onClick={() => setExporting(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-semibold text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <FileDown className="h-4 w-4" />
+            Exportar cofre
+          </button>
+          <button
+            type="button"
             onClick={() => setShowForm(true)}
             className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
           >
@@ -279,6 +290,13 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
           </div>
         )}
       </div>
+
+      {exporting && (
+        <ExportarCofreModal
+          spaceAtual={space.id}
+          onClose={() => setExporting(false)}
+        />
+      )}
 
       {showForm && (
         <Modal title="Novo acesso" onClose={() => setShowForm(false)}>

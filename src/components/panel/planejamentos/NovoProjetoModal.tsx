@@ -8,6 +8,10 @@
  * tarefas iniciais (do modelo escolhido, revisáveis antes de criar).
  * As 7 etapas, os snapshots e a origem são criados no servidor — este
  * formulário nunca monta etapa nenhuma.
+ *
+ * A complexidade escolhe QUAL COLUNA da tabela do modelo vira a estimativa
+ * sugerida. Trocar de complexidade recalcula só esta prévia — nada foi salvo
+ * ainda — e não mexe no que o usuário já decidiu à mão.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -34,9 +38,11 @@ import { formatMinutes } from "@/lib/tickets/triage";
 import { MinutePresetField } from "./MinutePresetField";
 import { NovoProjetoPreview, NovoProjetoTarefas } from "./NovoProjetoTarefas";
 import {
-  instanceTasksFromTemplate,
+  applyProjectComplexity,
+  draftsFromTemplate,
+  draftsToTaskInputs,
+  type ProjectTaskDraft,
   type ProjectTemplateDTO,
-  type TemplateTaskInput,
 } from "@/lib/planejamentos/templates";
 
 const inputCls =
@@ -91,7 +97,7 @@ export function NovoProjetoModal({
   );
   const [endDate, setEndDate] = useState("");
   const [templateId, setTemplateId] = useState("");
-  const [tasks, setTasks] = useState<TemplateTaskInput[]>([]);
+  const [tasks, setTasks] = useState<ProjectTaskDraft[]>([]);
   const [reviewing, setReviewing] = useState(false);
   const [planning, setPlanning] = useState<MinuteValue | null>(null);
   const [betaReserve, setBetaReserve] = useState<MinuteValue | null>(null);
@@ -111,11 +117,14 @@ export function NovoProjetoModal({
           return;
         }
         setOptions(o);
-        // Pré-seleciona o padrão (ou o único ativo) e já traz as tarefas dele.
+        // Pré-seleciona o padrão (ou o único ativo) e já traz as tarefas dele,
+        // na complexidade padrão do próprio modelo.
         const preselected = o.defaultTemplateId ?? "";
         setTemplateId(preselected);
         const template = o.templates.find((t) => t.id === preselected);
-        setTasks(template ? instanceTasksFromTemplate(template) : []);
+        const inicial = template?.complexity ?? null;
+        if (inicial) setComplexity(inicial);
+        setTasks(template ? draftsFromTemplate(template, inicial) : []);
         setPlanning(
           initialMinutes(o.planning.defaultMinutes, o.planning.presetMinutes),
         );
@@ -131,17 +140,28 @@ export function NovoProjetoModal({
 
   useEffect(load, [load]);
 
+  /**
+   * Trocar de modelo recomeça a prévia: as tarefas do modelo novo entram na
+   * complexidade em uso (ou na padrão do próprio modelo, se ainda não houver
+   * uma escolhida). Revisão anterior era rascunho, não decisão salva.
+   */
   function applyTemplate(id: string, list: ProjectTemplateDTO[]) {
     setTemplateId(id);
     const template = list.find((t) => t.id === id);
-    setTasks(template ? instanceTasksFromTemplate(template) : []);
+    const nivel = complexity || template?.complexity || null;
+    if (nivel && nivel !== complexity) setComplexity(nivel);
+    setTasks(template ? draftsFromTemplate(template, nivel) : []);
     setReviewing(false);
   }
 
-  // Complexidade só SUGERE o prazo, a partir do início escolhido — mesmo
-  // preset de duração do encerramento de reunião, nunca duplicado.
+  /**
+   * Complexidade: escolhe a coluna de tempo do modelo e SUGERE o prazo, a
+   * partir do início escolhido (mesmo preset de duração do encerramento de
+   * reunião, nunca duplicado). Só a prévia muda — nada aqui foi salvo.
+   */
   function applyComplexity(c: ProjectComplexity | "") {
     setComplexity(c);
+    setTasks((prev) => applyProjectComplexity(prev, c || null));
     if (!c) return;
     const preset = PROJECT_COMPLEXITY_SUGGESTIONS[c].durationPreset;
     const base = new Date(`${startDate}T00:00:00`);
@@ -174,8 +194,14 @@ export function NovoProjetoModal({
     !datesError &&
     !planningError &&
     !betaError &&
-    // Tarefa sem título não pode ir para o backend (o Zod recusaria o lote).
-    tasks.every((t) => t.title.trim().length >= 2) &&
+    // Tarefa sem título ou fora do limite não vai para o backend (o Zod e o
+    // service recusariam o lote inteiro).
+    tasks.every(
+      (t) =>
+        t.title.trim().length >= 2 &&
+        t.estimatedMinutes >= 1 &&
+        t.estimatedMinutes <= (options?.taskEstimateMaxMinutes ?? Infinity),
+    ) &&
     !saving;
 
   async function submit() {
@@ -198,14 +224,16 @@ export function NovoProjetoModal({
           ...(initial?.ticketId ? { ticketId: initial.ticketId } : {}),
           ...(templateId ? { templateId } : {}),
           // Tarefas REVISADAS: é isso que o projeto recebe, não o modelo.
+          // A complexidade vai junto como referência do tempo escolhido.
           ...(tasks.length
             ? {
-                tasks: tasks.map((t) => ({
+                tasks: draftsToTaskInputs(tasks).map((t) => ({
                   stageCode: t.stageCode,
                   title: t.title.trim(),
                   ...(t.description ? { description: t.description } : {}),
                   estimatedMinutes: t.estimatedMinutes,
                   requiredForStageCompletion: t.requiredForStageCompletion,
+                  ...(t.complexity ? { complexity: t.complexity } : {}),
                 })),
               }
             : {}),
@@ -321,6 +349,12 @@ export function NovoProjetoModal({
                 </option>
               ))}
             </select>
+            {tasks.some((t) => t.estimates) && (
+              <p className="mt-1 text-[11px] text-navy-100/40">
+                Define o tempo sugerido das tarefas do modelo. Tempo digitado à
+                mão e tarefa com complexidade própria não mudam.
+              </p>
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -427,7 +461,12 @@ export function NovoProjetoModal({
                   Alterações aqui valem só para este projeto — o modelo não
                   muda.
                 </p>
-                <NovoProjetoTarefas tasks={tasks} onChange={setTasks} />
+                <NovoProjetoTarefas
+                  tasks={tasks}
+                  onChange={setTasks}
+                  projectComplexity={complexity || null}
+                  maxMinutes={options.taskEstimateMaxMinutes}
+                />
               </div>
             )}
           </div>

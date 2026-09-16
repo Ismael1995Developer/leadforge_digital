@@ -3,20 +3,31 @@
 /**
  * Prévia e revisão das tarefas do novo projeto (C2.2).
  *
- * O modelo SUGERE: aqui o usuário muda título, estimativa e obrigatoriedade,
- * remove e adiciona itens antes de criar. Isso altera só o projeto que vai
- * nascer — o modelo original fica intacto (quem edita modelo é
- * Configurações → Projetos → Modelos).
+ * O modelo SUGERE: o tempo de cada tarefa sai da tabela do modelo na
+ * complexidade escolhida. Aqui o usuário muda título, complexidade da tarefa,
+ * estimativa e obrigatoriedade, remove e adiciona itens antes de criar — e
+ * tempo digitado à mão vence qualquer sugestão posterior.
+ *
+ * Isso altera só o projeto que vai nascer; o modelo original fica intacto
+ * (quem edita modelo é Configurações → Projetos → Modelos).
  *
  * Horas viajam sempre em MINUTOS; o campo em horas é só entrada.
  */
 
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import type { ProjectPlanStageCode } from "@prisma/client";
+import {
+  PROJECT_COMPLEXITIES,
+  PROJECT_COMPLEXITY_LABELS,
+  type ProjectComplexity,
+} from "@/lib/planejamentos/complexity";
 import { PROJECT_PLAN_STAGE_TEMPLATE } from "@/lib/planejamentos/stages";
 import {
+  applyManualEstimate,
+  applyTaskComplexity,
+  resetToSuggestion,
   templatePreview,
-  type TemplateTaskInput,
+  type ProjectTaskDraft,
 } from "@/lib/planejamentos/templates";
 import { formatMinutes } from "@/lib/tickets/triage";
 
@@ -33,7 +44,7 @@ export function NovoProjetoPreview({
   planningMinutes,
   betaReserveMinutes,
 }: {
-  tasks: TemplateTaskInput[];
+  tasks: ProjectTaskDraft[];
   planningMinutes: number;
   betaReserveMinutes: number;
 }) {
@@ -62,6 +73,11 @@ export function NovoProjetoPreview({
                   {r.taskCount} tarefa(s)
                 </span>
               )}
+              {!r.countsInTotal && (
+                <span className="ml-1 text-[11px] text-navy-100/40">
+                  (janela, não soma)
+                </span>
+              )}
             </dt>
             <dd className="font-medium text-white">
               {formatMinutes(r.minutes)}
@@ -81,7 +97,7 @@ export function NovoProjetoPreview({
       </dl>
       <p className="mt-2 text-[11px] text-navy-100/40">
         Planejamento e Beta usam as horas escolhidas acima; as demais etapas
-        somam as tarefas.
+        somam as tarefas. Garantia é janela de atendimento, não esforço.
       </p>
     </section>
   );
@@ -90,11 +106,17 @@ export function NovoProjetoPreview({
 export function NovoProjetoTarefas({
   tasks,
   onChange,
+  projectComplexity,
+  maxMinutes,
 }: {
-  tasks: TemplateTaskInput[];
-  onChange: (tasks: TemplateTaskInput[]) => void;
+  tasks: ProjectTaskDraft[];
+  onChange: (tasks: ProjectTaskDraft[]) => void;
+  /** Complexidade do projeto — é dela que sai a sugestão por padrão. */
+  projectComplexity: ProjectComplexity | null;
+  /** Teto configurado por tarefa (minutos), só para avisar antes de enviar. */
+  maxMinutes: number;
 }) {
-  function update(index: number, patch: Partial<TemplateTaskInput>) {
+  function update(index: number, patch: Partial<ProjectTaskDraft>) {
     onChange(tasks.map((t, i) => (i === index ? { ...t, ...patch } : t)));
   }
 
@@ -105,8 +127,12 @@ export function NovoProjetoTarefas({
         stageCode,
         title: "",
         description: null,
-        estimatedMinutes: 0,
+        estimatedMinutes: 60,
         requiredForStageCompletion: true,
+        complexity: null,
+        // Tarefa acrescentada à mão não tem tabela de onde resugerir.
+        estimates: null,
+        manualEstimate: true,
       },
     ]);
   }
@@ -143,59 +169,117 @@ export function NovoProjetoTarefas({
               </p>
             ) : (
               <ul className="space-y-1.5">
-                {indexes.map(({ t, i }) => (
-                  <li
-                    key={`${stage.code}-${i}`}
-                    className="grid gap-2 rounded-lg border border-white/5 bg-navy-950/40 p-2 sm:grid-cols-[minmax(0,1fr)_6rem_auto_auto] sm:items-center"
-                  >
-                    <input
-                      aria-label={`Título da tarefa ${i + 1} de ${stage.label}`}
-                      className={inputCls}
-                      value={t.title}
-                      maxLength={200}
-                      placeholder="Ex.: Criar integração"
-                      onChange={(e) => update(i, { title: e.target.value })}
-                    />
-                    <input
-                      aria-label={`Horas da tarefa ${i + 1} de ${stage.label}`}
-                      className={inputCls}
-                      type="number"
-                      min={0}
-                      step={0.25}
-                      value={hoursValue(t.estimatedMinutes)}
-                      placeholder="h"
-                      onChange={(e) =>
-                        update(i, {
-                          estimatedMinutes: Math.max(
-                            0,
-                            Math.round(Number(e.target.value || 0) * 60),
-                          ),
-                        })
-                      }
-                    />
-                    <label className="inline-flex items-center gap-1.5 text-xs text-navy-100/60">
+                {indexes.map(({ t, i }) => {
+                  const acima = t.estimatedMinutes > maxMinutes;
+                  const zerada = t.estimatedMinutes < 1;
+                  return (
+                    <li
+                      key={`${stage.code}-${i}`}
+                      className="grid gap-2 rounded-lg border border-white/5 bg-navy-950/40 p-2 sm:grid-cols-[minmax(0,1fr)_8rem_6rem_auto_auto] sm:items-center"
+                    >
                       <input
-                        type="checkbox"
-                        className="h-3.5 w-3.5 accent-amber-500"
-                        checked={t.requiredForStageCompletion}
+                        aria-label={`Título da tarefa ${i + 1} de ${stage.label}`}
+                        className={inputCls}
+                        value={t.title}
+                        maxLength={200}
+                        placeholder="Ex.: Criar integração"
+                        onChange={(e) => update(i, { title: e.target.value })}
+                      />
+                      <select
+                        aria-label={`Complexidade da tarefa ${i + 1} de ${stage.label}`}
+                        className={inputCls}
+                        value={t.complexity ?? ""}
+                        disabled={!t.estimates}
                         onChange={(e) =>
-                          update(i, {
-                            requiredForStageCompletion: e.target.checked,
-                          })
+                          onChange(
+                            applyTaskComplexity(
+                              tasks,
+                              i,
+                              (e.target.value ||
+                                null) as ProjectComplexity | null,
+                              projectComplexity,
+                            ),
+                          )
+                        }
+                      >
+                        <option value="">Do projeto</option>
+                        {PROJECT_COMPLEXITIES.map((c) => (
+                          <option key={c} value={c}>
+                            {PROJECT_COMPLEXITY_LABELS[c]}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label={`Horas da tarefa ${i + 1} de ${stage.label}`}
+                        className={inputCls}
+                        type="number"
+                        min={0}
+                        step={0.25}
+                        value={hoursValue(t.estimatedMinutes)}
+                        placeholder="h"
+                        onChange={(e) =>
+                          onChange(
+                            applyManualEstimate(
+                              tasks,
+                              i,
+                              Math.max(
+                                0,
+                                Math.round(Number(e.target.value || 0) * 60),
+                              ),
+                            ),
+                          )
                         }
                       />
-                      Obrigatória
-                    </label>
-                    <button
-                      type="button"
-                      aria-label={`Remover ${t.title || "tarefa"}`}
-                      onClick={() => onChange(tasks.filter((_, j) => j !== i))}
-                      className="justify-self-end rounded-md p-1 text-navy-100/50 hover:bg-red-500/10 hover:text-red-300"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden />
-                    </button>
-                  </li>
-                ))}
+                      <label className="inline-flex items-center gap-1.5 text-xs text-navy-100/60">
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 accent-amber-500"
+                          checked={t.requiredForStageCompletion}
+                          onChange={(e) =>
+                            update(i, {
+                              requiredForStageCompletion: e.target.checked,
+                            })
+                          }
+                        />
+                        Obrigatória
+                      </label>
+                      <div className="flex items-center justify-end gap-1">
+                        {t.manualEstimate && t.estimates && (
+                          <button
+                            type="button"
+                            aria-label={`Voltar ${t.title || "a tarefa"} para o tempo sugerido`}
+                            title="Voltar ao tempo sugerido pelo modelo"
+                            onClick={() =>
+                              onChange(
+                                resetToSuggestion(tasks, i, projectComplexity),
+                              )
+                            }
+                            className="rounded-md p-1 text-navy-100/50 hover:bg-white/5 hover:text-white"
+                          >
+                            <RotateCcw className="h-4 w-4" aria-hidden />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Remover ${t.title || "tarefa"}`}
+                          onClick={() =>
+                            onChange(tasks.filter((_, j) => j !== i))
+                          }
+                          className="rounded-md p-1 text-navy-100/50 hover:bg-red-500/10 hover:text-red-300"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden />
+                        </button>
+                      </div>
+                      {(acima || zerada) && (
+                        <p className="text-[11px] text-red-300 sm:col-span-5">
+                          {zerada
+                            ? "Informe um tempo maior que zero."
+                            : `Acima do limite de ${formatMinutes(maxMinutes)} por tarefa.`}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

@@ -59,6 +59,7 @@ interface FormState {
   estimatePresetMinutes: string;
   planningHours: string;
   planningMaxHours: string;
+  taskEstimateMaxHours: string;
   planningPresetHours: string;
   betaReserveHours: string;
   betaReservePresetHours: string;
@@ -75,6 +76,7 @@ function toForm(s: PricingSettingsDTO, rateCents: number | null): FormState {
     estimatePresetMinutes: listToText(s.ticketEstimatePresetMinutes),
     planningHours: minutesToHours(s.planningDefaultMinutes),
     planningMaxHours: minutesToHours(s.planningMaxMinutes),
+    taskEstimateMaxHours: minutesToHours(s.taskEstimateMaxMinutes),
     planningPresetHours: listToText(s.planningPresetMinutes, 60),
     betaReserveHours: minutesToHours(s.betaReserveDefaultMinutes),
     betaReservePresetHours: listToText(s.betaReservePresetMinutes, 60),
@@ -196,6 +198,7 @@ export function OperacaoTab() {
     // gravaria metade das configurações e deixaria a outra metade antiga.
     const planning = hoursToMinutes(form.planningHours);
     const planningMax = hoursToMinutes(form.planningMaxHours);
+    const taskEstimateMax = hoursToMinutes(form.taskEstimateMaxHours);
     const betaReserve = hoursToMinutes(form.betaReserveHours);
     const exposure = Number(form.exposureLimitBRL.replace(",", "."));
     const triageSla = Number(form.triageSlaHours);
@@ -209,6 +212,7 @@ export function OperacaoTab() {
     if (
       planning == null ||
       planningMax == null ||
+      taskEstimateMax == null ||
       betaReserve == null ||
       !Number.isFinite(exposure) ||
       exposure <= 0 ||
@@ -253,6 +257,7 @@ export function OperacaoTab() {
           ticketEstimatePresetMinutes: estimatePresets,
           planningDefaultMinutes: planning,
           planningMaxMinutes: planningMax,
+          taskEstimateMaxMinutes: taskEstimateMax,
           planningPresetMinutes: planningPresets,
           betaReserveDefaultMinutes: betaReserve,
           betaReservePresetMinutes: betaPresets,
@@ -402,6 +407,14 @@ export function OperacaoTab() {
           onChange={(v) => set("planningMaxHours", v)}
           suffix="horas"
           hint="Teto que a criação de projeto aceita."
+        />
+        <Field
+          id="op-task-estimate-max"
+          label="Estimativa máxima por tarefa"
+          value={form.taskEstimateMaxHours}
+          onChange={(v) => set("taskEstimateMaxHours", v)}
+          suffix="horas"
+          hint="Teto de cada tarefa, nos modelos e na criação de projeto."
         />
         <Field
           id="op-planning-presets"

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertSafeTestDatabaseUrl,
+  BLOCKED_DATABASE_URL,
   maskDatabaseUrl,
   requireTestDatabaseUrl,
+  resolveTestDatabaseUrl,
   UnsafeTestDatabaseError,
 } from "./guard-database";
 
@@ -176,5 +178,47 @@ describe("requireTestDatabaseUrl — gate estrito pra suítes de integração de
       "postgresql://user:pass@localhost:5432/leadforge_staging",
     );
     expect(() => requireTestDatabaseUrl()).toThrow(UnsafeTestDatabaseError);
+  });
+});
+
+describe("resolveTestDatabaseUrl — sem fallback para desenvolvimento", () => {
+  it("sem TEST_DATABASE_URL, devolve URL bloqueada — nunca a de desenvolvimento", () => {
+    const r = resolveTestDatabaseUrl(undefined);
+    expect(r.blocked).toBe(true);
+    expect(r.url).toBe(BLOCKED_DATABASE_URL);
+    // O nome do banco é a instrução: a mensagem do Prisma diz o que fazer.
+    expect(r.url).toContain("DEFINA_TEST_DATABASE_URL");
+    // E não pode, em hipótese alguma, apontar para dev/produção.
+    expect(r.url).not.toContain("leadforge_dev");
+    expect(r.url).not.toContain("leadforge");
+  });
+
+  it("string vazia ou só espaços conta como ausente", () => {
+    expect(resolveTestDatabaseUrl("").blocked).toBe(true);
+    expect(resolveTestDatabaseUrl("   ").blocked).toBe(true);
+  });
+
+  it("a URL bloqueada aponta para porta que recusa na hora, sem DNS", () => {
+    const u = new URL(BLOCKED_DATABASE_URL);
+    expect(u.hostname).toBe("127.0.0.1");
+    expect(u.port).toBe("1");
+  });
+
+  it("com banco de teste válido, devolve a própria URL", () => {
+    const url = "postgresql://user:pass@localhost:5432/leadforge_test";
+    expect(resolveTestDatabaseUrl(url)).toEqual({ url, blocked: false });
+  });
+
+  it("ABORTA quando TEST_DATABASE_URL aponta para desenvolvimento", () => {
+    // Configurar dev de propósito é erro grave: para tudo, não silencia.
+    expect(() =>
+      resolveTestDatabaseUrl("postgresql://u:p@localhost:5432/leadforge_dev"),
+    ).toThrow(UnsafeTestDatabaseError);
+  });
+
+  it("ABORTA quando aponta para produção", () => {
+    expect(() =>
+      resolveTestDatabaseUrl("postgresql://u:p@prod:5432/leadforge"),
+    ).toThrow(UnsafeTestDatabaseError);
   });
 });

@@ -3,56 +3,42 @@
  * `vitest.config.ts`). Ver `test/guard-database.ts` pro raciocínio completo
  * e o incidente real que motivou isso — aqui só a parte GLOBAL da proteção.
  *
- * Duas camadas, deliberadamente diferentes:
+ * **Regra única: nenhum teste alcança banco que não seja `_test`/`_ci`.**
  *
- * 1. GLOBAL (este arquivo): roda pra TODOS os ~275 arquivos de teste deste
- *    repo, a maioria puramente unitária (nunca toca Prisma). Por isso NÃO
- *    pode abortar a suíte inteira só porque `TEST_DATABASE_URL` está
- *    ausente — isso quebraria todo teste unitário à toa. O que ele faz:
- *      - se `TEST_DATABASE_URL` estiver setada: valida contra a allowlist
- *        (`_test`/`_ci` — NUNCA `_dev`/produção/staging) e ABORTA a suíte
- *        inteira se for insegura (um valor errado configurado de propósito
- *        merece parar tudo, não só a suíte que o usaria); se válida, grava
- *        em `process.env.DATABASE_URL` (é o que o Prisma Client lê) — todo
- *        teste, inclusive os antigos, passa a usar o banco de teste.
- *      - se `TEST_DATABASE_URL` estiver AUSENTE: NÃO resolve nem valida
- *        `DATABASE_URL`/`.env` — isso seria exatamente o fallback
- *        "conveniente" que criou o incidente real (ver guard-database.ts).
- *        `process.env.DATABASE_URL` fica como está; qualquer suíte antiga
- *        que dependa dela (via `.env` = leadforge_dev, ainda sem migração
- *        pra `leadforge_test` — dívida técnica documentada) roda por conta
- *        própria, SEM a proteção deste guard. Um aviso é impresso uma vez.
+ * `resolveTestDatabaseUrl` decide a `DATABASE_URL` da execução inteira:
  *
- * 2. ESTRITA, por arquivo (`requireTestDatabaseUrl()`, chamada no TOPO de
- *    cada suíte de integração desta feature — `repository.integration.test.ts`,
- *    `import.integration.test.ts`, `identity.integration.test.ts`): exige
- *    `TEST_DATABASE_URL` de verdade, sem fallback nenhum, e aborta ANTES de
- *    qualquer query se estiver ausente ou inválida. É o gate que garante
- *    que as suítes que este trabalho introduziu/estendeu nunca rodam sem a
- *    proteção — mesmo que alguém rode só esse arquivo sozinho, sem passar
- *    pelo setup global antes.
+ *   - `TEST_DATABASE_URL` presente e segura → é ela quem vale, para TODOS os
+ *     testes (inclusive os antigos, que liam `.env`).
+ *   - `TEST_DATABASE_URL` presente e INSEGURA (dev, staging, produção) →
+ *     aborta a suíte inteira. Um valor errado configurado de propósito merece
+ *     parar tudo, não só a suíte que o usaria.
+ *   - `TEST_DATABASE_URL` AUSENTE → `DATABASE_URL` é substituída por uma URL
+ *     impossível de conectar. Antes daqui, este caso apenas avisava e deixava
+ *     o `.env` (= `leadforge_dev`) valer; foi assim que o banco de
+ *     desenvolvimento acumulou tenants de teste órfãos e milhares de linhas
+ *     gravadas pelo script de repair. Não há mais fallback.
+ *
+ * A maioria dos ~356 arquivos de teste é unitária e nunca abre conexão —
+ * esses seguem rodando normalmente em qualquer um dos casos. Quem toca o
+ * banco sem `TEST_DATABASE_URL` falha na primeira query, com o nome do banco
+ * dizendo o que fazer, em vez de gravar no lugar errado em silêncio.
  */
 
-import {
-  assertSafeTestDatabaseUrl,
-  maskDatabaseUrl,
-} from "./test/guard-database";
+import { maskDatabaseUrl, resolveTestDatabaseUrl } from "./test/guard-database";
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const { url, blocked } = resolveTestDatabaseUrl(process.env.TEST_DATABASE_URL);
+process.env.DATABASE_URL = url;
 
-if (testDatabaseUrl) {
-  assertSafeTestDatabaseUrl(testDatabaseUrl);
-  process.env.DATABASE_URL = testDatabaseUrl;
-  console.log(
-    `[test-db-guard] usando TEST_DATABASE_URL: ${maskDatabaseUrl(testDatabaseUrl)}`,
+if (blocked) {
+  console.warn(
+    "[test-db-guard] TEST_DATABASE_URL ausente — acesso a banco BLOQUEADO nesta " +
+      "execução. Testes unitários seguem normalmente; qualquer teste que abrir " +
+      "conexão vai falhar de imediato, de propósito. Para rodar integração: " +
+      "`set -a; . ./.env.prospect.test.local; set +a` (ou exporte " +
+      "TEST_DATABASE_URL apontando para um banco _test/_ci).",
   );
 } else {
-  console.warn(
-    "[test-db-guard] TEST_DATABASE_URL não configurada — nenhuma proteção de banco " +
-      "ativa nesta execução. Suítes de integração desta feature (prospect/clientes " +
-      "identity/import) exigem TEST_DATABASE_URL explicitamente e vão abortar sozinhas " +
-      "se tentarem rodar sem ela. Suítes de integração PRÉ-EXISTENTES fora desta feature " +
-      "ainda dependem de DATABASE_URL/.env (leadforge_dev) sem esta proteção — dívida " +
-      "técnica conhecida, ver test/guard-database.ts.",
+  console.log(
+    `[test-db-guard] usando TEST_DATABASE_URL: ${maskDatabaseUrl(url)}`,
   );
 }

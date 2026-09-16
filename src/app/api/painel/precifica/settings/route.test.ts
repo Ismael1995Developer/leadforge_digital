@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth-guard", () => ({
-  requireAdmin: vi.fn(),
+// O guard tem suíte própria (tenant/ownership.integration). Aqui ele é
+// simulado: este arquivo testa o comportamento da ROTA, não a autorização.
+vi.mock("@/lib/tenant/ownership", () => ({
+  requireTenantAdmin: vi.fn(),
 }));
 vi.mock("@/lib/precifica/repository", () => ({
   getPricingSettings: vi.fn(),
@@ -15,13 +17,15 @@ vi.mock("@/lib/observability/logger", () => ({
   logError: vi.fn(),
 }));
 
-import { requireAdmin } from "@/lib/auth-guard";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 import { updatePricingSettings } from "@/lib/precifica/repository";
 import { recalculateAllPrices } from "@/lib/precifica/versioning";
 import { logError } from "@/lib/observability/logger";
 import { PUT } from "./route";
 
-const requireAdminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;
+const requireAdminMock = requireTenantAdmin as unknown as ReturnType<
+  typeof vi.fn
+>;
 const updateMock = updatePricingSettings as unknown as ReturnType<typeof vi.fn>;
 const recalcMock = recalculateAllPrices as unknown as ReturnType<typeof vi.fn>;
 const logErrorMock = logError as unknown as ReturnType<typeof vi.fn>;
@@ -68,7 +72,13 @@ beforeEach(() => {
   recalcMock.mockReset();
   logErrorMock.mockReset();
 
-  requireAdminMock.mockResolvedValue({ id: "user-1", role: "admin" });
+  requireAdminMock.mockResolvedValue({
+    user: { id: "user-1", role: "admin" },
+    tenantId: "leadforge",
+    master: false,
+    owner: true,
+    crossTenant: false,
+  });
   updateMock.mockResolvedValue(VALID_SETTINGS);
   logErrorMock.mockResolvedValue(undefined);
   vi.spyOn(console, "error").mockImplementation(() => {});

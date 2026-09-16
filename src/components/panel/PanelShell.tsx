@@ -36,6 +36,7 @@ import { CommandPalette } from "@/components/panel/CommandPalette";
 import { PaletteHint } from "@/components/panel/PaletteHint";
 import { SpaceSwitcher } from "@/components/panel/SpaceSwitcher";
 import { NotificationBell } from "@/components/panel/notificacoes/NotificationBell";
+import { PresenceBeacon } from "@/components/panel/PresenceBeacon";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useWhatsApp } from "@/components/panel/whatsapp/WhatsAppProvider";
 import {
@@ -427,6 +428,9 @@ export function PanelShell({
     // abaixo do conteúdo real (ex.: Kanban de Tarefas). `overflow-hidden`
     // garante que só as regiões internas (nav da sidebar, `<main>`) rolem.
     <div className="flex h-screen overflow-hidden bg-navy-950 [@supports(height:100dvh)]:h-[100dvh]">
+      {/* Presença: uma batida por minuto, só com aba visível e uso real.
+          Não renderiza nada — ver PresenceBeacon. */}
+      <PresenceBeacon space={space.id} />
       {/* Sidebar desktop — largura alterna entre expandida e só ícones. */}
       <aside
         className={cn(

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth, requireAdmin } from "@/lib/auth-guard";
+import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
@@ -12,6 +12,7 @@ import {
   CRM_CATALOG_KINDS,
   type CrmCatalogKind,
 } from "@/lib/crm/catalog/types";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest) {
 /** POST — cria um item de catálogo (admin). */
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const space = await getActiveSpaceId();
     const tenantId = await getCurrentTenantId();
     const parsed = createCatalogItemSchema.safeParse(await req.json());

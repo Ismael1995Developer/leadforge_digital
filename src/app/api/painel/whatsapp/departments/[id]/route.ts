@@ -5,7 +5,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { requireAdmin, type AuthUser } from "@/lib/auth-guard";
+import { type AuthUser } from "@/lib/auth-guard";
 import { BadRequestError, ForbiddenError, handleApiError } from "@/lib/api";
 import { isSpaceId } from "@/lib/spaces/config";
 import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
@@ -14,6 +14,7 @@ import {
   updateDepartment,
 } from "@/lib/whatsapp/departments/repository";
 import { updateDepartmentSchema } from "@/lib/whatsapp/departments/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,8 +33,8 @@ function resolveSpace(req: NextRequest, user: AuthUser): string {
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    const user = await requireAdmin();
-    const space = resolveSpace(req, user);
+    const access = await requireTenantAdmin();
+    const space = resolveSpace(req, access.user);
     const { id } = await params;
     const parsed = updateDepartmentSchema.safeParse(await req.json());
     if (!parsed.success) {
@@ -52,8 +53,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
 export async function DELETE(req: NextRequest, { params }: Params) {
   try {
-    const user = await requireAdmin();
-    const space = resolveSpace(req, user);
+    const access = await requireTenantAdmin();
+    const space = resolveSpace(req, access.user);
     const { id } = await params;
     return NextResponse.json({
       department: await archiveDepartment(space, id),

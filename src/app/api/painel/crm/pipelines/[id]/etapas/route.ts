@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { createStage } from "@/lib/crm/pipelines/repository";
 import { createStageSchema } from "@/lib/crm/pipelines/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ type Params = { params: Promise<{ id: string }> };
 /** POST /api/painel/crm/pipelines/[id]/etapas — cria uma etapa no pipeline (admin). */
 export async function POST(req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const space = await getActiveSpaceId();
     const tenantId = await getCurrentTenantId();
     const { id } = await params;

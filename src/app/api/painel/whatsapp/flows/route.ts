@@ -9,21 +9,21 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { ForbiddenError, handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { isSpaceId } from "@/lib/spaces/config";
 import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
 import { createFlow, listFlows } from "@/lib/whatsapp/flows/repository";
 import { createFlowSchema } from "@/lib/whatsapp/flows/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const user = await requireAdmin();
-    const allowed = getAllowedWhatsAppSpaceIds(user);
+    const access = await requireTenantAdmin();
+    const allowed = getAllowedWhatsAppSpaceIds(access.user);
     const requested = req.nextUrl.searchParams.get("space");
 
     let space: string;
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const user = await requireAdmin();
+    const access = await requireTenantAdmin();
     const parsed = createFlowSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json(
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const allowed = getAllowedWhatsAppSpaceIds(user);
+    const allowed = getAllowedWhatsAppSpaceIds(access.user);
     if (!isSpaceId(parsed.data.space) || !allowed.includes(parsed.data.space)) {
       throw new ForbiddenError("Sem acesso a este espaço.");
     }

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { importCustomHolidays } from "@/lib/calendario-editorial/custom-holidays-repository";
 import { customHolidayImportSchema } from "@/lib/calendario-editorial/custom-holidays-validation";
 import * as XLSX from "xlsx";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 /**
  * O parser de CSV do xlsx sniffa valores como "09-13" ou "07/20" como datas e
@@ -20,7 +20,7 @@ function serialToMonthDay(serial: number): string | null {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
 
     const formData = await req.formData();
     const file = formData.get("file") as File | null;

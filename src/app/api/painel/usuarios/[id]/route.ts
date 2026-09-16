@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError, ForbiddenError } from "@/lib/api";
 import {
   updateUser,
@@ -10,6 +9,7 @@ import {
 import { updateUserSchema } from "@/lib/usuarios/validation";
 import { replaceUserSpaceRoles } from "@/lib/vinculos/repository";
 import { userSpaceRolesSchema } from "@/lib/vinculos/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ type Params = { params: Promise<{ id: string }> };
 /** PATCH /api/painel/usuarios/[id] — edita um usuário (admin). */
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const { id } = await params;
     const body = await req.json();
     const parsed = updateUserSchema.safeParse(body);
@@ -64,9 +64,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 /** DELETE /api/painel/usuarios/[id] — remove um usuário (admin). */
 export async function DELETE(_req: NextRequest, { params }: Params) {
   try {
-    const admin = await requireAdmin();
+    const access = await requireTenantAdmin();
     const { id } = await params;
-    if (id === admin.id) {
+    if (id === access.user.id) {
       throw new ForbiddenError("Você não pode remover a própria conta.");
     }
     const target = await getUser(id);

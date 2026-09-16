@@ -7,7 +7,6 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import {
   deleteProjectTemplate,
@@ -15,6 +14,7 @@ import {
   updateProjectTemplate,
 } from "@/lib/planejamentos/templates-repository";
 import { projectTemplateSchema } from "@/lib/planejamentos/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const { id } = await params;
     const template = await getProjectTemplate(id);
     if (!template) throw new NotFoundError("Modelo não encontrado.");
@@ -35,7 +35,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
 
 export async function PUT(req: NextRequest, { params }: Params) {
   try {
-    const me = await requireAdmin();
+    const access = await requireTenantAdmin();
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const parsed = projectTemplateSchema.safeParse(body);
@@ -48,7 +48,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
         { status: 400 },
       );
     }
-    const template = await updateProjectTemplate(id, parsed.data, me.id);
+    const template = await updateProjectTemplate(
+      id,
+      parsed.data,
+      access.user.id,
+    );
     return NextResponse.json({ template });
   } catch (error) {
     return handleApiError(error);
@@ -57,9 +61,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
 export async function DELETE(_req: NextRequest, { params }: Params) {
   try {
-    const me = await requireAdmin();
+    const access = await requireTenantAdmin();
     const { id } = await params;
-    await deleteProjectTemplate(id, me.id);
+    await deleteProjectTemplate(id, access.user.id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

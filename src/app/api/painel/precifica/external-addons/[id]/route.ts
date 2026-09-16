@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { updateExternalAddon } from "@/lib/external-addons/repository";
 import { updateExternalAddonSchema } from "@/lib/external-addons/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const { id } = await params;
     const parsed = updateExternalAddonSchema.safeParse(await req.json());
     if (!parsed.success) {

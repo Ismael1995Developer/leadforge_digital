@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   createExternalAddon,
   listExternalAddons,
 } from "@/lib/external-addons/repository";
 import { createExternalAddonSchema } from "@/lib/external-addons/validation";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     return NextResponse.json({ addons: await listExternalAddons() });
   } catch (error) {
     return handleApiError(error);
@@ -21,7 +21,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const parsed = createExternalAddonSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json(

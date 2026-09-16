@@ -4,16 +4,16 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { computeCostPerHour } from "@/lib/precifica/repository";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const cost = await computeCostPerHour();
     return NextResponse.json({ cost });
   } catch (error) {

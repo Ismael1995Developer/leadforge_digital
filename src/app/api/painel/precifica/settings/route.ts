@@ -7,7 +7,6 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   getPricingSettings,
@@ -16,13 +15,14 @@ import {
 import { recalculateAllPrices } from "@/lib/precifica/versioning";
 import { pricingSettingsSchema } from "@/lib/precifica/validation";
 import { logError } from "@/lib/observability/logger";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const settings = await getPricingSettings();
     return NextResponse.json({ settings });
   } catch (error) {
@@ -32,7 +32,7 @@ export async function GET() {
 
 export async function PUT(req: NextRequest) {
   try {
-    const user = await requireAdmin();
+    const access = await requireTenantAdmin();
     const body = await req.json();
     const parsed = pricingSettingsSchema.safeParse(body);
     if (!parsed.success) {
@@ -41,7 +41,7 @@ export async function PUT(req: NextRequest) {
         { status: 400 },
       );
     }
-    const settings = await updatePricingSettings(parsed.data, user.id);
+    const settings = await updatePricingSettings(parsed.data, access.user.id);
     // Sincroniza o catálogo com os novos parâmetros. Falha aqui não desfaz o
     // save (os parâmetros já valem); reporta zerado e o cron/próximo save
     // cobre. `recalculateAllPrices` já engole falha POR SERVIÇO (soma em

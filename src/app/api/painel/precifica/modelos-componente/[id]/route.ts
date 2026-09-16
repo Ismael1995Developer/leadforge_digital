@@ -4,13 +4,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import {
   updateComponentTemplate,
   deleteComponentTemplate,
   componentTemplateSchema,
 } from "@/lib/precifica/catalogo";
+import { requireTenantAdmin } from "@/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function PUT(req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const { id } = await params;
     const body = await req.json();
     const parsed = componentTemplateSchema.partial().safeParse(body);
@@ -38,7 +38,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
 export async function DELETE(_req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
+    await requireTenantAdmin();
     const { id } = await params;
     await deleteComponentTemplate(id);
     return NextResponse.json({ ok: true });

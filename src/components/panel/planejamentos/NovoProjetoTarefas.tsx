@@ -169,7 +169,7 @@ export function NovoProjetoTarefas({
               </p>
             ) : (
               <ul className="space-y-1.5">
-                {indexes.map(({ t, i }) => {
+                {indexes.map(({ t, i }, n) => {
                   const acima = t.estimatedMinutes > maxMinutes;
                   const zerada = t.estimatedMinutes < 1;
                   return (
@@ -178,7 +178,7 @@ export function NovoProjetoTarefas({
                       className="grid gap-2 rounded-lg border border-white/5 bg-navy-950/40 p-2 sm:grid-cols-[minmax(0,1fr)_8rem_6rem_auto_auto] sm:items-center"
                     >
                       <input
-                        aria-label={`Título da tarefa ${i + 1} de ${stage.label}`}
+                        aria-label={`Título da tarefa ${n + 1} de ${stage.label}`}
                         className={inputCls}
                         value={t.title}
                         maxLength={200}
@@ -186,7 +186,7 @@ export function NovoProjetoTarefas({
                         onChange={(e) => update(i, { title: e.target.value })}
                       />
                       <select
-                        aria-label={`Complexidade da tarefa ${i + 1} de ${stage.label}`}
+                        aria-label={`Complexidade da tarefa ${n + 1} de ${stage.label}`}
                         className={inputCls}
                         value={t.complexity ?? ""}
                         disabled={!t.estimates}
@@ -210,7 +210,7 @@ export function NovoProjetoTarefas({
                         ))}
                       </select>
                       <input
-                        aria-label={`Horas da tarefa ${i + 1} de ${stage.label}`}
+                        aria-label={`Horas da tarefa ${n + 1} de ${stage.label}`}
                         className={inputCls}
                         type="number"
                         min={0}

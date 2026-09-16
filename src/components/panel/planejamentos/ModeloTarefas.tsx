@@ -117,7 +117,7 @@ export function ModeloTarefas({
               </p>
             ) : (
               <ul className="space-y-2">
-                {indexes.map(({ t, i }) => {
+                {indexes.map(({ t, i }, n) => {
                   const tempos = [
                     t.estimatedMinutes,
                     ...TIERS.map(({ field }) => t[field] ?? null),
@@ -131,7 +131,7 @@ export function ModeloTarefas({
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <input
-                          aria-label={`Título da tarefa ${i + 1} de ${stage.label}`}
+                          aria-label={`Título da tarefa ${n + 1} de ${stage.label}`}
                           className={`${inputCls} min-w-[12rem] flex-1`}
                           value={t.title}
                           maxLength={200}
@@ -166,7 +166,7 @@ export function ModeloTarefas({
                         <label className="text-[11px] text-navy-100/50">
                           Padrão (h)
                           <input
-                            aria-label={`Tempo padrão da tarefa ${i + 1} de ${stage.label}`}
+                            aria-label={`Tempo padrão da tarefa ${n + 1} de ${stage.label}`}
                             className={`${inputCls} mt-0.5`}
                             type="number"
                             min={0}
@@ -187,7 +187,7 @@ export function ModeloTarefas({
                           >
                             {label} (h)
                             <input
-                              aria-label={`Tempo ${label.toLowerCase()} da tarefa ${i + 1} de ${stage.label}`}
+                              aria-label={`Tempo ${label.toLowerCase()} da tarefa ${n + 1} de ${stage.label}`}
                               className={`${inputCls} mt-0.5`}
                               type="number"
                               min={0}

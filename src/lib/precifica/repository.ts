@@ -128,7 +128,10 @@ export async function updatePricingSettings(
   // as regras que cruzam campos têm que julgar o resultado FINAL — o que veio
   // no payload sobre o que já está salvo. Julgar o payload cru deixaria a
   // checagem passar com `undefined` e ela viraria letra morta.
-  const atual = await getPricingSettings();
+  // Tenant resolvido UMA vez e reaproveitado na leitura e na gravação abaixo
+  // — antes do merge com a main, esta função o resolvia duas vezes.
+  const tenantId = await activePricingTenant();
+  const atual = await getPricingSettings(undefined, tenantId);
   const final = {
     defaultMargin: input.defaultMargin ?? atual.defaultMargin,
     minimumMargin: input.minimumMargin ?? atual.minimumMargin,
@@ -203,17 +206,12 @@ export async function updatePricingSettings(
     updatedById: userId ?? null,
   };
   const space = await activePricingSpace();
-  // Gravação de parâmetro sempre nasce do painel (rota `requireTenantAdmin`),
-  // então o tenant vem da sessão e é conferido no banco.
-  const tenantId = await activePricingTenant();
   const saved = await prisma.pricingSettings.upsert({
     where: { tenantId_space: { tenantId, space } },
-    create: { tenantId, space, ...data },
-    where: { tenantId_space: { tenantId: TENANT_ID, space } },
     // `getPricingSettings` acima já garante a linha, então este `create` é
     // um caminho de corrida (linha apagada no meio). Os defaults entram por
     // baixo do payload para que um payload parcial nunca vire coluna vazia.
-    create: { tenantId: TENANT_ID, space, ...DEFAULT_SETTINGS, ...data },
+    create: { tenantId, space, ...DEFAULT_SETTINGS, ...data },
     update: data,
   });
   return toSettingsDTO(saved);

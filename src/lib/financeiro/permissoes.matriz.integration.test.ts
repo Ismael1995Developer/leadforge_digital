@@ -46,6 +46,8 @@ const SALARIO = 7321.55;
 const PAYOUT = 12345.67;
 const OPERACIONAL = 100.25;
 const NOME_PESSOA = "Fulano de Tal";
+/** Folha lançada à mão: sem categoria, sem vínculo — só o texto denuncia. */
+const SALARIO_SEM_CATEGORIA = 4455.99;
 
 const criados = { users: [] as string[], invoices: [] as string[] };
 
@@ -136,6 +138,14 @@ beforeEach(async () => {
   );
   await lancamento("Distribuição de lucro", "Lucro 2026-02 (40%)", PAYOUT);
   await lancamento("Internet", "Conta de internet", OPERACIONAL);
+  // O caso mais comum do banco real: 138 das 143 despesas vivas NÃO têm
+  // categoria nenhuma, e nenhuma tem `userSpaceRoleId`. Se a proteção
+  // dependesse só da categoria, este aqui vazaria.
+  await lancamento(
+    null,
+    "Salário de setembro — Beltrano",
+    SALARIO_SEM_CATEGORIA,
+  );
 });
 
 afterEach(async () => {
@@ -182,6 +192,9 @@ describe("matriz de permissões — Financeiro (listagem e totais)", () => {
         expect(texto).not.toContain(NOME_PESSOA);
         expect(texto).not.toContain(String(PAYOUT));
         expect(texto).not.toContain("(40%)");
+        // Salário SEM categoria convencional também não pode sair.
+        expect(texto).not.toContain(String(SALARIO_SEM_CATEGORIA));
+        expect(texto).not.toContain("Beltrano");
       } else {
         expect(texto).toContain(String(SALARIO));
         expect(texto).toContain(NOME_PESSOA);

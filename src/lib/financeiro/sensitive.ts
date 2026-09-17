@@ -34,20 +34,83 @@ export const SENSITIVE_CATEGORIES = [
   PARTNER_PAYOUT_CATEGORY,
 ] as const;
 
+/**
+ * Termos que denunciam remuneração no TEXTO do lançamento.
+ *
+ * A auditoria do banco mostrou por que a categoria sozinha não basta: das 143
+ * despesas vivas, 138 não têm categoria nenhuma e NENHUMA tem
+ * `userSpaceRoleId`. Ou seja, os dois identificadores "estruturais" cobrem 4
+ * linhas; o resto da folha, se for lançada à mão sem categoria, passaria como
+ * custo operacional comum.
+ *
+ * Enquanto não existe um marcador explícito no schema (ver
+ * `docs/classificacao-sensivel-financeiro.md`), o texto é o único sinal
+ * restante — e é melhor que nada. Cada termo é comparado como SUBSTRING, sem
+ * diferenciar maiúsculas; variantes sem acento entram na lista porque o
+ * Postgres não normaliza acento sem a extensão `unaccent`.
+ *
+ * A lista é usada nos DOIS lados — no filtro SQL e na checagem em memória —
+ * de propósito: se divergissem, a lista esconderia a linha e o total a
+ * denunciaria pela diferença.
+ */
+export const SENSITIVE_TERMS = [
+  // Categorias oficiais, também como texto (cobre "folha de pagamento"
+  // digitada em caixa baixa, com plural ou dentro de uma frase).
+  "folha de pagamento",
+  "terceiros",
+  "distribuição de lucro",
+  "distribuicao de lucro",
+  // Remuneração lançada à mão.
+  "salário",
+  "salario",
+  "pró-labore",
+  "pro-labore",
+  "pró labore",
+  "pro labore",
+  "prolabore",
+  "pagar colaborador",
+  "pagar terceiro",
+  "décimo terceiro",
+  "decimo terceiro",
+  "rescisão",
+  "rescisao",
+  "férias",
+  "ferias",
+  "adiantamento salarial",
+  "fgts",
+  "inss",
+] as const;
+
 export interface SensitiveCheckInput {
+  description?: string | null;
   category?: string | null;
   userSpaceRoleId?: string | null;
 }
 
-/** `true` quando o lançamento é remuneração de pessoa. */
+/** Minúsculas + sem acento, para comparar texto digitado à mão. */
+function normalizar(texto: string): string {
+  return texto
+    .toLocaleLowerCase("pt-BR")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "");
+}
+
+/**
+ * `true` quando o lançamento é remuneração de pessoa.
+ *
+ * Erra para o lado seguro, de propósito: na dúvida, é sensível. Esconder um
+ * custo operacional de um administrador é um aborrecimento; expor o salário
+ * de um colega não é.
+ */
 export function isSensitiveInvoice(invoice: SensitiveCheckInput): boolean {
+  // 1. Identificador estrutural — o mais confiável quando existe.
   if (invoice.userSpaceRoleId) return true;
-  const categoria = invoice.category?.trim();
-  if (!categoria) return false;
-  return SENSITIVE_CATEGORIES.some(
-    (c) =>
-      c.toLocaleLowerCase("pt-BR") === categoria.toLocaleLowerCase("pt-BR"),
+
+  // 2. Texto da categoria e da descrição, normalizados.
+  const alvo = normalizar(
+    `${invoice.category ?? ""} ${invoice.description ?? ""}`,
   );
+  return SENSITIVE_TERMS.some((termo) => alvo.includes(normalizar(termo)));
 }
 
 /**
@@ -61,10 +124,31 @@ export function isSensitiveInvoice(invoice: SensitiveCheckInput): boolean {
 export function excludeSensitiveWhere(): Prisma.InvoiceWhereInput {
   return {
     userSpaceRoleId: null,
-    OR: [
-      { category: null },
-      { category: { notIn: [...SENSITIVE_CATEGORIES] } },
-    ],
+    // Um `AND` de negações: a linha só passa se NENHUM termo aparecer, nem na
+    // categoria nem na descrição. Espelha `isSensitiveInvoice` termo a termo —
+    // é a mesma constante nos dois lados, para o total nunca discordar da
+    // lista. `mode: "insensitive"` cobre a caixa; as variantes sem acento
+    // estão na própria lista, porque o Postgres não normaliza acento sem a
+    // extensão `unaccent`.
+    AND: SENSITIVE_TERMS.map((termo) => ({
+      AND: [
+        // `category` é NULÁVEL, e no SQL `NULL LIKE '%x%'` é NULL, não FALSE.
+        // Um `NOT` sobre isso devolve NULL e a linha é descartada — foi assim
+        // que "Aluguel do escritório" (sem categoria, nada de sensível) sumiu
+        // do total num teste de paridade. O `category: null` explícito é o que
+        // traz essas linhas de volta.
+        {
+          OR: [
+            { category: null },
+            {
+              NOT: { category: { contains: termo, mode: "insensitive" } },
+            },
+          ],
+        },
+        // `description` é obrigatória no schema, então o `NOT` basta.
+        { NOT: { description: { contains: termo, mode: "insensitive" } } },
+      ],
+    })) as Prisma.InvoiceWhereInput[],
   };
 }
 

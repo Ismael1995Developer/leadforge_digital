@@ -4,6 +4,7 @@ import {
   isSensitiveInvoice,
   PARTNER_PAYOUT_CATEGORY,
   SENSITIVE_CATEGORIES,
+  SENSITIVE_TERMS,
 } from "./sensitive";
 
 describe("isSensitiveInvoice", () => {
@@ -58,10 +59,12 @@ describe("applySensitiveScope", () => {
     const escopado = applySensitiveScope(base, false);
     expect(escopado.AND).toHaveLength(2);
     expect((escopado.AND as object[])[0]).toEqual(base);
-    // O filtro exige AS DUAS coisas: sem vínculo E fora das categorias.
+    // O filtro exige AS DUAS coisas: sem vínculo E sem nenhum termo de
+    // remuneração no texto — uma cláusula por termo da mesma lista que
+    // `isSensitiveInvoice` usa, para os dois lados nunca divergirem.
     const filtro = (escopado.AND as Record<string, unknown>[])[1];
     expect(filtro.userSpaceRoleId).toBeNull();
-    expect(filtro.OR).toBeTruthy();
+    expect(filtro.AND).toHaveLength(SENSITIVE_TERMS.length);
   });
 
   it("o filtro é de BANCO, não de tela — é o que faz o total fechar", () => {

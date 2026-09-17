@@ -13,6 +13,7 @@ import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { assertContractBillable } from "@/lib/cobranca/gate";
 import { recalculateAllPrices } from "@/lib/precifica/versioning";
+import { systemPricingTenantId } from "@/lib/precifica/tenant";
 import type { InvoiceDTO, InvoiceListFilters, FinanceScope } from "./types";
 // Reexportado: os chamadores do repositório montam o escopo junto com a
 // chamada, e não devem precisar saber que o tipo nasce em types.ts.
@@ -49,7 +50,8 @@ function affectsOperationalCost(inv: {
  */
 async function recalcPricesForSpace(space: string): Promise<void> {
   try {
-    await recalculateAllPrices(space);
+    // Este caminho roda também pelo cron de recorrentes, sem sessão.
+    await recalculateAllPrices(space, systemPricingTenantId());
   } catch (err) {
     console.error(
       "[financeiro] Falha ao recalcular preços após mudança de despesa:",

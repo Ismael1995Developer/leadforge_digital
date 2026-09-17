@@ -1,6 +1,7 @@
-# Classificação de despesa confidencial — auditoria e estratégia (2026-09-16)
+# Classificação de despesa confidencial (2026-09-16, atualizado em 2026-09-17)
 
-**Estratégia. Nenhuma migration foi criada e nenhum dado real foi alterado.**
+**Migration aditiva criada e aplicada SOMENTE ao `leadforge_test`. Nenhum
+dado real foi alterado; o backfill em dados reais depende de autorização.**
 
 ## O que a auditoria do banco mostrou
 
@@ -19,7 +20,7 @@ Os dois identificadores estruturais disponíveis hoje cobrem, juntos, **4 de
 ao sincronizar vínculos) **nunca foi usado** nestes dados: a folha real foi
 lançada à mão, pela tela, e 96% das despesas não têm sequer categoria.
 
-## O que já foi feito (sem migration)
+## Heurística de texto (primeira camada)
 
 `isSensitiveInvoice` deixou de olhar só a categoria. Agora:
 
@@ -41,64 +42,76 @@ categoria.
 "Pagamento mensal — Fulano", sem categoria e sem vínculo, continua passando
 como operacional.
 
-## O que ainda falta: classificação explícita
+## Estrutura implementada (2026-09-17)
 
-### Proposta de schema
+Migration **aditiva** `20260916230000_invoice_confidential`, aplicada ao
+`leadforge_test`. **NÃO aplicada ao `leadforge_dev` nem a produção.**
 
 ```prisma
-model Invoice {
-  // ...
-  /// Marca explícita de confidencialidade. Independe de texto livre.
-  confidential   Boolean  @default(false)
-  /// Por que é confidencial — para auditoria e para a UI explicar.
-  confidentialReason ConfidentialReason?
-}
-
-enum ConfidentialReason {
-  PAYROLL          // salário, pró-labore, encargos
-  THIRD_PARTY      // prestador pessoa física
-  PARTNER_PAYOUT   // distribuição de lucro
-  OTHER
-}
+confidential       Boolean?             // três estados, ver abaixo
+confidentialReason ConfidentialReason?  // PAYROLL | THIRD_PARTY | PARTNER_PAYOUT | OTHER
+@@index([tenantId, confidential])
 ```
 
-Migration **aditiva**: coluna nova com default, sem tocar em coluna existente
-— segue a regra do projeto (adicionar → backfill → só então restringir).
+`confidential` é NULÁVEL de propósito — são TRÊS estados, não dois:
 
-### Estratégia de backfill
+| Estado | Significa | Quem decidiu |
+|---|---|---|
+| `true` | confidencial | gente |
+| `false` | operacional | gente |
+| `null` | **ninguém revisou** | — |
 
-O backfill precisa de decisão humana, não de automação cega:
+Sem o terceiro estado, todo lançamento histórico nasceria "operacional" por
+default e a folha antiga vazaria em silêncio no dia da migration.
 
-**Etapa 1 — marcar o que é inequívoco.**
-`userSpaceRoleId IS NOT NULL` **ou** categoria exatamente igual a uma das três
-oficiais → `confidential = true`, com o `confidentialReason` correspondente.
-Nos dados atuais: 4 linhas. Reversível e sem ambiguidade.
+### Precedência em `isSensitiveInvoice`
 
-**Etapa 2 — listar os suspeitos para revisão humana.**
-Rodar `SENSITIVE_TERMS` sobre descrição das demais e **produzir um relatório**,
-não um UPDATE. Quem responde pela conta confirma linha a linha. Marcar
-automaticamente por texto arriscaria esconder custo operacional legítimo do
-administrador de forma permanente e silenciosa.
+1. `userSpaceRoleId` preenchido → sensível. Vence até uma revisão que disse
+   "operacional": é evidência estrutural, não interpretação de texto.
+2. `confidential === true` → sensível; `=== false` → operacional, **vencendo
+   a heurística de texto**. Sem essa precedência, marcar não teria efeito e a
+   revisão humana seria teatro.
+3. `null` → a rede de texto decide, errando para o lado seguro.
 
-**Etapa 3 — manter a heurística como rede.**
-Mesmo depois do backfill, `isSensitiveInvoice` continua conferindo o texto:
-`confidential = true` **OU** `userSpaceRoleId` **OU** termo no texto. Um
-lançamento novo digitado sem marcar a caixa não pode vazar só porque ninguém
-lembrou. A marca explícita melhora a precisão; ela não substitui a rede.
+O filtro SQL espelha a MESMA ordem, e o teste de paridade compara os dois caso
+a caso contra Postgres real.
 
-**Etapa 4 — fechar a entrada.**
-A tela de lançamento ganha a marcação, e `lib/vinculos` passa a gravar
-`confidential` junto com `userSpaceRoleId` ao sincronizar vínculos, para que a
-origem oficial já nasça classificada.
+### Script de backfill
 
-### Por que não executar agora
+`scripts/classificar-lancamentos-confidenciais.ts`, em dois modos:
 
-- Exige migration e backfill de **dados financeiros reais**, e o briefing pede
-  a estratégia antes da execução.
-- A Etapa 2 depende de revisão humana; não há como automatizá-la sem arriscar
-  esconder custo operacional de quem precisa dele.
-- O risco imediato já está mitigado pela heurística de texto, que é testada e
-  erra para o lado seguro.
+- `--report` (padrão, **só leitura**) — conta já classificados, determinísticos
+  e ambíguos, e lista os ambíguos para revisão humana.
+- `--apply --confirm-database=<nome>` — grava **somente** o inequívoco
+  (`userSpaceRoleId` preenchido, ou categoria exatamente igual a uma das três
+  oficiais). Idempotente: só toca linhas com `confidential = null`, então
+  rodar de novo nunca atropela decisão humana.
+
+O script **nunca** grava por texto e **nunca** marca nada como `false` —
+"isto é operacional" é afirmação humana, e ausência de indício não é prova.
+
+**Não executado em dados reais. Depende de autorização.**
+
+## O que ainda falta
+
+**1. Backfill determinístico em dados reais.** O script existe e está testado,
+mas só rodou contra `leadforge_test`. Nos dados de `leadforge_dev` ele tocaria
+4 linhas (as de categoria `Folha de pagamento`); nenhuma tem `userSpaceRoleId`.
+**Depende de autorização.**
+
+**2. Revisão humana dos ambíguos.** O `--report` lista os casos que só a
+heurística de texto pega. Ninguém decidiu sobre eles ainda, e eles seguem
+`null` — protegidos pela rede, mas sem classificação.
+
+**3. Fechar a entrada.** A tela de lançamento ainda não tem a marcação, e
+`lib/vinculos` ainda não grava `confidential` junto com `userSpaceRoleId` ao
+sincronizar vínculos. Enquanto isso não existe, todo lançamento novo nasce
+`null` e depende da rede de texto.
+
+**4. Aposentar a heurística — nunca.** Mesmo com a entrada fechada, o texto
+continua sendo conferido para quem está `null`. Um lançamento digitado sem
+marcar a caixa não pode vazar só porque alguém esqueceu. A marca explícita
+melhora a precisão; ela não substitui a rede.
 
 ## Princípio que rege as duas etapas
 

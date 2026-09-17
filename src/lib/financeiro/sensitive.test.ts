@@ -59,12 +59,21 @@ describe("applySensitiveScope", () => {
     const escopado = applySensitiveScope(base, false);
     expect(escopado.AND).toHaveLength(2);
     expect((escopado.AND as object[])[0]).toEqual(base);
-    // O filtro exige AS DUAS coisas: sem vínculo E sem nenhum termo de
-    // remuneração no texto — uma cláusula por termo da mesma lista que
-    // `isSensitiveInvoice` usa, para os dois lados nunca divergirem.
+    // O filtro exige: sem vínculo com cargo E (revisado como operacional OU
+    // não revisado e sem nenhum termo de remuneração no texto). Os dois ramos
+    // do OR são os três estados de `confidential` — a mesma precedência de
+    // `isSensitiveInvoice`, para os dois lados nunca divergirem.
     const filtro = (escopado.AND as Record<string, unknown>[])[1];
     expect(filtro.userSpaceRoleId).toBeNull();
-    expect(filtro.AND).toHaveLength(SENSITIVE_TERMS.length);
+    const ramos = filtro.OR as Record<string, unknown>[];
+    expect(ramos).toHaveLength(2);
+    expect(ramos[0]).toEqual({ confidential: false });
+    // O ramo do "não revisado" traz uma cláusula por termo da lista.
+    const naoRevisado = ramos[1].AND as Record<string, unknown>[];
+    expect(naoRevisado[0]).toEqual({ confidential: null });
+    expect((naoRevisado[1].AND as unknown[]).length).toBe(
+      SENSITIVE_TERMS.length,
+    );
   });
 
   it("o filtro é de BANCO, não de tela — é o que faz o total fechar", () => {

@@ -26,47 +26,17 @@
  * acesso à sessão: ela recebe o tenant, nunca o descobre sozinha.
  */
 
-import { ForbiddenError } from "@/lib/api";
-import { prisma } from "@/lib/prisma";
-import { getDefaultTenantId } from "@/lib/tenant/context";
-
-/** O mínimo que a verificação precisa saber de quem está pedindo. */
-export interface FinanceTenantClaim {
-  user: { id: string };
-  tenantId: string;
-  master: boolean;
-}
+import { getDefaultTenantId } from "@/lib/tenant/default";
 
 /**
  * Confirma no banco o tenant que o guard resolveu.
  *
- * Recusa quando o tenant não existe, está inativo, ou a pessoa não tem
- * vínculo ativo nele. Master passa por qualquer tenant — mas só no alvo que
- * escolheu explicitamente (`getAdminAccess` resolve isso; o cookie escolhe
- * destino, nunca concede privilégio).
+ * A regra mora em `lib/tenant/assert-membership.ts` — o Precifica precisa da
+ * mesma, e duas cópias de uma checagem de autorização divergem em silêncio.
+ * Este nome permanece porque é a porta do Financeiro.
  */
-export async function assertFinanceTenantId(
-  access: FinanceTenantClaim,
-): Promise<string> {
-  const tenant = await prisma.tenant.findFirst({
-    where: { id: access.tenantId, active: true },
-    select: { id: true },
-  });
-  if (!tenant) {
-    throw new ForbiddenError("Tenant não encontrado ou inativo.");
-  }
-
-  if (access.master) return tenant.id;
-
-  const vinculo = await prisma.tenantMembership.findFirst({
-    where: { tenantId: tenant.id, userId: access.user.id, active: true },
-    select: { id: true },
-  });
-  if (!vinculo) {
-    throw new ForbiddenError("Sem vínculo ativo com este tenant.");
-  }
-  return tenant.id;
-}
+export { assertTenantMembership as assertFinanceTenantId } from "@/lib/tenant/assert-membership";
+export type { TenantClaim as FinanceTenantClaim } from "@/lib/tenant/assert-membership";
 
 /**
  * Tenant para execução SEM usuário (cron, webhook, automação).

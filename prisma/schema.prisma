@@ -2662,6 +2662,17 @@ model Invoice {
   chargeError       String?
   paymentId         String?          @unique // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
   notes             String?
+  // Classificação explícita de confidencialidade (remuneração, distribuição de
+  // lucro, dado sensível). NULÁVEL de propósito — são TRÊS estados, não dois:
+  //   true  = confidencial, decidido por gente
+  //   false = operacional, decidido por gente
+  //   null  = NINGUÉM decidiu ainda
+  // Sem o terceiro estado, todo lançamento histórico nasceria "operacional"
+  // por default e a folha antiga vazaria em silêncio. Enquanto é `null`, a
+  // heurística de `lib/financeiro/sensitive.ts` decide e erra para o lado
+  // seguro. Ver docs/classificacao-sensivel-financeiro.md.
+  confidential       Boolean?
+  confidentialReason ConfidentialReason?
   createdById       String?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
@@ -2671,6 +2682,17 @@ model Invoice {
 
   @@index([tenantId, space, type, status])
   @@index([recurringGroupId])
+  // Achar o que falta revisar sem varrer a tabela inteira.
+  @@index([tenantId, confidential])
+}
+
+/// Por que um lançamento é confidencial — para auditoria e para a tela
+/// explicar a restrição em vez de apenas esconder.
+enum ConfidentialReason {
+  PAYROLL // salário, pró-labore, encargos sobre folha
+  THIRD_PARTY // prestador pessoa física
+  PARTNER_PAYOUT // distribuição de lucro entre sócios
+  OTHER
 }
 
 enum InvoiceType {

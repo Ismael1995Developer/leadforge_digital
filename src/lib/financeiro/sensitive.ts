@@ -85,6 +85,11 @@ export interface SensitiveCheckInput {
   description?: string | null;
   category?: string | null;
   userSpaceRoleId?: string | null;
+  /**
+   * Classificação explícita. TRÊS estados: `true` confidencial, `false`
+   * operacional, `null` ninguém revisou ainda.
+   */
+  confidential?: boolean | null;
 }
 
 /** Minúsculas + sem acento, para comparar texto digitado à mão. */
@@ -103,10 +108,20 @@ function normalizar(texto: string): string {
  * de um colega não é.
  */
 export function isSensitiveInvoice(invoice: SensitiveCheckInput): boolean {
-  // 1. Identificador estrutural — o mais confiável quando existe.
+  // 1. Vínculo com o cargo de uma pessoa. É evidência ESTRUTURAL e vence
+  //    qualquer coisa: nem uma revisão humana que marcou "operacional"
+  //    justifica expor um lançamento preso a um `UserSpaceRole`.
   if (invoice.userSpaceRoleId) return true;
 
-  // 2. Texto da categoria e da descrição, normalizados.
+  // 2. Classificação explícita, quando alguém de fato decidiu.
+  //    `false` vence a heurística de texto — é para isso que a revisão serve;
+  //    sem essa precedência, marcar um lançamento como operacional não teria
+  //    efeito nenhum e a revisão viraria teatro.
+  if (invoice.confidential === true) return true;
+  if (invoice.confidential === false) return false;
+
+  // 3. Ninguém revisou (`null`): a rede de texto decide, errando para o lado
+  //    seguro. É o estado de todo lançamento histórico até o backfill.
   const alvo = normalizar(
     `${invoice.category ?? ""} ${invoice.description ?? ""}`,
   );
@@ -123,7 +138,23 @@ export function isSensitiveInvoice(invoice: SensitiveCheckInput): boolean {
  */
 export function excludeSensitiveWhere(): Prisma.InvoiceWhereInput {
   return {
+    // Espelha `isSensitiveInvoice`, na MESMA ordem de precedência.
+    // 1. Vínculo com cargo nunca passa.
     userSpaceRoleId: null,
+    OR: [
+      // 2. Revisado como operacional: passa, sem olhar o texto.
+      { confidential: false },
+      // 3. Não revisado (`null`): a rede de texto decide. Revisado como
+      //    confidencial (`true`) não aparece em nenhum dos dois ramos — é
+      //    assim que ele fica de fora.
+      { AND: [{ confidential: null }, naoTemTermoSensivel()] },
+    ],
+  };
+}
+
+/** Nenhum termo de remuneração na categoria nem na descrição. */
+function naoTemTermoSensivel(): Prisma.InvoiceWhereInput {
+  return {
     // Um `AND` de negações: a linha só passa se NENHUM termo aparecer, nem na
     // categoria nem na descrição. Espelha `isSensitiveInvoice` termo a termo —
     // é a mesma constante nos dois lados, para o total nunca discordar da

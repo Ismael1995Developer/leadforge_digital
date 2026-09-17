@@ -52,7 +52,10 @@ export interface PostizReconcileResult {
 }
 
 interface PostizPostLister {
-  listRecentPosts(): Promise<PostizRemotePost[]>;
+  listRecentPosts(window: {
+    from: Date;
+    to: Date;
+  }): Promise<PostizRemotePost[]>;
 }
 
 interface PostizChannelResolver {
@@ -158,9 +161,15 @@ export async function reconcilePostizOutcome(input: {
     input.channelResolver ?? provider,
   );
 
+  // A janela consultada é a MESMA usada no casamento por data — pedir mais
+  // que isso só traria posts que seriam descartados depois.
+  const anchor = job.claimedAt ?? job.updatedAt;
   let posts: PostizRemotePost[];
   try {
-    posts = await (input.lister ?? provider).listRecentPosts();
+    posts = await (input.lister ?? provider).listRecentPosts({
+      from: new Date(anchor.getTime() - MATCH_WINDOW_MS),
+      to: new Date(anchor.getTime() + MATCH_WINDOW_MS),
+    });
   } catch (error) {
     // Não conseguir perguntar NUNCA vira "não publicou".
     if (error instanceof PostizProviderError) {
@@ -186,7 +195,7 @@ export async function reconcilePostizOutcome(input: {
     posts,
     externalIntegrationId: target.externalIntegrationId,
     content,
-    anchor: job.claimedAt ?? job.updatedAt,
+    anchor,
   });
 
   if (verdict.outcome === "PUBLICADO" && verdict.externalPostId) {

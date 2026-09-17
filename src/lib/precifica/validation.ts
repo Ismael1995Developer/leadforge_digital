@@ -55,15 +55,28 @@ const presetList = (min: number, max: number) =>
   );
 
 // --------------------------- Parâmetros globais ---------------------------
+/**
+ * Duas telas gravam neste mesmo schema, de forma complementar: a aba
+ * "Parâmetros" manda os seis campos de preço abaixo e nenhum de operação; a
+ * aba "Operação" manda os doze de tickets/projetos e nenhum de preço.
+ *
+ * Por isso os de preço também são OPCIONAIS. Enquanto eram obrigatórios, a
+ * aba Operação recebia 400 "Dados inválidos." em toda tentativa de salvar —
+ * ela nunca enviou `defaultMargin` e companhia, porque não os gerencia.
+ *
+ * Campo ausente significa "não mexi nisto" e nunca é gravado
+ * (ver `updatePricingSettings`); as validações que cruzam campos rodam sobre
+ * o valor MESCLADO com o que já está salvo, não sobre o payload cru.
+ */
 export const pricingSettingsSchema = z.object({
-  productiveHoursMonth: num.pipe(
-    z.number().nonnegative("Horas não podem ser negativas"),
-  ),
-  defaultMargin: fraction,
-  minimumMargin: fraction,
-  operationalReserve: fraction,
-  defaultTaxRate: fraction,
-  defaultCommission: fraction,
+  productiveHoursMonth: num
+    .pipe(z.number().nonnegative("Horas não podem ser negativas"))
+    .optional(),
+  defaultMargin: fraction.optional(),
+  minimumMargin: fraction.optional(),
+  operationalReserve: fraction.optional(),
+  defaultTaxRate: fraction.optional(),
+  defaultCommission: fraction.optional(),
   // Seletor fixo de arredondamento do preço final (sem valor livre).
   roundingMode: z.enum(["NONE", "MULT_5", "MULT_10", "EVEN", "ODD"]).optional(),
   // LEGADO: múltiplos de N reais — aceito por compatibilidade, não usado

@@ -154,6 +154,18 @@ describe("classifyReconciliation", () => {
 });
 
 describe("reconcilePostizOutcome", () => {
+  it("consulta a MESMA janela usada no casamento por data", async () => {
+    const listRecentPosts = vi.fn().mockResolvedValue([]);
+    await reconcilePostizOutcome({ ...input, lister: { listRecentPosts } });
+
+    const [window] = listRecentPosts.mock.calls[0];
+    expect(window.from).toBeInstanceOf(Date);
+    expect(window.to).toBeInstanceOf(Date);
+    // Ancora = claimedAt do job; janela simétrica de 6h.
+    expect(window.from.getTime()).toBe(ANCHOR.getTime() - 6 * 3600 * 1000);
+    expect(window.to.getTime()).toBe(ANCHOR.getTime() + 6 * 3600 * 1000);
+  });
+
   it("confirma publicação: grava o externalId real e marca PUBLICADO", async () => {
     const result = await reconcilePostizOutcome({
       ...input,

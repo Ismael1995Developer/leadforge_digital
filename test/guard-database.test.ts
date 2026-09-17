@@ -1,3 +1,4 @@
+import { readFileSync } from "fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertSafeTestDatabaseUrl,
@@ -245,5 +246,34 @@ describe("isIntegrationTestPath", () => {
     expect(isIntegrationTestPath("src/lib/integration-helper.test.ts")).toBe(
       false,
     );
+  });
+});
+
+describe("o gate não fica verde por integração pulada", () => {
+  const ler = (p: string) => readFileSync(p, "utf8");
+
+  it("o pipeline recusa o ambiente ANTES de rodar qualquer etapa", () => {
+    // `scripts/ship.sh` chama o gate estrito antes de formatar, gerar Prisma
+    // ou executar teste. Sem isso, um `make check` sem banco começaria a
+    // rodar e só quebraria lá na frente, ou pior: passaria.
+    const ship = ler("scripts/ship.sh");
+    expect(ship).toContain("requireTestDatabaseUrl");
+    expect(ship).toContain("Verificação não iniciada");
+  });
+
+  it("suíte de integração sem banco FALHA — nunca é pulada em silêncio", () => {
+    // A diferença importa: `skip` deixaria o gate verde com as integrações
+    // obrigatórias fora. O setup global lança, então o arquivo conta como
+    // falho e o pipeline fica vermelho.
+    const setup = ler("vitest.setup.ts");
+    expect(setup).toContain("beforeAll");
+    expect(setup).toContain("throw new Error");
+    expect(setup).toContain("isIntegrationTestPath");
+    expect(setup).not.toContain(".skip");
+  });
+
+  it("o script de repair exige confirmar o banco antes de gravar", () => {
+    const repair = ler("scripts/repair-production-data.ts");
+    expect(repair).toContain("--confirm-database=");
   });
 });

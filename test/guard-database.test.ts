@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertSafeTestDatabaseUrl,
   BLOCKED_DATABASE_URL,
+  isIntegrationTestPath,
   maskDatabaseUrl,
   requireTestDatabaseUrl,
   resolveTestDatabaseUrl,
@@ -220,5 +221,29 @@ describe("resolveTestDatabaseUrl — sem fallback para desenvolvimento", () => {
     expect(() =>
       resolveTestDatabaseUrl("postgresql://u:p@prod:5432/leadforge"),
     ).toThrow(UnsafeTestDatabaseError);
+  });
+});
+
+describe("isIntegrationTestPath", () => {
+  it("reconhece suíte de integração com separador POSIX e Windows", () => {
+    expect(
+      isIntegrationTestPath("src/lib/financeiro/repo.integration.test.ts"),
+    ).toBe(true);
+    // No Windows o `testPath` vem com `\` — ancorar só em `/` deixaria a
+    // proteção passar batido justamente onde ela foi escrita.
+    expect(
+      isIntegrationTestPath("C:\proj\src\lib\repo.integration.test.ts"),
+    ).toBe(true);
+  });
+
+  it("não confunde teste unitário com integração", () => {
+    expect(isIntegrationTestPath("src/lib/financeiro/sensitive.test.ts")).toBe(
+      false,
+    );
+    expect(isIntegrationTestPath("src/components/Foo.test.tsx")).toBe(false);
+    // "integration" no meio do nome, sem ser o sufixo da convenção.
+    expect(isIntegrationTestPath("src/lib/integration-helper.test.ts")).toBe(
+      false,
+    );
   });
 });

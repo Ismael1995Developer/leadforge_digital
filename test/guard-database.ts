@@ -136,6 +136,22 @@ export function resolveTestDatabaseUrl(testDatabaseUrl: string | undefined): {
 }
 
 /**
+ * O arquivo é uma suíte de integração (toca banco de verdade)?
+ *
+ * Convenção do repo: `*.integration.test.ts`. Usado pelo `vitest.setup.ts`
+ * para abortar ANTES de qualquer operação quando não há banco seguro — em vez
+ * de deixar a suíte descobrir isso na primeira query.
+ *
+ * Aceita separador de caminho dos dois mundos: no Windows o `testPath` vem
+ * com `\`, e um match ancorado só em `/` deixaria a proteção passar batido
+ * justamente onde ela foi escrita.
+ */
+export function isIntegrationTestPath(testPath: string): boolean {
+  const normalizado = testPath.replace(/\\/g, "/");
+  return /\.integration\.test\.[cm]?[jt]sx?$/.test(normalizado);
+}
+
+/**
  * Gate ESTRITO pra suítes de integração destrutivas (INSERT/UPDATE/DELETE
  * real) — chamado no topo dos arquivos que o exigem.
  *

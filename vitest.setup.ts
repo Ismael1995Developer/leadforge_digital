@@ -24,10 +24,38 @@
  * dizendo o que fazer, em vez de gravar no lugar errado em silêncio.
  */
 
-import { maskDatabaseUrl, resolveTestDatabaseUrl } from "./test/guard-database";
+import { beforeAll, expect } from "vitest";
+import {
+  isIntegrationTestPath,
+  maskDatabaseUrl,
+  resolveTestDatabaseUrl,
+} from "./test/guard-database";
 
 const { url, blocked } = resolveTestDatabaseUrl(process.env.TEST_DATABASE_URL);
 process.env.DATABASE_URL = url;
+
+/**
+ * Corte ANTES de qualquer operação, não na primeira query.
+ *
+ * A URL bloqueada já impede o dano, mas o erro só apareceria quando a suíte
+ * tentasse conectar — depois de `beforeEach`, fixtures e possivelmente vários
+ * testes. Um arquivo de integração sem banco seguro não tem o que fazer, e
+ * dizer isso de cara vale mais que uma cascata de "Can't reach database".
+ *
+ * Registrado aqui, no setup global, vale para TODO arquivo `*.integration.*`
+ * — inclusive rodado sozinho, sem Makefile. Arquivo unitário não é afetado.
+ */
+beforeAll(() => {
+  if (!blocked) return;
+  const arquivo = expect.getState().testPath ?? "";
+  if (!isIntegrationTestPath(arquivo)) return;
+  throw new Error(
+    "ABORTADO antes de qualquer operação: suíte de integração sem TEST_DATABASE_URL. " +
+      "Nunca cai para DATABASE_URL/.env (= leadforge_dev, com dado real). " +
+      "Rode com `set -a; . ./.env.prospect.test.local; set +a` ou exporte " +
+      "TEST_DATABASE_URL apontando para um banco _test/_ci.",
+  );
+});
 
 if (blocked) {
   console.warn(

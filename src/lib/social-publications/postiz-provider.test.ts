@@ -176,6 +176,94 @@ describe("PostizProvider groups/channels", () => {
   });
 });
 
+describe("PostizProvider.listRecentPosts — contrato verificado na API real", () => {
+  const WINDOW = {
+    from: new Date("2026-09-14T06:00:00.000Z"),
+    to: new Date("2026-09-14T18:00:00.000Z"),
+  };
+
+  it("envia startDate/endDate em ISO — sem eles a API real devolve 400", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ posts: [] }));
+
+    await provider(fetchMock).listRecentPosts(WINDOW);
+
+    const url = String(fetchMock.mock.calls[0][0]);
+    expect(url).toContain("/public/v1/posts?");
+    expect(url).toContain(
+      `startDate=${encodeURIComponent("2026-09-14T06:00:00.000Z")}`,
+    );
+    expect(url).toContain(
+      `endDate=${encodeURIComponent("2026-09-14T18:00:00.000Z")}`,
+    );
+  });
+
+  it("lê o envelope { posts: [...] }, que é a forma real da resposta", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        posts: [
+          {
+            id: "post-1",
+            content: "<p>Olá</p>",
+            publishDate: "2026-09-14T12:00:00.000Z",
+            integration: { id: "fb-a" },
+          },
+        ],
+      }),
+    );
+
+    await expect(provider(fetchMock).listRecentPosts(WINDOW)).resolves.toEqual([
+      {
+        id: "post-1",
+        content: "<p>Olá</p>",
+        integrationId: "fb-a",
+        publishedAt: new Date("2026-09-14T12:00:00.000Z"),
+      },
+    ]);
+  });
+
+  it("ainda aceita array na raiz, para não quebrar se a forma mudar de novo", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse([{ id: "post-1" }]));
+
+    const posts = await provider(fetchMock).listRecentPosts(WINDOW);
+
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ id: "post-1", integrationId: null });
+  });
+
+  it("forma inesperada vira erro de PROVIDER — nunca lista vazia silenciosa", async () => {
+    // Lista vazia por engano seria interpretada como "não publicou" e
+    // liberaria um reenvio que pode duplicar a publicação.
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ data: { items: [] } }));
+
+    await expect(
+      provider(fetchMock).listRecentPosts(WINDOW),
+    ).rejects.toMatchObject({ code: "PROVIDER" });
+  });
+
+  it("400 da API (contrato recusado) não vira lista vazia", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(
+        {
+          message: ["startDate must be a valid ISO 8601 date string"],
+          error: "Bad Request",
+          statusCode: 400,
+        },
+        400,
+      ),
+    );
+
+    await expect(
+      provider(fetchMock).listRecentPosts(WINDOW),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
 describe("PostizProvider.createTextPost", () => {
   it("monta o contrato oficial mínimo de texto para Facebook", async () => {
     const fetchMock = vi

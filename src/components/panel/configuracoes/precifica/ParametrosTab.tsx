@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { Check, Loader2, Clock, Calculator, ArrowUpRight } from "lucide-react";
 import type { PricingSettingsDTO, CostPerHourDTO } from "@/lib/precifica/types";
+import { describeApiError } from "@/lib/shared/api-errors";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -142,7 +143,7 @@ export function ParametrosTab() {
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Erro ao salvar");
+      if (!res.ok) throw new Error(describeApiError(json));
       setForm(toForm(json.settings));
       const changed = json.recalc?.changed ?? 0;
       setSaved(

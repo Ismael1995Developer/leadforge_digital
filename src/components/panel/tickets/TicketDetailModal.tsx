@@ -35,6 +35,7 @@ import {
   type TicketStatus,
 } from "@/lib/tickets/types";
 import { getTicketForm, labelOf } from "@/lib/tickets/form-config";
+import { formatBytes } from "@/lib/tickets/attachments";
 
 /** onClose inerte enquanto um modal filho está aberto por cima. */
 const ignoreClose = () => {};
@@ -358,6 +359,52 @@ export function TicketDetailModal({
               <p className="whitespace-pre-wrap rounded-lg border border-white/10 bg-navy-950/40 p-3 text-sm text-navy-100/80">
                 {ticket.description}
               </p>
+            </div>
+          )}
+
+          {/* Anexos — evidência enviada na abertura. A prévia só aparece
+              para imagem raster: é a MESMA regra do `inline` no servidor
+              (ver attachment-serving.ts), então a tela nunca tenta desenhar
+              algo que o servidor recusa abrir. */}
+          {detail?.attachments && detail.attachments.length > 0 && (
+            <div>
+              <p className={labelCls}>Anexos ({detail.attachments.length})</p>
+              <ul className="mt-1.5 space-y-2">
+                {detail.attachments.map((a) => (
+                  <li
+                    key={a.id}
+                    className="flex items-center gap-3 rounded-lg border border-white/10 bg-navy-950/40 p-2.5"
+                  >
+                    {a.canPreview ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`/api/painel/tickets/${ticket.id}/anexos/${a.id}/download`}
+                        alt={a.fileName}
+                        className="h-12 w-12 shrink-0 rounded object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-white/5 text-[10px] font-semibold uppercase text-navy-100/50">
+                        {a.fileName.split(".").pop()?.slice(0, 4) ?? "arq"}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-white">
+                        {a.fileName}
+                      </p>
+                      <p className="text-xs text-navy-100/50">
+                        {formatBytes(a.size)} ·{" "}
+                        {new Date(a.createdAt).toLocaleString("pt-BR")}
+                      </p>
+                    </div>
+                    <a
+                      href={`/api/painel/tickets/${ticket.id}/anexos/${a.id}/download`}
+                      className="shrink-0 rounded-md border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:border-white/25 hover:text-white"
+                    >
+                      Baixar
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 

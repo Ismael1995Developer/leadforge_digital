@@ -31,6 +31,7 @@ import { getTicketForm } from "./form-config";
 import { ticketTaskTitle } from "./task-title";
 import { getPricingSettings } from "@/lib/precifica/repository";
 import { displayProtocol, nextProtocol } from "./protocol";
+import { canPreview, safeContentType } from "./attachment-serving";
 import { deleteUpload, saveUpload } from "@/lib/uploads/storage";
 import { resolveBillableRate } from "@/lib/jornada/finance/repository";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
@@ -826,6 +827,37 @@ export async function listTickets(
 
 /** Detalhe do chamado + resumo da Task vinculada (se houver) — 1 registro,
  *  então o join/segunda query aqui não é N+1 (ver nota em TicketDetailDTO). */
+/**
+ * Um anexo, para download — SEMPRE alcançado pelo ticket.
+ *
+ * A consulta casa `id` do anexo E `ticketId`, e o ticket é conferido por
+ * tenant, espaço ativo e soft delete. Isso é o que impede alguém de trocar o
+ * id na URL e baixar a evidência de um ticket de outro espaço ou de outro
+ * inquilino: o anexo sozinho nunca é endereçável.
+ *
+ * Devolve `null` — não "proibido" — quando não bate. Um 403 já contaria que
+ * aquele anexo existe em algum lugar.
+ */
+export async function getTicketAttachmentForDownload(
+  ticketId: string,
+  attachmentId: string,
+): Promise<{ fileName: string; filePath: string } | null> {
+  const space = await getActiveSpaceId();
+  const anexo = await prisma.ticketAttachment.findFirst({
+    where: {
+      id: attachmentId,
+      ticketId,
+      ticket: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+      },
+    },
+    select: { fileName: true, filePath: true },
+  });
+  return anexo ?? null;
+}
+
 export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
   const space = await getActiveSpaceId();
   const t = await prisma.ticket.findFirst({
@@ -868,7 +900,35 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
     select: { id: true, name: true },
   });
 
-  return { ...toTicketDTO(t), task, originatedProject: originated };
+  // Anexos da abertura. `filePath` fica de fora do DTO de propósito — ver
+  // `TicketAttachmentDTO`: o caminho no volume é detalhe interno.
+  const anexos = await prisma.ticketAttachment.findMany({
+    where: { ticketId: t.id },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      fileName: true,
+      mimeType: true,
+      size: true,
+      createdAt: true,
+    },
+  });
+
+  return {
+    ...toTicketDTO(t),
+    task,
+    originatedProject: originated,
+    attachments: anexos.map((a) => ({
+      id: a.id,
+      fileName: a.fileName,
+      // O tipo mostrado é o NOSSO, derivado da extensão — o gravado veio do
+      // navegador de quem enviou e não é autoridade sobre nada.
+      mimeType: safeContentType(a.fileName),
+      size: a.size,
+      createdAt: a.createdAt.toISOString(),
+      canPreview: canPreview(a.fileName),
+    })),
+  };
 }
 
 export async function updateTicket(

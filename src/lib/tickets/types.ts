@@ -177,10 +177,29 @@ export interface TicketTaskSummaryDTO {
 /** Detalhe completo do chamado — só `getTicket` (1 registro) monta o
  *  resumo da tarefa vinculada; `listTickets` fica só com `taskId` (barato,
  *  sem N+1 pra até 300 linhas). */
+/**
+ * Um anexo como a TELA o vê.
+ *
+ * `filePath` NÃO está aqui de propósito: o caminho físico é detalhe do
+ * volume, e mandá-lo ao navegador daria um mapa do disco a quem abrir o
+ * DevTools. A tela endereça o anexo pelo `id`, e a rota resolve o resto.
+ */
+export interface TicketAttachmentDTO {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+  /** A tela pode desenhar (imagem raster) ou só oferecer download. */
+  canPreview: boolean;
+}
+
 export interface TicketDetailDTO extends TicketDTO {
   task: TicketTaskSummaryDTO | null;
   /** Projeto que ESTE chamado originou — não é vínculo de correção. */
   originatedProject: { id: string; name: string } | null;
+  /** Evidências enviadas na abertura. Vazio quando não houve. */
+  attachments: TicketAttachmentDTO[];
 }
 
 export interface TicketListFilters {

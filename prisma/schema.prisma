@@ -3298,7 +3298,13 @@ model TicketApproverConfig {
   space    String
 
   /// Recebe o pedido primeiro.
-  primaryEmail String
+  ///
+  /// Nulo é válido e só num caso: o espaço gravou esta linha para DESATIVAR
+  /// a aprovação externa. Quem desativa não tem aprovador a indicar, e
+  /// obrigá-lo a inventar um endereço colocaria no banco um destinatário de
+  /// pedido de autorização de gasto que ninguém escolheu. Ativar a exigência
+  /// volta a exigir o e-mail — ver `validateApproverConfig`.
+  primaryEmail String?
   primaryName  String?
   /// Recebe quando o principal não responde no prazo. Sem ele, não há
   /// encaminhamento — e isso é uma escolha válida, não um erro.

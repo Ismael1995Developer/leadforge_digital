@@ -1,10 +1,14 @@
 /**
  * As três modalidades de aprovação, e as transições entre elas.
  *
- * O caso que o briefing chama de "preservar o comportamento anterior" é o
- * mais fácil de errar: quem nunca configurou nada NÃO escolheu dispensar
- * aprovação, e tratar a ausência como `false` mudaria o comportamento de
- * todos os espaços em silêncio.
+ * Dois casos são os fáceis de errar:
+ *
+ * - "preservar o comportamento anterior": quem nunca configurou nada NÃO
+ *   escolheu dispensar aprovação, e tratar a ausência como `false` mudaria o
+ *   comportamento de todos os espaços em silêncio.
+ * - `DISABLED` dispensa a aprovação OPERACIONAL e só ela. O limite de
+ *   exposição é controle sobre dinheiro e continua valendo — senão desativar
+ *   a aprovação externa viraria um jeito silencioso de desligar o limite.
  */
 
 import { describe, expect, it } from "vitest";
@@ -43,6 +47,7 @@ describe("modo LEGADO — comportamento anterior preservado", () => {
     });
     expect(r).toEqual({
       requiresApproval: true,
+      kind: "FINANCIAL",
       reason: "OVER_EXPOSURE_LIMIT",
     });
   });
@@ -67,26 +72,85 @@ describe("modo ATIVADO", () => {
       exceedsExposureLimit: false,
     });
     expect(r.requiresApproval).toBe(true);
+    expect(r.kind).toBe("OPERATIONAL");
     expect(r.reason).toBe("REQUIRED_BY_CONFIG");
   });
 });
 
 describe("modo DESATIVADO", () => {
-  it("libera para a fila mesmo ACIMA do limite", () => {
+  it("dentro do limite: libera para a fila sem acionar ninguém", () => {
+    const r = decideApprovalNeed({
+      mode: "DISABLED",
+      billingKind: "BILLABLE",
+      exceedsExposureLimit: false,
+    });
+    expect(r).toEqual({
+      requiresApproval: false,
+      kind: "NONE",
+      reason: "DISABLED_BY_CONFIG",
+    });
+  });
+
+  it("ACIMA do limite: NÃO libera — a autorização financeira não é dispensável", () => {
+    // O caso central da correção. Desativar a aprovação externa é escolha
+    // sobre o fluxo de atendimento, não permissão para estourar o limite de
+    // exposição em aberto. Se este teste voltar a esperar `false`, alguém
+    // transformou uma preferência de UX num jeito de desligar controle
+    // financeiro.
     const r = decideApprovalNeed({
       mode: "DISABLED",
       billingKind: "BILLABLE",
       exceedsExposureLimit: true,
     });
-    expect(r.requiresApproval).toBe(false);
-    expect(r.reason).toBe("DISABLED_BY_CONFIG");
+    expect(r).toEqual({
+      requiresApproval: true,
+      kind: "FINANCIAL",
+      reason: "OVER_EXPOSURE_LIMIT",
+    });
+    // E trava a execução, exatamente como no legado.
+    expect(triageOutcomeFor(r)).toBe("AWAITING_CLIENT_APPROVAL");
+  });
+});
+
+describe("o gate financeiro vale nas TRÊS modalidades", () => {
+  it("acima do limite, a decisão é a mesma em qualquer modo", () => {
+    for (const mode of ["LEGACY_EXPOSURE", "REQUIRED", "DISABLED"] as const) {
+      const r = decideApprovalNeed({
+        mode,
+        billingKind: "BILLABLE",
+        exceedsExposureLimit: true,
+      });
+      expect(r.requiresApproval).toBe(true);
+      expect(r.kind).toBe("FINANCIAL");
+      expect(r.reason).toBe("OVER_EXPOSURE_LIMIT");
+    }
+  });
+
+  it("a natureza distingue o que é dispensável do que não é", () => {
+    // Quem lê a decisão precisa saber se está diante de preferência do
+    // espaço (OPERATIONAL, mudável na configuração) ou de regra da casa
+    // sobre dinheiro (FINANCIAL, não).
+    const operacional = decideApprovalNeed({
+      mode: "REQUIRED",
+      billingKind: "BILLABLE",
+      exceedsExposureLimit: false,
+    });
+    const financeiro = decideApprovalNeed({
+      mode: "REQUIRED",
+      billingKind: "BILLABLE",
+      exceedsExposureLimit: true,
+    });
+    expect(operacional.kind).toBe("OPERATIONAL");
+    expect(financeiro.kind).toBe("FINANCIAL");
   });
 });
 
 describe("Beta e Garantia — vale nas TRÊS modalidades", () => {
   it("bug coberto por projeto ou garantia nunca vai ao aprovador", () => {
     // Pedir aval de um gasto que não existe abriria caminho para alguém
-    // "aprovar" e a cobrança aparecer depois.
+    // "aprovar" e a cobrança aparecer depois. E não há exposição a limitar
+    // num serviço que não será cobrado — por isso nem o gate financeiro se
+    // aplica aqui, mesmo com `exceedsExposureLimit` verdadeiro.
     for (const mode of ["LEGACY_EXPOSURE", "REQUIRED", "DISABLED"] as const) {
       for (const kind of [
         "NON_BILLABLE_PROJECT",
@@ -99,6 +163,7 @@ describe("Beta e Garantia — vale nas TRÊS modalidades", () => {
           exceedsExposureLimit: true,
         });
         expect(r.requiresApproval).toBe(false);
+        expect(r.kind).toBe("NONE");
         expect(r.reason).toBe("NO_CHARGE");
       }
     }
@@ -122,11 +187,16 @@ describe("triageOutcomeFor", () => {
     expect(
       triageOutcomeFor({
         requiresApproval: true,
+        kind: "OPERATIONAL",
         reason: "REQUIRED_BY_CONFIG",
       }),
     ).toBe("AWAITING_CLIENT_APPROVAL");
     expect(
-      triageOutcomeFor({ requiresApproval: false, reason: "NO_CHARGE" }),
+      triageOutcomeFor({
+        requiresApproval: false,
+        kind: "NONE",
+        reason: "NO_CHARGE",
+      }),
     ).toBe("READY");
   });
 });

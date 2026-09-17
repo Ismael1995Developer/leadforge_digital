@@ -143,7 +143,10 @@ describe("renderTriageEmail — o único e-mail ao solicitante", () => {
   it("sem aprovação necessária, não há botão nenhum", () => {
     const html = renderTriageEmail(triado(), cfg);
     expect(html).not.toContain("Aprovar execução");
-    expect(html).toContain("não é preciso responder");
+    // Insensível a maiúscula: o que importa é a mensagem dizer que não há
+    // nada a responder, não a grafia exata da frase.
+    expect(html).toMatch(/n[ãa]o é preciso responder/i);
+    expect(html).toContain("liberado para execução");
   });
 
   it("com aprovação, os DOIS botões e a conta da exposição aparecem no MESMO e-mail", () => {

@@ -16,8 +16,11 @@ import type { BusinessWindow } from "./approval-deadline";
 
 export interface ApproverConfigDTO {
   space: string;
-  primaryEmail: string;
+  /** Nulo só no espaço que gravou a linha para DESATIVAR a aprovação. */
+  primaryEmail: string | null;
   primaryName: string | null;
+  /** O espaço exige aprovação externa depois da triagem técnica? */
+  requireExternalApproval: boolean;
   secondaryEmail: string | null;
   secondaryName: string | null;
   responseDeadlineHours: number;
@@ -58,6 +61,7 @@ export async function getApproverConfig(
     space: row.space,
     primaryEmail: row.primaryEmail,
     primaryName: row.primaryName,
+    requireExternalApproval: row.requireExternalApproval,
     secondaryEmail: row.secondaryEmail,
     secondaryName: row.secondaryName,
     responseDeadlineHours: row.responseDeadlineHours,
@@ -70,7 +74,13 @@ export async function getApproverConfig(
 }
 
 export interface ApproverConfigInput {
-  primaryEmail: string;
+  /** Opcional só quando `requireExternalApproval` é falso. */
+  primaryEmail?: string | null;
+  /**
+   * Exigir aprovação externa. Omitido, mantém o que já está gravado (e vira
+   * `true` numa linha nova, que é o default do schema).
+   */
+  requireExternalApproval?: boolean;
   primaryName?: string | null;
   secondaryEmail?: string | null;
   secondaryName?: string | null;
@@ -94,8 +104,20 @@ export function validateApproverConfig(input: ApproverConfigInput): void {
   const principal = input.primaryEmail?.trim().toLowerCase();
   const secundario = input.secondaryEmail?.trim().toLowerCase() || null;
 
-  if (!principal || !principal.includes("@")) {
-    throw new BadRequestError("Informe o e-mail do aprovador principal.");
+  // O aprovador só é obrigatório para EXIGIR aprovação. Exigir sem ter para
+  // quem mandar deixaria todo chamado faturável parado esperando um e-mail
+  // que nunca sai — trava o atendimento inteiro sem nenhum aviso.
+  // Desativando, não há aprovador a indicar, e inventar um endereço
+  // colocaria no banco um destinatário de autorização de gasto que ninguém
+  // escolheu.
+  const exige = input.requireExternalApproval !== false;
+  if (exige && (!principal || !principal.includes("@"))) {
+    throw new BadRequestError(
+      "Informe o e-mail do aprovador principal para exigir aprovação externa.",
+    );
+  }
+  if (!exige && principal && !principal.includes("@")) {
+    throw new BadRequestError("E-mail do aprovador principal inválido.");
   }
   // Mesmo endereço nos dois significa que o encaminhamento não encaminha
   // nada — a pessoa que não respondeu receberia de novo.
@@ -154,8 +176,11 @@ export async function saveApproverConfig(
   validateApproverConfig(input);
 
   const data = {
-    primaryEmail: input.primaryEmail.trim().toLowerCase(),
+    primaryEmail: input.primaryEmail?.trim().toLowerCase() || null,
     primaryName: input.primaryName?.trim() || null,
+    ...(input.requireExternalApproval != null
+      ? { requireExternalApproval: input.requireExternalApproval }
+      : {}),
     secondaryEmail: input.secondaryEmail?.trim().toLowerCase() || null,
     secondaryName: input.secondaryName?.trim() || null,
     ...(input.responseDeadlineHours != null

@@ -1,0 +1,12 @@
+-- O aprovador principal passa a ser opcional.
+--
+-- A linha de TicketApproverConfig tem dois papéis: dizer QUEM aprova e dizer
+-- SE o espaço exige aprovação. Um espaço que grava a linha apenas para
+-- DESATIVAR a exigência não tem aprovador a indicar — e obrigá-lo a preencher
+-- colocaria no banco um destinatário de pedido de autorização de gasto que
+-- ninguém escolheu.
+--
+-- Relaxamento de NOT NULL: nenhuma linha existente é alterada, e nada que
+-- lia a coluna deixa de funcionar. Ativar a exigência continua exigindo o
+-- e-mail, agora validado na aplicação (validateApproverConfig).
+ALTER TABLE "TicketApproverConfig" ALTER COLUMN "primaryEmail" DROP NOT NULL;

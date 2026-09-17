@@ -25,13 +25,38 @@ describe("validateApproverConfig", () => {
     ).not.toThrow();
   });
 
-  it("exige o aprovador principal", () => {
+  it("exige o aprovador principal para EXIGIR aprovação", () => {
     expect(() => validateApproverConfig({ primaryEmail: "" })).toThrow(
       /principal/i,
     );
     expect(() =>
       validateApproverConfig({ primaryEmail: "nao-e-email" }),
     ).toThrow(/principal/i);
+  });
+
+  it("DESATIVAR não exige aprovador — não há quem indicar", () => {
+    // Obrigar quem desativa a inventar um endereço colocaria no banco um
+    // destinatário de pedido de autorização de gasto que ninguém escolheu.
+    expect(() =>
+      validateApproverConfig({ requireExternalApproval: false }),
+    ).not.toThrow();
+    expect(() =>
+      validateApproverConfig({
+        requireExternalApproval: false,
+        primaryEmail: "",
+      }),
+    ).not.toThrow();
+  });
+
+  it("mas um e-mail DIGITADO errado é recusado mesmo ao desativar", () => {
+    // Silenciar aqui gravaria lixo que voltaria a ser usado no dia em que
+    // alguém reativasse a exigência.
+    expect(() =>
+      validateApproverConfig({
+        requireExternalApproval: false,
+        primaryEmail: "nao-e-email",
+      }),
+    ).toThrow(/inválido/i);
   });
 
   it("recusa secundário IGUAL ao principal", () => {
@@ -109,6 +134,7 @@ describe("businessWindowOf", () => {
       space: "myfamily",
       primaryEmail: "a@b.test",
       primaryName: null,
+      requireExternalApproval: true,
       secondaryEmail: null,
       secondaryName: null,
       responseDeadlineHours: 48,

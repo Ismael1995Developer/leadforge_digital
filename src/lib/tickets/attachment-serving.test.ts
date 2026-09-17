@@ -36,20 +36,28 @@ describe("safeContentType", () => {
 });
 
 describe("contentDisposition", () => {
-  it("imagem raster é inline — é o caso da prévia", () => {
-    expect(contentDisposition("print.png")).toMatch(/^inline;/);
-    expect(contentDisposition("foto.jpeg")).toMatch(/^inline;/);
+  it("imagem raster CONFIRMADA é inline — é o caso da prévia", () => {
+    expect(contentDisposition("print.png", true)).toMatch(/^inline;/);
+    expect(contentDisposition("foto.jpeg", true)).toMatch(/^inline;/);
+  });
+
+  it("imagem NÃO confirmada desce como download — na dúvida, não abre", () => {
+    // Extensão de imagem sem confirmação do conteúdo: é o caso de um anexo
+    // gravado antes de a verificação de assinatura existir.
+    expect(contentDisposition("print.png", false)).toMatch(/^attachment;/);
+    expect(contentDisposition("print.png")).toMatch(/^attachment;/);
   });
 
   it("PDF, Word, vídeo e texto BAIXAM, nunca abrem na página", () => {
     for (const nome of ["nota.pdf", "doc.docx", "tela.mp4", "saida.log"]) {
-      expect(contentDisposition(nome)).toMatch(/^attachment;/);
+      // Nem com a confirmação de conteúdo: não são imagem raster.
+      expect(contentDisposition(nome, true)).toMatch(/^attachment;/);
     }
   });
 
   it("SVG e HTML baixam — seriam XSS na nossa origem se abrissem", () => {
-    expect(contentDisposition("vetor.svg")).toMatch(/^attachment;/);
-    expect(contentDisposition("pagina.html")).toMatch(/^attachment;/);
+    expect(contentDisposition("vetor.svg", true)).toMatch(/^attachment;/);
+    expect(contentDisposition("pagina.html", true)).toMatch(/^attachment;/);
   });
 
   it("nome com aspas não consegue fechar o cabeçalho", () => {
@@ -78,7 +86,8 @@ describe("canPreview", () => {
 
   it("a regra da prévia é a MESMA do inline — nunca divergem", () => {
     for (const nome of ["a.png", "a.pdf", "a.svg", "a.mp4", "a.webp"]) {
-      const inline = contentDisposition(nome).startsWith("inline;");
+      // Com o conteúdo confirmado, as duas decisões têm que coincidir.
+      const inline = contentDisposition(nome, true).startsWith("inline;");
       expect(canPreview(nome)).toBe(inline);
     }
   });
@@ -86,7 +95,7 @@ describe("canPreview", () => {
 
 describe("attachmentHeaders", () => {
   it("traz as proteções todas juntas — nenhuma rota serve pela metade", () => {
-    const h = attachmentHeaders("print.png", 1234);
+    const h = attachmentHeaders("print.png", 1234, true);
     expect(h["X-Content-Type-Options"]).toBe("nosniff");
     expect(h["Content-Security-Policy"]).toContain("default-src 'none'");
     expect(h["Content-Security-Policy"]).toContain("sandbox");

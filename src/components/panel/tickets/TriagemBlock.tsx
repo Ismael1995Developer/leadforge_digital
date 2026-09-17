@@ -25,7 +25,11 @@ import {
 import Link from "next/link";
 import { PRIORITIES, PRIORITY_LABELS } from "@/lib/tarefas/types";
 import type { Priority } from "@/lib/tarefas/types";
-import { TRIAGE_STATE_LABELS, type TicketDTO } from "@/lib/tickets/types";
+import {
+  TRIAGE_STATE_LABELS,
+  type TicketAttachmentDTO,
+  type TicketDTO,
+} from "@/lib/tickets/types";
 import {
   decideExposure,
   estimatedAmountCents,
@@ -33,6 +37,7 @@ import {
   toMinutePresets,
   triageSlaView,
 } from "@/lib/tickets/triage";
+import { TicketAttachments } from "./TicketAttachments";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40";
@@ -134,9 +139,19 @@ export function TriagemBlock({
   ticket,
   onTriaged,
   canTriage,
+  attachments,
 }: {
   ticket: TicketDTO;
   onTriaged: () => void;
+  /**
+   * Evidência enviada na abertura, mostrada JUNTO do formulário.
+   *
+   * Quem tria decide complexidade, estimativa e faturabilidade — e decidir
+   * isso sem ver o print do erro é decidir no escuro. A lista fica aqui,
+   * acima dos campos, em vez de mais abaixo no modal: o mesmo componente do
+   * detalhe (`TicketAttachments`), sem duplicar autorização nem JSX.
+   */
+  attachments: TicketAttachmentDTO[];
   /**
    * Só administrador conclui triagem (a rota exige `requireAdmin`). Esconder
    * o formulário não é o controle de acesso — é para o colaborador não ver
@@ -304,6 +319,15 @@ export function TriagemBlock({
           {sla.label}
         </span>
       </div>
+
+      {/* A evidência fica ANTES dos campos: complexidade, estimativa e
+          faturabilidade se decidem olhando o print do erro, não de memória. */}
+      <TicketAttachments
+        ticketId={ticket.id}
+        attachments={attachments}
+        label="Evidências enviadas"
+        className="mb-3"
+      />
 
       {ticket.projectReference && (
         <div className="mb-3 rounded-lg border border-white/10 bg-navy-950/40 p-3">

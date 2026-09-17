@@ -21,6 +21,10 @@ import { verifyTurnstile } from "@/lib/turnstile";
 import { getEmailConfig, sendEmail } from "@/lib/email";
 import { publicTicketSchema } from "@/lib/tickets/validation";
 import { rejectAttachmentSet } from "@/lib/tickets/attachments";
+import {
+  SIGNATURE_HEAD_BYTES,
+  verifySignature,
+} from "@/lib/tickets/file-signature";
 import { createTicket, logTicketEvent } from "@/lib/tickets/repository";
 import {
   getTicketForm,
@@ -89,6 +93,23 @@ export async function POST(req: NextRequest) {
         // A mensagem é escrita para quem está abrindo o ticket, e diz o que
         // fazer — não "MIME inválido".
         return NextResponse.json({ error: rejeicao.message }, { status: 400 });
+      }
+
+      // Segunda camada: o CONTEÚDO. Nome e MIME são declarações de quem
+      // envia e mentem juntos sem dificuldade; os primeiros bytes são
+      // estrutura do formato. Um `.png` que na verdade é executável morre
+      // aqui, antes de qualquer gravação no volume.
+      for (const f of anexos) {
+        const head = new Uint8Array(
+          await f.slice(0, SIGNATURE_HEAD_BYTES).arrayBuffer(),
+        );
+        const veredito = verifySignature(f.name, head);
+        if (!veredito.ok) {
+          return NextResponse.json(
+            { error: veredito.message },
+            { status: 400 },
+          );
+        }
       }
     } else {
       body = await req.json().catch(() => ({}));

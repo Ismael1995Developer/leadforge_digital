@@ -71,10 +71,21 @@ export function safeContentType(fileName: string): string {
   return TYPE_BY_EXTENSION[extensionOf(fileName)] ?? "application/octet-stream";
 }
 
-/** `inline` só para imagem raster; todo o resto baixa. */
-export function contentDisposition(fileName: string): string {
+/**
+ * `inline` só para imagem raster CONFIRMADA; todo o resto baixa.
+ *
+ * `verifiedRaster` vem da conferência dos bytes no momento de servir (ver
+ * `file-signature.ts`). O nome sozinho não basta: um arquivo gravado antes de
+ * a verificação de conteúdo existir pode ter extensão de imagem e ser outra
+ * coisa. Sem garantia, desce como download — a regra é "na dúvida, não abre".
+ */
+export function contentDisposition(
+  fileName: string,
+  verifiedRaster = false,
+): string {
   const tipo = safeContentType(fileName);
-  const modo = INLINE_SAFE.has(tipo) ? "inline" : "attachment";
+  const modo =
+    INLINE_SAFE.has(tipo) && verifiedRaster ? "inline" : "attachment";
   // `filename*` (RFC 5987) preserva acento; `filename` simples é o fallback
   // de cliente antigo. As aspas são escapadas para o nome não poder fechar o
   // cabeçalho e injetar outro.
@@ -96,10 +107,12 @@ export function canPreview(fileName: string): boolean {
 export function attachmentHeaders(
   fileName: string,
   byteLength: number,
+  /** O conteúdo foi confirmado como imagem raster? Só então pode abrir. */
+  verifiedRaster = false,
 ): Record<string, string> {
   return {
     "Content-Type": safeContentType(fileName),
-    "Content-Disposition": contentDisposition(fileName),
+    "Content-Disposition": contentDisposition(fileName, verifiedRaster),
     "Content-Length": String(byteLength),
     // O navegador não pode "corrigir" o tipo que declaramos.
     "X-Content-Type-Options": "nosniff",

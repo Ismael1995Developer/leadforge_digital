@@ -20,6 +20,10 @@ import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import { getTicketAttachmentForDownload } from "@/lib/tickets/repository";
 import { attachmentHeaders } from "@/lib/tickets/attachment-serving";
+import {
+  SIGNATURE_HEAD_BYTES,
+  isVerifiedRasterImage,
+} from "@/lib/tickets/file-signature";
 import { readUpload } from "@/lib/uploads/storage";
 
 export const runtime = "nodejs";
@@ -36,9 +40,16 @@ export async function GET(_req: NextRequest, { params }: Params) {
     if (!anexo) throw new NotFoundError("Anexo não encontrado");
 
     const buf = await readUpload(anexo.filePath);
+    // O `inline` depende do CONTEÚDO, não do nome: um anexo gravado antes de
+    // a verificação de assinatura existir pode ter extensão de imagem e ser
+    // outra coisa. Sem confirmação, desce como download.
+    const raster = isVerifiedRasterImage(
+      anexo.fileName,
+      new Uint8Array(buf.subarray(0, SIGNATURE_HEAD_BYTES)),
+    );
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
-      headers: attachmentHeaders(anexo.fileName, buf.length),
+      headers: attachmentHeaders(anexo.fileName, buf.length, raster),
     });
   } catch (error) {
     return handleApiError(error);

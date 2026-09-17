@@ -49,6 +49,9 @@ export interface SimulationResult extends QuoteResult {
     areaName: string | null;
     complexityName: string | null;
     slaName: string | null;
+    /** Custo-base/hora usado no cálculo. Sempre preenchido aqui: o histórico
+     *  de preço (`recordPriceVersion`) grava este snapshot. Quem REDIGE para
+     *  o navegador é a rota — ver `redactCostContext`. */
     baseCostPerHour: number;
   };
 }

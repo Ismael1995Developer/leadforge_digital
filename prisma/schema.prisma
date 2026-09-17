@@ -3124,6 +3124,14 @@ model Ticket {
   /// uma paralela faria dois vocabulários para a mesma ideia.
   complexity ProjectComplexity?
 
+  /// Qual modalidade de aprovação valia NO MOMENTO da triagem.
+  ///
+  /// Snapshot, e é ele que cumpre a regra de não liberar nem cancelar
+  /// retroativamente: mudar a configuração do espaço amanhã não pode
+  /// transformar um pedido que já está com o aprovador, nem ressuscitar um
+  /// que já foi liberado. Nulo em ticket triado antes deste campo existir.
+  approvalModeAtTriage TicketApprovalMode?
+
   /// Valor/hora vigente CONGELADO na conclusão da triagem. Mudar a taxa
   /// depois não repreça chamado antigo.
   hourlyRateCentsSnapshot Int?
@@ -3297,6 +3305,16 @@ model TicketApproverConfig {
   secondaryEmail String?
   secondaryName  String?
 
+  /// Exigir aprovação EXTERNA depois da triagem técnica.
+  ///
+  /// `true`  — todo ticket faturável passa pelo aprovador antes da fila.
+  /// `false` — a triagem libera direto para a fila; ninguém é acionado.
+  ///
+  /// A ausência desta LINHA (não do campo) significa uma terceira coisa: o
+  /// comportamento anterior, em que só o limite de exposição decide. Ver
+  /// `resolveApprovalMode`.
+  requireExternalApproval Boolean @default(true)
+
   /// Horas de resposta do principal antes de escalar. Padrão 48.
   responseDeadlineHours Int @default(48)
 
@@ -3379,6 +3397,13 @@ enum TicketStatus {
 /// É o que separa "consertar o que entregamos" de "fazer algo novo", e por
 /// isso decide gratuidade. Enum estável: nenhuma regra compara texto.
 /// Quanto o problema trava o solicitante. Respondido por ELE na abertura.
+/// Como o espaço decide se um ticket precisa de aval externo.
+enum TicketApprovalMode {
+  LEGACY_EXPOSURE // sem configuração: só o limite de exposição decide (comportamento original)
+  REQUIRED // configurado para exigir aprovação externa
+  DISABLED // configurado para dispensar: a triagem libera para a fila
+}
+
 enum TicketWorkImpact {
   BLOCKED // "Não, estou completamente parado"
   LIMITED // "Sim, mas com limitações"

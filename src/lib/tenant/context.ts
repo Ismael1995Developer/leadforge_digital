@@ -1,14 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import type { ChannelProviderType } from "@prisma/client";
 
-/**
- * Compatibilidade de rollout: instalações existentes viram o tenant
- * DEFAULT_TENANT_ID. O valor fica centralizado aqui; regras de negócio não
- * podem voltar a declarar "leadforge" localmente.
- */
-export function getDefaultTenantId(): string {
-  return process.env.DEFAULT_TENANT_ID?.trim() || "leadforge";
-}
+// O valor mora em `./default` (arquivo-folha, sem Prisma nem NextAuth) e é
+// reexportado aqui para não mudar nenhum import existente.
+export { getDefaultTenantId } from "./default";
+import { getDefaultTenantId } from "./default";
 
 export async function getCurrentTenantId(): Promise<string> {
   // Import tardio: utilitários de sync/teste podem usar o tenant padrão sem

@@ -11,7 +11,12 @@ import { canSeeFinanceSensitive } from "@/lib/financeiro/authz";
 import type { QuoteCalculationSnapshot } from "@/lib/propostas/types";
 import type { ProposalItem } from "@/lib/propostas/types";
 
-const TENANT_ID = "leadforge";
+import { resolvePricingTenantId } from "./tenant";
+
+/** Ver `activePricingTenant` em repository.ts — mesma regra. */
+async function activePricingTenant(tenantOverride?: string): Promise<string> {
+  return tenantOverride ?? (await resolvePricingTenantId());
+}
 
 export interface PricingDashboardDTO {
   // Indicadores gerais (§27)
@@ -82,11 +87,12 @@ export async function getPricingDashboard(): Promise<PricingDashboardDTO> {
   // número). A conta não muda; só quem a recebe.
   const podeVerCusto = await canSeeFinanceSensitive();
   const space = await getActiveSpaceId();
+  const tenantId = await activePricingTenant();
   const [settings, cost, proposals] = await Promise.all([
     getPricingSettings(),
     computeCostPerHour(),
     prisma.proposal.findMany({
-      where: { tenantId: TENANT_ID, space, deletedAt: null },
+      where: { tenantId, space, deletedAt: null },
       select: {
         total: true,
         status: true,

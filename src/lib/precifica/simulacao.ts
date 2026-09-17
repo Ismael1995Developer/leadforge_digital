@@ -33,7 +33,12 @@ import {
 // comentário daquele arquivo.
 export { simulationSchema, type SimulationInput } from "./simulacao-schema";
 
-const TENANT_ID = "leadforge";
+import { resolvePricingTenantId } from "./tenant";
+
+/** Ver `activePricingTenant` em repository.ts — mesma regra. */
+async function activePricingTenant(tenantOverride?: string): Promise<string> {
+  return tenantOverride ?? (await resolvePricingTenantId());
+}
 
 export interface SimulationResult extends QuoteResult {
   clientName: string | null;
@@ -61,11 +66,13 @@ export async function simulate(
   // Espaço explícito para execuções fora do request do painel (cron/rotinas
   // em lote) — no painel fica ausente e o espaço ativo do cookie manda.
   spaceOverride?: string,
+  tenantOverride?: string,
 ): Promise<SimulationResult> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await activePricingTenant(tenantOverride);
   const [settings, cost] = await Promise.all([
     getPricingSettings(space),
-    computeCostPerHour(space),
+    computeCostPerHour(space, tenantId),
   ]);
 
   if (cost.baseCostPerHour == null || cost.baseCostPerHour <= 0) {
@@ -88,7 +95,7 @@ export async function simulate(
     const s = await prisma.service.findFirst({
       where: {
         id: input.serviceId,
-        tenantId: TENANT_ID,
+        tenantId,
         space,
         deletedAt: null,
       },
@@ -196,13 +203,13 @@ export async function simulate(
   const [sla, client] = await Promise.all([
     slaId
       ? prisma.slaProfile.findFirst({
-          where: { id: slaId, tenantId: TENANT_ID, deletedAt: null },
+          where: { id: slaId, tenantId, deletedAt: null },
           select: { name: true, additionalPct: true, requiresApproval: true },
         })
       : null,
     input.clientId
       ? prisma.client.findFirst({
-          where: { id: input.clientId, tenantId: TENANT_ID, deletedAt: null },
+          where: { id: input.clientId, tenantId, deletedAt: null },
           select: { companyName: true },
         })
       : null,

@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { recalculateAllPrices } from "@/lib/precifica/versioning";
+import { systemPricingTenantId } from "@/lib/precifica/tenant";
 import { SPACE_IDS } from "@/lib/spaces/config";
 
 export const runtime = "nodejs";
@@ -44,7 +45,12 @@ export async function POST(req: NextRequest) {
       { checked: number; changed: number; errors: number }
     > = {};
     for (const space of SPACE_IDS.filter((s) => s !== "particular")) {
-      const r = await recalculateAllPrices(space);
+      const r = await recalculateAllPrices(
+        space,
+        // Sem sessão: o tenant do sistema entra pelo nome, para o padrão
+        // ser uma decisão visível aqui e não uma constante escondida lá.
+        systemPricingTenantId(),
+      );
       bySpace[space] = r;
       total.checked += r.checked;
       total.changed += r.changed;

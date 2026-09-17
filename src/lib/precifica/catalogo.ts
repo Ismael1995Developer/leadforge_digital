@@ -18,7 +18,9 @@ import type { SlaProfileDTO, ComponentTemplateDTO } from "./catalogo-types";
 // Reexporta os tipos/labels client-safe para quem já importa daqui (server).
 export * from "./catalogo-types";
 
-const TENANT_ID = "leadforge";
+// Painel apenas: todas as rotas deste módulo são `requireTenantAdmin()`,
+// então sempre há sessão para resolver e conferir o tenant.
+import { resolvePricingTenantId } from "./tenant";
 
 function dec(d: Prisma.Decimal | null): number {
   return d == null ? 0 : Number(d);
@@ -94,14 +96,14 @@ function toSlaDTO(s: SlaProfile): SlaProfileDTO {
   };
 }
 
-async function ensureSlaSeed(space: string): Promise<void> {
+async function ensureSlaSeed(space: string, tenantId: string): Promise<void> {
   const count = await prisma.slaProfile.count({
-    where: { tenantId: TENANT_ID, space, deletedAt: null },
+    where: { tenantId, space, deletedAt: null },
   });
   if (count > 0) return;
   await prisma.slaProfile.createMany({
     data: DEFAULT_SLA.map((s, i) => ({
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       name: s.name,
       kind: s.kind,
@@ -114,9 +116,10 @@ async function ensureSlaSeed(space: string): Promise<void> {
 
 export async function listSlaProfiles(): Promise<SlaProfileDTO[]> {
   const space = await getActiveSpaceId();
-  await ensureSlaSeed(space);
+  const tenantId = await resolvePricingTenantId();
+  await ensureSlaSeed(space, tenantId);
   const rows = await prisma.slaProfile.findMany({
-    where: { tenantId: TENANT_ID, space, deletedAt: null },
+    where: { tenantId, space, deletedAt: null },
     orderBy: [{ position: "asc" }, { name: "asc" }],
   });
   return rows.map(toSlaDTO);
@@ -126,13 +129,14 @@ export async function createSlaProfile(
   input: SlaProfileInput,
 ): Promise<SlaProfileDTO> {
   const space = await getActiveSpaceId();
+  const tenantId = await resolvePricingTenantId();
   const max = await prisma.slaProfile.aggregate({
-    where: { tenantId: TENANT_ID, space },
+    where: { tenantId, space },
     _max: { position: true },
   });
   const created = await prisma.slaProfile.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       name: input.name,
       kind: input.kind,
@@ -150,8 +154,9 @@ export async function updateSlaProfile(
   input: Partial<SlaProfileInput>,
 ): Promise<SlaProfileDTO> {
   const space = await getActiveSpaceId();
+  const tenantId = await resolvePricingTenantId();
   const s = await prisma.slaProfile.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
   });
   if (!s) throw new NotFoundError("Perfil de SLA não encontrado");
   const updated = await prisma.slaProfile.update({
@@ -173,8 +178,9 @@ export async function updateSlaProfile(
 
 export async function deleteSlaProfile(id: string): Promise<void> {
   const space = await getActiveSpaceId();
+  const tenantId = await resolvePricingTenantId();
   const s = await prisma.slaProfile.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
   });
   if (!s) throw new NotFoundError("Perfil de SLA não encontrado");
   await prisma.slaProfile.update({
@@ -234,8 +240,9 @@ export async function listComponentTemplates(): Promise<
   ComponentTemplateDTO[]
 > {
   const space = await getActiveSpaceId();
+  const tenantId = await resolvePricingTenantId();
   const rows = await prisma.componentTemplate.findMany({
-    where: { tenantId: TENANT_ID, space, deletedAt: null },
+    where: { tenantId, space, deletedAt: null },
     orderBy: [{ position: "asc" }, { name: "asc" }],
   });
   return rows.map(toComponentTemplateDTO);
@@ -245,13 +252,14 @@ export async function createComponentTemplate(
   input: ComponentTemplateInput,
 ): Promise<ComponentTemplateDTO> {
   const space = await getActiveSpaceId();
+  const tenantId = await resolvePricingTenantId();
   const max = await prisma.componentTemplate.aggregate({
-    where: { tenantId: TENANT_ID, space },
+    where: { tenantId, space },
     _max: { position: true },
   });
   const created = await prisma.componentTemplate.create({
     data: {
-      tenantId: TENANT_ID,
+      tenantId,
       space,
       name: input.name,
       kind: input.kind,
@@ -272,8 +280,9 @@ export async function updateComponentTemplate(
   input: Partial<ComponentTemplateInput>,
 ): Promise<ComponentTemplateDTO> {
   const space = await getActiveSpaceId();
+  const tenantId = await resolvePricingTenantId();
   const c = await prisma.componentTemplate.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
   });
   if (!c) throw new NotFoundError("Modelo de componente não encontrado");
   const updated = await prisma.componentTemplate.update({
@@ -302,8 +311,9 @@ export async function updateComponentTemplate(
 
 export async function deleteComponentTemplate(id: string): Promise<void> {
   const space = await getActiveSpaceId();
+  const tenantId = await resolvePricingTenantId();
   const c = await prisma.componentTemplate.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId, space, deletedAt: null },
   });
   if (!c) throw new NotFoundError("Modelo de componente não encontrado");
   await prisma.componentTemplate.update({

@@ -12,7 +12,12 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import { simulate } from "./simulacao";
 import type { ServicePriceVersionDTO } from "./catalogo-types";
 
-const TENANT_ID = "leadforge";
+import { resolvePricingTenantId } from "./tenant";
+
+/** Ver `activePricingTenant` em repository.ts — mesma regra, mesmo par de portas. */
+async function activePricingTenant(tenantOverride?: string): Promise<string> {
+  return tenantOverride ?? (await resolvePricingTenantId());
+}
 
 function dec(d: Prisma.Decimal): number {
   return Number(d);
@@ -50,6 +55,15 @@ export async function recordPriceVersion(
     dec(last.premiumPrice) !== next.premiumPrice;
   if (!changed) return false;
 
+  // O tenant da versão é o do PRÓPRIO serviço, lido do banco — não da
+  // sessão. Esta função roda também pelo cron de recálculo, sem usuário, e
+  // uma versão de preço pertence ao serviço, não a quem disparou o cálculo.
+  const servico = await prisma.service.findUniqueOrThrow({
+    where: { id: serviceId },
+    select: { tenantId: true },
+  });
+  const tenantId = servico.tenantId;
+
   const nextVersion = (last?.version ?? 0) + 1;
   await prisma.$transaction([
     prisma.service.update({
@@ -58,7 +72,7 @@ export async function recordPriceVersion(
     }),
     prisma.servicePriceVersion.create({
       data: {
-        tenantId: TENANT_ID,
+        tenantId,
         serviceId,
         version: nextVersion,
         minPrice: next.minPrice,
@@ -125,14 +139,18 @@ export async function recalculateServicePrice(
  * Erros por serviço (ex.: sem custo/hora calculado) não interrompem os
  * demais.
  */
-export async function recalculateAllPrices(spaceOverride?: string): Promise<{
+export async function recalculateAllPrices(
+  spaceOverride?: string,
+  tenantOverride?: string,
+): Promise<{
   checked: number;
   changed: number;
   errors: number;
 }> {
   const space = spaceOverride ?? (await getActiveSpaceId());
+  const tenantId = await activePricingTenant(tenantOverride);
   const services = await prisma.service.findMany({
-    where: { tenantId: TENANT_ID, space, active: true, deletedAt: null },
+    where: { tenantId, space, active: true, deletedAt: null },
     select: { id: true },
   });
 
@@ -165,7 +183,9 @@ export async function listAllPriceVersions(
   pageSize = 20,
 ): Promise<PriceVersionPageDTO> {
   const space = await getActiveSpaceId();
-  const where = { tenantId: TENANT_ID, service: { space } };
+  // Só o painel lista histórico (rota `requireTenantAdmin`).
+  const tenantId = await activePricingTenant();
+  const where = { tenantId, service: { space } };
   const [total, rows] = await Promise.all([
     prisma.servicePriceVersion.count({ where }),
     prisma.servicePriceVersion.findMany({

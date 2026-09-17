@@ -42,7 +42,12 @@ function ticket(overrides: Partial<TicketDTO> = {}): TicketDTO {
 describe("TriagemBlock — permissão", () => {
   it("sem permissão: aviso somente leitura, sem buscar a prévia financeira", () => {
     render(
-      <TriagemBlock ticket={ticket()} onTriaged={() => {}} canTriage={false} />,
+      <TriagemBlock
+        ticket={ticket()}
+        attachments={[]}
+        onTriaged={() => {}}
+        canTriage={false}
+      />,
     );
 
     expect(screen.getByText(/definidas por um administrador/i)).toBeVisible();
@@ -51,7 +56,12 @@ describe("TriagemBlock — permissão", () => {
 
   it("com permissão: busca a prévia da triagem", async () => {
     render(
-      <TriagemBlock ticket={ticket()} onTriaged={() => {}} canTriage={true} />,
+      <TriagemBlock
+        ticket={ticket()}
+        attachments={[]}
+        onTriaged={() => {}}
+        canTriage={true}
+      />,
     );
 
     await waitFor(() =>
@@ -66,6 +76,7 @@ describe("TriagemBlock — permissão", () => {
     render(
       <TriagemBlock
         ticket={ticket({ triageState: "READY", billable: false })}
+        attachments={[]}
         onTriaged={() => {}}
         canTriage={false}
       />,

@@ -1,8 +1,12 @@
+import { readFileSync } from "fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertSafeTestDatabaseUrl,
+  BLOCKED_DATABASE_URL,
+  isIntegrationTestPath,
   maskDatabaseUrl,
   requireTestDatabaseUrl,
+  resolveTestDatabaseUrl,
   UnsafeTestDatabaseError,
 } from "./guard-database";
 
@@ -176,5 +180,100 @@ describe("requireTestDatabaseUrl — gate estrito pra suítes de integração de
       "postgresql://user:pass@localhost:5432/leadforge_staging",
     );
     expect(() => requireTestDatabaseUrl()).toThrow(UnsafeTestDatabaseError);
+  });
+});
+
+describe("resolveTestDatabaseUrl — sem fallback para desenvolvimento", () => {
+  it("sem TEST_DATABASE_URL, devolve URL bloqueada — nunca a de desenvolvimento", () => {
+    const r = resolveTestDatabaseUrl(undefined);
+    expect(r.blocked).toBe(true);
+    expect(r.url).toBe(BLOCKED_DATABASE_URL);
+    // O nome do banco é a instrução: a mensagem do Prisma diz o que fazer.
+    expect(r.url).toContain("DEFINA_TEST_DATABASE_URL");
+    // E não pode, em hipótese alguma, apontar para dev/produção.
+    expect(r.url).not.toContain("leadforge_dev");
+    expect(r.url).not.toContain("leadforge");
+  });
+
+  it("string vazia ou só espaços conta como ausente", () => {
+    expect(resolveTestDatabaseUrl("").blocked).toBe(true);
+    expect(resolveTestDatabaseUrl("   ").blocked).toBe(true);
+  });
+
+  it("a URL bloqueada aponta para porta que recusa na hora, sem DNS", () => {
+    const u = new URL(BLOCKED_DATABASE_URL);
+    expect(u.hostname).toBe("127.0.0.1");
+    expect(u.port).toBe("1");
+  });
+
+  it("com banco de teste válido, devolve a própria URL", () => {
+    const url = "postgresql://user:pass@localhost:5432/leadforge_test";
+    expect(resolveTestDatabaseUrl(url)).toEqual({ url, blocked: false });
+  });
+
+  it("ABORTA quando TEST_DATABASE_URL aponta para desenvolvimento", () => {
+    // Configurar dev de propósito é erro grave: para tudo, não silencia.
+    expect(() =>
+      resolveTestDatabaseUrl("postgresql://u:p@localhost:5432/leadforge_dev"),
+    ).toThrow(UnsafeTestDatabaseError);
+  });
+
+  it("ABORTA quando aponta para produção", () => {
+    expect(() =>
+      resolveTestDatabaseUrl("postgresql://u:p@prod:5432/leadforge"),
+    ).toThrow(UnsafeTestDatabaseError);
+  });
+});
+
+describe("isIntegrationTestPath", () => {
+  it("reconhece suíte de integração com separador POSIX e Windows", () => {
+    expect(
+      isIntegrationTestPath("src/lib/financeiro/repo.integration.test.ts"),
+    ).toBe(true);
+    // No Windows o `testPath` vem com `\` — ancorar só em `/` deixaria a
+    // proteção passar batido justamente onde ela foi escrita.
+    expect(
+      isIntegrationTestPath("C:\proj\src\lib\repo.integration.test.ts"),
+    ).toBe(true);
+  });
+
+  it("não confunde teste unitário com integração", () => {
+    expect(isIntegrationTestPath("src/lib/financeiro/sensitive.test.ts")).toBe(
+      false,
+    );
+    expect(isIntegrationTestPath("src/components/Foo.test.tsx")).toBe(false);
+    // "integration" no meio do nome, sem ser o sufixo da convenção.
+    expect(isIntegrationTestPath("src/lib/integration-helper.test.ts")).toBe(
+      false,
+    );
+  });
+});
+
+describe("o gate não fica verde por integração pulada", () => {
+  const ler = (p: string) => readFileSync(p, "utf8");
+
+  it("o pipeline recusa o ambiente ANTES de rodar qualquer etapa", () => {
+    // `scripts/ship.sh` chama o gate estrito antes de formatar, gerar Prisma
+    // ou executar teste. Sem isso, um `make check` sem banco começaria a
+    // rodar e só quebraria lá na frente, ou pior: passaria.
+    const ship = ler("scripts/ship.sh");
+    expect(ship).toContain("requireTestDatabaseUrl");
+    expect(ship).toContain("Verificação não iniciada");
+  });
+
+  it("suíte de integração sem banco FALHA — nunca é pulada em silêncio", () => {
+    // A diferença importa: `skip` deixaria o gate verde com as integrações
+    // obrigatórias fora. O setup global lança, então o arquivo conta como
+    // falho e o pipeline fica vermelho.
+    const setup = ler("vitest.setup.ts");
+    expect(setup).toContain("beforeAll");
+    expect(setup).toContain("throw new Error");
+    expect(setup).toContain("isIntegrationTestPath");
+    expect(setup).not.toContain(".skip");
+  });
+
+  it("o script de repair exige confirmar o banco antes de gravar", () => {
+    const repair = ler("scripts/repair-production-data.ts");
+    expect(repair).toContain("--confirm-database=");
   });
 });

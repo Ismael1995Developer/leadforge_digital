@@ -46,6 +46,13 @@ export function FinanceDashboard({
 
   const body = (
     <>
+      {data?.partial && (
+        <p className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-xs text-amber-200/90">
+          Salários e distribuição de lucro não entram nestes números — os totais
+          e o ranking de categorias são parciais.
+        </p>
+      )}
+
       {/* KPIs */}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi

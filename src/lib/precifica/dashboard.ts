@@ -7,10 +7,16 @@
 import { prisma } from "@/lib/prisma";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getPricingSettings, computeCostPerHour } from "./repository";
+import { canSeeFinanceSensitive } from "@/lib/financeiro/authz";
 import type { QuoteCalculationSnapshot } from "@/lib/propostas/types";
 import type { ProposalItem } from "@/lib/propostas/types";
 
-const TENANT_ID = "leadforge";
+import { resolvePricingTenantId } from "./tenant";
+
+/** Ver `activePricingTenant` em repository.ts — mesma regra. */
+async function activePricingTenant(tenantOverride?: string): Promise<string> {
+  return tenantOverride ?? (await resolvePricingTenantId());
+}
 
 export interface PricingDashboardDTO {
   // Indicadores gerais (§27)
@@ -20,8 +26,15 @@ export interface PricingDashboardDTO {
   averageMargin: number | null; // média da margem prevista (fração)
   belowStandardMargin: number; // propostas abaixo da margem padrão
   pendingApproval: number; // aguardando aprovação
+  /** Custo-base por hora. NULO para quem não pode ver remuneração: ele é
+   *  `monthlyOperationalCost ÷ horas produtivas`, e aquele total embute a
+   *  folha — entregá-lo permite inferir salário por diferença no tempo. */
   currentCostPerHour: number | null;
-  monthlyOperationalCost: number;
+  /** Gasto recorrente mensal da empresa. NULO pelo mesmo motivo: a folha
+   *  está dentro dele. Nulo, nunca zero — zero seria informação falsa. */
+  monthlyOperationalCost: number | null;
+  /** `true` quando os dois acima vieram nulos por falta de permissão. */
+  costRestricted: boolean;
   recurringRevenue: number; // receita recorrente estimada (aceitas)
   setupRevenue: number; // setup/avulso estimado (aceitas)
   topServices: { name: string; count: number }[];
@@ -68,12 +81,18 @@ function realizedMargin(
 }
 
 export async function getPricingDashboard(): Promise<PricingDashboardDTO> {
+  // O custo operacional soma TODAS as despesas recorrentes da empresa —
+  // inclusive a folha. Entregá-lo a quem não pode ver remuneração permite
+  // inferir salário pela variação entre dois períodos (uma contratação move o
+  // número). A conta não muda; só quem a recebe.
+  const podeVerCusto = await canSeeFinanceSensitive();
   const space = await getActiveSpaceId();
+  const tenantId = await activePricingTenant();
   const [settings, cost, proposals] = await Promise.all([
     getPricingSettings(),
     computeCostPerHour(),
     prisma.proposal.findMany({
-      where: { tenantId: TENANT_ID, space, deletedAt: null },
+      where: { tenantId, space, deletedAt: null },
       select: {
         total: true,
         status: true,
@@ -193,8 +212,9 @@ export async function getPricingDashboard(): Promise<PricingDashboardDTO> {
     averageMargin: avg(margins),
     belowStandardMargin,
     pendingApproval,
-    currentCostPerHour: cost.baseCostPerHour,
-    monthlyOperationalCost: cost.monthlyOperationalCost,
+    currentCostPerHour: podeVerCusto ? cost.baseCostPerHour : null,
+    monthlyOperationalCost: podeVerCusto ? cost.monthlyOperationalCost : null,
+    costRestricted: !podeVerCusto,
     recurringRevenue,
     setupRevenue,
     topServices,

@@ -20,6 +20,11 @@ import { rateLimit } from "@/lib/rate-limit";
 import { verifyTurnstile } from "@/lib/turnstile";
 import { getEmailConfig, sendEmail } from "@/lib/email";
 import { publicTicketSchema } from "@/lib/tickets/validation";
+import { rejectAttachmentSet } from "@/lib/tickets/attachments";
+import {
+  SIGNATURE_HEAD_BYTES,
+  verifySignature,
+} from "@/lib/tickets/file-signature";
 import { createTicket, logTicketEvent } from "@/lib/tickets/repository";
 import {
   getTicketForm,
@@ -50,7 +55,66 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json().catch(() => ({}));
+    // O portal envia multipart quando há anexo e JSON quando não há. Aceitar
+    // os dois evita um endpoint de upload anônimo separado — que seria uma
+    // porta para encher o volume sem nunca criar ticket. Os arquivos sobem
+    // no MESMO pedido que cria o ticket, ou não sobem.
+    const contentType = req.headers.get("content-type") ?? "";
+    let body: unknown = {};
+    let anexos: File[] = [];
+
+    if (contentType.includes("multipart/form-data")) {
+      const form = await req.formData().catch(() => null);
+      if (!form) {
+        return NextResponse.json(
+          { error: "Não foi possível ler o formulário." },
+          { status: 400 },
+        );
+      }
+      const dados = form.get("dados");
+      body =
+        typeof dados === "string"
+          ? ((): unknown => {
+              try {
+                return JSON.parse(dados);
+              } catch {
+                return {};
+              }
+            })()
+          : {};
+      anexos = form
+        .getAll("anexos")
+        .filter((f): f is File => f instanceof File);
+
+      const rejeicao = rejectAttachmentSet(
+        anexos.map((f) => ({ name: f.name, type: f.type, size: f.size })),
+      );
+      if (rejeicao) {
+        // A mensagem é escrita para quem está abrindo o ticket, e diz o que
+        // fazer — não "MIME inválido".
+        return NextResponse.json({ error: rejeicao.message }, { status: 400 });
+      }
+
+      // Segunda camada: o CONTEÚDO. Nome e MIME são declarações de quem
+      // envia e mentem juntos sem dificuldade; os primeiros bytes são
+      // estrutura do formato. Um `.png` que na verdade é executável morre
+      // aqui, antes de qualquer gravação no volume.
+      for (const f of anexos) {
+        const head = new Uint8Array(
+          await f.slice(0, SIGNATURE_HEAD_BYTES).arrayBuffer(),
+        );
+        const veredito = verifySignature(f.name, head);
+        if (!veredito.ok) {
+          return NextResponse.json(
+            { error: veredito.message },
+            { status: 400 },
+          );
+        }
+      }
+    } else {
+      body = await req.json().catch(() => ({}));
+    }
+
     const parsed = publicTicketSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -113,7 +177,10 @@ export async function POST(req: NextRequest) {
         }
       : cfg;
 
-    const { ticket, created } = await createTicket(data, { source: "public" });
+    const { ticket, created } = await createTicket(data, {
+      source: "public",
+      attachments: anexos,
+    });
 
     // NENHUM e-mail para o solicitante aqui. A tela já confirma o código, e
     // um "recebemos seu chamado" agora treinaria a pessoa a ignorar a única

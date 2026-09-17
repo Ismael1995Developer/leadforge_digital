@@ -2662,6 +2662,17 @@ model Invoice {
   chargeError       String?
   paymentId         String?          @unique // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
   notes             String?
+  // Classificação explícita de confidencialidade (remuneração, distribuição de
+  // lucro, dado sensível). NULÁVEL de propósito — são TRÊS estados, não dois:
+  //   true  = confidencial, decidido por gente
+  //   false = operacional, decidido por gente
+  //   null  = NINGUÉM decidiu ainda
+  // Sem o terceiro estado, todo lançamento histórico nasceria "operacional"
+  // por default e a folha antiga vazaria em silêncio. Enquanto é `null`, a
+  // heurística de `lib/financeiro/sensitive.ts` decide e erra para o lado
+  // seguro. Ver docs/classificacao-sensivel-financeiro.md.
+  confidential       Boolean?
+  confidentialReason ConfidentialReason?
   createdById       String?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
@@ -2671,6 +2682,17 @@ model Invoice {
 
   @@index([tenantId, space, type, status])
   @@index([recurringGroupId])
+  // Achar o que falta revisar sem varrer a tabela inteira.
+  @@index([tenantId, confidential])
+}
+
+/// Por que um lançamento é confidencial — para auditoria e para a tela
+/// explicar a restrição em vez de apenas esconder.
+enum ConfidentialReason {
+  PAYROLL // salário, pró-labore, encargos sobre folha
+  THIRD_PARTY // prestador pessoa física
+  PARTNER_PAYOUT // distribuição de lucro entre sócios
+  OTHER
 }
 
 enum InvoiceType {
@@ -3023,9 +3045,29 @@ model Ticket {
   number   Int // sequencial por espaço (1, 2, 3…)
   code     String // código exibível, ex.: "MF-0001"
 
+  /// Protocolo/OS mostrado ao solicitante: "OS-2026-000123". Sequencial por
+  /// TENANT e ANO — é o número que vai em e-mail, fila e relatório, e que a
+  /// pessoa cita ao ligar. `code` continua sendo a identidade interna por
+  /// espaço; os dois convivem.
+  ///
+  /// Nulável porque a coluna nasceu aditiva: tickets anteriores ao backfill
+  /// ficam sem, e a tela cai em `code`. Depois do backfill, todos têm.
+  protocol     String?
+  /// Sequencial dentro do ano, guardado para gerar o próximo sem parsear
+  /// string. `@@unique([tenantId, protocolYear, protocolSeq])` no fim do
+  /// modelo é o que impede duas OS iguais sob concorrência.
+  protocolYear Int?
+  protocolSeq  Int?
+
   // Classificação (valores definidos na config do espaço)
   type     String // tipo do chamado (suporte, bug, solicitação…)
   category String? // "onde é": site B2B, site B2C, computador, impressora…
+
+  /// "Você consegue continuar trabalhando?" — respondido pelo SOLICITANTE.
+  /// Entra como insumo de prioridade e de fila, nunca como decisão: quem
+  /// decide prioridade final é a triagem/aprovador (mesma regra de
+  /// `priorityRequested`).
+  workImpact TicketWorkImpact?
   subject  String? // título curto opcional (derivado de tipo/categoria se vazio)
 
   description String? // descrição opcional do problema
@@ -3158,6 +3200,7 @@ model Ticket {
   complementaryHoursRequired Boolean @default(false)
 
   approvalTokens TicketApprovalToken[]
+  attachments    TicketAttachment[]
 
   // Task 1:1 criada automaticamente na abertura do chamado (soft-FK -> Task,
   // mesmo padrão de Task.contractId/proposalId — sem @relation). `@unique`
@@ -3172,12 +3215,42 @@ model Ticket {
   deletedAt DateTime? // soft delete
 
   @@unique([tenantId, space, number])
+  /// Impede duas OS iguais no mesmo ano, no banco — não só no código.
+  @@unique([tenantId, protocolYear, protocolSeq])
+  @@unique([tenantId, protocol])
   @@index([tenantId, space, status])
   // Exposição aberta: soma o estimado dos faturáveis ainda não encerrados.
   @@index([tenantId, space, billingKind, triageState])
   // Chamados de um projeto (reserva do Beta, garantia, contagem no read-model).
   @@index([projectPlanId, projectLinkState, workKind])
   @@index([requestedProjectPlanId])
+}
+
+/// Evidência anexada pelo solicitante na abertura (print do erro, PDF, vídeo).
+///
+/// O arquivo NÃO mora aqui: fica no volume de uploads (`lib/uploads/storage`),
+/// e esta linha guarda só o caminho relativo + metadados. Mesmo padrão de
+/// `SpaceFile` e dos documentos de projeto, e pelo mesmo motivo — blob em
+/// banco engorda backup e não se serve bem.
+///
+/// `Cascade`: apagar o ticket apaga as linhas de anexo. O arquivo físico é
+/// removido por quem apaga o ticket (ver repository), nunca órfão de propósito.
+model TicketAttachment {
+  id       String @id @default(cuid())
+  ticketId String
+  ticket   Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  /// Nome original, como o solicitante enviou — só para exibir.
+  fileName String
+  /// Caminho RELATIVO à raiz de uploads. Nunca absoluto, nunca servido direto.
+  filePath String
+  mimeType String
+  /// Bytes. Guardado para a tela mostrar e para auditar o limite aplicado.
+  size     Int
+
+  createdAt DateTime @default(now())
+
+  @@index([ticketId])
 }
 
 /// Token de aprovação externa de um chamado acima do limite de exposição.
@@ -3234,6 +3307,13 @@ enum TicketStatus {
 /// Natureza do trabalho do chamado — decisão INTERNA, nunca do solicitante.
 /// É o que separa "consertar o que entregamos" de "fazer algo novo", e por
 /// isso decide gratuidade. Enum estável: nenhuma regra compara texto.
+/// Quanto o problema trava o solicitante. Respondido por ELE na abertura.
+enum TicketWorkImpact {
+  BLOCKED // "Não, estou completamente parado"
+  LIMITED // "Sim, mas com limitações"
+  CAN_WAIT // "Sim, posso aguardar"
+}
+
 enum TicketWorkKind {
   BUG // defeito no escopo já entregue
   IMPROVEMENT // melhoria, nova feature, mudança de escopo

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import {
@@ -13,6 +12,7 @@ import {
   getCashBalance,
 } from "@/lib/financeiro/repository";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { requireFinance } from "@/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,14 +31,17 @@ function prevMonth(): { year: number; month: number } {
  */
 export async function GET() {
   try {
-    await requireAuth();
+    // O guard já resolveu e conferiu o tenant: reaproveitar evita repetir a
+    // resolução (duas consultas) uma vez por indicador.
+    const access = await requireFinance("sensitive");
+    const tenantId = access.tenantId;
     const space = await getActiveSpaceId();
     const { year, month } = prevMonth();
 
     const [lucroMes, lucroAcumulado, saldoCaixa, roles] = await Promise.all([
-      getRealizedProfit({ space, month, year }),
-      getDistributableProfit(space),
-      getCashBalance(space),
+      getRealizedProfit({ space, month, year, tenantId }),
+      getDistributableProfit(space, tenantId),
+      getCashBalance(space, tenantId),
       prisma.userSpaceRole.findMany({
         where: { space, tipo: "SOCIO" },
         include: { user: { select: { name: true } } },
@@ -77,7 +80,7 @@ const postSchema = z.object({
  */
 export async function POST(req: NextRequest) {
   try {
-    await requireAuth();
+    const { tenantId } = await requireFinance("sensitive");
     const space = await getActiveSpaceId();
     const body = await req.json().catch(() => ({}));
     const { base } = postSchema.parse(body);
@@ -87,7 +90,7 @@ export async function POST(req: NextRequest) {
         ? { mode: "accumulated" }
         : { mode: "month", ...prevMonth() };
 
-    const created = await generatePartnerPayouts(space, payoutBase);
+    const created = await generatePartnerPayouts(space, payoutBase, tenantId);
     return NextResponse.json({ created, base });
   } catch (error) {
     return handleApiError(error);

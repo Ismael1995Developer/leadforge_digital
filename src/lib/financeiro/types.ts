@@ -81,6 +81,9 @@ export interface InvoiceListFilters {
 }
 
 export interface FinanceStats {
+  /** `true` quando os números excluem remuneração — a tela precisa dizer
+   *  isso ao usuário em vez de chamar de "total". Ver getFinanceStats. */
+  partial?: boolean;
   aReceber: number;
   recebido: number;
   aPagar: number;
@@ -89,12 +92,33 @@ export interface FinanceStats {
   emAtrasoTotal: number;
   saldoPrevisto: number;
   /** Saldo de caixa acumulado (todo o histórico) — receitas pagas menos
-   *  despesas pagas, incluindo distribuições de lucro já pagas aos sócios. */
-  saldoCaixa: number;
+   *  despesas pagas, incluindo distribuições de lucro já pagas aos sócios.
+   *  `null` para quem não pode ver remuneração: o número embute a folha, e
+   *  entregá-lo permitiria deduzir o que a lista esconde. Melhor ausente do
+   *  que errado. */
+  saldoCaixa: number | null;
   /** Lucro do período do filtro — receitas pagas menos despesas operacionais
    *  pagas (exclui distribuições de lucro aos sócios). */
   lucroPeriodo: number;
   /** Lucro acumulado disponível pra distribuir aos sócios (todo o histórico):
    *  lucro operacional acumulado menos o que já foi comprometido aos sócios. */
-  lucroAcumulado: number;
+  lucroAcumulado: number | null;
+}
+
+/**
+ * Tudo que a camada de dados precisa saber sobre quem está consultando.
+ *
+ * Os dois campos vêm do guard (`requireFinance`), nunca do navegador, e são
+ * obrigatórios de propósito: um valor-padrão aqui traria de volta exatamente
+ * o que este hotfix removeu — um tenant assumido em silêncio.
+ *
+ * Mora em `types.ts` (e não em `repository.ts`) porque `stats.ts` também
+ * precisa dele: declará-lo no repositório reabriria o ciclo de módulos que a
+ * Fase 5.3 desfez.
+ */
+export interface FinanceScope {
+  /** Resolvido e conferido no banco por `assertFinanceTenantId`. */
+  tenantId: string;
+  /** Pode ver salário e distribuição de lucro. */
+  canSeeSensitive: boolean;
 }

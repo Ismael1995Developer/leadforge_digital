@@ -65,6 +65,12 @@ import type { Prisma } from "@prisma/client";
 import { computeFinalTotal } from "./status";
 import type { ProposalItem } from "./types";
 import { markPaid } from "@/lib/financeiro/repository";
+import { systemFinanceTenantId } from "@/lib/financeiro/tenant";
+// O repositório exige tenant explícito desde o hotfix financeiro: nada de
+// herdar "leadforge" por omissão. Aqui os lançamentos nascem no tenant padrão
+// e o teste diz isso em voz alta. `canSeeSensitive: true` porque a baixa em si
+// não é o objeto destes testes — a proteção de remuneração tem suíte própria.
+const ESCOPO = { tenantId: systemFinanceTenantId(), canSeeSensitive: true };
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
@@ -206,7 +212,7 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
 
     // Só depois do pagamento da Invoice inicial confirmado é que o gate
     // financeiro avança o Deal.
-    await markPaid(invoices[0].id);
+    await markPaid(invoices[0].id, ESCOPO);
 
     const dealAfterPayment = await prisma.deal.findUniqueOrThrow({
       where: { id: deal.id },
@@ -241,7 +247,7 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
     });
     expect(invoices).toHaveLength(1);
 
-    await markPaid(invoices[0].id);
+    await markPaid(invoices[0].id, ESCOPO);
 
     const clientAfter = await prisma.client.findUniqueOrThrow({
       where: { id: client.id },
@@ -276,7 +282,7 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
         where: { proposalId: proposal.id },
       });
 
-      await markPaid(invoices[0].id);
+      await markPaid(invoices[0].id, ESCOPO);
 
       // O Deal converge pro mesmo desfecho (o pagamento é real) — o que NÃO
       // pode acontecer é o Client PAUSED/CANCELLED ser reativado por tabela.

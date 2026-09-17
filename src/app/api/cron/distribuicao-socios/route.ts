@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { generatePartnerPayouts } from "@/lib/vinculos/repository";
 import { SPACE_IDS, getSpace } from "@/lib/spaces/config";
+import { systemFinanceTenantId } from "@/lib/financeiro/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,11 +46,13 @@ export async function POST(req: NextRequest) {
     let created = 0;
     for (const space of SPACE_IDS) {
       if (!getSpace(space).showFinance) continue;
-      created += await generatePartnerPayouts(space, {
-        mode: "month",
-        year,
-        month,
-      });
+      created += await generatePartnerPayouts(
+        space,
+        { mode: "month", year, month },
+        // Execução sem usuário: o tenant do sistema entra explicitamente,
+        // em vez de vir de uma constante escondida no repositório.
+        systemFinanceTenantId(),
+      );
     }
 
     return NextResponse.json({ ok: true, created, year, month });

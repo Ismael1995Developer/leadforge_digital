@@ -125,7 +125,13 @@ export function PrecificaDashboard() {
           }
           icon={Clock}
           accent="text-orange-300"
-          hint={`op. ${brl.format(data.monthlyOperationalCost)}/mês`}
+          hint={
+            // O custo embute a folha: quem não pode ver remuneração recebe
+            // nulo do servidor. Um "R$ 0,00/mês" aqui seria informação falsa.
+            data.monthlyOperationalCost != null
+              ? `op. ${brl.format(data.monthlyOperationalCost)}/mês`
+              : "restrito ao responsável pela conta"
+          }
         />
         <Kpi
           label="Receita recorrente / setup"

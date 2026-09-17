@@ -35,6 +35,7 @@ import {
   type TicketStatus,
 } from "@/lib/tickets/types";
 import { getTicketForm, labelOf } from "@/lib/tickets/form-config";
+import { TicketAttachments } from "./TicketAttachments";
 
 /** onClose inerte enquanto um modal filho está aberto por cima. */
 const ignoreClose = () => {};
@@ -257,6 +258,7 @@ export function TicketDetailModal({
           {/* Triagem — a decisão que trava ou libera o resto, inclusive a
             execução da Task vinculada. */}
           <TriagemBlock
+            attachments={detail?.attachments ?? []}
             key={liveTicket.projectLinkState}
             ticket={liveTicket}
             onTriaged={onChanged}
@@ -359,6 +361,15 @@ export function TicketDetailModal({
                 {ticket.description}
               </p>
             </div>
+          )}
+
+          {/* Anexos — a MESMA lista que aparece junto da triagem, pelo
+              mesmo componente. Ver TicketAttachments. */}
+          {detail?.attachments && (
+            <TicketAttachments
+              ticketId={ticket.id}
+              attachments={detail.attachments}
+            />
           )}
 
           {/* Triagem */}

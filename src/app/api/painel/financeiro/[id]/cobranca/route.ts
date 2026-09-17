@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { sendChargeEmail, getOrCreateChargeLink } from "@/lib/cobranca";
+import { requireFinance } from "@/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ type Params = { params: Promise<{ id: string }> };
  */
 export async function POST(req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    await requireFinance("write");
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const linkOnly =

@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireMachineAuth } from "@/lib/machine-auth";
 import { handleApiError } from "@/lib/api";
 import { simulate, simulationSchema } from "@/lib/precifica/simulacao";
+import { systemPricingTenantId } from "@/lib/precifica/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +26,12 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const result = await simulate(parsed.data);
+    const result = await simulate(
+      parsed.data,
+      undefined,
+      // Rota de máquina: não há sessão para resolver tenant.
+      systemPricingTenantId(),
+    );
     return NextResponse.json({ result });
   } catch (error) {
     return handleApiError(error);

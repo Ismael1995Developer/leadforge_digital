@@ -24,7 +24,20 @@ import { DEFAULT_SPACE } from "@/lib/spaces/config";
 import { type PricingSettingsDTO, type CostPerHourDTO } from "./types";
 import type { PricingSettingsInput } from "./validation";
 
-const TENANT_ID = "leadforge";
+import { resolvePricingTenantId } from "./tenant";
+
+/**
+ * Tenant das consultas de precificação.
+ *
+ * Presente = quem chamou está FORA de uma requisição do painel (cron, rota de
+ * máquina, recálculo em lote) e declarou o alvo. Ausente = resolve da sessão e
+ * confere o vínculo no banco. Mesmo par de portas de `precifica/tenant.ts`;
+ * aqui só se escolhe qual delas vale nesta chamada.
+ */
+async function activePricingTenant(tenantOverride?: string): Promise<string> {
+  return tenantOverride ?? (await resolvePricingTenantId());
+}
+
 const PERSONAL_SPACE = "particular";
 
 function dec(d: Prisma.Decimal | null): number {
@@ -92,14 +105,16 @@ async function activePricingSpace(spaceOverride?: string): Promise<string> {
 /** Lê os parâmetros do espaço ativo, criando com defaults se não existir. */
 export async function getPricingSettings(
   spaceOverride?: string,
+  tenantOverride?: string,
 ): Promise<PricingSettingsDTO> {
   const space = await activePricingSpace(spaceOverride);
+  const tenantId = await activePricingTenant(tenantOverride);
   const existing = await prisma.pricingSettings.findUnique({
-    where: { tenantId_space: { tenantId: TENANT_ID, space } },
+    where: { tenantId_space: { tenantId, space } },
   });
   if (existing) return toSettingsDTO(existing);
   const created = await prisma.pricingSettings.create({
-    data: { tenantId: TENANT_ID, space, ...DEFAULT_SETTINGS },
+    data: { tenantId, space, ...DEFAULT_SETTINGS },
   });
   return toSettingsDTO(created);
 }
@@ -188,7 +203,12 @@ export async function updatePricingSettings(
     updatedById: userId ?? null,
   };
   const space = await activePricingSpace();
+  // Gravação de parâmetro sempre nasce do painel (rota `requireTenantAdmin`),
+  // então o tenant vem da sessão e é conferido no banco.
+  const tenantId = await activePricingTenant();
   const saved = await prisma.pricingSettings.upsert({
+    where: { tenantId_space: { tenantId, space } },
+    create: { tenantId, space, ...data },
     where: { tenantId_space: { tenantId: TENANT_ID, space } },
     // `getPricingSettings` acima já garante a linha, então este `create` é
     // um caminho de corrida (linha apagada no meio). Os defaults entram por
@@ -223,18 +243,20 @@ export async function updatePricingSettings(
  */
 export async function computeCostPerHour(
   spaceOverride?: string,
+  tenantOverride?: string,
 ): Promise<CostPerHourDTO> {
   const now = new Date();
   const yearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
   const nextYearStart = new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 1));
 
   const space = await activePricingSpace(spaceOverride);
+  const tenantId = await activePricingTenant(tenantOverride);
 
   const [settings, payables] = await Promise.all([
-    getPricingSettings(spaceOverride),
+    getPricingSettings(spaceOverride, tenantId),
     prisma.invoice.findMany({
       where: {
-        tenantId: TENANT_ID,
+        tenantId,
         type: "PAYABLE",
         recurring: true,
         clientId: null,

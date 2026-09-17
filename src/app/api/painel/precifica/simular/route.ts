@@ -9,6 +9,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { simulate, simulationSchema } from "@/lib/precifica/simulacao";
+import { redactCostContext } from "@/lib/precifica/cost-redaction";
+import { canSeeFinanceSensitive } from "@/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +27,11 @@ export async function POST(req: NextRequest) {
       );
     }
     const result = await simulate(parsed.data);
-    return NextResponse.json({ result });
+    // O preço sai inteiro; o custo que o gerou, só para quem pode ver
+    // remuneração — ele embute a folha.
+    return NextResponse.json({
+      result: redactCostContext(result, await canSeeFinanceSensitive()),
+    });
   } catch (error) {
     return handleApiError(error);
   }

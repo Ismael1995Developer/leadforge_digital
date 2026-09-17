@@ -17,6 +17,29 @@ import {
 import { PRIORITIES, PRIORITY_LABELS } from "@/lib/tarefas/types";
 import type { Priority } from "@/lib/tarefas/types";
 import type { TicketFormConfig } from "@/lib/tickets/form-config";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/tickets/draft";
+import {
+  ACCEPT_ATTRIBUTE,
+  MAX_ATTACHMENTS_PER_TICKET,
+  formatBytes,
+  rejectAttachmentSet,
+} from "@/lib/tickets/attachments";
+
+/** "Você consegue continuar trabalhando?" — os três graus, do pior ao melhor. */
+type WorkImpact = "BLOCKED" | "LIMITED" | "CAN_WAIT";
+const WORK_IMPACTS: { value: WorkImpact; label: string; hint: string }[] = [
+  {
+    value: "BLOCKED",
+    label: "Não, estou parado",
+    hint: "Não consigo trabalhar",
+  },
+  {
+    value: "LIMITED",
+    label: "Sim, com limitações",
+    hint: "Dá para seguir, mas atrapalha",
+  },
+  { value: "CAN_WAIT", label: "Sim, posso aguardar", hint: "Sem urgência" },
+];
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { PortalProjectSelect, projectRefToSend } from "./PortalProjectSelect";
 import { maskPhone } from "@/utils/masks";
@@ -91,6 +114,11 @@ export function TicketForm({
   const [phone, setPhone] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<Priority>("MEDIUM");
+  const [workImpact, setWorkImpact] = useState<WorkImpact | "">("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  /** Rascunho recuperado ao abrir — some assim que a pessoa continua. */
+  const [draftRestored, setDraftRestored] = useState(false);
   const [desiredDate, setDesiredDate] = useState("");
   const [address, setAddress] = useState<AddressValues>({});
   const [consent, setConsent] = useState(false);
@@ -100,6 +128,52 @@ export function TicketForm({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [doneCode, setDoneCode] = useState<string | null>(null);
+
+  // Recupera o rascunho UMA vez, ao montar. Anexo não volta: `File` não
+  // serializa e os bytes estourariam a cota do navegador (ver draft.ts).
+  useEffect(() => {
+    const d = loadDraft<{
+      type?: string;
+      category?: string;
+      subject?: string;
+      description?: string;
+      priority?: Priority;
+      workImpact?: WorkImpact | "";
+    }>(space);
+    if (!d) return;
+    if (d.type) setType(d.type);
+    if (d.category) setCategory(d.category);
+    if (d.subject) setSubject(d.subject);
+    if (d.description) setDescription(d.description);
+    if (d.priority) setPriority(d.priority);
+    if (d.workImpact) setWorkImpact(d.workImpact);
+    setDraftRestored(true);
+  }, [space]);
+
+  // Salva o CONTEÚDO do ticket a cada mudança. Nome/e-mail/telefone ficam de
+  // fora de propósito: eles já têm persistência própria, com consentimento
+  // explícito, e duplicá-los aqui guardaria dado pessoal por outra porta.
+  useEffect(() => {
+    if (doneCode) return; // já enviado — nada a rascunhar
+    if (!type && !category && !subject && !description) return;
+    saveDraft(space, {
+      type,
+      category,
+      subject,
+      description,
+      priority,
+      workImpact,
+    });
+  }, [
+    space,
+    type,
+    category,
+    subject,
+    description,
+    priority,
+    workImpact,
+    doneCode,
+  ]);
 
   // Anti-bot. `siteKey` null = Turnstile desligado no servidor (ambiente
   // local/test): o widget não aparece e o envio segue normal — o backend
@@ -185,7 +259,7 @@ export function TicketForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!type) return setError("Selecione o tipo do chamado.");
+    if (!type) return setError("Selecione o tipo do ticket.");
     if (name.trim().length < 2) return setError("Informe o seu nome.");
     if (!EMAIL_RE.test(email.trim()))
       return setError("Informe um e-mail válido.");
@@ -227,17 +301,29 @@ export function TicketForm({
             }
           : {}),
         consent,
+        workImpact: workImpact || undefined,
         turnstileToken: turnstileToken || undefined,
         website, // honeypot
       };
-      const res = await fetch("/api/chamados", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      // Com anexo vai multipart; sem anexo, JSON — o servidor aceita os
+      // dois. Não existe upload em pedido separado: arquivo sem ticket seria
+      // um jeito de encher o volume sem nunca abrir nada.
+      let res: Response;
+      if (files.length > 0) {
+        const form = new FormData();
+        form.append("dados", JSON.stringify(payload));
+        for (const f of files) form.append("anexos", f);
+        res = await fetch("/api/chamados", { method: "POST", body: form });
+      } else {
+        res = await fetch("/api/chamados", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      }
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(json?.error || "Não foi possível abrir o chamado.");
+        setError(json?.error || "Não foi possível abrir o ticket.");
         // Token do Turnstile é de uso único: depois de gastar numa tentativa
         // recusada, reenviar o MESMO token falharia de novo. Pede outro.
         if (siteKey) {
@@ -263,7 +349,11 @@ export function TicketForm({
         }
       }
 
-      setDoneCode(json?.ticket?.code ?? "—");
+      // O protocolo é o número que a pessoa guarda e cita ao ligar.
+      setDoneCode(json?.ticket?.protocol ?? json?.ticket?.code ?? "—");
+      // Ticket aberto: o rascunho perdeu a função e sai do navegador. Nunca
+      // fica uma cópia do que já foi enviado.
+      clearDraft(space);
     } catch {
       setError("Falha de conexão. Tente novamente.");
       // Não dá pra saber se a requisição chegou ao servidor; se chegou, o
@@ -285,6 +375,9 @@ export function TicketForm({
     setProjectRef("");
     setDescription("");
     setPriority("MEDIUM");
+    setWorkImpact("");
+    setFiles([]);
+    setFileError(null);
     setDesiredDate("");
     setDoneCode(null);
     setError(null);
@@ -305,10 +398,10 @@ export function TicketForm({
           >
             <Check className="h-8 w-8 text-navy-950" strokeWidth={3} />
           </div>
-          <h2 className="text-xl font-bold text-white">Chamado aberto!</h2>
+          <h2 className="text-xl font-bold text-white">Ticket aberto!</h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-navy-100/60">
-            Guarde o número abaixo para acompanhar. Enviamos uma confirmação
-            para <strong className="text-white">{email}</strong>.
+            Guarde o número de OS abaixo para acompanhar. Enviamos uma
+            confirmação para <strong className="text-white">{email}</strong>.
           </p>
           <div
             className={`mt-5 inline-block rounded-xl border ${a.sel} px-6 py-3 text-2xl font-bold tracking-wide ${a.text}`}
@@ -322,7 +415,7 @@ export function TicketForm({
               className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold transition-colors ${a.btn}`}
             >
               <RotateCcw className="h-4 w-4" />
-              Abrir outro chamado
+              Abrir outro ticket
             </button>
           </div>
         </div>
@@ -393,10 +486,36 @@ export function TicketForm({
           </div>
         </section>
 
-        {/* Tipo do chamado */}
+        {/* Rascunho recuperado — avisa, e deixa descartar. Preencher o
+            formulário sozinho sem dizer nada seria assustador. */}
+        {draftRestored && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/5 px-4 py-2.5">
+            <p className="text-xs text-navy-100/70">
+              Recuperamos o que você tinha começado a escrever neste navegador.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                clearDraft(space);
+                setType("");
+                setCategory("");
+                setSubject("");
+                setDescription("");
+                setPriority("MEDIUM");
+                setWorkImpact("");
+                setDraftRestored(false);
+              }}
+              className="shrink-0 text-xs font-medium text-navy-100/60 underline underline-offset-2 hover:text-white"
+            >
+              Descartar
+            </button>
+          </div>
+        )}
+
+        {/* Tipo do ticket */}
         <section>
           <p className="mb-2 text-sm font-semibold text-white">
-            Qual o tipo do chamado? <span className={a.text}>*</span>
+            Qual o tipo do ticket? <span className={a.text}>*</span>
           </p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {config.types.map((t) => {
@@ -487,6 +606,39 @@ export function TicketForm({
           </section>
         )}
 
+        {/* Você consegue continuar trabalhando? — insumo de prioridade e de
+            fila. Quem DECIDE a prioridade final continua sendo a triagem;
+            isto é o que a pessoa sente, e é a informação que separa "parei"
+            de "dá para esperar". */}
+        <section>
+          <label className={labelCls}>
+            Você consegue continuar trabalhando?
+          </label>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            {WORK_IMPACTS.map((opt) => {
+              const active = workImpact === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setWorkImpact(active ? "" : opt.value)}
+                  aria-pressed={active}
+                  className={`rounded-lg border px-3 py-2.5 text-left text-sm transition-colors ${
+                    active ? a.sel : "border-white/10 hover:border-white/25"
+                  }`}
+                >
+                  <span className="block font-medium text-white">
+                    {opt.label}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-navy-100/50">
+                    {opt.hint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         {/* Descrição */}
         <section>
           <label className={labelCls}>Descrição (opcional)</label>
@@ -497,6 +649,60 @@ export function TicketForm({
             maxLength={4000}
             onChange={(e) => setDescription(e.target.value)}
           />
+        </section>
+
+        {/* Anexos — evidência do problema. A validação aqui é conveniência:
+            a decisão é do servidor, que revalida o conjunto inteiro antes de
+            gravar (ver api/chamados/route.ts). */}
+        <section>
+          <label className={labelCls}>
+            Anexos (opcional) — print, PDF, documento ou vídeo curto
+          </label>
+          <input
+            type="file"
+            multiple
+            accept={ACCEPT_ATTRIBUTE}
+            className={`${inputCls} cursor-pointer file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-sm file:text-white`}
+            onChange={(e) => {
+              const escolhidos = Array.from(e.target.files ?? []);
+              const rejeicao = rejectAttachmentSet(
+                escolhidos.map((f) => ({
+                  name: f.name,
+                  type: f.type,
+                  size: f.size,
+                })),
+              );
+              if (rejeicao) {
+                setFileError(rejeicao.message);
+                setFiles([]);
+                e.target.value = "";
+                return;
+              }
+              setFileError(null);
+              setFiles(escolhidos);
+            }}
+          />
+          <p className="mt-1.5 text-xs text-navy-100/50">
+            Até {MAX_ATTACHMENTS_PER_TICKET} arquivos, 10 MB cada.
+          </p>
+          {fileError && (
+            <p className="mt-1.5 text-xs text-red-300">{fileError}</p>
+          )}
+          {files.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {files.map((f) => (
+                <li
+                  key={f.name}
+                  className="flex items-center justify-between rounded-md border border-white/10 px-3 py-1.5 text-xs text-navy-100/70"
+                >
+                  <span className="truncate">{f.name}</span>
+                  <span className="ml-3 shrink-0 text-navy-100/40">
+                    {formatBytes(f.size)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         {/* Prioridade + prazo */}
@@ -574,10 +780,10 @@ export function TicketForm({
           />
           <span className="text-xs leading-relaxed text-navy-100/60">
             Autorizo o uso dos meus dados (nome, e-mail e contato) para abertura
-            e acompanhamento deste chamado e o armazenamento no meu navegador
-            por até 1 ano, para facilitar próximas aberturas — conforme a LGPD
-            (Lei 13.709/2018) e as práticas de privacidade aplicáveis. Posso
-            limpar esses dados a qualquer momento.
+            e acompanhamento deste ticket e o armazenamento no meu navegador por
+            até 1 ano, para facilitar próximas aberturas — conforme a LGPD (Lei
+            13.709/2018) e as práticas de privacidade aplicáveis. Posso limpar
+            esses dados a qualquer momento.
           </span>
         </label>
 
@@ -609,7 +815,7 @@ export function TicketForm({
           ) : (
             <>
               <Send className="h-4 w-4" />
-              Abrir chamado
+              Abrir ticket
             </>
           )}
         </button>

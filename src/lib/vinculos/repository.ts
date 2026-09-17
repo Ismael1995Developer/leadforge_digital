@@ -170,11 +170,18 @@ export type PayoutBase =
 export async function generatePartnerPayouts(
   space: SpaceId,
   base: PayoutBase,
+  /** Tenant já resolvido e conferido por quem chamou (rota sensível). */
+  tenantId: string,
 ): Promise<number> {
   const profit =
     base.mode === "month"
-      ? await getRealizedProfit({ space, month: base.month, year: base.year })
-      : await getDistributableProfit(space);
+      ? await getRealizedProfit({
+          space,
+          month: base.month,
+          year: base.year,
+          tenantId,
+        })
+      : await getDistributableProfit(space, tenantId);
   if (profit <= 0) return 0;
 
   const socios = await prisma.userSpaceRole.findMany({
@@ -221,6 +228,9 @@ export async function generatePartnerPayouts(
       },
       undefined,
       space,
+      // O lucro foi apurado neste tenant; o pagamento tem que nascer nele
+      // também. Sem isto o cálculo olhava um caixa e a gravação outro.
+      tenantId,
     );
     created++;
   }

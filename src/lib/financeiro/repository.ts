@@ -13,9 +13,14 @@ import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { assertContractBillable } from "@/lib/cobranca/gate";
 import { recalculateAllPrices } from "@/lib/precifica/versioning";
-import type { InvoiceDTO, InvoiceListFilters } from "./types";
+import { systemPricingTenantId } from "@/lib/precifica/tenant";
+import type { InvoiceDTO, InvoiceListFilters, FinanceScope } from "./types";
+// Reexportado: os chamadores do repositório montam o escopo junto com a
+// chamada, e não devem precisar saber que o tipo nasce em types.ts.
+export type { FinanceScope } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
-import { TENANT_ID } from "./shared";
+import { systemFinanceTenantId } from "./tenant";
+import { applySensitiveScope, isSensitiveInvoice } from "./sensitive";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
 import { logError, logWarn } from "@/lib/observability/logger";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
@@ -45,7 +50,8 @@ function affectsOperationalCost(inv: {
  */
 async function recalcPricesForSpace(space: string): Promise<void> {
   try {
-    await recalculateAllPrices(space);
+    // Este caminho roda também pelo cron de recorrentes, sem sessão.
+    await recalculateAllPrices(space, systemPricingTenantId());
   } catch (err) {
     console.error(
       "[financeiro] Falha ao recalcular preços após mudança de despesa:",
@@ -113,12 +119,20 @@ const includeClient = {
   client: { select: { companyName: true, billingBlocked: true } },
 } satisfies Prisma.InvoiceInclude;
 
+/**
+ * Lançamentos do espaço ativo.
+ *
+ * Sem `canSeeSensitive`, remuneração é cortada NO BANCO — filtrar depois, em
+ * memória, deixaria o total e a contagem denunciarem a folha pela diferença.
+ */
 export async function listInvoices(
   filters: InvoiceListFilters = {},
+  scope: FinanceScope,
 ): Promise<InvoiceDTO[]> {
   const space = await getActiveSpaceId();
+  const { tenantId } = scope;
   const where: Prisma.InvoiceWhereInput = {
-    tenantId: TENANT_ID,
+    tenantId,
     space,
     deletedAt: null,
   };
@@ -133,20 +147,32 @@ export async function listInvoices(
     where.description = { contains: filters.q.trim(), mode: "insensitive" };
   }
   const rows = await prisma.invoice.findMany({
-    where,
+    where: applySensitiveScope(where, scope.canSeeSensitive),
     orderBy: { dueDate: "asc" },
     include: includeClient,
   });
   return rows.map(toInvoiceDTO);
 }
 
-export async function getInvoice(id: string): Promise<InvoiceDTO | null> {
+/**
+ * Um lançamento pelo id.
+ *
+ * Sem permissão para remuneração, um lançamento sensível responde como
+ * INEXISTENTE em vez de "proibido": um 403 já contaria que existe folha
+ * naquele id. É a defesa contra varredura de ids.
+ */
+export async function getInvoice(
+  id: string,
+  scope: FinanceScope,
+): Promise<InvoiceDTO | null> {
   const space = await getActiveSpaceId();
   const i = await prisma.invoice.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    where: { id, tenantId: scope.tenantId, space, deletedAt: null },
     include: includeClient,
   });
-  return i ? toInvoiceDTO(i) : null;
+  if (!i) return null;
+  if (!scope.canSeeSensitive && isSensitiveInvoice(i)) return null;
+  return toInvoiceDTO(i);
 }
 
 export async function createInvoice(
@@ -163,6 +189,12 @@ export async function createInvoice(
     >,
   userId?: string,
   spaceOverride?: SpaceId,
+  // Tenant de destino da gravação. O painel passa o tenant que o guard já
+  // conferiu; contratos, propostas, vínculos e ferramentas ainda não sabem o
+  // tenant do registro-pai e caem no padrão declarado — assunção de instalação
+  // única que continua de pé aqui, e que este hotfix documenta em vez de
+  // fingir ter resolvido.
+  tenantOverride?: string,
 ): Promise<InvoiceDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
   // Ponto de entrada único da cobrança: uma fatura ligada a um contrato só
@@ -173,7 +205,7 @@ export async function createInvoice(
   const i = await prisma.invoice.create({
     data: {
       ...data,
-      tenantId: TENANT_ID,
+      tenantId: tenantOverride ?? systemFinanceTenantId(),
       space,
       createdById: userId ?? null,
       // Semente de uma série recorrente: atribui o id da série agora, uma
@@ -234,8 +266,11 @@ export async function createInvoice(
 export async function updateInvoice(
   id: string,
   input: InvoiceUpdateInput,
+  scope: FinanceScope,
 ): Promise<InvoiceDTO> {
-  const existing = await getInvoice(id);
+  // `getInvoice` devolve null para remuneração sem permissão — então editar
+  // salário conhecendo o id vira "não encontrado", não uma edição silenciosa.
+  const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
   const i = await prisma.invoice.update({
     where: { id },
@@ -294,16 +329,18 @@ export async function updateInvoice(
  */
 export async function markPaid(
   id: string,
+  scope: FinanceScope,
   userId?: string,
 ): Promise<InvoiceDTO> {
-  const existing = await getInvoice(id);
+  const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
 
+  const { tenantId } = scope;
   const paidAt = new Date();
   const claim = await prisma.invoice.updateMany({
     where: {
       id,
-      tenantId: TENANT_ID,
+      tenantId,
       space: existing.space,
       status: "PENDING",
       paymentId: null,
@@ -316,7 +353,7 @@ export async function markPaid(
     // Não venceu — relê o estado atual pra decidir a resposta certa. Nunca
     // "reverte"/sobrescreve o que já está lá (status/paidAt/paymentId).
     const current = await prisma.invoice.findFirst({
-      where: { id, tenantId: TENANT_ID, space: existing.space },
+      where: { id, tenantId, space: existing.space },
       include: includeClient,
     });
     if (current?.status === "PAID") {
@@ -374,8 +411,11 @@ export async function markPaid(
   return toInvoiceDTO(settled);
 }
 
-export async function postponeInvoice(id: string): Promise<InvoiceDTO> {
-  const existing = await getInvoice(id);
+export async function postponeInvoice(
+  id: string,
+  scope: FinanceScope,
+): Promise<InvoiceDTO> {
+  const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
   const i = await prisma.invoice.update({
     where: { id },
@@ -394,8 +434,11 @@ export async function postponeInvoice(id: string): Promise<InvoiceDTO> {
   return toInvoiceDTO(i);
 }
 
-export async function softDeleteInvoice(id: string): Promise<void> {
-  const existing = await getInvoice(id);
+export async function softDeleteInvoice(
+  id: string,
+  scope: FinanceScope,
+): Promise<void> {
+  const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
   await prisma.invoice.update({
     where: { id },
@@ -675,7 +718,7 @@ export async function generateRecurringInvoices(
 
   const due = await prisma.invoice.findMany({
     where: {
-      tenantId: TENANT_ID,
+      tenantId: systemFinanceTenantId(),
       space,
       deletedAt: null,
       recurring: true,

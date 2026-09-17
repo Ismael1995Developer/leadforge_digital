@@ -10,8 +10,8 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { monthLabel } from "./dateGroups";
-
-const TENANT_ID = "leadforge";
+import { requireFinance } from "./authz";
+import { excludeSensitiveWhere } from "./sensitive";
 
 // Precisam bater EXATAMENTE com as strings em SPACES.particular.categories
 // (src/lib/spaces/config.ts). Se renomear lá, atualize aqui também.
@@ -19,6 +19,9 @@ const RESERVE_CATEGORY = "Fundo de Reserva";
 const INVESTMENT_CATEGORY = "Investimentos";
 
 export interface PersonalFinanceDashboard {
+  /** `true` quando os números abaixo excluem remuneração — a tela rotula em
+   *  vez de apresentar um parcial como se fosse o total do espaço. */
+  partial: boolean;
   receitaMes: number;
   receitaAno: number;
   despesaMes: number;
@@ -59,16 +62,28 @@ function monthYearBoundsUTC(now: Date) {
 export async function getPersonalFinanceDashboard(
   filters: { month?: string; year?: string } = {},
 ): Promise<PersonalFinanceDashboard> {
+  // Esta visão soma despesa POR CATEGORIA — e "Folha de pagamento" é uma
+  // categoria. Enquanto a rota tinha só `requireAuth`, o total da folha do
+  // espaço saía por aqui para qualquer pessoa autenticada, ainda que a tela
+  // do Financeiro já o escondesse.
+  //
+  // MUDANÇA DE COMPORTAMENTO: passa a exigir a mesma capacidade do resto do
+  // Financeiro. Um dashboard que soma receita e despesa É Financeiro, e a
+  // regra vigente é que colaborador não entra nele. Quem opera o caixa
+  // (admin, dono, Master) segue vendo; o corte de remuneração continua
+  // valendo por cima, então o admin vê o operacional sem a folha.
+  const acesso = await requireFinance("read");
   const space = await getActiveSpaceId();
   const now = new Date();
   const { startOfMonth, startOfNextMonth, startOfYear, startOfNextYear } =
     monthYearBoundsUTC(now);
 
   const base: Prisma.InvoiceWhereInput = {
-    tenantId: TENANT_ID,
+    tenantId: acesso.tenantId,
     space,
     deletedAt: null,
     status: { not: "CANCELLED" },
+    ...(acesso.sensitive ? {} : excludeSensitiveWhere()),
   };
   const n = (v: Prisma.Decimal | null | undefined) =>
     v == null ? 0 : Number(v);
@@ -198,6 +213,7 @@ export async function getPersonalFinanceDashboard(
   );
 
   return {
+    partial: !acesso.sensitive,
     receitaMes: n(receitaMesAgg._sum.amount),
     receitaAno: n(receitaAnoAgg._sum.amount),
     despesaMes: n(despesaMesAgg._sum.amount),

@@ -1017,6 +1017,20 @@ export async function auditExternalBackfills(): Promise<ExternalBackfillsAudit> 
 // CLI
 // ---------------------------------------------------------------------------
 
+/**
+ * Nome do banco da conexão atual, extraído da `DATABASE_URL`. Só o nome —
+ * usuário e senha nunca saem daqui (isto vai para stdout).
+ */
+function currentDatabaseName(): string | null {
+  const url = process.env.DATABASE_URL;
+  if (!url) return null;
+  try {
+    return new URL(url).pathname.replace(/^\//, "") || null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const check = args.includes("--check");
@@ -1031,7 +1045,33 @@ async function main() {
   }
 
   const mode: RepairMode = apply ? "apply" : "check";
-  console.log(`[repair] modo=${mode}`);
+
+  // Este script existe para reparar PRODUÇÃO, então não pode recusar bancos
+  // reais — mas também não pode escrever sem que alguém tenha dito, em voz
+  // alta, em qual. Ele varre o tenant inteiro, e foi rodando "no banco que
+  // estivesse configurado" que o ambiente de desenvolvimento acumulou milhares
+  // de linhas de catálogo geradas por teste.
+  //
+  // `--check` é leitura: só anuncia o alvo. `--apply` escreve: exige
+  // `--confirm-database=<nome>` batendo com o banco real da conexão. Um alvo
+  // digitado errado vira recusa, não um estrago silencioso.
+  const alvo = currentDatabaseName();
+  console.log(`[repair] modo=${mode} banco=${alvo ?? "<desconhecido>"}`);
+
+  if (apply) {
+    const confirmado = args
+      .find((a) => a.startsWith("--confirm-database="))
+      ?.slice("--confirm-database=".length)
+      .trim();
+    if (!confirmado || !alvo || confirmado !== alvo) {
+      console.error(
+        `[repair] ABORTADO: --apply exige --confirm-database=${alvo ?? "<nome-do-banco>"} ` +
+          `para confirmar o alvo. Recebido: ${confirmado ? `"${confirmado}"` : "nada"}.`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+  }
 
   const result = await runRepair(mode);
   for (const o of result.outcomes) {

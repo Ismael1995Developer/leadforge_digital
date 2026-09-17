@@ -95,15 +95,70 @@ export function assertSafeTestDatabaseUrl(url: string | undefined): void {
 }
 
 /**
+ * URL impossível de conectar, usada quando `TEST_DATABASE_URL` está ausente.
+ *
+ * Porta 1 no loopback recusa a conexão na hora (sem DNS, sem espera), e o
+ * nome do banco é a própria instrução — a mensagem de erro do Prisma diz o
+ * que fazer em vez de parecer um problema de infraestrutura.
+ */
+export const BLOCKED_DATABASE_URL =
+  "postgresql://bloqueado:bloqueado@127.0.0.1:1/DEFINA_TEST_DATABASE_URL";
+
+/**
+ * Decide qual `DATABASE_URL` os testes podem usar — a única porta de entrada
+ * do banco numa execução de teste.
+ *
+ * Havendo `TEST_DATABASE_URL`, ela é validada contra a allowlist e devolvida.
+ * NÃO havendo, devolve `BLOCKED_DATABASE_URL`: nenhum teste alcança banco
+ * nenhum.
+ *
+ * O desenho anterior apenas AVISAVA e deixava `DATABASE_URL` (do `.env`,
+ * = `leadforge_dev`) valer para as suítes de integração que não chamam o gate
+ * estrito. Era uma dívida técnica assumida em comentário, e ela cobrou: o
+ * banco de desenvolvimento acumulou tenants de teste órfãos e milhares de
+ * linhas gravadas pelo script de repair rodando fora do lugar. Conveniência
+ * de fallback é exatamente o que este módulo existe para recusar, então ela
+ * sai — inclusive para as suítes antigas.
+ *
+ * Teste unitário não é afetado: quem nunca abre conexão nunca vê a URL. Quem
+ * abre falha na primeira query, imediatamente, em vez de gravar no lugar
+ * errado silenciosamente.
+ */
+export function resolveTestDatabaseUrl(testDatabaseUrl: string | undefined): {
+  url: string;
+  blocked: boolean;
+} {
+  if (!testDatabaseUrl || !testDatabaseUrl.trim()) {
+    return { url: BLOCKED_DATABASE_URL, blocked: true };
+  }
+  assertSafeTestDatabaseUrl(testDatabaseUrl);
+  return { url: testDatabaseUrl, blocked: false };
+}
+
+/**
+ * O arquivo é uma suíte de integração (toca banco de verdade)?
+ *
+ * Convenção do repo: `*.integration.test.ts`. Usado pelo `vitest.setup.ts`
+ * para abortar ANTES de qualquer operação quando não há banco seguro — em vez
+ * de deixar a suíte descobrir isso na primeira query.
+ *
+ * Aceita separador de caminho dos dois mundos: no Windows o `testPath` vem
+ * com `\`, e um match ancorado só em `/` deixaria a proteção passar batido
+ * justamente onde ela foi escrita.
+ */
+export function isIntegrationTestPath(testPath: string): boolean {
+  const normalizado = testPath.replace(/\\/g, "/");
+  return /\.integration\.test\.[cm]?[jt]sx?$/.test(normalizado);
+}
+
+/**
  * Gate ESTRITO pra suítes de integração destrutivas (INSERT/UPDATE/DELETE
- * real) — usado no topo dos arquivos de teste que o exigem (ver
- * `repository.integration.test.ts`, `import.integration.test.ts`,
- * `identity.integration.test.ts`), não no `vitest.setup.ts` global. A
- * diferença importa: o setup global não pode abortar a suíte INTEIRA (a
- * maioria dos ~275 arquivos de teste deste repo é unitária, nunca toca
- * Prisma) só porque `TEST_DATABASE_URL` não foi configurada — mas UMA
- * suíte que declaradamente vai gravar/apagar linha de verdade não pode
- * rodar sem essa garantia explícita.
+ * real) — chamado no topo dos arquivos que o exigem.
+ *
+ * Complementa (não substitui) `resolveTestDatabaseUrl`, que o
+ * `vitest.setup.ts` aplica a TODA execução. O setup global bloqueia o acesso
+ * ao banco; este gate falha ANTES disso, com uma mensagem que explica o que
+ * configurar, e serve para quem rode o arquivo sozinho sem passar pelo setup.
  *
  * Só aceita `TEST_DATABASE_URL` — NUNCA cai pra `DATABASE_URL` nem lê
  * `.env` (isso seria exatamente o fallback conveniente que criou o

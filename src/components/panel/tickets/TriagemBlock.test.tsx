@@ -86,3 +86,82 @@ describe("TriagemBlock — permissão", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("TriagemBlock — evidências à vista de quem decide", () => {
+  const anexo = {
+    id: "anexo-1",
+    fileName: "print-do-erro.png",
+    mimeType: "image/png",
+    size: 1536,
+    createdAt: "2026-09-17T12:00:00.000Z",
+    canPreview: true,
+  };
+
+  /** Prévia da triagem que o componente busca ao montar. */
+  function comPrevia() {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        preview: {
+          estimatePresetMinutes: [30, 60],
+          hourlyRateCents: 10000,
+          currentExposureCents: 0,
+          limitCents: 500000,
+        },
+      }),
+    });
+  }
+
+  it("mostra o anexo JUNTO do formulário, com nome e tamanho", async () => {
+    comPrevia();
+    render(
+      <TriagemBlock
+        ticket={ticket()}
+        attachments={[anexo]}
+        onTriaged={() => {}}
+        canTriage
+      />,
+    );
+
+    // A evidência precisa estar na mesma tela em que se decide complexidade,
+    // estimativa e faturabilidade — não mais abaixo, exigindo rolagem.
+    await waitFor(() =>
+      expect(screen.getByText("print-do-erro.png")).toBeVisible(),
+    );
+    expect(screen.getByText(/1,5 MB|2 KB|1536 B|1 KB/)).toBeVisible();
+    expect(screen.getByText(/Evidências enviadas/i)).toBeVisible();
+  });
+
+  it("o link de download aponta para a rota autorizada do ticket", async () => {
+    comPrevia();
+    render(
+      <TriagemBlock
+        ticket={ticket()}
+        attachments={[anexo]}
+        onTriaged={() => {}}
+        canTriage
+      />,
+    );
+
+    const link = await screen.findByRole("link", { name: /Baixar/ });
+    // Quem autoriza é a rota; a tela só endereça pelo par ticket↔anexo.
+    expect(link).toHaveAttribute(
+      "href",
+      "/api/painel/tickets/ticket-1/anexos/anexo-1/download",
+    );
+  });
+
+  it("sem anexo, nada é desenhado — nem um bloco vazio", async () => {
+    comPrevia();
+    render(
+      <TriagemBlock
+        ticket={ticket()}
+        attachments={[]}
+        onTriaged={() => {}}
+        canTriage
+      />,
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByText(/Evidências enviadas/i)).toBeNull();
+  });
+});

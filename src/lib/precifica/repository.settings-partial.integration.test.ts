@@ -17,6 +17,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // inteiro, que não resolve sob o Vitest (mesma causa já documentada em
 // tarefas/repository.timer.integration.test.ts). O repositório de parâmetros
 // só usa `getActiveSpaceId`, então o dublê cobre tudo que ele precisa.
+// `repository.ts` passou a importar `./tenant` → `ownership` → `@/auth`
+// (resolução de tenant no servidor). Sem o dublê, carregar o módulo puxa o
+// NextAuth inteiro, que não resolve sob o Vitest.
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
 }));

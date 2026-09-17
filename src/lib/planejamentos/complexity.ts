@@ -23,37 +23,21 @@ import {
   type DateShortcutPreset,
 } from "@/components/ui/DateShortcuts";
 
-export type { ProjectComplexity };
-
-/** Todos os níveis que existem no banco — inclui o legado `VERY_HIGH`. */
-export const PROJECT_COMPLEXITIES: ProjectComplexity[] = [
-  "SIMPLE",
-  "MEDIUM",
-  "HIGH",
-  "VERY_HIGH",
-];
-
-/**
- * Níveis OFERECIDOS nos formulários: Simples, Média e Complexa. `VERY_HIGH`
- * fica de fora — continua válido no banco (projeto antigo não perde o que
- * escolheu, e a tela sabe exibir o rótulo dele), só não é mais uma opção
- * nova. Toda tela de escolha usa esta lista; nunca a de cima.
- */
-export const PROJECT_COMPLEXITY_OPTIONS: ProjectComplexity[] = [
-  "SIMPLE",
-  "MEDIUM",
-  "HIGH",
-];
-
-/** Complexidade pré-selecionada quando nada foi escolhido ainda. */
-export const DEFAULT_PROJECT_COMPLEXITY: ProjectComplexity = "MEDIUM";
-
-export const PROJECT_COMPLEXITY_LABELS: Record<ProjectComplexity, string> = {
-  SIMPLE: "Simples",
-  MEDIUM: "Média",
-  HIGH: "Complexa",
-  VERY_HIGH: "Muito alta",
-};
+// Níveis e rótulos vivem num módulo FOLHA (`complexity-labels.ts`), sem
+// nenhuma dependência. Este arquivo importa `PROJECT_DURATION_PRESETS` de um
+// componente React, e quem só precisa do rótulo "Média" — inclusive um
+// template de e-mail servido por rota pública — arrastava a árvore de UI
+// inteira junto. Reexportados aqui para nada que já importava daqui mudar.
+export {
+  PROJECT_COMPLEXITIES,
+  PROJECT_COMPLEXITY_OPTIONS,
+  DEFAULT_PROJECT_COMPLEXITY,
+  PROJECT_COMPLEXITY_LABELS,
+  type ProjectComplexity,
+} from "./complexity-labels";
+// O reexport acima não traz o nome para o escopo DESTE arquivo; as sugestões
+// abaixo usam os rótulos, então também importamos.
+import { PROJECT_COMPLEXITY_LABELS } from "./complexity-labels";
 
 function presetByLabel(label: string): DateShortcutPreset {
   const preset = PROJECT_DURATION_PRESETS.find((p) => p.label === label);

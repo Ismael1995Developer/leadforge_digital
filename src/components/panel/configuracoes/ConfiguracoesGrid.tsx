@@ -13,8 +13,10 @@ import {
   History,
   Inbox,
   ListChecks,
+  Mail,
   Plug,
   ShieldAlert,
+  ShieldCheck,
   Tags,
   Target,
   ThumbsDown,
@@ -28,6 +30,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { projectsLabel, type SpaceConfig } from "@/lib/spaces/config";
+import { getTicketForm } from "@/lib/tickets/form-config";
 import { PrecificaSettings } from "./precifica/PrecificaSettings";
 import { HistoricoVersoesSettings } from "./HistoricoVersoesSettings";
 import { HistoricoPrecosSettings } from "./HistoricoPrecosSettings";
@@ -47,6 +50,8 @@ import { CrmPipelinesSettings } from "./CrmPipelinesSettings";
 import { CrmCatalogSettings } from "./CrmCatalogSettings";
 import { CrmGoalsSettings } from "./CrmGoalsSettings";
 import { ProjectTemplatesSettings } from "./ProjectTemplatesSettings";
+import { EmailTesteSettings } from "./EmailTesteSettings";
+import { TicketsAprovacaoSettings } from "./TicketsAprovacaoSettings";
 
 interface Feature {
   key: string;
@@ -74,6 +79,27 @@ interface Feature {
  */
 function buildAdminFeatures(space: SpaceConfig): Feature[] {
   return [
+    {
+      key: "email-teste",
+      icon: Mail,
+      iconColor: "text-sky-300",
+      title: "Teste de e-mail",
+      description:
+        "Envia uma mensagem de teste para confirmar que o servidor de e-mail está funcionando. Os avisos automáticos do sistema — triagem de chamados, aprovações e propostas — saem por aqui.",
+      render: () => <EmailTesteSettings />,
+    },
+    {
+      key: "tickets-aprovacao",
+      icon: ShieldCheck,
+      iconColor: "text-emerald-300",
+      title: "Chamados — Aprovação",
+      description:
+        "Se os chamados faturáveis deste espaço precisam do aval do solicitante antes de entrar na fila, quem aprova e em quanto tempo. O limite de exposição em aberto continua valendo de qualquer forma.",
+      // Só faz sentido onde existe formulário de chamados — nos demais
+      // espaços não há o que configurar, e o ícone só geraria dúvida.
+      visible: Boolean(getTicketForm(space.id)),
+      render: () => <TicketsAprovacaoSettings />,
+    },
     {
       key: "projetos-modelos",
       icon: FolderKanban,

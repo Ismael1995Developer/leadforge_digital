@@ -44,6 +44,7 @@ export const TRIAGE_STATE_LABELS: Record<TicketTriageState, string> = {
   AWAITING_CLIENT_APPROVAL: "Aguardando aprovação do solicitante",
   APPROVED: "Aprovado pelo solicitante",
   REJECTED: "Recusado pelo solicitante",
+  DEFERRED: "Adiado pelo aprovador",
 };
 
 export const TICKET_STATUSES: TicketStatus[] = [

@@ -8,7 +8,9 @@
 
 import type { Ticket } from "@prisma/client";
 import { PRIORITY_LABELS } from "@/lib/tarefas/types";
+import { PROJECT_COMPLEXITY_LABELS } from "@/lib/planejamentos/complexity-labels";
 import { labelOf, type TicketFormConfig } from "./form-config";
+import { displayProtocol } from "./protocol";
 
 /** Escapa texto para inserção segura em HTML. */
 function esc(s: string): string {
@@ -139,11 +141,23 @@ export function renderTriageEmail(
   const billable = t.billable === true;
   const needsApproval = Boolean(options.approvalUrl);
 
+  // O que a triagem concluiu, em texto. Deliberadamente SEM posição na fila
+  // e SEM data de atendimento: nada no sistema decide essas duas coisas
+  // nesta etapa, e escrevê-las aqui seria inventar uma promessa que ninguém
+  // registrou nem pode cumprir.
+  const situacao = `
+    <h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#9ca3af;margin:22px 0 6px;">Situação</h2>
+    <table role="presentation" width="100%" style="border-collapse:collapse;">
+      ${row("Número da OS", displayProtocol(t))}
+      ${row("Situação", needsApproval ? "Analisado — aguardando sua autorização" : "Analisado e liberado para execução")}
+      ${row("Complexidade", t.complexity ? PROJECT_COMPLEXITY_LABELS[t.complexity] : "")}
+      ${row("Tempo estimado", minutesLabel(t.estimatedMinutes))}
+    </table>`;
+
   const valores = billable
     ? `
     <h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#9ca3af;margin:22px 0 6px;">Estimativa</h2>
     <table role="presentation" width="100%" style="border-collapse:collapse;">
-      ${row("Tempo estimado", minutesLabel(t.estimatedMinutes))}
       ${row("Valor/hora", money(t.hourlyRateCentsSnapshot))}
       ${row("Valor estimado", money(t.estimatedAmountCents))}
     </table>
@@ -181,7 +195,7 @@ export function renderTriageEmail(
     </p>`
     : `
     <p style="margin:24px 0 0;font-size:14px;color:#374151;">
-      Já estamos autorizados a executar conforme a política vigente — não é preciso responder.
+      <strong>Não é preciso responder:</strong> este chamado já está liberado para execução.
     </p>`;
 
   const inner = `
@@ -189,7 +203,8 @@ export function renderTriageEmail(
     <div style="background:#fff;padding:24px;border-radius:0 0 12px 12px;border:1px solid #e5e7eb;border-top:none;">
       <p style="margin:0 0 6px;font-size:15px;">Olá <strong>${esc(t.requesterName)}</strong>,</p>
       <p style="margin:0 0 16px;color:#374151;font-size:14px;">Analisamos o seu chamado. Segue o resumo:</p>
-      <div style="display:inline-block;background:${cfg.brand.color}1a;color:${cfg.brand.color};font-weight:700;font-size:18px;padding:8px 16px;border-radius:10px;letter-spacing:.5px;">${esc(t.code)}</div>
+      <div style="display:inline-block;background:${cfg.brand.color}1a;color:${cfg.brand.color};font-weight:700;font-size:18px;padding:8px 16px;border-radius:10px;letter-spacing:.5px;">${esc(displayProtocol(t))}</div>
+      ${situacao}
 
       <h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#9ca3af;margin:24px 0 6px;">O que você pediu</h2>
       ${detailsTable(t, cfg)}

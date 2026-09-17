@@ -34,6 +34,7 @@ import { getPricingSettings } from "@/lib/precifica/repository";
 import { resolveBillableRate } from "@/lib/jornada/finance/repository";
 import { getTicketForm } from "@/lib/tickets/form-config";
 import { renderTriageEmail, triageSubject } from "@/lib/tickets/email";
+import { APPROVAL_REASON_LABELS } from "@/lib/tickets/approval-mode";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -108,14 +109,21 @@ export async function POST(
       },
     });
     if (result.approvalToken) {
+      // O motivo deixou de ser sempre "acima do limite": um espaço
+      // configurado para EXIGIR aprovação manda ao aprovador mesmo dentro do
+      // limite. Gravar o motivo real é o que deixa a trilha explicar a
+      // decisão meses depois, quando a configuração já mudou.
       await logTicketEvent({
         space,
         ticketId: ticket.id,
         type: "ticket.approval_requested",
-        message: `Chamado ${ticket.code} acima do limite — aprovação do solicitante solicitada.`,
+        message: `Chamado ${ticket.code} — aprovação solicitada. ${APPROVAL_REASON_LABELS[result.approvalNeed.reason]}`,
         userId: me.id,
         metadata: {
           code: ticket.code,
+          approvalMode: result.approvalMode,
+          approvalReason: result.approvalNeed.reason,
+          approvalKind: result.approvalNeed.kind,
           exposureAtTriageCents: ticket.exposureAtTriageCents,
           limitCents: ticket.exposureLimitCentsSnapshot,
         },
@@ -126,13 +134,27 @@ export async function POST(
     // template usa) — relê depois do commit.
     const row = await prisma.ticket.findUniqueOrThrow({ where: { id } });
     const cfg = getTicketForm(row.space);
+
+    // Para QUEM vai o pedido de autorização.
+    //
+    // Quem autoriza gasto é muitas vezes alguém do cliente sem conta no
+    // painel — é exatamente o que a configuração do espaço passou a dizer.
+    // Sem aprovador cadastrado, continua indo ao solicitante, que é o
+    // comportamento de sempre. O aviso puramente informativo (sem token)
+    // continua indo ao solicitante nos dois casos: ele é quem abriu o
+    // chamado, e não há nada a autorizar.
+    const destinatario =
+      result.approvalToken && result.approverEmail
+        ? result.approverEmail
+        : row.requesterEmail;
+
     let emailSent = false;
     if (cfg) {
       const baseUrl =
         process.env.NEXT_PUBLIC_BASE_URL || "https://leadforgedigital.com.br";
       try {
         await sendEmail({
-          to: row.requesterEmail,
+          to: destinatario,
           subject: triageSubject(row, cfg),
           html: renderTriageEmail(row, cfg, {
             approvalUrl: result.approvalToken

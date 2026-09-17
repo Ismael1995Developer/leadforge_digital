@@ -43,6 +43,13 @@ import {
 } from "./triage";
 import { consumeApprovalToken, createApprovalToken } from "./approval";
 import {
+  decideApprovalNeed,
+  resolveApprovalMode,
+  triageOutcomeFor,
+  type ApprovalNeed,
+  type TicketApprovalMode,
+} from "./approval-mode";
+import {
   listTicketPortalProjects,
   resolveTicketPortalProject,
   type TicketPortalProjectDTO,
@@ -552,6 +559,23 @@ export interface TriageTicketInput {
 export interface TriageTicketResult {
   ticket: TicketDTO;
   decision: ExposureDecision;
+  /**
+   * Por que o chamado precisa (ou não) de aval, e de que natureza. Quem
+   * monta o e-mail depende disto: um chamado parado por limite financeiro
+   * num espaço com aprovação DESATIVADA não pode ser anunciado como
+   * liberado só porque a configuração diz "dispensar".
+   */
+  approvalNeed: ApprovalNeed;
+  /** A modalidade que valeu nesta triagem — a mesma gravada no snapshot. */
+  approvalMode: TicketApprovalMode;
+  /**
+   * Aprovador cadastrado no espaço, ou `null` quando não há.
+   *
+   * Quem autoriza gasto é muitas vezes alguém do cliente sem conta no
+   * painel. Sem cadastro, o pedido continua indo ao solicitante — o
+   * comportamento de sempre.
+   */
+  approverEmail: string | null;
   /** Token CRU do link de aprovação — só quando exige aprovação. Nunca logar. */
   approvalToken: string | null;
 }
@@ -646,7 +670,30 @@ export async function triageTicket(
       ticketAmountCents: amountCents,
       limitCents: settings.ticketOpenExposureLimitCents,
     });
-    const requiresApproval = billable && decision.requiresClientApproval;
+
+    // A modalidade do espaço é lida DENTRO da transação, sob o mesmo lock
+    // que já serializa a exposição: o snapshot `approvalModeAtTriage`
+    // gravado logo abaixo precisa ser exatamente o estado que valeu NESTA
+    // decisão. Lido fora, alguém podendo trocar a configuração no meio
+    // faria a decisão e o snapshot contarem histórias diferentes — e é o
+    // snapshot que impede efeito retroativo depois.
+    const approverConfig = await tx.ticketApproverConfig.findUnique({
+      where: { tenantId_space: { tenantId: TENANT_ID, space } },
+      select: { requireExternalApproval: true, primaryEmail: true },
+    });
+    const approvalMode: TicketApprovalMode =
+      resolveApprovalMode(approverConfig);
+    // `decision.requiresClientApproval` é o gate FINANCEIRO (passou do
+    // limite). Quem cruza isso com a modalidade do espaço é
+    // `decideApprovalNeed` — e lá o limite vence a configuração, porque
+    // desativar a aprovação externa é escolha sobre fluxo, não permissão
+    // para estourar a exposição em aberto.
+    const need: ApprovalNeed = decideApprovalNeed({
+      mode: approvalMode,
+      billingKind,
+      exceedsExposureLimit: decision.requiresClientApproval,
+    });
+    const requiresApproval = need.requiresApproval;
 
     // Bug do Beta vinculado antes da triagem: só agora há estimativa para
     // comparar com a reserva. Marcador, não cobrança — segue não faturável.
@@ -692,8 +739,12 @@ export async function triageTicket(
         exposureAtTriageCents: billable ? decision.currentExposureCents : null,
         exposureLimitCentsSnapshot: billable ? decision.limitCents : null,
         requiresClientApproval: requiresApproval,
+        // Snapshot da modalidade, na MESMA escrita da decisão que ela
+        // produziu. É ele que cumpre "alterar a configuração não libera nem
+        // cancela retroativamente": nada aqui é recalculado depois.
+        approvalModeAtTriage: approvalMode,
         complementaryHoursRequired,
-        triageState: requiresApproval ? "AWAITING_CLIENT_APPROVAL" : "READY",
+        triageState: triageOutcomeFor(need),
         triagedAt: now,
         triagedById: actorId ?? null,
         ...(input.internalNotes !== undefined
@@ -713,6 +764,12 @@ export async function triageTicket(
     return {
       ticket: toTicketDTO(updated),
       decision: { ...decision, requiresClientApproval: requiresApproval },
+      approvalNeed: need,
+      approvalMode,
+      // Vem da MESMA leitura que decidiu a modalidade, dentro da transação:
+      // reler depois poderia pegar uma configuração já alterada e mandar o
+      // pedido para um endereço que não é o que valeu nesta decisão.
+      approverEmail: approverConfig?.primaryEmail ?? null,
       approvalToken,
     };
   });

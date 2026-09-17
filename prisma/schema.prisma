@@ -3119,6 +3119,19 @@ model Ticket {
   /// continua vindo de TaskTimeEntry/Task.trackedSeconds.
   estimatedMinutes Int?
 
+  /// Complexidade — decisão do TÉCNICO na triagem, nunca do solicitante nem
+  /// do aprovador. Reaproveita o enum de projetos: a escala é a mesma e criar
+  /// uma paralela faria dois vocabulários para a mesma ideia.
+  complexity ProjectComplexity?
+
+  /// Qual modalidade de aprovação valia NO MOMENTO da triagem.
+  ///
+  /// Snapshot, e é ele que cumpre a regra de não liberar nem cancelar
+  /// retroativamente: mudar a configuração do espaço amanhã não pode
+  /// transformar um pedido que já está com o aprovador, nem ressuscitar um
+  /// que já foi liberado. Nulo em ticket triado antes deste campo existir.
+  approvalModeAtTriage TicketApprovalMode?
+
   /// Valor/hora vigente CONGELADO na conclusão da triagem. Mudar a taxa
   /// depois não repreça chamado antigo.
   hourlyRateCentsSnapshot Int?
@@ -3144,6 +3157,19 @@ model Ticket {
   exposureLimitCentsSnapshot Int?
 
   requiresClientApproval Boolean @default(false)
+
+  /// Motivo da REPROVAÇÃO ou do ADIAMENTO. Obrigatório nas duas: uma recusa
+  /// sem motivo não dá ao solicitante nada para agir.
+  decisionReason String?
+  /// ADIAMENTO: a partir de quando o atendimento fica autorizado.
+  deferredUntil  DateTime?
+  /// Qual aprovador decidiu — e-mail, para o histórico distinguir principal
+  /// de secundário depois do encaminhamento.
+  decidedByApproverEmail String?
+
+  /// Quando o pedido foi encaminhado ao SEGUNDO aprovador. Preenchido uma
+  /// única vez; é ele que torna o encaminhamento idempotente.
+  approvalEscalatedAt DateTime?
 
   /// Decisão do solicitante (aprovação externa) — distinta de `triagedAt`,
   /// que é a decisão INTERNA. Mesmo par de campos de `Proposal.acceptedAt`.
@@ -3253,6 +3279,68 @@ model TicketAttachment {
   @@index([ticketId])
 }
 
+/// Quem aprova ticket num espaço, e em quanto tempo.
+///
+/// Uma linha por (tenant, espaço). O aprovador é identificado por E-MAIL, não
+/// por `User`: quem autoriza gasto muitas vezes é alguém do cliente, sem
+/// conta no painel. Só o dono da conta ou o Master edita (rota
+/// `requireTenantAdmin`).
+///
+/// A JANELA é declarada aqui, campo a campo, em vez de herdada de algum
+/// lugar. O briefing pede que ela "respeite a jornada configurada, sem
+/// assumir silenciosamente horas corridas" — e `WorkSchedule` é POR USUÁRIO,
+/// então não serve: um aprovador externo não tem jornada cadastrada, e a de
+/// um técnico qualquer não é a promessa feita a ninguém. Aqui o horário de
+/// atendimento é do ESPAÇO, visível e editável.
+model TicketApproverConfig {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String
+
+  /// Recebe o pedido primeiro.
+  ///
+  /// Nulo é válido e só num caso: o espaço gravou esta linha para DESATIVAR
+  /// a aprovação externa. Quem desativa não tem aprovador a indicar, e
+  /// obrigá-lo a inventar um endereço colocaria no banco um destinatário de
+  /// pedido de autorização de gasto que ninguém escolheu. Ativar a exigência
+  /// volta a exigir o e-mail — ver `validateApproverConfig`.
+  primaryEmail String?
+  primaryName  String?
+  /// Recebe quando o principal não responde no prazo. Sem ele, não há
+  /// encaminhamento — e isso é uma escolha válida, não um erro.
+  secondaryEmail String?
+  secondaryName  String?
+
+  /// Exigir aprovação EXTERNA depois da triagem técnica.
+  ///
+  /// `true`  — todo ticket faturável passa pelo aprovador antes da fila.
+  /// `false` — a triagem libera direto para a fila; ninguém é acionado.
+  ///
+  /// A ausência desta LINHA (não do campo) significa uma terceira coisa: o
+  /// comportamento anterior, em que só o limite de exposição decide. Ver
+  /// `resolveApprovalMode`.
+  requireExternalApproval Boolean @default(true)
+
+  /// Horas de resposta do principal antes de escalar. Padrão 48.
+  responseDeadlineHours Int @default(48)
+
+  /// Contar só HORAS ÚTEIS (padrão) ou horas corridas. Explícito de
+  /// propósito: 48h corridas num pedido enviado sexta à tarde venceriam
+  /// domingo, escalando para o secundário sem ninguém ter tido chance.
+  countBusinessHoursOnly Boolean @default(true)
+  /// Dias úteis do atendimento. 0=domingo … 6=sábado.
+  businessDays  Int[]   @default([1, 2, 3, 4, 5])
+  businessStart String  @default("08:00")
+  businessEnd   String  @default("18:00")
+  timezone      String  @default("America/Sao_Paulo")
+
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, space])
+}
+
 /// Token de aprovação externa de um chamado acima do limite de exposição.
 ///
 /// Mesmo padrão de `PasswordResetToken`: o token forte só existe no e-mail
@@ -3267,6 +3355,13 @@ model TicketApprovalToken {
 
   /// SHA-256 do token. `@unique` também serve de índice do consumo.
   tokenHash String    @unique
+
+  /// Para QUEM este link foi emitido. Sem isso, um token do principal
+  /// continuaria valendo depois do encaminhamento ao secundário — duas
+  /// pessoas decidindo o mesmo ticket por links diferentes.
+  approverEmail String?
+  /// 1 = principal, 2 = secundário. Ordena o histórico e o fallback.
+  approverOrder Int?
   expiresAt DateTime
   usedAt    DateTime?
 
@@ -3308,6 +3403,13 @@ enum TicketStatus {
 /// É o que separa "consertar o que entregamos" de "fazer algo novo", e por
 /// isso decide gratuidade. Enum estável: nenhuma regra compara texto.
 /// Quanto o problema trava o solicitante. Respondido por ELE na abertura.
+/// Como o espaço decide se um ticket precisa de aval externo.
+enum TicketApprovalMode {
+  LEGACY_EXPOSURE // sem configuração: só o limite de exposição decide (comportamento original)
+  REQUIRED // configurado para exigir aprovação externa
+  DISABLED // configurado para dispensar: a triagem libera para a fila
+}
+
 enum TicketWorkImpact {
   BLOCKED // "Não, estou completamente parado"
   LIMITED // "Sim, mas com limitações"
@@ -3349,6 +3451,7 @@ enum TicketTriageState {
   AWAITING_CLIENT_APPROVAL // triado acima do limite — travado até o solicitante responder (ou a cobrança deixar de existir)
   APPROVED // solicitante aprovou — execução liberada
   REJECTED // solicitante recusou — travado enquanto houver cobrança; a recusa é histórico e nunca é reescrita
+  DEFERRED // adiado: aprovado para MAIS TARDE, com data e motivo registrados
 }
 
 // ---------- ARQUIVOS / RELATÓRIOS ARQUIVADOS (retenção) ----------

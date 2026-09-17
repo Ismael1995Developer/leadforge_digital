@@ -133,7 +133,9 @@ describe("POST /api/chamados — usuário público não controla campos internos
     expect(data.requesterEmail).toBe("solicitante@example.com");
     expect(data.consent).toBe(true);
     // `source`/`createdById` são decididos pelo SERVIDOR (opts), nunca pelo body.
-    expect(opts).toEqual({ source: "public" });
+    // `attachments` entra sempre; vazio quando a abertura veio em JSON
+    // (sem multipart). O contrato mudou de propósito nesta rodada.
+    expect(opts).toEqual({ source: "public", attachments: [] });
   });
 
   it("honeypot preenchido com conteúdo real (bot) nunca chama createTicket — o Zod (max 0) já rejeita antes do honeypot em código rodar", async () => {

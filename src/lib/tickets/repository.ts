@@ -30,6 +30,8 @@ import { getSpace } from "@/lib/spaces/config";
 import { getTicketForm } from "./form-config";
 import { ticketTaskTitle } from "./task-title";
 import { getPricingSettings } from "@/lib/precifica/repository";
+import { displayProtocol, nextProtocol } from "./protocol";
+import { deleteUpload, saveUpload } from "@/lib/uploads/storage";
 import { resolveBillableRate } from "@/lib/jornada/finance/repository";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import {
@@ -184,7 +186,13 @@ function buildCode(prefix: string, n: number): string {
  */
 export async function createTicket(
   input: PublicTicketInput,
-  opts: { source?: "public" | "panel"; createdById?: string } = {},
+  opts: {
+    source?: "public" | "panel";
+    createdById?: string;
+    /** Evidências enviadas junto da abertura. Já validadas pela rota
+     *  (`rejectAttachmentSet`) — aqui só se grava. */
+    attachments?: File[];
+  } = {},
 ): Promise<{ ticket: Ticket; created: TicketCreatedDTO }> {
   const cfg = getTicketForm(input.space);
   const prefix = cfg?.codePrefix ?? "OS";
@@ -218,109 +226,162 @@ export async function createTicket(
   // quem abriu foi a da época.
   const settings = await getPricingSettings(input.space);
 
-  const ticket = await prisma.$transaction(async (tx) => {
-    // Sequencial por espaço: `max(number) + 1` só é seguro sob lock. Sem
-    // ele, duas aberturas simultâneas leem o MESMO máximo, tentam o mesmo
-    // número e a unique (tenantId, space, number) derruba uma das duas —
-    // quem abriu o chamado veria um 500 por azar de milissegundo. Mesmo
-    // idioma de advisory lock de `ensureTicketTask` e do resto do módulo.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-number:${TENANT_ID}:${input.space}`})::bigint)`;
+  // Anexos vão para o volume ANTES da transação, e as linhas entram DENTRO
+  // dela. A ordem importa: gravar arquivo depois do commit significaria que
+  // uma falha de disco deixa o ticket sem a evidência que a pessoa anexou,
+  // em silêncio. Assim, o pior caso é arquivo órfão no volume — desperdício,
+  // não perda —, e ele é limpo no catch abaixo.
+  const salvos = [] as {
+    fileName: string;
+    filePath: string;
+    mimeType: string;
+    size: number;
+  }[];
+  for (const file of opts.attachments ?? []) {
+    salvos.push(await saveUpload(file, `tickets/${input.space}`));
+  }
 
-    const last = await tx.ticket.findFirst({
-      where: { tenantId: TENANT_ID, space: input.space },
-      orderBy: { number: "desc" },
-      select: { number: true },
-    });
-    const number = (last?.number ?? 0) + 1;
-    const now = new Date();
+  let ticket;
+  try {
+    ticket = await prisma.$transaction(async (tx) => {
+      // Sequencial por espaço: `max(number) + 1` só é seguro sob lock. Sem
+      // ele, duas aberturas simultâneas leem o MESMO máximo, tentam o mesmo
+      // número e a unique (tenantId, space, number) derruba uma das duas —
+      // quem abriu o chamado veria um 500 por azar de milissegundo. Mesmo
+      // idioma de advisory lock de `ensureTicketTask` e do resto do módulo.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-number:${TENANT_ID}:${input.space}`})::bigint)`;
 
-    const created = await tx.ticket.create({
-      data: {
-        tenantId: TENANT_ID,
-        space: input.space,
-        number,
-        code: buildCode(prefix, number),
-        triageDueAt: triageDueAt(now, settings.ticketTriageSlaHours),
-        // Texto livre digitado por quem abriu. NUNCA vira vínculo: o público
-        // não envia projectPlanId confiável (ver validation.ts).
-        // Com projeto escolhido no portal, guarda o NOME exibido naquele
-        // momento (snapshot legível mesmo se o projeto mudar de nome).
-        projectReference: requestedProject
-          ? requestedProject.name
-          : (input.projectReference ?? null),
-        // Indicou relação com projeto → PEDIDO aguardando análise. É o que
-        // trava a triagem até alguém de dentro aprovar ou rejeitar. Escolher
-        // um projeto no select NUNCA grava `projectPlanId` (vínculo aprovado)
-        // nem mexe em cobrança: guarda só qual projeto foi indicado.
-        ...(requestedProject
-          ? {
-              projectLinkState: "REQUESTED" as const,
-              projectLinkRequestedAt: now,
-              requestedProjectPlanId: requestedProject.id,
-            }
-          : requestsProjectLink(input)
+      const last = await tx.ticket.findFirst({
+        where: { tenantId: TENANT_ID, space: input.space },
+        orderBy: { number: "desc" },
+        select: { number: true },
+      });
+      const number = (last?.number ?? 0) + 1;
+      const now = new Date();
+
+      // Protocolo/OS: sequencial por TENANT e ANO, sob o seu próprio advisory
+      // lock (ver protocol.ts). É o número que vai ao solicitante; `code`
+      // continua sendo a identidade interna por espaço. Os dois locks são
+      // tomados na MESMA transação e sempre nesta ordem (número → protocolo),
+      // para duas aberturas simultâneas nunca se cruzarem em deadlock.
+      const os = await nextProtocol(tx, TENANT_ID, now);
+
+      const created = await tx.ticket.create({
+        data: {
+          tenantId: TENANT_ID,
+          space: input.space,
+          number,
+          code: buildCode(prefix, number),
+          protocol: os.protocol,
+          protocolYear: os.protocolYear,
+          protocolSeq: os.protocolSeq,
+          // Resposta do solicitante a "consegue continuar trabalhando?".
+          // Insumo de prioridade e fila; nunca decisão — quem decide é a
+          // triagem, mesma regra de `priorityRequested`.
+          workImpact: input.workImpact ?? null,
+          triageDueAt: triageDueAt(now, settings.ticketTriageSlaHours),
+          // Texto livre digitado por quem abriu. NUNCA vira vínculo: o público
+          // não envia projectPlanId confiável (ver validation.ts).
+          // Com projeto escolhido no portal, guarda o NOME exibido naquele
+          // momento (snapshot legível mesmo se o projeto mudar de nome).
+          projectReference: requestedProject
+            ? requestedProject.name
+            : (input.projectReference ?? null),
+          // Indicou relação com projeto → PEDIDO aguardando análise. É o que
+          // trava a triagem até alguém de dentro aprovar ou rejeitar. Escolher
+          // um projeto no select NUNCA grava `projectPlanId` (vínculo aprovado)
+          // nem mexe em cobrança: guarda só qual projeto foi indicado.
+          ...(requestedProject
             ? {
                 projectLinkState: "REQUESTED" as const,
                 projectLinkRequestedAt: now,
+                requestedProjectPlanId: requestedProject.id,
               }
-            : {}),
-        type: input.type,
-        category: input.category ?? null,
-        subject,
-        description: input.description ?? null,
-        requesterName: input.requesterName,
-        requesterEmail: input.requesterEmail,
-        requesterPhone: input.requesterPhone ?? null,
-        priority: input.priority,
-        priorityRequested: input.priority,
-        desiredDate: input.desiredDate
-          ? new Date(`${input.desiredDate}T12:00:00`)
-          : null,
-        cep: input.cep ?? null,
-        address: input.address ?? null,
-        addressNumber: input.addressNumber ?? null,
-        complement: input.complement ?? null,
-        neighborhood: input.neighborhood ?? null,
-        city: input.city ?? null,
-        state: input.state ?? null,
-        consent: input.consent,
-        consentAt: input.consent ? new Date() : null,
-        source: opts.source ?? "public",
-        createdById: opts.createdById ?? null,
-      },
-    });
+            : requestsProjectLink(input)
+              ? {
+                  projectLinkState: "REQUESTED" as const,
+                  projectLinkRequestedAt: now,
+                }
+              : {}),
+          type: input.type,
+          category: input.category ?? null,
+          subject,
+          description: input.description ?? null,
+          requesterName: input.requesterName,
+          requesterEmail: input.requesterEmail,
+          requesterPhone: input.requesterPhone ?? null,
+          priority: input.priority,
+          priorityRequested: input.priority,
+          desiredDate: input.desiredDate
+            ? new Date(`${input.desiredDate}T12:00:00`)
+            : null,
+          cep: input.cep ?? null,
+          address: input.address ?? null,
+          addressNumber: input.addressNumber ?? null,
+          complement: input.complement ?? null,
+          neighborhood: input.neighborhood ?? null,
+          city: input.city ?? null,
+          state: input.state ?? null,
+          consent: input.consent,
+          consentAt: input.consent ? new Date() : null,
+          source: opts.source ?? "public",
+          createdById: opts.createdById ?? null,
+        },
+      });
 
-    // Task 1:1 automática — MESMA transação: se a criação da Task falhar,
-    // o Ticket inteiro também não é persistido (rollback), nunca sobra um
-    // Ticket sem Task por causa de uma falha aqui. Ticket recém-criado
-    // dentro desta transação não pode ser referenciado por outra chamada
-    // concorrente ainda (nem existe fora daqui até o commit) — sem risco de
-    // corrida, então nenhum advisory lock é necessário neste caminho
-    // (diferente de `ensureTicketTask`, que opera sobre um Ticket já
-    // existente e pode ser chamada concorrentemente).
-    const status = getSpace(created.space).board.defaultStatus;
-    const position = await tx.task.count({
-      where: {
-        tenantId: created.tenantId,
-        space: created.space,
-        status,
-        deletedAt: null,
-      },
-    });
-    const task = await tx.task.create({
-      data: ticketTaskCreateData(created, status, position),
-      select: { id: true },
-    });
+      // Task 1:1 automática — MESMA transação: se a criação da Task falhar,
+      // o Ticket inteiro também não é persistido (rollback), nunca sobra um
+      // Ticket sem Task por causa de uma falha aqui. Ticket recém-criado
+      // dentro desta transação não pode ser referenciado por outra chamada
+      // concorrente ainda (nem existe fora daqui até o commit) — sem risco de
+      // corrida, então nenhum advisory lock é necessário neste caminho
+      // (diferente de `ensureTicketTask`, que opera sobre um Ticket já
+      // existente e pode ser chamada concorrentemente).
+      const status = getSpace(created.space).board.defaultStatus;
+      const position = await tx.task.count({
+        where: {
+          tenantId: created.tenantId,
+          space: created.space,
+          status,
+          deletedAt: null,
+        },
+      });
+      const task = await tx.task.create({
+        data: ticketTaskCreateData(created, status, position),
+        select: { id: true },
+      });
 
-    return tx.ticket.update({
-      where: { id: created.id },
-      data: { taskId: task.id },
+      if (salvos.length) {
+        await tx.ticketAttachment.createMany({
+          data: salvos.map((f) => ({ ...f, ticketId: created.id })),
+        });
+      }
+
+      return tx.ticket.update({
+        where: { id: created.id },
+        data: { taskId: task.id },
+      });
     });
-  });
+  } catch (err) {
+    // A transação caiu: os arquivos já no volume não pertencem a ticket
+    // nenhum. Remover é best-effort — falhar aqui não pode mascarar o erro
+    // real, que é o que sobe.
+    for (const f of salvos) {
+      await deleteUpload(f.filePath).catch(() => {});
+    }
+    throw err;
+  }
 
   return {
     ticket,
-    created: { id: ticket.id, code: ticket.code, number: ticket.number },
+    created: {
+      id: ticket.id,
+      code: ticket.code,
+      number: ticket.number,
+      // O número que o solicitante guarda e cita. `code` continua indo
+      // junto porque é a identidade interna usada no painel.
+      protocol: displayProtocol(ticket),
+    },
   };
 }
 

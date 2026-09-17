@@ -13,6 +13,16 @@ const optStr = (max = 255) =>
   z.preprocess(emptyToUndef, z.string().trim().max(max).optional());
 
 const priorityEnum = z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]);
+
+/**
+ * "Você consegue continuar trabalhando?" — a resposta do SOLICITANTE.
+ *
+ * Opcional no schema porque o formulário público pode ser respondido por
+ * alguém que não sabe; recusar a abertura por causa disso seria pior que
+ * receber o ticket sem o dado. Quando vem, entra como insumo de prioridade e
+ * de fila — nunca como decisão, que continua sendo da triagem.
+ */
+const workImpactEnum = z.enum(["BLOCKED", "LIMITED", "CAN_WAIT"]);
 const statusEnum = z.enum([
   "OPEN",
   "IN_PROGRESS",
@@ -39,6 +49,7 @@ export const publicTicketSchema = z.object({
   requesterPhone: optStr(40),
 
   priority: priorityEnum.default("MEDIUM"),
+  workImpact: workImpactEnum.optional(),
   desiredDate: z.preprocess(
     emptyToUndef,
     z

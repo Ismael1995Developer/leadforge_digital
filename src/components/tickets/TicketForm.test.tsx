@@ -138,7 +138,7 @@ describe("TicketForm — portal MyFamily", () => {
     ).toBeDisabled();
 
     preencherObrigatorios();
-    fireEvent.click(screen.getByRole("button", { name: /Abrir chamado/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Abrir ticket/ }));
     expect(await screen.findByText("MF-0099")).toBeVisible();
   });
 
@@ -149,7 +149,7 @@ describe("TicketForm — portal MyFamily", () => {
       await screen.findByText(/Não foi possível carregar os projetos agora/),
     ).toBeVisible();
     preencherObrigatorios();
-    fireEvent.click(screen.getByRole("button", { name: /Abrir chamado/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Abrir ticket/ }));
     expect(await screen.findByText("MF-0099")).toBeVisible();
   });
 
@@ -162,7 +162,7 @@ describe("TicketForm — portal MyFamily", () => {
     await screen.findByRole("option", { name: /Não sei/ });
     fireEvent.change(select, { target: { value: "__nao_sei__" } });
     preencherObrigatorios();
-    fireEvent.click(screen.getByRole("button", { name: /Abrir chamado/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Abrir ticket/ }));
 
     await waitFor(() => expect(corpoEnviado()).toBeTruthy());
     const body = corpoEnviado();
@@ -190,7 +190,7 @@ describe("TicketForm — portal MyFamily", () => {
       target: { value: "ref-b2b" },
     });
     preencherObrigatorios();
-    fireEvent.click(screen.getByRole("button", { name: /Abrir chamado/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Abrir ticket/ }));
 
     await waitFor(() => expect(corpoEnviado()).toBeTruthy());
     const body = corpoEnviado();

@@ -118,11 +118,17 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
     categories: [
       { value: "site_b2b", label: "Site B2B" },
       { value: "site_b2c", label: "Site B2C" },
-      { value: "computador", label: "Computador" },
-      { value: "impressora", label: "Impressora" },
-      { value: "rede_internet", label: "Rede / Internet" },
+      { value: "computador", label: "Computadores" },
+      { value: "rede_internet", label: "Rede e Internet" },
+      // Acrescentadas nesta rodada. Valores NOVOS, nunca renomeando os
+      // antigos: `category` é string livre já gravada em tickets existentes,
+      // e trocar um valor quebraria o histórico e os relatórios por área.
+      { value: "acessos", label: "Acessos" },
+      { value: "impressora", label: "Impressoras" },
+      { value: "sistema", label: "Sistemas" },
       { value: "email", label: "E-mail" },
-      { value: "sistema", label: "Sistema / Software" },
+      { value: "telefonia", label: "Telefonia" },
+      { value: "infraestrutura", label: "Infraestrutura" },
       { value: "outro", label: "Outro" },
     ],
     // Endereço não é pedido no portal: quando uma visita precisar dele, é

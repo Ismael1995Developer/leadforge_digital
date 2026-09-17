@@ -200,4 +200,7 @@ export interface TicketCreatedDTO {
   id: string;
   code: string;
   number: number;
+  /** Protocolo/OS mostrado ao solicitante ("OS-2026-000123"). Cai no `code`
+   *  em ticket anterior ao backfill — ver `tickets/protocol.ts`. */
+  protocol: string;
 }

@@ -172,9 +172,16 @@ export interface ExecutionState {
     | "READY"
     | "AWAITING_CLIENT_APPROVAL"
     | "APPROVED"
-    | "REJECTED";
+    | "REJECTED"
+    | "DEFERRED";
   /** Obrigatório: a resposta do solicitante só trava enquanto há cobrança. */
   billingKind: TicketBillingKind;
+  /**
+   * ADIAMENTO: a partir de quando o atendimento fica autorizado. Antes disso
+   * a execução continua travada — adiar é aprovar para MAIS TARDE, e deixar
+   * executar já tornaria a data decorativa.
+   */
+  deferredUntil?: Date | null;
 }
 
 /**
@@ -211,5 +218,17 @@ export function executionBlockReason(
     case "REJECTED":
       if (isProjectCoveredBilling(state.billingKind)) return null;
       return `O solicitante recusou a execução do chamado${ref}.`;
+    case "DEFERRED": {
+      // Adiar é aprovar para MAIS TARDE. Sem cobrança (bug de projeto ou
+      // garantia) o adiamento não trava nada, pela mesma razão dos dois
+      // casos acima: o que trava é o dinheiro pendente de aval.
+      if (isProjectCoveredBilling(state.billingKind)) return null;
+      const quando = state.deferredUntil;
+      if (quando && Date.now() >= quando.getTime()) return null;
+      const data = quando
+        ? quando.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })
+        : "uma data ainda não definida";
+      return `O atendimento do chamado${ref} foi adiado para ${data}.`;
+    }
   }
 }

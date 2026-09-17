@@ -286,3 +286,54 @@ describe("liberação de execução", () => {
     ).toBe(false);
   });
 });
+
+describe("execução de chamado ADIADO", () => {
+  const base = {
+    triageState: "DEFERRED" as const,
+    billingKind: "BILLABLE" as const,
+    code: "MF-0001",
+  };
+  const amanha = new Date(Date.now() + 24 * 3600 * 1000);
+  const ontem = new Date(Date.now() - 24 * 3600 * 1000);
+
+  it("antes da data, a execução continua travada", () => {
+    // Adiar é aprovar para MAIS TARDE; liberar já tornaria a data decorativa.
+    const motivo = executionBlockReason({ ...base, deferredUntil: amanha });
+    expect(motivo).toMatch(/adiado/i);
+    expect(isExecutionAllowed({ ...base, deferredUntil: amanha })).toBe(false);
+  });
+
+  it("o motivo informa a data, para o técnico saber quando volta", () => {
+    const motivo = executionBlockReason({ ...base, deferredUntil: amanha });
+    expect(motivo).toContain(
+      amanha.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+    );
+    expect(motivo).toContain("MF-0001");
+  });
+
+  it("chegada a data, libera sozinho — sem ninguém reprocessar nada", () => {
+    expect(isExecutionAllowed({ ...base, deferredUntil: ontem })).toBe(true);
+  });
+
+  it("sem data, trava e diz que a data não foi definida", () => {
+    const motivo = executionBlockReason({ ...base, deferredUntil: null });
+    expect(motivo).toMatch(/não definida/i);
+  });
+
+  it("bug de projeto/garantia não trava: não há cobrança pendente de aval", () => {
+    // Mesma regra de AWAITING_CLIENT_APPROVAL e REJECTED — o que trava é o
+    // dinheiro, não o estado por si.
+    for (const kind of [
+      "NON_BILLABLE_PROJECT",
+      "NON_BILLABLE_WARRANTY",
+    ] as const) {
+      expect(
+        isExecutionAllowed({
+          ...base,
+          billingKind: kind,
+          deferredUntil: amanha,
+        }),
+      ).toBe(true);
+    }
+  });
+});

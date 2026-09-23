@@ -4,7 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireTicketsUser } from "@/lib/tickets/scope";
 import { handleApiError } from "@/lib/api";
 import { listTickets, getTicketStats } from "@/lib/tickets/repository";
 import { TICKET_STATUSES, type TicketStatus } from "@/lib/tickets/types";
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth();
+    await requireTicketsUser();
     const sp = req.nextUrl.searchParams;
     const statusParam = sp.get("status");
     const status = TICKET_STATUSES.includes(statusParam as TicketStatus)

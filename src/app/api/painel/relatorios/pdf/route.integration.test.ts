@@ -129,7 +129,9 @@ describe("GET /api/painel/relatorios/pdf", () => {
 
   it("espaço sem o relatório: 404", async () => {
     sessao(ADMIN);
-    espaco("marketing");
+    // Space Pessoal: único sem `showReports` depois que os Spaces operacionais
+    // passaram a dispor de todos os módulos.
+    espaco("particular");
     expect((await pdf(`tipo=executivo&${MARCO}`)).status).toBe(404);
   });
 

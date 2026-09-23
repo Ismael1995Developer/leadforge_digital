@@ -30,6 +30,9 @@ export interface TicketBrand {
   /** Caminho do logo em /public (ex.: "/logo-leadforge.png"). Vazio = badge de
    *  texto com a inicial. Trocar aqui para plotar o logo do espaço. */
   logoUrl?: string;
+  /** Logo parceiro do cliente vinculado ao projeto do chamado. Transitório:
+   *  resolvido no servidor, nunca configurado pelo portal público. */
+  partnerLogoUrl?: string;
   /** Letra do badge quando não há logo. */
   initial: string;
   /** Cor base (início do gradiente) em HEX — usada no e-mail e no cabeçalho. */
@@ -75,9 +78,8 @@ const PRIORITY_NOTE =
   'Você pode marcar como "Urgente", mas a prioridade final é definida pela nossa triagem — então use com bom senso. 🙂';
 
 /**
- * Configs por espaço. Hoje só o MyFamily está habilitado (foco do 1º release);
- * marketing/solar já têm defaults prontos para habilitar depois (basta ajustar
- * tipos/categorias e `enabled: true`).
+ * Configs por espaço. Todos os Spaces operacionais do tenant `leadforge`
+ * reutilizam o mesmo fluxo; `space` continua sendo a fronteira de dados.
  */
 export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
   // -------------------------------------------------------------------------
@@ -147,7 +149,7 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
   // LeadForge Digital — chamados de marketing/desenvolvimento (habilitar depois)
   // -------------------------------------------------------------------------
   marketing: {
-    enabled: false,
+    enabled: true,
     codePrefix: "LF",
     brand: {
       name: "LeadForge Digital",
@@ -187,7 +189,7 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
   // Ultratech Sistemas — chamados de energia solar / eng. elétrica (depois)
   // -------------------------------------------------------------------------
   solar: {
-    enabled: false,
+    enabled: true,
     codePrefix: "UT",
     brand: {
       name: "Ultratech Sistemas",

@@ -12,8 +12,13 @@ export interface DataComemorativa {
   nome: string;
 }
 
-/** Domingo de Páscoa (algoritmo de Gauss/Meeus — calendário gregoriano). */
-function pascoa(year: number): Date {
+/**
+ * Domingo de Páscoa (algoritmo de Gauss/Meeus — calendário gregoriano).
+ * Exportada para `src/lib/tickets/business-calendar.ts` (2C) derivar a
+ * Sexta-feira Santa sem reescrever o algoritmo — único cálculo de Páscoa do
+ * projeto.
+ */
+export function pascoa(year: number): Date {
   const a = year % 19;
   const b = Math.floor(year / 100);
   const c = year % 100;

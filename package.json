@@ -82,6 +82,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run --passWithNoTests",
     "test:gate": "vitest run --passWithNoTests --maxWorkers=1 --minWorkers=1",
+    "test:smtp-real": "vitest run --config vitest.smtp-real.config.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --passWithNoTests",
     "test:e2e": "playwright test",

@@ -12,11 +12,16 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
+import { requireTicketsAdmin } from "@/lib/tickets/scope";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { projectLinkDecisionSchema } from "@/lib/tickets/validation";
 import { decideTicketProjectLink } from "@/lib/tickets/project-link-repository";
+import {
+  isImmediateQueueEntry,
+  queueEntryTrailEvent,
+} from "@/lib/tickets/queue-entry";
+import { deliverQueueEnteredEmail } from "@/lib/tickets/queue-email";
 import { logTicketEvent } from "@/lib/tickets/repository";
 
 export const runtime = "nodejs";
@@ -26,7 +31,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function POST(req: NextRequest, { params }: Params) {
   try {
-    const me = await requireAdmin();
+    const me = await requireTicketsAdmin();
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const parsed = projectLinkDecisionSchema.safeParse(body);
@@ -69,6 +74,22 @@ export async function POST(req: NextRequest, { params }: Params) {
         complementaryHoursRequired: ticket.complementaryHoursRequired,
       },
     });
+    // Entrada na fila (2C, etapa 4), quando o vínculo aprovado é o que
+    // acabou de liberar o chamado. Depois do commit e best-effort.
+    const filaEvento = queueEntryTrailEvent(result.queueEntry, ticket);
+    if (filaEvento) {
+      await logTicketEvent({
+        space,
+        ticketId: ticket.id,
+        userId: me.id,
+        ...filaEvento,
+      });
+    }
+    // Aviso QUEUE_ENTERED ao solicitante (2C, etapa 7, D14) — só na entrada
+    // imediata. Best-effort, mesmo padrão das outras duas rotas.
+    if (isImmediateQueueEntry(result.queueEntry, new Date())) {
+      await deliverQueueEnteredEmail(ticket.id).catch(() => {});
+    }
     if (result.supersededApproval) {
       const superseded = result.supersededApproval;
       const cobertura =

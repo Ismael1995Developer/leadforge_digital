@@ -124,8 +124,11 @@ describe("ClienteDetail — tabs Comercial/Tarefas/Reuniões (correção pós-#2
     ).toBeInTheDocument();
   });
 
-  it("B) solar (showCrm=false, mesmo com showClients=true): tabs novas NÃO aparecem", async () => {
-    render(<ClienteDetail id="client-1" segments={[]} spaceId="solar" />);
+  // `solar` cumpria este papel até os Spaces operacionais passarem a dispor
+  // de todos os módulos; `particular` (Space Pessoal, exceção da regra) é
+  // agora o único sem CRM, e é ele que prova o gate.
+  it("B) particular (showCrm=false): tabs novas NÃO aparecem", async () => {
+    render(<ClienteDetail id="client-1" segments={[]} spaceId="particular" />);
     await waitFor(() =>
       expect(screen.getByText("Cliente de Teste")).toBeInTheDocument(),
     );

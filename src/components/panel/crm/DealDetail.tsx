@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   Circle,
   ExternalLink,
+  Mail,
 } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import type { DealDTO } from "@/lib/crm/types";
@@ -61,6 +62,7 @@ import {
 import type { CommercialFlowEventDTO } from "@/lib/comercial/eventos";
 import type { SpaceId } from "@/lib/spaces/config";
 import { EnviarWhatsAppModal } from "./EnviarWhatsAppModal";
+import { EnviarEmailModal } from "./EnviarEmailModal";
 import { Modal } from "@/components/panel/Modal";
 import { PropostaForm } from "@/components/panel/propostas/PropostaForm";
 
@@ -132,6 +134,7 @@ export function DealDetail({
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showWhatsApp, setShowWhatsApp] = useState(false);
+  const [showEmail, setShowEmail] = useState(false);
   const [showProposal, setShowProposal] = useState(false);
   const [confirmingDuplicateProposal, setConfirmingDuplicateProposal] =
     useState(false);
@@ -373,6 +376,14 @@ export function DealDetail({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setShowEmail(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 px-3 py-1.5 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/10"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    Enviar e-mail
+                  </button>
+                  <button
+                    type="button"
                     onClick={openProposalForm}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/80 transition-colors hover:bg-white/5 hover:text-white"
                   >
@@ -584,6 +595,17 @@ export function DealDetail({
           dealId={deal.id}
           spaceId={spaceId}
           onClose={() => setShowWhatsApp(false)}
+          onSent={() => {
+            loadDeal();
+            onChanged();
+          }}
+        />
+      )}
+      {showEmail && deal && (
+        <EnviarEmailModal
+          dealId={deal.id}
+          spaceId={spaceId}
+          onClose={() => setShowEmail(false)}
           onSent={() => {
             loadDeal();
             onChanged();

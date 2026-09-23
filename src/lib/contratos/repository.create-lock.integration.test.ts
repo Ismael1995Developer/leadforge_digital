@@ -28,10 +28,22 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
     getActiveSpace: vi.fn().mockResolvedValue({ id: "marketing" }),
   };
 });
+// O aceite gera o contrato e o envia por e-mail (`sendContract`). Sem este
+// mock, o aceite do teste 8 chegava ao `sendEmail` real — hoje barrado pela
+// trava de teste (test/guard-smtp.ts), que reprova quem depende dela.
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+  return {
+    ...actual,
+    // Implementação no próprio vi.fn: sobrevive ao restoreAllMocks do afterEach.
+    sendEmail: vi.fn(async () => ({ success: true })),
+  };
+});
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import type { SpaceId } from "@/lib/spaces/config";
+import { sendEmail } from "@/lib/email/sender";
 import { createContract } from "./repository";
 import { acceptOrDeclineProposal } from "@/lib/propostas/repository";
 import type { ProposalItem } from "@/lib/propostas/types";
@@ -322,5 +334,7 @@ describe("Aceite de Proposal recorrente — accept × accept concorrentes (PR9A,
       where: { proposalId: proposal.id, type: "proposal.accepted" },
     });
     expect(acceptedEvents).toHaveLength(1);
+    // Um contrato, um e-mail — e pelo mock, nunca pelo SMTP.
+    expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 });

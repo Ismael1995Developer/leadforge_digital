@@ -134,6 +134,71 @@ Onde não há cookie nem sessão — rotas públicas, de máquina, crons e webho
 espaço é passado explicitamente (`spaceOverride`), porque cair no padrão
 gravaria o registro no espaço errado em silêncio.
 
+### Disponibilidade de módulo por espaço (decisão de 2026-09-23)
+
+**Todo Space operacional (`marketing`, `solar`, `myfamily`) disponibiliza os
+módulos existentes. `particular` (Space Pessoal) é a exceção deliberada** e
+mantém o recorte de finanças pessoais — ao criar um módulo, não o ligue lá por
+simetria. A trava da regra é `src/lib/spaces/module-availability.test.ts`: um
+módulo novo que nasça ligado em um só espaço quebra o teste.
+
+Três distinções que a regra pressupõe:
+
+1. **Disponibilizar ≠ autorizar.** A flag controla a VISIBILIDADE (nav e
+   página). Quem autoriza continua sendo o guard de cada domínio — papel,
+   tenant e espaço. O Financeiro, por exemplo, segue recusando colaborador
+   mesmo com o módulo à vista (`lib/financeiro/authz.ts`). Esconder aba nunca
+   foi controle de acesso: a maioria das rotas de painel já era alcançável por
+   URL em qualquer espaço, e o que impede o vazamento é o filtro
+   `tenantId` + `space` que todo repositório aplica.
+2. **Flag de módulo ≠ flag de comportamento.** `showProjects` (troca o board
+   pelo Kanban de engenharia), `showFinanceDashboard`, `showAssignee`,
+   `showTaskCategoryFields`, `showTaskDateShortcuts` e
+   `requireClientForOperationalTasks` mudam COMO o espaço opera, não o que ele
+   oferece. Ficam fora da regra e continuam espaço a espaço.
+3. **Flag de módulo ≠ política financeira.** `runsSyncedBilling` (ciclo diário
+   de cobrança: e-mail ao cliente + bloqueio de inadimplente) e
+   `showProfitDistribution` (distribuição mensal de lucro) ligam efeito
+   externo e são decididos espaço a espaço — hoje só `marketing` e `solar`.
+   Antes os dois eram INFERIDOS de `showClients && showFinance` e de
+   `showFinance`: só exibir o módulo já inscrevia o espaço no ciclo. Exibir
+   módulo não pode, sozinho, disparar e-mail nem criar fatura.
+
+**Tickets também está disponível nos três Spaces operacionais.** Isto não
+remove nem flexibiliza o single-tenant: `TICKETS_TENANT_ID` continua fixo em
+`leadforge`; a generalização desta rodada é somente pela chave `space`, que já
+existe em todas as leituras/escritas do módulo e nas configs do portal.
+
+### Escopo multi-tenant desta fase (decisão de 2026-09-21)
+
+**Tickets MyFamily é single-tenant, com dono `leadforge`.** O multi-tenant
+completo é projeto futuro (backlog em `docs/PLANO-EVOLUCAO-SAAS.md`). A decisão
+vale para os Tickets: os demais módulos seguem como estão. O isolamento é
+garantido no backend, assim:
+
+| Peça | Onde | O que garante |
+| --- | --- | --- |
+| Dono dos chamados | `TICKETS_TENANT_ID` em `src/lib/tickets/scope.ts`; o repositório o usa | Constante do servidor. Nunca a sessão do visitante, um cookie, o corpo ou uma variável de ambiente. |
+| Quem opera | `requireTicketsUser` / `requireTicketsAdmin` / `requireTicketsOwner` (mesmo arquivo), em toda rota de `api/painel/tickets/**` e `relatorios/tickets` | Só passa quem prova acesso ao `leadforge`: vínculo ativo, Master, ou conta legada (abaixo). Os demais recebem 403. O nível de papel de cada rota não muda. |
+| Portal público | `POST /api/chamados`, `GET /api/chamados/projetos` | Não usa sessão para decidir tenant: o SLA da triagem e a trilha do evento usam o dono, mesmo com o visitante logado em outro tenant. |
+| Link de aprovação | `applyClientDecision` | O token só decide chamado do `leadforge`. |
+| `DEFAULT_TENANT_ID` | `src/lib/tenant/default.ts` (único ponto que lê a variável) | Ausente: `leadforge` (a VPS não precisa de variável nova). Definida e em branco: erro registrado, nenhum tenant é escolhido. Os Tickets não dependem dela. |
+| Gestão de usuários (F11) | `src/lib/usuarios/tenant-scope.ts` | O alvo tem que ser membro ativo do tenant de quem age; conta compartilhada entre tenants ou Master só o Master altera. |
+| Admin inicial | `prisma/seed-admin.ts` | Conta e vínculo na mesma transação; `owner` só se o tenant ainda não tem dono. |
+| Crons de Tickets | `tickets-aprovacao-escalonamento` e `tickets-fila-sla` | Os dois filtram `tenantId = TICKETS_TENANT_ID` no banco (decisão D18 da 2C). Sem isso, o dia em que outro tenant tiver chamados, o escalonamento emitiria token e e-mail para pedidos que não são dele. |
+| Configuração da fila | `TicketQueueSettings`, `CompanyInfo` (horário) e `CompanyCalendarException` | Gravadas só por rota de Tickets com `requireTicketsOwner`, que confere o tenant-ALVO. Fora do schema da Precifica. A tabela de exceções não tem `@default` de tenant. |
+| Destinatários do sino | `resolveTicketTeam` (`src/lib/tickets/notifications.ts`) | Reutiliza `assertTicketsAccess`: conta ativa, permissão pertinente (admin ou atribuição ao espaço) e autorização comprovada. Vínculo revogado falha fechado. Não cria vínculo nem concede permissão. |
+
+**Conta legada** (nenhuma linha de `TenantMembership`, nunca): é preservada. Opera
+os Tickets e aparece na lista do tenant padrão, como sempre foi. As operações
+sensíveis sobre ela (senha, e-mail, papel, apagar, 2FA, salário) ficam negadas com
+403 até existir um vínculo — nada a atribui ao tenant por suposição. Quem teve o
+vínculo revogado não é legado: continua sem acesso.
+
+**Não fazer nesta fase:** seletor de tenant, onboarding SaaS, adaptação E2–E9 dos
+Tickets, inventário de produção (E0), backfill de vínculos (M1) e exigir
+`DEFAULT_TENANT_ID` na VPS.
+
 ## Autenticação e guards
 
 NextAuth v5 (`src/auth.ts`, `src/auth.config.ts`), com `src/middleware.ts`
@@ -162,14 +227,62 @@ resposta HTTP, e o resto para 500 com log. Todo route handler termina em
 
 ## Cron e jobs
 
-As rotinas de `api/cron/*` (doze na observação) são todas POST protegidas por `x-cron-secret`
+As rotinas de `api/cron/*` são todas POST protegidas por `x-cron-secret`
 (`CRON_SECRET`; sem a variável, respondem 503 — desligado, não quebrado), e
 todas iterando espaços explicitamente por não terem sessão:
 
-`cobrancas`, `comercial-expiracao`, `contratos-renovacao`, `crm-inatividade`,
-`distribuicao-socios`, `financeiro-recorrentes`, `lembretes-editorial`,
-`notificacoes-email`, `precos-recalculo`, `retencao`, `tarefas-atividade`,
+`cobrancas`, `comercial-expiracao`, `comercial-reconciliacao`,
+`contratos-renovacao`, `crm-inatividade`, `distribuicao-socios`,
+`financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
+`postiz-dispatch`, `precos-recalculo`, `prospect-scrape-reaper`, `retencao`,
+`tarefas-atividade`, `tickets-aprovacao-escalonamento`, `tickets-fila-sla`,
 `wa-flows`.
+
+### Os dois crons de Tickets
+
+Os dois são **single-tenant**: filtram `tenantId = TICKETS_TENANT_ID`
+(`leadforge`) explicitamente no banco, nunca dependendo de só existir um
+tenant hoje. Os dois seguem o mesmo desenho — `x-cron-secret`, `?dryRun=1`,
+orçamento de 45 s por ciclo, `partial: true` no que sobrou, e workflow n8n
+versionado **desativado** (`"active": false`) em `docs/n8n/workflows/`.
+
+| Cron | O que faz | Idempotência |
+| --- | --- | --- |
+| `tickets-aprovacao-escalonamento` (2B) | encaminha ao 2º aprovador quem o principal não respondeu no prazo congelado na emissão | compare-and-swap no token e em `approvalEscalatedAt`; e-mail DENTRO da transação (tudo-ou-nada) |
+| `tickets-fila-sla` (2C) | alertas de SLA no sino, `QUEUE_ENTERED` de adiados que chegaram à data, `EXECUTION_STARTED` por `Task.startedAt` | `dedupKey` único em `Notification`; reserva por CAS em `TicketEmailDelivery`, teto de 3 tentativas |
+
+**Ordem das fases em `tickets-fila-sla`:** os alertas de SLA rodam ANTES das
+fases de e-mail, e cedem a vez em metade do orçamento. O motivo é concreto: o
+transporte SMTP tolera ~23 s por mensagem, então duas mensagens presas
+consumiam o ciclo inteiro e os alertas — a proteção contra chamado esquecido —
+não saíam justo quando o sistema já estava degradado. Detalhe no cabeçalho de
+`src/lib/tickets/queue-sweep.ts`.
+
+### Dois calendários de Tickets, independentes por decisão (achado B9)
+
+Existem **dois relógios de dia útil** no módulo de Tickets, e eles **não se
+falam**. Não é descuido — é decisão explícita (2026-09-22), para a 2C não
+mexer no prazo de 48h que a 2B já promete a aprovadores externos.
+
+| Calendário | Onde mora | Escala | Serve a | Unidade |
+| --- | --- | --- | --- | --- |
+| **Horário de funcionamento da empresa** | `CompanyInfo` + `CompanyCalendarException` | tenant, **sem espaço** | SLA de início da fila (2C) | dias úteis (D+1 urgente, D+3 padrão) |
+| **Janela do aprovador** | `TicketApproverConfig` | tenant **e espaço** | escalonamento de 48h (2B) | horas úteis (minutos dentro da janela) |
+
+Os caminhos de código são separados de ponta a ponta (`src/lib/empresa/*` +
+`tickets/business-calendar.ts` versus `tickets/approval-deadline.ts`): nenhum
+import cruzado, nenhum jeito de um alterar o outro por engano.
+
+**Risco aceito conscientemente:** um dono pode configurar os dois de forma
+inconsistente — a empresa fechada no sábado e o aprovador contando sábado como
+prazo, por exemplo — e **nenhuma tela avisa da divergência**. Não há
+sincronização nem validação cruzada nesta fase. Uma terceira coisa,
+`WorkSchedule` (jornada por colaborador), não é calendário de SLA nenhum:
+serve só a disponibilidade e controle de horas trabalhadas.
+
+Cuidado ao ler `approval-deadline.ts`: "48 horas úteis" numa janela de 10h/dia
+são 4,8 DIAS de expediente, não dois. Foi para não herdar essa ambiguidade que
+a fila da 2C conta em dias úteis.
 
 O agendamento é externo (workflows do n8n em `docs/n8n/workflows/`). Publicação
 em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em
@@ -211,7 +324,7 @@ e registrados na trilha.
 | **Pagamentos** | `src/lib/pagamentos` | gateway provider-agnóstico (hoje Mercado Pago): criação, webhook, cancelamento |
 | **Tracking** | `src/lib/tracking` | Meta Pixel + Conversions API com hash, atribuição, eventos de compra do CRM |
 | **Usuários** | `src/lib/usuarios`, `src/lib/auth`, `src/lib/2fa`, `src/lib/vinculos` | contas, papéis, permissões por espaço, 2FA, vínculos societários |
-| **Projetos** | `src/lib/projetos` | Kanban de projetos com modelos, documentos e exportação (usado por espaços sem CRM) |
+| **Projetos** | `src/lib/projetos` | Kanban de projetos com modelos, documentos e exportação (board do espaço solar, via `showProjects` — não confundir com a área de Projetos/`ProjectPlan` de `showProjectWorkspace`) |
 
 Domínios de apoio: `precifica` (motor de preço, custo/hora, margens, SLA),
 `comercial` (serviços, combos, trilha de eventos, follow-up, expiração),

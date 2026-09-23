@@ -1,30 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { listUsers, createUser } from "@/lib/usuarios/repository";
 import { createUserSchema } from "@/lib/usuarios/validation";
 import { replaceUserSpaceRoles } from "@/lib/vinculos/repository";
 import { userSpaceRolesSchema } from "@/lib/vinculos/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import {
+  requireAdminScope,
+  requireOwnerScope,
+} from "@/lib/usuarios/tenant-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** GET /api/painel/usuarios — lista a equipe (admin). */
+/** GET /api/painel/usuarios — lista a equipe DO TENANT (admin). */
 export async function GET() {
   try {
-    await requireAdmin();
-    const users = await listUsers();
+    const scope = await requireAdminScope();
+    const users = await listUsers(scope);
     return NextResponse.json({ users });
   } catch (error) {
     return handleApiError(error);
   }
 }
 
-/** POST /api/painel/usuarios — cria um usuário (admin). */
+/**
+ * POST /api/painel/usuarios — cria um usuário (dono da conta ou Master).
+ *
+ * O tenant da conta nova é o do contexto administrativo — o do próprio dono, ou
+ * o alvo que o Master escolheu e o servidor conferiu. NUNCA vem do corpo:
+ * `createUserSchema` descarta chave desconhecida, então um `tenantId` enviado é
+ * ignorado.
+ */
 export async function POST(req: NextRequest) {
   try {
-    await requireTenantAdmin();
+    // Tenant provado no banco, uma vez, na borda (ver `tenant-scope.ts`).
+    const scope = await requireOwnerScope();
     const body = await req.json();
     const parsed = createUserSchema.safeParse(body);
     if (!parsed.success) {
@@ -33,7 +43,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const user = await createUser(parsed.data);
+    const user = await createUser(parsed.data, { tenantId: scope.tenantId });
 
     if (body.vinculos !== undefined) {
       const parsedVinculos = userSpaceRolesSchema.safeParse(body.vinculos);

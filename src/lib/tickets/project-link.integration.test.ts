@@ -1038,6 +1038,8 @@ describe("C1.2 — ordem inversa: vínculo gratuito supera pedido de aprovação
       const r = await applyClientDecision({
         token,
         decision,
+        // Recusar exige motivo; aprovar aceita nenhum.
+        reason: decision === "REJECTED" ? "Valor acima do orçamento." : null,
         ip: IP,
         userAgent: USER_AGENT,
       });
@@ -1158,6 +1160,9 @@ describe("C1.2 — ordem inversa: vínculo gratuito supera pedido de aprovação
         const tentativa = await applyClientDecision({
           token,
           decision,
+          // Sem motivo a recusa nem chegaria ao token; o que se testa aqui é
+          // que um link JÁ respondido não decide de novo.
+          reason: "Tentativa posterior de responder.",
           ip: "198.51.100.9",
           userAgent: "Outro navegador",
         });

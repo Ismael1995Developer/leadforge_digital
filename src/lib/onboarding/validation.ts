@@ -36,6 +36,8 @@ export const createOnboardingSchema = z.object({
   email: optEmail,
   website: optStr(255),
   instagram: optStr(120),
+  facebook: optStr(255),
+  linkedin: optStr(255),
   segment: optStr(120),
   // Vincula a um Client já existente (buscado via /api/painel/clientes) em
   // vez de criar um novo — ver createOnboarding.

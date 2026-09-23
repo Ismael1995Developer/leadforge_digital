@@ -24,12 +24,20 @@ export async function GET(req: NextRequest) {
       ? (temperatureParam as DealTemperature)
       : undefined;
     const tag = searchParams.get("tag")?.trim() || undefined;
+    const source = searchParams.get("source")?.trim() || undefined;
+    const nextActionParam = searchParams.get("nextAction");
+    const nextAction =
+      nextActionParam === "OVERDUE" || nextActionParam === "NONE"
+        ? nextActionParam
+        : undefined;
     const board = await getBoard(pipelineId, {
       q,
       clientId,
       assigneeId,
       temperature,
       tag,
+      source,
+      nextAction,
     });
     return NextResponse.json({ board });
   } catch (error) {

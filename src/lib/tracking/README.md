@@ -8,6 +8,7 @@ Esta pasta contém todos os componentes relacionados a tracking, analytics e ver
 src/lib/tracking/
 ├── GoogleAnalytics.tsx    # Componente para Google Analytics
 ├── MetaPixel.tsx          # Componente para o Meta Pixel (Facebook/Instagram)
+├── UmamiAnalytics.tsx     # Pageviews cookieless do site institucional
 ├── MetaPageView.tsx       # PageView nas mudanças de rota do App Router
 ├── metaCapi.ts            # Eventos server-side da Conversions API
 ├── metaCapiHash.ts        # Normalização e SHA-256 de user_data
@@ -27,6 +28,9 @@ NEXT_PUBLIC_GA_ID=G-XXXXXXXXXX
 
 # Meta Pixel público (secret de build no GitHub Actions)
 NEXT_PUBLIC_META_PIXEL_ID=1558366032601563
+
+# Umami Cloud (ID público do site)
+NEXT_PUBLIC_UMAMI_WEBSITE_ID=2c05b0fa-99a4-45b5-8c51-2d4b8e0444b9
 
 # Meta CAPI — runtime e somente servidor
 META_CAPI_ACCESS_TOKEN=token-secreto
@@ -110,6 +114,17 @@ Carrega o `fbevents.js` e dispara o `PageView` inicial, mais o `<noscript>` com 
 - **Schedule**: não implementado porque não existe confirmação pública de agendamento
 - **Consentimento**: NÃO consulta o consentimento de cookies, por decisão explícita (mesmo comportamento do GoogleAnalytics). O gate entraria dentro deste componente, caso o banner passe a ser exibido de fato
 
+### Umami Analytics
+
+Carrega o tracker cookieless do Umami Cloud para pageviews e navegações do
+site institucional.
+
+- **ID**: `NEXT_PUBLIC_UMAMI_WEBSITE_ID`, com fallback para o site oficial
+- **Ambiente**: `data-domains` permite somente `leadforgedigital.com.br` e `www`
+- **Escopo**: exclui painel, autenticação e rotas com tokens via `data-before-send`; query strings não são coletadas
+- **Estratégia**: `afterInteractive`; o tracker tem cerca de 5 kB
+- **Consentimento**: não usa cookies nem identificador persistente, conforme o contrato Umami adotado em `docs/architecture/umami-analytics.md`
+
 ### User data da CAPI
 
 Quando disponíveis, são enviados `em`, `ph`, `fn`, `ln`, `external_id`,
@@ -133,6 +148,7 @@ Componente para meta tags de verificação de propriedade do site.
 Todas as configurações estão em `src/lib/tracking/config.ts`:
 
 - `GA_TRACKING_ID`: ID do Google Analytics
+- `UMAMI_WEBSITE_ID`: ID público do site no Umami
 - `META_VERIFICATIONS`: Objeto com códigos de verificação
 - `isTrackingConfigured()`: Helper para verificar se algum tracking está configurado
 

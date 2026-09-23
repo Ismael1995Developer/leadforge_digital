@@ -15,9 +15,15 @@ vi.mock("@/lib/turnstile", () => ({
   // real devolve true quando não há TURNSTILE_SECRET_KEY.
   verifyTurnstile: vi.fn().mockResolvedValue(true),
 }));
-vi.mock("@/lib/email", () => ({
-  getEmailConfig: vi.fn(() => ({ from: { address: "noreply@example.com" } })),
-  sendEmail: vi.fn().mockResolvedValue(undefined),
+// O aviso à equipe (e-mail com desfecho gravado + notificação na plataforma)
+// mora em `runTicketOpenedSideEffects` e é coberto, com banco, em
+// `lib/tickets/opening-email.integration.test.ts` e
+// `lib/tickets/notifications.integration.test.ts`. Aqui só importa QUANDO a
+// rota o dispara: depois de a OS existir, e nunca antes.
+vi.mock("@/lib/tickets/on-opened", () => ({
+  runTicketOpenedSideEffects: vi
+    .fn()
+    .mockResolvedValue({ email: null, notified: null }),
 }));
 vi.mock("@/lib/tickets/repository", () => ({
   createTicket: vi.fn(),
@@ -33,18 +39,11 @@ vi.mock("@/lib/tickets/form-config", () => ({
     brand: { name: "MyFamily", initial: "M", color: "#000", colorTo: "#111" },
   })),
 }));
-vi.mock("@/lib/tickets/email", () => ({
-  renderTeamEmail: vi.fn(() => "<html></html>"),
-  teamSubject: vi.fn(() => "assunto"),
-}));
-vi.mock("@/lib/marca/repository", () => ({
-  getSpaceLogo: vi.fn().mockResolvedValue(null),
-}));
 
 import { createTicket } from "@/lib/tickets/repository";
 import { verifyTurnstile } from "@/lib/turnstile";
 import { rateLimit } from "@/lib/rate-limit";
-import { sendEmail } from "@/lib/email";
+import { runTicketOpenedSideEffects } from "@/lib/tickets/on-opened";
 import { POST } from "./route";
 
 const createTicketMock = createTicket as unknown as ReturnType<typeof vi.fn>;
@@ -52,7 +51,9 @@ const verifyTurnstileMock = verifyTurnstile as unknown as ReturnType<
   typeof vi.fn
 >;
 const rateLimitMock = rateLimit as unknown as ReturnType<typeof vi.fn>;
-const sendEmailMock = sendEmail as unknown as ReturnType<typeof vi.fn>;
+const sideEffectsMock = runTicketOpenedSideEffects as unknown as ReturnType<
+  typeof vi.fn
+>;
 
 function req(body: unknown): NextRequest {
   return new NextRequest("http://localhost/api/chamados", {
@@ -81,8 +82,8 @@ beforeEach(() => {
   verifyTurnstileMock.mockResolvedValue(true);
   rateLimitMock.mockReset();
   rateLimitMock.mockReturnValue({ ok: true, retryAfterSeconds: 0 });
-  sendEmailMock.mockReset();
-  sendEmailMock.mockResolvedValue(undefined);
+  sideEffectsMock.mockReset();
+  sideEffectsMock.mockResolvedValue({ email: null, notified: null });
   createTicketMock.mockReset();
   createTicketMock.mockResolvedValue({
     ticket: {
@@ -229,8 +230,10 @@ describe("POST /api/chamados — demais barreiras públicas", () => {
     expect(createTicketMock).not.toHaveBeenCalled();
   });
 
-  it("falha de SMTP NÃO desfaz o chamado — a pessoa recebe o código do mesmo jeito", async () => {
-    sendEmailMock.mockRejectedValue(new Error("SMTP fora do ar"));
+  it("falha nos avisos NÃO desfaz o chamado — a pessoa recebe o código do mesmo jeito", async () => {
+    // O orquestrador não lança por contrato; se um dia lançar, a OS já existe
+    // e a resposta não pode virar 500.
+    sideEffectsMock.mockRejectedValue(new Error("qualquer coisa"));
 
     const res = await POST(req(validBody()));
 
@@ -243,27 +246,45 @@ describe("POST /api/chamados — demais barreiras públicas", () => {
   });
 });
 
-describe("POST /api/chamados — nenhum e-mail ao solicitante na abertura (Fase B)", () => {
-  it("abrir chamado NÃO envia e-mail para quem abriu", async () => {
+describe("POST /api/chamados — avisos só depois de a OS existir (adendo 2B)", () => {
+  it("dispara os avisos UMA vez, com o id do chamado recém-criado", async () => {
     await POST(req(validBody()));
 
-    // A equipe é avisada (precisa triar dentro do SLA); o solicitante não.
-    // Um "recebemos seu chamado" agora treinaria a pessoa a ignorar a única
-    // mensagem que importa — a da triagem.
-    const destinatarios = sendEmailMock.mock.calls.map((c) => c[0].to);
-    for (const to of destinatarios) {
-      const lista = Array.isArray(to) ? to : [to];
-      expect(lista).not.toContain("solicitante@example.com");
-    }
+    expect(sideEffectsMock).toHaveBeenCalledTimes(1);
+    // Só o id: e-mail do solicitante e token nunca viajam por este caminho.
+    expect(sideEffectsMock).toHaveBeenCalledWith("ticket-1");
   });
 
-  it("o aviso à equipe continua saindo — sem ele o SLA de triagem corre no vazio", async () => {
+  it("dispara DEPOIS de criar — nunca antes de a OS existir", async () => {
     await POST(req(validBody()));
 
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
-    expect(sendEmailMock.mock.calls[0][0].replyTo).toBe(
-      "solicitante@example.com",
-    );
+    const criou = createTicketMock.mock.invocationCallOrder[0];
+    const avisou = sideEffectsMock.mock.invocationCallOrder[0];
+    expect(criou).toBeLessThan(avisou);
+  });
+
+  it("sem OS criada, nenhum aviso: consentimento, token, honeypot e rate limit", async () => {
+    // É o que garante "não avisar rascunho": rascunho vive no navegador e
+    // nunca chega aqui, e tudo que a rota recusa também não avisa ninguém.
+    verifyTurnstileMock.mockResolvedValueOnce(false);
+    await POST(req(validBody()));
+
+    await POST(req(validBody({ consent: false })));
+
+    await POST(req(validBody({ website: "https://spam.test" })));
+
+    rateLimitMock.mockReturnValueOnce({ ok: false, retryAfterSeconds: 30 });
+    await POST(req(validBody()));
+
+    expect(createTicketMock).not.toHaveBeenCalled();
+    expect(sideEffectsMock).not.toHaveBeenCalled();
+  });
+
+  it("dado inválido não cria OS nem avisa ninguém", async () => {
+    await POST(req({ space: "myfamily" }));
+
+    expect(createTicketMock).not.toHaveBeenCalled();
+    expect(sideEffectsMock).not.toHaveBeenCalled();
   });
 });
 

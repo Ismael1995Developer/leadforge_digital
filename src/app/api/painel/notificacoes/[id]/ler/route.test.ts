@@ -2,16 +2,29 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/auth-guard", () => ({ requireAuth: vi.fn() }));
+vi.mock("@/lib/spaces/server", () => ({ getAllowedSpaceIds: vi.fn() }));
+vi.mock("@/lib/notificacoes/tenant", () => ({
+  resolveNotificationTenantId: vi.fn(),
+}));
 vi.mock("@/lib/notificacoes/repository", () => ({
   markNotificationRead: vi.fn(),
 }));
 
 import { requireAuth } from "@/lib/auth-guard";
+import { getAllowedSpaceIds } from "@/lib/spaces/server";
+import { resolveNotificationTenantId } from "@/lib/notificacoes/tenant";
 import { markNotificationRead } from "@/lib/notificacoes/repository";
+import { ForbiddenError } from "@/lib/api";
 import { NotFoundError } from "@/lib/api-errors";
 import { POST } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;
+const allowedSpacesMock = getAllowedSpaceIds as unknown as ReturnType<
+  typeof vi.fn
+>;
+const tenantMock = resolveNotificationTenantId as unknown as ReturnType<
+  typeof vi.fn
+>;
 const markReadMock = markNotificationRead as unknown as ReturnType<
   typeof vi.fn
 >;
@@ -24,19 +37,27 @@ function req(): NextRequest {
 
 beforeEach(() => {
   requireAuthMock.mockReset();
+  allowedSpacesMock.mockReset();
+  tenantMock.mockReset();
   markReadMock.mockReset();
   requireAuthMock.mockResolvedValue({ id: "user-1", role: "colaborador" });
+  allowedSpacesMock.mockResolvedValue(["marketing"]);
+  tenantMock.mockResolvedValue("tenant-do-servidor");
   markReadMock.mockResolvedValue(undefined);
 });
 
 describe("POST /api/painel/notificacoes/[id]/ler", () => {
-  it("marca como lida usando o userId da sessão, nunca um valor do body", async () => {
+  it("marca como lida com o escopo do SERVIDOR (usuário, tenant e Spaces), nunca um valor do body", async () => {
     const res = await POST(req(), { params: Promise.resolve({ id: "n1" }) });
-    expect(markReadMock).toHaveBeenCalledWith("n1", "user-1");
+    expect(markReadMock).toHaveBeenCalledWith("n1", {
+      tenantId: "tenant-do-servidor",
+      userId: "user-1",
+      allowedSpaces: ["marketing"],
+    });
     expect(res.status).toBe(200);
   });
 
-  it("notificação de outro usuário (ou inexistente) → 404, não vaza existência", async () => {
+  it("notificação de outro usuário, tenant ou Space (ou inexistente) → 404, não vaza existência", async () => {
     markReadMock.mockRejectedValue(new NotFoundError());
     const res = await POST(req(), {
       params: Promise.resolve({ id: "notificacao-de-outro-usuario" }),
@@ -49,5 +70,12 @@ describe("POST /api/painel/notificacoes/[id]/ler", () => {
     const res = await POST(req(), { params: Promise.resolve({ id: "n1" }) });
     expect(markReadMock).not.toHaveBeenCalled();
     expect(res.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("tenant NÃO provado → 403 e nunca marca (nem descobre se o id existe)", async () => {
+    tenantMock.mockRejectedValue(new ForbiddenError());
+    const res = await POST(req(), { params: Promise.resolve({ id: "n1" }) });
+    expect(res.status).toBe(403);
+    expect(markReadMock).not.toHaveBeenCalled();
   });
 });

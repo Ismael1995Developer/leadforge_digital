@@ -18,7 +18,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { BadRequestError, handleApiError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { requireTicketsOwner } from "@/lib/tickets/scope";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getTicketForm } from "@/lib/tickets/form-config";
 import {
@@ -57,7 +57,7 @@ export async function GET() {
   try {
     // O tenant vem do próprio guard, já provado junto da autorização —
     // resolvê-lo de novo abriria espaço para autorizar num tenant e ler noutro.
-    const { tenantId } = await requireTenantAdmin();
+    const { tenantId } = await requireTicketsOwner();
     const space = await spaceComChamados();
     const config = await getApproverConfig(tenantId, space);
 
@@ -74,7 +74,7 @@ export async function GET() {
 
 export async function PUT(req: NextRequest) {
   try {
-    const me = await requireTenantAdmin();
+    const me = await requireTicketsOwner();
     const { tenantId } = me;
     const space = await spaceComChamados();
 

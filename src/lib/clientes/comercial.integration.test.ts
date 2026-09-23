@@ -45,7 +45,11 @@ vi.spyOn(spacesServer, "getActiveSpaceId").mockResolvedValue("marketing");
 
 const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
-const OTHER_SPACE: SpaceId = "solar";
+// Space cujo `showCrm` é false — o que prova o gate de `resolveClientAnchor`.
+// Era `solar` até os Spaces operacionais passarem a dispor de todos os
+// módulos (solar ganhou showCrm); `particular` é o Space Pessoal, a exceção
+// deliberada da regra, e segue sendo o único sem CRM.
+const NO_CRM_SPACE: SpaceId = "particular";
 
 function useSpace(id: SpaceId) {
   activeSpaceSpy.mockResolvedValue(getSpace(id));
@@ -380,9 +384,9 @@ describe("getClientOverview — Client como âncora (auditoria §4/§6/§29)", (
     );
   });
 
-  it("22. Space sem showCrm (solar, mesmo com showClients=true) → mesmo 404 genérico, nunca expõe a ficha comercial nem distingue o motivo (correção pós-#296, item 12)", async () => {
-    const client = await createTestClient({ space: OTHER_SPACE });
-    useSpace(OTHER_SPACE);
+  it("22. Space sem showCrm (particular) → mesmo 404 genérico, nunca expõe a ficha comercial nem distingue o motivo (correção pós-#296, item 12)", async () => {
+    const client = await createTestClient({ space: NO_CRM_SPACE });
+    useSpace(NO_CRM_SPACE);
     await expect(getClientOverview(client.id)).rejects.toThrow(
       "Cliente não encontrado",
     );

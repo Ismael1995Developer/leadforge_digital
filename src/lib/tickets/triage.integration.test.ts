@@ -108,6 +108,9 @@ async function definirLimite(cents: number) {
   });
 }
 
+/** Recusar exige motivo (regra do briefing); o texto em si é irrelevante aqui. */
+const MOTIVO_RECUSA = "Valor acima do orçamento deste mês.";
+
 const TRIAGEM_BASE = {
   priority: "HIGH" as const,
   technicalAnalysis: "Análise técnica suficientemente longa para o schema.",
@@ -535,7 +538,11 @@ describe("decisão do solicitante", () => {
   it("rejeitar move para REJECTED e preserva o chamado e a Task", async () => {
     const { ticket, token } = await chamadoAguardandoAprovacao();
 
-    const res = await applyClientDecision({ token, decision: "REJECTED" });
+    const res = await applyClientDecision({
+      token,
+      decision: "REJECTED",
+      reason: MOTIVO_RECUSA,
+    });
     expect(res.outcome).toBe("APPLIED");
 
     const row = await prisma.ticket.findUniqueOrThrow({
@@ -552,14 +559,22 @@ describe("decisão do solicitante", () => {
     const { token } = await chamadoAguardandoAprovacao();
     await applyClientDecision({ token, decision: "APPROVED" });
 
-    const segunda = await applyClientDecision({ token, decision: "REJECTED" });
+    const segunda = await applyClientDecision({
+      token,
+      decision: "REJECTED",
+      reason: MOTIVO_RECUSA,
+    });
     expect(segunda.outcome).toBe("ALREADY_USED");
   });
 
   it("uma segunda decisão não sobrescreve a primeira", async () => {
     const { ticket, token } = await chamadoAguardandoAprovacao();
     await applyClientDecision({ token, decision: "APPROVED" });
-    await applyClientDecision({ token, decision: "REJECTED" });
+    await applyClientDecision({
+      token,
+      decision: "REJECTED",
+      reason: MOTIVO_RECUSA,
+    });
 
     const row = await prisma.ticket.findUniqueOrThrow({
       where: { id: ticket.id },
@@ -688,6 +703,7 @@ describe("bloqueio de execução da Task do chamado", () => {
     await applyClientDecision({
       token: r.approvalToken as string,
       decision: "REJECTED",
+      reason: MOTIVO_RECUSA,
     });
 
     await expect(

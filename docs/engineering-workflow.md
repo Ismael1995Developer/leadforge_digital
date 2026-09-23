@@ -101,46 +101,13 @@ vira anotação para depois, não linha no diff desta etapa.
 
 ### 4. Validação
 
-Sempre em duas camadas, nesta ordem:
-
-Antes de comandos que incluam integração (inclusive `make check`), confirmar
-`TEST_DATABASE_URL` explícita para banco dedicado `_test`/`_ci`, com schema
-aplicado. Verificar `vitest.setup.ts` e `test/guard-database.ts`; parte das suítes
-antigas ainda não exige o guard por arquivo. Não assumir proteção global se a
-variável estiver ausente. Sem esse ambiente, executar somente verificações
-seguras e declarar a validação completa pendente.
-
-**Primeiro, testes direcionados** — rápidos, focados no que você mexeu:
-
-    npx vitest run src/lib/<dominio>/<arquivo>.test.ts
-
-**Depois, o processo oficial via Makefile:**
-
-    make check    # verificação completa, sem commitar
-
-Falha em qualquer etapa grava o relatório em `.make-reports/erros.md` e
-interrompe o processo — nada é commitado. Leia o relatório e corrija a causa,
-não o sintoma.
-
-Valide, conforme se aplicar à mudança:
-
-| Camada | Quando | Como |
-| --- | --- | --- |
-| typecheck | sempre | incluso no `make check` |
-| lint | sempre | incluso no `make check` |
-| testes unitários | sempre | incluso no `make check` |
-| build | sempre | incluso no `make check` |
-| testes de integração | tocou repositório/banco | exigem Postgres real no ar |
-| E2E | tocou fluxo de interface | `npm run test:e2e` |
-
-Os testes de integração precisam de banco de teste real e dedicado. O comando:
-
-    docker compose -f docker-compose.dev.yml up -d postgres
-
-sobe `leadforge_dev`, que contém dados reais: isso **não** o torna um banco de
-teste. É necessário provisionar o banco dedicado e configurar
-`TEST_DATABASE_URL` antes das suítes. Conexão indisponível ou variável ausente
-são limitações de ambiente; falhas de asserção exigem diagnóstico próprio.
+Segue **`docs/politica-de-validacao.md`** — fonte única de quando e quanto
+validar. Em resumo: testes focados e `git diff` a cada correção; validação
+intermediária quando a mudança toca contrato, tipo, Prisma, autenticação ou
+dependência; `make check` (ou `make ship`) **uma vez** antes de commit
+relevante, push ou deploy; mudança só de documentação dispensa o gate, com
+justificativa. Pré-requisitos de ambiente, falhas repetidas e a trava de SMTP
+estão lá.
 
 ### 5. Segurança
 
@@ -244,6 +211,8 @@ muda o comportamento.
 
 Cada prompt de feature contém somente:
 
+0. **ferramenta e modelo** — cabeçalho `Ferramenta: … / Modelo: …`, escolhidos
+   pela tabela de `AGENTS.md` ("Qual agente e modelo");
 1. **objetivo** — o que se quer alcançar;
 2. **escopo** — o que entra e o que fica de fora;
 3. **regra específica** — a regra de negócio própria desta feature;
@@ -297,7 +266,7 @@ O que cada campo carrega:
 | **FEITO** | o que a etapa entregou, em uma linha por item |
 | **REUTILIZADO** | o que já existia e foi aproveitado em vez de recriado |
 | **ALTERADO** | arquivos tocados, com o motivo de cada um |
-| **TESTADO** | o que rodou e o resultado real — inclusive o que falhou |
+| **TESTADO** | nível de validação aplicado e por quê, o que rodou e o resultado real — inclusive o que falhou |
 | **SEGURANÇA** | itens da seção 5 revisados, e o que não se aplicava |
 | **PENDÊNCIAS** | o que ficou em aberto, microfases criadas, riscos remanescentes |
 

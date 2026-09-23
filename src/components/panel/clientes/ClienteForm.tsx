@@ -33,6 +33,8 @@ export interface FormValues {
   website: string;
   instagram: string;
   facebook: string;
+  linkedin: string;
+  googleBusinessProfile: string;
   segment: string;
   status: ClientStatus;
   personType: ClientPersonType | "";
@@ -57,6 +59,8 @@ const EMPTY: FormValues = {
   website: "",
   instagram: "",
   facebook: "",
+  linkedin: "",
+  googleBusinessProfile: "",
   segment: "",
   status: "LEAD",
   personType: "",
@@ -82,6 +86,8 @@ function dtoToForm(c: ClientDTO): FormValues {
     website: c.website ?? "",
     instagram: c.instagram ?? "",
     facebook: c.facebook ?? "",
+    linkedin: c.linkedin ?? "",
+    googleBusinessProfile: c.googleBusinessProfile ?? "",
     segment: c.segment ?? "",
     status: c.status,
     personType: c.personType ?? "",
@@ -191,9 +197,12 @@ export function ClienteForm({
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
 
-    // Tipo de pessoa + CPF/CNPJ válido são obrigatórios (schema) — documento
-    // ausente/inválido faz o Mercado Pago recusar o Pix/boleto na cobrança
-    // (ver lib/pagamentos). O schema é a fonte única de verdade dessa regra.
+    // Só `companyName` é obrigatório pra criar o cadastro (auditoria
+    // 2026-09-23 — ver o cabeçalho de `clientes/validation.ts`). Tipo de
+    // pessoa, CPF/CNPJ, WhatsApp e endereço são opcionais aqui; quando
+    // informados, o schema valida o FORMATO de cada um. A obrigatoriedade
+    // de verdade é cobrada depois, em `qualification.ts` (gera proposta) e
+    // `assertClientDataReadyForContract` (gera contrato) — nunca aqui.
     const schema = isEdit ? updateClientSchema : createClientSchema;
     const parsed = schema.safeParse(values);
     if (!parsed.success) {
@@ -226,7 +235,12 @@ export function ClienteForm({
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <div>
-        <label className={labelCls}>Tipo de pessoa *</label>
+        <label className={labelCls}>
+          Tipo de pessoa{" "}
+          <span className="text-navy-100/40">
+            — opcional agora, exigido para gerar proposta
+          </span>
+        </label>
         <div className="inline-flex rounded-lg border border-white/10 bg-navy-950/40 p-1">
           {CLIENT_PERSON_TYPES.map((opt) => (
             <button
@@ -269,7 +283,7 @@ export function ClienteForm({
         </div>
         <div>
           <label className={labelCls} htmlFor="cpfCnpj">
-            {isPJ ? "CNPJ *" : "CPF *"}
+            {isPJ ? "CNPJ" : personType === "PF" ? "CPF" : "CPF/CNPJ"}
           </label>
           <input
             id="cpfCnpj"
@@ -306,7 +320,7 @@ export function ClienteForm({
         </div>
         <div>
           <label className={labelCls} htmlFor="whatsapp">
-            WhatsApp *
+            WhatsApp
           </label>
           <input
             id="whatsapp"
@@ -334,6 +348,7 @@ export function ClienteForm({
         onChange={handleAddressChange}
         errors={addressErrors}
         accent="orange"
+        title="Endereço (opcional)"
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -369,7 +384,7 @@ export function ClienteForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls} htmlFor="website">
             Site
@@ -401,6 +416,28 @@ export function ClienteForm({
             className={inputCls}
             placeholder="@pagina ou URL"
             {...register("facebook")}
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="linkedin">
+            LinkedIn
+          </label>
+          <input
+            id="linkedin"
+            className={inputCls}
+            placeholder="https://linkedin.com/company/..."
+            {...register("linkedin")}
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="googleBusinessProfile">
+            Perfil da Empresa no Google
+          </label>
+          <input
+            id="googleBusinessProfile"
+            className={inputCls}
+            placeholder="Cole a URL fornecida pelo Google"
+            {...register("googleBusinessProfile")}
           />
         </div>
       </div>

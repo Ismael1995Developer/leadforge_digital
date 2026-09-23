@@ -503,6 +503,9 @@ model Client {
   instagram          String?
   facebook           String?
   linkedin           String?
+  /// URL informada pelo usuário para o Perfil da Empresa no Google.
+  /// Nunca é inferida a partir do nome/endereco do cliente.
+  googleBusinessProfile String?
   segment            String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
   status             ClientStatus      @default(LEAD)
   startDate          DateTime?
@@ -563,6 +566,7 @@ model Client {
   editorialPlanItems    EditorialPlanItem[]        @relation("EditorialPlanItemClient")
   clientDocuments       ClientDocument[]
   billableRates         BillableRate[]
+  brand                 ClientBrand?
 
   @@index([tenantId, space, status])
 }
@@ -2617,32 +2621,32 @@ model OnboardingDocument {
 // Contas a receber/pagar. "Em atraso" é derivado (PENDING + dueDate < hoje),
 // não é um status armazenado — evita precisar de cron pra virar o status.
 model Invoice {
-  id                String           @id @default(cuid())
-  tenantId          String           @default("leadforge")
-  space             String           @default("marketing")
-  clientId          String?
-  type              InvoiceType      @default(RECEIVABLE)
-  description       String
-  amount            Decimal          @db.Decimal(10, 2)
-  dueDate           DateTime
-  status            InvoiceStatus    @default(PENDING)
-  paidAt            DateTime?
-  recurring         Boolean          @default(false) // cobrança recorrente
-  recurringSpawned  Boolean          @default(false) // já gerou a próxima ocorrência
-  recurrenceCadence Recurrence? // intervalo entre ocorrências (null/ausente = mensal)
+  id                 String              @id @default(cuid())
+  tenantId           String              @default("leadforge")
+  space              String              @default("marketing")
+  clientId           String?
+  type               InvoiceType         @default(RECEIVABLE)
+  description        String
+  amount             Decimal             @db.Decimal(10, 2)
+  dueDate            DateTime
+  status             InvoiceStatus       @default(PENDING)
+  paidAt             DateTime?
+  recurring          Boolean             @default(false) // cobrança recorrente
+  recurringSpawned   Boolean             @default(false) // já gerou a próxima ocorrência
+  recurrenceCadence  Recurrence? // intervalo entre ocorrências (null/ausente = mensal)
   // Liga todas as ocorrências da MESMA série recorrente (a semente e cada
   // clone gerado por spawnNextOccurrence carregam o mesmo valor, atribuído
   // uma vez na criação da semente). Sem isso, não há como saber quais linhas
   // pertencem ao mesmo gasto/receita recorrente — cada ocorrência é uma linha
   // independente. Usado por computeCostPerHour pra achar a ocorrência atual
   // (mais próxima de hoje) em vez da mais distante no futuro.
-  recurringGroupId  String?
-  category          String? // moradia, alimentação, transporte... (livre por espaço)
-  toolId            String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
-  proposalId        String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
-  userSpaceRoleId   String? // origem: vínculo (salário CLT/Terceiro ou distribuição de lucro Sócio) — soft FK, sem @relation
-  contractId        String? // origem: Contrato (setup/mensalidade na criação, renovação depois) — soft FK, sem @relation
-  lineType          InvoiceLineType? // classificação comercial da linha (Fase 9 — §16); null = genérica (ferramenta, folha, distribuição de lucro)
+  recurringGroupId   String?
+  category           String? // moradia, alimentação, transporte... (livre por espaço)
+  toolId             String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
+  proposalId         String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
+  userSpaceRoleId    String? // origem: vínculo (salário CLT/Terceiro ou distribuição de lucro Sócio) — soft FK, sem @relation
+  contractId         String? // origem: Contrato (setup/mensalidade na criação, renovação depois) — soft FK, sem @relation
+  lineType           InvoiceLineType? // classificação comercial da linha (Fase 9 — §16); null = genérica (ferramenta, folha, distribuição de lucro)
   // Fase 9-PR2 (Client Activation/Conversion): true SOMENTE nas linhas que
   // compõem a obrigação inicial da venda — setada apenas na criação, pelas
   // duas chamadas de createInvoice dentro de syncProposalInvoiceUnlocked
@@ -2653,15 +2657,15 @@ model Invoice {
   // crm/repository.advanceDealAfterInitialChargeSettled — o Deal só vira
   // Ganho quando TODAS as linhas com este marcador, da mesma proposta,
   // estiverem PAID.
-  isInitialCharge   Boolean          @default(false)
-  shareToken        String?          @unique // link público de cobrança (/cobranca/[token]) — gerado sob demanda
-  chargeSentAt      DateTime? // quando o e-mail/link de cobrança foi enviado (dedupe do cron + UI)
+  isInitialCharge    Boolean             @default(false)
+  shareToken         String?             @unique // link público de cobrança (/cobranca/[token]) — gerado sob demanda
+  chargeSentAt       DateTime? // quando o e-mail/link de cobrança foi enviado (dedupe do cron + UI)
   // Motivo da última falha de emissão (e-mail/gateway). Preenchido = estado
   // ERRO na visão de cobrança; limpo assim que uma emissão dá certo. Sem isso
   // uma cobrança que nunca saiu ficava indistinguível de uma ainda não emitida.
-  chargeError       String?
-  paymentId         String?          @unique // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
-  notes             String?
+  chargeError        String?
+  paymentId          String?             @unique // Payment (Mercado Pago) que quitou esta fatura — soft FK, sem @relation
+  notes              String?
   // Classificação explícita de confidencialidade (remuneração, distribuição de
   // lucro, dado sensível). NULÁVEL de propósito — são TRÊS estados, não dois:
   //   true  = confidencial, decidido por gente
@@ -2673,10 +2677,10 @@ model Invoice {
   // seguro. Ver docs/classificacao-sensivel-financeiro.md.
   confidential       Boolean?
   confidentialReason ConfidentialReason?
-  createdById       String?
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
-  deletedAt         DateTime?
+  createdById        String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  deletedAt          DateTime?
 
   client Client? @relation(fields: [clientId], references: [id])
 
@@ -3032,6 +3036,30 @@ model SpaceBrand {
   @@index([tenantId, space])
 }
 
+// Identidade visual OPCIONAL de um Client específico — mesmo formato de
+// SpaceBrand (data URI no banco, mesmo teto de tamanho), mas 1:1 com o
+// Client em vez de por espaço. Nasce para o co-branding de comunicações
+// (proposta/contrato/cobrança): o logo do Space continua em destaque; isto
+// aqui é só o selo secundário "em parceria com {cliente}", com fallback pro
+// nome em texto quando não houver logo — nunca um bloqueio.
+//
+// Raster-only (sem SVG, diferente de SpaceBrand): SVG não tem assinatura de
+// magic bytes verificável, e a validação de "tipo real" desta tabela conta
+// com isso. Sem `onDelete: Cascade` de propósito — Client nunca é
+// hard-deletado (mesmo padrão de AdGoals/ClientDocument), então a FK nunca
+// precisa cascatear.
+model ClientBrand {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("leadforge")
+  clientId  String   @unique
+  logoData  String? // data URI base64 (PNG/JPG/WEBP — sem SVG)
+  updatedAt DateTime @updatedAt
+
+  client Client @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId])
+}
+
 // ---------- TICKETS / HELPDESK (abertura de chamado) ----------
 // Intake de chamados de uma página PÚBLICA (sem login) — o solicitante informa
 // e-mail/nome/descrição e consente com o uso dos dados (LGPD). A triagem é feita
@@ -3068,7 +3096,7 @@ model Ticket {
   /// decide prioridade final é a triagem/aprovador (mesma regra de
   /// `priorityRequested`).
   workImpact TicketWorkImpact?
-  subject  String? // título curto opcional (derivado de tipo/categoria se vazio)
+  subject    String? // título curto opcional (derivado de tipo/categoria se vazio)
 
   description String? // descrição opcional do problema
 
@@ -3160,9 +3188,9 @@ model Ticket {
 
   /// Motivo da REPROVAÇÃO ou do ADIAMENTO. Obrigatório nas duas: uma recusa
   /// sem motivo não dá ao solicitante nada para agir.
-  decisionReason String?
+  decisionReason         String?
   /// ADIAMENTO: a partir de quando o atendimento fica autorizado.
-  deferredUntil  DateTime?
+  deferredUntil          DateTime?
   /// Qual aprovador decidiu — e-mail, para o histórico distinguir principal
   /// de secundário depois do encaminhamento.
   decidedByApproverEmail String?
@@ -3225,6 +3253,45 @@ model Ticket {
   /// é fase própria.
   complementaryHoursRequired Boolean @default(false)
 
+  // ---------------- Fila e SLA de início (Fase 2C, etapa 4) ----------------
+  /// Instante em que TODAS as autorizações necessárias passaram a existir —
+  /// "elegibilidade para fila", e também o INÍCIO EFETIVO do SLA (D2). É
+  /// gravado UMA vez, dentro da transação que libera o chamado (triagem,
+  /// decisão do aprovador ou vínculo com projeto), sempre condicionado a
+  /// `queueEnteredAt IS NULL`: replay, duplo clique e duas decisões
+  /// concorrentes produzem no máximo uma entrada.
+  ///
+  /// Pode estar no FUTURO (adiamento: a entrada é a data escolhida).
+  /// Nulo = ainda não elegível OU chamado liberado antes da 2C ("legado",
+  /// D16 — entra na ordem pelo instante recalculado na leitura, mas sem SLA
+  /// e sem e-mail; não há backfill).
+  queueEnteredAt DateTime?
+
+  /// Classe da meta na ENTRADA (`priority = URGENT` → URGENT, senão
+  /// STANDARD). Nula quando o prazo não pôde ser calculado (ver
+  /// `slaStartDueAt`).
+  slaClass TicketSlaClass?
+
+  /// Prazo de início CONGELADO: `queueEnteredAt` + a meta da classe em dias
+  /// úteis (D1), pelo calendário da empresa daquele momento. Instante
+  /// absoluto, como `triageDueAt` e o prazo do escalonamento — mudar metas,
+  /// horário de funcionamento ou exceções depois NÃO reagenda prazo
+  /// existente.
+  ///
+  /// Nulo com `queueEnteredAt` preenchido significa uma coisa só: o
+  /// calendário não tinha dia útil alcançável no momento da entrada
+  /// (`CalendarSearchExhaustedError`). A entrada na fila vale assim mesmo e
+  /// a falha fica na trilha (`ticket.queue_sla_unavailable`) — a ação de
+  /// quem tria/aprova nunca é desfeita por configuração de calendário.
+  slaStartDueAt DateTime?
+
+  /// A meta, em MINUTOS ÚTEIS, medida entre a entrada e o prazo no momento
+  /// em que ele foi congelado. Só serve ao limiar "em risco" (D19, 25% da
+  /// meta restante) e ao "tempo restante" exibido — nunca ao prazo em si.
+  /// Congelado junto pelo mesmo motivo: recalculá-lo na leitura faria o
+  /// limiar mudar quando alguém editasse o calendário.
+  slaStartTargetMinutes Int?
+
   approvalTokens TicketApprovalToken[]
   attachments    TicketAttachment[]
 
@@ -3240,6 +3307,8 @@ model Ticket {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime? // soft delete
 
+  emailDeliveries TicketEmailDelivery[]
+
   @@unique([tenantId, space, number])
   /// Impede duas OS iguais no mesmo ano, no banco — não só no código.
   @@unique([tenantId, protocolYear, protocolSeq])
@@ -3247,6 +3316,8 @@ model Ticket {
   @@index([tenantId, space, status])
   // Exposição aberta: soma o estimado dos faturáveis ainda não encerrados.
   @@index([tenantId, space, billingKind, triageState])
+  // Fila do espaço (2C): quem já entrou, na ordem de chegada.
+  @@index([tenantId, space, queueEnteredAt])
   // Chamados de um projeto (reserva do Beta, garantia, contagem no read-model).
   @@index([projectPlanId, projectLinkState, workKind])
   @@index([requestedProjectPlanId])
@@ -3304,8 +3375,8 @@ model TicketApproverConfig {
   /// obrigá-lo a inventar um endereço colocaria no banco um destinatário de
   /// pedido de autorização de gasto que ninguém escolheu. Ativar a exigência
   /// volta a exigir o e-mail — ver `validateApproverConfig`.
-  primaryEmail String?
-  primaryName  String?
+  primaryEmail   String?
+  primaryName    String?
   /// Recebe quando o principal não responde no prazo. Sem ele, não há
   /// encaminhamento — e isso é uma escolha válida, não um erro.
   secondaryEmail String?
@@ -3329,10 +3400,10 @@ model TicketApproverConfig {
   /// domingo, escalando para o secundário sem ninguém ter tido chance.
   countBusinessHoursOnly Boolean @default(true)
   /// Dias úteis do atendimento. 0=domingo … 6=sábado.
-  businessDays  Int[]   @default([1, 2, 3, 4, 5])
-  businessStart String  @default("08:00")
-  businessEnd   String  @default("18:00")
-  timezone      String  @default("America/Sao_Paulo")
+  businessDays           Int[]   @default([1, 2, 3, 4, 5])
+  businessStart          String  @default("08:00")
+  businessEnd            String  @default("18:00")
+  timezone               String  @default("America/Sao_Paulo")
 
   updatedById String?
   createdAt   DateTime @default(now())
@@ -3354,7 +3425,7 @@ model TicketApprovalToken {
   ticketId String
 
   /// SHA-256 do token. `@unique` também serve de índice do consumo.
-  tokenHash String    @unique
+  tokenHash String @unique
 
   /// Para QUEM este link foi emitido. Sem isso, um token do principal
   /// continuaria valendo depois do encaminhamento ao secundário — duas
@@ -3362,8 +3433,8 @@ model TicketApprovalToken {
   approverEmail String?
   /// 1 = principal, 2 = secundário. Ordena o histórico e o fallback.
   approverOrder Int?
-  expiresAt DateTime
-  usedAt    DateTime?
+  expiresAt     DateTime
+  usedAt        DateTime?
 
   /// Solicitação SUPERADA — a cobrança a que ela se referia deixou de existir.
   /// Sem `usedAt`: o link deixa de decidir sem ninguém ter respondido. Com
@@ -3373,17 +3444,43 @@ model TicketApprovalToken {
   supersededAt     DateTime?
   supersededReason TicketApprovalSupersededReason?
 
+  /// ---- Termos do ENCAMINHAMENTO, congelados na emissão (só `approverOrder = 1`) ----
+  ///
+  /// O prazo de resposta e o 2º aprovador que valiam QUANDO o pedido nasceu.
+  /// Mudar Configurações → Tickets afeta só os pedidos futuros: o
+  /// escalonamento lê ESTAS colunas e nunca `TicketApproverConfig`.
+  ///
+  /// Imutáveis por construção: um único ponto as escreve (`createApprovalToken`,
+  /// no INSERT) e nenhum `update` do projeto as toca — há teste que trava isso.
+  /// Não há trigger de banco (o projeto não usa nenhum).
+  ///
+  /// `escalationSnapshotAt` é o MARCADOR: nulo = pedido anterior a este
+  /// registro (legado — nunca escalado por valor inventado); preenchido =
+  /// snapshot tirado, ainda que sem 2º aprovador (escolha válida, não erro).
+  escalationSnapshotAt      DateTime?
+  snapshotResponseHours     Int?
+  snapshotBusinessHoursOnly Boolean?
+  /// Nulo com o marcador preenchido = o espaço não tinha 2º aprovador.
+  snapshotSecondaryEmail    String?
+  /// Quando o pedido vence, JÁ CALCULADO na emissão com as horas úteis do
+  /// espaço daquele momento. Um instante absoluto, como `Ticket.triageDueAt`:
+  /// promessa feita não se reagenda.
+  escalationDueAt           DateTime?
+
   createdById String?
   createdAt   DateTime @default(now())
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 
   @@index([ticketId])
+  /// A varredura do escalonamento filtra por vencimento no banco.
+  @@index([approverOrder, escalationDueAt])
 }
 
 /// Por que uma solicitação de aprovação deixou de valer sem resposta.
 enum TicketApprovalSupersededReason {
   PROJECT_LINK_NON_BILLABLE // vínculo aprovado tornou o chamado gratuito (bug de Beta/garantia)
+  ESCALATED_TO_SECONDARY // principal não respondeu no prazo — encaminhado ao secundário
 }
 
 enum TicketStatus {
@@ -3403,6 +3500,133 @@ enum TicketStatus {
 /// É o que separa "consertar o que entregamos" de "fazer algo novo", e por
 /// isso decide gratuidade. Enum estável: nenhuma regra compara texto.
 /// Quanto o problema trava o solicitante. Respondido por ELE na abertura.
+/// Para onde vai o aviso de "novo chamado" de um espaço.
+///
+/// Tabela PRÓPRIA, e não uma coluna de `TicketApproverConfig`, de propósito: a
+/// existência de uma linha lá significa "este espaço configurou a aprovação"
+/// (a ausência é o comportamento legado — ver `resolveApprovalMode`). Gravar
+/// o e-mail de abertura naquela linha criaria a linha e, com ela, ativaria a
+/// exigência de aprovação (default `true`) sem ninguém ter escolhido isso.
+model TicketNotificationConfig {
+  id       String @id @default(cuid())
+  tenantId String @default("leadforge")
+  space    String
+
+  /// Recebe o aviso de cada OS efetivamente criada. Nulo = vale o padrão do
+  /// espaço (`notifyEmails` do formulário, e por fim o remetente do SMTP) —
+  /// o comportamento de antes desta configuração existir.
+  newTicketEmail String?
+
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, space])
+}
+
+enum TicketEmailKind {
+  OPENING // aviso de nova OS à equipe
+  /// Ao solicitante: entrou na fila, com posição e previsão (2C, etapa 7,
+  /// D14). Envio imediato depois do commit (triagem/decisão/vínculo); o
+  /// adiado (entrada futura) é enviado pelo cron quando a data chega
+  /// (etapa 8) — a linha nasce aqui, mas o disparo tardio não é desta etapa.
+  QUEUE_ENTERED
+  /// Ao solicitante: `Task.startedAt` preenchido — detectado só pelo cron
+  /// (etapa 8, queue-sweep). O valor entra aqui, junto do irmão acima, para
+  /// não precisar de outra migration só para isto.
+  EXECUTION_STARTED
+}
+
+enum TicketEmailStatus {
+  PENDING // linha criada, nenhuma tentativa concluída
+  SENT // aceito pelo SMTP — terminal: nunca reenviado
+  FAILED // o SMTP recusou; reenvio permitido
+  SKIPPED // não havia destinatário; reenvio permitido quando houver
+}
+
+/// Estado de entrega de um e-mail de chamado (hoje só o de abertura).
+///
+/// Uma linha por (chamado, tipo) — o `@@unique` é o que garante, no BANCO,
+/// que a entrega é idempotente: duas execuções concorrentes disputam a mesma
+/// linha, nunca criam duas. Existe porque o `sendEmail` não lança: devolve
+/// `{ success: false }`, e sem um lugar onde gravar o resultado a falha some.
+model TicketEmailDelivery {
+  id       String            @id @default(cuid())
+  ticketId String
+  kind     TicketEmailKind
+  status   TicketEmailStatus @default(PENDING)
+
+  attempts    Int       @default(0)
+  attemptedAt DateTime?
+  sentAt      DateTime?
+
+  /// Categoria acionável da última falha, NUNCA o erro cru do SMTP (que traz
+  /// host e usuário). Ver `describeEmailFailure`.
+  lastError String?
+
+  /// Reserva de quem está enviando AGORA. Garante um único remetente por vez
+  /// sem segurar transação aberta durante o SMTP; expira sozinha, para uma
+  /// queda no meio do envio nunca travar o chamado para sempre.
+  claimedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ticket     Ticket               @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  attemptLog TicketEmailAttempt[]
+
+  @@unique([ticketId, kind])
+  @@index([kind, status])
+}
+
+enum TicketEmailTrigger {
+  CREATE // envio automático, ao criar a OS — não sofre limite
+  RESEND // reenvio pedido por um usuário — sofre os limites
+}
+
+enum TicketEmailAttemptOutcome {
+  SENT
+  FAILED
+  SKIPPED // não havia destinatário; nenhum SMTP foi acionado
+}
+
+/// Uma tentativa de envio do e-mail de chamado.
+///
+/// Serve a duas coisas, e é por isso que é uma tabela e não um contador:
+///
+/// 1. REGISTRO — quando, quem pediu, o desfecho e a CATEGORIA da falha (nunca o
+///    erro cru do SMTP, que traz host e usuário);
+/// 2. LIMITADOR PERSISTENTE — os limites do reenvio (por OS, por usuário e por
+///    tenant) são contagens sobre estas linhas. Vivem no Postgres, então valem
+///    entre instâncias e sobrevivem a restart, ao contrário do `rateLimit` em
+///    memória de `lib/rate-limit.ts`.
+///
+/// A linha nasce NA RESERVA (antes do SMTP): uma tentativa que cai no meio
+/// continua contando, e o limite nunca subconta o que aconteceu.
+model TicketEmailAttempt {
+  id         String @id @default(cuid())
+  deliveryId String
+  /// Denormalizado: o limite por tenant conta sem join.
+  tenantId   String
+
+  trigger       TicketEmailTrigger
+  /// Quem pediu o reenvio. Nulo no envio automático. Soft-FK — a trilha
+  /// sobrevive à exclusão do usuário.
+  requestedById String?
+
+  startedAt     DateTime                   @default(now())
+  finishedAt    DateTime?
+  outcome       TicketEmailAttemptOutcome?
+  /// Só a categoria acionável de `describeEmailFailure`.
+  errorCategory String?
+
+  delivery TicketEmailDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId, startedAt])
+  @@index([tenantId, trigger, startedAt])
+  @@index([requestedById, trigger, startedAt])
+}
+
 /// Como o espaço decide se um ticket precisa de aval externo.
 enum TicketApprovalMode {
   LEGACY_EXPOSURE // sem configuração: só o limite de exposição decide (comportamento original)
@@ -3452,6 +3676,13 @@ enum TicketTriageState {
   APPROVED // solicitante aprovou — execução liberada
   REJECTED // solicitante recusou — travado enquanto houver cobrança; a recusa é histórico e nunca é reescrita
   DEFERRED // adiado: aprovado para MAIS TARDE, com data e motivo registrados
+}
+
+/// Classe da meta de início do atendimento (2C, D1) — decidida por
+/// `Ticket.priority` na entrada da fila e congelada junto com o prazo.
+enum TicketSlaClass {
+  STANDARD // atendimento padrão: início em até 3 dias úteis (D+3)
+  URGENT // urgência aprovada pela equipe: início em até 1 dia útil
 }
 
 // ---------- ARQUIVOS / RELATÓRIOS ARQUIVADOS (retenção) ----------
@@ -4476,7 +4707,72 @@ model CompanyInfo {
   legalName   String   @default("") // razão social ou nome completo do responsável legal
   cpfCnpj     String   @default("")
   fullAddress String   @default("") // endereço completo (distinto de `location`, que é só cidade/UF)
-  updatedAt   DateTime @updatedAt
+
+  /// Horário de funcionamento da EMPRESA (Tickets 2C, correção arquitetural
+  /// de 2026-09-21) — referência única do SLA da fila, nunca a jornada por
+  /// Space (`TicketApproverConfig`, escalonamento de 48h da 2B, intocada) e
+  /// nunca a jornada por colaborador (`WorkSchedule`). Um tenant, um
+  /// horário — por isso mora aqui, junto do cadastro, em vez de por Space.
+  /// Defaults iguais aos que `TicketApproverConfig` já usa (só a FONTE
+  /// muda): seg-sex, 08:00-18:00, America/Sao_Paulo.
+  businessDays  Int[]  @default([1, 2, 3, 4, 5]) // 0=domingo … 6=sábado
+  businessStart String @default("08:00") // "HH:MM", no fuso abaixo
+  businessEnd   String @default("18:00")
+  timezone      String @default("America/Sao_Paulo") // IANA
+
+  updatedAt DateTime @updatedAt
+}
+
+enum CompanyCalendarExceptionKind {
+  CLOSED // dia sem expediente (feriado municipal, recesso, ponte)
+  OPEN // expediente especial (plantão, meio período, abrir num feriado)
+}
+
+/// Exceções autorizadas do horário de funcionamento da empresa (Tickets 2C,
+/// D7) — recesso, feriado local, plantão. Por TENANT, sem espaço, mesma
+/// escala de `CompanyInfo.businessDays/Start/End/timezone`. Precedência no
+/// cálculo do calendário: exceção > feriado nacional > regra da semana
+/// (`src/lib/tickets/business-calendar.ts`).
+///
+/// `tenantId` SEM `@default` — grava sempre explícito (mesmo cuidado que a
+/// auditoria multi-tenant apontou faltando nas tabelas antigas; ver F2 em
+/// `docs/tickets-2c-fila-sla.md`).
+///
+/// Sem soft delete: excluir é remoção FÍSICA, de propósito — o prazo de um
+/// chamado já congelado (`Ticket.slaStartDueAt`, etapa 4) é um snapshot que
+/// não recalcula ao mudar o calendário depois, então não há registro
+/// histórico dependendo desta linha continuar existindo.
+model CompanyCalendarException {
+  id          String                        @id @default(cuid())
+  tenantId    String
+  date        String // "AAAA-MM-DD", data local no fuso de CompanyInfo.timezone
+  kind        CompanyCalendarExceptionKind
+  start       String? // "HH:MM" — só para kind = OPEN
+  end         String? // "HH:MM" — só para kind = OPEN
+  reason      String // motivo obrigatório — vai para a trilha
+  createdById String // soft-FK — a trilha sobrevive à exclusão do usuário
+  createdAt   DateTime                      @default(now())
+  updatedAt   DateTime                      @updatedAt
+
+  @@unique([tenantId, date])
+  @@index([tenantId])
+}
+
+/// Metas de SLA da fila e capacidade de atendimento (Tickets 2C, D1/D12) —
+/// tabela ISOLADA da Precifica de propósito (D21, decidido: não ampliar
+/// `PricingSettings` — ver F2 em `docs/tickets-2c-fila-sla.md`). Uma linha
+/// por tenant, mesmo padrão de singleton de `TicketApproverConfig`.
+model TicketQueueSettings {
+  id                      String   @id @default(cuid())
+  tenantId                String   @unique @default("leadforge")
+  /// D1: urgência aprovada — início em até 1 dia útil.
+  slaUrgentBusinessDays   Int      @default(1)
+  /// D1: atendimento padrão — início em até 3 dias úteis (D+3).
+  slaStandardBusinessDays Int      @default(3)
+  /// D12: frentes de atendimento simultâneas na previsão de posição
+  /// (`simulateQueueStarts`, `src/lib/tickets/queue.ts`) — nunca o prazo.
+  queueParallelism        Int      @default(1)
+  updatedAt               DateTime @updatedAt
 }
 
 // ---------- LEMBRETES DO CALENDÁRIO EDITORIAL (Configurações) ----------

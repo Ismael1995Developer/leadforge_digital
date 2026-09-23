@@ -10,6 +10,7 @@ import {
 } from "@/lib/propostas/repository";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { getStrategicClients } from "@/lib/clientes/repository";
+import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 
 export const dynamic = "force-dynamic";
 
@@ -64,10 +65,17 @@ export default async function PublicProposalPage({ params }: Params) {
     if (viewed) proposal = viewed;
   }
 
-  const [company, strategicClients] = await Promise.all([
+  const [company, strategicClients, clientLogo] = await Promise.all([
     getCompanyInfo(),
     getStrategicClients(),
+    proposal.clientId
+      ? getClientLogoForEmbedding(proposal.clientId)
+      : Promise.resolve(null),
   ]);
+  const clientLogoUrl =
+    proposal.clientId && clientLogo
+      ? `/api/public/clientes/${proposal.clientId}/logo`
+      : null;
 
   return (
     <main className="min-h-screen bg-gradient-to-b from-slate-100 via-slate-50 to-slate-100 px-3 py-5 sm:px-6 sm:py-8 print:bg-white print:p-0">
@@ -85,6 +93,7 @@ export default async function PublicProposalPage({ params }: Params) {
         company={company}
         token={token}
         strategicClients={strategicClients}
+        clientLogoUrl={clientLogoUrl}
       />
     </main>
   );

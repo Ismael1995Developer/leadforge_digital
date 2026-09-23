@@ -63,9 +63,19 @@ describe("rótulo da área de Projetos por espaço", () => {
     expect(getSpace("solar").showProjectWorkspace).toBe(true);
   });
 
-  it("espaço sem a área não ganha rótulo nenhum", () => {
-    expect(getSpace("marketing").showProjectWorkspace).toBeFalsy();
-    expect(projectsLabel(getSpace("marketing"))).toBe("Projetos");
+  it("LeadForge Digital tem a área e não a renomeia: cai no rótulo padrão", () => {
+    // Marketing ganhou a área quando os Spaces operacionais passaram a dispor
+    // dos módulos existentes. Sem `nav.projects`, o rótulo é o default — que
+    // é exatamente o que `projectsLabel` garante.
+    const space = getSpace("marketing");
+    expect(space.showProjectWorkspace).toBe(true);
+    expect(space.nav.projects).toBeUndefined();
+    expect(projectsLabel(space)).toBe("Projetos");
+  });
+
+  it("espaço sem a área não ganha rótulo nenhum (particular, o Space Pessoal)", () => {
+    expect(getSpace("particular").showProjectWorkspace).toBeFalsy();
+    expect(projectsLabel(getSpace("particular"))).toBe("Projetos");
   });
 
   it("rótulo é só texto: nenhuma rota ou model paralelo por espaço", () => {

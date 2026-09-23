@@ -29,6 +29,8 @@ const CLIENT_FIELD_IDS = {
   email: "q5_email",
   website: "q10_website",
   instagram: "q11_instagram",
+  facebook: "q12_facebook",
+  linkedin: "q13_linkedin",
   segment: "q9_segmento",
 } as const;
 
@@ -55,13 +57,15 @@ interface ClientSearchResult {
   email: string | null;
   website: string | null;
   instagram: string | null;
+  facebook: string | null;
+  linkedin: string | null;
   segment: string | null;
   cpfCnpj: string | null;
 }
 
 /** Busca (debounced) + vínculo a um Cliente já existente no CRM, pra
  *  reaproveitar dados em vez de redigitar (nome, empresa, CNPJ/CPF,
- *  WhatsApp, e-mail, site, Instagram, segmento). */
+ *  WhatsApp, e-mail, site, redes sociais e segmento). */
 function ClientLinkPicker({
   linked,
   onLink,
@@ -469,6 +473,8 @@ export function OnboardingForm({
       if (c.email) next[CLIENT_FIELD_IDS.email] = c.email;
       if (c.website) next[CLIENT_FIELD_IDS.website] = c.website;
       if (c.instagram) next[CLIENT_FIELD_IDS.instagram] = c.instagram;
+      if (c.facebook) next[CLIENT_FIELD_IDS.facebook] = c.facebook;
+      if (c.linkedin) next[CLIENT_FIELD_IDS.linkedin] = c.linkedin;
       if (c.segment) next[CLIENT_FIELD_IDS.segment] = c.segment;
       return next;
     });
@@ -489,6 +495,8 @@ export function OnboardingForm({
         email: asString(answers[CLIENT_FIELD_IDS.email]),
         website: asString(answers[CLIENT_FIELD_IDS.website]),
         instagram: asString(answers[CLIENT_FIELD_IDS.instagram]),
+        facebook: asString(answers[CLIENT_FIELD_IDS.facebook]),
+        linkedin: asString(answers[CLIENT_FIELD_IDS.linkedin]),
         segment: asString(answers[CLIENT_FIELD_IDS.segment]),
         clientId: linkedClient?.id,
         answers,

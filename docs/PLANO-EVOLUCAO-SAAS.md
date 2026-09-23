@@ -28,7 +28,9 @@
 ## Cortes de escopo já decididos
 
 - **Multi-tenancy**: eliminar o tenant fixo `"leadforge"` está **fora de escopo** — não mexer
-  nisso até nova instrução.
+  nisso até nova instrução. Para os **Tickets MyFamily**, a decisão de 2026-09-21 a torna
+  explícita: single-tenant, dono `leadforge` (ver `docs/architecture.md`, "Escopo
+  multi-tenant desta fase").
 - **Fase 7 (API pública, integrações, expansão) foi removida do plano inteiramente** — não faz
   mais parte do roadmap.
 
@@ -150,6 +152,31 @@ está carregado no frontend.
 - **Qualidade** (já seguido desde a Fase 1): validação com schema, tratamento padronizado de
   erros, transações curtas, índices baseados em consultas reais, sem N+1, paginação no servidor,
   idempotência, logs estruturados, health checks, testes unitários e de integração.
+
+---
+
+## Backlog futuro — multi-tenant completo dos Tickets (congelado)
+
+**Status: não iniciar.** Decisão do proprietário em 2026-09-21: os Tickets MyFamily seguem
+single-tenant nesta fase. O trabalho abaixo está **planejado e não executado**; retomá-lo exige
+pedido explícito.
+
+| Etapa | O que é | Situação |
+|---|---|---|
+| E0 | Inventário de identidade e tenants (SQL somente leitura, `scripts/sql/tickets-multitenant-e0.sql`) | Escrito e testado em banco de teste. **Não executar em produção nesta fase.** |
+| E1 | `createUser` cria o vínculo na mesma transação | ✅ Feito |
+| E1b | Segurança da gestão de usuários (F11) e do seed | ✅ Feito, no escopo da decisão |
+| M1 | Backfill de vínculos dos usuários legados (`scripts/sql/tickets-multitenant-m1-backfill.proposta.sql`) | Proposta em ensaio (`ROLLBACK`). **Não aplicar.** |
+| E2–E9 | Portas de tenant, portal por proprietário configurável, painel, triagem/vínculo, trilha e canal de e-mail, trava de regressão, remoção do default do schema | Adiadas |
+| E10 | Gate final | Adiado |
+
+O plano detalhado, as falhas F1–F11, os testes de isolamento e os critérios de liberação estão em
+`docs/auditoria-tickets-multitenant-2026-09-21.md` e `docs/tickets-multitenant-e0-e1.md` — insumo
+do projeto futuro, não tarefa desta fase.
+
+**Condições para retomar:** um segundo tenant real, ou decisão de vender o produto multi-tenant.
+Antes de E2: respostas do E0, backfill aplicado (`Q03 = 0`) e a política de `DEFAULT_TENANT_ID` na
+VPS confirmada.
 
 ---
 

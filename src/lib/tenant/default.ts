@@ -11,10 +11,35 @@
  */
 
 /**
+ * `DEFAULT_TENANT_ID` está definido, mas em branco. É erro de configuração, e
+ * não há como saber que tenant a pessoa quis: por isso NENHUM é escolhido.
+ */
+export class DefaultTenantConfigError extends Error {
+  constructor() {
+    super(
+      "DEFAULT_TENANT_ID está definido, mas vazio. Informe o tenant padrão ou " +
+        "remova a variável — nenhum outro tenant é escolhido em seu lugar.",
+    );
+    this.name = "DefaultTenantConfigError";
+  }
+}
+
+/**
  * Compatibilidade de rollout: instalações existentes viram o tenant
  * DEFAULT_TENANT_ID. O valor fica centralizado aqui; regras de negócio não
- * podem voltar a declarar "leadforge" localmente.
+ * podem voltar a declarar "leadforge" localmente — e nada fora deste arquivo lê
+ * a variável (há um teste que garante).
+ *
+ * - variável AUSENTE: o padrão histórico, `leadforge` (instalação de um tenant só);
+ * - variável com valor: o valor, sem espaços nas pontas;
+ * - variável DEFINIDA e em branco: lança. Antes, `""` caía em `leadforge` aqui e
+ *   virava `tenantId: ""` no token em `auth.ts` — dois destinos para o mesmo
+ *   erro, ambos silenciosos. `handleApiError` responde 500 e registra o erro.
  */
 export function getDefaultTenantId(): string {
-  return process.env.DEFAULT_TENANT_ID?.trim() || "leadforge";
+  const raw = process.env.DEFAULT_TENANT_ID;
+  if (raw === undefined) return "leadforge";
+  const id = raw.trim();
+  if (!id) throw new DefaultTenantConfigError();
+  return id;
 }

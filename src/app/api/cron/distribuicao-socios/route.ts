@@ -1,7 +1,7 @@
 /**
  * POST /api/cron/distribuicao-socios — distribui o lucro realizado do MÊS
  * ANTERIOR (o lucro só é conhecido depois que o mês fecha) entre os vínculos
- * Sócio de cada espaço, em TODOS os espaços com Financeiro habilitado (sem
+ * Sócio de cada espaço, nos espaços com DISTRIBUIÇÃO habilitada (sem
  * cookie/sessão pra resolver "o espaço ativo", por isso itera SPACE_IDS
  * explicitamente). Protegido por segredo: exige o header `x-cron-secret`
  * igual a CRON_SECRET (mesmo padrão de /api/cron/financeiro-recorrentes).
@@ -45,7 +45,14 @@ export async function POST(req: NextRequest) {
 
     let created = 0;
     for (const space of SPACE_IDS) {
-      if (!getSpace(space).showFinance) continue;
+      // A MESMA chave que exibe o botão "Distribuir lucro" no Financeiro.
+      // Antes o gate era `showFinance`, que é disponibilidade de MÓDULO:
+      // exibir o Financeiro num espaço novo já o inscrevia na distribuição
+      // automática, criando faturas PAYABLE para qualquer vínculo Sócio de
+      // lá. Tela e cron agora respondem à mesma decisão — e `particular`,
+      // que nunca teve o que distribuir, sai do laço como a própria config
+      // sempre documentou.
+      if (!getSpace(space).showProfitDistribution) continue;
       created += await generatePartnerPayouts(
         space,
         { mode: "month", year, month },

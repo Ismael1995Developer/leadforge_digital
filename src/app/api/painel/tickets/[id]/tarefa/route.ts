@@ -7,7 +7,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
+import { requireTicketsAdmin } from "@/lib/tickets/scope";
 import { handleApiError } from "@/lib/api";
 import { ensureTicketTask } from "@/lib/tickets/repository";
 
@@ -18,7 +18,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function POST(_req: Request, { params }: Params) {
   try {
-    const me = await requireAdmin();
+    const me = await requireTicketsAdmin();
     const { id } = await params;
     const ticket = await ensureTicketTask(id, me.id);
     return NextResponse.json({ ticket });

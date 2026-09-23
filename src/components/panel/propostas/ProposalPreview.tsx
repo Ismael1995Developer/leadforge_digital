@@ -92,10 +92,13 @@ export function ProposalPreview({
   proposal,
   company,
   strategicClients,
+  clientLogoUrl,
 }: {
   proposal: ProposalDTO;
   company: CompanyInfoDTO;
   strategicClients?: StrategicClient[];
+  /** Marca parceira. A LeadForge permanece sempre como marca principal. */
+  clientLogoUrl?: string | null;
 }) {
   const items = proposal.items;
   // Item único (o caso mais comum) mantém a capa/card exatamente como antes;
@@ -191,6 +194,20 @@ export function ProposalPreview({
             <span className="border-l border-white/20 pl-3 text-[10px] font-semibold uppercase tracking-[0.28em] text-blue-200/80">
               Digital
             </span>
+            {clientLogoUrl && (
+              <span className="ml-2 flex items-center gap-2 border-l border-white/20 pl-4">
+                <span className="text-[9px] uppercase tracking-[0.14em] text-blue-100/60">
+                  em parceria com
+                </span>
+                {/* Logo vem da rota pública validada (PNG/JPG/WebP). */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={clientLogoUrl}
+                  alt={clientName ? `Logo de ${clientName}` : "Logo do cliente"}
+                  className="max-h-10 max-w-32 rounded bg-white/95 p-1 object-contain"
+                />
+              </span>
+            )}
           </div>
 
           <div className="proposal-cover-intro mt-16 max-w-[570px] sm:mt-24">

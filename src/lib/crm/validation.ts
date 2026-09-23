@@ -76,7 +76,23 @@ const dealObject = z.object({
     .optional(),
 });
 
-export const createDealSchema = dealObject;
+export const createDealSchema = dealObject.extend({
+  /**
+   * WhatsApp do contato, sem `contactId` pré-escolhido — dispara a
+   * vinculação automática negócio↔contato (`findOrCreateContactIdentity`).
+   * Só tem efeito quando `contactId` NÃO vem no mesmo payload: quem já
+   * escolheu um contato existente (fluxo manual da tela) continua
+   * funcionando exatamente como antes, sem passar por aqui.
+   *
+   * Não entra em `updateDeal` de propósito — a vinculação automática é só
+   * na CRIAÇÃO; um `PATCH` que precise trocar o contato usa `contactId`
+   * como já fazia.
+   */
+  contactWhatsapp: optStr(40),
+  /** Nome do contato — só usado se `findOrCreateContactIdentity` precisar
+   *  CRIAR um contato novo (nunca sobrescreve nome já cadastrado). */
+  contactName: optStr(180),
+});
 export const updateDealSchema = dealObject.partial();
 
 export const moveDealSchema = z.object({

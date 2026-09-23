@@ -24,6 +24,8 @@ import {
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace, isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
+import { getSpaceLogo } from "@/lib/marca/repository";
+import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 import {
   createDeal,
   advanceDealOnProposalSent,
@@ -2374,10 +2376,16 @@ export async function sendProposal(
  *  (`contratos/repository.ts`): só `NEXT_PUBLIC_BASE_URL`, nunca
  *  `Host`/`X-Forwarded-Host` da requisição. */
 export function buildProposalLink(token: string): string {
-  const base =
+  return `${emailAssetBaseUrl()}/proposta/${token}`;
+}
+
+/** Mesma base de `buildProposalLink`, exportada em separado porque as URLs
+ *  de logo (co-branding do e-mail) não são um "link da proposta". */
+function emailAssetBaseUrl(): string {
+  return (
     process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, "") ||
-    "https://leadforgedigital.com.br";
-  return `${base}/proposta/${token}`;
+    "https://leadforgedigital.com.br"
+  );
 }
 
 /** Mensagem sempre devolvida pela API/painel quando o SMTP falha (revisão
@@ -2534,10 +2542,27 @@ export async function sendProposalByEmail(
 
   const preLockRow = await prisma.proposal.findFirst({
     where: { id, tenantId: TENANT_ID, space, deletedAt: null },
-    select: { status: true },
+    select: { status: true, clientId: true },
   });
   const intendedResend =
     preLockRow?.status === "SENT" || preLockRow?.status === "VIEWED";
+
+  // Resolvidos ANTES da transação (nunca dentro do lock — ver docstring
+  // abaixo sobre manter o trabalho sob lock no mínimo): logo do Space em
+  // destaque, logo do cliente como selo secundário de parceria. Os dois são
+  // `null` graciosamente quando não houver — nenhum bloqueia o envio.
+  const [spaceLogo, clientLogo] = await Promise.all([
+    getSpaceLogo(space),
+    preLockRow?.clientId
+      ? getClientLogoForEmbedding(preLockRow.clientId)
+      : Promise.resolve(null),
+  ]);
+  const spaceLogoUrl = spaceLogo
+    ? `${emailAssetBaseUrl()}/api/marca/${space}/logo`
+    : null;
+  const clientLogoUrl = clientLogo
+    ? `${emailAssetBaseUrl()}/api/public/clientes/${preLockRow?.clientId}/logo`
+    : null;
 
   // Fora da transação de propósito (blocker 6): quando o transporter ainda
   // não está cacheado no processo, isto paga o `verify()` (até
@@ -2661,7 +2686,9 @@ export async function sendProposalByEmail(
       const brandName = isSpaceId(space) ? getSpace(space).name : "LeadForge";
       const { subject, html } = proposalEmail({
         brandName,
+        spaceLogoUrl,
         clientName: dto.clientName ?? null,
+        clientLogoUrl,
         title: dto.title,
         total: dto.total,
         validUntil: dto.validUntil,

@@ -1104,7 +1104,16 @@ describe("runTimerAutoPauseSweep — auto-pausa do cronômetro de Tarefas (nunca
   it("Stop manual concorrente com o sweep finaliza uma única vez e o perdedor vira no-op", async () => {
     const user = await createTestUser();
     const task = await createTestTask();
+    // O fim de jornada é escrito em HH:MM, então ele sempre cai num minuto
+    // cheio. Ancorado em `new Date()` cru, o truncamento comia até 59,9s do
+    // intervalo: quando o relógio estava no fim do minuto, o sweep fechava a
+    // sessão com 0s e, por regra, 0s não gera TaskTimeEntry — o teste quebrava
+    // sozinho ~1 vez a cada 60 (mesmo flake já corrigido no teste do MyFamily).
+    // Ancorar no minuto cheio torna o truncamento inócuo: 60s exatos para o
+    // sweep, e o Stop manual (que fecha no relógio real, não em `now`) fica
+    // com pelo menos 120s. Os dois caminhos sempre geram uma entrada.
     const now = new Date();
+    now.setUTCSeconds(0, 0);
     const boundary = new Date(now.getTime() - 60_000);
     const startedAt = new Date(now.getTime() - 120_000);
     const boundaryHm = `${String(boundary.getUTCHours()).padStart(2, "0")}:${String(boundary.getUTCMinutes()).padStart(2, "0")}`;

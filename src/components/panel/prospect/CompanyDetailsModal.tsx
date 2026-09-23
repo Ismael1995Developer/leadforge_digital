@@ -101,6 +101,26 @@ function Row({
   );
 }
 
+/**
+ * `website` normalizado pra link clicável de verdade. Quase sempre já vem
+ * com protocolo (o worker só aceita `href` iniciado por "http" na maioria
+ * dos caminhos de extração — ver `workers/google-maps-scraper/scraper.py`,
+ * `extract_social_links`/seletor `authority`), mas UM caminho de fallback
+ * (aria-label "Site: dominio.com.br" sem link `<a>` nenhum por perto) pode
+ * gravar só o domínio, sem protocolo. Mesmo tratamento já usado em
+ * `ClienteDetail.tsx` pro `Client.website` — reaproveitado aqui, não
+ * reinventado. Instagram/Facebook/LinkedIn/YouTube e o link do Google Maps
+ * (`mapsUrl`) NÃO precisam disso: o worker só os grava quando já são URL
+ * absoluta (checado por auditoria de código, sem exceção). Nunca inventa
+ * link a partir do NOME da empresa — só normaliza um valor que já existe.
+ */
+export function normalizeWebsiteHref(
+  website: string | null,
+): string | undefined {
+  if (!website) return undefined;
+  return website.startsWith("http") ? website : `https://${website}`;
+}
+
 function buildAddress(c: ScrapeCompanyDetailDTO): string | null {
   const structured = [
     c.street ? `${c.street}${c.number ? `, ${c.number}` : ""}` : null,
@@ -181,7 +201,7 @@ export function CompanyDetailsModal({
           icon={Globe}
           label="Site"
           value={company.website}
-          href={company.website ?? undefined}
+          href={normalizeWebsiteHref(company.website)}
         />
         <Row
           icon={Instagram}

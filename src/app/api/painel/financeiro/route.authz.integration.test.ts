@@ -244,16 +244,16 @@ describe("escopo e IDOR", () => {
     expect(espacosMkt.has("solar")).toBe(false);
   });
 
-  it("espaço sem Financeiro habilitado não abre, nem para o dono", async () => {
-    const user = await usuario({
-      role: "admin",
-      owner: true,
-      spaces: ["myfamily"],
-    });
-    sessao({ id: user.id, role: "admin" });
-    cookieStore.lf_space = "myfamily"; // showFinance: false
-    expect((await listar(get())).status).toBe(403);
-  });
+  // "Espaço sem Financeiro habilitado não abre, nem para o dono" era provado
+  // aqui apontando o cookie para `myfamily`, que tinha `showFinance: false`.
+  // Desde que todo Space operacional passou a dispor dos módulos existentes,
+  // nenhum Space real tem o Financeiro desligado — este teste ficaria sem
+  // fixture e passaria por vacuidade, provando nada.
+  //
+  // O gate NÃO foi removido de `authz.ts`: ele segue recusando, e a prova
+  // migrou para `src/lib/financeiro/authz.showFinance.test.ts`, que exercita a
+  // regra com um SpaceConfig stubado — independente de quais Spaces estejam
+  // configurados com o módulo ligado, que é o que muda com o tempo.
 });
 
 describe("trilha de auditoria", () => {

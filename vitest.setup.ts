@@ -24,15 +24,30 @@
  * dizendo o que fazer, em vez de gravar no lugar errado em silêncio.
  */
 
-import { beforeAll, expect } from "vitest";
+import { afterAll, afterEach, beforeAll, expect } from "vitest";
 import {
   isIntegrationTestPath,
   maskDatabaseUrl,
   resolveTestDatabaseUrl,
 } from "./test/guard-database";
+import {
+  assertNoSmtpGuardAttempts,
+  installSmtpNetworkGuard,
+  neutralizeSmtp,
+} from "./test/guard-smtp";
 
 const { url, blocked } = resolveTestDatabaseUrl(process.env.TEST_DATABASE_URL);
 process.env.DATABASE_URL = url;
+
+// Nenhum teste alcança o SMTP real (ver test/guard-smtp.ts). Antes de qualquer
+// import que instancie o Prisma, que carrega o `.env` com as credenciais.
+neutralizeSmtp(process.env);
+installSmtpNetworkGuard();
+
+// Quem chegou ao limite de saída SMTP sem mock é reprovado — o de cada teste
+// aqui, o dos hooks do arquivo (beforeAll/afterAll) no fim.
+afterEach(() => assertNoSmtpGuardAttempts("Este teste"));
+afterAll(() => assertNoSmtpGuardAttempts("Um hook deste arquivo"));
 
 /**
  * Corte ANTES de qualquer operação, não na primeira query.

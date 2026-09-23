@@ -31,9 +31,13 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-// O e-mail de abertura não é o objeto deste teste, e o SMTP não existe aqui.
-vi.mock("@/lib/email", async (importOriginal) => {
-  const real = await importOriginal<Record<string, unknown>>();
+// O e-mail de abertura não é o objeto deste teste, e o SMTP não existe aqui —
+// um teste jamais pode alcançar um servidor real. O mock é do módulo `sender`
+// (de onde TODOS importam; o índice `@/lib/email` só o reexporta): mockar só o
+// índice deixaria o aviso de abertura, que importa do `sender`, falando com o
+// SMTP de verdade.
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
 });
 
@@ -119,6 +123,12 @@ beforeEach(() => {
 afterEach(async () => {
   const ids = criados.tickets.splice(0);
   if (ids.length) {
+    await prisma.ticketEmailDelivery.deleteMany({
+      where: { ticketId: { in: ids } },
+    });
+    await prisma.notification.deleteMany({
+      where: { entityType: "ticket", entityId: { in: ids } },
+    });
     await prisma.ticketAttachment.deleteMany({
       where: { ticketId: { in: ids } },
     });

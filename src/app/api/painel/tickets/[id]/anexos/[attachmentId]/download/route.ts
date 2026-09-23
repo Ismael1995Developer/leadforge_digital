@@ -16,7 +16,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireTicketsUser } from "@/lib/tickets/scope";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import { getTicketAttachmentForDownload } from "@/lib/tickets/repository";
 import { attachmentHeaders } from "@/lib/tickets/attachment-serving";
@@ -33,7 +33,7 @@ type Params = { params: Promise<{ id: string; attachmentId: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
-    await requireAuth();
+    await requireTicketsUser();
     const { id, attachmentId } = await params;
 
     const anexo = await getTicketAttachmentForDownload(id, attachmentId);

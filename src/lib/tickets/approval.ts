@@ -13,6 +13,7 @@
 import crypto from "crypto";
 import type { Prisma, TicketApprovalSupersededReason } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import type { ApprovalEscalationSnapshot } from "./approval-snapshot";
 
 /**
  * Validade do link. 14 dias: prazo comercial confortável para alguém
@@ -35,7 +36,26 @@ export function hashApprovalToken(token: string): string {
  */
 export async function createApprovalToken(
   tx: Prisma.TransactionClient,
-  input: { ticketId: string; createdById?: string | null; now?: Date },
+  input: {
+    ticketId: string;
+    createdById?: string | null;
+    now?: Date;
+    /**
+     * Para QUEM este link foi emitido, e em que posição (1=principal,
+     * 2=secundário). `undefined`/`null` nos dois é o caso legado: sem
+     * aprovador configurado, o próprio solicitante decide, e não existe
+     * "principal/secundário" a distinguir.
+     */
+    approverEmail?: string | null;
+    approverOrder?: number | null;
+    /**
+     * Os termos do encaminhamento congelados NESTE instante — só para o
+     * principal (`approverOrder = 1`). É o ÚNICO lugar do projeto que escreve
+     * essas colunas, e o faz no INSERT: nenhum `update` as toca, então elas
+     * nunca mudam depois de gravadas.
+     */
+    escalationSnapshot?: Readonly<ApprovalEscalationSnapshot>;
+  },
 ): Promise<string> {
   const token = crypto.randomBytes(32).toString("hex");
   const now = input.now ?? new Date();
@@ -45,6 +65,18 @@ export async function createApprovalToken(
       tokenHash: hashApprovalToken(token),
       expiresAt: new Date(now.getTime() + TTL_MS),
       createdById: input.createdById ?? null,
+      approverEmail: input.approverEmail ?? null,
+      approverOrder: input.approverOrder ?? null,
+      ...(input.escalationSnapshot
+        ? {
+            escalationSnapshotAt: input.escalationSnapshot.takenAt,
+            snapshotResponseHours: input.escalationSnapshot.responseHours,
+            snapshotBusinessHoursOnly:
+              input.escalationSnapshot.businessHoursOnly,
+            snapshotSecondaryEmail: input.escalationSnapshot.secondaryEmail,
+            escalationDueAt: input.escalationSnapshot.dueAt,
+          }
+        : {}),
     },
   });
   return token;
@@ -63,6 +95,7 @@ interface TokenRow {
   expiresAt: Date;
   usedAt: Date | null;
   supersededAt: Date | null;
+  approverEmail: string | null;
 }
 
 const TOKEN_ROW_SELECT = {
@@ -70,6 +103,7 @@ const TOKEN_ROW_SELECT = {
   expiresAt: true,
   usedAt: true,
   supersededAt: true,
+  approverEmail: true,
 } as const;
 
 /**
@@ -86,6 +120,8 @@ function tokenState(row: TokenRow, now: Date): ApprovalTokenState {
 export interface ApprovalTokenLookup {
   state: ApprovalTokenState;
   ticketId: string | null;
+  /** Para QUEM este link foi emitido — vai para `Ticket.decidedByApproverEmail`. */
+  approverEmail: string | null;
 }
 
 /**
@@ -99,8 +135,12 @@ export async function peekApprovalToken(
     where: { tokenHash: hashApprovalToken(token) },
     select: TOKEN_ROW_SELECT,
   });
-  if (!row) return { state: "NOT_FOUND", ticketId: null };
-  return { state: tokenState(row, new Date()), ticketId: row.ticketId };
+  if (!row) return { state: "NOT_FOUND", ticketId: null, approverEmail: null };
+  return {
+    state: tokenState(row, new Date()),
+    ticketId: row.ticketId,
+    approverEmail: row.approverEmail,
+  };
 }
 
 /**
@@ -122,9 +162,10 @@ export async function consumeApprovalToken(
     where: { tokenHash },
     select: TOKEN_ROW_SELECT,
   });
-  if (!row) return { state: "NOT_FOUND", ticketId: null };
+  if (!row) return { state: "NOT_FOUND", ticketId: null, approverEmail: null };
   const state = tokenState(row, now);
-  if (state !== "VALID") return { state, ticketId: row.ticketId };
+  if (state !== "VALID")
+    return { state, ticketId: row.ticketId, approverEmail: row.approverEmail };
 
   // `supersededAt: null` no WHERE fecha a corrida com a superação: se o
   // vínculo com projeto superou o link entre a leitura e esta escrita, o
@@ -142,9 +183,14 @@ export async function consumeApprovalToken(
     return {
       state: fresh ? tokenState(fresh, now) : "NOT_FOUND",
       ticketId: row.ticketId,
+      approverEmail: row.approverEmail,
     };
   }
-  return { state: "VALID", ticketId: row.ticketId };
+  return {
+    state: "VALID",
+    ticketId: row.ticketId,
+    approverEmail: row.approverEmail,
+  };
 }
 
 /**

@@ -98,7 +98,13 @@ export default async function AprovacaoPage({
     <Shell>
       <AprovacaoForm
         token={t}
-        preselect={decisao === "rejeitar" ? "REJECTED" : "APPROVED"}
+        preselect={
+          decisao === "rejeitar"
+            ? "REJECTED"
+            : decisao === "adiar"
+              ? "DEFERRED"
+              : "APPROVED"
+        }
       />
     </Shell>
   );

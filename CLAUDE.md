@@ -58,6 +58,15 @@ Todo dado é escopado por **tenant e espaço** — os dois, não só um.
 - Nunca deixe o espaço cair no padrão por omissão num fluxo público: isso grava
   o registro no espaço errado silenciosamente.
 - Verifique permissão além do escopo: pertencer ao tenant não é autorização.
+  Conta cuja titularidade não é comprovada nunca ganha operação sensível (senha,
+  papel, exclusão, 2FA) por estar autenticada: nega-se.
+- **Escopo desta fase (decisão do proprietário, 2026-09-21): Tickets MyFamily é
+  single-tenant, dono `leadforge`.** Não implemente seletor de tenant, onboarding
+  SaaS nem a adaptação multi-tenant completa dos Tickets; não exija
+  `DEFAULT_TENANT_ID` novo na VPS; não execute inventário de produção nem
+  backfill de vínculos. Vale só para os Tickets — não altere os outros módulos.
+  O que é garantido e onde: `docs/architecture.md` ("Escopo multi-tenant desta
+  fase"); o projeto futuro: `docs/PLANO-EVOLUCAO-SAAS.md`.
 
 ## Gravação crítica: transação e idempotência
 
@@ -94,8 +103,12 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
 
 ## Testes
 
-- Rode a verificação completa antes de considerar a tarefa pronta — via
-  Makefile, nunca só um pedaço dela.
+- **Quando e quanto validar** — testes focados durante o desenvolvimento,
+  validação intermediária, gate completo uma vez antes de commit/push/deploy,
+  repetição de falhas e a trava de SMTP: **`docs/politica-de-validacao.md`**,
+  fonte única. Não repita essas regras em outro lugar.
+- Nenhum teste alcança e-mail real, banco de produção ou serviço externo real;
+  testes de segurança críticos nunca são pulados para ganhar tempo.
 - Lógica pura (cálculo, máquina de estados, mapeamento) tem teste unitário
   Vitest ao lado do arquivo (`*.test.ts`).
 - Teste de integração usa Postgres real e dedicado, não mock: configure
@@ -113,7 +126,10 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
     make check   # prisma generate + prettier + typecheck + lint + testes + build (não commita)
     make ship    # o mesmo; passando tudo, pede a mensagem de commit e envia
 
-- Use sempre o Makefile para verificar e para subir ao GitHub.
+- Use sempre o Makefile para verificar e para subir ao GitHub — uma vez antes
+  de commit relevante, push ou deploy, não a cada correção. Frequência,
+  repetição e dispensa para mudança só de documentação:
+  `docs/politica-de-validacao.md`.
 - Falha em qualquer etapa grava o relatório em `.make-reports/erros.md` e
   **nada é commitado**. Leia o relatório e corrija a causa.
 - O CI da `main` roda `format:check` como passo separado: código desformatado
@@ -141,5 +157,6 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
 - Modelo principal: arquitetura, regra de negócio, trade-offs e edição de
   código.
 
-Operação, comandos e limites do modelo local estão no **`AGENTS.md`** — não
-duplique aqui.
+Qual agente e modelo usar (Claude é o padrão; Codex só a pedido; Haiku, Sonnet
+ou Opus conforme a tarefa) e a operação, comandos e limites do modelo local
+estão no **`AGENTS.md`** — não duplique aqui.

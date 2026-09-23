@@ -25,7 +25,15 @@ export default defineConfig({
     jsx: "automatic",
   },
   test: {
-    exclude: [...configDefaults.exclude, "gateway/**", "e2e/**"],
+    // `*.smtp-real.test.ts` fala com o provedor de verdade: fica fora da suíte
+    // comum e só roda por `npm run test:smtp-real`, com autorização explícita
+    // (ver vitest.smtp-real.config.ts).
+    exclude: [
+      ...configDefaults.exclude,
+      "gateway/**",
+      "e2e/**",
+      "**/*.smtp-real.test.ts",
+    ],
     // Proteção fail-closed contra teste de integração rodando num banco
     // que não é de teste — roda ANTES de qualquer teste, resolve
     // TEST_DATABASE_URL/DATABASE_URL e aborta o processo inteiro se o

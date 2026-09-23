@@ -235,9 +235,10 @@ export function TicketsAprovacaoSettings() {
       {/* Mudar a configuração vale do próximo chamado em diante. Quem espera
           o contrário mexe aqui achando que resolve uma pendência de hoje. */}
       <p className="text-xs text-navy-100/40">
-        A mudança vale para as próximas triagens. Chamados que já estão com o
-        aprovador continuam como estão, e os que já foram liberados não voltam
-        atrás.
+        A mudança vale para as próximas triagens. Cada pedido de aprovação já
+        enviado guarda o prazo e o aprovador secundário com que foi emitido:
+        alterar o prazo, trocar ou remover o secundário não adianta, adia nem
+        redireciona esses pedidos. Os que já foram liberados não voltam atrás.
       </p>
 
       {error && <p className="text-xs text-red-400">{error}</p>}

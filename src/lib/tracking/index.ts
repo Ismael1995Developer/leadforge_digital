@@ -11,6 +11,7 @@ export * from "../analytics";
 // Componentes
 export { GoogleAnalytics } from "./GoogleAnalytics";
 export { MetaPixel } from "./MetaPixel";
+export { UmamiAnalytics } from "./UmamiAnalytics";
 export { MetaVerification } from "./MetaVerification";
 
 // Tracking client-safe (o módulo server-only de envio à Meta CAPI fica em

@@ -37,43 +37,93 @@ export const isValidBrPhone = (v: string) => {
   return d.length === 10 || d.length === 11;
 };
 
+/**
+ * Correção (2026-09-23, auditoria de obrigatoriedades do cadastro de
+ * lead/cliente). Até aqui, `whatsapp`, `personType`, `cpfCnpj` e o
+ * ENDEREÇO inteiro eram obrigatórios pra criar um Client — mesmo pra um
+ * lead recém-chegado, sem negócio, sem proposta, só um nome e um contato.
+ * Isso nunca bateu com o resto do sistema:
+ *
+ * - `prisma/schema.prisma` já documentava `personType`/`cpfCnpj` como
+ *   "opcionais porque clientes antigos ainda não têm isso preenchido" — o
+ *   Zod é quem destoava, não o modelo;
+ * - `clientes/qualification.ts` (o gate real de "pronto pra proposta") já
+ *   diz explicitamente, no próprio cabeçalho: "Endereço fica de fora de
+ *   propósito: hoje nada bloqueia proposta nem contrato por endereço
+ *   faltando" — mas o formulário de cadastro travava a criação por CEP
+ *   faltando, antes mesmo de existir uma proposta;
+ * - `contratos/repository.ts` (`assertClientDataReadyForContract`) exige
+ *   `personType`/`cpfCnpj` só na hora de GERAR O CONTRATO — nunca endereço;
+ * - nenhum caller de `lib/pagamentos` hoje monta `payerAddress` a partir do
+ *   Client (checado por auditoria de código: `cobranca/repository.ts` e
+ *   `sitePackages/checkout.ts` só repassam os campos como sinal antifraude
+ *   OPCIONAL, sempre com `?? null`) — a alegação "boleto exige endereço no
+ *   cadastro" nunca esteve, de fato, conectada a nenhum fluxo ativo.
+ *
+ * **O que mudou:** `whatsapp`, `personType`, `cpfCnpj` e o bloco de endereço
+ * viraram OPCIONAIS aqui. `companyName` continua o único campo realmente
+ * obrigatório pra criar um cadastro — é a identidade mínima de qualquer
+ * lead. **O que NÃO mudou:** o FORMATO de cada campo continua validado
+ * sempre que ele é informado (celular válido, CPF/CNPJ com dígito
+ * verificador certo via `withDocValidation`, CEP com 8+ dígitos, UF com 2
+ * letras) — "cadastro parcial" nunca significa "cadastro com dado errado".
+ * A obrigatoriedade de verdade passa a viver só onde o fluxo de fato precisa
+ * dela: `qualification.ts` antes de gerar proposta, e
+ * `assertClientDataReadyForContract` antes de gerar contrato.
+ */
 const clientObject = z.object({
   companyName: z.string().trim().min(2, "Informe o nome do negócio").max(180),
   contactName: optStr(180),
-  // Obrigatório: usado no envio da cobrança e como sinal antifraude do
-  // Mercado Pago (payer.phone — ver lib/pagamentos).
-  whatsapp: z
-    .string()
-    .trim()
-    .min(1, "Informe o celular")
-    .max(40)
-    .refine(isValidBrPhone, "Celular inválido"),
+  // Não é mais obrigatório pra CRIAR o cadastro — só validado no formato
+  // quando informado. Vira obrigatório em `qualification.ts` (gate de
+  // proposta), que é onde o dado realmente precisa existir.
+  whatsapp: z.preprocess(
+    emptyToUndef,
+    z
+      .string()
+      .trim()
+      .max(40)
+      .refine(isValidBrPhone, "Celular inválido")
+      .optional(),
+  ),
   email: optEmail,
   website: optStr(255),
   instagram: optStr(120),
   facebook: optStr(120),
+  linkedin: optStr(255),
+  googleBusinessProfile: optStr(500),
   segment: optStr(120),
   status: z.preprocess(
     emptyToUndef,
     z.enum(["LEAD", "NEGOTIATION", "ACTIVE", "PAUSED", "CANCELLED"]).optional(),
   ),
-  // Obrigatórios: usados no Gerador de Contrato (cabeçalho CONTRATANTE) e,
-  // principalmente, na Cobrança — o Mercado Pago recusa o Pix/boleto quando o
-  // documento do pagador está ausente ou inválido (ver lib/pagamentos). Sem
-  // isso obrigatório no cadastro, um CNPJ digitado errado só quebrava na hora
-  // de cobrar o cliente, tarde demais pra corrigir.
-  personType: z.enum(["PF", "PJ"], { error: "Selecione o tipo de pessoa" }),
-  cpfCnpj: z.string().trim().min(1, "Informe o CPF/CNPJ").max(20),
-  // Endereço — obrigatório pelo mesmo motivo (boleto exige; Pix/cartão usam
-  // como sinal antifraude via shipment.address). Nomes em inglês pra reuso
-  // direto em CreatePaymentInput.payerAddress.
-  zipCode: z.string().trim().min(8, "Informe um CEP válido").max(12),
-  streetName: z.string().trim().min(1, "Informe o endereço").max(200),
-  streetNumber: z.string().trim().min(1, "Informe o número").max(20),
+  // Não são mais obrigatórios pra CRIAR o cadastro (ver o comentário acima
+  // do objeto). Continuam validados em PAR e no FORMATO certo quando
+  // qualquer um dos dois é informado — `withDocValidation`, abaixo,
+  // inalterado. Tornam-se exigidos de fato em `qualification.ts` (proposta)
+  // e `assertClientDataReadyForContract` (contrato).
+  personType: z.preprocess(
+    emptyToUndef,
+    z.enum(["PF", "PJ"], { error: "Selecione o tipo de pessoa" }).optional(),
+  ),
+  cpfCnpj: optStr(20),
+  // Endereço — não é mais obrigatório pra CRIAR o cadastro. Nenhum fluxo
+  // ativo hoje bloqueia por endereço faltando (ver o comentário acima do
+  // objeto); o campo existe pra quando alguém tiver o dado, não pra travar
+  // quem ainda não tem. Formato continua validado quando informado.
+  zipCode: z.preprocess(
+    emptyToUndef,
+    z.string().trim().min(8, "CEP inválido").max(12).optional(),
+  ),
+  streetName: optStr(200),
+  streetNumber: optStr(20),
   complement: optStr(120),
-  neighborhood: z.string().trim().min(1, "Informe o bairro").max(120),
-  city: z.string().trim().min(1, "Informe a cidade").max(120),
-  state: z.string().trim().length(2, "UF inválida"),
+  neighborhood: optStr(120),
+  city: optStr(120),
+  state: z.preprocess(
+    emptyToUndef,
+    z.string().trim().length(2, "UF inválida").optional(),
+  ),
   startDate: optDate,
   notes: optStr(5000),
   strategic: z.boolean().optional(),

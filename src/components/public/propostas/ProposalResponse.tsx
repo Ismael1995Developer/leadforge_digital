@@ -41,11 +41,13 @@ export function ProposalResponse({
   company,
   token,
   strategicClients,
+  clientLogoUrl,
 }: {
   proposal: ProposalDTO;
   company: CompanyInfoDTO;
   token: string;
   strategicClients?: StrategicClient[];
+  clientLogoUrl?: string | null;
 }) {
   const v2Plan =
     proposal.billingPlanVersion === 2
@@ -193,6 +195,7 @@ export function ProposalResponse({
         proposal={proposal}
         company={company}
         strategicClients={strategicClients}
+        clientLogoUrl={clientLogoUrl}
       />
 
       {showButtons && (

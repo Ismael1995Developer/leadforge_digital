@@ -1080,3 +1080,199 @@ export async function reapStaleScrapeJobs(graceSeconds = 60): Promise<number> {
   }
   return rows.length;
 }
+
+// ---------------------------------------------------------------------------
+// Histórico de pesquisas (painel) — listar, arquivar, restaurar.
+//
+// Só ARQUIVAMENTO (soft delete via `deletedAt`, já existente no schema
+// desde sempre — nunca usado por nenhuma rota até agora). Exclusão FÍSICA
+// nunca foi implementada aqui, de propósito, depois de auditar os
+// relacionamentos:
+//
+//   - `ProspectCompany.searchId` é opcional com `onDelete: SetNull` — uma
+//     empresa (e o Client/Deal que ela gerou no CRM, se convertida) NUNCA
+//     desaparece com a pesquisa, mesmo numa exclusão física hipotética.
+//   - `ProspectScrapeJob.searchId` é OBRIGATÓRIO (`String`, não `String?`) e
+//     SEM `onDelete` — apagar a `ProspectSearch` fisicamente enquanto
+//     existir qualquer `ProspectScrapeJob` apontando pra ela quebra a FK no
+//     Postgres (erro técnico de banco, não uma mensagem de negócio) ou
+//     exige apagar o job junto, destruindo o histórico de execução
+//     (tentativas, erros, eventos) sem nenhuma regra de retenção definida
+//     em lugar nenhum do projeto que autorize isso.
+//
+// Sem uma política de retenção documentada, a decisão certa é a mais
+// conservadora: arquivar (reversível, nada é perdido) e não decidir
+// silenciosamente uma exclusão física que o esquema atual nem suporta com
+// segurança. Ver o relatório desta auditoria para a decisão pendente.
+// ---------------------------------------------------------------------------
+
+/** Status de `ProspectScrapeJob` que ainda podem rodar/já estão rodando —
+ *  mesmo critério que `IN_FLIGHT` usa no painel (GoogleMapsProspectingView). */
+const ACTIVE_JOB_STATUSES = ["AGENDADO", "PROCESSANDO"] as const;
+
+export interface ProspectSearchListItemDTO {
+  id: string;
+  name: string;
+  keyword: string | null;
+  city: string | null;
+  state: string | null;
+  segment: string | null;
+  category: string | null;
+  source: string;
+  lastRunAt: string | null;
+  lastRunCount: number;
+  createdAt: string;
+  /** `null` = ativa. Presente = arquivada nesta data. */
+  archivedAt: string | null;
+  /** Total de empresas coletadas por esta pesquisa (mesmo já arquivada —
+   *  arquivar nunca esconde nem desvincula o que já foi coletado). */
+  companiesCount: number;
+  /** Jobs AGENDADO/PROCESSANDO agora — > 0 impede arquivar. */
+  activeJobCount: number;
+}
+
+function toSearchListItemDTO(
+  search: {
+    id: string;
+    name: string;
+    keyword: string | null;
+    city: string | null;
+    state: string | null;
+    segment: string | null;
+    category: string | null;
+    source: string;
+    lastRunAt: Date | null;
+    lastRunCount: number;
+    createdAt: Date;
+    deletedAt: Date | null;
+    _count: { companies: number };
+  },
+  activeJobCount: number,
+): ProspectSearchListItemDTO {
+  return {
+    id: search.id,
+    name: search.name,
+    keyword: search.keyword,
+    city: search.city,
+    state: search.state,
+    segment: search.segment,
+    category: search.category,
+    source: search.source,
+    lastRunAt: search.lastRunAt ? search.lastRunAt.toISOString() : null,
+    lastRunCount: search.lastRunCount,
+    createdAt: search.createdAt.toISOString(),
+    archivedAt: search.deletedAt ? search.deletedAt.toISOString() : null,
+    companiesCount: search._count.companies,
+    activeJobCount,
+  };
+}
+
+/**
+ * Lista as pesquisas do espaço ativo — por padrão só as ATIVAS
+ * (`deletedAt: null`); `includeArchived` também traz as arquivadas, mais
+ * antigas por último (a UI usa isso pra uma aba "Arquivadas" separada).
+ */
+export async function listProspectSearches(
+  filters: { includeArchived?: boolean } = {},
+): Promise<ProspectSearchListItemDTO[]> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+
+  const searches = await prisma.prospectSearch.findMany({
+    where: {
+      tenantId,
+      space,
+      ...(filters.includeArchived ? {} : { deletedAt: null }),
+    },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    include: { _count: { select: { companies: true } } },
+  });
+  if (searches.length === 0) return [];
+
+  // Uma consulta agregada pra todos os jobs ativos das pesquisas listadas —
+  // nunca N consultas (uma por pesquisa) numa lista de até 100 linhas.
+  const activeCounts = await prisma.prospectScrapeJob.groupBy({
+    by: ["searchId"],
+    where: {
+      searchId: { in: searches.map((s) => s.id) },
+      status: { in: [...ACTIVE_JOB_STATUSES] },
+    },
+    _count: { _all: true },
+  });
+  const activeBySearch = new Map(
+    activeCounts.map((c) => [c.searchId, c._count._all]),
+  );
+
+  return searches.map((s) =>
+    toSearchListItemDTO(s, activeBySearch.get(s.id) ?? 0),
+  );
+}
+
+/**
+ * Arquiva uma pesquisa (soft delete) — recusa com `ConflictError` (409) se
+ * houver job AGENDADO/PROCESSANDO vinculado, pra nunca arquivar uma busca
+ * que ainda está rodando de verdade (ver o cabeçalho da seção). Idempotente:
+ * arquivar uma pesquisa já arquivada apenas devolve o estado atual, sem
+ * tocar `deletedAt` de novo.
+ */
+export async function archiveProspectSearch(
+  id: string,
+): Promise<ProspectSearchListItemDTO> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+
+  const search = await prisma.prospectSearch.findFirst({
+    where: { id, tenantId, space },
+    include: { _count: { select: { companies: true } } },
+  });
+  if (!search) throw new NotFoundError("Pesquisa não encontrada.");
+
+  if (search.deletedAt) {
+    return toSearchListItemDTO(search, 0);
+  }
+
+  const activeJobs = await prisma.prospectScrapeJob.count({
+    where: { searchId: id, status: { in: [...ACTIVE_JOB_STATUSES] } },
+  });
+  if (activeJobs > 0) {
+    throw new ConflictError(
+      "Esta pesquisa tem uma busca em andamento. Aguarde concluir ou cancele antes de arquivar.",
+    );
+  }
+
+  const updated = await prisma.prospectSearch.update({
+    where: { id },
+    data: { deletedAt: new Date() },
+    include: { _count: { select: { companies: true } } },
+  });
+  return toSearchListItemDTO(updated, 0);
+}
+
+/** Restaura (desarquiva) uma pesquisa — só limpa `deletedAt`. Idempotente. */
+export async function restoreProspectSearch(
+  id: string,
+): Promise<ProspectSearchListItemDTO> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+
+  const search = await prisma.prospectSearch.findFirst({
+    where: { id, tenantId, space },
+    include: { _count: { select: { companies: true } } },
+  });
+  if (!search) throw new NotFoundError("Pesquisa não encontrada.");
+
+  if (!search.deletedAt) {
+    return toSearchListItemDTO(search, 0);
+  }
+
+  const updated = await prisma.prospectSearch.update({
+    where: { id },
+    data: { deletedAt: null },
+    include: { _count: { select: { companies: true } } },
+  });
+  const activeJobs = await prisma.prospectScrapeJob.count({
+    where: { searchId: id, status: { in: [...ACTIVE_JOB_STATUSES] } },
+  });
+  return toSearchListItemDTO(updated, activeJobs);
+}

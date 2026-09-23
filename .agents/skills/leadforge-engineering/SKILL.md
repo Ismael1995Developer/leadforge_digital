@@ -9,8 +9,9 @@ description: Aplicar em toda tarefa de desenvolvimento, correção, refatoraçã
 
 1. Localizar a raiz do repositório e ler as instruções aplicáveis ao caminho.
    Usar `CLAUDE.md` para regras permanentes, `docs/engineering-workflow.md`
-   para etapas e `AGENTS.md` para ferramentas e limites do Ollama. Não copiar
-   essas regras para novos documentos nem reler conteúdo já disponível na sessão.
+   para etapas, `docs/politica-de-validacao.md` para quando e quanto validar e
+   `AGENTS.md` para agente/modelo e limites do Ollama. Não copiar essas regras
+   para novos documentos nem reler conteúdo já disponível na sessão.
 2. Consultar em `docs/architecture.md` apenas as seções do domínio afetado.
    Confirmar no código: o mapa não comprova a implementação atual.
 3. Verificar `git status --short`, inclusive arquivos não rastreados. Preservar
@@ -68,15 +69,11 @@ description: Aplicar em toda tarefa de desenvolvimento, correção, refatoraçã
 
 1. Seguir as etapas do processo oficial, respeitando o escopo já autorizado.
    Implementar uma mudança coerente por vez, preservando contratos e dados.
-2. Antes de `make check` ou testes de integração, conferir `vitest.setup.ts` e
-   `test/guard-database.ts`: exigir `TEST_DATABASE_URL` para banco dedicado
-   `_test`/`_ci`, nunca presumir que o banco de desenvolvimento é descartável.
-   Se faltar esse ambiente, concluir verificações seguras e relatar a pendência,
-   sem executar suítes destrutivas ou contornar o guard.
-   Executar as verificações pertinentes e o `make check` exigido pelo projeto
-   quando os pré-requisitos estiverem atendidos. Inspecionar seus efeitos:
-   o formatador pode alterar outros arquivos.
-   Nunca usar `make` sem alvo para validar: o alvo padrão é `ship`.
+2. Validar pelo nível que a mudança exige em `docs/politica-de-validacao.md`:
+   testes focados durante o trabalho, validação intermediária quando couber e o
+   gate completo uma vez, antes de commit relevante/push/deploy — com o
+   ambiente de teste e a trava de SMTP comprovados antes de suíte ampla. Após
+   um gate, inspecionar seus efeitos: o formatador pode alterar outros arquivos.
 3. Revisar diff e arquivos novos. Preferir `make agent-review` para recortes
    com timeout e cache, ou usar `local_git_review` nos limites reais
    documentados; complementar a revisão de material omitido/truncado.

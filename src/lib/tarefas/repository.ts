@@ -174,6 +174,56 @@ async function attachDealTitles(
 }
 
 /**
+ * Resolve `projectPlanStageCode`/`projectPlanStageLabel` em lote (Rodada 2 —
+ * Tasks orientadas às etapas do Projeto). Mesmo formato de
+ * `attachDealTitles`/`attachTicketCodes`: `Task.projectPlanStageId` é
+ * soft-FK (sem `@relation`), escopado por tenant/space por defesa em
+ * profundidade — o mesmo motivo de sempre, mesmo sendo praticamente
+ * impossível um `projectPlanStageId` de outro tenant chegar aqui.
+ *
+ * `code` é o que decide comportamento (metadata de
+ * `lib/planejamentos/stages.ts`); `label` é só exibição, porque é editável
+ * por projeto — nunca decide nada sozinho.
+ */
+async function attachProjectPlanStageInfo(
+  tasks: TaskDTO[],
+  tenantId: string,
+  space: string,
+): Promise<TaskDTO[]> {
+  const stageIds = [
+    ...new Set(tasks.map((t) => t.projectPlanStageId).filter(Boolean)),
+  ] as string[];
+  // Diferente das irmãs acima (attachDealTitles/attachTicketCodes): mesmo
+  // sem NENHUM stageId no lote, ainda passa pelo .map() — nunca sai cedo
+  // devolvendo `tasks` intocado. `projectPlanStageCode` é campo de DECISÃO
+  // (Rodada 2, §1), não só exibição — sair sem normalizar deixaria o campo
+  // como `undefined` em vez de `null`, e qualquer `=== null` explícito (em
+  // vez do `Boolean(...)`/`??` de sempre) quebraria em silêncio.
+  if (stageIds.length === 0) {
+    return tasks.map((t) => ({
+      ...t,
+      projectPlanStageCode: null,
+      projectPlanStageLabel: null,
+    }));
+  }
+  const stages = await prisma.projectPlanStage.findMany({
+    where: { id: { in: stageIds }, tenantId, space, deletedAt: null },
+    select: { id: true, code: true, label: true },
+  });
+  const stageById = new Map(stages.map((s) => [s.id, s]));
+  return tasks.map((t) => {
+    const stage = t.projectPlanStageId
+      ? stageById.get(t.projectPlanStageId)
+      : undefined;
+    return {
+      ...t,
+      projectPlanStageCode: stage?.code ?? null,
+      projectPlanStageLabel: stage?.label ?? null,
+    };
+  });
+}
+
+/**
  * Resolve `ticketCode` em lote — `Task.ticketId` é soft-FK (sem `@relation`,
  * por decisão explícita do schema, igual a `contractId`/`proposalId`), então
  * NUNCA pode vir de um `include`. Mesmo formato de `attachDealTitles`,
@@ -505,10 +555,14 @@ export async function getBoard(
     space.board.columns.map((c) => [c.status, [] as TaskDTO[]]),
   ) as TaskBoard;
   // Só agrupa em colunas conhecidas do espaço (status fora do board é ignorado).
-  const enriched = await attachTicketCodes(
-    await attachDealTitles(
-      await attachContactNames(
-        await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
+  const enriched = await attachProjectPlanStageInfo(
+    await attachTicketCodes(
+      await attachDealTitles(
+        await attachContactNames(
+          await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
+        ),
+        tenantId,
+        space.id,
       ),
       tenantId,
       space.id,
@@ -531,10 +585,14 @@ export async function getTask(
     include: includeClient,
   });
   if (!t) return null;
-  const [enriched] = await attachTicketCodes(
-    await attachDealTitles(
-      await attachContactNames(
-        await attachRoleAndDependencyInfo([toTaskDTO(t)], getSpace(space)),
+  const [enriched] = await attachProjectPlanStageInfo(
+    await attachTicketCodes(
+      await attachDealTitles(
+        await attachContactNames(
+          await attachRoleAndDependencyInfo([toTaskDTO(t)], getSpace(space)),
+        ),
+        tenantId,
+        space,
       ),
       tenantId,
       space,

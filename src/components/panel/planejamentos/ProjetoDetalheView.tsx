@@ -444,35 +444,48 @@ export function ProjetoDetalheView({
         {tab === "relatorios" && <ProjetoRelatoriosTab detail={detail} />}
       </div>
 
-      {newTask && (
-        <Modal
-          title={`Nova tarefa — ${newTask.stageLabel}`}
-          onClose={() => setNewTask(null)}
-        >
-          <TarefaForm
-            defaultStatus={space.board.defaultStatus}
-            statusOptions={space.board.columns}
-            showClients={space.showClients}
-            showAssignee={space.showAssignee}
-            showTaskCategoryFields={space.showTaskCategoryFields}
-            showTaskDateShortcuts={space.showTaskDateShortcuts}
-            currentUserId={currentUserId}
-            currentUserName={currentUserName}
-            space={space.id}
-            doneStatuses={space.board.doneStatuses}
-            projectPlanId={p.id}
-            projectPlanName={p.name}
-            projectPlanStageId={newTask.stageId ?? undefined}
-            isAdmin={isAdmin}
-            accent={space.accent}
-            onCancel={() => setNewTask(null)}
-            onSuccess={() => {
-              setNewTask(null);
-              load();
-            }}
-          />
-        </Modal>
-      )}
+      {newTask &&
+        (() => {
+          // Etapa real (com `code`) resolvida de `detail.stages` — a mesma
+          // fonte que `ProjetoTarefasTab` já usa pra listar/agrupar. `null`
+          // no grupo "Sem etapa" (cai no formulário sem contexto de fase,
+          // como uma Task avulsa — Rodada 2 §1: sem `projectPlanStageId`,
+          // sem comportamento contextual).
+          const stage = newTask.stageId
+            ? detail.stages.find((s) => s.id === newTask.stageId)
+            : undefined;
+          return (
+            <Modal
+              title={`Nova tarefa — ${newTask.stageLabel}`}
+              onClose={() => setNewTask(null)}
+            >
+              <TarefaForm
+                defaultStatus={space.board.defaultStatus}
+                statusOptions={space.board.columns}
+                showClients={space.showClients}
+                showAssignee={space.showAssignee}
+                showTaskCategoryFields={space.showTaskCategoryFields}
+                showTaskDateShortcuts={space.showTaskDateShortcuts}
+                currentUserId={currentUserId}
+                currentUserName={currentUserName}
+                space={space.id}
+                doneStatuses={space.board.doneStatuses}
+                projectPlanId={p.id}
+                projectPlanName={p.name}
+                projectPlanStageId={newTask.stageId ?? undefined}
+                projectPlanStageCode={stage?.code}
+                projectPlanStageLabel={stage?.label}
+                isAdmin={isAdmin}
+                accent={space.accent}
+                onCancel={() => setNewTask(null)}
+                onSuccess={() => {
+                  setNewTask(null);
+                  load();
+                }}
+              />
+            </Modal>
+          );
+        })()}
     </PanelPage>
   );
 }

@@ -10,9 +10,12 @@
 import { describe, expect, it } from "vitest";
 import {
   PROJECT_PLAN_STAGE_TEMPLATE,
+  PROJECT_PLAN_STAGE_FIELD_META,
+  PROJECT_PLAN_STAGE_VISUAL,
   buildDefaultStages,
   validatePlanningMinutes,
 } from "./stages";
+import type { ProjectPlanStageCode } from "@prisma/client";
 
 const SETTINGS = {
   planningDefaultMinutes: 120,
@@ -110,6 +113,94 @@ describe("buildDefaultStages", () => {
       buildDefaultStages(settings).find((s) => s.code === "PLANNING")
         ?.estimatedMinutes,
     ).toBe(300); // projeto NOVO já usa o valor novo
+  });
+});
+
+// Rodada 2 — Tasks orientadas às etapas do Projeto (§10, itens 1-8).
+describe("PROJECT_PLAN_STAGE_FIELD_META", () => {
+  const EXPECTED: Record<
+    ProjectPlanStageCode,
+    { descriptionLabel: string; outcomeLabel: string }
+  > = {
+    BACKLOG: {
+      descriptionLabel: "Levantamento / ideia",
+      outcomeLabel: "Conclusões do levantamento",
+    },
+    PLANNING: {
+      descriptionLabel: "Objetivo técnico",
+      outcomeLabel: "Plano / decisão técnica",
+    },
+    DEVELOPMENT: {
+      descriptionLabel: "Tarefa de desenvolvimento",
+      outcomeLabel: "Notas de implementação",
+    },
+    QA: {
+      descriptionLabel: "Cenário / objetivo do teste",
+      outcomeLabel: "Resultado / evidências do teste",
+    },
+    BETA: {
+      descriptionLabel: "Objetivo da homologação",
+      outcomeLabel: "Feedback / resultado do beta",
+    },
+    WARRANTY: {
+      descriptionLabel: "Ocorrência / acompanhamento",
+      outcomeLabel: "Solução / resultado",
+    },
+    CLOSING: {
+      descriptionLabel: "Atividade de encerramento",
+      outcomeLabel: "Registro de encerramento",
+    },
+  };
+
+  for (const code of Object.keys(EXPECTED) as ProjectPlanStageCode[]) {
+    it(`${code} usa os labels definidos no briefing`, () => {
+      expect(PROJECT_PLAN_STAGE_FIELD_META[code].descriptionLabel).toBe(
+        EXPECTED[code].descriptionLabel,
+      );
+      expect(PROJECT_PLAN_STAGE_FIELD_META[code].outcomeLabel).toBe(
+        EXPECTED[code].outcomeLabel,
+      );
+    });
+  }
+
+  it("helper de cada campo nunca é string vazia — sempre há texto de apoio", () => {
+    for (const code of PROJECT_PLAN_STAGE_TEMPLATE.map((s) => s.code)) {
+      const meta = PROJECT_PLAN_STAGE_FIELD_META[code];
+      expect(meta.descriptionHelper.length).toBeGreaterThan(0);
+      expect(meta.outcomeHelper.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("chaveado só pelo code — as 7 chaves são exatamente os codes do template, não labels", () => {
+    const templateCodes = new Set(
+      PROJECT_PLAN_STAGE_TEMPLATE.map((s) => s.code),
+    );
+    const metaCodes = Object.keys(PROJECT_PLAN_STAGE_FIELD_META);
+    expect(new Set(metaCodes)).toEqual(templateCodes);
+    // Nenhuma chave é um LABEL (ex.: "Beta / Homologação") — só o code puro.
+    for (const key of metaCodes) {
+      expect(key).toMatch(/^[A-Z_]+$/);
+    }
+  });
+});
+
+describe("PROJECT_PLAN_STAGE_VISUAL", () => {
+  it("as 7 etapas têm faixa e badge definidos, todos distintos entre si", () => {
+    const codes = PROJECT_PLAN_STAGE_TEMPLATE.map((s) => s.code);
+    const rails = codes.map((c) => PROJECT_PLAN_STAGE_VISUAL[c].railClassName);
+    const badges = codes.map(
+      (c) => PROJECT_PLAN_STAGE_VISUAL[c].badgeClassName,
+    );
+    expect(new Set(rails).size).toBe(codes.length);
+    expect(new Set(badges).size).toBe(codes.length);
+  });
+
+  it("nenhuma etapa usa violeta — é a cor reservada pro indicador 'Task de projeto' no card", () => {
+    for (const code of PROJECT_PLAN_STAGE_TEMPLATE.map((s) => s.code)) {
+      const visual = PROJECT_PLAN_STAGE_VISUAL[code];
+      expect(visual.railClassName).not.toMatch(/violet/);
+      expect(visual.badgeClassName).not.toMatch(/violet/);
+    }
   });
 });
 

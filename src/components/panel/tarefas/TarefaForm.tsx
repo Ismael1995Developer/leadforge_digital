@@ -30,6 +30,11 @@ import {
   DateShortcuts,
   TASK_DATE_PRESETS,
 } from "@/components/ui/DateShortcuts";
+import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
+import {
+  PROJECT_PLAN_STAGE_FIELD_META,
+  PROJECT_PLAN_STAGE_VISUAL,
+} from "@/lib/planejamentos/stages";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
@@ -51,6 +56,7 @@ import {
   type TaskType,
   type TaskCategory,
   type TaskWorkContext,
+  type ProjectPlanStageCode,
 } from "@/lib/tarefas/types";
 import { DEPARTAMENTOS, DEPARTAMENTO_LABELS } from "@/lib/vinculos/types";
 import { EXECUTOR_META } from "./executors";
@@ -187,6 +193,14 @@ interface TarefaFormProps {
   /** Etapa do projeto (área Projetos) — só na CRIAÇÃO e só com
    *  `projectPlanId`; o backend valida que a etapa é desse projeto. */
   projectPlanStageId?: string;
+  /** `code`/label ATUAL da etapa acima (Rodada 2) — só quem cria já sabe
+   *  (`ProjetoDetalheView` resolve de `detail.stages`, que tem o code de
+   *  verdade). Na EDIÇÃO isto nunca é necessário: `initial.projectPlanStageCode`/
+   *  `projectPlanStageLabel` já vêm resolvidos pelo backend
+   *  (`attachProjectPlanStageInfo`), qualquer que seja a origem do edit
+   *  (Kanban direto ou `?taskId=` a partir da aba Tarefas do projeto). */
+  projectPlanStageCode?: ProjectPlanStageCode;
+  projectPlanStageLabel?: string;
   /** Só admin pode lançar hora de terceiro no modal "Lançar horas". */
   isAdmin?: boolean;
   /** Cor de destaque do espaço (botões do modal de modelo de checklist). */
@@ -235,6 +249,8 @@ export function TarefaForm({
   projectPlanId,
   projectPlanName,
   projectPlanStageId,
+  projectPlanStageCode,
+  projectPlanStageLabel,
   isAdmin = false,
   accent = DEFAULT_ACCENT,
   onSuccess,
@@ -250,6 +266,24 @@ export function TarefaForm({
     initial && doneStatuses?.includes(initial.status),
   );
   const isLocked = space === "myfamily" && isConcluded;
+
+  // Contexto de projeto (Rodada 2 — Tasks orientadas às etapas do Projeto).
+  // EDIÇÃO: vem sempre de `initial` (já resolvido pelo backend, qualquer que
+  // seja a origem do edit). CRIAÇÃO: vem das props que `ProjetoDetalheView`
+  // passa (`initial` é undefined ali, então o `??` cai pras props sem
+  // precisar de `isEdit` explícito). Task avulsa: os quatro ficam `null`, e
+  // todo comportamento abaixo cai no padrão de sempre.
+  const effectiveProjectPlanId =
+    initial?.projectPlanId ?? projectPlanId ?? null;
+  const effectiveStageCode =
+    initial?.projectPlanStageCode ?? projectPlanStageCode ?? null;
+  const effectiveStageLabel =
+    initial?.projectPlanStageLabel ?? projectPlanStageLabel ?? null;
+  const effectiveProjectName = initial?.projectName ?? projectPlanName ?? null;
+  const stageFieldMeta = effectiveStageCode
+    ? PROJECT_PLAN_STAGE_FIELD_META[effectiveStageCode]
+    : null;
+
   const [concluding, setConcluding] = useState(false);
   // C2.2: tarefa criada numa etapa do projeto nasce obrigatória para
   // concluir a etapa (desmarcável = tarefa auxiliar). O backend só grava
@@ -748,15 +782,55 @@ export function TarefaForm({
           )}
         </div>
 
+        {/* Contexto do projeto (Rodada 2, §4) — só leitura, herdado do
+         *  ProjectPlan. Cliente fica de fora de propósito: ProjectPlan ainda
+         *  não tem `clientId` (Rodada 3); mostrar um select de cliente
+         *  "herdado" aqui prometeria um vínculo que não existe hoje. Aparece
+         *  em QUALQUER Space (inclusive MyFamily — onde o ProjectPlan de
+         *  verdade existe): é contexto de projeto, não o bloco simplificado
+         *  de MyFamily (nextAction/outcome), que continua regido à parte. */}
+        {effectiveProjectPlanId && (
+          <div className="rounded-xl border border-violet-400/20 bg-violet-500/5 p-3">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-navy-100/40">
+                  Projeto
+                </p>
+                <p className="text-sm text-white">
+                  {effectiveProjectName ?? "Planejamento vinculado"}
+                </p>
+              </div>
+              {effectiveStageLabel && (
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-navy-100/40">
+                    Etapa
+                  </p>
+                  <span
+                    className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                      effectiveStageCode
+                        ? PROJECT_PLAN_STAGE_VISUAL[effectiveStageCode]
+                            .badgeClassName
+                        : "bg-white/5 text-navy-100/70"
+                    }`}
+                  >
+                    {effectiveStageLabel}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         <div>
           <label className={labelCls} htmlFor="description">
-            Descrição
+            {stageFieldMeta?.descriptionLabel ?? "Descrição"}
           </label>
-          <textarea
+          <AutoResizeTextarea
             id="description"
-            rows={2}
-            className={`${inputCls} resize-none`}
-            placeholder="Detalhes da tarefa..."
+            className={inputCls}
+            placeholder={
+              stageFieldMeta?.descriptionHelper ?? "Detalhes da tarefa..."
+            }
             {...register("description")}
           />
         </div>
@@ -820,30 +894,26 @@ export function TarefaForm({
           {/* MyFamily: campo "Projeto" retirado da experiência (simplificação
            *  do formulário) — a vinculação com ProjectPlan continua existindo
            *  por baixo (projectPlanId/ProjectPlan.name), só não aparece como
-           *  input aqui. Outros Spaces mantêm o campo. */}
-          {space !== "myfamily" && (
+           *  input aqui. Outros Spaces mantêm o campo — MAS só pra Task SEM
+           *  vínculo real de projeto: com `effectiveProjectPlanId`, o nome já
+           *  aparece (só leitura, autoritativo) no bloco de contexto acima
+           *  (§4); duplicar aqui como texto livre editável deixaria dois
+           *  "Projeto" na tela e prometeria uma edição que não existe — o
+           *  campo digitado seria sempre ignorado (o backend deriva de
+           *  ProjectPlan.name). Continua existindo pro agrupamento leve
+           *  usado noutros domínios (ex.: `showProjects` do espaço solar),
+           *  que não tem ProjectPlan nenhum por trás. */}
+          {space !== "myfamily" && !effectiveProjectPlanId && (
             <div>
               <label className={labelCls} htmlFor="projectName">
                 Projeto
               </label>
-              {!isEdit && projectPlanId ? (
-                // Vinculada a um ProjectPlan existente — o nome vem sempre de
-                // ProjectPlan.name (backend deriva de novo, nunca confia no
-                // que fosse digitado aqui), então nem faz sentido editar.
-                <p
-                  id="projectName"
-                  className={`${inputCls} flex items-center text-navy-100/70`}
-                >
-                  {projectPlanName ?? "Planejamento vinculado"}
-                </p>
-              ) : (
-                <input
-                  id="projectName"
-                  className={inputCls}
-                  placeholder="Ex.: Site institucional"
-                  {...register("projectName")}
-                />
-              )}
+              <input
+                id="projectName"
+                className={inputCls}
+                placeholder="Ex.: Site institucional"
+                {...register("projectName")}
+              />
             </div>
           )}
         </div>
@@ -1152,16 +1222,26 @@ export function TarefaForm({
           </div>
         )}
 
-        {space !== "myfamily" && (
+        {/* MyFamily simplifica o formulário pra tarefa AVULSA (decisão
+         *  original — ver comentário acima, em "Próxima ação"/"Quando"), mas
+         *  Task de PROJETO precisa deste campo: é onde QA registra resultado
+         *  de teste, Beta registra feedback do cliente, Garantia registra a
+         *  solução — o próprio propósito da Rodada 2. Sem esta exceção, os
+         *  helpers de `stageFieldMeta` acima nunca apareceriam pra ninguém:
+         *  hoje 100% dos ProjectPlan reais são do MyFamily. */}
+        {(space !== "myfamily" || effectiveProjectPlanId) && (
           <div>
             <label className={labelCls} htmlFor="outcome">
-              Resultado / observações da atividade
+              {stageFieldMeta?.outcomeLabel ??
+                "Resultado / observações da atividade"}
             </label>
-            <textarea
+            <AutoResizeTextarea
               id="outcome"
-              rows={2}
-              className={`${inputCls} resize-none`}
-              placeholder="Ex.: cliente pediu retorno na próxima semana..."
+              className={inputCls}
+              placeholder={
+                stageFieldMeta?.outcomeHelper ??
+                "Ex.: cliente pediu retorno na próxima semana..."
+              }
               {...register("outcome")}
             />
           </div>

@@ -28,6 +28,7 @@ import {
 } from "@/lib/tarefas/board-filters";
 import { EXECUTOR_META } from "./executors";
 import type { SpaceId } from "@/lib/spaces/config";
+import { PROJECT_PLAN_STAGE_VISUAL } from "@/lib/planejamentos/stages";
 
 const PRIORITY_STYLES: Record<Priority, string> = {
   LOW: "bg-navy-100/10 text-navy-100/60",
@@ -81,7 +82,17 @@ export function TarefaCard({
   // Destaque de cor (§11) = a PRIMEIRA etiqueta selecionada, só como faixa
   // lateral fina — nunca pinta o card inteiro, nunca substitui o aviso de
   // atraso/vencimento acima (overdue/dueSoon continuam donos da borda toda).
-  const accentColor = task.tags[0] ? tagColors[task.tags[0]] : undefined;
+  // SÓ pra Task avulsa: Task de projeto usa a faixa pra fase (ver abaixo) —
+  // as duas nunca disputam o mesmo pixel (Rodada 2, §5).
+  const accentColor =
+    !task.projectPlanId && task.tags[0] ? tagColors[task.tags[0]] : undefined;
+  // Task de projeto SEM etapa classificada ainda ("Sem etapa" em
+  // ProjetoTarefasTab) não tem cor de fase pra mostrar — sem fallback pra
+  // etiqueta: a precedência é por TIPO de Task (projeto vs. avulsa), não por
+  // etapa presente ou não.
+  const stageVisual = task.projectPlanStageCode
+    ? PROJECT_PLAN_STAGE_VISUAL[task.projectPlanStageCode]
+    : null;
 
   const handleTimerClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -105,12 +116,19 @@ export function TarefaCard({
             : "border-white/10 bg-navy-900/80 hover:border-orange-400/40"
       } ${task.projectPlanId ? "ring-1 ring-violet-400/60" : ""}`}
     >
-      {accentColor && (
+      {stageVisual ? (
         <span
-          className="absolute inset-y-0 left-0 w-1"
-          style={{ backgroundColor: accentColor }}
+          className={`absolute inset-y-0 left-0 w-1 ${stageVisual.railClassName}`}
           aria-hidden="true"
         />
+      ) : (
+        accentColor && (
+          <span
+            className="absolute inset-y-0 left-0 w-1"
+            style={{ backgroundColor: accentColor }}
+            aria-hidden="true"
+          />
+        )
       )}
       {/* Origem do chamado: badge + código (MF-0001). Fica ACIMA do título
           porque é o primeiro filtro de leitura de quem triage — "isto veio
@@ -138,7 +156,9 @@ export function TarefaCard({
         </span>
       </div>
 
-      {(task.category || (task.projectName && spaceId !== "myfamily")) && (
+      {(task.category ||
+        (task.projectName && spaceId !== "myfamily") ||
+        (stageVisual && task.projectPlanStageLabel)) && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-navy-100/50">
           {task.category && (
             <span className="rounded-full bg-white/5 px-2 py-0.5">
@@ -149,6 +169,17 @@ export function TarefaCard({
             <span className="inline-flex items-center gap-1">
               <FolderKanban className="h-3 w-3" />
               {task.projectName}
+            </span>
+          )}
+          {/* Badge da etapa — aparece em QUALQUER Space, inclusive MyFamily:
+              é onde o ProjectPlan de verdade existe hoje. Mostra o label
+              ATUAL da etapa (editável por projeto), a cor é só reforço —
+              nunca a única informação (Rodada 2, §5). */}
+          {stageVisual && task.projectPlanStageLabel && (
+            <span
+              className={`rounded-full px-2 py-0.5 font-medium ${stageVisual.badgeClassName}`}
+            >
+              {task.projectPlanStageLabel}
             </span>
           )}
         </div>

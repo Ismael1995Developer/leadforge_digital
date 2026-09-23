@@ -10,9 +10,17 @@ import {
 } from "@testing-library/react";
 
 vi.mock("@/components/panel/tarefas/TarefaForm", () => ({
-  TarefaForm: (props: { projectPlanStageId?: string }) => (
+  TarefaForm: (props: {
+    projectPlanStageId?: string;
+    projectPlanStageCode?: string;
+    projectPlanStageLabel?: string;
+  }) => (
     <div data-testid="tarefa-form">
       {props.projectPlanStageId ?? "sem-etapa"}
+      {" / "}
+      {props.projectPlanStageCode ?? "sem-code"}
+      {" / "}
+      {props.projectPlanStageLabel ?? "sem-label"}
     </div>
   ),
 }));
@@ -99,6 +107,79 @@ describe("ProjetoDetalheView — cabeçalho e abas", () => {
     expect(
       screen.getByText("Nenhum chamado relacionado ao projeto."),
     ).toBeVisible();
+  });
+});
+
+// Rodada 2 — Tasks orientadas às etapas do Projeto (§7): "Nova tarefa" a
+// partir do projeto precisa entregar contexto SUFICIENTE pro TarefaForm
+// saber ProjectPlan + ProjectPlanStage + code da fase — não só o id.
+describe("ProjetoDetalheView — Nova tarefa entrega o code/label reais da etapa ao TarefaForm", () => {
+  it("clicar 'Nova tarefa' numa etapa com Tasks passa projectPlanStageCode/Label resolvidos de detail.stages", async () => {
+    fetchMock.mockReturnValue(
+      respond({
+        detail: makeDetail({
+          tasks: [
+            {
+              id: "t1",
+              title: "Escrever casos de teste",
+              status: "TODO",
+              assigneeName: null,
+              estimatedMinutes: null,
+              trackedSeconds: 0,
+              dueDate: null,
+              projectPlanStageId: null,
+              requiredForStageCompletion: false,
+            },
+          ],
+        }),
+      }),
+    );
+    renderView();
+    await screen.findByRole("heading", { name: "Integração B2B/B2C" });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tarefas" }));
+    const qa = screen.getByRole("region", { name: "Testes internos / QA" });
+    fireEvent.click(within(qa).getByRole("button", { name: /Nova tarefa/ }));
+
+    // makeStages("BETA") tem QA CONCLUÍDA (status DONE), id "stage-QA" —
+    // o TarefaForm mockado ecoa exatamente o que recebeu.
+    expect(screen.getByTestId("tarefa-form")).toHaveTextContent(
+      "stage-QA / QA / Testes internos / QA",
+    );
+  });
+
+  it("clicar 'Nova tarefa' no grupo 'Sem etapa' não inventa code/label — TarefaForm cai no comportamento padrão", async () => {
+    fetchMock.mockReturnValue(
+      respond({
+        detail: makeDetail({
+          tasks: [
+            {
+              id: "t1",
+              title: "Tarefa sem etapa",
+              status: "TODO",
+              assigneeName: null,
+              estimatedMinutes: null,
+              trackedSeconds: 0,
+              dueDate: null,
+              projectPlanStageId: null,
+              requiredForStageCompletion: false,
+            },
+          ],
+        }),
+      }),
+    );
+    renderView();
+    await screen.findByRole("heading", { name: "Integração B2B/B2C" });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tarefas" }));
+    const semEtapa = screen.getByRole("region", { name: "Sem etapa" });
+    fireEvent.click(
+      within(semEtapa).getByRole("button", { name: /Nova tarefa/ }),
+    );
+
+    expect(screen.getByTestId("tarefa-form")).toHaveTextContent(
+      "sem-etapa / sem-code / sem-label",
+    );
   });
 });
 

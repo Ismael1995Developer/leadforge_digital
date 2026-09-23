@@ -53,6 +53,8 @@ function makeTask(overrides: Partial<TaskDTO> = {}): TaskDTO {
     projectName: null,
     projectPlanId: null,
     projectPlanStageId: null,
+    projectPlanStageCode: null,
+    projectPlanStageLabel: null,
     meetingId: null,
     ...overrides,
   } as TaskDTO;
@@ -133,6 +135,124 @@ describe("TarefaCard", () => {
     expect(
       container.querySelector('span[aria-hidden="true"]'),
     ).not.toBeInTheDocument();
+  });
+
+  // Rodada 2 — Tasks orientadas às etapas do Projeto (§10, itens 10-13).
+  describe("faixa e badge por etapa do projeto", () => {
+    it("Task de projeto com etapa: faixa usa a cor da FASE, nunca a da etiqueta (mesmo com etiqueta presente)", () => {
+      const { container } = render(
+        <TarefaCard
+          task={makeTask({
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-1",
+            projectPlanStageCode: "QA",
+            projectPlanStageLabel: "Testes internos / QA",
+            tags: ["Urgente"],
+          })}
+          tagColors={{ Urgente: "#059669" }}
+        />,
+      );
+      const stripe = container.querySelector('span[aria-hidden="true"]');
+      // Cor da fase QA (bg-amber-400/60), NÃO a inline style da etiqueta.
+      expect(stripe).toHaveClass("bg-amber-400/60");
+      expect(stripe).not.toHaveAttribute("style");
+    });
+
+    it("Task de projeto SEM etapa classificada ainda: nenhuma faixa (não cai pra etiqueta)", () => {
+      const { container } = render(
+        <TarefaCard
+          task={makeTask({
+            projectPlanId: "plan-1",
+            projectPlanStageId: null,
+            projectPlanStageCode: null,
+            tags: ["Urgente"],
+          })}
+          tagColors={{ Urgente: "#059669" }}
+        />,
+      );
+      expect(
+        container.querySelector('span[aria-hidden="true"]'),
+      ).not.toBeInTheDocument();
+    });
+
+    it("Task avulsa (sem projectPlanId) preserva a faixa por etiqueta de sempre", () => {
+      const { container } = render(
+        <TarefaCard
+          task={makeTask({ projectPlanId: null, tags: ["Urgente"] })}
+          tagColors={{ Urgente: "#059669" }}
+        />,
+      );
+      const stripe = container.querySelector('span[aria-hidden="true"]');
+      expect(stripe).toHaveStyle({ backgroundColor: "rgb(5, 150, 105)" });
+    });
+
+    it("badge textual mostra o label ATUAL da etapa, com a cor da fase", () => {
+      render(
+        <TarefaCard
+          task={makeTask({
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-1",
+            projectPlanStageCode: "BETA",
+            projectPlanStageLabel: "Homologação com o cliente",
+          })}
+        />,
+      );
+      const badge = screen.getByText("Homologação com o cliente");
+      expect(badge).toHaveClass("bg-fuchsia-500/15", "text-fuchsia-300");
+    });
+
+    it("badge da etapa aparece mesmo em MyFamily, onde a linha 'Projeto' (nome) some", () => {
+      render(
+        <TarefaCard
+          task={makeTask({
+            projectName: "Plano Reforma",
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-1",
+            projectPlanStageCode: "DEVELOPMENT",
+            projectPlanStageLabel: "Desenvolvimento",
+          })}
+          spaceId="myfamily"
+        />,
+      );
+      expect(screen.queryByText("Plano Reforma")).not.toBeInTheDocument();
+      expect(screen.getByText("Desenvolvimento")).toBeInTheDocument();
+    });
+
+    it("ring de 'Task de projeto' e faixa da fase convivem — nenhum some por causa do outro", () => {
+      const { container } = render(
+        <TarefaCard
+          task={makeTask({
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-1",
+            projectPlanStageCode: "PLANNING",
+            projectPlanStageLabel: "Planejamento técnico",
+          })}
+        />,
+      );
+      expect(container.firstChild).toHaveClass("ring-violet-400/60");
+      expect(container.querySelector('span[aria-hidden="true"]')).toHaveClass(
+        "bg-blue-400/60",
+      );
+    });
+
+    it("atraso continua com borda vermelha mesmo numa Task de projeto com etapa (indicador de prazo não é ofuscado)", () => {
+      const overdueIso = new Date(Date.now() - 5 * 86400000)
+        .toISOString()
+        .slice(0, 10);
+      const { container } = render(
+        <TarefaCard
+          task={makeTask({
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-1",
+            projectPlanStageCode: "QA",
+            projectPlanStageLabel: "QA",
+            dueDate: overdueIso,
+            status: "TODO",
+          })}
+        />,
+      );
+      expect(container.firstChild).toHaveClass("border-red-500/40");
+    });
   });
 
   it("task vinda de chamado mostra o badge CHAMADO e o código MF-0001", () => {

@@ -164,6 +164,14 @@ Três distinções que a regra pressupõe:
    `showFinance`: só exibir o módulo já inscrevia o espaço no ciclo. Exibir
    módulo não pode, sozinho, disparar e-mail nem criar fatura.
 
+Nos Tickets, `TicketFormConfig.requireRegisteredClient` é a política equivalente
+do portal público. Hoje ela fica ativa apenas no formulário de `marketing`:
+o servidor resolve uma correspondência única com um `Client` ativo pelo seu
+e-mail ou pelo e-mail de um `CrmContact` vinculado, sempre no tenant + space, grava
+`Ticket.clientId` e o repassa à Task automática. MyFamily permanece sem essa
+exigência porque o próprio Space representa um cliente específico. O portal
+nunca recebe a lista nem aceita `clientId` do visitante.
+
 **Tickets também está disponível nos três Spaces operacionais.** Isto não
 remove nem flexibiliza o single-tenant: `TICKETS_TENANT_ID` continua fixo em
 `leadforge`; a generalização desta rodada é somente pela chave `space`, que já

@@ -207,6 +207,23 @@ describe("TicketForm — portal MyFamily", () => {
   });
 });
 
+describe("TicketForm — cliente cadastrado por configuração", () => {
+  it("LeadForge orienta usar o e-mail cadastrado; MyFamily não exige cliente", () => {
+    mockApi([]);
+    const { rerender } = render(
+      <TicketForm space="marketing" config={TICKET_FORMS.marketing} />,
+    );
+    expect(
+      screen.getByText(/Use o e-mail cadastrado no cliente ativo/),
+    ).toBeVisible();
+
+    rerender(<TicketForm space="myfamily" config={TICKET_FORMS.myfamily} />);
+    expect(
+      screen.queryByText(/Use o e-mail cadastrado no cliente ativo/),
+    ).toBeNull();
+  });
+});
+
 describe("TicketForm — rascunho nunca vira chamado", () => {
   it("preencher o formulário guarda rascunho NO NAVEGADOR e não toca o servidor", async () => {
     // "Não avisar a equipe na criação de rascunho" se garante por construção:

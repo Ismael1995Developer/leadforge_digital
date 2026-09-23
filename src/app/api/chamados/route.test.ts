@@ -108,6 +108,7 @@ describe("POST /api/chamados — usuário público não controla campos internos
           departamento: "financeiro",
           internalNotes: "nota interna injetada",
           createdById: "alguem",
+          clientId: "cliente-arbitrario",
         }),
       ),
     );
@@ -121,6 +122,7 @@ describe("POST /api/chamados — usuário público não controla campos internos
     expect(data).not.toHaveProperty("departamento");
     expect(data).not.toHaveProperty("internalNotes");
     expect(data).not.toHaveProperty("createdById");
+    expect(data).not.toHaveProperty("clientId");
   });
 
   it("space/type/requesterName/requesterEmail/consent (únicos campos do schema público) chegam corretos", async () => {

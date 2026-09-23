@@ -487,61 +487,61 @@ model TelegramChatRateLimit {
 // Entidade-âncora: tarefas, CRM e financeiro se ligam a ela.
 // tenantId fixo por ora (seguro barato p/ multi-tenant futuro — PLANO §2.3).
 model Client {
-  id                 String            @id @default(cuid())
-  tenantId           String            @default("leadforge")
-  space              String            @default("marketing") // espaço de trabalho: marketing | solar
-  companyName        String
-  contactName        String?
+  id                    String            @id @default(cuid())
+  tenantId              String            @default("leadforge")
+  space                 String            @default("marketing") // espaço de trabalho: marketing | solar
+  companyName           String
+  contactName           String?
   // `whatsapp` é reservado pra número CONFIRMADO como WhatsApp (link wa.me/
   // api.whatsapp.com identificado, ou informado manualmente) — nunca um
   // telefone genérico assumido como WhatsApp. Telefone comum/não confirmado
   // vai em `phone`. Ver src/lib/prospect/scrape/import.ts.
-  phone              String?
-  whatsapp           String?
-  email              String?
-  website            String?
-  instagram          String?
-  facebook           String?
-  linkedin           String?
+  phone                 String?
+  whatsapp              String?
+  email                 String?
+  website               String?
+  instagram             String?
+  facebook              String?
+  linkedin              String?
   /// URL informada pelo usuário para o Perfil da Empresa no Google.
   /// Nunca é inferida a partir do nome/endereco do cliente.
   googleBusinessProfile String?
-  segment            String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
-  status             ClientStatus      @default(LEAD)
-  startDate          DateTime?
-  notes              String?
-  data               Json? // dados livres por origem (ex.: endereço, plano assinado no site)
+  segment               String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
+  status                ClientStatus      @default(LEAD)
+  startDate             DateTime?
+  notes                 String?
+  data                  Json? // dados livres por origem (ex.: endereço, plano assinado no site)
   // Pessoa Física/Jurídica + CPF/CNPJ — usados no Gerador de Contrato (cabeçalho
   // CONTRATANTE); opcionais porque clientes antigos ainda não têm isso preenchido.
-  personType         ClientPersonType?
-  cpfCnpj            String?
+  personType            ClientPersonType?
+  cpfCnpj               String?
   // Endereço — obrigatório no cadastro novo (junto com whatsapp/documento):
   // o Mercado Pago exige pra boleto e usa como sinal antifraude (shipment)
   // no Pix/cartão (ver lib/pagamentos). Nomes em inglês pra reuso direto em
   // CreatePaymentInput.payerAddress, sem camada de tradução.
-  zipCode            String?
-  streetName         String?
-  streetNumber       String?
-  complement         String? // apto/sala/referência — opcional, não vai pro payerAddress
-  neighborhood       String?
-  city               String?
-  state              String?
+  zipCode               String?
+  streetName            String?
+  streetNumber          String?
+  complement            String? // apto/sala/referência — opcional, não vai pro payerAddress
+  neighborhood          String?
+  city                  String?
+  state                 String?
   // Inadimplência: bloqueio por fatura vencida há +15 dias (independente de
   // ClientStatus). Trava novas propostas/contratos/faturas e pausa recorrentes.
-  billingBlocked     Boolean           @default(false)
-  billingBlockedAt   DateTime?
-  strategic          Boolean           @default(false) // destaque em propostas comerciais
-  caseImagePath      String? // print/foto do case, upload manual (ver lib/uploads/storage)
+  billingBlocked        Boolean           @default(false)
+  billingBlockedAt      DateTime?
+  strategic             Boolean           @default(false) // destaque em propostas comerciais
+  caseImagePath         String? // print/foto do case, upload manual (ver lib/uploads/storage)
   // Automação (ver lib/integracoes): teto de gasto mensal em mídia paga — o
   // motor N8N valida a criação de campanha contra este limite. null = sem teto.
-  budgetLimitMonthly Decimal?          @db.Decimal(12, 2)
+  budgetLimitMonthly    Decimal?          @db.Decimal(12, 2)
   // Usuários (User.id) autorizados a gerenciar este cliente — soft-FK, sem
   // @relation (só rastreabilidade de permissão; ver Fase 4 do plano de automação).
-  authorizedUserIds  String[]          @default([])
-  createdById        String?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
-  deletedAt          DateTime? // soft delete (nunca apagar histórico)
+  authorizedUserIds     String[]          @default([])
+  createdById           String?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  deletedAt             DateTime? // soft delete (nunca apagar histórico)
 
   tasks                 Task[]
   deals                 Deal[]
@@ -567,6 +567,7 @@ model Client {
   clientDocuments       ClientDocument[]
   billableRates         BillableRate[]
   brand                 ClientBrand?
+  tickets               Ticket[]
 
   @@index([tenantId, space, status])
 }
@@ -3105,6 +3106,13 @@ model Ticket {
   requesterEmail String
   requesterPhone String?
 
+  /// Cliente reconhecido pelo e-mail cadastrado quando a configuração do
+  /// formulário exige abertura exclusiva por clientes. Nulável para preservar
+  /// chamados legados e Spaces internos (ex.: MyFamily). O navegador nunca
+  /// escolhe este id: o servidor resolve por tenant + space + e-mail.
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
   // Prioridade: o solicitante sugere (priorityRequested) e a triagem aprova
   // (priority). "Urgente" do usuário é apenas sugestivo até a equipe revisar.
   priority          Priority  @default(MEDIUM)
@@ -3314,6 +3322,7 @@ model Ticket {
   @@unique([tenantId, protocolYear, protocolSeq])
   @@unique([tenantId, protocol])
   @@index([tenantId, space, status])
+  @@index([tenantId, space, clientId])
   // Exposição aberta: soma o estimado dos faturáveis ainda não encerrados.
   @@index([tenantId, space, billingKind, triageState])
   // Fila do espaço (2C): quem já entrou, na ordem de chegada.
@@ -4698,15 +4707,15 @@ model CustomHoliday {
 // Contato exibido na proposta comercial (telefone, e-mail, cidade) — uma
 // única linha por tenant, editável em Configurações (admin).
 model CompanyInfo {
-  id          String   @id @default(cuid())
-  tenantId    String   @unique @default("leadforge")
-  phone       String   @default("")
-  email       String   @default("")
-  location    String   @default("")
+  id          String @id @default(cuid())
+  tenantId    String @unique @default("leadforge")
+  phone       String @default("")
+  email       String @default("")
+  location    String @default("")
   // Usados como CONTRATADA no Gerador de Contrato.
-  legalName   String   @default("") // razão social ou nome completo do responsável legal
-  cpfCnpj     String   @default("")
-  fullAddress String   @default("") // endereço completo (distinto de `location`, que é só cidade/UF)
+  legalName   String @default("") // razão social ou nome completo do responsável legal
+  cpfCnpj     String @default("")
+  fullAddress String @default("") // endereço completo (distinto de `location`, que é só cidade/UF)
 
   /// Horário de funcionamento da EMPRESA (Tickets 2C, correção arquitetural
   /// de 2026-09-21) — referência única do SLA da fila, nunca a jornada por
@@ -4743,7 +4752,7 @@ enum CompanyCalendarExceptionKind {
 /// não recalcula ao mudar o calendário depois, então não há registro
 /// histórico dependendo desta linha continuar existindo.
 model CompanyCalendarException {
-  id          String                        @id @default(cuid())
+  id          String                       @id @default(cuid())
   tenantId    String
   date        String // "AAAA-MM-DD", data local no fuso de CompanyInfo.timezone
   kind        CompanyCalendarExceptionKind
@@ -4751,8 +4760,8 @@ model CompanyCalendarException {
   end         String? // "HH:MM" — só para kind = OPEN
   reason      String // motivo obrigatório — vai para a trilha
   createdById String // soft-FK — a trilha sobrevive à exclusão do usuário
-  createdAt   DateTime                      @default(now())
-  updatedAt   DateTime                      @updatedAt
+  createdAt   DateTime                     @default(now())
+  updatedAt   DateTime                     @updatedAt
 
   @@unique([tenantId, date])
   @@index([tenantId])

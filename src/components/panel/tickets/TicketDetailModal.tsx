@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
   Plus,
   FolderKanban,
+  Building2,
 } from "lucide-react";
 import Link from "next/link";
 import { Modal } from "@/components/panel/Modal";
@@ -282,6 +283,15 @@ export function TicketDetailModal({
 
           {/* Dados do solicitante */}
           <div className="grid gap-2 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+            {detail?.client && (
+              <Link
+                href={`/dashboard/clientes/${detail.client.id}`}
+                className="flex items-center gap-2 font-medium text-orange-300 hover:text-orange-200"
+              >
+                <Building2 className="h-3.5 w-3.5 text-navy-100/40" />
+                Cliente: {detail.client.companyName}
+              </Link>
+            )}
             <p className="flex items-center gap-2 text-white">
               <User className="h-3.5 w-3.5 text-navy-100/40" />
               {ticket.requesterName}

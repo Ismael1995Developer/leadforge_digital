@@ -115,6 +115,7 @@ function ticketTaskCreateData(
     tenantId: ticket.tenantId,
     space: ticket.space,
     title: ticketTaskTitle(ticket),
+    clientId: ticket.clientId,
     priority: ticket.priority,
     dueDate: ticket.desiredDate,
     category: "SUPORTE",
@@ -137,6 +138,7 @@ export function toTicketDTO(t: Ticket): TicketDTO {
     requesterName: t.requesterName,
     requesterEmail: t.requesterEmail,
     requesterPhone: t.requesterPhone,
+    clientId: t.clientId,
     priority: t.priority,
     priorityRequested: t.priorityRequested,
     desiredDate: t.desiredDate ? t.desiredDate.toISOString() : null,
@@ -228,6 +230,45 @@ export async function createTicket(
 ): Promise<{ ticket: Ticket; created: TicketCreatedDTO }> {
   const cfg = getTicketForm(input.space);
   const prefix = cfg?.codePrefix ?? "OS";
+
+  // Política por Space: no portal da LeadForge Digital, somente um e-mail já
+  // cadastrado pode abrir chamado. A busca aceita o e-mail principal do Client
+  // e contatos CRM vinculados, sempre no tenant/space do formulário. Mais de
+  // uma correspondência é ambígua e falha fechado; escolher "a primeira"
+  // poderia vincular o chamado à empresa errada.
+  let linkedClientId: string | null = null;
+  if (cfg?.requireRegisteredClient) {
+    const email = input.requesterEmail.trim();
+    const matches = await prisma.client.findMany({
+      where: {
+        tenantId: TENANT_ID,
+        space: input.space,
+        status: "ACTIVE",
+        deletedAt: null,
+        OR: [
+          { email: { equals: email, mode: "insensitive" } },
+          {
+            crmContacts: {
+              some: {
+                tenantId: TENANT_ID,
+                space: input.space,
+                deletedAt: null,
+                email: { equals: email, mode: "insensitive" },
+              },
+            },
+          },
+        ],
+      },
+      select: { id: true },
+      take: 2,
+    });
+    if (matches.length !== 1) {
+      throw new BadRequestError(
+        "Não foi possível identificar um cliente ativo único com este e-mail. Use o e-mail cadastrado ou fale com o atendimento.",
+      );
+    }
+    linkedClientId = matches[0].id;
+  }
 
   const subject =
     input.subject?.trim() ||
@@ -345,6 +386,7 @@ export async function createTicket(
           requesterName: input.requesterName,
           requesterEmail: input.requesterEmail,
           requesterPhone: input.requesterPhone ?? null,
+          clientId: linkedClientId,
           priority: input.priority,
           priorityRequested: input.priority,
           desiredDate: input.desiredDate
@@ -1072,6 +1114,17 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
   });
   if (!t) return null;
 
+  const client = t.clientId
+    ? await prisma.client.findFirst({
+        where: {
+          id: t.clientId,
+          tenantId: TENANT_ID,
+          space,
+        },
+        select: { id: true, companyName: true },
+      })
+    : null;
+
   let task: TicketTaskSummaryDTO | null = null;
   // `startedAt` não vai no DTO da Task (não é usado por ninguém ali) — é lido
   // só para alimentar o bloco de Fila e SLA abaixo (2C, etapa 6), a MESMA
@@ -1147,6 +1200,7 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
 
   return {
     ...toTicketDTO(t),
+    client,
     task,
     queueBlock,
     originatedProject: originated,

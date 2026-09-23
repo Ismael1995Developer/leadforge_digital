@@ -133,6 +133,26 @@ afterEach(() => {
 });
 
 describe("TicketDetailModal", () => {
+  it("mostra o cliente vinculado com acesso ao cadastro", async () => {
+    mockApi({
+      clientId: "client-1",
+      client: { id: "client-1", companyName: "Acme Digital" },
+    });
+    render(
+      <TicketDetailModal
+        ticket={ticket({ clientId: "client-1" })}
+        isAdmin
+        onClose={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+
+    const clientLink = await screen.findByRole("link", {
+      name: "Cliente: Acme Digital",
+    });
+    expect(clientLink).toHaveAttribute("href", "/dashboard/clientes/client-1");
+  });
+
   it("Esc com 'Criar projeto' aberto fecha SÓ o modal de cima", async () => {
     mockApi();
     const onClose = vi.fn();

@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
-import bcrypt from "bcryptjs";
+import { getDefaultTenantId } from "../src/lib/tenant/default";
+import { seedAdmin } from "./seed-admin";
 
 const prisma = new PrismaClient();
 
@@ -14,20 +15,18 @@ async function main() {
     );
   }
 
-  const hash = await bcrypt.hash(password, 12);
+  // Tenant do vínculo: o padrão da instalação. `DEFAULT_TENANT_ID` definido e em
+  // branco derruba o seed aqui — nenhum outro tenant é escolhido no lugar.
+  const tenantId = getDefaultTenantId();
 
-  const user = await prisma.user.upsert({
-    where: { email },
-    update: { password: hash },
-    create: {
-      email,
-      name: "Ismael Correia",
-      password: hash,
-      role: "admin",
-    },
-  });
+  const r = await seedAdmin(prisma, { email, password, tenantId });
 
-  console.log(`✅ Usuário admin: ${user.email}`);
+  console.log(`✅ Usuário admin: ${r.email}`);
+  console.log(
+    r.created
+      ? `   Conta criada e vinculada ao tenant "${tenantId}" como ${r.membership}.`
+      : "   Conta já existia: só a senha foi trocada. Nenhum vínculo foi criado nem alterado.",
+  );
 }
 
 main()

@@ -206,3 +206,61 @@ describe("TicketForm — portal MyFamily", () => {
     }
   });
 });
+
+describe("TicketForm — rascunho nunca vira chamado", () => {
+  it("preencher o formulário guarda rascunho NO NAVEGADOR e não toca o servidor", async () => {
+    // "Não avisar a equipe na criação de rascunho" se garante por construção:
+    // rascunho vive no `localStorage` de quem escreve e nunca chega a
+    // `/api/chamados`. Sem chamado criado, não há OS, e sem OS não há e-mail
+    // nem notificação. Este teste trava a premissa: se um dia o rascunho
+    // passar a ser enviado ao servidor, ele falha.
+    mockApi();
+    render(<TicketForm space="myfamily" config={CONFIG} />);
+    await screen.findByRole("option", { name: /Integração B2B\/B2C/ });
+
+    preencherObrigatorios();
+    fireEvent.change(
+      screen.getByPlaceholderText(/Conte o que está acontecendo/i),
+      {
+        target: { value: "Texto ainda em rascunho, não enviado." },
+      },
+    );
+
+    // Existe rascunho, e ele está só no navegador.
+    const chaves = Object.keys(localStorage).filter((k) =>
+      k.startsWith("lf:ticket-draft:"),
+    );
+    expect(chaves.length).toBeGreaterThan(0);
+
+    // Nenhuma requisição carregou o que foi digitado, e nenhuma criou chamado.
+    const postsParaChamados = fetchMock.mock.calls.filter(
+      ([url, init]) => url === "/api/chamados" && init?.method === "POST",
+    );
+    expect(postsParaChamados).toHaveLength(0);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(String(init?.body ?? "")).not.toContain("Texto ainda em rascunho");
+    }
+  });
+
+  it("o rascunho só vira chamado no envio explícito — e então some do navegador", async () => {
+    mockApi();
+    render(<TicketForm space="myfamily" config={CONFIG} />);
+    await screen.findByRole("option", { name: /Integração B2B\/B2C/ });
+    preencherObrigatorios();
+    expect(
+      Object.keys(localStorage).some((k) => k.startsWith("lf:ticket-draft:")),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Abrir ticket/ }));
+
+    await screen.findByText(/MF-0099/);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) => url === "/api/chamados" && init?.method === "POST",
+      ),
+    ).toHaveLength(1);
+    expect(
+      Object.keys(localStorage).some((k) => k.startsWith("lf:ticket-draft:")),
+    ).toBe(false);
+  });
+});

@@ -68,6 +68,10 @@ function ticket(overrides: Partial<TicketDTO> = {}): TicketDTO {
     exposureLimitCentsSnapshot: null,
     requiresClientApproval: false,
     clientDecisionAt: null,
+    decisionReason: null,
+    deferredUntil: null,
+    decidedByApproverEmail: null,
+    approvalEscalatedAt: null,
     projectReference: null,
     projectPlanId: null,
     requestedProjectPlanId: null,
@@ -84,7 +88,15 @@ function ticket(overrides: Partial<TicketDTO> = {}): TicketDTO {
 }
 
 function mockApi(detail: Partial<TicketDetailDTO> = {}) {
-  fetchMock.mockImplementation((url: string) => {
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (init?.method === "PATCH") {
+      const patch = JSON.parse(String(init.body ?? "{}"));
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ ticket: ticket(patch) }),
+      });
+    }
     const body = url.endsWith("/api/painel/tickets/t1")
       ? {
           ticket: {
@@ -186,6 +198,100 @@ describe("TicketDetailModal", () => {
       screen.queryByRole("button", {
         name: /Criar projeto a partir deste chamado/,
       }),
+    ).toBeNull();
+  });
+});
+
+/**
+ * Etapa 9: a reclassificação virou uma ação dedicada. O salvar geral nunca
+ * envia prioridade; o formulário de prioridade exige admin e motivo.
+ */
+describe("TicketDetailModal — reclassificação de prioridade", () => {
+  /** Última chamada de `fetch` com `method: "PATCH"`, corpo já parseado. */
+  function ultimoPatchBody(): Record<string, unknown> | undefined {
+    const chamada = [...fetchMock.mock.calls]
+      .reverse()
+      .find(
+        ([, init]) => (init as RequestInit | undefined)?.method === "PATCH",
+      );
+    if (!chamada) return undefined;
+    return JSON.parse((chamada[1] as RequestInit).body as string);
+  }
+
+  it("prioridade INALTERADA: o PATCH não inclui `priority`, e as demais edições vão juntas", async () => {
+    mockApi();
+    render(
+      <TicketDetailModal
+        ticket={ticket({ priority: "MEDIUM" })}
+        isAdmin
+        onClose={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Chamado MF-0041" });
+
+    fireEvent.change(
+      screen.getByPlaceholderText(/Diagnóstico, encaminhamento/),
+      { target: { value: "Retomando o atendimento." } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(ultimoPatchBody()).toBeDefined());
+    const body = ultimoPatchBody()!;
+    expect(body).not.toHaveProperty("priority");
+    expect(body.internalNotes).toBe("Retomando o atendimento.");
+    expect(body.status).toBe("OPEN");
+  });
+
+  it("admin altera em ação dedicada, com motivo, sem misturar status/notas", async () => {
+    mockApi();
+    render(
+      <TicketDetailModal
+        ticket={ticket({ priority: "MEDIUM" })}
+        isAdmin
+        onClose={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Chamado MF-0041" });
+
+    fireEvent.change(screen.getByLabelText("Prioridade (aprovada)"), {
+      target: { value: "URGENT" },
+    });
+    const priorityButton = screen.getByRole("button", {
+      name: "Salvar prioridade",
+    });
+    expect(priorityButton).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText(/Motivo da mudança/), {
+      target: { value: "Impacto crítico confirmado" },
+    });
+    expect(priorityButton).toBeEnabled();
+
+    fireEvent.click(priorityButton);
+
+    await waitFor(() => expect(ultimoPatchBody()).toBeDefined());
+    expect(ultimoPatchBody()).toEqual({
+      priority: "URGENT",
+      priorityChangeReason: "Impacto crítico confirmado",
+    });
+  });
+
+  it("não-admin vê a prioridade, mas não recebe controles de reclassificação", async () => {
+    mockApi();
+    render(
+      <TicketDetailModal
+        ticket={ticket({ priority: "MEDIUM" })}
+        isAdmin={false}
+        onClose={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Chamado MF-0041" });
+    expect(screen.getByText("Média")).toBeVisible();
+    expect(screen.queryByLabelText("Prioridade (aprovada)")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Salvar prioridade" }),
     ).toBeNull();
   });
 });

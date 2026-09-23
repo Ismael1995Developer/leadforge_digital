@@ -2,17 +2,25 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/auth-guard", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/spaces/server", () => ({ getAllowedSpaceIds: vi.fn() }));
+vi.mock("@/lib/notificacoes/tenant", () => ({
+  resolveNotificationTenantId: vi.fn(),
+}));
 vi.mock("@/lib/notificacoes/repository", () => ({
   markAllNotificationsRead: vi.fn(),
 }));
 
 import { requireAuth } from "@/lib/auth-guard";
+import { ForbiddenError } from "@/lib/api";
 import { getAllowedSpaceIds } from "@/lib/spaces/server";
+import { resolveNotificationTenantId } from "@/lib/notificacoes/tenant";
 import { markAllNotificationsRead } from "@/lib/notificacoes/repository";
 import { POST } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;
 const allowedSpacesMock = getAllowedSpaceIds as unknown as ReturnType<
+  typeof vi.fn
+>;
+const tenantMock = resolveNotificationTenantId as unknown as ReturnType<
   typeof vi.fn
 >;
 const markAllMock = markAllNotificationsRead as unknown as ReturnType<
@@ -22,18 +30,24 @@ const markAllMock = markAllNotificationsRead as unknown as ReturnType<
 beforeEach(() => {
   requireAuthMock.mockReset();
   allowedSpacesMock.mockReset();
+  tenantMock.mockReset();
   markAllMock.mockReset();
   requireAuthMock.mockResolvedValue({ id: "user-1", role: "colaborador" });
   allowedSpacesMock.mockResolvedValue(["marketing", "solar"]);
+  tenantMock.mockResolvedValue("tenant-do-servidor");
   markAllMock.mockResolvedValue({ count: 0 });
 });
 
 describe("POST /api/painel/notificacoes/ler-todas", () => {
-  it("marca todas do usuário autenticado, escopado aos Spaces permitidos", async () => {
+  it("marca todas do usuário autenticado, no SEU tenant e nos Spaces permitidos", async () => {
     markAllMock.mockResolvedValue({ count: 4 });
     const res = await POST();
     const body = await res.json();
-    expect(markAllMock).toHaveBeenCalledWith("user-1", ["marketing", "solar"]);
+    expect(markAllMock).toHaveBeenCalledWith({
+      tenantId: "tenant-do-servidor",
+      userId: "user-1",
+      allowedSpaces: ["marketing", "solar"],
+    });
     expect(body).toEqual({ count: 4 });
   });
 
@@ -42,5 +56,12 @@ describe("POST /api/painel/notificacoes/ler-todas", () => {
     const res = await POST();
     expect(markAllMock).not.toHaveBeenCalled();
     expect(res.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("tenant NÃO provado → 403 e nunca marca nada como lido", async () => {
+    tenantMock.mockRejectedValue(new ForbiddenError());
+    const res = await POST();
+    expect(res.status).toBe(403);
+    expect(markAllMock).not.toHaveBeenCalled();
   });
 });

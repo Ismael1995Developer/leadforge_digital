@@ -13,6 +13,9 @@ import type {
   TicketProjectLinkState,
   ProjectPlanStageCode,
 } from "@prisma/client";
+import type { TicketQueueBlockDTO } from "./queue-repository";
+
+export type { TicketQueueBlockDTO };
 
 export type {
   Priority,
@@ -142,6 +145,14 @@ export interface TicketDTO {
   exposureLimitCentsSnapshot: number | null;
   requiresClientApproval: boolean;
   clientDecisionAt: string | null; // ISO
+  /** Motivo da recusa ou do adiamento — obrigatório em ambas. */
+  decisionReason: string | null;
+  /** Adiamento: a partir de quando o atendimento fica autorizado (ISO). */
+  deferredUntil: string | null;
+  /** E-mail do aprovador que decidiu — distingue principal de secundário. */
+  decidedByApproverEmail: string | null;
+  /** Quando o pedido foi encaminhado ao 2º aprovador (ISO), se foi. */
+  approvalEscalatedAt: string | null;
   /** Texto livre informado no formulário público — nunca um vínculo real. */
   projectReference: string | null;
 
@@ -197,10 +208,29 @@ export interface TicketAttachmentDTO {
 
 export interface TicketDetailDTO extends TicketDTO {
   task: TicketTaskSummaryDTO | null;
+  /** Fila e SLA de início (2C, etapa 6) — posição, classe, prazo e o
+   *  relógio de 8 estados. Nunca inventa data: `slaStartDueAt` nulo quando
+   *  não há SLA (legado ou calendário indisponível). */
+  queueBlock: TicketQueueBlockDTO;
   /** Projeto que ESTE chamado originou — não é vínculo de correção. */
   originatedProject: { id: string; name: string } | null;
   /** Evidências enviadas na abertura. Vazio quando não houve. */
   attachments: TicketAttachmentDTO[];
+  /**
+   * Como foi o aviso de abertura à equipe. `null` = nenhuma tentativa
+   * registrada (chamado anterior a este registro existir).
+   */
+  openingEmail: TicketOpeningEmailDTO | null;
+}
+
+/** Desfecho do e-mail de abertura — sem destinatário, sem erro cru. */
+export interface TicketOpeningEmailDTO {
+  status: "PENDING" | "SENT" | "FAILED" | "SKIPPED";
+  attempts: number;
+  /** Categoria acionável da última falha, escrita para quem opera. */
+  lastError: string | null;
+  sentAt: string | null; // ISO
+  attemptedAt: string | null; // ISO
 }
 
 export interface TicketListFilters {

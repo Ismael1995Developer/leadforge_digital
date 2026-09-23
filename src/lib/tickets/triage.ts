@@ -187,9 +187,19 @@ export interface ExecutionState {
 /**
  * A execução está liberada? Única fonte desta resposta — rota, timer e
  * mudança de status consultam esta função, nunca reimplementam a condição.
+ *
+ * `now` opcional (2C, etapa 2): default `new Date()` preserva o
+ * comportamento de todo chamador existente (`tarefas/repository.ts`,
+ * `project-link-repository.ts`, nenhum dos dois passa `now`). Explícito só
+ * para quem precisa de determinismo — a fila (`queue.ts`), que reavalia esta
+ * MESMA condição na leitura (nunca duplica a regra) e não pode depender do
+ * relógio real do processo em teste.
  */
-export function isExecutionAllowed(state: ExecutionState): boolean {
-  return executionBlockReason(state) === null;
+export function isExecutionAllowed(
+  state: ExecutionState,
+  now: Date = new Date(),
+): boolean {
+  return executionBlockReason(state, now) === null;
 }
 
 /**
@@ -204,6 +214,7 @@ export function isExecutionAllowed(state: ExecutionState): boolean {
  */
 export function executionBlockReason(
   state: ExecutionState & { code?: string },
+  now: Date = new Date(),
 ): string | null {
   const ref = state.code ? ` (${state.code})` : "";
   switch (state.triageState) {
@@ -224,7 +235,7 @@ export function executionBlockReason(
       // casos acima: o que trava é o dinheiro pendente de aval.
       if (isProjectCoveredBilling(state.billingKind)) return null;
       const quando = state.deferredUntil;
-      if (quando && Date.now() >= quando.getTime()) return null;
+      if (quando && now.getTime() >= quando.getTime()) return null;
       const data = quando
         ? quando.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })
         : "uma data ainda não definida";

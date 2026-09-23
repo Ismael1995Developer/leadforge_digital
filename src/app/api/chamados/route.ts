@@ -1,9 +1,10 @@
 /**
  * POST /api/chamados — abertura PÚBLICA de chamado (sem login).
  * Honeypot + rate limit por IP + Turnstile + consentimento LGPD obrigatório.
- * Cria o ticket no espaço informado, envia confirmação ao solicitante e aviso
- * à equipe. O e-mail nunca derruba a resposta: se falhar, o chamado já foi
- * registrado.
+ * Cria o ticket no espaço informado e, só depois de ele existir de verdade,
+ * avisa a equipe (e-mail com o desfecho gravado + notificação na plataforma —
+ * ver `runTicketOpenedSideEffects`). Nada disso derruba a resposta: se falhar,
+ * o chamado já foi registrado.
  *
  * Sobre o rate limit: é por INSTÂNCIA, em memória (lib/rate-limit.ts), então
  * não sobrevive a restart nem se soma entre réplicas. Fica assim de propósito
@@ -18,7 +19,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { verifyTurnstile } from "@/lib/turnstile";
-import { getEmailConfig, sendEmail } from "@/lib/email";
 import { publicTicketSchema } from "@/lib/tickets/validation";
 import { rejectAttachmentSet } from "@/lib/tickets/attachments";
 import {
@@ -26,12 +26,8 @@ import {
   verifySignature,
 } from "@/lib/tickets/file-signature";
 import { createTicket, logTicketEvent } from "@/lib/tickets/repository";
-import {
-  getTicketForm,
-  type TicketFormConfig,
-} from "@/lib/tickets/form-config";
-import { renderTeamEmail, teamSubject } from "@/lib/tickets/email";
-import { getSpaceLogo } from "@/lib/marca/repository";
+import { getTicketForm } from "@/lib/tickets/form-config";
+import { runTicketOpenedSideEffects } from "@/lib/tickets/on-opened";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -163,20 +159,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Aplica logo dinâmico (salvo no banco pelo admin) nos e-mails.
-    const dbLogo = await getSpaceLogo(data.space);
-    const baseUrl =
-      process.env.NEXT_PUBLIC_BASE_URL || "https://leadforgedigital.com.br";
-    const emailCfg: TicketFormConfig = dbLogo
-      ? {
-          ...cfg,
-          brand: {
-            ...cfg.brand,
-            logoUrl: `${baseUrl}/api/marca/${data.space}/logo`,
-          },
-        }
-      : cfg;
-
     const { ticket, created } = await createTicket(data, {
       source: "public",
       attachments: anexos,
@@ -187,37 +169,19 @@ export async function POST(req: NextRequest) {
     // mensagem que importa: a da triagem, que traz análise, estimativa e —
     // quando for o caso — os botões de aprovação.
     //
-    // O aviso à EQUIPE continua: sem ele ninguém fica sabendo que há um
-    // chamado para triar dentro do SLA, e o prazo correria no vazio.
-    // Best-effort: falha de SMTP nunca desfaz o chamado já criado.
+    // A EQUIPE é avisada: sem isso ninguém fica sabendo que há um chamado
+    // para triar dentro do SLA, e o prazo correria no vazio. O e-mail sai uma
+    // vez, com o resultado gravado (uma falha de SMTP deixa de sumir e pode
+    // ser reenviada sem duplicar), e a notificação vai para o sino de quem
+    // atende o espaço. Nunca lança: o chamado já foi criado.
+    //
+    // O orquestrador não lança por contrato; o `try/catch` é a defesa para o
+    // dia em que alguém quebrar esse contrato: o chamado JÁ existe, e uma
+    // exceção aqui viraria um 500 para quem acabou de abrir uma OS com sucesso.
     try {
-      const fallbackFrom = (() => {
-        try {
-          return getEmailConfig().from.address;
-        } catch {
-          return null;
-        }
-      })();
-      const teamTo = cfg.notifyEmails.length
-        ? cfg.notifyEmails
-        : fallbackFrom
-          ? [fallbackFrom]
-          : [];
-
-      if (teamTo.length) {
-        await sendEmail({
-          to: teamTo,
-          replyTo: ticket.requesterEmail,
-          subject: teamSubject(ticket, emailCfg),
-          html: renderTeamEmail(
-            ticket,
-            emailCfg,
-            `${baseUrl}/dashboard/tickets`,
-          ),
-        });
-      }
+      await runTicketOpenedSideEffects(ticket.id);
     } catch {
-      // ignora — o chamado já foi criado.
+      // O chamado foi criado; o registro do que falhou é do orquestrador.
     }
 
     await logTicketEvent({

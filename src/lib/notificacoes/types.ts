@@ -19,6 +19,25 @@ export interface NotificationListItem {
   createdAt: string;
 }
 
+/**
+ * O escopo de QUALQUER leitura ou marcação de notificação — os três limites
+ * juntos, para nenhum deles ser esquecido por quem chama.
+ *
+ * Todos vêm do CONTEXTO AUTENTICADO no servidor, nunca da requisição:
+ *
+ * - `tenantId`: o tenant do usuário, já provado pelo caller (ver
+ *   `resolveNotificationTenantId`). Antes era uma constante do arquivo, e uma
+ *   notificação de qualquer outro tenant era gravada corretamente e ficava
+ *   invisível para sempre;
+ * - `userId`: o destinatário. Notificação é pessoal;
+ * - `allowedSpaces`: os Spaces a que o usuário tem acesso agora.
+ */
+export interface NotificationScope {
+  tenantId: string;
+  userId: string;
+  allowedSpaces: string[];
+}
+
 export interface NotificationListFilters {
   page?: number;
   pageSize?: number;

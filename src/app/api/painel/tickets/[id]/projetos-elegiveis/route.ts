@@ -10,7 +10,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
+import { requireTicketsAdmin } from "@/lib/tickets/scope";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import { getTicket } from "@/lib/tickets/repository";
 import { listEligibleProjectsForCorrection } from "@/lib/tickets/project-link-repository";
@@ -22,7 +22,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
-    await requireAdmin();
+    await requireTicketsAdmin();
     const { id } = await params;
     // O chamado precisa existir NESTE espaço: sem isso a rota listaria
     // projetos para qualquer id, inclusive de outro espaço.

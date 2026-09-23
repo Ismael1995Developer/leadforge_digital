@@ -20,12 +20,7 @@ import { Modal } from "@/components/panel/Modal";
 import { TriagemBlock } from "./TriagemBlock";
 import { VinculoProjetoBlock } from "./VinculoProjetoBlock";
 import { NovoProjetoModal } from "@/components/panel/planejamentos/NovoProjetoModal";
-import {
-  PRIORITIES,
-  PRIORITY_LABELS,
-  TASK_STATUS_LABELS,
-} from "@/lib/tarefas/types";
-import type { Priority } from "@/lib/tarefas/types";
+import { PRIORITY_LABELS, TASK_STATUS_LABELS } from "@/lib/tarefas/types";
 import { fmtDuration } from "@/lib/tarefas/time";
 import {
   TICKET_STATUSES,
@@ -36,6 +31,9 @@ import {
 } from "@/lib/tickets/types";
 import { getTicketForm, labelOf } from "@/lib/tickets/form-config";
 import { TicketAttachments } from "./TicketAttachments";
+import { OpeningEmailStatus } from "./OpeningEmailStatus";
+import { QueueBlock } from "./QueueBlock";
+import { TicketPriorityReclass } from "./TicketPriorityReclass";
 
 /** onClose inerte enquanto um modal filho está aberto por cima. */
 const ignoreClose = () => {};
@@ -74,7 +72,6 @@ export function TicketDetailModal({
   const [liveTicket, setLiveTicket] = useState<TicketDTO>(ticket);
   const [creatingProject, setCreatingProject] = useState(false);
   const [status, setStatus] = useState<TicketStatus>(ticket.status);
-  const [priority, setPriority] = useState<Priority>(ticket.priority);
   const [internalNotes, setInternalNotes] = useState(
     ticket.internalNotes ?? "",
   );
@@ -158,7 +155,10 @@ export function TicketDetailModal({
       const res = await fetch(`/api/painel/tickets/${ticket.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status, priority, internalNotes }),
+        body: JSON.stringify({
+          status,
+          internalNotes,
+        }),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -264,6 +264,21 @@ export function TicketDetailModal({
             onTriaged={onChanged}
             canTriage={isAdmin}
           />
+
+          {/* O aviso de abertura à equipe: saiu, falhou ou não tinha para
+              quem ir — e o reenvio, quando há o que reenviar. */}
+          <OpeningEmailStatus
+            ticketId={ticket.id}
+            state={detail?.openingEmail ?? null}
+            canResend={isAdmin}
+          />
+
+          {detail?.queueBlock && (
+            <QueueBlock
+              block={detail.queueBlock}
+              estimatedMinutes={detail.estimatedMinutes}
+            />
+          )}
 
           {/* Dados do solicitante */}
           <div className="grid gap-2 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
@@ -388,20 +403,22 @@ export function TicketDetailModal({
                 ))}
               </select>
             </div>
-            <div>
-              <label className={labelCls}>Prioridade (aprovada)</label>
-              <select
-                className={fieldCls}
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as Priority)}
-              >
-                {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {PRIORITY_LABELS[p]}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <TicketPriorityReclass
+              ticket={liveTicket}
+              canReclassify={isAdmin}
+              onReclassified={async (updated) => {
+                setLiveTicket(updated);
+                setDetail((current) =>
+                  current ? { ...current, ...updated } : current,
+                );
+                const full = await fetch(`/api/painel/tickets/${ticket.id}`);
+                if (full.ok) {
+                  const json = await full.json();
+                  setDetail(json.ticket ?? null);
+                }
+                onChanged();
+              }}
+            />
           </div>
 
           <div>

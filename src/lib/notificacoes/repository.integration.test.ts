@@ -29,6 +29,15 @@ import {
 
 const SPACE = "marketing";
 const OTHER_SPACE = "solar";
+/** O tenant padrão: é onde `createNotification` grava quando ninguém informa. */
+const TENANT = "leadforge";
+
+/** Escopo de leitura: tenant + destinatário + Spaces, sempre os três. */
+const escopo = (userId: string, allowedSpaces: string[]) => ({
+  tenantId: TENANT,
+  userId,
+  allowedSpaces,
+});
 
 const createdUserIds: string[] = [];
 
@@ -137,7 +146,7 @@ describe("listNotifications / countUnreadNotifications — escopo e paginação 
       message: "msg",
     });
 
-    const resultA = await listNotifications(userA.id, [SPACE]);
+    const resultA = await listNotifications(escopo(userA.id, [SPACE]));
     expect(resultA.notifications).toHaveLength(1);
     expect(resultA.notifications[0].title).toBe("Para A");
   });
@@ -159,11 +168,11 @@ describe("listNotifications / countUnreadNotifications — escopo e paginação 
       message: "msg",
     });
 
-    const onlyMarketing = await listNotifications(user.id, [SPACE]);
+    const onlyMarketing = await listNotifications(escopo(user.id, [SPACE]));
     expect(onlyMarketing.notifications).toHaveLength(1);
     expect(onlyMarketing.notifications[0].title).toBe("No marketing");
 
-    const both = await listNotifications(user.id, [SPACE, OTHER_SPACE]);
+    const both = await listNotifications(escopo(user.id, [SPACE, OTHER_SPACE]));
     expect(both.notifications).toHaveLength(2);
   });
 
@@ -179,12 +188,14 @@ describe("listNotifications / countUnreadNotifications — escopo e paginação 
       });
     }
 
-    const page1 = await listNotifications(user.id, [SPACE], { pageSize: 2 });
+    const page1 = await listNotifications(escopo(user.id, [SPACE]), {
+      pageSize: 2,
+    });
     expect(page1.notifications).toHaveLength(2);
     expect(page1.total).toBe(5);
     expect(page1.page).toBe(1);
 
-    const page3 = await listNotifications(user.id, [SPACE], {
+    const page3 = await listNotifications(escopo(user.id, [SPACE]), {
       page: 3,
       pageSize: 2,
     });
@@ -212,7 +223,7 @@ describe("listNotifications / countUnreadNotifications — escopo e paginação 
       data: { readAt: new Date() },
     });
 
-    expect(await countUnreadNotifications(user.id, [SPACE])).toBe(1);
+    expect(await countUnreadNotifications(escopo(user.id, [SPACE]))).toBe(1);
   });
 });
 
@@ -227,7 +238,7 @@ describe("markNotificationRead / markAllNotificationsRead — segurança (Fase 1
       message: "msg",
     });
 
-    await markNotificationRead(n.id, user.id);
+    await markNotificationRead(n.id, escopo(user.id, [SPACE]));
 
     const updated = await prisma.notification.findUnique({
       where: { id: n.id },
@@ -246,9 +257,9 @@ describe("markNotificationRead / markAllNotificationsRead — segurança (Fase 1
       message: "msg",
     });
 
-    await expect(markNotificationRead(n.id, attacker.id)).rejects.toThrow(
-      NotFoundError,
-    );
+    await expect(
+      markNotificationRead(n.id, escopo(attacker.id, [SPACE])),
+    ).rejects.toThrow(NotFoundError);
 
     const stillUnread = await prisma.notification.findUnique({
       where: { id: n.id },
@@ -259,7 +270,7 @@ describe("markNotificationRead / markAllNotificationsRead — segurança (Fase 1
   it("id inexistente → 404", async () => {
     const user = await createTestUser();
     await expect(
-      markNotificationRead("id-que-nao-existe", user.id),
+      markNotificationRead("id-que-nao-existe", escopo(user.id, [SPACE])),
     ).rejects.toThrow(NotFoundError);
   });
 
@@ -272,8 +283,10 @@ describe("markNotificationRead / markAllNotificationsRead — segurança (Fase 1
       title: "1",
       message: "msg",
     });
-    await markNotificationRead(n.id, user.id);
-    await expect(markNotificationRead(n.id, user.id)).resolves.not.toThrow();
+    await markNotificationRead(n.id, escopo(user.id, [SPACE]));
+    await expect(
+      markNotificationRead(n.id, escopo(user.id, [SPACE])),
+    ).resolves.not.toThrow();
   });
 
   it("marca todas como lidas, escopado ao usuário+Spaces permitidos", async () => {
@@ -294,10 +307,10 @@ describe("markNotificationRead / markAllNotificationsRead — segurança (Fase 1
     });
 
     // Só marca as do Space permitido (SPACE) — OTHER_SPACE fica de fora.
-    const result = await markAllNotificationsRead(user.id, [SPACE]);
+    const result = await markAllNotificationsRead(escopo(user.id, [SPACE]));
     expect(result.count).toBe(1);
-    expect(await countUnreadNotifications(user.id, [SPACE, OTHER_SPACE])).toBe(
-      1,
-    );
+    expect(
+      await countUnreadNotifications(escopo(user.id, [SPACE, OTHER_SPACE])),
+    ).toBe(1);
   });
 });

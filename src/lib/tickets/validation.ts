@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { MAX_REASON_LENGTH, MIN_REASON_LENGTH } from "./approval-decision";
 
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
@@ -103,13 +104,44 @@ export const publicTicketSchema = z.object({
 
 export type PublicTicketInput = z.infer<typeof publicTicketSchema>;
 
-/** Triagem: tudo opcional (atualização parcial). */
-export const updateTicketSchema = z.object({
-  status: statusEnum.optional(),
-  priority: priorityEnum.optional(),
-  internalNotes: optStr(4000),
-  subject: optStr(140),
-});
+/**
+ * Triagem: tudo opcional (atualização parcial).
+ *
+ * `priority` é a "urgência aprovada" da fila (2C, seção 3.2) — mudá-la
+ * DEPOIS da triagem é reclassificação de SLA (D9), só admin (checado na
+ * rota, que é quem tem a sessão) e sempre com `priorityChangeReason`
+ * (mesmo mínimo de 5 caracteres do motivo de recusa/adiamento — reaproveita
+ * `MIN_REASON_LENGTH`, não duplica o número). `status` continua sem essa
+ * exigência: D9 diz explicitamente que ele "segue sem controle extra — a
+ * fila não depende dele".
+ */
+export const updateTicketSchema = z
+  .object({
+    status: statusEnum.optional(),
+    priority: priorityEnum.optional(),
+    /**
+     * Motivo da reclassificação — só a TRILHA lê este campo
+     * (`ticket.priority_changed`); nunca é persistido em coluna do Ticket,
+     * assim como `decisionReason`/`projectLinkReason` não guardam histórico
+     * de trocas anteriores, só a razão do estado atual.
+     */
+    priorityChangeReason: optStr(MAX_REASON_LENGTH),
+    internalNotes: optStr(4000),
+    subject: optStr(140),
+  })
+  .superRefine((data, ctx) => {
+    if (data.priority === undefined) return;
+    if (
+      !data.priorityChangeReason ||
+      data.priorityChangeReason.length < MIN_REASON_LENGTH
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["priorityChangeReason"],
+        message: `Conte o motivo da mudança de prioridade (mínimo ${MIN_REASON_LENGTH} caracteres) — é o que fica na trilha do chamado.`,
+      });
+    }
+  });
 
 export type UpdateTicketInput = z.infer<typeof updateTicketSchema>;
 
@@ -173,8 +205,40 @@ export type ProjectLinkDecisionInput = z.infer<
   typeof projectLinkDecisionSchema
 >;
 
-/** Decisão do solicitante vinda do link do e-mail. */
+/**
+ * Decisão do aprovador vinda do link do e-mail.
+ *
+ * Só o FORMATO. Motivo obrigatório, data no futuro e limite do adiamento são
+ * regras de `normalizeClientDecision` — o repositório as aplica de qualquer
+ * forma (o backend não confia no navegador), e manter uma cópia aqui só
+ * as faria divergir. O que este schema faz é impedir que lixo chegue lá:
+ * o motivo tem teto para não virar depósito de texto, e a data tem o formato
+ * exato do campo `<input type="date">`.
+ */
 export const clientDecisionSchema = z.object({
   token: z.string().trim().min(32).max(200),
-  decision: z.enum(["APPROVED", "REJECTED"]),
+  decision: z.enum(["APPROVED", "REJECTED", "DEFERRED"]),
+  reason: z.string().max(2000).optional().nullable(),
+  deferredUntil: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
 });
+
+/**
+ * Metas de SLA da fila (D1) e capacidade de atendimento (D12) —
+ * `TicketQueueSettings`, tabela isolada da Precifica de propósito (D21: não
+ * ampliar `PricingSettings`). 1–30 dias úteis cobre de "no mesmo dia" a
+ * "um mês" sem abrir espaço para 0 (prazo instantâneo, sem sentido) nem
+ * para um valor absurdo que nunca seria cumprido.
+ */
+export const updateTicketQueueSettingsSchema = z.object({
+  slaUrgentBusinessDays: z.number().int().min(1).max(30),
+  slaStandardBusinessDays: z.number().int().min(1).max(30),
+  queueParallelism: z.number().int().min(1).max(50),
+});
+
+export type UpdateTicketQueueSettingsInput = z.infer<
+  typeof updateTicketQueueSettingsSchema
+>;

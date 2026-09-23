@@ -9,6 +9,7 @@ import {
   Check,
   ExternalLink,
   ListChecks,
+  ListOrdered,
 } from "lucide-react";
 import { PRIORITY_LABELS } from "@/lib/tarefas/types";
 import {
@@ -22,6 +23,7 @@ import {
 } from "@/lib/tickets/types";
 import { getTicketForm, labelOf } from "@/lib/tickets/form-config";
 import { TicketDetailModal } from "./TicketDetailModal";
+import { TicketsQueueTab } from "./TicketsQueueTab";
 import { PanelPage } from "@/components/panel/PanelPage";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
@@ -53,6 +55,8 @@ export function TicketsView({
   const [status, setStatus] = useState<TicketStatus | "">("");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<TicketDTO | null>(null);
+  const [view, setView] = useState<"tickets" | "queue">("tickets");
+  const [queueVersion, setQueueVersion] = useState(0);
 
   const [publicUrl, setPublicUrl] = useState("");
   const [copied, setCopied] = useState(false);
@@ -106,6 +110,23 @@ export function TicketsView({
       setLoading(false);
     }
   }, [status, q]);
+
+  const openTicket = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/painel/tickets/${encodeURIComponent(id)}`);
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json?.ticket) setSelected(json.ticket);
+    } catch {
+      // A própria aba mantém o erro de carregamento dela. Um detalhe que
+      // deixou de estar acessível (inclusive por troca de Space) não abre.
+    }
+  }, []);
+
+  const handleChanged = useCallback(() => {
+    void fetchData();
+    setQueueVersion((current) => current + 1);
+  }, [fetchData]);
 
   // Recarrega ao mudar filtro (debounce no texto de busca).
   useEffect(() => {
@@ -202,138 +223,173 @@ export function TicketsView({
         ))}
       </div>
 
-      {/* Filtros */}
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-1.5">
-          <FilterChip
-            active={status === ""}
-            onClick={() => setStatus("")}
-            label="Todos"
-          />
-          {TICKET_STATUSES.map((s) => (
-            <FilterChip
-              key={s}
-              active={status === s}
-              onClick={() => setStatus(s)}
-              label={TICKET_STATUS_LABELS[s]}
-            />
-          ))}
-        </div>
-        <div className="relative sm:w-64">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-100/30" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar código, nome, e-mail…"
-            className="w-full rounded-lg border border-white/10 bg-navy-950/60 py-2 pl-9 pr-3 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40"
-          />
-        </div>
+      <div className="mb-4 flex gap-2 border-b border-white/10">
+        <button
+          type="button"
+          onClick={() => setView("tickets")}
+          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+            view === "tickets"
+              ? "border-emerald-400 text-white"
+              : "border-transparent text-navy-100/50 hover:text-navy-100/80"
+          }`}
+        >
+          <TicketIcon className="h-4 w-4" />
+          Chamados
+        </button>
+        <button
+          type="button"
+          onClick={() => setView("queue")}
+          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+            view === "queue"
+              ? "border-emerald-400 text-white"
+              : "border-transparent text-navy-100/50 hover:text-navy-100/80"
+          }`}
+        >
+          <ListOrdered className="h-4 w-4" />
+          Fila
+        </button>
       </div>
 
-      {/* Lista */}
-      <div className="overflow-hidden rounded-xl border border-white/10">
-        {loading ? (
-          <div className="p-8 text-center text-sm text-navy-100/40">
-            Carregando…
+      {view === "tickets" ? (
+        <>
+          {/* Filtros */}
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-1.5">
+              <FilterChip
+                active={status === ""}
+                onClick={() => setStatus("")}
+                label="Todos"
+              />
+              {TICKET_STATUSES.map((s) => (
+                <FilterChip
+                  key={s}
+                  active={status === s}
+                  onClick={() => setStatus(s)}
+                  label={TICKET_STATUS_LABELS[s]}
+                />
+              ))}
+            </div>
+            <div className="relative sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-100/30" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Buscar código, nome, e-mail…"
+                className="w-full rounded-lg border border-white/10 bg-navy-950/60 py-2 pl-9 pr-3 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40"
+              />
+            </div>
           </div>
-        ) : tickets.length === 0 ? (
-          <div className="p-12 text-center">
-            <TicketIcon className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
-            <p className="text-sm text-navy-100/50">
-              {status || q
-                ? "Nenhum chamado com esse filtro."
-                : "Nenhum chamado ainda."}
-            </p>
-            {publicPath && !status && !q && (
-              <p className="mx-auto mt-1 max-w-md text-xs text-navy-100/30">
-                Compartilhe o link público acima para receber chamados.
-              </p>
+
+          {/* Lista */}
+          <div className="overflow-hidden rounded-xl border border-white/10">
+            {loading ? (
+              <div className="p-8 text-center text-sm text-navy-100/40">
+                Carregando…
+              </div>
+            ) : tickets.length === 0 ? (
+              <div className="p-12 text-center">
+                <TicketIcon className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />
+                <p className="text-sm text-navy-100/50">
+                  {status || q
+                    ? "Nenhum chamado com esse filtro."
+                    : "Nenhum chamado ainda."}
+                </p>
+                {publicPath && !status && !q && (
+                  <p className="mx-auto mt-1 max-w-md text-xs text-navy-100/30">
+                    Compartilhe o link público acima para receber chamados.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-left text-sm">
+                  <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
+                    <tr>
+                      <th className="px-4 py-3 font-medium">Código</th>
+                      <th className="px-4 py-3 font-medium">Solicitante</th>
+                      <th className="px-4 py-3 font-medium">Tipo</th>
+                      <th className="px-4 py-3 font-medium">Prioridade</th>
+                      <th className="px-4 py-3 font-medium">Status</th>
+                      <th className="px-4 py-3 font-medium">Tarefa</th>
+                      <th className="px-4 py-3 font-medium">Aberto</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tickets.map((t) => (
+                      <tr
+                        key={t.id}
+                        onClick={() => setSelected(t)}
+                        className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
+                      >
+                        <td className="px-4 py-3 font-semibold text-white">
+                          {t.code}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="block text-white">
+                            {t.requesterName}
+                          </span>
+                          <span className="block text-[11px] text-navy-100/40">
+                            {t.requesterEmail}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-navy-100/70">
+                          {labelOf(cfg?.types ?? [], t.type)}
+                          {t.category && (
+                            <span className="block text-[11px] text-navy-100/30">
+                              {labelOf(cfg?.categories ?? [], t.category)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${PRIORITY_STYLES[t.priority]}`}
+                          >
+                            {PRIORITY_LABELS[t.priority]}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TICKET_STATUS_STYLES[t.status]}`}
+                          >
+                            {TICKET_STATUS_LABELS[t.status]}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          {t.taskId ? (
+                            <span
+                              className="inline-flex items-center gap-1 text-[11px] text-emerald-300"
+                              title="Tem tarefa vinculada"
+                            >
+                              <ListChecks className="h-3.5 w-3.5" />
+                              vinculada
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-navy-100/30">
+                              —
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-navy-100/50">
+                          {fmtDate(t.createdAt)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="border-b border-white/10 bg-white/5 text-xs uppercase tracking-wider text-navy-100/40">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Código</th>
-                  <th className="px-4 py-3 font-medium">Solicitante</th>
-                  <th className="px-4 py-3 font-medium">Tipo</th>
-                  <th className="px-4 py-3 font-medium">Prioridade</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Tarefa</th>
-                  <th className="px-4 py-3 font-medium">Aberto</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tickets.map((t) => (
-                  <tr
-                    key={t.id}
-                    onClick={() => setSelected(t)}
-                    className="cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5"
-                  >
-                    <td className="px-4 py-3 font-semibold text-white">
-                      {t.code}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="block text-white">
-                        {t.requesterName}
-                      </span>
-                      <span className="block text-[11px] text-navy-100/40">
-                        {t.requesterEmail}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-navy-100/70">
-                      {labelOf(cfg?.types ?? [], t.type)}
-                      {t.category && (
-                        <span className="block text-[11px] text-navy-100/30">
-                          {labelOf(cfg?.categories ?? [], t.category)}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${PRIORITY_STYLES[t.priority]}`}
-                      >
-                        {PRIORITY_LABELS[t.priority]}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TICKET_STATUS_STYLES[t.status]}`}
-                      >
-                        {TICKET_STATUS_LABELS[t.status]}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      {t.taskId ? (
-                        <span
-                          className="inline-flex items-center gap-1 text-[11px] text-emerald-300"
-                          title="Tem tarefa vinculada"
-                        >
-                          <ListChecks className="h-3.5 w-3.5" />
-                          vinculada
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-navy-100/30">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-navy-100/50">
-                      {fmtDate(t.createdAt)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+        </>
+      ) : (
+        <TicketsQueueTab key={queueVersion} onSelect={openTicket} />
+      )}
 
       {selected && (
         <TicketDetailModal
           ticket={selected}
           isAdmin={isAdmin}
           onClose={() => setSelected(null)}
-          onChanged={fetchData}
+          onChanged={handleChanged}
         />
       )}
     </PanelPage>

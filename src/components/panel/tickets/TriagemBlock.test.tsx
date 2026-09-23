@@ -87,6 +87,84 @@ describe("TriagemBlock — permissão", () => {
   });
 });
 
+describe("TriagemBlock — o que o aprovador respondeu", () => {
+  const decidido = {
+    triageState: "DEFERRED" as const,
+    billable: true,
+    clientDecisionAt: "2026-09-21T15:30:00.000Z",
+    decidedByApproverEmail: "diretor@cliente.test",
+    decisionReason: "Sem orçamento neste mês; retomar no próximo trimestre.",
+    // 03:00 UTC = 00:00 em São Paulo — o dia 1º, não 30/11.
+    deferredUntil: "2026-12-01T03:00:00.000Z",
+  };
+
+  it("adiado: mostra a data, o motivo e quem decidiu", () => {
+    render(
+      <TriagemBlock
+        ticket={ticket(decidido)}
+        attachments={[]}
+        onTriaged={() => {}}
+        canTriage={false}
+      />,
+    );
+
+    expect(screen.getByText("Adiado até")).toBeVisible();
+    expect(screen.getByText("01/12/2026")).toBeVisible();
+    expect(screen.getByText(/Sem orçamento neste mês/)).toBeVisible();
+    expect(screen.getByText("diretor@cliente.test")).toBeVisible();
+  });
+
+  it("recusado: mostra o motivo, mas NÃO inventa data de adiamento", () => {
+    render(
+      <TriagemBlock
+        ticket={ticket({
+          ...decidido,
+          triageState: "REJECTED",
+          deferredUntil: null,
+          decisionReason: "Valor acima do orçamento deste mês.",
+        })}
+        attachments={[]}
+        onTriaged={() => {}}
+        canTriage={false}
+      />,
+    );
+
+    expect(screen.getByText(/Valor acima do orçamento/)).toBeVisible();
+    expect(screen.queryByText("Adiado até")).not.toBeInTheDocument();
+  });
+
+  it("encaminhado ao secundário: a equipe vê quando aconteceu", () => {
+    render(
+      <TriagemBlock
+        ticket={ticket({
+          triageState: "AWAITING_CLIENT_APPROVAL",
+          billable: true,
+          approvalEscalatedAt: "2026-09-21T18:00:00.000Z",
+        })}
+        attachments={[]}
+        onTriaged={() => {}}
+        canTriage={false}
+      />,
+    );
+
+    expect(screen.getByText("Encaminhado ao 2º aprovador")).toBeVisible();
+    // Ainda sem resposta: nada de "Resposta do aprovador" inventada.
+    expect(screen.queryByText("Resposta do aprovador")).not.toBeInTheDocument();
+  });
+
+  it("sem decisão nenhuma, o bloco de resposta nem aparece", () => {
+    render(
+      <TriagemBlock
+        ticket={ticket({ triageState: "READY", billable: false })}
+        attachments={[]}
+        onTriaged={() => {}}
+        canTriage={false}
+      />,
+    );
+    expect(screen.queryByText("Resposta do aprovador")).not.toBeInTheDocument();
+  });
+});
+
 describe("TriagemBlock — evidências à vista de quem decide", () => {
   const anexo = {
     id: "anexo-1",

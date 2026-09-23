@@ -41,7 +41,18 @@ import {
   triageDueAt,
   type ExposureDecision,
 } from "./triage";
-import { consumeApprovalToken, createApprovalToken } from "./approval";
+import {
+  consumeApprovalToken,
+  createApprovalToken,
+  hashApprovalToken,
+} from "./approval";
+import { snapshotApprovalTerms } from "./approval-snapshot";
+import {
+  DEFAULT_DECISION_TIMEZONE,
+  normalizeClientDecision,
+  type ClientDecision,
+  type ClientDecisionInput,
+} from "./approval-decision";
 import {
   decideApprovalNeed,
   resolveApprovalMode,
@@ -74,8 +85,15 @@ import type {
   TicketTaskSummaryDTO,
 } from "./types";
 import type { PublicTicketInput, UpdateTicketInput } from "./validation";
-
-const TENANT_ID = "leadforge";
+import {
+  enterQueueIfEligible,
+  reclassifyQueueEntry,
+  type QueueEntryOutcome,
+} from "./queue-entry";
+import type { SlaClass } from "./queue";
+import { getTicketQueueBlock } from "./queue-repository";
+// O dono dos chamados: constante do servidor (ver `scope.ts`), nunca a sessão.
+import { TICKETS_TENANT_ID as TENANT_ID } from "./scope";
 
 /**
  * Dado de criação da Task 1:1 de um chamado — reaproveita tenant/space/
@@ -152,6 +170,12 @@ export function toTicketDTO(t: Ticket): TicketDTO {
     requiresClientApproval: t.requiresClientApproval,
     clientDecisionAt: t.clientDecisionAt
       ? t.clientDecisionAt.toISOString()
+      : null,
+    decisionReason: t.decisionReason,
+    deferredUntil: t.deferredUntil ? t.deferredUntil.toISOString() : null,
+    decidedByApproverEmail: t.decidedByApproverEmail,
+    approvalEscalatedAt: t.approvalEscalatedAt
+      ? t.approvalEscalatedAt.toISOString()
       : null,
     projectReference: t.projectReference,
     projectPlanId: t.projectPlanId,
@@ -232,7 +256,10 @@ export async function createTicket(
   // SLA da triagem: prazo calculado na ABERTURA e congelado. Mudar o SLA na
   // configuração depois não reagenda chamado já aberto — a promessa feita a
   // quem abriu foi a da época.
-  const settings = await getPricingSettings(input.space);
+  // Tenant EXPLÍCITO: sem ele, `getPricingSettings` resolveria o tenant pela
+  // sessão de quem abre o chamado — e o portal é público: um visitante logado
+  // em outro tenant faria a OS nascer com o SLA das regras dele.
+  const settings = await getPricingSettings(input.space, TENANT_ID);
 
   // Anexos vão para o volume ANTES da transação, e as linhas entram DENTRO
   // dela. A ordem importa: gravar arquivo depois do commit significaria que
@@ -455,11 +482,17 @@ export async function ensureTicketTask(
  * Estados que ocupam exposição: chamado faturável já triado e ainda em
  * aberto. PENDING_TRIAGE fica de fora porque nem tem estimativa; REJECTED
  * fica de fora porque não será executado.
+ *
+ * DEFERRED ENTRA: adiar é aprovar para MAIS TARDE, então o serviço continua
+ * sendo um compromisso de cobrança. Se saísse da conta, adiar um chamado
+ * grande abriria espaço para triar outros até o limite e, na data adiada, a
+ * exposição real estouraria o teto sem ninguém ter sido consultado.
  */
 const EXPOSURE_TRIAGE_STATES = [
   "READY",
   "AWAITING_CLIENT_APPROVAL",
   "APPROVED",
+  "DEFERRED",
 ] as const;
 
 /** Encerrados não ocupam exposição — o trabalho já saiu da fila. */
@@ -578,6 +611,12 @@ export interface TriageTicketResult {
   approverEmail: string | null;
   /** Token CRU do link de aprovação — só quando exige aprovação. Nunca logar. */
   approvalToken: string | null;
+  /**
+   * O que a entrada na fila fez nesta transação (2C, etapa 4). A rota usa
+   * só para a TRILHA, depois do commit — a decisão já está gravada, e
+   * registrar o evento é efeito secundário.
+   */
+  queueEntry: QueueEntryOutcome;
 }
 
 /** Erro de configuração ausente, para a rota traduzir em 400 com instrução. */
@@ -608,7 +647,8 @@ export async function triageTicket(
   actorId?: string,
 ): Promise<TriageTicketResult> {
   const space = await getActiveSpaceId();
-  const settings = await getPricingSettings(space);
+  // Limite e SLA do tenant dos Tickets — não o do tenant da sessão de quem tria.
+  const settings = await getPricingSettings(space, TENANT_ID);
 
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-exposure:${TENANT_ID}:${space}`})::bigint)`;
@@ -677,9 +717,23 @@ export async function triageTicket(
     // decisão. Lido fora, alguém podendo trocar a configuração no meio
     // faria a decisão e o snapshot contarem histórias diferentes — e é o
     // snapshot que impede efeito retroativo depois.
+    // UMA leitura, com tudo que a emissão precisa: modalidade, aprovador E os
+    // termos do encaminhamento. Lidos juntos, do mesmo registro, dentro da
+    // mesma transação — o snapshot nunca mistura o prazo de antes com o
+    // secundário de depois, mesmo que alguém salve a configuração agora.
     const approverConfig = await tx.ticketApproverConfig.findUnique({
       where: { tenantId_space: { tenantId: TENANT_ID, space } },
-      select: { requireExternalApproval: true, primaryEmail: true },
+      select: {
+        requireExternalApproval: true,
+        primaryEmail: true,
+        secondaryEmail: true,
+        responseDeadlineHours: true,
+        countBusinessHoursOnly: true,
+        businessDays: true,
+        businessStart: true,
+        businessEnd: true,
+        timezone: true,
+      },
     });
     const approvalMode: TicketApprovalMode =
       resolveApprovalMode(approverConfig);
@@ -753,11 +807,35 @@ export async function triageTicket(
       },
     });
 
+    // A triagem é o ponto em que a maioria dos chamados entra na fila: sem
+    // aprovação nem adiamento pendente, `queueEnteredAt = triagedAt`, no
+    // MESMO instante (D2, letra C ao pé da letra). Quando a triagem abre
+    // aprovação ou o vínculo trava, `resolveQueueEntryInstant` devolve nulo
+    // e nada é gravado — a entrada virá da decisão ou do vínculo. Nenhum
+    // campo financeiro é tocado aqui: ver o cabeçalho de `queue-entry.ts`.
+    const queueEntry = await enterQueueIfEligible(tx, updated);
+
+    // Com aprovador cadastrado, o link nasce marcado como o do PRINCIPAL
+    // (ordem 1) — é essa marca que permite ao escalonamento, depois, trocar
+    // o link do principal pelo do secundário sem dois links decidirem o
+    // mesmo chamado. Sem aprovador, o próprio solicitante decide e não há
+    // "principal" a distinguir: os dois campos ficam nulos.
+    const approverEmail = approverConfig?.primaryEmail ?? null;
     const approvalToken = requiresApproval
       ? await createApprovalToken(tx, {
           ticketId: id,
           createdById: actorId ?? null,
           now,
+          approverEmail,
+          approverOrder: approverEmail ? 1 : null,
+          // O prazo e o 2º aprovador desta solicitação, congelados agora. O
+          // escalonamento lê ESTES valores; mudar as Configurações depois
+          // afeta só os pedidos seguintes. Sem principal cadastrado não há
+          // "principal" nem encaminhamento: nada a congelar.
+          escalationSnapshot:
+            approverEmail && approverConfig
+              ? snapshotApprovalTerms(approverConfig, now)
+              : undefined,
         })
       : null;
 
@@ -769,27 +847,43 @@ export async function triageTicket(
       // Vem da MESMA leitura que decidiu a modalidade, dentro da transação:
       // reler depois poderia pegar uma configuração já alterada e mandar o
       // pedido para um endereço que não é o que valeu nesta decisão.
-      approverEmail: approverConfig?.primaryEmail ?? null,
+      approverEmail,
       approvalToken,
+      queueEntry,
     };
   });
 }
 
-export type ClientDecision = "APPROVED" | "REJECTED";
+export type { ClientDecision };
 
-export interface ApplyClientDecisionInput {
+export interface ApplyClientDecisionInput extends ClientDecisionInput {
   token: string;
-  decision: ClientDecision;
   ip?: string | null;
   userAgent?: string | null;
 }
 
 export type ApplyClientDecisionResult =
-  | { outcome: "APPLIED"; ticket: TicketDTO; decision: ClientDecision }
+  | {
+      outcome: "APPLIED";
+      ticket: TicketDTO;
+      decision: ClientDecision;
+      /** O que foi gravado — a rota o usa para a trilha e para o e-mail. */
+      reason: string | null;
+      deferredUntil: Date | null;
+      /** Quem decidiu, pelo link usado (principal ou secundário). */
+      decidedByApproverEmail: string | null;
+      /** Entrada na fila desta decisão (2C, etapa 4) — só para a trilha. */
+      queueEntry: QueueEntryOutcome;
+    }
   | { outcome: "ALREADY_USED" | "EXPIRED" | "NOT_FOUND" | "SUPERSEDED" };
 
 /**
- * Aplica a decisão do solicitante a partir do token do e-mail.
+ * Aplica a decisão do aprovador a partir do token do e-mail.
+ *
+ * A decisão é conferida ANTES de abrir a transação: motivo e data faltando
+ * são erro de quem preenche, e não devem gastar o link. (Mesmo dentro da
+ * transação o consumo voltaria atrás, mas falhar cedo é mais barato e deixa
+ * a mensagem chegar intacta.)
  *
  * O token é consumido ANTES da gravação, na mesma transação: se a gravação
  * falhar, o consumo volta atrás junto e o link continua válido. O contrário
@@ -802,37 +896,91 @@ export type ApplyClientDecisionResult =
 export async function applyClientDecision(
   input: ApplyClientDecisionInput,
 ): Promise<ApplyClientDecisionResult> {
+  // Fuso em que a DATA do adiamento é lida: o do espaço do chamado, para o
+  // atendimento ser liberado à meia-noite de quem escolheu a data. O espaço
+  // só é conhecido pelo token; sem configuração, vale o padrão.
+  const zona = await timezoneForApprovalToken(input.token);
+  const decisao = normalizeClientDecision(input, { timeZone: zona });
+
   return prisma.$transaction(async (tx) => {
     const lookup = await consumeApprovalToken(tx, input.token);
     if (lookup.state !== "VALID" || !lookup.ticketId) {
       return { outcome: lookup.state === "VALID" ? "NOT_FOUND" : lookup.state };
     }
 
+    // O link decide chamados do tenant dos Tickets e de mais nenhum.
     const ticket = await tx.ticket.findFirst({
-      where: { id: lookup.ticketId, deletedAt: null },
+      where: { id: lookup.ticketId, tenantId: TENANT_ID, deletedAt: null },
     });
     if (!ticket) return { outcome: "NOT_FOUND" };
     if (ticket.triageState !== "AWAITING_CLIENT_APPROVAL") {
       // Token válido mas o chamado saiu do estado de espera (cancelado,
-      // retriado). Não force uma transição que ninguém pediu.
+      // retriado, ou OUTRO aprovador já decidiu). Não force uma transição
+      // que ninguém pediu — é também o que impede duas decisões por dois
+      // links diferentes do mesmo chamado.
       return { outcome: "ALREADY_USED" };
     }
 
     const updated = await tx.ticket.update({
       where: { id: ticket.id },
       data: {
-        triageState: input.decision,
+        triageState: decisao.decision,
         clientDecisionAt: new Date(),
         clientDecisionIp: input.ip ?? null,
         clientDecisionUserAgent: input.userAgent ?? null,
+        decisionReason: decisao.reason,
+        deferredUntil: decisao.deferredUntil,
+        decidedByApproverEmail: lookup.approverEmail,
       },
     });
+
+    // APROVADO entra agora (`clientDecisionAt`); ADIADO entra na DATA
+    // escolhida — a entrada é gravada aqui mesmo, com o instante futuro, e o
+    // prazo é congelado a partir dela. RECUSADO com cobrança não entra:
+    // `resolveQueueEntryInstant` devolve nulo e nada é gravado.
+    //
+    // O aval do cliente é a autorização FINANCEIRA — esta chamada só a
+    // registra como marco da fila; nenhum valor, limite ou token é tocado.
+    // E ela nunca derruba a decisão: calendário impossível grava a entrada
+    // sem prazo (ver `queue-entry.ts`), que é o que a regra de gravação
+    // crítica exige numa rota pública.
+    const queueEntry = await enterQueueIfEligible(tx, updated);
+
     return {
       outcome: "APPLIED",
       ticket: toTicketDTO(updated),
-      decision: input.decision,
+      decision: decisao.decision,
+      reason: decisao.reason,
+      deferredUntil: decisao.deferredUntil,
+      decidedByApproverEmail: lookup.approverEmail,
+      queueEntry,
     };
   });
+}
+
+/**
+ * Fuso do espaço a que o link pertence, para ler a data do adiamento.
+ *
+ * Só leitura, sem consumir nada. Token desconhecido ou espaço sem
+ * configuração caem no padrão — quem responde "link inválido" é a transação
+ * de `applyClientDecision`, não esta função.
+ */
+async function timezoneForApprovalToken(token: string): Promise<string> {
+  const row = await prisma.ticketApprovalToken.findUnique({
+    where: { tokenHash: hashApprovalToken(token) },
+    select: { ticket: { select: { tenantId: true, space: true } } },
+  });
+  if (!row) return DEFAULT_DECISION_TIMEZONE;
+  const cfg = await prisma.ticketApproverConfig.findUnique({
+    where: {
+      tenantId_space: {
+        tenantId: row.ticket.tenantId,
+        space: row.ticket.space,
+      },
+    },
+    select: { timezone: true },
+  });
+  return cfg?.timezone ?? DEFAULT_DECISION_TIMEZONE;
 }
 
 /** Trilha do chamado — reaproveita a trilha comercial (que já sanitiza PII). */
@@ -845,6 +993,8 @@ export async function logTicketEvent(input: {
   metadata?: Prisma.InputJsonValue;
 }): Promise<void> {
   await logCommercialEvent({
+    // Sem isto a trilha cairia no tenant da SESSÃO — e no portal, do visitante.
+    tenantId: TENANT_ID,
     space: input.space,
     ticketId: input.ticketId,
     type: input.type,
@@ -923,6 +1073,10 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
   if (!t) return null;
 
   let task: TicketTaskSummaryDTO | null = null;
+  // `startedAt` não vai no DTO da Task (não é usado por ninguém ali) — é lido
+  // só para alimentar o bloco de Fila e SLA abaixo (2C, etapa 6), a MESMA
+  // consulta, sem uma segunda ida ao banco.
+  let taskStartedAt: Date | null = null;
   if (t.taskId) {
     const row = await prisma.task.findUnique({
       where: { id: t.taskId },
@@ -931,6 +1085,7 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
         title: true,
         status: true,
         trackedSeconds: true,
+        startedAt: true,
         assignee: { select: { name: true } },
       },
     });
@@ -943,6 +1098,7 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
           trackedSeconds: row.trackedSeconds,
         }
       : null;
+    taskStartedAt = row?.startedAt ?? null;
   }
 
   // Projeto ORIGINADO por este chamado (≠ projeto de correção). Mesmo
@@ -971,10 +1127,40 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
     },
   });
 
+  // Desfecho do aviso de abertura. Lido pelo id do chamado JÁ escopado acima
+  // (tenant + espaço): a linha de entrega nunca é buscada por um id solto.
+  const entrega = await prisma.ticketEmailDelivery.findUnique({
+    where: { ticketId_kind: { ticketId: t.id, kind: "OPENING" } },
+    select: {
+      status: true,
+      attempts: true,
+      lastError: true,
+      sentAt: true,
+      attemptedAt: true,
+    },
+  });
+
+  // Bloco "Fila e SLA" (2C, etapa 6) — posição, classe, prazo e o relógio de
+  // 8 estados. `t` já carrega tudo que o bloco precisa do próprio chamado
+  // (a query acima não usa `select`, então vem com TODAS as colunas).
+  const queueBlock = await getTicketQueueBlock(t, taskStartedAt);
+
   return {
     ...toTicketDTO(t),
     task,
+    queueBlock,
     originatedProject: originated,
+    openingEmail: entrega
+      ? {
+          status: entrega.status,
+          attempts: entrega.attempts,
+          lastError: entrega.lastError,
+          sentAt: entrega.sentAt ? entrega.sentAt.toISOString() : null,
+          attemptedAt: entrega.attemptedAt
+            ? entrega.attemptedAt.toISOString()
+            : null,
+        }
+      : null,
     attachments: anexos.map((a) => ({
       id: a.id,
       fileName: a.fileName,
@@ -988,30 +1174,155 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
   };
 }
 
+/** Campos de `updateTicket` que NUNCA envolvem reclassificação de SLA —
+ *  extraído porque os três caminhos abaixo (sem prioridade, prioridade
+ *  igual à já gravada, prioridade reclassificada) escrevem exatamente os
+ *  mesmos três campos por cima. */
+function nonPriorityUpdateData(
+  input: UpdateTicketInput,
+): Prisma.TicketUpdateInput {
+  return {
+    ...(input.status ? { status: input.status } : {}),
+    ...(input.internalNotes !== undefined
+      ? { internalNotes: input.internalNotes ?? null }
+      : {}),
+    ...(input.subject !== undefined ? { subject: input.subject ?? null } : {}),
+  };
+}
+
+export interface PriorityChangeOutcome {
+  from: Priority;
+  to: Priority;
+  /** Validado pelo Zod (`updateTicketSchema`) sempre que `priority` está
+   *  presente — nunca vazio aqui. */
+  reason: string;
+  slaClass: SlaClass | null;
+  slaStartDueAt: Date | null;
+  /** O calendário não tinha dia útil alcançável ao recalcular — o prazo
+   *  (novo ou antigo, conforme o caso) NÃO foi inventado. Ver
+   *  `reclassifyQueueEntry`. */
+  calendarUnavailable: boolean;
+}
+
+export interface UpdateTicketResult {
+  ticket: TicketDTO;
+  /**
+   * Presente só quando a prioridade REALMENTE mudou de valor — a rota usa
+   * isto para gravar a trilha (`ticket.priority_changed`), depois do
+   * commit. `null` nos outros dois casos (sem `priority` no corpo, ou o
+   * mesmo valor já gravado — duplo clique/reenvio): nada para registrar.
+   */
+  priorityChange: PriorityChangeOutcome | null;
+}
+
+/**
+ * Atualiza status/prioridade/notas/assunto de um chamado.
+ *
+ * Mudar `priority` é reclassificação de SLA (2C, etapa 5, D9): a AUTORIZAÇÃO
+ * (admin + motivo) já foi verificada na ROTA antes de chegar aqui — mesmo
+ * padrão de `triageTicket`/`decideTicketProjectLink`, que também confiam no
+ * guard do chamador e não repetem a checagem de papel no repositório.
+ *
+ * **Sem `priority` no input, o caminho é EXATAMENTE o de antes da etapa 5**:
+ * sem transação, sem lock, sem leitura de calendário — só o `UPDATE` direto,
+ * como sempre foi.
+ */
 export async function updateTicket(
   id: string,
   input: UpdateTicketInput,
-): Promise<TicketDTO> {
+): Promise<UpdateTicketResult> {
   const space = await getActiveSpaceId();
-  const existing = await prisma.ticket.findFirst({
-    where: { id, tenantId: TENANT_ID, space, deletedAt: null },
-    select: { id: true },
+
+  if (input.priority === undefined) {
+    const existing = await prisma.ticket.findFirst({
+      where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundError("Chamado não encontrado");
+    const t = await prisma.ticket.update({
+      where: { id },
+      data: nonPriorityUpdateData(input),
+    });
+    return { ticket: toTicketDTO(t), priorityChange: null };
+  }
+
+  const newPriority = input.priority;
+  // Presença e tamanho mínimo já garantidos pelo Zod (`updateTicketSchema`).
+  const reason = input.priorityChangeReason as string;
+
+  return prisma.$transaction(async (tx) => {
+    // Concorrência (seção 5, `docs/tickets-2c-fila-sla.md`): o lock
+    // serializa a sequência LEITURA → CÁLCULO → ESCRITA inteira, não só a
+    // escrita final (que o Postgres já serializaria sozinho, mas tarde
+    // demais — a segunda transação já teria calculado a reclassificação em
+    // cima de um estado que ainda não incluía a primeira).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-sla:${id}`})::bigint)`;
+
+    const existing = await tx.ticket.findFirst({
+      where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    });
+    if (!existing) throw new NotFoundError("Chamado não encontrado");
+
+    // Idempotência: o mesmo valor já gravado não é uma MUDANÇA — duplo
+    // clique ou reenvio do formulário não geram reclassificação nem trilha,
+    // e nem pagam a leitura do calendário.
+    if (existing.priority === newPriority) {
+      const t = await tx.ticket.update({
+        where: { id },
+        data: nonPriorityUpdateData(input),
+      });
+      return { ticket: toTicketDTO(t), priorityChange: null };
+    }
+
+    const now = new Date();
+    // PODE REJEITAR (`ConflictError`): com prazo prévio válido, virando
+    // URGENT, sem calendário utilizável para o novo cálculo — política
+    // aprovada em `reclassifyQueueEntry`. Nada foi escrito ainda nesta
+    // transação (só a leitura acima); o throw derruba tudo, inclusive
+    // `status`/notas/assunto do MESMO `PATCH` — ver a docstring da função.
+    const reclass = await reclassifyQueueEntry(
+      tx,
+      {
+        priority: existing.priority,
+        queueEnteredAt: existing.queueEnteredAt,
+        slaClass: existing.slaClass,
+        slaStartDueAt: existing.slaStartDueAt,
+        slaStartTargetMinutes: existing.slaStartTargetMinutes,
+      },
+      newPriority,
+      now,
+    );
+
+    // Nunca libera execução nem toca regra financeira: só `priority` e, no
+    // máximo, os três campos de SLA. `triageState`/`billingKind`/exposição/
+    // token seguem fora do alcance desta função — sempre foram.
+    const t = await tx.ticket.update({
+      where: { id },
+      data: {
+        priority: newPriority,
+        ...(reclass.slaFieldsChanged
+          ? {
+              slaClass: reclass.slaClass,
+              slaStartDueAt: reclass.slaStartDueAt,
+              slaStartTargetMinutes: reclass.slaStartTargetMinutes,
+            }
+          : {}),
+        ...nonPriorityUpdateData(input),
+      },
+    });
+
+    return {
+      ticket: toTicketDTO(t),
+      priorityChange: {
+        from: existing.priority,
+        to: newPriority,
+        reason,
+        slaClass: reclass.slaClass,
+        slaStartDueAt: reclass.slaStartDueAt,
+        calendarUnavailable: reclass.calendarUnavailable,
+      },
+    };
   });
-  if (!existing) throw new NotFoundError("Chamado não encontrado");
-  const t = await prisma.ticket.update({
-    where: { id },
-    data: {
-      ...(input.status ? { status: input.status } : {}),
-      ...(input.priority ? { priority: input.priority } : {}),
-      ...(input.internalNotes !== undefined
-        ? { internalNotes: input.internalNotes ?? null }
-        : {}),
-      ...(input.subject !== undefined
-        ? { subject: input.subject ?? null }
-        : {}),
-    },
-  });
-  return toTicketDTO(t);
 }
 
 export async function softDeleteTicket(id: string): Promise<void> {

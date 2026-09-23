@@ -12,7 +12,7 @@ import type { ProjectPlanStageCode, TicketWorkKind } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BadRequestError, ConflictError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { TICKETS_TENANT_ID } from "./scope";
 import {
   projectAcceptsCorrectionTickets,
   warrantyWindow,
@@ -29,6 +29,11 @@ import {
   supersedeOpenApprovalTokens,
 } from "./approval";
 import { isExecutionAllowed } from "./triage";
+import {
+  enterQueueIfEligible,
+  NO_QUEUE_ENTRY,
+  type QueueEntryOutcome,
+} from "./queue-entry";
 import { betaReserveForProject, toTicketDTO } from "./repository";
 import { findProjectsAcceptingCorrection } from "./portal-projects";
 import type { TicketDTO } from "./types";
@@ -56,7 +61,9 @@ export interface EligibleProjectDTO {
 export async function listEligibleProjectsForCorrection(
   spaceOverride?: string,
 ): Promise<EligibleProjectDTO[]> {
-  const tenantId = await getCurrentTenantId();
+  // Dono dos Tickets, o mesmo da triagem: a chave do lock de exposição tem que
+  // ser IGUAL nas duas operações para elas se serializarem.
+  const tenantId = TICKETS_TENANT_ID;
   const space = spaceOverride ?? (await getActiveSpaceId());
 
   // Mesmo núcleo do portal público — a regra Beta/garantia mora num lugar só.
@@ -110,6 +117,8 @@ export interface DecideProjectLinkResult {
   overflowMinutes: number;
   /** Presente quando a decisão superou um pedido de aprovação. */
   supersededApproval: SupersededApprovalDTO | null;
+  /** Entrada na fila desta decisão (2C, etapa 4) — só para a trilha. */
+  queueEntry: QueueEntryOutcome;
 }
 
 /**
@@ -130,7 +139,9 @@ export async function decideTicketProjectLink(
   input: DecideProjectLinkInput,
   actorId?: string,
 ): Promise<DecideProjectLinkResult> {
-  const tenantId = await getCurrentTenantId();
+  // Dono dos Tickets, o mesmo da triagem: a chave do lock de exposição tem que
+  // ser IGUAL nas duas operações para elas se serializarem.
+  const tenantId = TICKETS_TENANT_ID;
   const space = await getActiveSpaceId();
   const now = new Date();
 
@@ -168,6 +179,14 @@ export async function decideTicketProjectLink(
         reserve: null,
         overflowMinutes: 0,
         supersededApproval: null,
+        // REJEITAR vínculo nunca libera nada: `triageState` e `billingKind`
+        // ficam como a triagem deixou, e um chamado que já estivesse
+        // liberado já teria entrado na fila na própria triagem. Não chamar
+        // `enterQueueIfEligible` aqui também evita o único caso em que ela
+        // erraria: um chamado LEGADO (liberado antes da 2C, sem
+        // `queueEnteredAt`) ganharia entrada e prazo novos por causa de uma
+        // rejeição — um backfill acidental, que D16 proíbe.
+        queueEntry: NO_QUEUE_ENTRY,
       };
     }
 
@@ -295,6 +314,19 @@ export async function decideTicketProjectLink(
     // nunca uma segunda versão da condição.
     const executionReleased =
       !isExecutionAllowed(ticket) && isExecutionAllowed(updated);
+
+    // Vínculo aprovado DEPOIS da triagem é a terceira porta de entrada da
+    // fila (seção 3.1): um chamado em AWAITING/REJECTED/DEFERRED cuja
+    // cobrança acabou de deixar de existir entra agora, com
+    // `projectLinkDecisionAt` como instante. Vínculo aprovado ANTES da
+    // triagem não cai aqui — segue PENDING_TRIAGE e entra na triagem, com
+    // `triagedAt`. A regra que distingue os dois é `resolveQueueEntryInstant`
+    // (`max(triagedAt, projectLinkDecisionAt)`), não este arquivo.
+    //
+    // Sob o MESMO lock de exposição da triagem: uma triagem concorrente não
+    // consegue gravar uma segunda entrada, e o `WHERE queueEnteredAt IS NULL`
+    // garante o resto.
+    const queueEntry = await enterQueueIfEligible(tx, updated);
     const supersededApproval: SupersededApprovalDTO | null =
       coveredByProject &&
       (supersededTokens > 0 ||
@@ -321,6 +353,7 @@ export async function decideTicketProjectLink(
       reserve,
       overflowMinutes: overflow.overflowMinutes,
       supersededApproval,
+      queueEntry,
     };
   });
 }

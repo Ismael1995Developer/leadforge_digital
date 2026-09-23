@@ -26,8 +26,14 @@ import type {
   NotificationListFilters,
   NotificationListItem,
   NotificationListResult,
+  NotificationScope,
 } from "./types";
 
+/**
+ * Só o DEFAULT de CRIAÇÃO (`createNotification`, usado pelo monitor de
+ * atividade e pela varredura de e-mail, que operam no tenant padrão). Leitura
+ * e marcação NÃO usam esta constante — recebem o tenant no `NotificationScope`.
+ */
 const TENANT_ID = "leadforge";
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
@@ -79,14 +85,92 @@ export async function createNotification(
 }
 
 /**
- * Lista as notificações do usuário, mais nova primeiro. `allowedSpaces`
- * restringe a Spaces que o usuário TEM acesso agora — uma notificação de um
- * Space do qual o usuário perdeu acesso depois de criada não aparece mais
- * (mesma disciplina de escopo tenant+space do resto do projeto).
+ * Cria várias notificações de uma vez, IGNORANDO as que já existem.
+ *
+ * Diferente de `createNotification` (que propaga o P2002 para o caller
+ * decidir), aqui a colisão de `dedupKey` é o resultado ESPERADO: quem chama
+ * é um evento que pode ser processado mais de uma vez (reenvio, replay,
+ * duas execuções concorrentes) e o que se quer é "cada destinatário recebe
+ * cada ocorrência uma vez". `skipDuplicates` vira `ON CONFLICT DO NOTHING` no
+ * Postgres, então a garantia continua sendo do BANCO — não há "checa e grava"
+ * em código, que duas execuções simultâneas furariam.
+ *
+ * Exige `dedupKey` em toda entrada: NULL não colide no índice único, e uma
+ * notificação sem chave passaria por "idempotente" sem ser.
+ */
+export async function createNotificationsIdempotent(
+  client: PrismaOrTx,
+  inputs: CreateNotificationInput[],
+): Promise<{ created: number }> {
+  if (inputs.length === 0) return { created: 0 };
+  if (inputs.some((i) => !i.dedupKey)) {
+    throw new Error(
+      "createNotificationsIdempotent: toda notificação precisa de dedupKey.",
+    );
+  }
+  // Sem default de tenant: um evento multi-tenant que esquecesse o tenant
+  // cairia em silêncio no tenant padrão — exatamente o tipo de vazamento que
+  // um default esconde.
+  if (inputs.some((i) => !i.tenantId)) {
+    throw new Error(
+      "createNotificationsIdempotent: toda notificação precisa de tenantId explícito.",
+    );
+  }
+  const result = await client.notification.createMany({
+    data: inputs.map((input) => ({
+      tenantId: input.tenantId as string,
+      space: input.space,
+      userId: input.userId,
+      type: input.type,
+      title: input.title,
+      message: input.message,
+      entityType: input.entityType ?? null,
+      entityId: input.entityId ?? null,
+      metadata: (input.metadata ?? undefined) as Prisma.InputJsonValue,
+      dedupKey: input.dedupKey,
+    })),
+    skipDuplicates: true,
+  });
+  return { created: result.count };
+}
+
+/**
+ * Recusa um escopo incompleto.
+ *
+ * Não é formalidade de tipo: no Prisma, `where: { tenantId: undefined }` NÃO
+ * filtra por tenant — apaga o filtro. Um `undefined` que escapasse por um
+ * `as any`, por um campo opcional lido de um JWT antigo ou por um erro de
+ * digitação alargaria a consulta em silêncio, sem erro nenhum. Melhor lançar.
+ */
+function assertScope(scope: NotificationScope): void {
+  if (!scope || typeof scope.tenantId !== "string" || !scope.tenantId) {
+    throw new Error("Escopo de notificação sem tenantId.");
+  }
+  if (typeof scope.userId !== "string" || !scope.userId) {
+    throw new Error("Escopo de notificação sem userId.");
+  }
+  if (!Array.isArray(scope.allowedSpaces)) {
+    throw new Error("Escopo de notificação sem allowedSpaces.");
+  }
+}
+
+/** O `where` comum de toda operação: destinatário + tenant + Spaces. */
+function scopedWhere(scope: NotificationScope): Prisma.NotificationWhereInput {
+  assertScope(scope);
+  return {
+    tenantId: scope.tenantId,
+    userId: scope.userId,
+    space: { in: scope.allowedSpaces },
+  };
+}
+
+/**
+ * Lista as notificações do usuário, mais nova primeiro — só as do SEU tenant
+ * e dos Spaces que ele acessa AGORA (uma notificação de um Space do qual o
+ * usuário perdeu acesso depois de criada não aparece mais).
  */
 export async function listNotifications(
-  userId: string,
-  allowedSpaces: string[],
+  scope: NotificationScope,
   filters: NotificationListFilters = {},
 ): Promise<NotificationListResult> {
   const page = Math.max(1, Math.trunc(filters.page ?? 1) || 1);
@@ -95,11 +179,7 @@ export async function listNotifications(
     Math.max(1, Math.trunc(filters.pageSize ?? DEFAULT_PAGE_SIZE) || 1),
   );
 
-  const where: Prisma.NotificationWhereInput = {
-    tenantId: TENANT_ID,
-    userId,
-    space: { in: allowedSpaces },
-  };
+  const where = scopedWhere(scope);
 
   const [rows, total] = await Promise.all([
     prisma.notification.findMany({
@@ -115,32 +195,27 @@ export async function listNotifications(
 }
 
 export async function countUnreadNotifications(
-  userId: string,
-  allowedSpaces: string[],
+  scope: NotificationScope,
 ): Promise<number> {
   return prisma.notification.count({
-    where: {
-      tenantId: TENANT_ID,
-      userId,
-      space: { in: allowedSpaces },
-      readAt: null,
-    },
+    where: { ...scopedWhere(scope), readAt: null },
   });
 }
 
 /**
- * Marca UMA notificação como lida. Sempre filtra por `userId` — nunca
- * confia num `id` isolado (é assim que "usuário A não lê/edita notificação
- * de B" é garantido). `id` inexistente OU de outro usuário dão o MESMO 404,
- * de propósito: não confirmar pra quem pergunta se o id "existe mas não é
- * seu" (não vaza a existência do registro de outra pessoa).
+ * Marca UMA notificação como lida. Sempre filtra por destinatário, tenant e
+ * Space — nunca confia num `id` isolado (é assim que "usuário A não lê/edita
+ * notificação de B" é garantido). `id` inexistente, de outro usuário, de outro
+ * tenant ou de um Space sem acesso dão o MESMO 404, de propósito: não
+ * confirmar a quem pergunta que o id "existe mas não é seu".
  */
 export async function markNotificationRead(
   id: string,
-  userId: string,
+  scope: NotificationScope,
 ): Promise<void> {
+  const where = { ...scopedWhere(scope), id };
   const result = await prisma.notification.updateMany({
-    where: { id, userId, tenantId: TENANT_ID, readAt: null },
+    where: { ...where, readAt: null },
     data: { readAt: new Date() },
   });
   if (result.count > 0) return;
@@ -148,23 +223,17 @@ export async function markNotificationRead(
   // count 0 pode ser "já estava lida" (não é erro) ou "não existe/não é
   // sua" (404) — só o segundo caso deve lançar.
   const exists = await prisma.notification.findFirst({
-    where: { id, userId, tenantId: TENANT_ID },
+    where,
     select: { id: true },
   });
   if (!exists) throw new NotFoundError("Notificação não encontrada.");
 }
 
 export async function markAllNotificationsRead(
-  userId: string,
-  allowedSpaces: string[],
+  scope: NotificationScope,
 ): Promise<{ count: number }> {
   const result = await prisma.notification.updateMany({
-    where: {
-      tenantId: TENANT_ID,
-      userId,
-      space: { in: allowedSpaces },
-      readAt: null,
-    },
+    where: { ...scopedWhere(scope), readAt: null },
     data: { readAt: new Date() },
   });
   return { count: result.count };

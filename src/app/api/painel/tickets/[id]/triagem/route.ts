@@ -2,8 +2,12 @@
  * POST /api/painel/tickets/:id/triagem — conclui a triagem do chamado.
  *
  * Congela valor/hora e estimativa, calcula a exposição aberta e decide se a
- * execução precisa do aval do solicitante. Só DEPOIS do commit envia o e-mail
- * — o único que o solicitante recebe em todo o fluxo.
+ * execução precisa de aval. Só DEPOIS do commit envia os e-mails:
+ *
+ * - sem aprovador cadastrado, UM e-mail ao solicitante (com os botões, se
+ *   houver aval a dar) — o comportamento de sempre;
+ * - com aprovador cadastrado, o pedido vai ao APROVADOR e o solicitante
+ *   recebe uma cópia informativa, sem botões e sem anunciar liberação.
  *
  * O e-mail é best-effort: uma falha de SMTP não pode desfazer uma triagem já
  * gravada. A consequência de falhar fica visível na resposta (`emailSent`),
@@ -19,7 +23,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
+import { requireTicketsAdmin, TICKETS_TENANT_ID } from "@/lib/tickets/scope";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { sendEmail } from "@/lib/email";
@@ -30,11 +34,18 @@ import {
   logTicketEvent,
   openTicketExposureCents,
 } from "@/lib/tickets/repository";
+import {
+  isImmediateQueueEntry,
+  queueEntryTrailEvent,
+} from "@/lib/tickets/queue-entry";
+import { deliverQueueEnteredEmail } from "@/lib/tickets/queue-email";
 import { getPricingSettings } from "@/lib/precifica/repository";
 import { resolveBillableRate } from "@/lib/jornada/finance/repository";
 import { getTicketForm } from "@/lib/tickets/form-config";
 import { renderTriageEmail, triageSubject } from "@/lib/tickets/email";
 import { APPROVAL_REASON_LABELS } from "@/lib/tickets/approval-mode";
+import { notifyTicketTeamSafe } from "@/lib/tickets/notifications";
+import { brandedConfig } from "@/lib/tickets/opening-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,10 +64,14 @@ export async function GET(
   ctx: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdmin();
+    await requireTicketsAdmin();
     const { id } = await ctx.params;
     const space = await getActiveSpaceId();
-    const settings = await getPricingSettings(space);
+    // F2, resíduo 1 (docs/tickets-2c-fila-sla.md): sem o tenant explícito,
+    // um Master com o cookie apontando para outro tenant veria o limite/SLA
+    // DELE aqui, enquanto a decisão real (triageTicket, no POST) já usa o
+    // `leadforge` fixo — a prévia mentiria sobre o que vai valer de verdade.
+    const settings = await getPricingSettings(space, TICKETS_TENANT_ID);
     const resolved = await resolveBillableRate({ space, at: new Date() });
     const exposure = await openTicketExposureCents(prisma, space, id);
 
@@ -79,7 +94,7 @@ export async function POST(
   ctx: { params: Promise<{ id: string }> },
 ) {
   try {
-    const me = await requireAdmin();
+    const me = await requireTicketsAdmin();
     const { id } = await ctx.params;
     const body = await req.json().catch(() => ({}));
     const parsed = triageTicketSchema.safeParse(body);
@@ -108,6 +123,30 @@ export async function POST(
         requiresClientApproval: ticket.requiresClientApproval,
       },
     });
+    // Entrada na fila (2C, etapa 4), quando a triagem já liberou o chamado.
+    // Depois do commit e best-effort, como o resto da trilha: falhar aqui
+    // nunca desfaz uma triagem gravada.
+    const filaEvento = queueEntryTrailEvent(result.queueEntry, ticket);
+    if (filaEvento) {
+      await logTicketEvent({
+        space,
+        ticketId: ticket.id,
+        userId: me.id,
+        ...filaEvento,
+      });
+    }
+    // Aviso QUEUE_ENTERED ao solicitante (2C, etapa 7, D14) — só na entrada
+    // IMEDIATA (a triagem nunca produz entrada futura, mas a checagem é a
+    // mesma das outras duas rotas, por consistência). Best-effort: a
+    // reserva por CAS (`ticket-email-delivery.ts`) garante no máximo um
+    // `SENT`, e uma falha aqui nunca desfaz a triagem já gravada.
+    if (isImmediateQueueEntry(result.queueEntry, new Date())) {
+      await deliverQueueEnteredEmail(ticket.id).catch(() => {
+        // Idem: nunca lança (o próprio `deliverQueueEnteredEmail` já não
+        // lança por falha de SMTP), mas uma falha de infraestrutura
+        // inesperada aqui não pode derrubar a resposta da triagem.
+      });
+    }
     if (result.approvalToken) {
       // O motivo deixou de ser sempre "acima do limite": um espaço
       // configurado para EXIGIR aprovação manda ao aprovador mesmo dentro do
@@ -128,12 +167,26 @@ export async function POST(
           limitCents: ticket.exposureLimitCentsSnapshot,
         },
       });
+      // A equipe é avisada de que há aprovação pendente — exceto quem acabou
+      // de concluir a triagem, que sabe. Nunca leva o token: a notificação é
+      // lida por várias pessoas e fica gravada.
+      await notifyTicketTeamSafe(
+        ticket.id,
+        {
+          kind: "approval_requested",
+          occurredAt: new Date(ticket.triagedAt ?? Date.now()),
+        },
+        { excludeUserId: me.id },
+      );
     }
 
     // O e-mail precisa do registro COMPLETO (o DTO não carrega tudo que o
     // template usa) — relê depois do commit.
     const row = await prisma.ticket.findUniqueOrThrow({ where: { id } });
-    const cfg = getTicketForm(row.space);
+    const baseCfg = getTicketForm(row.space);
+    const cfg = baseCfg
+      ? await brandedConfig(row.space, baseCfg, row.projectPlanId)
+      : null;
 
     // Para QUEM vai o pedido de autorização.
     //
@@ -148,12 +201,25 @@ export async function POST(
         ? result.approverEmail
         : row.requesterEmail;
 
+    // O pedido de autorização foi para OUTRA pessoa? Então o solicitante
+    // também precisa saber que o chamado foi analisado — e que ainda NÃO
+    // está liberado. Sem esta cópia ele só descobriria a situação pela
+    // resposta do aprovador, dias depois.
+    const aprovadorDiferente =
+      Boolean(result.approvalToken) &&
+      destinatario.trim().toLowerCase() !==
+        row.requesterEmail.trim().toLowerCase();
+
     let emailSent = false;
+    let requesterNotified = !aprovadorDiferente;
     if (cfg) {
       const baseUrl =
         process.env.NEXT_PUBLIC_BASE_URL || "https://leadforgedigital.com.br";
+      // `sendEmail` NÃO lança: devolve `{ success: false }`. Confiar só no
+      // `try/catch` marcaria `emailSent = true` com o SMTP fora do ar — e a
+      // tela, que existe para avisar da falha, diria que saiu.
       try {
-        await sendEmail({
+        const enviado = await sendEmail({
           to: destinatario,
           subject: triageSubject(row, cfg),
           html: renderTriageEmail(row, cfg, {
@@ -162,9 +228,23 @@ export async function POST(
               : null,
           }),
         });
-        emailSent = true;
+        emailSent = enviado?.success === true;
       } catch {
         // Triagem já está gravada — a falha vira aviso, nunca rollback.
+      }
+
+      if (aprovadorDiferente) {
+        try {
+          const copia = await sendEmail({
+            to: row.requesterEmail,
+            subject: triageSubject(row, cfg),
+            html: renderTriageEmail(row, cfg, { pendingElsewhere: true }),
+          });
+          requesterNotified = copia?.success === true;
+        } catch {
+          // Secundário em relação ao pedido ao aprovador — que é o que
+          // destrava o chamado — e igualmente sem rollback.
+        }
       }
     }
 
@@ -172,6 +252,7 @@ export async function POST(
       ticket,
       decision: result.decision,
       emailSent,
+      requesterNotified,
     });
   } catch (error) {
     return handleApiError(error);

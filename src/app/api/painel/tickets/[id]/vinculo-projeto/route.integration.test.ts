@@ -25,6 +25,14 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
+// O vínculo aprovado pode liberar o chamado e disparar QUEUE_ENTERED (2C,
+// etapa 7, `deliverQueueEnteredEmail`), que importa `sendEmail` de
+// `@/lib/email/sender` DIRETO (mesmo padrão de `opening-email.ts`). Sem
+// este mock, a trava de SMTP barraria o teste de propósito.
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+  return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
+});
 
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";

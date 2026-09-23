@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Bell, BellRing, Check, CheckCheck } from "lucide-react";
+import { Bell, BellRing, Check, CheckCheck, X } from "lucide-react";
 import { cn } from "@/utils/utils";
 import {
   createSeenTracker,
@@ -12,9 +13,11 @@ import {
   type BrowserNotificationPermission,
   type SeenTracker,
 } from "@/lib/notificacoes/browserNotifications";
+import { navigateTo } from "@/lib/notificacoes/navigation";
 
 interface NotificationItem {
   id: string;
+  space?: string;
   type: string;
   title: string;
   message: string;
@@ -34,6 +37,31 @@ const ACTIVITY_MISSING_TYPE = "task.activity_missing";
 /** Destino fixo pro clique da notificação nativa de ausência — nunca
  *  construído a partir de metadata/entityId (Regra 5 do briefing da Fase 12). */
 const MEU_DIA_HREF = "/dashboard/meu-dia";
+
+/** Toda notificação de chamado começa assim (ver `lib/tickets/notifications`). */
+const TICKET_TYPE_PREFIX = "ticket.";
+/** Quanto o aviso na tela fica visível sozinho. */
+const TOAST_MS = 10_000;
+/** Nunca uma pilha que cobre a tela: os mais antigos saem primeiro. */
+const MAX_TOASTS = 3;
+
+/** É uma notificação de OS, com destino conhecido? */
+function isTicketNotification(n: NotificationItem): boolean {
+  return (
+    n.type.startsWith(TICKET_TYPE_PREFIX) &&
+    n.entityType === "ticket" &&
+    typeof n.entityId === "string" &&
+    n.entityId.length > 0
+  );
+}
+
+/**
+ * Destino do clique: SEMPRE a rota fixa de chamados, com o id codificado.
+ * Nunca uma URL vinda do backend — o `entityId` é só um valor de query.
+ */
+function ticketHref(n: NotificationItem): string {
+  return `/dashboard/tickets?ticketId=${encodeURIComponent(n.entityId ?? "")}`;
+}
 
 function markReadFireAndForget(id: string): void {
   fetch(`/api/painel/notificacoes/${id}/ler`, { method: "POST" }).catch(
@@ -68,6 +96,12 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
   // valor de verdade só chega depois, via useEffect client-only abaixo.
   const [browserPermission, setBrowserPermission] =
     useState<BrowserNotificationPermission>("unsupported");
+  // Aviso na tela (dentro da aplicação). Independe da permissão do navegador
+  // e nunca a solicita — só existe enquanto a aplicação está aberta.
+  const [toasts, setToasts] = useState<NotificationItem[]>([]);
+  const toastTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
   const ref = useRef<HTMLDivElement>(null);
   const trackerRef = useRef<SeenTracker | null>(null);
   // true até o 1º poll terminar — evita "explodir" popup de toda notificação
@@ -80,6 +114,45 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
     return () => {
       trackerRef.current?.destroy();
       trackerRef.current = null;
+    };
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    const timer = toastTimers.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimers.current.delete(id);
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (n: NotificationItem) => {
+      setToasts((prev) => {
+        if (prev.some((t) => t.id === n.id)) return prev;
+        const next = [...prev, n];
+        // Corta os mais antigos, e cancela o timer deles.
+        while (next.length > MAX_TOASTS) {
+          const out = next.shift();
+          if (out) {
+            const timer = toastTimers.current.get(out.id);
+            if (timer) clearTimeout(timer);
+            toastTimers.current.delete(out.id);
+          }
+        }
+        return next;
+      });
+      toastTimers.current.set(
+        n.id,
+        setTimeout(() => dismissToast(n.id), TOAST_MS),
+      );
+    },
+    [dismissToast],
+  );
+
+  useEffect(() => {
+    const timers = toastTimers.current;
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+      timers.clear();
     };
   }, []);
 
@@ -100,6 +173,32 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
       // já marcou como lida; o usuário ainda pode abrir o LeadForge manualmente.
     }
   }, []);
+
+  /**
+   * Abre a OS de uma notificação de chamado. Troca o espaço ativo ANTES de
+   * navegar: a página de chamados só abre o que pertence ao espaço ativo, e
+   * a notificação pode ser de outro espaço que o usuário também acessa. A
+   * troca é validada no servidor (`setActiveSpace` só aceita espaço permitido).
+   */
+  const openTicket = useCallback(
+    async (n: NotificationItem) => {
+      markReadFireAndForget(n.id);
+      dismissToast(n.id);
+      try {
+        if (n.space) {
+          // Import dinâmico: a server action só é carregada quando alguém
+          // de fato clica, e o resto do sino não depende dela.
+          const { setActiveSpace } = await import("@/lib/spaces/actions");
+          await setActiveSpace(n.space);
+        }
+      } catch {
+        // Sem trocar o espaço, ainda navega: no pior caso a OS não abre
+        // porque é de outro espaço — nunca uma tela quebrada.
+      }
+      navigateTo(ticketHref(n));
+    },
+    [dismissToast],
+  );
 
   const fetchUnread = useCallback(() => {
     fetch("/api/painel/notificacoes/nao-lidas")
@@ -130,6 +229,10 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
 
         const isBaseline = firstPollRef.current;
         firstPollRef.current = false;
+        // A API devolve o mais NOVO primeiro. Os avisos entram na pilha do
+        // mais antigo para o mais novo: o corte de `MAX_TOASTS` descarta os
+        // primeiros a entrar, e os que devem sobreviver são os mais recentes.
+        const paraAviso: NotificationItem[] = [];
 
         for (const n of list) {
           if (tracker.hasSeen(n.id)) continue;
@@ -138,12 +241,25 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
               tag: n.id,
               onClick: () => handleNotificationClick(n),
             });
+            // Aviso na tela para chamados — SEMPRE, independente de o navegador
+            // já ter permissão nativa. As duas coisas cobrem situações
+            // diferentes: a nativa passa pelo sistema operacional (e some com
+            // foco em tela cheia, "não perturbe", notificações silenciadas), e
+            // o aviso interno é o que garante que a pessoa que está olhando o
+            // painel veja a OS. Suprimir este quando há permissão deixaria
+            // quem a concedeu na Fase 12 sem NENHUM aviso se o SO engolir a
+            // nativa. O preço é aparecer os dois para quem ativou a nativa —
+            // aceito de propósito.
+            if (isTicketNotification(n)) {
+              paraAviso.push(n);
+            }
           }
           tracker.markSeen(n.id);
         }
+        for (const n of paraAviso.reverse()) pushToast(n);
       })
       .catch(() => undefined);
-  }, [handleNotificationClick]);
+  }, [handleNotificationClick, pushToast]);
 
   useEffect(() => {
     fetchUnread();
@@ -327,6 +443,28 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
                           </Link>
                         </div>
                       )}
+                      {isTicketNotification(n) && (
+                        // Âncora real (abre em nova aba com Ctrl/Cmd+clique);
+                        // o clique simples troca o espaço antes de navegar.
+                        <a
+                          href={ticketHref(n)}
+                          onClick={(e) => {
+                            if (
+                              e.metaKey ||
+                              e.ctrlKey ||
+                              e.shiftKey ||
+                              e.button !== 0
+                            ) {
+                              return;
+                            }
+                            e.preventDefault();
+                            void openTicket(n);
+                          }}
+                          className="mt-2 inline-block text-[11px] font-medium text-cyan-300 hover:text-cyan-200"
+                        >
+                          Abrir OS
+                        </a>
+                      )}
                       {n.type !== ACTIVITY_MISSING_TYPE &&
                         n.entityType === "task" &&
                         n.entityId && (
@@ -359,6 +497,71 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
           </div>
         </div>
       )}
+
+      {/* Aviso na tela: só enquanto a aplicação está aberta, sem permissão do
+          navegador. Portal no <body> — dentro da sidebar, um ancestral com
+          transform/overflow prenderia ou cortaria o `fixed`. Título e
+          mensagem são texto puro (nunca HTML). */}
+      {toasts.length > 0 &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="region"
+            aria-label="Avisos de chamados"
+            aria-live="polite"
+            className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"
+          >
+            {toasts.map((t) => (
+              <div
+                key={t.id}
+                role="status"
+                className="pointer-events-auto rounded-lg border border-cyan-400/30 bg-navy-900 p-3 shadow-2xl"
+              >
+                <div className="flex items-start gap-2">
+                  <BellRing
+                    className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-white">
+                      {t.title}
+                    </p>
+                    <p className="mt-0.5 text-xs text-navy-100/70">
+                      {t.message}
+                    </p>
+                    <a
+                      href={ticketHref(t)}
+                      onClick={(e) => {
+                        if (
+                          e.metaKey ||
+                          e.ctrlKey ||
+                          e.shiftKey ||
+                          e.button !== 0
+                        ) {
+                          return;
+                        }
+                        e.preventDefault();
+                        void openTicket(t);
+                      }}
+                      className="mt-2 inline-block text-[11px] font-medium text-cyan-300 hover:text-cyan-200"
+                    >
+                      Abrir OS
+                    </a>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => dismissToast(t.id)}
+                    aria-label="Fechar aviso"
+                    className="shrink-0 rounded-md p-1 text-navy-100/40 transition-colors hover:bg-white/5 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

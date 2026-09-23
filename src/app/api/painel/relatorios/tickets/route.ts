@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireTicketsUser } from "@/lib/tickets/scope";
 import { handleApiError } from "@/lib/api";
 import {
   assertReportAvailable,
@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    const me = await requireAuth();
+    const me = await requireTicketsUser();
     const parsed = ticketsReportQuerySchema.safeParse(
       Object.fromEntries(req.nextUrl.searchParams),
     );

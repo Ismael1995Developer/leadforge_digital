@@ -61,6 +61,15 @@ interface Preview {
 
 const CUSTOM = "custom";
 
+/** Data/hora legível, no fuso de quem opera o painel. */
+function dataBr(iso: string, comHora = false): string {
+  return new Date(iso).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    ...(comHora ? { timeStyle: "short" } : {}),
+  });
+}
+
 function Linha({
   label,
   value,
@@ -125,6 +134,39 @@ function Resumo({ ticket }: { ticket: TicketDTO }) {
           <p className="whitespace-pre-wrap rounded-lg bg-navy-950/50 p-3 text-sm text-navy-100/80">
             {ticket.technicalAnalysis}
           </p>
+        </div>
+      )}
+
+      {/* A resposta do aprovador, com o motivo: sem ele, uma recusa ou um
+          adiamento chega à equipe como um estado sem história. */}
+      {ticket.approvalEscalatedAt && (
+        <Linha
+          label="Encaminhado ao 2º aprovador"
+          value={dataBr(ticket.approvalEscalatedAt, true)}
+        />
+      )}
+      {ticket.clientDecisionAt && (
+        <div className="mt-3 rounded-lg border border-white/10 bg-navy-950/40 p-3">
+          <p className={labelCls}>Resposta do aprovador</p>
+          <Linha
+            label="Decidido em"
+            value={dataBr(ticket.clientDecisionAt, true)}
+          />
+          {ticket.decidedByApproverEmail && (
+            <Linha label="Por" value={ticket.decidedByApproverEmail} />
+          )}
+          {ticket.triageState === "DEFERRED" && ticket.deferredUntil && (
+            <Linha
+              label="Adiado até"
+              value={dataBr(ticket.deferredUntil)}
+              strong
+            />
+          )}
+          {ticket.decisionReason && (
+            <p className="mt-2 whitespace-pre-wrap rounded-lg bg-navy-950/50 p-3 text-sm text-navy-100/80">
+              {ticket.decisionReason}
+            </p>
+          )}
         </div>
       )}
       <p className="mt-3 text-[11px] text-navy-100/40">

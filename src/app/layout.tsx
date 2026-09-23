@@ -4,7 +4,12 @@ import "../styles/globals.css";
 import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
 import { SitePackageLeadDialogProvider } from "@/components/shared/SitePackageLeadDialogProvider";
 import { AppProviders } from "@/components/shared/AppProviders";
-import { GoogleAnalytics, MetaPixel, META_VERIFICATIONS } from "@/lib/tracking";
+import {
+  GoogleAnalytics,
+  MetaPixel,
+  UmamiAnalytics,
+  META_VERIFICATIONS,
+} from "@/lib/tracking";
 import { CookieBanner } from "@/features/cookies/components";
 import {
   EMPRESA,
@@ -140,6 +145,7 @@ export default function RootLayout({
         />
         <GoogleAnalytics />
         <MetaPixel />
+        <UmamiAnalytics />
         <CookieBanner />
       </body>
     </html>

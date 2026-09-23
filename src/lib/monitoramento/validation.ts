@@ -32,7 +32,13 @@ export function parseRange(
   const ateRaw = params.get("ate");
 
   if (!deRaw && !ateRaw) {
+    // A consulta padrão também representa DIAS, não o milissegundo em
+    // que o Node montou a request. Fechar em fim do dia a torna consistente
+    // com o intervalo explícito e evita excluir um evento recém-gravado cujo
+    // `createdAt DEFAULT now()` veio do relógio do PostgreSQL alguns ms à
+    // frente do relógio do processo da aplicação.
     const to = new Date(now);
+    to.setUTCHours(23, 59, 59, 999);
     const from = new Date(now.getTime() - 29 * 24 * 3600 * 1000);
     from.setUTCHours(0, 0, 0, 0);
     return { from, to };

@@ -58,8 +58,23 @@ export interface SpaceConfig {
   showFinance: boolean;
   /** Exibe o botão "Distribuir lucro" e os KPIs de Lucro no Financeiro —
    *  só faz sentido em espaços de negócio com sócios (marketing/solar); em
-   *  espaços de finanças pessoais (particular) não há o que distribuir. */
+   *  espaços de finanças pessoais (particular) não há o que distribuir.
+   *  É também o gate do cron mensal de distribuição
+   *  (`/api/cron/distribuicao-socios`): a tela e a execução automática
+   *  respondem à MESMA chave, nunca a duas. */
   showProfitDistribution?: boolean;
+  /** Inscreve o espaço no ciclo DIÁRIO de cobrança sincronizada
+   *  (`/api/cron/cobrancas` → `runBillingCycle`): envia o link de pagamento
+   *  por e-mail ao cliente e bloqueia quem está com fatura vencida há mais
+   *  de 15 dias.
+   *
+   *  É POLÍTICA FINANCEIRA, não disponibilidade de módulo — por isso é uma
+   *  chave própria e explícita. Antes, `BILLING_SPACES` era DERIVADO de
+   *  `showClients && showFinance`, o que significava que apenas exibir os
+   *  módulos Clientes e Financeiro num espaço novo já disparava e-mail para
+   *  cliente real, em silêncio. Disponibilizar módulo nunca pode, sozinho,
+   *  ligar efeito externo: quem cobra é esta linha. */
+  runsSyncedBilling?: boolean;
   /** Exibe o Cofre de Acessos (status dos acessos dos clientes, sem senha). */
   showAccessVault?: boolean;
   /** Exibe o módulo Automações (integração N8N). */
@@ -197,13 +212,19 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showCrm: true,
     showFinance: true,
     showProfitDistribution: true,
+    runsSyncedBilling: true,
     showAccessVault: true,
     showAutomations: true,
     showCampaigns: true,
     showProspecting: true,
     showJourney: true,
+    showTickets: true,
+    showProjectWorkspace: true,
     showFiles: true,
     showMeetings: true,
+    showReports: true,
+    showBillPlanning: true,
+    showCreditCards: true,
     showAssignee: true,
     requireClientForOperationalTasks: true,
     segments: [
@@ -247,15 +268,26 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     },
     showClients: true,
     showCommercial: true,
-    showCrm: false,
+    // O board do espaço continua sendo o Kanban de engenharia solar
+    // (`showProjects`); o CRM entra como módulo ADICIONAL, não substitui o
+    // funil de projetos nem muda a rota do board.
+    showCrm: true,
     showFinance: true,
     showProfitDistribution: true,
-    showAutomations: false,
+    runsSyncedBilling: true,
+    showAccessVault: true,
+    showAutomations: true,
+    showCampaigns: true,
+    showProspecting: true,
     showProjects: true,
     showProjectWorkspace: true,
     showJourney: true,
+    showTickets: true,
     showFiles: true,
     showMeetings: true,
+    showReports: true,
+    showBillPlanning: true,
+    showCreditCards: true,
     segments: [
       "residencial",
       "comercial",
@@ -293,7 +325,10 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
 
   // -------------------------------------------------------------------------
   // MyFamily — execução de serviços/tarefas (trabalho CLT, espaço interno)
-  // Reaproveita os status existentes (sem carteira de clientes).
+  // Reaproveita os status existentes. Como todo Space operacional, dispõe dos
+  // módulos da plataforma; o que o distingue continua sendo o COMPORTAMENTO
+  // (tarefa concluída é somente-leitura, sem categoria/departamento) e os
+  // Tickets usam o mesmo tenant `leadforge`, isolados pela coluna `space`.
   // -------------------------------------------------------------------------
   myfamily: {
     id: "myfamily",
@@ -305,12 +340,20 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       text: "text-emerald-400",
       dot: "bg-emerald-400",
     },
-    showClients: false,
-    showCommercial: false,
-    showCrm: false,
-    showFinance: false,
+    showClients: true,
+    showCommercial: true,
+    showCrm: true,
+    // Financeiro disponível, mas SEM as duas políticas financeiras
+    // automáticas: `runsSyncedBilling` e `showProfitDistribution` seguem
+    // desligados, então o espaço não entra no ciclo de cobrança (e-mail ao
+    // cliente + bloqueio) nem na distribuição mensal de lucro.
+    showFinance: true,
     showAccessVault: true,
-    showAutomations: false,
+    showAutomations: true,
+    showCampaigns: true,
+    showProspecting: true,
+    showBillPlanning: true,
+    showCreditCards: true,
     showJourney: true,
     showAssignee: true,
     showTaskCategoryFields: false,
@@ -339,6 +382,11 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
 
   // -------------------------------------------------------------------------
   // Particular — finanças e organização pessoal (sem clientes/negócio)
+  //
+  // EXCEÇÃO DELIBERADA à regra "todo Space operacional dispõe dos módulos
+  // existentes" (decisão do proprietário): este é o Space Pessoal, não
+  // operacional, e mantém o recorte enxuto de finanças pessoais. Não é
+  // esquecimento — ao adicionar um módulo novo, não o ligue aqui por simetria.
   // -------------------------------------------------------------------------
   particular: {
     id: "particular",

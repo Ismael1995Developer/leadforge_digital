@@ -223,9 +223,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         });
 
         const tenantId =
-          user.tenantMemberships[0]?.tenantId ??
-          process.env.DEFAULT_TENANT_ID?.trim() ??
-          getDefaultTenantId();
+          user.tenantMemberships[0]?.tenantId ?? getDefaultTenantId();
         await Promise.all([
           recordAccess({
             tenantId,
@@ -251,10 +249,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           role: user.role,
           spaces: user.spaces,
           whatsappSpaces: user.whatsappSpaces,
-          tenantId:
-            user.tenantMemberships[0]?.tenantId ??
-            process.env.DEFAULT_TENANT_ID?.trim() ??
-            "leadforge",
+          tenantId: user.tenantMemberships[0]?.tenantId ?? getDefaultTenantId(),
         };
       },
     }),

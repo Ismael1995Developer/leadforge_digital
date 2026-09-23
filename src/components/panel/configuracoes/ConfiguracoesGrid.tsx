@@ -8,11 +8,13 @@ import {
   Building2,
   CalendarDays,
   Calculator,
+  Clock,
   FileText,
   FolderKanban,
   History,
   Inbox,
   ListChecks,
+  ListOrdered,
   Mail,
   Plug,
   ShieldAlert,
@@ -39,6 +41,7 @@ import { QuickRepliesSettings } from "./QuickRepliesSettings";
 import { DepartmentsSettings } from "./DepartmentsSettings";
 import { WaFlowsSettings } from "./WaFlowsSettings";
 import { EmpresaSettings } from "./EmpresaSettings";
+import { EmpresaHorarioSettings } from "./EmpresaHorarioSettings";
 import { N8nSettings } from "./N8nSettings";
 import { DatasComemorativasSettings } from "./DatasComemorativasSettings";
 import { LembretesEditorialSettings } from "./LembretesEditorialSettings";
@@ -52,6 +55,8 @@ import { CrmGoalsSettings } from "./CrmGoalsSettings";
 import { ProjectTemplatesSettings } from "./ProjectTemplatesSettings";
 import { EmailTesteSettings } from "./EmailTesteSettings";
 import { TicketsAprovacaoSettings } from "./TicketsAprovacaoSettings";
+import { TicketsAvisosSettings } from "./TicketsAvisosSettings";
+import { TicketsSlaSettings } from "./TicketsSlaSettings";
 
 interface Feature {
   key: string;
@@ -101,6 +106,28 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
       render: () => <TicketsAprovacaoSettings />,
     },
     {
+      key: "tickets-avisos",
+      icon: Inbox,
+      iconColor: "text-sky-300",
+      title: "Chamados — Avisos",
+      description:
+        "O e-mail que recebe cada novo chamado assim que a OS é criada. É a equipe que faz a triagem — separado do aprovador.",
+      // Mesma regra do card de aprovação: sem formulário de chamados no
+      // espaço, não há OS para avisar.
+      visible: Boolean(getTicketForm(space.id)),
+      render: () => <TicketsAvisosSettings />,
+    },
+    {
+      key: "tickets-fila-sla",
+      icon: ListOrdered,
+      iconColor: "text-amber-300",
+      title: "Chamados — Fila e SLA",
+      description:
+        "Prazos em dias úteis para chamados urgentes e padrão, além da quantidade de atendimentos que a previsão considera em paralelo.",
+      visible: Boolean(getTicketForm(space.id)),
+      render: () => <TicketsSlaSettings />,
+    },
+    {
       key: "projetos-modelos",
       icon: FolderKanban,
       iconColor: "text-emerald-300",
@@ -144,6 +171,18 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
       title: "Dados da empresa",
       description: "Telefone, e-mail e cidade exibidos na proposta comercial.",
       render: () => <EmpresaSettings />,
+    },
+    {
+      key: "empresa-horario",
+      icon: Clock,
+      iconColor: "text-emerald-300",
+      title: "Empresa — Horário de funcionamento",
+      description:
+        "Dias, horário e fuso da empresa — referência do prazo de início dos chamados na fila. Feriados nacionais já contam sozinhos; recesso, feriado local e plantão entram aqui como exceção.",
+      // Só faz sentido onde existe formulário de chamados — é o único
+      // consumidor deste horário hoje (Tickets, 2C).
+      visible: Boolean(getTicketForm(space.id)),
+      render: () => <EmpresaHorarioSettings />,
     },
     {
       key: "modelos-contrato",

@@ -262,7 +262,10 @@ describe("GET /planejamentos — listagem", () => {
   });
 
   it("espaço sem a área Projetos: 404", async () => {
-    espacoAtivo("marketing");
+    // Marketing ganhou a área de Projetos com a regra "todo Space operacional
+    // dispõe dos módulos existentes". O caso negativo passa a ser o Space
+    // Pessoal, a exceção deliberada da regra.
+    espacoAtivo("particular");
     expect((await listar()).res.status).toBe(404);
   });
 

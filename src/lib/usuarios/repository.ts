@@ -5,11 +5,17 @@
 
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
-import type { User, WorkSchedule } from "@prisma/client";
-import { NotFoundError, ConflictError } from "@/lib/api";
+import type { Prisma, User, WorkSchedule } from "@prisma/client";
+import { NotFoundError, ConflictError, ForbiddenError } from "@/lib/api";
 import { isSpaceId, type SpaceId } from "@/lib/spaces/config";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { getDefaultTenantId } from "@/lib/tenant/default";
 import { defaultSchedule, sanitizeBreaks, DEFAULT_TIMEZONE } from "./schedule";
+import {
+  assertCanManage,
+  loadTenantMember,
+  type UserScope,
+} from "./tenant-scope";
 import type { UserDTO, WorkScheduleDTO, Role, WorkBreak } from "./types";
 import type {
   CreateUserInput,
@@ -32,8 +38,29 @@ function toUserDTO(u: User): UserDTO {
   };
 }
 
-export async function listUsers(): Promise<UserDTO[]> {
-  const rows = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
+/**
+ * Os membros ATIVOS do tenant do ator. Quem nunca teve vínculo (legado) aparece
+ * SÓ no tenant padrão da instalação — onde sempre operou —, para não sumir do
+ * painel; em qualquer outro tenant seria atribuí-lo por suposição e mostrar a
+ * mesma conta a todos os donos. Aparecer não dá poder sobre ele: as operações
+ * sensíveis seguem negadas (ver `tenant-scope.ts`).
+ */
+export async function listUsers(
+  scope: Pick<UserScope, "tenantId">,
+): Promise<UserDTO[]> {
+  const doTenant = {
+    tenantMemberships: { some: { tenantId: scope.tenantId, active: true } },
+  };
+  const legado = { tenantMemberships: { none: {} } };
+  const rows = await prisma.user.findMany({
+    where: {
+      OR:
+        scope.tenantId === getDefaultTenantId()
+          ? [doTenant, legado]
+          : [doTenant],
+    },
+    orderBy: { createdAt: "asc" },
+  });
   return rows.map(toUserDTO);
 }
 
@@ -54,96 +81,212 @@ export async function listTeam(): Promise<{ id: string; name: string }[]> {
   });
 }
 
-export async function getUser(id: string): Promise<UserDTO | null> {
-  const u = await prisma.user.findUnique({ where: { id } });
-  return u ? toUserDTO(u) : null;
-}
-
-export async function createUser(input: CreateUserInput): Promise<UserDTO> {
+/**
+ * Cria a conta E o vínculo dela com o tenant, na MESMA transação: nunca sobra
+ * um usuário sem tenant (invisível às provas de vínculo) por uma falha entre
+ * as duas gravações.
+ *
+ * `tenantId` é OBRIGATÓRIO e não tem padrão: quem chama já o obteve do contexto
+ * administrativo autenticado e o provou (`requireTenantAdmin` +
+ * `assertTenantMembership`). Aqui a existência do tenant fica por conta da FK
+ * de `TenantMembership` — tenant inexistente derruba a transação inteira, e o
+ * usuário recém-inserido some junto.
+ *
+ * Só INSERE: e-mail já cadastrado é 409, sem tocar no usuário existente nem nos
+ * vínculos dele. Por isso um vínculo revogado nunca é restaurado por aqui.
+ *
+ * O papel do vínculo é sempre `member`, mesmo para `role: "admin"`: `owner` dá
+ * acesso a Configurações e não pode ser fabricado por quem cria contas. O
+ * vínculo nasce ATIVO mesmo com a conta desligada (`active: false`) — quem
+ * barra o login é `User.active`; um vínculo inativo significa "revogado", e
+ * reativar a conta depois não pode deixá-la sem tenant.
+ */
+export async function createUser(
+  input: CreateUserInput,
+  scope: { tenantId: string },
+): Promise<UserDTO> {
   const email = input.email.toLowerCase();
   const exists = await prisma.user.findUnique({ where: { email } });
   if (exists) throw new ConflictError("Já existe um usuário com este e-mail.");
 
   const password = await bcrypt.hash(input.password, 10);
   const spaces = input.role === "admin" ? [] : input.spaces;
-  const u = await prisma.user.create({
-    data: {
-      name: input.name,
-      email,
-      password,
-      role: input.role,
-      spaces,
-      // whatsappSpaces é sempre um subconjunto de spaces — nunca libera o
-      // WhatsApp de um espaço ao qual o colaborador não tem acesso geral.
-      whatsappSpaces:
-        input.role === "admin"
-          ? []
-          : input.whatsappSpaces.filter((s) => spaces.includes(s)),
-      active: input.active,
-    },
+  const u = await prisma.$transaction(async (tx) => {
+    const created = await tx.user.create({
+      data: {
+        name: input.name,
+        email,
+        password,
+        role: input.role,
+        spaces,
+        // whatsappSpaces é sempre um subconjunto de spaces — nunca libera o
+        // WhatsApp de um espaço ao qual o colaborador não tem acesso geral.
+        whatsappSpaces:
+          input.role === "admin"
+            ? []
+            : input.whatsappSpaces.filter((s) => spaces.includes(s)),
+        active: input.active,
+      },
+    });
+    await tx.tenantMembership.create({
+      data: {
+        tenantId: scope.tenantId,
+        userId: created.id,
+        role: "member",
+        active: true,
+      },
+    });
+    return created;
   });
   return toUserDTO(u);
 }
 
-export async function updateUser(
-  id: string,
-  input: UpdateUserInput,
-): Promise<UserDTO> {
-  const existing = await prisma.user.findUnique({ where: { id } });
-  if (!existing) throw new NotFoundError("Usuário não encontrado");
+type Tx = Prisma.TransactionClient;
 
-  if (input.email) {
-    const email = input.email.toLowerCase();
-    const clash = await prisma.user.findFirst({
-      where: { email, NOT: { id } },
-      select: { id: true },
-    });
-    if (clash) throw new ConflictError("Já existe um usuário com este e-mail.");
-  }
-
-  const role = input.role ?? (existing.role as Role);
-  const data: Parameters<typeof prisma.user.update>[0]["data"] = {};
-  if (input.name !== undefined) data.name = input.name;
-  if (input.email !== undefined) data.email = input.email.toLowerCase();
-  if (input.role !== undefined) data.role = input.role;
-  if (input.active !== undefined) data.active = input.active;
-
-  const finalSpaces = role === "admin" ? [] : (input.spaces ?? existing.spaces);
-  if (input.spaces !== undefined || input.role !== undefined) {
-    // Admin não carrega lista de espaços (vê todos).
-    data.spaces = finalSpaces;
-  }
-  if (
-    input.whatsappSpaces !== undefined ||
-    input.spaces !== undefined ||
-    input.role !== undefined
-  ) {
-    // whatsappSpaces é sempre um subconjunto do spaces final (pós-update) —
-    // nunca libera o WhatsApp de um espaço ao qual o colaborador não acessa.
-    const finalWhatsapp =
-      role === "admin" ? [] : (input.whatsappSpaces ?? existing.whatsappSpaces);
-    data.whatsappSpaces = finalWhatsapp.filter((s) => finalSpaces.includes(s));
-  }
-  if (input.password) data.password = await bcrypt.hash(input.password, 10);
-
-  const u = await prisma.user.update({ where: { id }, data });
-  return toUserDTO(u);
+/**
+ * Serializa as operações que podem tirar um administrador do tenant. Sem o
+ * lock, dois pedidos simultâneos — apagar X e apagar Y, os dois últimos admins —
+ * contariam "ainda sobra o outro" e passariam, deixando o tenant sem nenhum.
+ */
+async function lockTenantAdmins(tx: Tx, tenantId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`user-admins:${tenantId}`})::bigint)`;
 }
 
-export async function deleteUser(id: string): Promise<void> {
-  const existing = await prisma.user.findUnique({ where: { id } });
-  if (!existing) throw new NotFoundError("Usuário não encontrado");
-  await prisma.user.delete({ where: { id } });
-}
-
-/** Nº de admins ativos (para impedir remover/rebaixar o último). */
-export async function countActiveAdmins(exceptId?: string): Promise<number> {
-  return prisma.user.count({
+/**
+ * Impede remover/rebaixar/desligar o último administrador ATIVO DO TENANT.
+ * Conta só quem é membro ativo dele: um admin de outro tenant não sustenta
+ * este — e, ao contrário da contagem global de antes, o tenant não fica sem
+ * ninguém por causa de quem existe em outro.
+ */
+async function assertNotLastAdmin(
+  tx: Tx,
+  tenantId: string,
+  targetId: string,
+): Promise<void> {
+  const outros = await tx.user.count({
     where: {
       role: "admin",
       active: true,
-      NOT: exceptId ? { id: exceptId } : undefined,
+      NOT: { id: targetId },
+      tenantMemberships: { some: { tenantId, active: true } },
     },
+  });
+  if (outros === 0) {
+    throw new ForbiddenError(
+      "É necessário manter ao menos um administrador ativo.",
+    );
+  }
+}
+
+/**
+ * Edita uma conta. O ator PRECISA ser dono (ou Master) do tenant de `scope`, e
+ * o alvo PRECISA ser membro ativo dele — e, para quem não é Master, pertencer
+ * só a ele e não ser Master (ver `tenant-scope.ts`). As provas rodam DENTRO da
+ * transação da escrita, sob o lock do tenant: uma rota não consegue esquecê-las
+ * nem ser ultrapassada por um pedido concorrente.
+ *
+ * Alvo fora do tenant, legado ou de vínculo revogado: 404 e NADA é alterado.
+ */
+export async function updateUser(
+  id: string,
+  input: UpdateUserInput,
+  scope: UserScope,
+): Promise<UserDTO> {
+  // bcrypt é lento e não precisa segurar o lock do tenant.
+  const passwordHash = input.password
+    ? await bcrypt.hash(input.password, 10)
+    : undefined;
+
+  const u = await prisma.$transaction(async (tx) => {
+    await lockTenantAdmins(tx, scope.tenantId);
+    const target = await loadTenantMember(scope, id, tx);
+    assertCanManage(scope, target);
+    const existing = target.user;
+
+    if (input.email) {
+      const email = input.email.toLowerCase();
+      const clash = await tx.user.findFirst({
+        where: { email, NOT: { id } },
+        select: { id: true },
+      });
+      if (clash)
+        throw new ConflictError("Já existe um usuário com este e-mail.");
+    }
+
+    // Não permitir rebaixar/desativar o último admin ativo do tenant.
+    const losingAdmin =
+      existing.role === "admin" &&
+      ((input.role && input.role !== "admin") || input.active === false);
+    if (losingAdmin) await assertNotLastAdmin(tx, scope.tenantId, id);
+
+    const role = input.role ?? (existing.role as Role);
+    const data: Prisma.UserUpdateInput = {};
+    if (input.name !== undefined) data.name = input.name;
+    if (input.email !== undefined) data.email = input.email.toLowerCase();
+    if (input.role !== undefined) data.role = input.role;
+    if (input.active !== undefined) data.active = input.active;
+
+    const finalSpaces =
+      role === "admin" ? [] : (input.spaces ?? existing.spaces);
+    if (input.spaces !== undefined || input.role !== undefined) {
+      // Admin não carrega lista de espaços (vê todos).
+      data.spaces = finalSpaces;
+    }
+    if (
+      input.whatsappSpaces !== undefined ||
+      input.spaces !== undefined ||
+      input.role !== undefined
+    ) {
+      // whatsappSpaces é sempre um subconjunto do spaces final (pós-update) —
+      // nunca libera o WhatsApp de um espaço ao qual o colaborador não acessa.
+      const finalWhatsapp =
+        role === "admin"
+          ? []
+          : (input.whatsappSpaces ?? existing.whatsappSpaces);
+      data.whatsappSpaces = finalWhatsapp.filter((s) =>
+        finalSpaces.includes(s),
+      );
+    }
+    if (passwordHash) data.password = passwordHash;
+
+    return tx.user.update({ where: { id }, data });
+  });
+  return toUserDTO(u);
+}
+
+/** Remove uma conta — mesmas provas de `updateUser`, mesma transação. */
+export async function deleteUser(id: string, scope: UserScope): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockTenantAdmins(tx, scope.tenantId);
+    const target = await loadTenantMember(scope, id, tx);
+    assertCanManage(scope, target);
+    if (target.user.role === "admin") {
+      await assertNotLastAdmin(tx, scope.tenantId, id);
+    }
+    await tx.user.delete({ where: { id } });
+  });
+}
+
+/**
+ * Desliga o 2FA de OUTRA conta (perdeu o autenticador) — sem senha, então a
+ * prova de tenant é o que impede o dono de B de desarmar a conta de A antes de
+ * trocar a senha dela.
+ */
+export async function resetUserTwoFactor(
+  id: string,
+  scope: UserScope,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const target = await loadTenantMember(scope, id, tx);
+    assertCanManage(scope, target);
+    await tx.user.update({
+      where: { id },
+      data: {
+        twoFactorEnabled: false,
+        twoFactorSecret: null,
+        twoFactorBackupCodes: [],
+      },
+    });
   });
 }
 

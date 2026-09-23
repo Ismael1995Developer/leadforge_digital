@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { prisma } from "@/lib/prisma";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@/lib/api";
+import { resetUserTwoFactor } from "@/lib/usuarios/repository";
+import { requireOwnerScope } from "@/lib/usuarios/tenant-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,23 +13,13 @@ type Params = { params: Promise<{ id: string }> };
  * Admin desativa o 2FA de outro usuário (ex.: colaborador perdeu o acesso ao
  * autenticador). Diferente de /api/painel/conta/2fa/disable (autosserviço,
  * exige a própria senha) — aqui a autorização é o papel de admin, sem senha.
+ * Por isso o alvo tem que ser do tenant do ator (ver `resetUserTwoFactor`).
  */
 export async function POST(_req: NextRequest, { params }: Params) {
   try {
-    await requireTenantAdmin();
+    const scope = await requireOwnerScope();
     const { id } = await params;
-
-    const user = await prisma.user.findUnique({ where: { id } });
-    if (!user) throw new NotFoundError("Usuário não encontrado");
-
-    await prisma.user.update({
-      where: { id },
-      data: {
-        twoFactorEnabled: false,
-        twoFactorSecret: null,
-        twoFactorBackupCodes: [],
-      },
-    });
+    await resetUserTwoFactor(id, scope);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

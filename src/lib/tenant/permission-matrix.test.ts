@@ -21,6 +21,40 @@ import { describe, expect, it } from "vitest";
 const base = "src/app/api/painel";
 const ler = (rota: string) => readFileSync(`${base}/${rota}/route.ts`, "utf8");
 
+/**
+ * Guards que CHAMAM o guard de papel original e ACRESCENTAM a prova de tenant
+ * (usuários: `usuarios/tenant-scope.ts`; Tickets: `tickets/scope.ts`). Para a
+ * matriz, o nível de papel é o do guard que envolvem — e o bloco "invólucros",
+ * mais abaixo, confere que eles o chamam de verdade.
+ */
+const INVOLUCROS = [
+  {
+    nome: "requireOwnerScope",
+    arquivo: "src/lib/usuarios/tenant-scope.ts",
+    nivel: "requireTenantAdmin",
+  },
+  {
+    nome: "requireAdminScope",
+    arquivo: "src/lib/usuarios/tenant-scope.ts",
+    nivel: "requireAdmin",
+  },
+  {
+    nome: "requireTicketsUser",
+    arquivo: "src/lib/tickets/scope.ts",
+    nivel: "requireAuth",
+  },
+  {
+    nome: "requireTicketsAdmin",
+    arquivo: "src/lib/tickets/scope.ts",
+    nivel: "requireAdmin",
+  },
+  {
+    nome: "requireTicketsOwner",
+    arquivo: "src/lib/tickets/scope.ts",
+    nivel: "requireTenantAdmin",
+  },
+] as const;
+
 /** Guard usado dentro de um handler HTTP específico do arquivo. */
 function guardDo(conteudo: string, metodo: string): string | null {
   const partes = conteudo.split(/export async function ([A-Z]+)/);
@@ -31,6 +65,8 @@ function guardDo(conteudo: string, metodo: string): string | null {
     if (corpo.includes("requireMasterAdmin(")) return "requireMasterAdmin";
     if (corpo.includes("requireAdmin(")) return "requireAdmin";
     if (corpo.includes("requireAuth(")) return "requireAuth";
+    const involucro = INVOLUCROS.find((i) => corpo.includes(`${i.nome}(`));
+    if (involucro) return involucro.nivel;
     return null;
   }
   return null;
@@ -98,6 +134,57 @@ describe("C — compartilhadas: leitura operacional, escrita de configuração",
     const escrita = guardDo(conteudo, "POST") ?? guardDo(conteudo, "PUT");
     expect(escrita).toBe("requireTenantAdmin");
   });
+});
+
+describe("invólucros de escopo chamam o guard de papel que dizem envolver", () => {
+  it.each(INVOLUCROS)("$nome chama $nivel", ({ nome, arquivo, nivel }) => {
+    const fonte = readFileSync(arquivo, "utf8");
+    const inicio = fonte.indexOf(`export async function ${nome}(`);
+    expect(inicio, `${nome} existe em ${arquivo}`).toBeGreaterThan(-1);
+    const proxima = fonte.indexOf("\nexport ", inicio + 1);
+    const corpo = fonte.slice(inicio, proxima === -1 ? undefined : proxima);
+
+    expect(corpo).toContain(`${nivel}(`);
+  });
+});
+
+describe("Tickets — o nível de papel de cada rota é o de antes, COM escopo de tenant", () => {
+  const ROTAS_TICKETS: [rota: string, metodo: string, nivel: string][] = [
+    ["tickets", "GET", "requireAuth"],
+    ["tickets/[id]", "GET", "requireAuth"],
+    ["tickets/[id]", "PATCH", "requireAuth"],
+    ["tickets/[id]", "DELETE", "requireAuth"],
+    ["tickets/[id]/anexos/[attachmentId]/download", "GET", "requireAuth"],
+    ["relatorios/tickets", "GET", "requireAuth"],
+    ["tickets/[id]/triagem", "GET", "requireAdmin"],
+    ["tickets/[id]/triagem", "POST", "requireAdmin"],
+    ["tickets/[id]/tarefa", "POST", "requireAdmin"],
+    ["tickets/[id]/vinculo-projeto", "POST", "requireAdmin"],
+    ["tickets/[id]/projetos-elegiveis", "GET", "requireAdmin"],
+    ["tickets/[id]/reenviar-abertura", "POST", "requireAdmin"],
+    ["tickets/aprovadores", "GET", "requireTenantAdmin"],
+    ["tickets/aprovadores", "PUT", "requireTenantAdmin"],
+    ["tickets/avisos", "GET", "requireTenantAdmin"],
+    ["tickets/avisos", "PUT", "requireTenantAdmin"],
+  ];
+
+  it.each(ROTAS_TICKETS)("%s %s exige %s", (rota, metodo, nivel) => {
+    const conteudo = ler(rota);
+
+    expect(guardDo(conteudo, metodo)).toBe(nivel);
+  });
+
+  it.each([...new Set(ROTAS_TICKETS.map(([rota]) => rota))])(
+    "%s: nenhum handler ficou com o guard SEM escopo de tenant",
+    (rota) => {
+      const conteudo = ler(rota);
+
+      expect(conteudo).toMatch(/requireTickets(User|Admin|Owner)\(/);
+      expect(conteudo).not.toMatch(
+        /await (requireAuth|requireAdmin|requireTenantAdmin)\(/,
+      );
+    },
+  );
 });
 
 describe("observabilidade global segue exclusiva do Master", () => {

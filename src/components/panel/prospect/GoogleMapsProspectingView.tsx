@@ -24,8 +24,10 @@ import { DataTable } from "@/components/ui/DataTable";
 import { LocationField, LocationManualToggle } from "./LocationField";
 import {
   CompanyDetailsModal,
+  normalizeWebsiteHref,
   type ScrapeCompanyDetailDTO,
 } from "./CompanyDetailsModal";
+import { SearchHistoryPanel } from "./SearchHistoryPanel";
 
 interface ScrapeJobDTO {
   id: string;
@@ -136,8 +138,16 @@ export function GoogleMapsProspectingView() {
       firstLoad.current = false;
     }
     fetch("/api/painel/prospect/scrape-jobs")
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        if (!r.ok) {
+          const payload = await r.json().catch(() => null);
+          toast.error(payload?.error || "Não foi possível carregar as buscas.");
+          return null;
+        }
+        return r.json();
+      })
       .then((payload) => setJobs(payload?.jobs ?? []))
+      .catch(() => toast.error("Não foi possível carregar as buscas."))
       .finally(() => setLoadingJobs(false));
   }, []);
 
@@ -155,8 +165,21 @@ export function GoogleMapsProspectingView() {
     setLoadingCompanies(true);
     setSelectedCompanyIds(new Set());
     fetch(`/api/painel/prospect/companies?jobId=${jobId}`)
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        if (!r.ok) {
+          const payload = await r.json().catch(() => null);
+          toast.error(
+            payload?.error ||
+              "Não foi possível carregar as empresas coletadas.",
+          );
+          return null;
+        }
+        return r.json();
+      })
       .then((payload) => setCompanies(payload?.companies ?? []))
+      .catch(() =>
+        toast.error("Não foi possível carregar as empresas coletadas."),
+      )
       .finally(() => setLoadingCompanies(false));
   }, []);
 
@@ -364,19 +387,21 @@ export function GoogleMapsProspectingView() {
       {
         accessorKey: "website",
         header: "Site",
-        cell: ({ row }) =>
-          row.original.website ? (
+        cell: ({ row }) => {
+          const href = normalizeWebsiteHref(row.original.website);
+          return href ? (
             <a
-              href={row.original.website}
+              href={href}
               target="_blank"
               rel="noreferrer noopener"
               className="text-xs text-orange-400 hover:underline"
             >
-              {row.original.website.replace(/^https?:\/\//, "")}
+              {row.original.website!.replace(/^https?:\/\//, "")}
             </a>
           ) : (
             <span className="text-xs text-navy-100/30">—</span>
-          ),
+          );
+        },
       },
       {
         id: "origem",
@@ -535,6 +560,8 @@ export function GoogleMapsProspectingView() {
           />
         </div>
       </form>
+
+      <SearchHistoryPanel />
 
       <div>
         <h2 className="mb-3 text-lg font-semibold text-white">Buscas</h2>

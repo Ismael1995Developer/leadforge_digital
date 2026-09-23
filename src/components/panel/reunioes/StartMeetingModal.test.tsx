@@ -61,12 +61,17 @@ describe("StartMeetingModal — contexto opcional Client/Deal (PR10)", () => {
     expect(screen.getByText("Negócio")).toBeInTheDocument();
   });
 
-  it("space só com showClients (solar): mostra só o seletor de Cliente", () => {
+  // `solar` cumpria este papel (showClients sem showCrm) até os Spaces
+  // operacionais passarem a dispor de todos os módulos. Nenhum Space real tem
+  // mais essa combinação, e o gate do componente continua valendo — então ele
+  // é exercido com um SpaceConfig stubado, que é o que o componente recebe por
+  // prop de qualquer forma.
+  it("space só com showClients (sem CRM): mostra só o seletor de Cliente", () => {
     fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     render(
       <StartMeetingModal
-        space={getSpace("solar")}
+        space={{ ...getSpace("marketing"), showCrm: false }}
         templates={TEMPLATES}
         onCancel={vi.fn()}
         onStarted={vi.fn()}
@@ -76,12 +81,12 @@ describe("StartMeetingModal — contexto opcional Client/Deal (PR10)", () => {
     expect(screen.queryByText("Negócio")).not.toBeInTheDocument();
   });
 
-  it("space sem Client/CRM (myfamily): não mostra a seção de contexto", () => {
+  it("space sem Client/CRM (particular): não mostra a seção de contexto", () => {
     fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     render(
       <StartMeetingModal
-        space={getSpace("myfamily")}
+        space={getSpace("particular")}
         templates={TEMPLATES}
         onCancel={vi.fn()}
         onStarted={vi.fn()}

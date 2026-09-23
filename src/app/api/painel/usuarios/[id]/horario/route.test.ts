@@ -11,10 +11,23 @@ vi.mock("@/lib/usuarios/repository", () => ({
 vi.mock("@/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn(),
 }));
+// A prova de tenant do alvo é testada com Postgres real em
+// `usuarios/seguranca.integration.test.ts`; aqui só se verifica a FIAÇÃO da rota.
+vi.mock("@/lib/usuarios/tenant-scope", () => ({
+  requireAdminScope: vi.fn(),
+  loadTenantMember: vi.fn(),
+  assertCanManage: vi.fn(),
+}));
 
 import { requireAuth } from "@/lib/auth-guard";
 import { getSchedule, upsertSchedule } from "@/lib/usuarios/repository";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { ForbiddenError, NotFoundError } from "@/lib/api";
+import {
+  assertCanManage,
+  loadTenantMember,
+  requireAdminScope,
+} from "@/lib/usuarios/tenant-scope";
 import { GET, PUT } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;
@@ -26,6 +39,17 @@ const getActiveSpaceIdMock = getActiveSpaceId as unknown as ReturnType<
   typeof vi.fn
 >;
 
+const requireAdminScopeMock = requireAdminScope as unknown as ReturnType<
+  typeof vi.fn
+>;
+const loadTenantMemberMock = loadTenantMember as unknown as ReturnType<
+  typeof vi.fn
+>;
+const assertCanManageMock = assertCanManage as unknown as ReturnType<
+  typeof vi.fn
+>;
+
+const SCOPE = { tenantId: "tenant-a", actorId: "admin-1", master: false };
 const params = { params: Promise.resolve({ id: "user-1" }) };
 
 function putReq(body: unknown): NextRequest {
@@ -57,6 +81,11 @@ beforeEach(() => {
   getScheduleMock.mockReset();
   upsertScheduleMock.mockReset();
   getActiveSpaceIdMock.mockReset();
+  requireAdminScopeMock.mockReset();
+  loadTenantMemberMock.mockReset();
+  assertCanManageMock.mockReset();
+  requireAdminScopeMock.mockResolvedValue(SCOPE);
+  loadTenantMemberMock.mockResolvedValue({ user: {}, activeTenantIds: [] });
   vi.spyOn(console, "error").mockImplementation(() => {});
   requireAuthMock.mockResolvedValue({ id: "user-1", role: "colaborador" });
   getActiveSpaceIdMock.mockResolvedValue("marketing");
@@ -87,12 +116,41 @@ describe("GET /api/painel/usuarios/[id]/horario", () => {
     expect(getScheduleMock).not.toHaveBeenCalled();
   });
 
-  it("admin pode ver horário de qualquer usuário", async () => {
+  it("admin pode ver horário de usuário DO SEU TENANT — a prova do alvo é feita", async () => {
     requireAuthMock.mockResolvedValue({ id: "admin-1", role: "admin" });
 
     await GET(new NextRequest("http://localhost/x"), params);
 
+    expect(requireAdminScopeMock).toHaveBeenCalled();
+    expect(loadTenantMemberMock).toHaveBeenCalledWith(
+      SCOPE,
+      "user-1",
+      undefined,
+      "read",
+    );
     expect(getScheduleMock).toHaveBeenCalledWith("user-1", "marketing");
+  });
+
+  it("admin NÃO lê o horário de quem é de OUTRO tenant: 404 e nada é lido", async () => {
+    requireAuthMock.mockResolvedValue({ id: "admin-1", role: "admin" });
+    loadTenantMemberMock.mockRejectedValue(
+      new NotFoundError("Usuário não encontrado"),
+    );
+
+    const res = await GET(new NextRequest("http://localhost/x"), params);
+
+    expect(res.status).toBe(404);
+    expect(getScheduleMock).not.toHaveBeenCalled();
+  });
+
+  it("o PRÓPRIO horário não pede escopo de tenant", async () => {
+    requireAuthMock.mockResolvedValue({ id: "user-1", role: "colaborador" });
+
+    await GET(new NextRequest("http://localhost/x"), params);
+
+    expect(requireAdminScopeMock).not.toHaveBeenCalled();
+    expect(loadTenantMemberMock).not.toHaveBeenCalled();
+    expect(getScheduleMock).toHaveBeenCalled();
   });
 });
 
@@ -124,6 +182,40 @@ describe("PUT /api/painel/usuarios/[id]/horario", () => {
       "solar",
       expect.anything(),
     );
+  });
+
+  it("admin NÃO grava o horário de quem é de OUTRO tenant: 404 e nada é gravado", async () => {
+    requireAuthMock.mockResolvedValue({ id: "admin-1", role: "admin" });
+    loadTenantMemberMock.mockRejectedValue(
+      new NotFoundError("Usuário não encontrado"),
+    );
+
+    const res = await PUT(putReq(validBody()), params);
+
+    expect(res.status).toBe(404);
+    expect(upsertScheduleMock).not.toHaveBeenCalled();
+  });
+
+  it("admin NÃO grava o horário de conta compartilhada entre tenants ou de Master: 403 e nada é gravado", async () => {
+    requireAuthMock.mockResolvedValue({ id: "admin-1", role: "admin" });
+    assertCanManageMock.mockImplementation(() => {
+      throw new ForbiddenError("Somente um Master pode alterá-lo.");
+    });
+
+    const res = await PUT(putReq(validBody()), params);
+
+    expect(res.status).toBe(403);
+    expect(upsertScheduleMock).not.toHaveBeenCalled();
+  });
+
+  it("admin grava o horário de usuário do seu tenant", async () => {
+    requireAuthMock.mockResolvedValue({ id: "admin-1", role: "admin" });
+
+    const res = await PUT(putReq(validBody()), params);
+
+    expect(res.status).toBe(200);
+    expect(assertCanManageMock).toHaveBeenCalled();
+    expect(upsertScheduleMock).toHaveBeenCalled();
   });
 
   it("colaborador não pode editar horário de outro usuário", async () => {

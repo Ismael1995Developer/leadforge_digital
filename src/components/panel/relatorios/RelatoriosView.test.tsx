@@ -37,6 +37,7 @@ import { RelatoriosView } from "./RelatoriosView";
 import { reportPresetRange } from "./periodPresets";
 import { parseRecipients } from "./ReportEmailModal";
 import { getSpace } from "@/lib/spaces/config";
+import type { SpaceConfig } from "@/lib/spaces/config";
 import type {
   ExecutiveReportDTO,
   TicketsReportDTO,
@@ -189,12 +190,12 @@ function urls(prefix: string): string[] {
 }
 
 function renderView(
-  space: "myfamily" | "marketing" = "myfamily",
+  space: "myfamily" | "marketing" | SpaceConfig = "myfamily",
   isAdmin = true,
 ) {
   return render(
     <RelatoriosView
-      space={getSpace(space)}
+      space={typeof space === "string" ? getSpace(space) : space}
       currentUserId="me"
       currentUserName="Eu Mesmo"
       currentUserEmail="eu@example.com"
@@ -229,9 +230,38 @@ describe("RelatoriosView — abas e filtros globais", () => {
     expect(await screen.findByText("58%")).toBeVisible();
   });
 
-  it("espaço sem Projetos/Tickets não mostra essas abas", () => {
+  it("LeadForge Digital: mesmo conjunto do MyFamily — Space operacional dispõe dos módulos existentes", () => {
+    // Marketing ganhou Projetos E Tickets com a regra "todo Space operacional
+    // dispõe dos módulos existentes". Tickets segue no tenant `leadforge`
+    // (single-tenant, escopo congelado): o que muda é o Space em que a aba
+    // aparece, nunca o tenant dono nem a fronteira de dados, que continua
+    // sendo a coluna `space`.
     api();
     renderView("marketing");
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs).toEqual([
+      "Executivo",
+      "Jornada",
+      "Tarefas",
+      "Projetos",
+      "Tickets/SLA",
+      "Reuniões",
+    ]);
+    // A aba é OU Projetos OU Planejamentos — quem tem a área de Projetos não
+    // vê mais o fallback.
+    expect(tabs).not.toContain("Planejamentos");
+  });
+
+  it("espaço sem Projetos/Tickets não mostra essas abas", () => {
+    // Nenhum Space operacional tem mais essa combinação, e a regra de
+    // `reportAvailable` continua valendo — exercida com SpaceConfig stubado
+    // para provar o gate, não a configuração do momento.
+    api();
+    renderView({
+      ...getSpace("marketing"),
+      showProjectWorkspace: false,
+      showTickets: false,
+    });
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
     expect(tabs).not.toContain("Projetos");
     expect(tabs).not.toContain("Tickets/SLA");

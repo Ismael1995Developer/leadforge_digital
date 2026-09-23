@@ -246,7 +246,10 @@ describe("POST /api/painel/relatorios/enviar", () => {
 
   it("espaço sem relatórios: 404 (aba escondida não é controle de acesso)", async () => {
     sessao(admin);
-    espaco("marketing");
+    // `particular` é o Space Pessoal — a exceção deliberada à regra "todo Space
+    // operacional dispõe dos módulos existentes". É o único que segue sem
+    // `showReports`, então continua sendo o caso negativo real desta prova.
+    espaco("particular");
     const res = await enviar({
       tipo: "tickets",
       ...MARCO,

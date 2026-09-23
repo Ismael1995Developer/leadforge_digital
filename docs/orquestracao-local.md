@@ -13,8 +13,9 @@ comandos a partir de suas respostas.
 | Localizar responsabilidade | `local_search` + nomic | Reutiliza MCP/índice existentes; sem índice, usar busca textual. |
 | Resumir código existente | `make agent-summary` | Até 2 arquivos pequenos, somente quando poupar leitura. |
 | Triar mudanças | `make agent-review` | Diff explícito + arquivos novos; conferir achados no código. |
+| Triar log sanitizado ou erro simples (opcional) | `local_ask` + modelo coder de `ollama list` | Trecho sanitizado; resposta é pista. Ver `AGENTS.md`. |
 | Arquitetura, segurança, finanças, migrations e edição | Modelo principal | Entender contratos, reutilizar e decidir com evidências. |
-| Verificação | Makefile, ferramentas e testes existentes | Resultados determinísticos; não pedir ao LLM para adivinhar se passa. |
+| Verificação | Makefile, ferramentas e testes existentes | Resultados determinísticos, no nível de `docs/politica-de-validacao.md`; não pedir ao LLM para adivinhar se passa. |
 
 Há um modelo de embeddings e um de geração local, com papéis diferentes.
 Resumo e revisão recebem instruções especializadas, mas compartilham os pesos
@@ -78,6 +79,7 @@ truncamento, concorrência e seleção literal no Git, sem banco nem Ollama.
 etapa. Sem `TEST_DATABASE_URL` para banco dedicado `_test`/`_ci`, o fluxo para e
 grava `.make-reports/erros.md`. O guard valida o destino declarado; provisionar o
 banco e aplicar o schema continuam sendo pré-requisitos. Não é bypass dos testes.
+Quando rodar cada um: `docs/politica-de-validacao.md`.
 
 Os comandos de agente nunca fazem commit/push. Os achados anteriores de staging
 amplo e tratamento da falha de commit em `ship.sh` continuam fora desta mudança.

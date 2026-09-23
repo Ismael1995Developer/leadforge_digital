@@ -231,6 +231,11 @@ async function assertTicketExecutionAllowed(
       code: true,
       triageState: true,
       billingKind: true,
+      // Bug corrigido (2C, etapa 0): faltava aqui. Sem este campo,
+      // `executionBlockReason` recebia `deferredUntil: undefined` e o
+      // ramo DEFERRED nunca liberava — mesmo com a data de adiamento já
+      // vencida, a Task ficava bloqueada para sempre (Kanban e cronômetro).
+      deferredUntil: true,
       deletedAt: true,
     },
   });
@@ -240,6 +245,7 @@ async function assertTicketExecutionAllowed(
   const reason = executionBlockReason({
     triageState: ticket.triageState,
     billingKind: ticket.billingKind,
+    deferredUntil: ticket.deferredUntil,
     code: ticket.code,
   });
   if (reason) throw new ConflictError(reason);

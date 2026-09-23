@@ -1,7 +1,13 @@
 # Portal público de chamados (MyFamily)
 
 O mesmo formulário/fluxo atende todos os espaços; o que muda por espaço é só a
-config (`src/lib/tickets/form-config.ts`). Hoje só o MyFamily está habilitado.
+config (`src/lib/tickets/form-config.ts`). Marketing, Solar e MyFamily estão
+habilitados dentro do mesmo tenant `leadforge`, com isolamento por `space`.
+
+> **Escopo desta fase: single-tenant, dono `leadforge`.** O portal decide o dono
+> no servidor — nunca pela sessão de quem abre o chamado. O que é garantido, e o
+> que fica para o projeto futuro: `docs/architecture.md`, "Escopo multi-tenant
+> desta fase".
 
 ## Duas portas para o MESMO formulário
 
@@ -135,3 +141,33 @@ nunca como zero.
 Anexos (upload público exige análise própria de mime/tamanho/storage/malware/
 retenção), portal público de acompanhamento (exigiria token seguro, no padrão
 de `PasswordResetToken`) e qualquer cobrança.
+
+### O que a Fila e o SLA (2C) deliberadamente NÃO fazem
+
+A 2C entregou fila derivada, prazo de início congelado, calendário da empresa,
+relógios visuais e avisos ao solicitante. Fora dela, por decisão registrada em
+`docs/tickets-2c-fila-sla.md`:
+
+- **Nenhuma rota pública nova** (D13). O solicitante vê posição e previsão
+  **só por e-mail** — não há página de acompanhamento. Criá-la exigiria token
+  seguro, e isso é a mesma decisão da seção acima.
+- **Nenhum efeito comercial de SLA**: sem multa, sem adicional de preço, sem
+  `SlaProfile`. Estourar o prazo acende um alerta interno e nada mais.
+- **Nenhuma pausa ou prorrogação de SLA por chamado** (D7). Exceção é de
+  CALENDÁRIO DA EMPRESA (recesso, feriado local, plantão), nunca individual. O
+  relógio também **não pausa** em `WAITING` (D20): pausar exigiria registrar
+  intervalos numa tabela própria, e a regra ainda não existe.
+- **Nenhuma capacidade por técnico nem atribuição automática.** A previsão usa
+  um número único de frentes simultâneas (`queueParallelism`, padrão 1).
+- **Nenhum relatório de cumprimento de SLA.**
+- **O SLA da triagem continua em horas corridas** (D3): a 2C não o converteu
+  para horas úteis, para não mexer na 2B.
+- **Nada de multi-tenant.** Ver "Escopo multi-tenant desta fase" em
+  `docs/architecture.md`.
+
+**Previsão nunca é promessa.** Toda exibição carrega o aviso "Previsão
+estimada pela fila atual; pode mudar com novas prioridades. Não é um prazo
+garantido." Um chamado sem `estimatedMinutes` conta como 0 minuto na
+simulação — nunca uma duração inventada, mas também não uma real: a previsão
+de quem está atrás dele fica otimista, e a interface marca isso com
+`predictionIncomplete`.

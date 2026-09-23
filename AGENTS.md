@@ -5,14 +5,33 @@ nesta máquina: ferramentas, limites, custos e ordem de trabalho.
 
 Os outros documentos de governança, para não procurar no lugar errado:
 
-| Documento                      | Responde                                                                                     |
-| ------------------------------ | -------------------------------------------------------------------------------------------- |
-| `CLAUDE.md`                    | regras permanentes de engenharia (reuso, escopo, tenant, migrations, segurança, testes, Git) |
-| `docs/architecture.md`         | mapa real do sistema — camadas, domínios, helpers                                            |
-| `docs/engineering-workflow.md` | processo de cada feature, etapa a etapa                                                      |
-| **`AGENTS.md`** (este)         | ferramentas locais: quais são, quanto custam, onde falham                                    |
+| Documento                       | Responde                                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| `CLAUDE.md`                     | regras permanentes de engenharia (reuso, escopo, tenant, migrations, segurança, testes, Git) |
+| `docs/architecture.md`          | mapa real do sistema — camadas, domínios, helpers                                            |
+| `docs/engineering-workflow.md`  | processo de cada feature, etapa a etapa                                                      |
+| `docs/politica-de-validacao.md` | quando e quanto validar: testes focados, gate completo, falhas repetidas, SMTP               |
+| **`AGENTS.md`** (este)          | qual agente e modelo; ferramentas locais: quais são, quanto custam, onde falham              |
 
 Nenhum deles é repetido aqui.
+
+## Qual agente e modelo
+
+- **Claude Code é o padrão.** Codex CLI só quando o usuário pedir.
+- Modelo pela natureza da tarefa, não pelo hábito:
+
+  | Modelo     | Quando                                                                                       |
+  | ---------- | -------------------------------------------------------------------------------------------- |
+  | **Haiku**  | tarefa simples e mecânica: busca, renomear, ajustar texto/doc, resumo curto                  |
+  | **Sonnet** | desenvolvimento do dia a dia: feature, correção, teste, revisão de diff                      |
+  | **Opus**   | problema complexo: incidente, segurança, concorrência, migration arriscada, regra financeira |
+
+- **Todo prompt identifica ferramenta e modelo** no cabeçalho
+  (`Ferramenta: Claude Code` / `Modelo: Sonnet`), conforme o padrão de prompts
+  de `docs/engineering-workflow.md`. Sem indicação, vale Claude Code + Sonnet,
+  e o agente sinaliza se a tarefa pedir outro nível.
+- O agente não troca de ferramenta sozinho. Se a tarefa ficou maior (ou menor)
+  que o modelo escolhido, ele diz isso e sugere a troca.
 
 ## Skill obrigatória neste repositório
 
@@ -39,7 +58,9 @@ Consulte `local_status` para saber qual modelo está ativo; não presuma que é 
 DeepSeek. Em 2026-09-12, esta sessão retornou `qwen2.5-coder:7b` como padrão.
 Tamanhos e tempos são referências, não garantia de desempenho.
 
-O MCP compartilhado continua em `qwen2.5-coder:7b`. O orquestrador deste projeto
+O modelo de geração do MCP depende de quem o inicia: o Claude Code usa o
+`.mcp.json` deste repositório (`deepseek-coder-v2:16b`) e o Codex, o
+`~/.codex/config.toml` (`qwen2.5-coder:7b`). O orquestrador deste projeto
 usa `qwen3.5:4b` para resumo e revisão: na amostra registrada em
 `docs/orquestracao-local.md`, teve os mesmos acertos (2/3) com menor carga e
 tempo aquecido. O resultado não autoriza arquitetura ou edição pelo modelo local.
@@ -62,8 +83,11 @@ e leia apenas os trechos necessários para confirmar os achados.
 ## Preparar o ambiente
 
     ollama serve                          # o servidor NÃO sobe sozinho no boot
-    ollama pull nomic-embed-text          # embeddings — já instalado
-    ollama pull deepseek-coder-v2:16b     # geração — já instalado
+    ollama list                           # o que está instalado — é daqui que se escolhe
+
+**Não baixe modelos automaticamente.** Os da tabela acima já estão instalados;
+`ollama pull` (GBs de download, muda o que está na máquina) só com pedido
+explícito do usuário. Modelo ausente é pendência a relatar, não download.
 
 **`fetch failed` tem duas causas distintas** — diagnostique antes de reagir:
 
@@ -78,7 +102,7 @@ e o estado do índice deste projeto.
 ## Fluxo padrão
 
     local_search  →  entender/reutilizar  →  modelo principal implementa
-                  →  testes (make check)  →  local_git_review
+                  →  validação (docs/politica-de-validacao.md)  →  local_git_review
 
 Qual ferramenta em cada momento: a busca abre o trabalho, o modelo principal
 edita o código, e a revisão do diff fecha. O processo completo de uma feature —
@@ -192,6 +216,27 @@ obtenha `git diff HEAD -- <caminhos>` localmente e use somente o trecho necessá
 em uma chamada limitada de `local_ask` (quando compensar), ou faça revisão direta.
 Se houver truncamento, não declare revisão completa.
 
+### Logs e erros simples — opcional, com o modelo coder
+
+Uso **opcional**, quando ler o log inteiro custaria mais contexto pago do que a
+pergunta vale: triar uma falha de teste simples, explicar um erro de tipo,
+sugerir onde corrigir.
+
+1. **Escolha o modelo** com `ollama list`: prefira `qwen2.5-coder:7b`;
+   `deepseek-coder-v2:16b` (~60 s por resposta) só se o outro faltar. Nenhum
+   coder instalado → leitura direta, sem download.
+2. **Sanitize antes**: só o trecho relevante (a falha, não o log inteiro), sem
+   credencial, token, connection string, e-mail/CPF/telefone de cliente nem
+   payload de webhook. Grave num arquivo ignorado pelo Git (ex.:
+   `.make-reports/trecho.md`).
+3. **Pergunte curto** com `local_ask` (`files` = o trecho, até 5 itens com
+   `arquivo:linha`), no orçamento de tempo acima.
+4. **A resposta é pista.** O modelo principal confirma no código e decide.
+
+O modelo local **nunca executa comandos nem altera o projeto**: as ferramentas
+daqui só leem e respondem, e nenhuma resposta vira comando ou edição sem o
+agente principal verificar — e, se for destrutivo, sem autorização do usuário.
+
 ## O índice semântico
 
 Fica em `~/.claude/local-agent/index/`, com um par `.meta.json` + `.vec.bin`
@@ -219,6 +264,14 @@ Saída do modelo local é insumo, nunca decisão. Vale como pista a verificar, n
 como fato: confirme no código antes de agir.
 
 ## Se o agente for o Codex CLI
+
+Só quando o usuário pedir (ver "Qual agente e modelo").
+
+O `~/.codex/config.toml` tem um perfil `local` que põe o `qwen2.5-coder:7b` no
+comando do Codex — ou seja, com poder de executar comandos e editar arquivos.
+Neste repositório, não use esse perfil para editar ou executar. Se for
+necessário, só em modo leitura (`codex --profile local --sandbox read-only`) e
+com a mesma regra acima: resposta local é pista, não ação.
 
 O Codex CLI lê a própria configuração de MCP em `~/.codex/config.toml` (formato
 TOML), não o `.mcp.json` do Claude Code (JSON) — são convenções diferentes.

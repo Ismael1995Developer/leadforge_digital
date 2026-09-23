@@ -1,8 +1,10 @@
 import nodemailer from "leadforge-nodemailer";
-import type { SendMailOptions, Transporter } from "nodemailer";
-import { getEmailConfig } from "./config";
+import type { SendMailOptions } from "nodemailer";
+import { getEmailConfig, type EmailConfig } from "./config";
+import { assertLocalSendingAllowed, assertRealSmtpAllowed } from "./smtp-guard";
 import { EMPRESA } from "@/lib/site";
 import { escapeHtml } from "@/lib/shared/html";
+import { sanitizeMessage } from "@/lib/observability/sanitize";
 
 /**
  * Tipos para envio de e-mail
@@ -30,48 +32,127 @@ export interface EmailResult {
 }
 
 /**
+ * O que o sender usa de um transporte. O nodemailer cumpre isto; nos testes,
+ * um objeto com os mesmos dois métodos simula sucesso e falha sem rede.
+ */
+export interface EmailTransport {
+  verify(): Promise<unknown>;
+  sendMail(mail: SendMailOptions): Promise<{ messageId?: string }>;
+}
+
+export interface EmailSenderDeps {
+  getConfig?: () => EmailConfig;
+  /** Omitido = SMTP real (nodemailer), sujeito à trava de teste. */
+  createTransport?: (config: EmailConfig) => EmailTransport;
+}
+
+function createSmtpTransport(config: EmailConfig): EmailTransport {
+  return nodemailer.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    auth: config.auth,
+    tls: {
+      rejectUnauthorized: false, // Aceitar certificados auto-assinados se necessário
+    },
+    // PR 7 (envio de proposta): sem isso, o default do nodemailer é 60s
+    // POR FASE — quem segura um lock/transação Postgres pela duração do
+    // envio (`sendProposalByEmail`) precisa de uma falha rápida e
+    // previsível em vez de ficar refém do default. `socketTimeout` é o
+    // que mais importa na prática: o transporter é um singleton
+    // (`this.transporter` abaixo) reaproveitado entre chamadas, então
+    // `connectionTimeout`/`greetingTimeout` normalmente só entram em jogo
+    // na 1ª conexão do processo.
+    connectionTimeout: 8_000,
+    greetingTimeout: 8_000,
+    socketTimeout: 15_000,
+  });
+}
+
+/**
+ * Texto de erro SMTP seguro para log e para quem chama: sem a senha e o
+ * usuário configurados (o provedor às vezes os ecoa), com e-mail, CPF e
+ * telefone mascarados e tamanho limitado. Nunca o objeto de erro inteiro — ele
+ * carrega `response` e `command` do diálogo SMTP.
+ */
+export function sanitizeSmtpError(
+  error: unknown,
+  config?: EmailConfig | null,
+): string {
+  let text =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "Erro desconhecido ao enviar e-mail";
+  for (const secret of [config?.auth.pass, config?.auth.user]) {
+    if (secret) text = text.split(secret).join("[REDACTED]");
+  }
+  return sanitizeMessage(text);
+}
+
+/** Só os códigos do erro (EAUTH, 535…) — o que diagnostica sem expor nada. */
+function smtpErrorCodes(error: unknown): {
+  code?: string;
+  responseCode?: number;
+} {
+  if (!error || typeof error !== "object") return {};
+  const { code, responseCode } = error as {
+    code?: unknown;
+    responseCode?: unknown;
+  };
+  return {
+    ...(typeof code === "string" ? { code } : {}),
+    ...(typeof responseCode === "number" ? { responseCode } : {}),
+  };
+}
+
+/**
  * Classe para envio de e-mails via SMTP
  */
 class EmailSender {
-  private transporter: Transporter | null = null;
+  private transporter: EmailTransport | null = null;
+  private readonly getConfig: () => EmailConfig;
+  private readonly createTransport: (config: EmailConfig) => EmailTransport;
+  /** Sem transporte injetado, o destino é o SMTP real — e a trava vale. */
+  private readonly realSmtp: boolean;
+
+  constructor(deps: EmailSenderDeps = {}) {
+    this.getConfig = deps.getConfig ?? getEmailConfig;
+    this.createTransport = deps.createTransport ?? createSmtpTransport;
+    this.realSmtp = !deps.createTransport;
+  }
 
   /**
    * Inicializar o transporter de e-mail
    */
-  private async getTransporter(): Promise<Transporter> {
+  private async getTransporter(): Promise<EmailTransport> {
+    // Antes do cache e antes das credenciais: num processo de teste o SMTP
+    // real não nasce, com ou sem mock (ver smtp-guard.ts). No servidor local
+    // de desenvolvimento, sem autorização explícita, também não — mesmo
+    // motivo, outra trava (evita martelar o provedor com envio de teste).
+    if (this.realSmtp) {
+      assertRealSmtpAllowed();
+      assertLocalSendingAllowed();
+    }
+
     if (this.transporter) {
       return this.transporter;
     }
 
-    const config = getEmailConfig();
-
-    const transporter = nodemailer.createTransport({
-      host: config.host,
-      port: config.port,
-      secure: config.secure,
-      auth: config.auth,
-      tls: {
-        rejectUnauthorized: false, // Aceitar certificados auto-assinados se necessário
-      },
-      // PR 7 (envio de proposta): sem isso, o default do nodemailer é 60s
-      // POR FASE — quem segura um lock/transação Postgres pela duração do
-      // envio (`sendProposalByEmail`) precisa de uma falha rápida e
-      // previsível em vez de ficar refém do default. `socketTimeout` é o
-      // que mais importa na prática: o transporter é um singleton
-      // (`this.transporter` acima) reaproveitado entre chamadas, então
-      // `connectionTimeout`/`greetingTimeout` normalmente só entram em jogo
-      // na 1ª conexão do processo.
-      connectionTimeout: 8_000,
-      greetingTimeout: 8_000,
-      socketTimeout: 15_000,
-    });
+    const config = this.getConfig();
+    const transporter = this.createTransport(config);
 
     // Verificar conexão
     try {
       await transporter.verify();
       console.log("✅ Servidor SMTP conectado com sucesso");
     } catch (error) {
-      console.error("❌ Erro ao verificar conexão SMTP:", error);
+      console.error(
+        "❌ Erro ao verificar conexão SMTP:",
+        sanitizeSmtpError(error, config),
+        smtpErrorCodes(error),
+      );
       throw new Error("Não foi possível conectar ao servidor de e-mail");
     }
 
@@ -86,19 +167,30 @@ class EmailSender {
    * `sendProposalByEmail`), pra tirar esse round-trip extra do caminho
    * crítico. Quando o transporter já está cacheado (processo de longa
    * duração, caso comum em produção), isto é instantâneo — nenhuma chamada
-   * de rede.
+   * de rede. Nunca lança.
    */
-  async warmup(): Promise<void> {
-    await this.getTransporter();
+  async ensureReady(): Promise<
+    { ready: true } | { ready: false; error: string }
+  > {
+    try {
+      await this.getTransporter();
+      return { ready: true };
+    } catch (error) {
+      return {
+        ready: false,
+        error: error instanceof Error ? error.message : "Erro desconhecido",
+      };
+    }
   }
 
   /**
    * Enviar e-mail
    */
   async sendEmail(options: EmailOptions): Promise<EmailResult> {
+    let config: EmailConfig | null = null;
     try {
       const transporter = await this.getTransporter();
-      const config = getEmailConfig();
+      config = this.getConfig();
 
       const mailOptions: SendMailOptions = {
         from: `${config.from.name} <${config.from.address}>`,
@@ -127,11 +219,12 @@ class EmailSender {
         messageId: info.messageId,
       };
     } catch (error: unknown) {
-      console.error("Erro ao enviar e-mail:", error);
-      const errorMessage =
-        error instanceof Error
-          ? error.message
-          : "Erro desconhecido ao enviar e-mail";
+      const errorMessage = sanitizeSmtpError(error, config);
+      console.error(
+        "Erro ao enviar e-mail:",
+        errorMessage,
+        smtpErrorCodes(error),
+      );
       return {
         success: false,
         error: errorMessage,
@@ -155,8 +248,16 @@ class EmailSender {
   }
 }
 
+/**
+ * Sender com dependências injetadas: testa sucesso e falha com um transporte
+ * falso, sem rede e sem credencial. A instância da aplicação é a de baixo.
+ */
+export function createEmailSender(deps: EmailSenderDeps = {}) {
+  return new EmailSender(deps);
+}
+
 // Instância singleton
-const emailSender = new EmailSender();
+const emailSender = createEmailSender();
 
 /**
  * Função helper para enviar e-mail
@@ -174,15 +275,7 @@ export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
 export async function ensureEmailTransportReady(): Promise<
   { ready: true } | { ready: false; error: string }
 > {
-  try {
-    await emailSender.warmup();
-    return { ready: true };
-  } catch (error) {
-    return {
-      ready: false,
-      error: error instanceof Error ? error.message : "Erro desconhecido",
-    };
-  }
+  return emailSender.ensureReady();
 }
 
 /**

@@ -28,6 +28,10 @@ import {
   type ClientQualificationInput,
 } from "@/lib/clientes/qualification";
 import { findUniqueActiveStageBySlug } from "./pipelines/repository";
+import {
+  findOrCreateContactIdentity,
+  type ContactIdentityResult,
+} from "./contacts/identity";
 import { deriveCanonicalProposal } from "@/lib/propostas/proposal-selection";
 import {
   recommend,
@@ -37,6 +41,7 @@ import {
 import {
   DEAL_STAGE_LABELS,
   DEAL_TEMPERATURE_LABELS,
+  TERMINAL_STAGES,
   type DealBoard,
   type DealDTO,
   type DealListFilters,
@@ -186,8 +191,26 @@ async function attachCommercialValues(deals: DealDTO[]): Promise<DealDTO[]> {
 function toPrismaData(input: DealCreateInput | DealUpdateInput) {
   // stage/pipelineId/stageId são resolvidos à parte (resolveStagePlacement) —
   // excluídos daqui pra não conflitar com o valor calculado.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { nextActionAt, stage, pipelineId, stageId, ...rest } = input;
+  // `contactWhatsapp`/`contactName` só existem em `DealCreateInput`
+  // (vinculação automática negócio↔contato, `validation.ts`) — nunca são
+  // coluna de `Deal`; excluídos aqui pra não vazar pro Prisma como
+  // "unknown argument". O cast é seguro: quando `input` é `DealUpdateInput`
+  // os dois campos simplesmente não existem, e a checagem já foi feita
+  // ANTES de chegar aqui (`createDeal` os consome pra resolver `contactId`,
+  // que já vem pronto em `input` quando este helper roda).
+  /* eslint-disable @typescript-eslint/no-unused-vars -- destructure só pra
+     excluir campos que não são coluna de Deal; Prettier quebra isto em
+     várias linhas, e eslint-disable-next-line só cobriria a primeira. */
+  const {
+    nextActionAt,
+    stage,
+    pipelineId,
+    stageId,
+    contactWhatsapp,
+    contactName,
+    ...rest
+  } = input as DealCreateInput;
+  /* eslint-enable @typescript-eslint/no-unused-vars */
   return {
     ...rest,
     ...(nextActionAt !== undefined
@@ -321,10 +344,25 @@ export async function getBoard(
   if (filters.stageId) where.stageId = filters.stageId;
   if (filters.temperature) where.temperature = filters.temperature;
   if (filters.tag) where.tagNames = { has: filters.tag };
+  // Igualdade exata: a UI só oferece valores REAIS já usados no board (nunca
+  // uma lista de categorias inventada) — ver o comentário de `source` em
+  // `DealListFilters`.
+  if (filters.source) where.source = filters.source;
+  if (filters.nextAction === "OVERDUE") {
+    // Mesmo critério de "atrasado" já usado no card do Kanban
+    // (`DealCard.tsx`, `overdue`) — reaproveitado aqui, não reinventado.
+    where.nextActionAt = { lt: new Date() };
+    where.stage = { notIn: TERMINAL_STAGES };
+  } else if (filters.nextAction === "NONE") {
+    where.nextActionAt = null;
+  }
   if (filters.q) {
     const q = filters.q.trim();
     where.OR = [
       { title: { contains: q, mode: "insensitive" } },
+      // "Busca por nome/empresa" — nome do negócio já cobria; empresa é o
+      // Client vinculado (`Client.companyName`), que faltava aqui.
+      { client: { companyName: { contains: q, mode: "insensitive" } } },
       { source: { contains: q, mode: "insensitive" } },
       { interest: { contains: q, mode: "insensitive" } },
     ];
@@ -451,6 +489,29 @@ export async function createDeal(
   const count = await prisma.deal.count({
     where: { stageId: placement.stageId, deletedAt: null },
   });
+
+  // Vinculação automática negócio↔contato por WhatsApp — só quando o
+  // caller NÃO escolheu um contato manualmente (`contactId` ausente). Quem
+  // já usa o fluxo manual (dropdown/modal do `DealForm`, ou o import de
+  // prospecção, que nunca envia `contactWhatsapp`) passa direto por aqui
+  // sem nenhum efeito — "preservar criação manual e integrações
+  // existentes".
+  let contactIdentity: ContactIdentityResult | null = null;
+  if (!input.contactId && input.contactWhatsapp) {
+    contactIdentity = await findOrCreateContactIdentity({
+      tenantId,
+      space,
+      whatsapp: input.contactWhatsapp,
+      name: input.contactName,
+      // Só o hint que o próprio payload já carrega — nunca inferido. Ver
+      // "Criar/vincular cliente apenas quando aplicável ao fluxo
+      // existente": esta função NÃO decide `Deal.clientId`, só usa o que
+      // já viria de qualquer forma pra checar/gravar a empresa do contato.
+      clientId: input.clientId,
+      origin: "crm-deal-create",
+    });
+  }
+
   const d = await prisma.deal.create({
     data: {
       ...(toPrismaData(input) as Prisma.DealUncheckedCreateInput),
@@ -461,6 +522,7 @@ export async function createDeal(
       stage: placement.stage,
       position: count,
       createdById: userId ?? null,
+      ...(contactIdentity ? { contactId: contactIdentity.contact.id } : {}),
       ...(lossReasonText !== undefined ? { lossReason: lossReasonText } : {}),
     },
     include: dealInclude,
@@ -474,6 +536,29 @@ export async function createDeal(
     dealId: dto.id,
     userId,
   });
+  if (contactIdentity) {
+    // "Sinalizar para revisão manual" (conflito) usa a MESMA timeline que
+    // já existe pro negócio — nenhuma fila/tela nova. `deal.contact_linked`
+    // reaproveita o tipo que `updateDeal` já usa pra troca de contato
+    // manual (mesmo vocabulário de evento pros dois caminhos).
+    await logCommercialEvent({
+      tenantId,
+      space,
+      type: contactIdentity.conflict
+        ? "deal.contact_identity_conflict"
+        : "deal.contact_linked",
+      message: contactIdentity.conflict
+        ? "Telefone informado já pertence a um contato de outra empresa (ou a mais de um contato) — um contato novo foi criado e vinculado a este negócio, sem reutilizar o(s) existente(s). Revise manualmente antes de prosseguir."
+        : `Contato ${contactIdentity.created ? "criado" : "encontrado"} automaticamente pelo WhatsApp e vinculado a este negócio.`,
+      dealId: dto.id,
+      userId,
+      metadata: {
+        contactId: contactIdentity.contact.id,
+        created: contactIdentity.created,
+        conflict: contactIdentity.conflict,
+      },
+    });
+  }
   await notifyDealAutomation(space, DEAL_CREATED_AUTOMATION_TYPE, dto);
   return dto;
 }

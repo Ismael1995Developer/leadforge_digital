@@ -23,6 +23,7 @@ import {
   Check,
   IdCard,
   MapPin,
+  MapPinned,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { ClienteForm } from "./ClienteForm";
@@ -139,6 +140,9 @@ export function ClienteDetail({
   const [togglingBlock, setTogglingBlock] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
+  const [brandLogo, setBrandLogo] = useState<string | null>(null);
+  const [brandLoading, setBrandLoading] = useState(true);
+  const [brandError, setBrandError] = useState<string | null>(null);
   const showCalendario = spaceId === "marketing";
   // PR13 (auditoria §2/§7): só `showCrm` habilita a área Comercial/Tarefas/
   // Reuniões novas — nunca `showClients` sozinho (solar tem showClients=true
@@ -168,6 +172,28 @@ export function ClienteDetail({
   useEffect(() => {
     fetchClient();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  useEffect(() => {
+    let active = true;
+    setBrandLoading(true);
+    fetch(`/api/painel/clientes/${id}/marca`)
+      .then(async (res) => {
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || "Erro ao carregar logo");
+        if (active) setBrandLogo(json.logoData ?? null);
+      })
+      .catch((error) => {
+        if (active) {
+          setBrandError(
+            error instanceof Error ? error.message : "Erro ao carregar logo",
+          );
+        }
+      })
+      .finally(() => active && setBrandLoading(false));
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   const handleDelete = async () => {
@@ -233,6 +259,61 @@ export function ClienteDetail({
     }
   };
 
+  const uploadBrandLogo = async (file: File) => {
+    setBrandError(null);
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setBrandError("Envie um logo PNG, JPG ou WebP.");
+      return;
+    }
+    if (file.size > 256 * 1024) {
+      setBrandError("Logo muito grande (máx. 256 KB).");
+      return;
+    }
+    setBrandLoading(true);
+    try {
+      const logoData = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () =>
+          reject(new Error("Não foi possível ler o arquivo."));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch(`/api/painel/clientes/${id}/marca`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ logoData }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Erro ao salvar logo");
+      setBrandLogo(logoData);
+    } catch (error) {
+      setBrandError(
+        error instanceof Error ? error.message : "Erro ao salvar logo",
+      );
+    } finally {
+      setBrandLoading(false);
+    }
+  };
+
+  const removeBrandLogo = async () => {
+    setBrandLoading(true);
+    setBrandError(null);
+    try {
+      const res = await fetch(`/api/painel/clientes/${id}/marca`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Erro ao remover logo");
+      setBrandLogo(null);
+    } catch (error) {
+      setBrandError(
+        error instanceof Error ? error.message : "Erro ao remover logo",
+      );
+    } finally {
+      setBrandLoading(false);
+    }
+  };
+
   const blockDateLabel = (iso: string) =>
     new Date(iso).toLocaleDateString("pt-BR");
 
@@ -266,10 +347,15 @@ export function ClienteDetail({
       ? client.facebook
       : `https://facebook.com/${client.facebook.replace(/^@/, "")}`
     : undefined;
-  const liLink = client.linkedin
-    ? client.linkedin.startsWith("http")
-      ? client.linkedin
-      : `https://linkedin.com/company/${client.linkedin.replace(/^@/, "")}`
+  // Redes novas nunca ganham URL inventada a partir de nome/handle. O link
+  // só fica clicável quando a URL foi realmente fornecida.
+  const liLink = /^https?:\/\//i.test(client.linkedin ?? "")
+    ? client.linkedin!
+    : undefined;
+  const googleBusinessLink = /^https?:\/\//i.test(
+    client.googleBusinessProfile ?? "",
+  )
+    ? client.googleBusinessProfile!
     : undefined;
   const siteLink = client.website
     ? client.website.startsWith("http")
@@ -563,6 +649,13 @@ export function ClienteDetail({
               href={liLink}
               copyValue={client.linkedin}
             />
+            <Field
+              icon={MapPinned}
+              label="Perfil da Empresa no Google"
+              value={client.googleBusinessProfile}
+              href={googleBusinessLink}
+              copyValue={client.googleBusinessProfile}
+            />
             {client.contactName && (
               <Field
                 label="Pessoa de contato"
@@ -599,6 +692,66 @@ export function ClienteDetail({
               />
             </div>
           )}
+
+          <div className="rounded-xl border border-white/10 bg-white/5 p-6 lg:col-span-2">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="text-sm font-semibold text-white">
+                  Identidade visual do cliente
+                </h2>
+                <p className="mt-1 text-xs text-navy-100/50">
+                  Logo parceiro em propostas e comunicações vinculadas. PNG, JPG
+                  ou WebP, até 256 KB. SVG não é aceito.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-navy-100/80 hover:bg-white/5 hover:text-white">
+                  <Upload className="h-3.5 w-3.5" />
+                  {brandLogo ? "Trocar logo" : "Enviar logo"}
+                  <input
+                    type="file"
+                    className="hidden"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={brandLoading}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) void uploadBrandLogo(file);
+                      event.currentTarget.value = "";
+                    }}
+                  />
+                </label>
+                {brandLogo && (
+                  <button
+                    type="button"
+                    onClick={() => void removeBrandLogo()}
+                    disabled={brandLoading}
+                    className="rounded-lg border border-red-500/30 px-3 py-2 text-xs font-medium text-red-300 hover:bg-red-500/10 disabled:opacity-50"
+                  >
+                    Remover
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="mt-4 flex min-h-24 items-center justify-center rounded-lg border border-dashed border-white/10 bg-white p-4">
+              {brandLoading ? (
+                <span className="text-xs text-slate-500">Carregando…</span>
+              ) : brandLogo ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={brandLogo}
+                  alt={`Logo de ${client.companyName}`}
+                  className="max-h-20 max-w-full object-contain"
+                />
+              ) : (
+                <span className="text-xs text-slate-500">
+                  Sem logo parceiro. A comunicação usa somente a marca do Space.
+                </span>
+              )}
+            </div>
+            {brandError && (
+              <p className="mt-2 text-xs text-red-400">{brandError}</p>
+            )}
+          </div>
 
           {/* Case comercial (proposta) */}
           {client.strategic && (

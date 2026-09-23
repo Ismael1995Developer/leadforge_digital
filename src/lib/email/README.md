@@ -166,6 +166,34 @@ Retorna:
 - Verifique se o e-mail destinatário está correto
 - Verifique os logs do servidor para erros
 
+## 🧪 Testes — nenhum teste envia e-mail de verdade
+
+Na suíte comum (`npm test`, `make check`) o envio real é impossível, com ou
+sem mock (incidente de 2026-09-21, em que um `vi.resetModules()` perdeu o mock
+e o envio saiu pelo provedor). Três travas independentes:
+
+1. **Ambiente** (`test/guard-smtp.ts`): `SMTP_HOST` no loopback, porta 1, e
+   `SMTP_USER`/`SMTP_PASS`/`EMAIL_USER`/`EMAIL_PASSWORD` definidas e vazias,
+   antes de o Prisma carregar o `.env`.
+2. **Transporte** (`smtp-guard.ts`): num processo do Vitest o sender não cria
+   o transporte real sem `LEADFORGE_SMTP_REAL_TEST=autorizo-envio-real` — e o
+   setup da suíte comum esvazia essa variável.
+3. **Socket** (`test/guard-smtp.ts`): conexão às portas SMTP (25, 465, 587, 2525) é recusada antes de sair do processo.
+
+O teste que chega ao limite sem mock é **reprovado** (`[smtp-guard] ... tentou
+alcançar o SMTP`). Para testar:
+
+- fluxo que envia e-mail: mocke `@/lib/email/sender` (não só `@/lib/email`) e,
+  depois de `vi.resetModules()`, registre de novo com `vi.doMock`;
+- o próprio sender: `createEmailSender({ getConfig, createTransport })` com um
+  transporte falso (`verify`/`sendMail`) — sucesso e falha sem rede;
+- envio real: só `npm run test:smtp-real`, com autorização explícita (ver
+  `vitest.smtp-real.config.ts`). Fora disso, o teste é pulado.
+
+Logs e o `error` devolvido por `sendEmail` saem sanitizados
+(`sanitizeSmtpError`): sem usuário/senha configurados, com e-mail mascarado, e
+nunca o objeto de erro inteiro do nodemailer.
+
 ## 📝 Notas
 
 - O sistema envia automaticamente uma confirmação para o cliente quando o tipo é `contact`

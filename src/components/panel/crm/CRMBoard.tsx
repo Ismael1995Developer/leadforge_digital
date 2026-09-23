@@ -30,6 +30,8 @@ import {
   Sparkles,
   LayoutGrid,
   BarChart3,
+  Search,
+  X as XIcon,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { Toast } from "@/components/shared/Toast";
@@ -41,11 +43,18 @@ import { OnboardingForm } from "./OnboardingForm";
 import { OnboardingViewer } from "./OnboardingViewer";
 import { DealRecommendationViewer } from "./DealRecommendationViewer";
 import { ComercialKpisPanel } from "./ComercialKpisPanel";
-import type { DealBoard, DealDTO } from "@/lib/crm/types";
-import { TERMINAL_STAGES } from "@/lib/crm/types";
+import type { DealBoard, DealDTO, DealTemperature } from "@/lib/crm/types";
+import {
+  DEAL_TEMPERATURES,
+  DEAL_TEMPERATURE_LABELS,
+  TERMINAL_STAGES,
+} from "@/lib/crm/types";
 import type { PipelineDTO, PipelineStageDTO } from "@/lib/crm/pipelines/types";
+import type { CrmCatalogItemDTO } from "@/lib/crm/catalog/types";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import type { ComercialTabStat } from "@/lib/comercial/types";
+
+type NextActionFilter = "" | "OVERDUE" | "NONE";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -192,6 +201,23 @@ export function CRMBoard({
   const [assigneeId, setAssigneeId] = useState(
     () => searchParams.get("assignee") ?? "",
   );
+  // Filtros adicionais do funil — nome/empresa, origem, temperatura, tags e
+  // próxima ação. Reaproveitam `DealListFilters`/`getBoard`, que já
+  // aceitavam `q`/`temperature`/`tag` sem nenhuma UI ligada a eles; só
+  // `source`/`nextAction` são novos no backend (ver `crm/repository.ts`).
+  const [q, setQ] = useState("");
+  const [tag, setTag] = useState("");
+  const [source, setSource] = useState("");
+  const [temperature, setTemperature] = useState<DealTemperature | "">("");
+  const [nextActionFilter, setNextActionFilter] =
+    useState<NextActionFilter>("");
+  const [tagOptions, setTagOptions] = useState<CrmCatalogItemDTO[]>([]);
+  // Valores de `source` REALMENTE usados nos negócios já carregados — nunca
+  // uma lista inventada (não há catálogo de origem, é texto livre). Só
+  // cresce (nunca esconde um valor pelo qual o usuário já filtrou); reseta
+  // ao trocar de pipeline, onde o universo de negócios é outro.
+  const [sourceOptions, setSourceOptions] = useState<string[]>([]);
+  const hasExtraFilters = q || tag || source || temperature || nextActionFilter;
   const [highlightStageCategory] = useState(() => searchParams.get("stage"));
   const [highlightedStageId, setHighlightedStageId] = useState<string | null>(
     null,
@@ -233,7 +259,38 @@ export function CRMBoard({
         if (j?.team) setTeam(j.team);
       })
       .catch(() => {});
+    // Mesmo catálogo que `DealForm.tsx` já usa pro seletor de tags do
+    // negócio — reaproveitado aqui pro filtro, não uma segunda fonte.
+    fetch("/api/painel/crm/catalogo?kind=TAG")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.items) setTagOptions(j.items);
+      })
+      .catch(() => {});
   }, []);
+
+  // Origem é texto livre (sem catálogo) — as opções do filtro são os
+  // valores REAIS já vistos nos negócios carregados deste pipeline, nunca
+  // uma lista inventada. Reseta ao trocar de pipeline (universo diferente).
+  useEffect(() => setSourceOptions([]), [pipelineId]);
+  useEffect(() => {
+    if (!board) return;
+    setSourceOptions((prev) => {
+      const seen = new Set(prev);
+      let changed = false;
+      for (const deals of Object.values(board.columns)) {
+        for (const d of deals) {
+          if (d.source && !seen.has(d.source)) {
+            seen.add(d.source);
+            changed = true;
+          }
+        }
+      }
+      return changed
+        ? Array.from(seen).sort((a, b) => a.localeCompare(b))
+        : prev;
+    });
+  }, [board]);
 
   const fetchBoard = useCallback(async () => {
     if (firstLoad.current) {
@@ -244,6 +301,11 @@ export function CRMBoard({
       const params = new URLSearchParams();
       if (pipelineId) params.set("pipelineId", pipelineId);
       if (assigneeId) params.set("assigneeId", assigneeId);
+      if (q.trim()) params.set("q", q.trim());
+      if (source) params.set("source", source);
+      if (temperature) params.set("temperature", temperature);
+      if (tag) params.set("tag", tag);
+      if (nextActionFilter) params.set("nextAction", nextActionFilter);
       const qs = params.toString() ? `?${params.toString()}` : "";
       const res = await fetch(`/api/painel/crm${qs}`);
       if (res.ok) {
@@ -254,10 +316,14 @@ export function CRMBoard({
     } finally {
       setLoading(false);
     }
-  }, [pipelineId, assigneeId]);
+  }, [pipelineId, assigneeId, q, source, temperature, tag, nextActionFilter]);
 
+  // Debounce curto (mesmo padrão de TicketsView.tsx): evita uma requisição
+  // por tecla digitada na busca; para os demais filtros (selects), 250ms é
+  // imperceptível e mantém um único caminho de disparo, sem duplicar lógica.
   useEffect(() => {
-    fetchBoard();
+    const id = setTimeout(fetchBoard, 250);
+    return () => clearTimeout(id);
   }, [fetchBoard]);
 
   // Verifica se o negócio em edição veio de um Onboarding (mostra "Ver diagnóstico").
@@ -515,10 +581,131 @@ export function CRMBoard({
         </div>
       </div>
 
+      {view === "kanban" && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-navy-100/40" />
+            <input
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Buscar por negócio ou empresa..."
+              aria-label="Buscar por negócio ou empresa"
+              className="w-56 rounded-lg border border-white/10 bg-navy-950/60 py-1.5 pl-8 pr-3 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
+            />
+          </div>
+          <select
+            value={temperature}
+            onChange={(e) =>
+              setTemperature(e.target.value as DealTemperature | "")
+            }
+            aria-label="Filtrar por temperatura"
+            className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+          >
+            <option value="" className="bg-navy-950">
+              Todas as temperaturas
+            </option>
+            {DEAL_TEMPERATURES.map((t) => (
+              <option key={t} value={t} className="bg-navy-950">
+                {DEAL_TEMPERATURE_LABELS[t]}
+              </option>
+            ))}
+          </select>
+          {sourceOptions.length > 0 && (
+            <select
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              aria-label="Filtrar por origem"
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            >
+              <option value="" className="bg-navy-950">
+                Todas as origens
+              </option>
+              {sourceOptions.map((s) => (
+                <option key={s} value={s} className="bg-navy-950">
+                  {s}
+                </option>
+              ))}
+            </select>
+          )}
+          {tagOptions.length > 0 && (
+            <select
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              aria-label="Filtrar por tag"
+              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+            >
+              <option value="" className="bg-navy-950">
+                Todas as tags
+              </option>
+              {tagOptions.map((t) => (
+                <option key={t.id} value={t.name} className="bg-navy-950">
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            value={nextActionFilter}
+            onChange={(e) =>
+              setNextActionFilter(e.target.value as NextActionFilter)
+            }
+            aria-label="Filtrar por próxima ação"
+            className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
+          >
+            <option value="" className="bg-navy-950">
+              Qualquer próxima ação
+            </option>
+            <option value="OVERDUE" className="bg-navy-950">
+              Atrasada
+            </option>
+            <option value="NONE" className="bg-navy-950">
+              Sem próxima ação
+            </option>
+          </select>
+          {hasExtraFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setQ("");
+                setTag("");
+                setSource("");
+                setTemperature("");
+                setNextActionFilter("");
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-navy-100/50 hover:bg-white/10 hover:text-white"
+            >
+              <XIcon className="h-3.5 w-3.5" />
+              Limpar filtros
+            </button>
+          )}
+        </div>
+      )}
+
       {view === "kpis" ? (
         <ComercialKpisPanel space={space} />
       ) : loading || !board ? (
         <p className="text-sm text-navy-100/40">Carregando funil...</p>
+      ) : hasExtraFilters &&
+        Object.values(board.columns).every((deals) => deals.length === 0) ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/10 py-12 text-center">
+          <p className="text-sm text-navy-100/60">
+            Nenhum negócio corresponde aos filtros aplicados.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setQ("");
+              setTag("");
+              setSource("");
+              setTemperature("");
+              setNextActionFilter("");
+            }}
+            className="text-xs font-medium text-orange-400 hover:underline"
+          >
+            Limpar filtros
+          </button>
+        </div>
       ) : (
         <DndContext
           sensors={sensors}

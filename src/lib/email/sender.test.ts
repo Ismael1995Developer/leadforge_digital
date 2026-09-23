@@ -5,9 +5,24 @@
  * formulário público (Etapa 3.0A #2): valores vindos do visitante são
  * escapados antes de entrar no HTML; a estrutura do template (escrita pelo
  * próprio sistema) continua HTML normal, nunca escapada.
+ *
+ * O envio em si é testado com um transporte falso injetado
+ * (`createEmailSender`): sucesso e falha sem rede e sem credencial. A
+ * instância da aplicação, sem mock, é barrada pela trava de teste
+ * (`smtp-guard.ts`) — e isso também é verificado aqui.
  */
+import { inspect } from "node:util";
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { emailTemplates } from "./sender";
+import type { EmailConfig } from "./config";
+import {
+  createEmailSender,
+  emailTemplates,
+  ensureEmailTransportReady,
+  sanitizeSmtpError,
+  sendEmail,
+  type EmailTransport,
+} from "./sender";
+import { takeSmtpGuardAttempts } from "../../../test/guard-smtp";
 
 describe("emailTemplates.contactForm — escaping de valores externos", () => {
   it("nome com <img onerror=...> vira texto, nunca uma tag real", () => {
@@ -105,88 +120,262 @@ describe("emailTemplates.contactForm — escaping de valores externos", () => {
   });
 });
 
-describe("ensureEmailTransportReady — warmup fora da transação (revisão final PR #266, blocker 6)", () => {
+/** Configuração falsa: nada daqui existe fora deste arquivo. */
+const CONFIG: EmailConfig = {
+  host: "smtp.provedor-falso.test",
+  port: 465,
+  secure: true,
+  auth: { user: "remetente@provedor-falso.test", pass: "senha-falsa-9f3a" },
+  from: { name: "LeadForge", address: "contato@provedor-falso.test" },
+};
+
+/** Transporte falso: os dois métodos que o sender usa, sem rede. */
+function transporteFalso(over: Partial<EmailTransport> = {}) {
+  return {
+    verify: vi.fn<EmailTransport["verify"]>().mockResolvedValue(true),
+    sendMail: vi
+      .fn<EmailTransport["sendMail"]>()
+      .mockResolvedValue({ messageId: "<falso-1@teste>" }),
+    ...over,
+  };
+}
+
+function senderCom(transporte: EmailTransport) {
+  return createEmailSender({
+    getConfig: () => CONFIG,
+    createTransport: () => transporte,
+  });
+}
+
+describe("ensureReady — warmup fora da transação (revisão final PR #266, blocker 6)", () => {
   afterEach(() => {
-    vi.doUnmock("leadforge-nodemailer");
-    vi.doUnmock("./config");
-    vi.resetModules();
+    vi.restoreAllMocks();
   });
 
-  it("transporter conecta: devolve { ready: true }, sem lançar", async () => {
-    // O `import { emailTemplates } from "./sender"` estático no topo deste
-    // arquivo já carrega (e cacheia) `./sender`/`./config` reais antes de
-    // qualquer teste rodar — sem resetar o registro de módulos aqui, o
-    // `vi.doMock` abaixo não teria efeito no 1º teste deste describe.
-    vi.resetModules();
-    vi.doMock("leadforge-nodemailer", () => ({
-      default: {
-        createTransport: () => ({
-          verify: vi.fn().mockResolvedValue(true),
-          sendMail: vi.fn(),
-        }),
-      },
-    }));
-    vi.doMock("./config", () => ({
-      getEmailConfig: () => ({
-        host: "smtp.example.com",
-        port: 465,
-        secure: true,
-        auth: { user: "user@example.com", pass: "secret" },
-        from: { name: "LeadForge", address: "contato@example.com" },
-      }),
-    }));
+  it("transporte conecta: devolve { ready: true }, sem lançar", async () => {
+    const t = transporteFalso();
 
-    const { ensureEmailTransportReady } = await import("./sender");
-    const result = await ensureEmailTransportReady();
-    expect(result).toEqual({ ready: true });
+    expect(await senderCom(t).ensureReady()).toEqual({ ready: true });
+    expect(t.verify).toHaveBeenCalledTimes(1);
   });
 
   it("SMTP indisponível (verify falha): devolve { ready: false, error }, sem lançar", async () => {
-    vi.resetModules();
-    vi.doMock("leadforge-nodemailer", () => ({
-      default: {
-        createTransport: () => ({
-          verify: vi
-            .fn()
-            .mockRejectedValue(new Error("connect ECONNREFUSED 1.2.3.4:465")),
-          sendMail: vi.fn(),
-        }),
-      },
-    }));
-    vi.doMock("./config", () => ({
-      getEmailConfig: () => ({
-        host: "smtp.example.com",
-        port: 465,
-        secure: true,
-        auth: { user: "user@example.com", pass: "secret" },
-        from: { name: "LeadForge", address: "contato@example.com" },
-      }),
-    }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = transporteFalso({
+      verify: vi
+        .fn()
+        .mockRejectedValue(new Error("connect ECONNREFUSED 1.2.3.4:465")),
+    });
 
-    const { ensureEmailTransportReady } = await import("./sender");
-    const result = await ensureEmailTransportReady();
+    const result = await senderCom(t).ensureReady();
+
     expect(result.ready).toBe(false);
-    if (!result.ready) {
-      expect(result.error).toBeTruthy();
-    }
+    if (!result.ready) expect(result.error).toBeTruthy();
   });
 
-  it("SMTP_USER/SMTP_PASS ausentes (getEmailConfig lança antes do verify): devolve { ready: false, error }, sem lançar", async () => {
-    vi.resetModules();
-    vi.doMock("leadforge-nodemailer", () => ({
-      default: { createTransport: vi.fn() },
-    }));
-    vi.doMock("./config", () => ({
-      getEmailConfig: () => {
+  it("SMTP_USER/SMTP_PASS ausentes (getConfig lança antes do verify): devolve { ready: false, error }, sem lançar", async () => {
+    const createTransport = vi.fn();
+    const sender = createEmailSender({
+      getConfig: () => {
         throw new Error(
           "Configurações de e-mail não encontradas. Configure SMTP_USER e SMTP_PASS nas variáveis de ambiente.",
         );
       },
-    }));
+      createTransport,
+    });
 
-    const { ensureEmailTransportReady } = await import("./sender");
-    const result = await ensureEmailTransportReady();
-    expect(result.ready).toBe(false);
+    expect((await sender.ensureReady()).ready).toBe(false);
+    expect(createTransport).not.toHaveBeenCalled();
+  });
+
+  it("o transporte aquecido é reaproveitado: um verify só, por mais envios que venham", async () => {
+    const t = transporteFalso();
+    const sender = senderCom(t);
+
+    await sender.ensureReady();
+    await sender.sendEmail({ to: "a@cliente.test", subject: "1", html: "1" });
+    await sender.sendEmail({ to: "a@cliente.test", subject: "2", html: "2" });
+
+    expect(t.verify).toHaveBeenCalledTimes(1);
+    expect(t.sendMail).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("sendEmail — transporte falso injetado", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("sucesso: devolve o messageId e monta a mensagem como o SMTP a receberia", async () => {
+    const t = transporteFalso();
+
+    const r = await senderCom(t).sendEmail({
+      to: ["a@cliente.test", "b@cliente.test"],
+      subject: "Assunto",
+      html: "<p>Olá &amp; tchau</p>",
+    });
+
+    expect(r).toEqual({ success: true, messageId: "<falso-1@teste>" });
+    expect(t.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: "LeadForge <contato@provedor-falso.test>",
+        to: "a@cliente.test, b@cliente.test",
+        subject: "Assunto",
+        text: "Olá & tchau",
+        replyTo: "contato@provedor-falso.test",
+      }),
+    );
+  });
+
+  it("recusa do provedor: { success: false, error } — nunca lança", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = transporteFalso({
+      sendMail: vi
+        .fn()
+        .mockRejectedValue(
+          Object.assign(
+            new Error("Message failed: 550 5.1.1 mailbox unavailable"),
+            { code: "EENVELOPE", responseCode: 550 },
+          ),
+        ),
+    });
+
+    const r = await senderCom(t).sendEmail({
+      to: "a@cliente.test",
+      subject: "s",
+      html: "h",
+    });
+
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/550 5\.1\.1 mailbox unavailable/);
+  });
+
+  it("conexão recusada (verify): { success: false } e o envio nem é tentado", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = transporteFalso({
+      verify: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")),
+    });
+
+    const r = await senderCom(t).sendEmail({
+      to: "a@cliente.test",
+      subject: "s",
+      html: "h",
+    });
+
+    expect(r).toEqual({
+      success: false,
+      error: "Não foi possível conectar ao servidor de e-mail",
+    });
+    expect(t.sendMail).not.toHaveBeenCalled();
+  });
+});
+
+describe("logs SMTP e erro devolvido — sanitizados", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Erro como o provedor devolve: ecoa usuário, senha e destinatário. */
+  const erroCru = () =>
+    Object.assign(
+      new Error(
+        `Invalid login: 535 5.7.8 authentication failed for ${CONFIG.auth.user} ` +
+          `pass=${CONFIG.auth.pass} rcpt=cliente.secreto@empresa.test`,
+      ),
+      {
+        code: "EAUTH",
+        responseCode: 535,
+        response: `535 5.7.8 ${CONFIG.auth.user} ${CONFIG.auth.pass}`,
+        command: "AUTH PLAIN",
+      },
+    );
+
+  const PROIBIDOS = [
+    CONFIG.auth.pass,
+    CONFIG.auth.user,
+    "cliente.secreto",
+    "AUTH PLAIN",
+  ];
+
+  it("falha no envio: nem o console nem quem chamou recebem senha, usuário ou e-mail", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = transporteFalso({
+      sendMail: vi.fn().mockRejectedValue(erroCru()),
+    });
+
+    const r = await senderCom(t).sendEmail({
+      to: "x@cliente.test",
+      subject: "s",
+      html: "h",
+    });
+
+    // `inspect` mostra mensagem, stack e propriedades de um Error — pegaria o
+    // erro cru se alguém voltasse a logá-lo inteiro.
+    const tudo = inspect({ r, log: log.mock.calls }, { depth: 6 });
+    for (const proibido of PROIBIDOS) {
+      expect(tudo, proibido).not.toContain(proibido);
+    }
+    // O diagnóstico continua: o texto do provedor, sem o segredo, e os códigos.
+    expect(r.error).toMatch(/535 5\.7\.8 authentication failed/);
+    expect(log.mock.calls).toEqual([
+      [
+        "Erro ao enviar e-mail:",
+        expect.stringContaining("[REDACTED]"),
+        { code: "EAUTH", responseCode: 535 },
+      ],
+    ]);
+  });
+
+  it("falha na conexão (verify): o log também sai limpo", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = transporteFalso({ verify: vi.fn().mockRejectedValue(erroCru()) });
+
+    const r = await senderCom(t).ensureReady();
+
+    const tudo = inspect({ r, log: log.mock.calls }, { depth: 6 });
+    for (const proibido of PROIBIDOS) {
+      expect(tudo, proibido).not.toContain(proibido);
+    }
+    expect(log.mock.calls[0][0]).toBe("❌ Erro ao verificar conexão SMTP:");
+  });
+
+  it("sanitizeSmtpError: sem config (credencial nem lida ainda), ainda mascara e-mail", () => {
+    expect(
+      sanitizeSmtpError(new Error("550 rejected <cliente@empresa.test>")),
+    ).toBe("550 rejected <[EMAIL]>");
+    expect(sanitizeSmtpError("texto")).toBe("texto");
+    expect(sanitizeSmtpError(42)).toBe("Erro desconhecido ao enviar e-mail");
+  });
+});
+
+describe("instância da aplicação num teste — a trava vale sem mock nenhum", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("sendEmail real: recusa ANTES de criar o transporte, e diz por quê", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const r = await sendEmail({
+      to: "x@cliente.test",
+      subject: "s",
+      html: "h",
+    });
+
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/Envio SMTP real bloqueado em teste/);
+    expect(takeSmtpGuardAttempts()).toEqual([
+      { layer: "transport", target: "127.0.0.1:1" },
+    ]);
+  });
+
+  it("ensureEmailTransportReady real: { ready: false }, sem lançar", async () => {
+    const r = await ensureEmailTransportReady();
+
+    expect(r.ready).toBe(false);
+    expect(takeSmtpGuardAttempts()).toEqual([
+      { layer: "transport", target: "127.0.0.1:1" },
+    ]);
   });
 });
 

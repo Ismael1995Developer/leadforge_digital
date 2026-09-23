@@ -65,4 +65,44 @@ describe("proposalEmail", () => {
     // rótulo desses campos.
     expect(html).not.toMatch(/CPF|CNPJ|margem|custo/i);
   });
+
+  describe("co-branding (identidade visual por cliente)", () => {
+    it("sem spaceLogoUrl/clientLogoUrl: fallback idêntico ao comportamento anterior (só texto)", () => {
+      const { html } = proposalEmail(BASE);
+      expect(html).not.toContain("<img");
+      expect(html).toContain(BASE.brandName);
+    });
+
+    it("com spaceLogoUrl: renderiza o logo do Space em destaque", () => {
+      const { html } = proposalEmail({
+        ...BASE,
+        spaceLogoUrl:
+          "https://leadforgedigital.com.br/api/marca/marketing/logo",
+      });
+      expect(html).toContain(
+        '<img src="https://leadforgedigital.com.br/api/marca/marketing/logo"',
+      );
+    });
+
+    it("com clientLogoUrl: selo de parceria com o logo do cliente, nome sempre presente", () => {
+      const { html } = proposalEmail({
+        ...BASE,
+        clientLogoUrl:
+          "https://leadforgedigital.com.br/api/public/clientes/c1/logo",
+      });
+      expect(html).toContain("Em parceria com");
+      expect(html).toContain(
+        '<img src="https://leadforgedigital.com.br/api/public/clientes/c1/logo"',
+      );
+      expect(html).toContain(BASE.clientName);
+    });
+
+    it("clientLogoUrl escapa via coBrandHeaderHtml — reusa o mesmo escape, não uma cópia", () => {
+      const { html } = proposalEmail({
+        ...BASE,
+        clientName: '"><script>alert(1)</script>',
+      });
+      expect(html).not.toContain("<script>alert(1)</script>");
+    });
+  });
 });

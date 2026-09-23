@@ -15,6 +15,8 @@ import {
   type SpaceId,
 } from "@/lib/spaces/config";
 import { getCompanyInfo } from "@/lib/empresa/repository";
+import { getSpaceLogo } from "@/lib/marca/repository";
+import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 import { sendEmail } from "@/lib/email/sender";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
@@ -41,10 +43,17 @@ export const BILLING_BLOCK_GRACE_DAYS = 15;
 /** Dias antes do vencimento em que o link de cobrança já pode ser enviado. */
 export const CHARGE_LEAD_DAYS = 3;
 
-/** Espaços em que a cobrança sincronizada roda (negócios com carteira de
- *  clientes + Financeiro) — LeadForge Digital (marketing) e Ultratech (solar). */
+/** Espaços em que a cobrança sincronizada roda — LeadForge Digital
+ *  (marketing) e Ultratech (solar).
+ *
+ *  Lê a chave EXPLÍCITA `runsSyncedBilling`. Antes era derivado de
+ *  `showClients && showFinance`, duas flags de APRESENTAÇÃO: bastava exibir
+ *  esses dois módulos num espaço para que ele passasse a enviar e-mail de
+ *  cobrança a cliente real e a bloquear inadimplente, sem que ninguém
+ *  tivesse decidido isso. Disponibilizar módulo não pode, sozinho, ligar
+ *  efeito externo — a política financeira é declarada, não inferida. */
 export const BILLING_SPACES: SpaceId[] = SPACE_IDS.filter(
-  (s) => getSpace(s).showClients && getSpace(s).showFinance,
+  (s) => getSpace(s).runsSyncedBilling === true,
 );
 
 function addDays(base: Date, days: number): Date {
@@ -195,10 +204,27 @@ export async function sendChargeEmail(
   const brandName = isSpaceId(inv.space)
     ? getSpace(inv.space).name
     : "LeadForge";
+  // Logo do Space em destaque + selo secundário do cliente ("em parceria
+  // com") — os dois `null` graciosamente quando não houver, sem bloquear o
+  // envio da cobrança.
+  const [spaceLogo, clientLogo] = await Promise.all([
+    getSpaceLogo(inv.space),
+    inv.clientId
+      ? getClientLogoForEmbedding(inv.clientId)
+      : Promise.resolve(null),
+  ]);
+  const spaceLogoUrl = spaceLogo
+    ? `${baseUrl()}/api/marca/${inv.space}/logo`
+    : null;
+  const clientLogoUrl = clientLogo
+    ? `${baseUrl()}/api/public/clientes/${inv.clientId}/logo`
+    : null;
 
   const { subject, html } = chargeEmail({
     brandName,
+    spaceLogoUrl,
     clientName: inv.client?.companyName ?? null,
+    clientLogoUrl,
     description: inv.description,
     amount: Number(inv.amount),
     dueDate: brDate(inv.dueDate),

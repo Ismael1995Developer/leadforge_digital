@@ -88,6 +88,8 @@ export async function createOnboarding(
           email: clientFields.email ?? null,
           website: clientFields.website ?? null,
           instagram: clientFields.instagram ?? null,
+          facebook: clientFields.facebook ?? null,
+          linkedin: clientFields.linkedin ?? null,
           segment: clientFields.segment ?? null,
           status: "LEAD",
           createdById: userId ?? null,

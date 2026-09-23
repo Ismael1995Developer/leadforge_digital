@@ -114,6 +114,9 @@ export interface DealDTO
 }
 
 export interface DealListFilters {
+  /** Busca por título do negócio OU nome da empresa vinculada (`Client.companyName`)
+   *  — as duas prioridades pedidas pro filtro de funil. Também casa `source`/
+   *  `interest` (texto livre), mantendo o comportamento que já existia. */
   q?: string;
   stage?: DealStage;
   clientId?: string;
@@ -121,6 +124,14 @@ export interface DealListFilters {
   stageId?: string;
   temperature?: DealTemperature;
   tag?: string;
+  /** Origem do lead (`Deal.source`, texto livre) — igualdade exata. A UI
+   *  oferece como opções só valores REAIS já usados no board carregado,
+   *  nunca uma lista inventada. */
+  source?: string;
+  /** `"OVERDUE"`: `nextActionAt` no passado e o negócio ainda não fechou
+   *  (mesmo critério de "atrasado" já usado no card do Kanban,
+   *  `DealCard.tsx`). `"NONE"`: nenhuma próxima ação definida. */
+  nextAction?: "OVERDUE" | "NONE";
 }
 
 /** Board do Kanban: pipeline ativo (com etapas ordenadas) + negócios agrupados por etapa. */

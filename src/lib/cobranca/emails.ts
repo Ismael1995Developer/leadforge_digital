@@ -4,6 +4,8 @@
  * (shell navy/laranja), com o nome do negócio (espaço) que está cobrando.
  */
 
+import { coBrandHeaderHtml } from "@/lib/marca/co-brand";
+
 const NAVY = "#0B1F66";
 const ORANGE = "#F2531B";
 
@@ -12,13 +14,13 @@ const brl = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
-function shell(brandName: string, title: string, inner: string): string {
+function shell(headerHtml: string, title: string, inner: string): string {
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/></head>
 <body style="margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f5f7;color:#1a1a1a;">
   <div style="max-width:600px;margin:0 auto;padding:24px;">
     <div style="background:${NAVY};color:#fff;padding:24px;border-radius:12px 12px 0 0;">
       <h1 style="margin:0;font-size:20px;">${title}</h1>
-      <p style="margin:6px 0 0;font-size:13px;opacity:.8;">${brandName}</p>
+      ${headerHtml}
     </div>
     <div style="background:#fff;padding:24px;border-radius:0 0 12px 12px;border:1px solid #e5e7eb;border-top:none;">
       ${inner}
@@ -32,13 +34,26 @@ function shell(brandName: string, title: string, inner: string): string {
 
 export function chargeEmail(params: {
   brandName: string;
+  /** URL do logo do Space (em destaque) — `null`/omitido = sem logo salvo. */
+  spaceLogoUrl?: string | null;
   clientName: string | null;
+  /** URL do logo do cliente (selo secundário "em parceria com"). */
+  clientLogoUrl?: string | null;
   description: string;
   amount: number;
   dueDate: string; // dd/mm/aaaa
   link: string;
 }): { subject: string; html: string } {
-  const { brandName, clientName, description, amount, dueDate, link } = params;
+  const {
+    brandName,
+    spaceLogoUrl = null,
+    clientName,
+    clientLogoUrl = null,
+    description,
+    amount,
+    dueDate,
+    link,
+  } = params;
   const greeting = clientName ? `Olá, <strong>${clientName}</strong>!` : "Olá!";
   const inner = `
     <p style="font-size:15px;">${greeting}</p>
@@ -57,8 +72,14 @@ export function chargeEmail(params: {
       Se o botão não funcionar, copie e cole este link no navegador:<br/>
       <a href="${link}" style="color:${NAVY};word-break:break-all;">${link}</a>
     </p>`;
+  const headerHtml = coBrandHeaderHtml({
+    spaceName: brandName,
+    spaceLogoUrl,
+    clientName,
+    clientLogoUrl,
+  });
   return {
     subject: `Cobrança — ${description} (${brl.format(amount)})`,
-    html: shell(brandName, "Cobrança disponível para pagamento", inner),
+    html: shell(headerHtml, "Cobrança disponível para pagamento", inner),
   };
 }

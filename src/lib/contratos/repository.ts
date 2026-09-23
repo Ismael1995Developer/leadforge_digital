@@ -16,6 +16,8 @@ import {
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace, isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
+import { getSpaceLogo } from "@/lib/marca/repository";
+import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 import { sendEmail } from "@/lib/email/sender";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logCritical, logError } from "@/lib/observability/logger";
@@ -699,10 +701,25 @@ export async function sendContract(
   const brandName = isSpaceId(contract.space)
     ? getSpace(contract.space).name
     : "LeadForge";
+  // Logo do Space em destaque + selo secundário do cliente ("em parceria
+  // com") — os dois `null` graciosamente quando não houver, sem bloquear o
+  // envio (Contract.clientId é obrigatório, então este SEMPRE resolve algo).
+  const [spaceLogo, clientLogo] = await Promise.all([
+    getSpaceLogo(contract.space),
+    getClientLogoForEmbedding(contract.clientId),
+  ]);
+  const spaceLogoUrl = spaceLogo
+    ? `${emailAssetBaseUrl()}/api/marca/${contract.space}/logo`
+    : null;
+  const clientLogoUrl = clientLogo
+    ? `${emailAssetBaseUrl()}/api/public/clientes/${contract.clientId}/logo`
+    : null;
 
   const { subject, html } = contractEmail({
     brandName,
+    spaceLogoUrl,
     clientName: contract.clientName ?? null,
+    clientLogoUrl,
     title: contract.title,
     deadline: contract.signatureDeadline
       ? formatDeadline(contract.signatureDeadline)
@@ -773,10 +790,16 @@ export async function getOrCreateContractLink(id: string): Promise<string> {
 }
 
 export function buildContractLink(token: string): string {
-  const base =
+  return `${emailAssetBaseUrl()}/contrato/${token}`;
+}
+
+/** Mesma base de `buildContractLink`, separada porque as URLs de logo
+ *  (co-branding do e-mail) não são um "link do contrato". */
+function emailAssetBaseUrl(): string {
+  return (
     process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, "") ||
-    "https://leadforgedigital.com.br";
-  return `${base}/contrato/${token}`;
+    "https://leadforgedigital.com.br"
+  );
 }
 
 function formatDeadline(iso: string): string {

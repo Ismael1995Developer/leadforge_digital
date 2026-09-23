@@ -27,8 +27,15 @@ export type CommercialEventType =
   | "deal.temperature_changed"
   | "deal.value_changed"
   | "deal.contact_linked"
+  // Vinculação automática negócio↔contato por WhatsApp (`crm/contacts/identity.ts`),
+  // quando o telefone já pertencia a um contato de OUTRA empresa (ou a mais
+  // de um contato) — a associação foi recusada por segurança, um contato
+  // novo foi criado no lugar, e o negócio precisa de revisão manual pra
+  // confirmar se os dois contatos são de fato pessoas diferentes.
+  | "deal.contact_identity_conflict"
   | "deal.objection_changed"
   | "deal.whatsapp_sent"
+  | "deal.email_sent"
   | "deal.proposal_generated"
   | "deal.followup_completed"
   | "deal.client_activated"
@@ -116,10 +123,27 @@ export type CommercialEventType =
   | "ticket.approval_requested"
   | "ticket.client_approved"
   | "ticket.client_rejected"
+  // Aprovação configurável (Etapa 2B): adiamento com data e motivo, e o
+  // encaminhamento ao segundo aprovador quando o principal não responde.
+  | "ticket.client_deferred"
+  | "ticket.approval_escalated"
   // Fase C1.2 — decisão do vínculo com projeto e a superação de um pedido
   // de aprovação que o vínculo tornou obsoleto (o valor antigo fica aqui).
   | "ticket.project_link_decided"
-  | "ticket.approval_superseded";
+  | "ticket.approval_superseded"
+  // Fila e SLA de início (2C, etapa 4) — o chamado passou a ter TODAS as
+  // autorizações necessárias e entrou na fila, com o prazo congelado.
+  | "ticket.queue_entered"
+  // Entrou na fila, mas o prazo NÃO pôde ser calculado: o calendário da
+  // empresa não tinha dia útil alcançável (feriados/exceções fechando tudo,
+  // ou horário mal configurado). Registro explícito para alguém corrigir a
+  // configuração — a entrada vale, o chamado fica sem SLA. É diferente de
+  // "legado sem backfill" (D16), que nunca chega a entrar por gravação.
+  | "ticket.queue_sla_unavailable"
+  // Reclassificação de prioridade depois da entrada na fila (2C, etapa 5,
+  // D9) — só admin, com motivo. De/para e o efeito no prazo (se algum) vão
+  // no metadata; nunca PII.
+  | "ticket.priority_changed";
 
 export interface CommercialEventInput {
   tenantId?: string;

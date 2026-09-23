@@ -11,6 +11,7 @@
 
 import { escapeHtml } from "@/lib/shared/html";
 import { brl, fmtDate } from "@/lib/financeiro/format";
+import { coBrandHeaderHtml } from "@/lib/marca/co-brand";
 
 const NAVY = "#0B1F66";
 const ORANGE = "#F2531B";
@@ -20,13 +21,13 @@ function stripCRLF(value: string): string {
   return value.replace(/[\r\n]+/g, " ").trim();
 }
 
-function shell(brandName: string, title: string, inner: string): string {
+function shell(headerHtml: string, title: string, inner: string): string {
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/></head>
 <body style="margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f5f7;color:#1a1a1a;">
   <div style="max-width:600px;margin:0 auto;padding:24px;">
     <div style="background:${NAVY};color:#fff;padding:24px;border-radius:12px 12px 0 0;">
       <h1 style="margin:0;font-size:20px;">${escapeHtml(title)}</h1>
-      <p style="margin:6px 0 0;font-size:13px;opacity:.8;">${escapeHtml(brandName)}</p>
+      ${headerHtml}
     </div>
     <div style="background:#fff;padding:24px;border-radius:0 0 12px 12px;border:1px solid #e5e7eb;border-top:none;">
       ${inner}
@@ -40,7 +41,11 @@ function shell(brandName: string, title: string, inner: string): string {
 
 export function proposalEmail(params: {
   brandName: string;
+  /** URL do logo do Space (em destaque) — `null`/omitido = sem logo salvo. */
+  spaceLogoUrl?: string | null;
   clientName: string | null;
+  /** URL do logo do cliente (selo secundário "em parceria com"). */
+  clientLogoUrl?: string | null;
   title: string;
   total: number;
   /** ISO — `null` = sem validade definida. */
@@ -49,8 +54,17 @@ export function proposalEmail(params: {
   /** Reenvio da mesma proposta — muda só o tom da abertura/assunto. */
   resend?: boolean;
 }): { subject: string; html: string } {
-  const { brandName, clientName, title, total, validUntil, link, resend } =
-    params;
+  const {
+    brandName,
+    spaceLogoUrl = null,
+    clientName,
+    clientLogoUrl = null,
+    title,
+    total,
+    validUntil,
+    link,
+    resend,
+  } = params;
   const safeTitle = escapeHtml(title);
   const safeClientName = clientName ? escapeHtml(clientName) : null;
   const greeting = safeClientName
@@ -88,8 +102,14 @@ export function proposalEmail(params: {
       ? `Reenvio: proposta comercial — ${title}`
       : `Proposta comercial — ${title}`,
   );
+  const headerHtml = coBrandHeaderHtml({
+    spaceName: brandName,
+    spaceLogoUrl,
+    clientName,
+    clientLogoUrl,
+  });
   return {
     subject,
-    html: shell(brandName, "Proposta comercial", inner),
+    html: shell(headerHtml, "Proposta comercial", inner),
   };
 }

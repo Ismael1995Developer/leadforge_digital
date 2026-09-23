@@ -315,6 +315,22 @@ export function FiltersPanel({
           </div>
         </div>
 
+        {/* Projeto */}
+        <div>
+          <p className={sectionTitleCls}>Projeto</p>
+          <label className="flex items-center gap-1.5 text-xs text-navy-100/70">
+            <input
+              type="checkbox"
+              className={checkboxCls}
+              checked={draft.hasProject}
+              onChange={() =>
+                setDraft((d) => ({ ...d, hasProject: !d.hasProject }))
+              }
+            />
+            Com projeto vinculado
+          </label>
+        </div>
+
         {/* Checklist */}
         <div>
           <p className={sectionTitleCls}>Checklist</p>

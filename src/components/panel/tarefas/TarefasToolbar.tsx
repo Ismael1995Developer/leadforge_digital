@@ -111,6 +111,12 @@ function buildChips(
       label: "Sem prazo",
       remove: () => onChange({ ...filters, noDueDate: false }),
     });
+  if (filters.hasProject)
+    chips.push({
+      key: "hasProject",
+      label: "Com projeto",
+      remove: () => onChange({ ...filters, hasProject: false }),
+    });
   if (filters.hasChecklist)
     chips.push({
       key: "hasChecklist",

@@ -369,6 +369,8 @@ export interface TaskBoardFilters {
   dueToday: boolean;
   dueThisWeek: boolean;
   noDueDate: boolean;
+  /** Somente tarefas realmente vinculadas a ProjectPlan (projectPlanId). */
+  hasProject: boolean;
   hasChecklist: boolean;
   checklistPending: boolean;
   checklistDone: boolean;
@@ -388,6 +390,7 @@ export const EMPTY_BOARD_FILTERS: TaskBoardFilters = {
   dueToday: false,
   dueThisWeek: false,
   noDueDate: false,
+  hasProject: false,
   hasChecklist: false,
   checklistPending: false,
   checklistDone: false,

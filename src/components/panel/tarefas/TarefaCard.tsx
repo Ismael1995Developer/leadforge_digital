@@ -96,13 +96,14 @@ export function TarefaCard({
   return (
     <div
       onClick={onClick}
+      data-project-linked={task.projectPlanId ? "true" : undefined}
       className={`relative cursor-pointer overflow-hidden rounded-lg border p-3 shadow-sm transition-colors ${
         overdue
           ? "border-red-500/40 bg-red-950/20 hover:border-red-400/60"
           : dueSoon
             ? "border-amber-500/30 bg-navy-900/80 hover:border-amber-400/50"
             : "border-white/10 bg-navy-900/80 hover:border-orange-400/40"
-      }`}
+      } ${task.projectPlanId ? "ring-1 ring-violet-400/60" : ""}`}
     >
       {accentColor && (
         <span

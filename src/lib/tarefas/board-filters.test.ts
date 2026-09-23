@@ -240,6 +240,19 @@ describe("applyTaskFilters", () => {
     expect(result.map((t) => t.id).sort()).toEqual(["t3", "t4"]);
   });
 
+  it("filtra somente tarefas com vínculo real de projeto", () => {
+    const withProject = makeTask({ id: "project", projectPlanId: "plan-1" });
+    const legacyNameOnly = makeTask({
+      id: "legacy",
+      projectName: "Texto legado sem vínculo",
+    });
+    const result = applyTaskFilters([...tasks, withProject, legacyNameOnly], {
+      ...EMPTY_BOARD_FILTERS,
+      hasProject: true,
+    });
+    expect(result.map((t) => t.id)).toEqual(["project"]);
+  });
+
   it("combina múltiplos filtros com AND", () => {
     const result = applyTaskFilters(tasks, {
       ...EMPTY_BOARD_FILTERS,
@@ -287,8 +300,9 @@ describe("countActiveFilters", () => {
         priority: ["LOW"],
         overdue: true,
         hasChecklist: true,
+        hasProject: true,
       }),
-    ).toBe(3);
+    ).toBe(4);
   });
 });
 
@@ -392,6 +406,7 @@ describe("encode/decodeBoardStateFromParams", () => {
         priority: ["URGENT", "HIGH"] as Priority[],
         assigneeId: ["u1"],
         overdue: true,
+        hasProject: true,
         noDueDate: false,
       },
     };
@@ -403,6 +418,7 @@ describe("encode/decodeBoardStateFromParams", () => {
     expect(decoded.filters.priority).toEqual(["URGENT", "HIGH"]);
     expect(decoded.filters.assigneeId).toEqual(["u1"]);
     expect(decoded.filters.overdue).toBe(true);
+    expect(decoded.filters.hasProject).toBe(true);
     expect(decoded.filters.noDueDate).toBe(false);
   });
 

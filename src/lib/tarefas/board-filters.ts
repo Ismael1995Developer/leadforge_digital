@@ -116,6 +116,7 @@ export function applyTaskFilters(
     if (filters.dueToday && !isDueToday(t, now)) return false;
     if (filters.dueThisWeek && !isDueThisWeek(t, now)) return false;
     if (filters.noDueDate && t.dueDate) return false;
+    if (filters.hasProject && !t.projectPlanId) return false;
 
     const progress = checklistProgress(t);
     if (filters.hasChecklist && progress.total === 0) return false;
@@ -141,6 +142,7 @@ export function countActiveFilters(filters: TaskBoardFilters): number {
   if (filters.dueToday) count++;
   if (filters.dueThisWeek) count++;
   if (filters.noDueDate) count++;
+  if (filters.hasProject) count++;
   if (filters.hasChecklist) count++;
   if (filters.checklistPending) count++;
   if (filters.checklistDone) count++;
@@ -221,6 +223,7 @@ const BOOL_FILTER_KEYS = [
   "dueToday",
   "dueThisWeek",
   "noDueDate",
+  "hasProject",
   "hasChecklist",
   "checklistPending",
   "checklistDone",

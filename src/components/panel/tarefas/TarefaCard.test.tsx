@@ -79,6 +79,28 @@ describe("TarefaCard", () => {
     expect(screen.getByText("Site institucional")).toBeInTheDocument();
   });
 
+  it("destaca em torno do card quando há vínculo real com projeto", () => {
+    const { container } = render(
+      <TarefaCard
+        task={makeTask({
+          projectPlanId: "plan-1",
+          projectName: "Projeto destaque",
+        })}
+        spaceId="myfamily"
+      />,
+    );
+
+    const card = container.querySelector('[data-project-linked="true"]');
+    expect(card).toHaveClass("ring-1", "ring-violet-400/60");
+  });
+
+  it("não destaca nome de projeto legado sem vínculo real", () => {
+    const { container } = render(
+      <TarefaCard task={makeTask({ projectName: "Projeto antigo" })} />,
+    );
+    expect(container.querySelector("[data-project-linked]")).toBeNull();
+  });
+
   it("etiqueta com cor no catálogo usa a cor; sem cor cai no estilo neutro", () => {
     render(
       <TarefaCard

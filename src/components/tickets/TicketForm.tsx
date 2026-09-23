@@ -473,6 +473,12 @@ export function TicketForm({
               maxLength={180}
               onChange={(e) => setEmail(e.target.value)}
             />
+            {config.requireRegisteredClient && (
+              <p className="mt-1 text-[11px] leading-relaxed text-navy-100/45">
+                Use o e-mail cadastrado no cliente ativo. O chamado será
+                vinculado automaticamente à sua empresa.
+              </p>
+            )}
           </div>
           <div>
             <label className={labelCls}>Telefone / WhatsApp</label>

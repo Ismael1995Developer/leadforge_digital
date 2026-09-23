@@ -46,6 +46,10 @@ export interface TicketBrand {
 export interface TicketFormConfig {
   /** Liga/desliga a abertura pública e a aba do painel para o espaço. */
   enabled: boolean;
+  /** Restringe a abertura a um e-mail já associado a um Client ATIVO
+   *  (diretamente ou por CrmContact) no mesmo tenant/space. O vínculo é
+   *  resolvido somente no servidor; o portal nunca recebe a lista. */
+  requireRegisteredClient: boolean;
   /** Prefixo do código do chamado (ex.: "MF" → MF-0001). */
   codePrefix: string;
   brand: TicketBrand;
@@ -87,6 +91,7 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
   // -------------------------------------------------------------------------
   myfamily: {
     enabled: true,
+    requireRegisteredClient: false,
     codePrefix: "MF",
     brand: {
       name: "MyFamily",
@@ -150,6 +155,7 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
   // -------------------------------------------------------------------------
   marketing: {
     enabled: true,
+    requireRegisteredClient: true,
     codePrefix: "LF",
     brand: {
       name: "LeadForge Digital",
@@ -190,6 +196,7 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
   // -------------------------------------------------------------------------
   solar: {
     enabled: true,
+    requireRegisteredClient: false,
     codePrefix: "UT",
     brand: {
       name: "Ultratech Sistemas",
@@ -229,6 +236,7 @@ export const TICKET_FORMS: Record<SpaceId, TicketFormConfig> = {
   // -------------------------------------------------------------------------
   particular: {
     enabled: false,
+    requireRegisteredClient: false,
     codePrefix: "PT",
     brand: {
       name: "Particular",

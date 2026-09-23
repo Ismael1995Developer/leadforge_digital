@@ -41,6 +41,7 @@ const TENANT_ID = "leadforge";
 
 const createdTicketIds: string[] = [];
 const createdTaskIds: string[] = [];
+const createdClientIds: string[] = [];
 
 function minimalInput(
   overrides: Partial<PublicTicketInput> = {},
@@ -78,6 +79,10 @@ afterEach(async () => {
   }
   if (ticketIds.length) {
     await prisma.ticket.deleteMany({ where: { id: { in: ticketIds } } });
+  }
+  const clientIds = createdClientIds.splice(0);
+  if (clientIds.length) {
+    await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   }
   vi.mocked(getActiveSpaceId).mockResolvedValue("myfamily");
 });
@@ -160,6 +165,71 @@ describe("createTicket — Ticket → Task automática (evolução do módulo Ti
     createdTicketIds.push(ticket.id);
     createdTaskIds.push(ticket.taskId as string);
     expect(ticket.taskId).not.toBeNull();
+  });
+});
+
+describe("createTicket — vínculo de cliente por configuração do portal", () => {
+  it("LeadForge exige e-mail cadastrado e propaga o cliente para Ticket e Task", async () => {
+    const email = `cliente-ticket-${randomUUID()}@example.test`;
+    const client = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "marketing",
+        companyName: `Cliente Ticket ${randomUUID()}`,
+        email,
+        status: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    createdClientIds.push(client.id);
+
+    const { ticket } = await createTicket(
+      minimalInput({ space: "marketing", requesterEmail: email.toUpperCase() }),
+    );
+    createdTicketIds.push(ticket.id);
+    createdTaskIds.push(ticket.taskId as string);
+
+    expect(ticket.clientId).toBe(client.id);
+    const task = await prisma.task.findUniqueOrThrow({
+      where: { id: ticket.taskId as string },
+      select: { clientId: true },
+    });
+    expect(task.clientId).toBe(client.id);
+  });
+
+  it("LeadForge recusa e-mail sem cliente, mas MyFamily continua sem exigir vínculo", async () => {
+    const pausedEmail = `pausado-${randomUUID()}@example.test`;
+    const paused = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: "marketing",
+        companyName: `Cliente pausado ${randomUUID()}`,
+        email: pausedEmail,
+        status: "PAUSED",
+      },
+      select: { id: true },
+    });
+    createdClientIds.push(paused.id);
+
+    await expect(
+      createTicket(
+        minimalInput({ space: "marketing", requesterEmail: pausedEmail }),
+      ),
+    ).rejects.toThrow(/cliente ativo/i);
+
+    await expect(
+      createTicket(
+        minimalInput({
+          space: "marketing",
+          requesterEmail: `desconhecido-${randomUUID()}@example.test`,
+        }),
+      ),
+    ).rejects.toThrow(/e-mail cadastrado/i);
+
+    const { ticket } = await createTicket(minimalInput());
+    createdTicketIds.push(ticket.id);
+    createdTaskIds.push(ticket.taskId as string);
+    expect(ticket.clientId).toBeNull();
   });
 });
 

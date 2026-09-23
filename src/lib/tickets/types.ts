@@ -101,6 +101,8 @@ export interface TicketDTO {
   requesterName: string;
   requesterEmail: string;
   requesterPhone: string | null;
+  /** Cliente resolvido no servidor. Nunca aceito diretamente do portal. */
+  clientId?: string | null;
   priority: Priority;
   priorityRequested: Priority | null;
   desiredDate: string | null; // ISO
@@ -207,6 +209,7 @@ export interface TicketAttachmentDTO {
 }
 
 export interface TicketDetailDTO extends TicketDTO {
+  client?: { id: string; companyName: string } | null;
   task: TicketTaskSummaryDTO | null;
   /** Fila e SLA de início (2C, etapa 6) — posição, classe, prazo e o
    *  relógio de 8 estados. Nunca inventa data: `slaStartDueAt` nulo quando

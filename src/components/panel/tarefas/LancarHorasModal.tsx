@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/panel/Modal";
+import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import type { TaskDTO } from "@/lib/tarefas/types";
 
 interface TeamMember {
@@ -279,10 +280,9 @@ export function LancarHorasModal({
           <label className={labelCls} htmlFor="lh-justification">
             Justificativa *
           </label>
-          <textarea
+          <AutoResizeTextarea
             id="lh-justification"
-            rows={2}
-            className={`${inputCls} resize-none`}
+            className={inputCls}
             placeholder="Ex.: trabalho executado offline, esqueci de iniciar o cronômetro..."
             value={justification}
             onChange={(e) => setJustification(e.target.value)}

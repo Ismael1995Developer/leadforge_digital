@@ -13,6 +13,7 @@ import type {
   TaskCategory,
   TaskWorkContext,
   TimeEntryOrigin,
+  ProjectPlanStageCode,
 } from "@prisma/client";
 
 export type {
@@ -25,6 +26,7 @@ export type {
   TaskCategory,
   TaskWorkContext,
   TimeEntryOrigin,
+  ProjectPlanStageCode,
 };
 
 /** Origem de uma TaskTimeEntry (Fase 8.6/8.7) — Timer (Start/Stop) ou
@@ -295,6 +297,19 @@ export interface TaskDTO
   /** Título do negócio do CRM vinculado (quando houver) — PR11, botão
    *  "Iniciar Kickoff" (só exibição, mesmo padrão de clientName). */
   dealTitle?: string | null;
+  /** `code` da ProjectPlanStage vinculada (quando `projectPlanStageId`
+   *  presente) — resolvido em lote, nunca lido do label editável (Rodada 2:
+   *  Tasks orientadas às etapas do Projeto). É o que decide qual metadata de
+   *  `PROJECT_PLAN_STAGE_FIELD_META`/`PROJECT_PLAN_STAGE_VISUAL` (ver
+   *  lib/planejamentos/stages.ts) esta Task usa — nunca o `label`, que é
+   *  editável por projeto. `null`/ausente = Task avulsa OU de projeto ainda
+   *  sem etapa classificada; nesses casos o comportamento é o de sempre. */
+  projectPlanStageCode?: ProjectPlanStageCode | null;
+  /** Label ATUAL da ProjectPlanStage vinculada — só exibição (badge do card,
+   *  bloco "Etapa" do formulário). Distinto do `code`: o label é editável
+   *  por projeto, então só serve pra mostrar texto, nunca pra decidir
+   *  comportamento. */
+  projectPlanStageLabel?: string | null;
 }
 
 export interface TaskListFilters {

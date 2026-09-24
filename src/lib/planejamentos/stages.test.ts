@@ -12,10 +12,12 @@ import {
   PROJECT_PLAN_STAGE_TEMPLATE,
   PROJECT_PLAN_STAGE_FIELD_META,
   PROJECT_PLAN_STAGE_VISUAL,
+  STAGE_OUTCOME_ALLOWED,
+  validateStageOutcome,
   buildDefaultStages,
   validatePlanningMinutes,
 } from "./stages";
-import type { ProjectPlanStageCode } from "@prisma/client";
+import type { ProjectPlanStageCode, TaskStageOutcome } from "@prisma/client";
 
 const SETTINGS = {
   planningDefaultMinutes: 120,
@@ -228,5 +230,63 @@ describe("validatePlanningMinutes", () => {
   it("o teto também vem da configuração — não é 5h fixo no código", () => {
     expect(validatePlanningMinutes(480, 300)).toBeTruthy();
     expect(validatePlanningMinutes(480, 600)).toBeNull();
+  });
+});
+
+// Rodada 3 — Cliente no Projeto + resultado QA/Beta (§10, itens 9-20 na
+// parte que é lógica pura, sem precisar de Postgres).
+describe("STAGE_OUTCOME_ALLOWED / validateStageOutcome", () => {
+  it("QA aceita PENDING, APPROVED e REJECTED", () => {
+    expect(validateStageOutcome("QA", "PENDING")).toBeNull();
+    expect(validateStageOutcome("QA", "APPROVED")).toBeNull();
+    expect(validateStageOutcome("QA", "REJECTED")).toBeNull();
+  });
+
+  it("QA recusa CHANGES_REQUESTED — linguagem de homologação, não de teste interno", () => {
+    expect(validateStageOutcome("QA", "CHANGES_REQUESTED")).toBeTruthy();
+  });
+
+  it("BETA aceita PENDING, APPROVED e CHANGES_REQUESTED", () => {
+    expect(validateStageOutcome("BETA", "PENDING")).toBeNull();
+    expect(validateStageOutcome("BETA", "APPROVED")).toBeNull();
+    expect(validateStageOutcome("BETA", "CHANGES_REQUESTED")).toBeNull();
+  });
+
+  it("BETA recusa REJECTED — Beta não 'reprova', pede ajuste ou aceita", () => {
+    expect(validateStageOutcome("BETA", "REJECTED")).toBeTruthy();
+  });
+
+  it("as demais etapas (Backlog/Planejamento/Dev/Garantia/Encerramento) não aceitam NENHUM valor", () => {
+    const outrasEtapas: ProjectPlanStageCode[] = [
+      "BACKLOG",
+      "PLANNING",
+      "DEVELOPMENT",
+      "WARRANTY",
+      "CLOSING",
+    ];
+    const valores: TaskStageOutcome[] = [
+      "PENDING",
+      "APPROVED",
+      "REJECTED",
+      "CHANGES_REQUESTED",
+    ];
+    for (const etapa of outrasEtapas) {
+      expect(STAGE_OUTCOME_ALLOWED[etapa]).toBeUndefined();
+      for (const valor of valores) {
+        expect(validateStageOutcome(etapa, valor)).toBeTruthy();
+      }
+    }
+  });
+
+  it("null/undefined sempre passa, em qualquer etapa (inclusive Task avulsa, etapa null)", () => {
+    expect(validateStageOutcome("QA", null)).toBeNull();
+    expect(validateStageOutcome("QA", undefined)).toBeNull();
+    expect(validateStageOutcome(null, null)).toBeNull();
+    expect(validateStageOutcome(null, undefined)).toBeNull();
+  });
+
+  it("etapa null (Task avulsa ou sem etapa classificada) recusa qualquer valor não-nulo", () => {
+    expect(validateStageOutcome(null, "PENDING")).toBeTruthy();
+    expect(validateStageOutcome(null, "APPROVED")).toBeTruthy();
   });
 });

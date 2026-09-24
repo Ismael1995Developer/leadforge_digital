@@ -149,6 +149,12 @@ export type ProjectTemplateBody = z.infer<typeof projectTemplateSchema>;
 export const createProjectWorkspaceSchema = z
   .object({
     name: z.string().trim().min(2, "Informe o nome do projeto").max(200),
+    /** Cliente do projeto (Rodada 3) — opcional; revalidado no tenant/
+     *  espaço no service. Ausente/vazio = projeto interno. */
+    clientId: z.preprocess(
+      emptyToUndef,
+      z.string().trim().min(1).max(64).optional(),
+    ),
     objective: z.preprocess(
       emptyToUndef,
       z.string().trim().max(4000).optional(),
@@ -233,4 +239,12 @@ export const linkMeetingSchema = z
 /** Liberar/ocultar o projeto no portal público de chamados. */
 export const ticketPortalVisibilitySchema = z
   .object({ visible: z.boolean() })
+  .strict();
+
+/** Trocar/remover o cliente do projeto (Rodada 3, §3). `clientId: null` =
+ *  virar projeto interno — distinto de "campo não enviado" (teria de ser
+ *  `.optional()`, mas aqui o campo é sempre obrigatório no body: PATCH
+ *  nesta rota SEMPRE decide um valor, nunca "não mexe"). */
+export const updateProjectPlanClientSchema = z
+  .object({ clientId: z.string().trim().min(1).max(64).nullable() })
   .strict();

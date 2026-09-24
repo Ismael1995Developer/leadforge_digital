@@ -281,6 +281,9 @@ describe("POST inicializar-etapas e PATCH tarefas/:taskId", () => {
     expect((await ok.json()).task).toEqual({
       projectPlanStageId: dev.id,
       requiredForStageCompletion: true,
+      // Rodada 3: a classificação devolve também o veredito (reset ao
+      // trocar de etapa) — DEVELOPMENT nunca tem veredito.
+      stageOutcome: null,
     });
   });
 });

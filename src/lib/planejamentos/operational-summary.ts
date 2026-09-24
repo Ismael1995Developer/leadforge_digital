@@ -28,10 +28,15 @@ import {
   type BetaReserve,
 } from "@/lib/tickets/project-link";
 import {
+  STAGE_GATE_TASK_ORDER,
+  STAGE_GATE_TASK_SELECT,
   currentStage,
   projectAcceptsCorrectionTickets,
+  stageGateBlockers,
   stagePosition,
+  summarizeStageGate,
   warrantyWindow,
+  type RemainingRequiredTasks,
   type StageSnapshot,
 } from "./stage-flow";
 import {
@@ -108,6 +113,13 @@ export async function getProjectOperationalSummaries(input: {
       id: true,
       name: true,
       objective: true,
+      // Rodada 3: só o id aqui — o nome vem resolvido em lote logo abaixo
+      // (clientById), mesmo formato de attachDealTitles/attachTicketCodes
+      // em lib/tarefas/repository.ts. Selecionar `client: {select:...}`
+      // direto neste findMany funcionaria também, mas separar em lote deixa
+      // o join condicional (só quando há algum clientId no lote) e evita
+      // puxar a relação em todo projeto quando a maioria não tem cliente.
+      clientId: true,
       origin: true,
       status: true,
       complexity: true,
@@ -132,7 +144,7 @@ export async function getProjectOperationalSummaries(input: {
   if (plans.length === 0) return [];
   const planIds = plans.map((p) => p.id);
 
-  const [plannedGroups, ticketRows] = await Promise.all([
+  const [plannedGroups, ticketRows, gateTasks] = await Promise.all([
     // PLANEJADAS: vinculadas ao projeto e SEM chamado. O `ticketId: null` é
     // defesa em profundidade — hoje a Task de um chamado nem recebe
     // `projectPlanId`, mas se um dia receber, o progresso não pode mudar.
@@ -167,7 +179,32 @@ export async function getProjectOperationalSummaries(input: {
         taskId: true,
       },
     }),
+    // Gate (C2.2 + Rodada 4): as obrigatórias planejadas, com o que
+    // `stageGateBlockers` precisa (veredito e cadeia de reteste). A contagem
+    // de "o que trava" e os títulos da tela saem da MESMA função que o
+    // backend usa para recusar o avanço — nunca de uma régua paralela.
+    prisma.task.findMany({
+      where: {
+        projectPlanId: { in: planIds },
+        projectPlanStageId: { not: null },
+        ticketId: null,
+        deletedAt: null,
+        requiredForStageCompletion: true,
+      },
+      orderBy: STAGE_GATE_TASK_ORDER,
+      select: { ...STAGE_GATE_TASK_SELECT, projectPlanId: true },
+    }),
   ]);
+  // Chave projeto+etapa: etapa de OUTRO projeto (dado inconsistente) nunca
+  // trava a etapa errada — mesma defesa do groupBy acima.
+  const gateTasksByStage = new Map<string, typeof gateTasks>();
+  for (const t of gateTasks) {
+    if (!t.projectPlanStageId) continue;
+    const key = `${t.projectPlanId}:${t.projectPlanStageId}`;
+    const list = gateTasksByStage.get(key) ?? [];
+    list.push(t);
+    gateTasksByStage.set(key, list);
+  }
 
   // Horas REAIS dos chamados — uma query só para as Tasks de todos eles.
   const ticketTaskIds = ticketRows
@@ -182,6 +219,24 @@ export async function getProjectOperationalSummaries(input: {
   const trackedByTask = new Map(
     ticketTasks.map((t) => [t.id, t.trackedSeconds]),
   );
+
+  // Cliente dos projetos (Rodada 3) — uma query só pra todos os planos do
+  // lote, igual ao resto deste arquivo (nunca N+1 por projeto).
+  const clientIds = [
+    ...new Set(plans.map((p) => p.clientId).filter(Boolean)),
+  ] as string[];
+  const clients = clientIds.length
+    ? await prisma.client.findMany({
+        where: {
+          id: { in: clientIds },
+          tenantId: input.tenantId,
+          space: input.space,
+          deletedAt: null,
+        },
+        select: { id: true, companyName: true },
+      })
+    : [];
+  const clientById = new Map(clients.map((c) => [c.id, c]));
 
   const groupsByPlan = new Map<string, typeof plannedGroups>();
   for (const g of plannedGroups) {
@@ -245,21 +300,29 @@ export async function getProjectOperationalSummaries(input: {
       target.doneTaskCount += done;
       target.plannedTaskEstimatedMinutes += estimate;
       target.plannedTaskTrackedSeconds += tracked;
-      // Gate (C2.2): só conta obrigatória DENTRO de uma etapa deste projeto
-      // — mesma régua de `stageGateBlockers` (cancelada não trava).
+      // Gate (C2.2): só conta obrigatória DENTRO de uma etapa deste projeto.
+      // `requiredOpenCount` (o que trava) vem de `stageGateBlockers` logo
+      // abaixo, não daqui.
       const stageTarget =
         g.projectPlanStageId && stageById.get(g.projectPlanStageId);
       if (stageTarget && g.requiredForStageCompletion) {
         stageTarget.requiredTaskCount += count;
         stageTarget.requiredDoneCount += done;
-        if (!doneStatuses.includes(g.status) && g.status !== "CANCELLED") {
-          stageTarget.requiredOpenCount += count;
-        }
       }
       progress.plannedTaskCount += count;
       progress.doneTaskCount += done;
       progress.estimatedMinutes += estimate;
       progress.trackedSeconds += tracked;
+    }
+    const gateByStage = new Map<string, RemainingRequiredTasks>();
+    for (const s of stages) {
+      const blockers = stageGateBlockers(
+        gateTasksByStage.get(`${plan.id}:${s.id}`) ?? [],
+        doneStatuses,
+        s.code,
+      );
+      s.requiredOpenCount = blockers.length;
+      gateByStage.set(s.id, summarizeStageGate(blockers, s.code));
     }
     progress.progressPercent =
       progress.plannedTaskCount === 0
@@ -341,6 +404,7 @@ export async function getProjectOperationalSummaries(input: {
       id: plan.id,
       name: plan.name,
       objective: plan.objective,
+      client: plan.clientId ? (clientById.get(plan.clientId) ?? null) : null,
       origin: plan.origin,
       planStatus: plan.status,
       complexity: plan.complexity,
@@ -370,6 +434,7 @@ export async function getProjectOperationalSummaries(input: {
               requiredTotal: w.requiredTaskCount,
               requiredDone: w.requiredDoneCount,
               requiredOpen: w.requiredOpenCount,
+              remaining: gateByStage.get(w.id),
             }
           : null;
       })(),

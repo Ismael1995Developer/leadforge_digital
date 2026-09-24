@@ -54,6 +54,55 @@ afterEach(() => {
 });
 
 describe("StageControl — etapa atual e avanço", () => {
+  it.each(["QA", "BETA"] as const)(
+    "%s: concluída sem aprovação continua bloqueada na interface",
+    (code) => {
+      render(
+        <StageControl
+          project={makeCard({
+            currentStage: {
+              code,
+              label: code,
+              status: "IN_PROGRESS",
+              number: code === "QA" ? 4 : 5,
+            },
+            stageGate: {
+              requiredTotal: 1,
+              requiredDone: 1,
+              requiredOpen: 1,
+              remaining: {
+                count: 1,
+                titles: ["Validar login"],
+                stageCode: code,
+                breakdown: {
+                  open: 0,
+                  noResult: 0,
+                  rejected: code === "QA" ? 1 : 0,
+                  changesRequested: code === "BETA" ? 1 : 0,
+                },
+              },
+            },
+          })}
+          stages={makeStages(code)}
+          pendingRequiredTitles={["Validar login"]}
+          isAdmin
+          onChanged={vi.fn()}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: /Próxima etapa/ }),
+      ).toBeDisabled();
+      expect(
+        screen.getByText(
+          code === "QA"
+            ? "Há testes obrigatórios pendentes ou reprovados."
+            : "Há validações obrigatórias pendentes ou com ajustes solicitados.",
+        ),
+      ).toBeVisible();
+      expect(screen.getByText("Validar login")).toBeVisible();
+    },
+  );
+
   it("etapa em destaque, 'Etapa 2 de 7' e progresso das obrigatórias", () => {
     render(
       <StageControl
@@ -322,6 +371,9 @@ describe("ProjetoTarefasTab — classificação", () => {
     dueDate: null,
     projectPlanStageId: null,
     requiredForStageCompletion: false,
+    stageOutcome: null,
+    retestOfTaskId: null,
+    activeRetestTaskId: null,
   };
 
   it("admin tira a tarefa de 'Sem etapa'; obrigatória só com etapa", async () => {
@@ -358,6 +410,9 @@ describe("ProjetoTarefasTab — classificação", () => {
             ...task,
             projectPlanStageId: "stage-DEVELOPMENT",
             requiredForStageCompletion: true,
+            stageOutcome: null,
+            retestOfTaskId: null,
+            activeRetestTaskId: null,
           },
         ]}
         canCreate={false}

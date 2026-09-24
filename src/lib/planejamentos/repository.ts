@@ -24,6 +24,7 @@ import type {
   ProjectComplexity,
   ProjectPlanOrigin,
   ProjectPlanStageCode,
+  TaskStageOutcome,
 } from "@prisma/client";
 import { BadRequestError, NotFoundError, ConflictError } from "@/lib/api";
 import { getCurrentTenantId } from "@/lib/tenant/context";
@@ -35,16 +36,27 @@ import { summarizeTaskStatuses, planPendingCount } from "@/lib/relatorios/calc";
 // deste módulo, então isso não fecha ciclo nenhum.
 import type { ProjectPlanDTO } from "@/lib/reunioes/types";
 import { getPricingSettings } from "@/lib/precifica/repository";
-import { buildDefaultStages, validatePlanningMinutes } from "./stages";
+import { acquireTaskStatusLock } from "@/lib/tarefas/status-lock";
+import {
+  STAGE_OUTCOME_ALLOWED,
+  STAGE_VERDICT_FROZEN_MESSAGE,
+  buildDefaultStages,
+  isStageVerdictFrozen,
+  validatePlanningMinutes,
+} from "./stages";
 import { assertEstimateWithinLimit, type TemplateTaskInput } from "./templates";
 import {
-  STAGE_GATE_TITLES_LIMIT,
   STAGE_REVERT_MESSAGES,
   STAGE_TRANSITION_MESSAGES,
   StageGateBlockedError,
   normalizeRevertReason,
   planStageRevert,
   planStageTransition,
+  STAGE_GATE_TASK_ORDER,
+  STAGE_GATE_TASK_SELECT,
+  planVerdictGateBlockers,
+  stageGateBlockers,
+  summarizeStageGate,
 } from "./stage-flow";
 
 /**
@@ -67,6 +79,32 @@ export function toProjectPlanDTO(p: ProjectPlan): ProjectPlanDTO {
     updatedAt: p.updatedAt.toISOString(),
     deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
   };
+}
+
+/**
+ * Cliente do projeto (Rodada 3) — precisa pertencer ao MESMO tenant + space
+ * do projeto, e não estar soft-deletado. Mesmo formato de
+ * `assertClientInSpace` em `lib/tarefas/repository.ts` (idêntica regra: não
+ * gateia por `Client.status`, um cliente pausado depois de já vinculado não
+ * invalida o projeto) — reescrito aqui em vez de importado de lá porque
+ * `tarefas/repository.ts` já importa DESTE arquivo
+ * (`maybeAdvanceProjectPlanToReview`/`acquireProjectPlanLock`); importar no
+ * sentido contrário fecharia um ciclo. `null`/`undefined` sempre passa
+ * (projeto interno é válido).
+ */
+export async function assertClientBelongsToSpace(
+  clientId: string | null | undefined,
+  tenantId: string,
+  space: string,
+): Promise<void> {
+  if (!clientId) return;
+  const found = await prisma.client.findFirst({
+    where: { id: clientId, tenantId, space, deletedAt: null },
+    select: { id: true },
+  });
+  if (!found) {
+    throw new BadRequestError("Cliente inválido: não pertence a este espaço.");
+  }
 }
 
 /**
@@ -94,6 +132,54 @@ export async function acquireProjectPlanLock(
 ): Promise<void> {
   const key = `project-plan:${tenantId}:${projectPlanId}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+/** Etapas com veredito estruturado (QA/BETA), derivadas do mapa único. */
+const VERDICT_STAGE_CODES = Object.keys(
+  STAGE_OUTCOME_ALLOWED,
+) as ProjectPlanStageCode[];
+
+/**
+ * Blockers de QA/Beta do projeto (Rodada 4, §11) — o que impede a entrada
+ * automática em IN_REVIEW e a aprovação. Sempre chamada SOB o lock do
+ * plano. Só obrigatórias planejadas entram na consulta: as demais nunca
+ * pesam no gate, nem como reteste.
+ */
+async function loadPlanVerdictBlockers(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  projectPlanId: string,
+  space: SpaceId,
+) {
+  const stages = await tx.projectPlanStage.findMany({
+    where: {
+      projectPlanId,
+      tenantId,
+      space,
+      deletedAt: null,
+      code: { in: VERDICT_STAGE_CODES },
+    },
+    select: { id: true, code: true },
+  });
+  if (stages.length === 0) return [];
+  const tasks = await tx.task.findMany({
+    where: {
+      tenantId,
+      space,
+      projectPlanId,
+      projectPlanStageId: { in: stages.map((s) => s.id) },
+      ticketId: null,
+      deletedAt: null,
+      requiredForStageCompletion: true,
+    },
+    orderBy: STAGE_GATE_TASK_ORDER,
+    select: STAGE_GATE_TASK_SELECT,
+  });
+  return planVerdictGateBlockers(
+    stages,
+    tasks,
+    getSpace(space).board.doneStatuses,
+  );
 }
 
 /**
@@ -143,6 +229,17 @@ export async function maybeAdvanceProjectPlanToReview(
   );
   const pending = planPendingCount(taskCount, done, cancelled);
   if (pending > 0 || done === 0) return;
+  // Rodada 4, §11: "tudo concluído" não basta em QA/Beta — concluída sem
+  // resultado, reprovada ou com ajustes ainda trava. Ficar em IN_PROGRESS é
+  // o que permite criar o reteste (Task nova só entra em plano em
+  // andamento) — sem isto, REJECTED levava a IN_REVIEW e travava o fluxo.
+  const verdictBlockers = await loadPlanVerdictBlockers(
+    tx,
+    tenantId,
+    projectPlanId,
+    plan.space as SpaceId,
+  );
+  if (verdictBlockers.length > 0) return;
 
   await tx.projectPlan.update({
     where: { id: projectPlanId },
@@ -183,6 +280,23 @@ export async function approveProjectPlan(
     if (plan.status !== "IN_REVIEW") {
       throw new ConflictError(
         "Planejamento só pode ser aprovado depois de entrar em revisão.",
+      );
+    }
+    // Rodada 4, §11: o gate é revalidado aqui, com a MESMA resolução da
+    // entrada em revisão — cobre plano que entrou em IN_REVIEW antes desta
+    // regra existir. O caminho de saída é "Faltou algo" + reteste.
+    const verdictBlockers = await loadPlanVerdictBlockers(
+      tx,
+      tenantId,
+      id,
+      space.id,
+    );
+    if (verdictBlockers.length > 0) {
+      const n = verdictBlockers.length;
+      throw new ConflictError(
+        n === 1
+          ? "Não é possível aprovar: há 1 teste/validação obrigatória de QA/Beta sem aprovação."
+          : `Não é possível aprovar: há ${n} testes/validações obrigatórias de QA/Beta sem aprovação.`,
       );
     }
 
@@ -257,6 +371,10 @@ export async function requestMoreWorkOnProjectPlan(
 
 export interface CreateProjectPlanInput {
   name: string;
+  /** Cliente do projeto (Rodada 3) — opcional; `null`/ausente = projeto
+   *  interno. Validado pelo CALLER (`assertClientBelongsToSpace` abaixo)
+   *  antes de chegar aqui — mesmo padrão de `originTicketId`. */
+  clientId?: string | null;
   objective?: string | null;
   complexity?: ProjectComplexity | null;
   startDate: Date;
@@ -336,6 +454,7 @@ export async function createProjectPlan(
         originTicketId: input.originTicketId ?? null,
         sourceTemplateId: input.sourceTemplateId ?? null,
         name: input.name,
+        clientId: input.clientId ?? null,
         objective: input.objective ?? null,
         complexity: input.complexity ?? null,
         startDate: input.startDate,
@@ -462,38 +581,38 @@ export async function completeProjectPlanStage(
       throw new ConflictError(STAGE_TRANSITION_MESSAGES[decision.error]);
     }
 
-    // Gate (C2.2): tarefas PLANEJADAS obrigatórias da etapa, ainda abertas.
-    // Mesmo filtro de `stageGateBlockers` — tarefa de chamado, auxiliar ou
-    // cancelada nunca trava. Lido SOB o lock: concluir a última obrigatória
-    // e avançar em paralelo não passa por uma leitura velha.
+    // Gate (C2.2; QA/Beta na Rodada 4): decidido por `stageGateBlockers`,
+    // a função única do gate — tarefa de chamado, auxiliar ou cancelada
+    // nunca trava; em QA/Beta só a ponta vigente de cada cadeia de reteste
+    // conta, e ela precisa estar concluída + APPROVED. Lido SOB o lock:
+    // concluir a última obrigatória e avançar em paralelo não passa por uma
+    // leitura velha.
     const completing = plan.stages.find(
       (s) => s.code === decision.plan.completeCode,
     );
     if (completing) {
-      const blockerWhere: Prisma.TaskWhereInput = {
-        tenantId,
-        space: space.id,
-        projectPlanId: planId,
-        projectPlanStageId: completing.id,
-        ticketId: null,
-        deletedAt: null,
-        requiredForStageCompletion: true,
-        status: { notIn: [...space.board.doneStatuses, "CANCELLED"] },
-      };
-      const [count, blockers] = await Promise.all([
-        tx.task.count({ where: blockerWhere }),
-        tx.task.findMany({
-          where: blockerWhere,
-          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-          take: STAGE_GATE_TITLES_LIMIT,
-          select: { title: true },
-        }),
-      ]);
-      if (count > 0) {
-        throw new StageGateBlockedError({
-          count,
-          titles: blockers.map((b) => b.title),
-        });
+      const stageTasks = await tx.task.findMany({
+        where: {
+          tenantId,
+          space: space.id,
+          projectPlanId: planId,
+          projectPlanStageId: completing.id,
+          ticketId: null,
+          deletedAt: null,
+          requiredForStageCompletion: true,
+        },
+        orderBy: STAGE_GATE_TASK_ORDER,
+        select: STAGE_GATE_TASK_SELECT,
+      });
+      const blockers = stageGateBlockers(
+        stageTasks,
+        space.board.doneStatuses,
+        completing.code,
+      );
+      if (blockers.length > 0) {
+        throw new StageGateBlockedError(
+          summarizeStageGate(blockers, completing.code),
+        );
       }
     }
 
@@ -815,11 +934,16 @@ export async function classifyProjectTask(
 ): Promise<{
   projectPlanStageId: string | null;
   requiredForStageCompletion: boolean;
+  /** Rodada 3, §8 — reflete o reset quando a etapa mudou. */
+  stageOutcome: TaskStageOutcome | null;
 }> {
   const tenantId = await getCurrentTenantId();
   const space = await getActiveSpace();
 
   return prisma.$transaction(async (tx) => {
+    // Mesmo lock e mesma ordem de updateTask/moveTask: a classificação
+    // não pode apagar um veredito concluído por uma requisição concorrente.
+    await acquireTaskStatusLock(tx, tenantId, input.taskId);
     await acquireProjectPlanLock(tx, tenantId, input.projectPlanId);
     const task = await tx.task.findFirst({
       where: {
@@ -831,8 +955,10 @@ export async function classifyProjectTask(
       },
       select: {
         ticketId: true,
+        status: true,
         projectPlanStageId: true,
         requiredForStageCompletion: true,
+        stageOutcome: true,
       },
     });
     if (!task) throw new NotFoundError("Tarefa não encontrada neste projeto.");
@@ -866,12 +992,49 @@ export async function classifyProjectTask(
     const required = stageId
       ? (input.requiredForStageCompletion ?? task.requiredForStageCompletion)
       : false;
+    // Rodada 4, §6: Task de QA/Beta concluída com veredito (ou obrigatória)
+    // é evidência histórica — não troca de etapa (o que, pela regra da
+    // Rodada 3 logo abaixo, apagaria o `stageOutcome`) e não deixa de ser
+    // obrigatória (o que a tiraria do gate sem aprovação). Vale em qualquer
+    // Space.
+    const currentStage = task.projectPlanStageId
+      ? await tx.projectPlanStage.findFirst({
+          where: {
+            id: task.projectPlanStageId,
+            tenantId,
+            space: space.id,
+          },
+          select: { code: true },
+        })
+      : null;
+    const frozen = isStageVerdictFrozen({
+      stageCode: currentStage?.code ?? null,
+      isDone: space.board.doneStatuses.includes(task.status),
+      stageOutcome: task.stageOutcome,
+      required: task.requiredForStageCompletion,
+    });
+    if (
+      frozen &&
+      (stageId !== task.projectPlanStageId ||
+        (task.requiredForStageCompletion && !required))
+    ) {
+      throw new ConflictError(STAGE_VERDICT_FROZEN_MESSAGE);
+    }
+    // Rodada 3, §8: mudou de etapa → zera o veredito estruturado. Nunca
+    // tenta "aproveitar" um valor compatível com a etapa nova (ex.: PENDING
+    // valeria nos dois) — mais simples de garantir e impossível de carregar
+    // "QA aprovado" pra dentro do Beta por engano. Etapa que NÃO mudou
+    // (reclassificar só `requiredForStageCompletion`) preserva o que já
+    // estava gravado.
+    const stageChanged = stageId !== task.projectPlanStageId;
+    const stageOutcome = stageChanged ? null : task.stageOutcome;
 
     await tx.task.update({
       where: { id: input.taskId },
       data: {
         projectPlanStageId: stageId ?? null,
         requiredForStageCompletion: required,
+        stageOutcome,
       },
     });
     await logInfo({
@@ -886,11 +1049,13 @@ export async function classifyProjectTask(
         taskId: input.taskId,
         projectPlanStageId: stageId ?? null,
         requiredForStageCompletion: required,
+        stageOutcomeReset: stageChanged && task.stageOutcome !== null,
       },
     });
     return {
       projectPlanStageId: stageId ?? null,
       requiredForStageCompletion: required,
+      stageOutcome,
     };
   });
 }

@@ -129,6 +129,9 @@ describe("ProjetoDetalheView — Nova tarefa entrega o code/label reais da etapa
               dueDate: null,
               projectPlanStageId: null,
               requiredForStageCompletion: false,
+              stageOutcome: null,
+              retestOfTaskId: null,
+              activeRetestTaskId: null,
             },
           ],
         }),
@@ -163,6 +166,9 @@ describe("ProjetoDetalheView — Nova tarefa entrega o code/label reais da etapa
               dueDate: null,
               projectPlanStageId: null,
               requiredForStageCompletion: false,
+              stageOutcome: null,
+              retestOfTaskId: null,
+              activeRetestTaskId: null,
             },
           ],
         }),
@@ -217,6 +223,66 @@ describe("EtapasTimeline", () => {
 });
 
 describe("ProjetoTarefasTab", () => {
+  it.each(["QA", "BETA"] as const)(
+    "%s mostra histórico e oferece reteste somente à ponta elegível",
+    (code) => {
+      const onRetest = vi.fn();
+      const base = {
+        status: "DONE" as const,
+        assigneeName: null,
+        estimatedMinutes: null,
+        trackedSeconds: 0,
+        dueDate: null,
+        projectPlanStageId: `stage-${code}`,
+        requiredForStageCompletion: true,
+        stageOutcome:
+          code === "QA"
+            ? ("REJECTED" as const)
+            : ("CHANGES_REQUESTED" as const),
+        retestOfTaskId: null,
+        activeRetestTaskId: null,
+      };
+      render(
+        <ProjetoTarefasTab
+          stages={makeStages(code)}
+          tasks={[
+            { ...base, id: "a", title: "Original", activeRetestTaskId: "b" },
+            {
+              ...base,
+              id: "b",
+              title: "Segunda tentativa",
+              retestOfTaskId: "a",
+            },
+            { ...base, id: "c", title: "Aprovada", stageOutcome: "APPROVED" },
+            { ...base, id: "d", title: "Aberta", status: "TODO" },
+          ]}
+          canCreate
+          onCreateInStage={vi.fn()}
+          onCreateRetest={onRetest}
+          doneStatuses={["DONE"]}
+        />,
+      );
+      expect(
+        screen.getByText(
+          code === "QA" ? "Substituído por reteste" : "Nova homologação criada",
+          { exact: false },
+        ),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("link", { name: "Tentativa anterior" }),
+      ).toHaveAttribute("href", "/dashboard/tarefas?taskId=a");
+      expect(
+        screen.getAllByRole("button", { name: "Criar reteste" }),
+      ).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Criar reteste" }));
+      expect(onRetest).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "b" }),
+        expect.objectContaining({ code }),
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("agrupa por etapa, mostra vazio por etapa e 'Sem etapa'", () => {
     const onCreate = vi.fn();
     render(
@@ -233,6 +299,9 @@ describe("ProjetoTarefasTab", () => {
             dueDate: "2026-09-20",
             projectPlanStageId: "stage-DEVELOPMENT",
             requiredForStageCompletion: true,
+            stageOutcome: null,
+            retestOfTaskId: null,
+            activeRetestTaskId: null,
           },
           {
             id: "t2",
@@ -244,6 +313,9 @@ describe("ProjetoTarefasTab", () => {
             dueDate: null,
             projectPlanStageId: null,
             requiredForStageCompletion: false,
+            stageOutcome: null,
+            retestOfTaskId: null,
+            activeRetestTaskId: null,
           },
         ]}
         canCreate

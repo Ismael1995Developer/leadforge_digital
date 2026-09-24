@@ -568,6 +568,10 @@ model Client {
   billableRates         BillableRate[]
   brand                 ClientBrand?
   tickets               Ticket[]
+  /// Projetos (ProjectPlan) deste cliente — opcional, Rodada 3. Distinto de
+  /// `projects` acima (`Project`, Kanban de engenharia do espaço solar —
+  /// outro domínio, sem relação nenhuma com ProjectPlan).
+  projectPlans          ProjectPlan[]
 
   @@index([tenantId, space, status])
 }
@@ -906,6 +910,28 @@ model Task {
   // quem marca true é o template e a criação explícita na etapa. Tarefa de
   // chamado nunca bloqueia (o gate exige ticketId nulo).
   requiredForStageCompletion Boolean            @default(false)
+  // Veredito estruturado da fase (Rodada 3) — INDEPENDENTE de `status`.
+  // Task QA com status=DONE e stageOutcome=REJECTED é um estado válido e
+  // esperado: o TRABALHO de testar terminou, o TESTE reprovou. Nunca
+  // inferir um a partir do outro. `outcome` (texto livre) continua sendo a
+  // evidência; este campo é só o veredito em si, pra permitir listar/
+  // filtrar sem parsear texto.
+  //
+  // Só QA e BETA usam isto (subconjuntos distintos — ver
+  // lib/planejamentos/stages.ts:STAGE_OUTCOME_ALLOWED); as demais etapas
+  // mantêm null ("não se aplica"), validado no backend
+  // (createTask/updateTask), nunca só na UI. Ao reclassificar a Task para
+  // outra etapa (`classifyProjectTask`), este campo é zerado — nunca
+  // carrega "QA aprovado" pra dentro do Beta.
+  stageOutcome               TaskStageOutcome?
+  // Reteste explícito (Rodada 4): esta Task é a nova tentativa do MESMO
+  // critério de QA/Beta que `retestOfTaskId` representava. Soft-FK (sem
+  // @relation), mesmo padrão de `projectPlanId`/`ticketId`: a tentativa
+  // anterior nunca é reescrita nem apagada — continua como evidência
+  // histórica. O gate só considera a PONTA vigente de cada cadeia (ver
+  // `stageGateBlockers` em lib/planejamentos/stage-flow.ts); a existência
+  // do reteste, sozinha, nunca libera a etapa.
+  retestOfTaskId             String?
   // Complexidade de REFERÊNCIA da tarefa (Fase C2.2): copiada na criação a
   // partir do modelo/complexidade do projeto. `estimatedMinutes` continua
   // sendo a decisão final — este campo só registra de onde veio a sugestão.
@@ -950,6 +976,7 @@ model Task {
   @@index([projectPlanId])
   @@index([projectPlanStageId])
   @@index([meetingId])
+  @@index([retestOfTaskId])
 }
 
 enum TaskType {
@@ -4274,6 +4301,16 @@ model ProjectPlan {
   originTicketId          String?            @unique
   originTicket            Ticket?            @relation("ProjectPlanOriginTicket", fields: [originTicketId], references: [id], onDelete: SetNull)
   name                    String
+  /// Cliente do projeto — opcional (Rodada 3): projeto interno (ex.: uma
+  /// melhoria do próprio LeadForge) legitimamente não tem cliente nenhum.
+  /// Precisa pertencer ao MESMO tenant + space do projeto (validado no
+  /// service, nunca só aqui). `onDelete: SetNull` — mesmo padrão de
+  /// `Task.clientId`/`Meeting.clientId` (Client nunca é hard-deletado, só
+  /// soft-delete via `deletedAt`; isto raramente dispara na prática). Task
+  /// vinculada NUNCA copia este valor — sempre busca ao vivo por aqui, pra
+  /// nunca divergir se o cliente do projeto mudar depois.
+  clientId                String?
+  client                  Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
   /// Objetivo/observação livre — preenchido na criação manual.
   objective               String?
   startDate               DateTime
@@ -4335,6 +4372,7 @@ model ProjectPlan {
 
   @@index([tenantId, space])
   @@index([tenantId, space, status])
+  @@index([tenantId, space, clientId])
 }
 
 // Fase C2.2 — trilha de transições de etapa do projeto (avanço, retorno com
@@ -4436,6 +4474,18 @@ enum ProjectPlanStageCode {
   BETA // homologação com o cliente; consome a reserva de correção
   WARRANTY // janela de garantia após o Beta
   CLOSING
+}
+
+// Veredito estruturado de Task.stageOutcome (Rodada 3) — só QA e BETA usam,
+// cada um com um subconjunto próprio (ver STAGE_OUTCOME_ALLOWED em
+// lib/planejamentos/stages.ts). INDEPENDENTE do TaskStatus: uma Task pode
+// estar DONE (trabalho de testar concluído) e REJECTED (o teste reprovou)
+// ao mesmo tempo — nunca inferir um a partir do outro.
+enum TaskStageOutcome {
+  PENDING // aguardando veredito
+  APPROVED // QA passou / Beta aceito
+  REJECTED // QA reprovou — só QA
+  CHANGES_REQUESTED // Beta pediu ajustes — só Beta
 }
 
 enum ProjectPlanStageStatus {

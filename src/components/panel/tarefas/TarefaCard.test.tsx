@@ -55,6 +55,8 @@ function makeTask(overrides: Partial<TaskDTO> = {}): TaskDTO {
     projectPlanStageId: null,
     projectPlanStageCode: null,
     projectPlanStageLabel: null,
+    projectPlanClientName: null,
+    stageOutcome: null,
     meetingId: null,
     ...overrides,
   } as TaskDTO;
@@ -252,6 +254,93 @@ describe("TarefaCard", () => {
         />,
       );
       expect(container.firstChild).toHaveClass("border-red-500/40");
+    });
+
+    // Rodada 3, §10 — chip do veredito estruturado.
+    it("QA com REJECTED: chip '✕ Reprovado' aparece ao lado do badge da fase", () => {
+      render(
+        <TarefaCard
+          task={makeTask({
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-3",
+            projectPlanStageCode: "QA",
+            projectPlanStageLabel: "Testes internos / QA",
+            stageOutcome: "REJECTED",
+          })}
+        />,
+      );
+      // Badge da fase e chip de resultado convivem — nenhum some.
+      expect(screen.getByText("Testes internos / QA")).toBeInTheDocument();
+      const chip = screen.getByText("Reprovado");
+      expect(chip.closest("span")).toHaveClass("bg-red-500/15", "text-red-300");
+    });
+
+    it("BETA com CHANGES_REQUESTED: chip 'Ajustes necessários'", () => {
+      render(
+        <TarefaCard
+          task={makeTask({
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-5",
+            projectPlanStageCode: "BETA",
+            projectPlanStageLabel: "Beta / Homologação",
+            stageOutcome: "CHANGES_REQUESTED",
+          })}
+        />,
+      );
+      const chip = screen.getByText("Ajustes necessários");
+      expect(chip.closest("span")).toHaveClass(
+        "bg-amber-500/15",
+        "text-amber-300",
+      );
+    });
+
+    it("stageOutcome PENDING também mostra chip — 'quando houver resultado' inclui o pendente", () => {
+      render(
+        <TarefaCard
+          task={makeTask({
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-3",
+            projectPlanStageCode: "QA",
+            projectPlanStageLabel: "Testes internos / QA",
+            stageOutcome: "PENDING",
+          })}
+        />,
+      );
+      expect(screen.getByText("Pendente")).toBeInTheDocument();
+    });
+
+    it("sem stageOutcome (null): nenhum chip de resultado aparece", () => {
+      render(
+        <TarefaCard
+          task={makeTask({
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-3",
+            projectPlanStageCode: "QA",
+            projectPlanStageLabel: "Testes internos / QA",
+            stageOutcome: null,
+          })}
+        />,
+      );
+      expect(screen.queryByText("Pendente")).not.toBeInTheDocument();
+      expect(screen.queryByText("Aprovado")).not.toBeInTheDocument();
+    });
+
+    it("prioridade, faixa e badge da fase continuam intactos com o chip presente (nada é substituído)", () => {
+      render(
+        <TarefaCard
+          task={makeTask({
+            priority: "URGENT",
+            projectPlanId: "plan-1",
+            projectPlanStageId: "stage-3",
+            projectPlanStageCode: "QA",
+            projectPlanStageLabel: "Testes internos / QA",
+            stageOutcome: "APPROVED",
+          })}
+        />,
+      );
+      expect(screen.getByText("Urgente")).toBeInTheDocument();
+      expect(screen.getByText("Testes internos / QA")).toBeInTheDocument();
+      expect(screen.getByText("Aprovado")).toBeInTheDocument();
     });
   });
 

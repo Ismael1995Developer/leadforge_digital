@@ -9,7 +9,10 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
-import type { RemainingRequiredTasks } from "@/lib/planejamentos/stage-flow";
+import {
+  stageGateBreakdownLines,
+  type RemainingRequiredTasks,
+} from "@/lib/planejamentos/stage-flow";
 import type { StageActionResult } from "./stage-actions";
 
 function GateBlocked({
@@ -25,6 +28,11 @@ function GateBlocked({
       className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200"
     >
       <p>{error}</p>
+      {remaining && stageGateBreakdownLines(remaining).length > 0 && (
+        <p className="mt-1 text-xs text-red-200/80">
+          {stageGateBreakdownLines(remaining).join(" · ")}
+        </p>
+      )}
       {remaining && remaining.titles.length > 0 && (
         <ul className="mt-2 list-disc space-y-0.5 pl-5">
           {remaining.titles.map((t, i) => (

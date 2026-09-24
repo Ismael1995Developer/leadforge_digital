@@ -15,7 +15,11 @@ import type {
   ProjectCardDTO,
   StageWorkloadDTO,
 } from "@/lib/planejamentos/workspace";
-import { describeStageMoves } from "@/lib/planejamentos/stage-flow";
+import {
+  describeStageMoves,
+  stageGateBreakdownLines,
+  stageGateMessage,
+} from "@/lib/planejamentos/stage-flow";
 import {
   StageAdvanceDialog,
   StageInitializeDialog,
@@ -159,10 +163,20 @@ export function StageControl({
       {!completed && locked && gate && (
         <div id="stage-gate-pending" className="mt-3 text-sm text-amber-100">
           <p>
-            {gate.requiredOpen === 1
-              ? "Falta 1 tarefa obrigatória."
-              : `Faltam ${gate.requiredOpen} tarefas obrigatórias.`}
+            {gate.remaining?.breakdown
+              ? // QA/Beta (Rodada 4): mesma mensagem que o servidor devolve
+                // ao recusar o avanço, com o detalhe por motivo.
+                stageGateMessage(gate.requiredOpen, gate.remaining.stageCode)
+              : gate.requiredOpen === 1
+                ? "Falta 1 tarefa obrigatória."
+                : `Faltam ${gate.requiredOpen} tarefas obrigatórias.`}
           </p>
+          {gate.remaining &&
+            stageGateBreakdownLines(gate.remaining).length > 0 && (
+              <p className="mt-1 text-xs text-amber-100/80">
+                {stageGateBreakdownLines(gate.remaining).join(" · ")}
+              </p>
+            )}
           {pendingRequiredTitles.length > 0 && (
             <ul className="mt-1 list-disc pl-5 text-xs text-amber-100/80">
               {pendingRequiredTitles.map((t, i) => (

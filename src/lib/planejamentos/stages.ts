@@ -13,7 +13,7 @@
  * precificação: "Beta" vira "Homologação" e a regra de cobrança some.
  */
 
-import type { ProjectPlanStageCode } from "@prisma/client";
+import type { ProjectPlanStageCode, TaskStageOutcome } from "@prisma/client";
 
 export interface ProjectPlanStageTemplateItem {
   code: ProjectPlanStageCode;
@@ -94,18 +94,25 @@ export function buildDefaultStages(
  * nunca pelo label — mesmo princípio do resto deste arquivo.
  *
  * `description` é sempre o que a etapa PEDE (o "antes"); `outcome` é sempre
- * o que ela PRODUZ (o "depois"). Nenhum campo novo no banco: os dois já
- * existem em `Task` — só o rótulo e o texto de apoio mudam conforme a
- * etapa vinculada, os valores digitados continuam os mesmos dois campos de
- * sempre. QA e BETA ainda não têm veredito estruturado (Aprovado/Reprovado
- * é `Task.stageOutcome`, Rodada 3) — por ora só texto livre, como os
- * demais.
+ * o que ela PRODUZ (o "depois", em texto/evidência) — os dois já existem em
+ * `Task`, só o rótulo e o texto de apoio mudam conforme a etapa vinculada.
+ *
+ * QA e BETA (Rodada 3) ganham, ADEMAIS, um veredito ESTRUTURADO
+ * (`Task.stageOutcome`, `STAGE_OUTCOME_ALLOWED` abaixo) — distinto de
+ * `outcome`: `outcome` é a evidência em texto livre, `stageOutcome` é o
+ * "aprovado/reprovado" em si, pra dar pra listar/filtrar sem parsear texto.
+ * `stageOutcomeBlockLabel` (ausente nas demais etapas) é o título desse
+ * bloco extra no formulário — nunca aparece fora de QA/BETA.
  */
 export interface ProjectPlanStageFieldMeta {
   descriptionLabel: string;
   descriptionHelper: string;
   outcomeLabel: string;
   outcomeHelper: string;
+  /** Título do bloco de veredito estruturado — só QA ("Resultado do
+   *  teste") e BETA ("Resultado da homologação"). Ausente nas demais
+   *  etapas: é o que faz o bloco não aparecer nelas. */
+  stageOutcomeBlockLabel?: string;
 }
 
 export const PROJECT_PLAN_STAGE_FIELD_META: Record<
@@ -138,10 +145,9 @@ export const PROJECT_PLAN_STAGE_FIELD_META: Record<
     descriptionLabel: "Cenário / objetivo do teste",
     descriptionHelper: "Descreva o que este teste cobre e como reproduzi-lo.",
     outcomeLabel: "Resultado / evidências do teste",
-    // Sem veredito estruturado ainda (Aprovado/Reprovado é Task.stageOutcome,
-    // Rodada 3) — o texto livre é o único registro do resultado por ora.
     outcomeHelper:
       "Registre o que foi testado, o que passou/falhou e evidências (prints, logs, passos).",
+    stageOutcomeBlockLabel: "Resultado do teste",
   },
   BETA: {
     descriptionLabel: "Objetivo da homologação",
@@ -149,6 +155,7 @@ export const PROJECT_PLAN_STAGE_FIELD_META: Record<
     outcomeLabel: "Feedback / resultado do beta",
     outcomeHelper:
       "Registre o retorno do cliente e ajustes pedidos, se houver.",
+    stageOutcomeBlockLabel: "Resultado da homologação",
   },
   WARRANTY: {
     descriptionLabel: "Ocorrência / acompanhamento",
@@ -222,6 +229,127 @@ export const PROJECT_PLAN_STAGE_VISUAL: Record<
     badgeClassName: "bg-teal-500/15 text-teal-300",
   },
 });
+
+/**
+ * Valores de `Task.stageOutcome` aceitos por etapa (Rodada 3, §6) —
+ * subconjuntos DISTINTOS: QA nunca aceita CHANGES_REQUESTED (é linguagem de
+ * homologação com cliente, não de teste interno); BETA nunca aceita
+ * REJECTED (Beta não "reprova", ele pede ajuste ou aceita). Etapa ausente
+ * deste mapa (Backlog/Planejamento/Desenvolvimento/Garantia/Encerramento)
+ * não aceita NENHUM valor — `stageOutcome` fica sempre `null` ali.
+ */
+export const STAGE_OUTCOME_ALLOWED: Partial<
+  Record<ProjectPlanStageCode, readonly TaskStageOutcome[]>
+> = Object.freeze({
+  QA: ["PENDING", "APPROVED", "REJECTED"],
+  BETA: ["PENDING", "APPROVED", "CHANGES_REQUESTED"],
+});
+
+/**
+ * Autoridade real da regra do §6 — chamada no BACKEND (createTask/
+ * updateTask), nunca só confiada à UI (que já filtra as opções do select,
+ * mas isso não impede um PATCH direto). `null`/`undefined` sempre passam:
+ * "não se aplica" é válido em QUALQUER etapa, inclusive QA/BETA antes do
+ * primeiro veredito.
+ */
+export function validateStageOutcome(
+  stageCode: ProjectPlanStageCode | null,
+  stageOutcome: TaskStageOutcome | null | undefined,
+): string | null {
+  if (!stageOutcome) return null;
+  const allowed = stageCode ? STAGE_OUTCOME_ALLOWED[stageCode] : undefined;
+  if (!allowed) {
+    return "Resultado de fase só se aplica a tarefas de QA ou Beta.";
+  }
+  if (!allowed.includes(stageOutcome)) {
+    return "Resultado inválido para esta etapa.";
+  }
+  return null;
+}
+
+/** Etapa que carrega veredito estruturado (hoje QA e BETA). Derivado de
+ *  `STAGE_OUTCOME_ALLOWED` — nunca uma segunda lista de codes. */
+export function stageHasVerdict(
+  stageCode: ProjectPlanStageCode | null | undefined,
+): boolean {
+  return Boolean(stageCode && STAGE_OUTCOME_ALLOWED[stageCode]);
+}
+
+/**
+ * Rodada 4, §5 — Task OBRIGATÓRIA de QA/Beta não conclui sem veredito.
+ * `null`/PENDING é "sem resultado": o trabalho de testar não terminou de
+ * verdade enquanto ninguém disse se passou. Task QA/Beta NÃO obrigatória e
+ * Task de qualquer outra etapa passam direto (comportamento anterior).
+ * `stageOutcome` é o valor EFETIVO após a gravação (o enviado junto com o
+ * status, senão o já persistido) — é isso que torna "concluir + veredito"
+ * atômico num único PATCH.
+ */
+export function stageCompletionVerdictError(
+  stageCode: ProjectPlanStageCode | null | undefined,
+  required: boolean,
+  stageOutcome: TaskStageOutcome | null | undefined,
+): string | null {
+  if (!required || !stageHasVerdict(stageCode)) return null;
+  if (stageOutcome && stageOutcome !== "PENDING") return null;
+  return stageCode === "QA"
+    ? "Registre o resultado do teste antes de concluir a tarefa."
+    : "Registre o resultado da homologação antes de concluir a tarefa.";
+}
+
+/**
+ * Rodada 4, §6 — Task de QA/Beta CONCLUÍDA cujo veredito virou evidência
+ * histórica: tem veredito gravado ou é obrigatória (uma obrigatória
+ * concluída sem veredito, legado, também não pode sair do gate por edição).
+ * Congelada = `stageOutcome` imutável, etapa imutável, obrigatoriedade não
+ * pode ser desmarcada e a Task não volta a um status aberto. Nova tentativa
+ * é sempre um reteste (Task nova), nunca a reescrita desta. Vale em
+ * QUALQUER Space — não depende da regra de somente-leitura do MyFamily.
+ */
+export function isStageVerdictFrozen(t: {
+  stageCode: ProjectPlanStageCode | null | undefined;
+  isDone: boolean;
+  stageOutcome: TaskStageOutcome | null | undefined;
+  required: boolean;
+}): boolean {
+  return (
+    t.isDone &&
+    stageHasVerdict(t.stageCode) &&
+    (Boolean(t.stageOutcome) || t.required)
+  );
+}
+
+export const STAGE_VERDICT_FROZEN_MESSAGE =
+  "Resultado de QA/Beta de uma tarefa concluída é histórico e não pode ser alterado — crie um reteste para uma nova tentativa.";
+
+/**
+ * Rodada 4, §7 — a tentativa `original` aceita um reteste? Devolve o motivo
+ * da recusa ou `null`. Regra pura; o repositório checa tenant/espaço/
+ * projeto/etapa e a unicidade do reteste vigente SOB o lock do projeto.
+ */
+export function retestEligibilityError(original: {
+  stageCode: ProjectPlanStageCode | null | undefined;
+  isDone: boolean;
+  stageOutcome: TaskStageOutcome | null | undefined;
+  ticketId: string | null;
+  hasActiveRetest: boolean;
+}): string | null {
+  if (original.ticketId) {
+    return "Tarefa de chamado não tem reteste de etapa.";
+  }
+  if (!stageHasVerdict(original.stageCode)) {
+    return "Reteste só existe para tarefas de QA ou Beta.";
+  }
+  if (!original.isDone) {
+    return "Só uma tentativa concluída pode ganhar reteste.";
+  }
+  if (original.stageOutcome === "APPROVED") {
+    return "Tentativa aprovada não precisa de reteste.";
+  }
+  if (original.hasActiveRetest) {
+    return "Esta tentativa já tem um reteste vigente.";
+  }
+  return null;
+}
 
 /**
  * Valida as horas de planejamento contra o teto configurado. Devolve a

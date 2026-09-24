@@ -24,6 +24,14 @@ const TASK_STATUS_VALUES = [
   "SOLAR_DONE",
 ] as const;
 
+/** Espelha o enum TaskStageOutcome do schema (Rodada 3). */
+const TASK_STAGE_OUTCOME_VALUES = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "CHANGES_REQUESTED",
+] as const;
+
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
 
@@ -160,6 +168,16 @@ const taskObject = z.object({
     .nullable(),
   // ---- CRM Fase 4: resultado, follow-up e recorrência (§9-10) ----
   outcome: optStr(2000),
+  // Veredito estruturado da fase (Rodada 3) — distinto de `outcome` (texto
+  // livre). Aceito aqui em qualquer etapa; a restrição por etapa (só QA/
+  // Beta, cada um com subconjunto próprio) é semântica — não dá pra validar
+  // sem saber o `projectPlanStageCode` da Task, que o Zod não tem acesso.
+  // Autoridade real: `validateStageOutcome` (lib/planejamentos/stages.ts),
+  // chamado dentro de createTask/updateTask.
+  stageOutcome: z.preprocess(
+    emptyToUndef,
+    z.enum(TASK_STAGE_OUTCOME_VALUES).optional().nullable(),
+  ),
   followUpResult: z.preprocess(
     emptyToUndef,
     z.enum(FOLLOW_UP_RESULT_VALUES).optional().nullable(),
@@ -228,6 +246,10 @@ export const createTaskSchema = taskObject.extend({
   // Fase C2.2: tarefa obrigatória para concluir a etapa. Só vale junto de
   // `projectPlanStageId` — o backend grava false em qualquer outro caso.
   requiredForStageCompletion: z.boolean().optional(),
+  // Rodada 4: reteste explícito — só na CRIAÇÃO (nunca no update: a cadeia
+  // de tentativas é imutável). Elegibilidade, projeto/etapa e unicidade do
+  // reteste vigente são checados no backend (`assertRetestAllowed`).
+  retestOfTaskId: optStr(40),
 });
 export const updateTaskSchema = taskObject.partial().extend({
   // PR12: distingue "campo não enviado" (chave ausente = mantém o valor

@@ -14,6 +14,7 @@ import type {
   TaskWorkContext,
   TimeEntryOrigin,
   ProjectPlanStageCode,
+  TaskStageOutcome,
 } from "@prisma/client";
 
 export type {
@@ -27,6 +28,18 @@ export type {
   TaskWorkContext,
   TimeEntryOrigin,
   ProjectPlanStageCode,
+  TaskStageOutcome,
+};
+
+/** Veredito estruturado da fase (Rodada 3) — label genérico, usado tanto no
+ *  select de QA/Beta do formulário quanto no chip do card. Qual SUBCONJUNTO
+ *  fica disponível por etapa é `STAGE_OUTCOME_ALLOWED`
+ *  (lib/planejamentos/stages.ts), nunca decidido aqui. */
+export const TASK_STAGE_OUTCOME_LABELS: Record<TaskStageOutcome, string> = {
+  PENDING: "Pendente",
+  APPROVED: "Aprovado",
+  REJECTED: "Reprovado",
+  CHANGES_REQUESTED: "Ajustes necessários",
 };
 
 /** Origem de uma TaskTimeEntry (Fase 8.6/8.7) — Timer (Start/Stop) ou
@@ -310,6 +323,18 @@ export interface TaskDTO
    *  por projeto, então só serve pra mostrar texto, nunca pra decidir
    *  comportamento. */
   projectPlanStageLabel?: string | null;
+  /** Nome do cliente do ProjectPlan vinculado (quando `projectPlanId`
+   *  presente E o projeto tem cliente) — Rodada 3, §4. Resolvido AO VIVO em
+   *  todo read (`attachProjectPlanClientInfo`), nunca copiado/persistido na
+   *  Task: se o cliente do projeto mudar, o próximo read já reflete o
+   *  novo. `null` = Task avulsa, ou projeto interno sem cliente. */
+  projectPlanClientName?: string | null;
+  /** Reteste VIGENTE desta tentativa de QA/Beta (Rodada 4) — resolvido em
+   *  lote (`attachRetestInfo`). Presente = esta tentativa foi substituída
+   *  como representante do critério (continua como evidência histórica). */
+  activeRetestTaskId?: string | null;
+  /** Título da tentativa anterior quando esta Task é um reteste. */
+  retestOfTaskTitle?: string | null;
 }
 
 export interface TaskListFilters {

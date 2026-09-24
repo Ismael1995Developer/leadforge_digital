@@ -11,16 +11,30 @@
  * C2.2: "Obrigatória" marca a tarefa que trava a conclusão da etapa. O admin
  * classifica cada tarefa (etapa e obrigatoriedade) — é assim que as tarefas
  * antigas saem de "Sem etapa"; nada é deduzido pelo título.
+ *
+ * Rodada 4: QA/Beta mostram o veredito e a cadeia de reteste. "Criar
+ * reteste" só abre o formulário normal pré-preenchido — nada é gravado até o
+ * usuário salvar, e o backend reconfere a elegibilidade sob o lock do
+ * projeto (esta tela nunca decide sozinha).
  */
 
 import { useState } from "react";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, RotateCcw } from "lucide-react";
 import type {
   ProjectTaskRowDTO,
   StageWorkloadDTO,
 } from "@/lib/planejamentos/workspace";
-import { TASK_STATUS_LABELS } from "@/lib/tarefas/types";
+import {
+  isStageVerdictFrozen,
+  retestEligibilityError,
+} from "@/lib/planejamentos/stages";
+import {
+  TASK_STAGE_OUTCOME_LABELS,
+  TASK_STATUS_LABELS,
+  type TaskStatus,
+} from "@/lib/tarefas/types";
+import { TASK_STAGE_OUTCOME_META } from "@/components/panel/tarefas/stage-outcome";
 import { fmtDuration } from "@/lib/tarefas/time";
 import { fmtDateOnly } from "./labels";
 
@@ -32,17 +46,43 @@ export type ClassifyTask = (
   },
 ) => Promise<string | null>;
 
+export type CreateRetest = (
+  task: ProjectTaskRowDTO,
+  stage: StageWorkloadDTO,
+) => void;
+
 function TaskRow({
   task,
   stages,
   canClassify,
   onClassify,
+  doneStatuses,
+  onCreateRetest,
 }: {
   task: ProjectTaskRowDTO;
   stages: StageWorkloadDTO[];
   canClassify: boolean;
   onClassify?: ClassifyTask;
+  doneStatuses: readonly TaskStatus[];
+  /** Ausente = projeto não aceita tarefa nova agora (fora de andamento). */
+  onCreateRetest?: CreateRetest;
 }) {
+  const stage = stages.find((s) => s.id === task.projectPlanStageId);
+  const frozen = isStageVerdictFrozen({
+    stageCode: stage?.code,
+    isDone: doneStatuses.includes(task.status),
+    stageOutcome: task.stageOutcome,
+    required: task.requiredForStageCompletion,
+  });
+  const canRetest =
+    Boolean(onCreateRetest && stage) &&
+    retestEligibilityError({
+      stageCode: stage?.code,
+      isDone: doneStatuses.includes(task.status),
+      stageOutcome: task.stageOutcome,
+      ticketId: null,
+      hasActiveRetest: Boolean(task.activeRetestTaskId),
+    }) === null;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,6 +110,17 @@ function TaskRow({
               Obrigatória
             </span>
           )}
+          {task.stageOutcome && (
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${TASK_STAGE_OUTCOME_META[task.stageOutcome].chip}`}
+            >
+              {(() => {
+                const Icon = TASK_STAGE_OUTCOME_META[task.stageOutcome].icon;
+                return <Icon className="h-3 w-3" aria-hidden />;
+              })()}
+              {TASK_STAGE_OUTCOME_LABELS[task.stageOutcome]}
+            </span>
+          )}
         </span>
         <span className="text-xs text-navy-100/60">
           {task.assigneeName ?? "Sem responsável"}
@@ -87,6 +138,42 @@ function TaskRow({
           Prazo {fmtDateOnly(task.dueDate)}
         </span>
       </div>
+      {(task.activeRetestTaskId || task.retestOfTaskId || canRetest) && (
+        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs">
+          {task.activeRetestTaskId && (
+            <span className="text-navy-100/60">
+              {stage?.code === "BETA"
+                ? "Nova homologação criada"
+                : "Substituído por reteste"}
+              {" · "}
+              <Link
+                href={`/dashboard/tarefas?taskId=${task.activeRetestTaskId}`}
+                className="text-sky-300 hover:underline"
+              >
+                ver tentativa vigente
+              </Link>
+            </span>
+          )}
+          {task.retestOfTaskId && (
+            <Link
+              href={`/dashboard/tarefas?taskId=${task.retestOfTaskId}`}
+              className="text-sky-300 hover:underline"
+            >
+              Tentativa anterior
+            </Link>
+          )}
+          {canRetest && stage && onCreateRetest && (
+            <button
+              type="button"
+              onClick={() => onCreateRetest(task, stage)}
+              className="inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-0.5 font-medium text-navy-100/80 hover:bg-white/5 hover:text-white"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden />
+              Criar reteste
+            </button>
+          )}
+        </div>
+      )}
       {canClassify && stages.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-white/5 pt-2 text-xs">
           <label className="inline-flex items-center gap-1.5 text-navy-100/60">
@@ -94,7 +181,7 @@ function TaskRow({
             <select
               aria-label={`Etapa de ${task.title}`}
               value={task.projectPlanStageId ?? ""}
-              disabled={saving}
+              disabled={saving || frozen}
               onChange={(e) =>
                 patch({ projectPlanStageId: e.target.value || null })
               }
@@ -113,7 +200,7 @@ function TaskRow({
               type="checkbox"
               className="h-3.5 w-3.5 accent-amber-500"
               checked={task.requiredForStageCompletion}
-              disabled={saving || !task.projectPlanStageId}
+              disabled={saving || frozen || !task.projectPlanStageId}
               onChange={(e) =>
                 patch({ requiredForStageCompletion: e.target.checked })
               }
@@ -138,6 +225,8 @@ export function ProjetoTarefasTab({
   onCreateInStage,
   canClassify = false,
   onClassify,
+  doneStatuses = [],
+  onCreateRetest,
 }: {
   stages: StageWorkloadDTO[];
   tasks: ProjectTaskRowDTO[];
@@ -147,6 +236,10 @@ export function ProjetoTarefasTab({
   /** Admin: classificar etapa e obrigatoriedade. */
   canClassify?: boolean;
   onClassify?: ClassifyTask;
+  /** Status "concluído" do espaço — decide quem pode ganhar reteste. */
+  doneStatuses?: readonly TaskStatus[];
+  /** Reteste de QA/Beta (Rodada 4) — só quando tarefa nova é aceita. */
+  onCreateRetest?: CreateRetest;
 }) {
   const stageIds = new Set(stages.map((s) => s.id));
   const unstaged = tasks.filter(
@@ -176,8 +269,8 @@ export function ProjetoTarefasTab({
     <div className="space-y-4">
       <p className="text-xs text-navy-100/50">
         Só tarefas planejadas contam no progresso. Tarefas obrigatórias travam o
-        avanço da etapa enquanto abertas. Chamados relacionados ficam na aba
-        Tickets.
+        avanço da etapa enquanto abertas; em QA/Beta, também até a aprovação da
+        tentativa vigente. Chamados relacionados ficam na aba Tickets.
       </p>
       {groups.map((g) => (
         <section key={g.key} aria-label={g.label} className="space-y-2">
@@ -210,6 +303,8 @@ export function ProjetoTarefasTab({
                   stages={stages}
                   canClassify={canClassify}
                   onClassify={onClassify}
+                  doneStatuses={doneStatuses}
+                  onCreateRetest={canCreate ? onCreateRetest : undefined}
                 />
               ))}
             </ul>

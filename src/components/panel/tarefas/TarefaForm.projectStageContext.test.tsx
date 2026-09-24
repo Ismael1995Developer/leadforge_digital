@@ -83,6 +83,8 @@ function makeInitial(overrides: Partial<TaskDTO> = {}): TaskDTO {
     projectPlanStageCode: null,
     projectPlanStageLabel: null,
     requiredForStageCompletion: false,
+    stageOutcome: null,
+    retestOfTaskId: null,
     complexity: null,
     meetingId: null,
     workContext: null,
@@ -341,9 +343,12 @@ describe("TarefaForm — bloco de contexto do projeto (§4)", () => {
     expect(screen.getByText("Site institucional")).toBeInTheDocument();
     expect(screen.getByText("Etapa")).toBeInTheDocument();
     expect(screen.getByText("Testes internos / QA")).toBeInTheDocument();
-    // Nenhum select/input de Cliente "herdado" — ProjectPlan.clientId é
-    // Rodada 3, não implementado ainda (§4, explícito no briefing).
-    expect(screen.queryByText("Cliente")).not.toBeInTheDocument();
+    // Cliente do PROJETO (Rodada 3) — aqui sem projectPlanClientName no
+    // fixture, cai no fallback "Sem cliente". Cobertura completa (com
+    // cliente de verdade, herança, troca) em
+    // TarefaForm.projectClientContext.test.tsx.
+    expect(screen.getByText("Cliente")).toBeInTheDocument();
+    expect(screen.getByText("Sem cliente")).toBeInTheDocument();
   });
 
   it("Task de projeto sem etapa classificada: mostra só 'Projeto', sem a linha 'Etapa'", () => {

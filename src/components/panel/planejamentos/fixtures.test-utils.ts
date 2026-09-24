@@ -49,6 +49,7 @@ export function makeCard(
     id: "plan-1",
     name: "Integração B2B/B2C",
     objective: "Integrar estoque",
+    client: null,
     origin: "MANUAL",
     planStatus: "IN_PROGRESS",
     complexity: "MEDIUM",

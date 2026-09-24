@@ -10,12 +10,14 @@
  */
 
 import type {
+  Prisma,
   ProjectPlanStageCode,
   ProjectPlanStageStatus,
+  TaskStageOutcome,
   TaskStatus,
 } from "@prisma/client";
 import { ConflictError } from "@/lib/api-errors";
-import { PROJECT_PLAN_STAGE_TEMPLATE } from "./stages";
+import { PROJECT_PLAN_STAGE_TEMPLATE, stageHasVerdict } from "./stages";
 
 /** Ordem canônica dos codes, derivada do próprio template. */
 export const STAGE_ORDER: readonly ProjectPlanStageCode[] =
@@ -266,35 +268,220 @@ export function describeStageMoves(
 // ---------------------------------------------------------------------------
 
 export interface StageGateTask {
+  /** Necessário para resolver cadeias de reteste (QA/Beta). */
+  id?: string;
   title: string;
   status: TaskStatus;
   requiredForStageCompletion: boolean;
   /** Tarefa de chamado nunca bloqueia a etapa planejada. */
   ticketId: string | null;
+  /** Veredito estruturado (Rodada 3) — só pesa em QA/Beta. */
+  stageOutcome?: TaskStageOutcome | null;
+  /** Tentativa que esta Task substitui (Rodada 4). */
+  retestOfTaskId?: string | null;
 }
 
 /**
- * Tarefas que IMPEDEM concluir a etapa: planejadas (sem chamado), marcadas
- * como obrigatórias, nem concluídas nem canceladas. Cancelada não bloqueia:
- * foi tirada do escopo, não está "pendente". A query do repositório aplica
- * exatamente este filtro; esta função é a regra testável.
+ * Campos que `stageGateBlockers` precisa para decidir — a MESMA seleção em
+ * todo caminho que consulta o gate (avanço de etapa, revisão, aprovação,
+ * resumo operacional), para nenhum decidir com menos informação que os
+ * outros. Só tipos do Prisma aqui: este módulo continua sem I/O.
  */
-export function stageGateBlockers(
-  tasks: readonly StageGateTask[],
-  doneStatuses: readonly TaskStatus[],
-): StageGateTask[] {
-  return tasks.filter(
-    (t) =>
-      t.requiredForStageCompletion &&
-      t.ticketId === null &&
-      !doneStatuses.includes(t.status) &&
-      t.status !== "CANCELLED",
+export const STAGE_GATE_TASK_SELECT = {
+  id: true,
+  title: true,
+  status: true,
+  requiredForStageCompletion: true,
+  ticketId: true,
+  stageOutcome: true,
+  retestOfTaskId: true,
+  projectPlanStageId: true,
+} satisfies Prisma.TaskSelect;
+
+/** Ordem dos títulos do gate — a do board (posição, depois criação). */
+export const STAGE_GATE_TASK_ORDER = [
+  { position: "asc" },
+  { createdAt: "asc" },
+] satisfies Prisma.TaskOrderByWithRelationInput[];
+
+/**
+ * Por que a Task trava a etapa. `OPEN` é o único motivo fora de QA/Beta;
+ * os demais só existem em etapa com veredito.
+ */
+export type StageGateBlockReason =
+  | "OPEN"
+  | "NO_RESULT"
+  | "REJECTED"
+  | "CHANGES_REQUESTED";
+
+export type StageGateBlocker<T extends StageGateTask = StageGateTask> = T & {
+  blockReason: StageGateBlockReason;
+};
+
+/** Obrigatória, planejada (sem chamado) e não cancelada: entra no gate. */
+function countsForGate(t: StageGateTask): boolean {
+  return (
+    t.requiredForStageCompletion &&
+    t.ticketId === null &&
+    t.status !== "CANCELLED"
   );
+}
+
+/**
+ * FUNÇÃO ÚNICA do gate de etapa — alimenta `completeProjectPlanStage`,
+ * `maybeAdvanceProjectPlanToReview`, `approveProjectPlan` e o resumo
+ * operacional (de onde a tela tira contagem e títulos). Nenhum desses
+ * caminhos decide "pendente" por conta própria.
+ *
+ * `tasks`: as Tasks NÃO excluídas da etapa (a query pode já filtrar as
+ * obrigatórias — as demais nunca pesam, nem como reteste). Cancelada nunca
+ * bloqueia: foi tirada do escopo.
+ *
+ * Fora de QA/Beta (`stageCode` de outra etapa ou ausente), a regra é a de
+ * sempre: bloqueia a obrigatória nem concluída nem cancelada.
+ *
+ * Em QA/Beta (Rodada 4), cada critério é uma CADEIA de tentativas ligadas
+ * por `retestOfTaskId`, e só a PONTA vigente conta:
+ * - uma tentativa com reteste vigente (obrigatório, não cancelado, na MESMA
+ *   etapa) sai do gate — o reteste passa a representar o critério;
+ * - cancelar/excluir o reteste reativa a tentativa anterior como blocker;
+ * - a ponta libera o critério SÓ se estiver concluída + APPROVED; aberta,
+ *   sem resultado, reprovada ou com ajustes, bloqueia. A mera existência de
+ *   um reteste nunca libera nada.
+ * Critérios independentes nunca se mascaram: cada Task só é substituída
+ * pelo seu próprio reteste.
+ */
+export function stageGateBlockers<T extends StageGateTask>(
+  tasks: readonly T[],
+  doneStatuses: readonly TaskStatus[],
+  stageCode?: ProjectPlanStageCode | null,
+): StageGateBlocker<T>[] {
+  const verdict = stageHasVerdict(stageCode);
+  const superseded = new Set<string>();
+  if (verdict) {
+    for (const t of tasks) {
+      if (countsForGate(t) && t.retestOfTaskId) {
+        superseded.add(t.retestOfTaskId);
+      }
+    }
+  }
+
+  const blockers: StageGateBlocker<T>[] = [];
+  for (const t of tasks) {
+    if (!countsForGate(t)) continue;
+    if (verdict && t.id && superseded.has(t.id)) continue;
+    let reason: StageGateBlockReason | null = null;
+    if (!doneStatuses.includes(t.status)) {
+      reason = "OPEN";
+    } else if (verdict) {
+      if (!t.stageOutcome || t.stageOutcome === "PENDING") {
+        reason = "NO_RESULT";
+      } else if (t.stageOutcome === "REJECTED") {
+        reason = "REJECTED";
+      } else if (t.stageOutcome === "CHANGES_REQUESTED") {
+        reason = "CHANGES_REQUESTED";
+      }
+    }
+    if (reason) blockers.push({ ...t, blockReason: reason });
+  }
+  return blockers;
+}
+
+/**
+ * Blockers de QA/Beta do projeto inteiro — o que impede o plano de entrar em
+ * revisão (`maybeAdvanceProjectPlanToReview`) ou de ser aprovado
+ * (`approveProjectPlan`). É `stageGateBlockers` aplicada etapa a etapa, só
+ * nas etapas com veredito: nas demais, "tudo concluído" já é exigido pela
+ * contagem de pendentes de sempre, que continua valendo sem mudança.
+ */
+export function planVerdictGateBlockers<
+  T extends StageGateTask & { projectPlanStageId: string | null },
+>(
+  stages: readonly { id: string; code: ProjectPlanStageCode }[],
+  tasks: readonly T[],
+  doneStatuses: readonly TaskStatus[],
+): StageGateBlocker<T>[] {
+  return stages
+    .filter((s) => stageHasVerdict(s.code))
+    .flatMap((s) =>
+      stageGateBlockers(
+        tasks.filter((t) => t.projectPlanStageId === s.id),
+        doneStatuses,
+        s.code,
+      ),
+    );
+}
+
+/** Contagem por motivo — só preenchida em QA/Beta. */
+export interface StageGateBreakdown {
+  open: number;
+  noResult: number;
+  rejected: number;
+  changesRequested: number;
 }
 
 export interface RemainingRequiredTasks {
   count: number;
   titles: string[];
+  /** Etapa do gate (Rodada 4) — decide a mensagem de QA/Beta. */
+  stageCode?: ProjectPlanStageCode | null;
+  /** Detalhe por motivo (Rodada 4) — ausente fora de QA/Beta. */
+  breakdown?: StageGateBreakdown;
+}
+
+/** Monta o payload do gate (contagem, até 10 títulos e detalhe por motivo)
+ *  a partir do resultado de `stageGateBlockers`. */
+export function summarizeStageGate(
+  blockers: readonly StageGateBlocker[],
+  stageCode?: ProjectPlanStageCode | null,
+): RemainingRequiredTasks {
+  const summary: RemainingRequiredTasks = {
+    count: blockers.length,
+    titles: blockers.slice(0, STAGE_GATE_TITLES_LIMIT).map((b) => b.title),
+  };
+  if (!stageHasVerdict(stageCode)) return summary;
+  const breakdown: StageGateBreakdown = {
+    open: 0,
+    noResult: 0,
+    rejected: 0,
+    changesRequested: 0,
+  };
+  for (const b of blockers) {
+    if (b.blockReason === "OPEN") breakdown.open += 1;
+    else if (b.blockReason === "NO_RESULT") breakdown.noResult += 1;
+    else if (b.blockReason === "REJECTED") breakdown.rejected += 1;
+    else breakdown.changesRequested += 1;
+  }
+  return { ...summary, stageCode, breakdown };
+}
+
+/**
+ * Linhas de detalhe do gate de QA/Beta ("2 pendentes", "1 reprovado"...).
+ * Vazio fora de QA/Beta — lá a mensagem de contagem já diz tudo.
+ */
+export function stageGateBreakdownLines(
+  remaining: RemainingRequiredTasks,
+): string[] {
+  const b = remaining.breakdown;
+  if (!b) return [];
+  const lines: string[] = [];
+  const plural = (n: number, one: string, many: string) =>
+    `${n} ${n === 1 ? one : many}`;
+  if (b.open) lines.push(plural(b.open, "pendente", "pendentes"));
+  if (b.noResult) {
+    lines.push(plural(b.noResult, "sem resultado", "sem resultado"));
+  }
+  if (b.rejected) lines.push(plural(b.rejected, "reprovado", "reprovados"));
+  if (b.changesRequested) {
+    lines.push(
+      plural(
+        b.changesRequested,
+        "com ajustes necessários",
+        "com ajustes necessários",
+      ),
+    );
+  }
+  return lines;
 }
 
 /**
@@ -304,7 +491,12 @@ export interface RemainingRequiredTasks {
 export class StageGateBlockedError extends ConflictError {
   readonly code = "REQUIRED_TASKS_PENDING";
   constructor(readonly remainingRequiredTasks: RemainingRequiredTasks) {
-    super(stageGateMessage(remainingRequiredTasks.count));
+    super(
+      stageGateMessage(
+        remainingRequiredTasks.count,
+        remainingRequiredTasks.stageCode,
+      ),
+    );
     this.name = "StageGateBlockedError";
   }
 }
@@ -312,7 +504,16 @@ export class StageGateBlockedError extends ConflictError {
 /** Quantos títulos devolver para a tela — o total vem sempre em `count`. */
 export const STAGE_GATE_TITLES_LIMIT = 10;
 
-export function stageGateMessage(count: number): string {
+export function stageGateMessage(
+  count: number,
+  stageCode?: ProjectPlanStageCode | null,
+): string {
+  if (stageCode === "QA") {
+    return "Há testes obrigatórios pendentes ou reprovados.";
+  }
+  if (stageCode === "BETA") {
+    return "Há validações obrigatórias pendentes ou com ajustes solicitados.";
+  }
   return count === 1
     ? "Não é possível avançar: falta 1 tarefa obrigatória desta etapa."
     : `Não é possível avançar: faltam ${count} tarefas obrigatórias desta etapa.`;

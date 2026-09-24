@@ -34,6 +34,9 @@ import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import {
   PROJECT_PLAN_STAGE_FIELD_META,
   PROJECT_PLAN_STAGE_VISUAL,
+  STAGE_OUTCOME_ALLOWED,
+  isStageVerdictFrozen,
+  stageCompletionVerdictError,
 } from "@/lib/planejamentos/stages";
 import {
   PRIORITIES,
@@ -48,6 +51,7 @@ import {
   TASK_CATEGORY_LABELS,
   TASK_WORK_CONTEXTS,
   TASK_WORK_CONTEXT_LABELS,
+  TASK_STAGE_OUTCOME_LABELS,
   type TaskStatus,
   type Priority,
   type TaskDTO,
@@ -57,6 +61,7 @@ import {
   type TaskCategory,
   type TaskWorkContext,
   type ProjectPlanStageCode,
+  type TaskStageOutcome,
 } from "@/lib/tarefas/types";
 import { DEPARTAMENTOS, DEPARTAMENTO_LABELS } from "@/lib/vinculos/types";
 import { EXECUTOR_META } from "./executors";
@@ -93,12 +98,30 @@ interface FormValues {
   nextAction: string;
   nextActionAt: string;
   outcome: string;
+  /** Veredito estruturado da fase (Rodada 3) — só existe de fato em QA/Beta;
+   *  "" nas demais etapas e em Task avulsa (nunca enviado nesse caso). */
+  stageOutcome: TaskStageOutcome | "";
   estimatedH: string;
   estimatedM: string;
   category: TaskCategory | "";
   departamento: string;
   projectName: string;
   workContext: TaskWorkContext | "";
+}
+
+/**
+ * Valor inicial de `stageOutcome` (Rodada 3): se já há um veredito
+ * persistido, usa ele. Senão, numa etapa que ACEITA veredito (QA/Beta),
+ * começa em PENDING — o select nunca fica "sem seleção" num campo que, ali,
+ * é sempre um dos 3 valores válidos. Fora de QA/Beta, "" (o bloco nem
+ * aparece, então não há o que selecionar).
+ */
+function defaultStageOutcome(
+  stageCode: ProjectPlanStageCode | null | undefined,
+  current: TaskStageOutcome | null | undefined,
+): TaskStageOutcome | "" {
+  if (current) return current;
+  return stageCode && STAGE_OUTCOME_ALLOWED[stageCode] ? "PENDING" : "";
 }
 
 function dtoToForm(t: TaskDTO): FormValues {
@@ -118,6 +141,7 @@ function dtoToForm(t: TaskDTO): FormValues {
     nextAction: t.nextAction ?? "",
     nextActionAt: t.nextActionAt ? t.nextActionAt.slice(0, 10) : "",
     outcome: t.outcome ?? "",
+    stageOutcome: defaultStageOutcome(t.projectPlanStageCode, t.stageOutcome),
     estimatedH: em > 0 ? String(Math.floor(em / 60)) : "",
     estimatedM: em > 0 ? String(em % 60) : "",
     category: t.category ?? "",
@@ -141,6 +165,7 @@ const EMPTY: FormValues = {
   nextAction: "",
   nextActionAt: "",
   outcome: "",
+  stageOutcome: "",
   estimatedH: "",
   estimatedM: "",
   category: "",
@@ -201,6 +226,22 @@ interface TarefaFormProps {
    *  (Kanban direto ou `?taskId=` a partir da aba Tarefas do projeto). */
   projectPlanStageCode?: ProjectPlanStageCode;
   projectPlanStageLabel?: string;
+  /** Cliente ATUAL do projeto (Rodada 3, §4) — só CRIAÇÃO; `ProjetoDetalheView`
+   *  já tem `detail.project.client` em mãos. Na EDIÇÃO vem sempre de
+   *  `initial.projectPlanClientName` (resolvido ao vivo pelo backend,
+   *  `attachProjectPlanClientInfo` — nunca uma cópia). `undefined` = projeto
+   *  interno, sem cliente. */
+  projectPlanClientName?: string;
+  /** Reteste explícito (Rodada 4, §7) — só CRIAÇÃO. Pré-preenche o form
+   *  normal a partir da tentativa anterior (título sugerido, descrição e
+   *  checklist como ponto de partida). Nunca copia veredito, evidência
+   *  (`outcome`) nem tempo. Nada é gravado até o usuário salvar. */
+  retestOf?: {
+    id: string;
+    title: string;
+    description: string | null;
+    checklist: ChecklistItem[];
+  };
   /** Só admin pode lançar hora de terceiro no modal "Lançar horas". */
   isAdmin?: boolean;
   /** Cor de destaque do espaço (botões do modal de modelo de checklist). */
@@ -251,6 +292,8 @@ export function TarefaForm({
   projectPlanStageId,
   projectPlanStageCode,
   projectPlanStageLabel,
+  projectPlanClientName,
+  retestOf,
   isAdmin = false,
   accent = DEFAULT_ACCENT,
   onSuccess,
@@ -280,8 +323,17 @@ export function TarefaForm({
   const effectiveStageLabel =
     initial?.projectPlanStageLabel ?? projectPlanStageLabel ?? null;
   const effectiveProjectName = initial?.projectName ?? projectPlanName ?? null;
+  // §4: SEMPRE resolvido ao vivo (nunca copiado) — herda o valor ATUAL do
+  // ProjectPlan. `null` cobre tanto "projeto interno, sem cliente" quanto
+  // "Task avulsa" (não faz diferença aqui: o bloco inteiro já não aparece
+  // pra Task avulsa, por não ter `effectiveProjectPlanId`).
+  const effectiveClientName =
+    initial?.projectPlanClientName ?? projectPlanClientName ?? null;
   const stageFieldMeta = effectiveStageCode
     ? PROJECT_PLAN_STAGE_FIELD_META[effectiveStageCode]
+    : null;
+  const stageOutcomeOptions = effectiveStageCode
+    ? (STAGE_OUTCOME_ALLOWED[effectiveStageCode] ?? null)
     : null;
 
   const [concluding, setConcluding] = useState(false);
@@ -293,7 +345,11 @@ export function TarefaForm({
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItem[]>(
-    initial?.checklist ?? [],
+    initial?.checklist ??
+      // Reteste: a checklist da tentativa anterior é só ponto de partida —
+      // nenhum item nasce marcado nem com autoria da tentativa anterior.
+      retestOf?.checklist.map((item) => ({ text: item.text, done: false })) ??
+      [],
   );
   const [newItem, setNewItem] = useState("");
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
@@ -343,6 +399,13 @@ export function TarefaForm({
       : {
           ...EMPTY,
           status: defaultStatus ?? statusOptions[0]?.status ?? "BACKLOG",
+          stageOutcome: defaultStageOutcome(projectPlanStageCode, null),
+          ...(retestOf
+            ? {
+                title: `Reteste: ${retestOf.title}`.slice(0, 200),
+                description: retestOf.description ?? "",
+              }
+            : {}),
         },
   });
 
@@ -494,6 +557,7 @@ export function TarefaForm({
       nextAction: values.nextAction,
       nextActionAt: values.nextActionAt,
       outcome: values.outcome,
+      stageOutcome: values.stageOutcome,
       checklist,
       tags,
       estimatedMinutes: estimatedMinutes > 0 ? estimatedMinutes : null,
@@ -511,7 +575,11 @@ export function TarefaForm({
             ...(projectPlanStageId
               ? {
                   projectPlanStageId,
-                  requiredForStageCompletion: requiredForStage,
+                  // Reteste é sempre obrigatório (o backend força também).
+                  requiredForStageCompletion: retestOf
+                    ? true
+                    : requiredForStage,
+                  ...(retestOf ? { retestOfTaskId: retestOf.id } : {}),
                 }
               : {}),
           }
@@ -565,12 +633,31 @@ export function TarefaForm({
   const handleConclude = async () => {
     if (!initial?.id || !doneStatuses?.length) return;
     setServerError(null);
+    // Rodada 4, §5: em QA/Beta o veredito selecionado vai NO MESMO PATCH da
+    // conclusão — escolher "Reprovado" e clicar "Concluir" nunca pode
+    // concluir sem gravar o veredito. Checagem local só poupa o round-trip;
+    // o backend (updateTask) é a autoridade.
+    const verdict = stageOutcomeOptions
+      ? getValues("stageOutcome") || null
+      : undefined;
+    const verdictError = stageCompletionVerdictError(
+      effectiveStageCode,
+      initial.requiredForStageCompletion,
+      verdict,
+    );
+    if (verdictError) {
+      setServerError(verdictError);
+      return;
+    }
     setConcluding(true);
     try {
       const res = await fetch(`/api/painel/tarefas/${initial.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: doneStatuses[0] }),
+        body: JSON.stringify({
+          status: doneStatuses[0],
+          ...(verdict !== undefined ? { stageOutcome: verdict } : {}),
+        }),
       });
       if (!res.ok) {
         const json = await res.json().catch(() => null);
@@ -782,13 +869,16 @@ export function TarefaForm({
           )}
         </div>
 
-        {/* Contexto do projeto (Rodada 2, §4) — só leitura, herdado do
-         *  ProjectPlan. Cliente fica de fora de propósito: ProjectPlan ainda
-         *  não tem `clientId` (Rodada 3); mostrar um select de cliente
-         *  "herdado" aqui prometeria um vínculo que não existe hoje. Aparece
-         *  em QUALQUER Space (inclusive MyFamily — onde o ProjectPlan de
-         *  verdade existe): é contexto de projeto, não o bloco simplificado
-         *  de MyFamily (nextAction/outcome), que continua regido à parte. */}
+        {/* Contexto do projeto (Rodada 2 §4; Cliente adicionado na Rodada 3)
+         *  — tudo só leitura, herdado do ProjectPlan. Cliente NUNCA vira um
+         *  select aqui: seria prometer um vínculo próprio da Task que não
+         *  existe — o cliente é sempre o do PROJETO, buscado ao vivo
+         *  (`projectPlanClientName`/`attachProjectPlanClientInfo`), nunca
+         *  copiado; se o cliente do projeto mudar, o próximo load da Task já
+         *  reflete sozinho. Aparece em QUALQUER Space (inclusive MyFamily —
+         *  onde o ProjectPlan de verdade existe): é contexto de projeto, não
+         *  o bloco simplificado de MyFamily (nextAction/outcome), que
+         *  continua regido à parte. */}
         {effectiveProjectPlanId && (
           <div className="rounded-xl border border-violet-400/20 bg-violet-500/5 p-3">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -798,6 +888,14 @@ export function TarefaForm({
                 </p>
                 <p className="text-sm text-white">
                   {effectiveProjectName ?? "Planejamento vinculado"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-navy-100/40">
+                  Cliente
+                </p>
+                <p className="text-sm text-white">
+                  {effectiveClientName ?? "Sem cliente"}
                 </p>
               </div>
               {effectiveStageLabel && (
@@ -818,6 +916,36 @@ export function TarefaForm({
                 </div>
               )}
             </div>
+            {/* Cadeia de reteste (Rodada 4, §9) — navegação pela UI de
+             *  sempre (`?taskId=` abre a Task no Kanban). Nada aqui apaga ou
+             *  esconde a tentativa anterior: ela continua evidência. */}
+            {(retestOf || initial?.retestOfTaskId) && (
+              <p className="mt-2 text-xs text-navy-100/60">
+                Reteste de{" "}
+                <a
+                  href={`/dashboard/tarefas?taskId=${retestOf?.id ?? initial?.retestOfTaskId}`}
+                  className="text-violet-200 underline hover:text-white"
+                >
+                  {retestOf?.title ??
+                    initial?.retestOfTaskTitle ??
+                    "tentativa anterior"}
+                </a>
+              </p>
+            )}
+            {initial?.activeRetestTaskId && (
+              <p className="mt-2 text-xs text-amber-200">
+                {effectiveStageCode === "BETA"
+                  ? "Nova homologação criada"
+                  : "Substituído por reteste"}{" "}
+                —{" "}
+                <a
+                  href={`/dashboard/tarefas?taskId=${initial.activeRetestTaskId}`}
+                  className="underline hover:text-white"
+                >
+                  abrir tentativa vigente
+                </a>
+              </p>
+            )}
           </div>
         )}
 
@@ -880,7 +1008,7 @@ export function TarefaForm({
               </select>
             </div>
           )}
-          {!isEdit && projectPlanId && projectPlanStageId && (
+          {!isEdit && projectPlanId && projectPlanStageId && !retestOf && (
             <label className="flex items-center gap-2 text-sm text-navy-100/80 sm:col-span-2">
               <input
                 type="checkbox"
@@ -1219,6 +1347,43 @@ export function TarefaForm({
                 {...register("nextActionAt")}
               />
             </div>
+          </div>
+        )}
+
+        {/* Veredito estruturado (Rodada 3, §9) — só QA e BETA. Distinto do
+         *  campo de texto livre logo abaixo: aqui é o "aprovado/reprovado"
+         *  em si (`stageOutcome`), ali é a evidência em texto
+         *  (`outcome`) — os dois convivem, nenhum substitui o outro.
+         *  INDEPENDENTE de status: uma Task pode estar concluída (trabalho
+         *  de testar terminado) e reprovada (o teste falhou) ao mesmo
+         *  tempo — nunca inferir um a partir do outro. */}
+        {stageFieldMeta?.stageOutcomeBlockLabel && stageOutcomeOptions && (
+          <div>
+            <label className={labelCls} htmlFor="stageOutcome">
+              {stageFieldMeta.stageOutcomeBlockLabel}
+            </label>
+            <select
+              id="stageOutcome"
+              className={inputCls}
+              // Rodada 4, §6: veredito de tentativa concluída é histórico
+              // (o backend recusa a troca em qualquer Space).
+              disabled={Boolean(
+                initial &&
+                  isStageVerdictFrozen({
+                    stageCode: effectiveStageCode,
+                    isDone: isConcluded,
+                    stageOutcome: initial.stageOutcome,
+                    required: initial.requiredForStageCompletion,
+                  }),
+              )}
+              {...register("stageOutcome")}
+            >
+              {stageOutcomeOptions.map((value) => (
+                <option key={value} value={value} className="bg-navy-950">
+                  {TASK_STAGE_OUTCOME_LABELS[value]}
+                </option>
+              ))}
+            </select>
           </div>
         )}
 

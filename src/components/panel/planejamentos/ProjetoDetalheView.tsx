@@ -16,7 +16,12 @@ import { PanelPage } from "@/components/panel/PanelPage";
 import { Modal } from "@/components/panel/Modal";
 import { TarefaForm } from "@/components/panel/tarefas/TarefaForm";
 import { projectsLabel, type SpaceConfig } from "@/lib/spaces/config";
-import type { ProjectWorkspaceDetailDTO } from "@/lib/planejamentos/workspace";
+import type {
+  ProjectTaskRowDTO,
+  ProjectWorkspaceDetailDTO,
+  StageWorkloadDTO,
+} from "@/lib/planejamentos/workspace";
+import type { ChecklistItem } from "@/lib/tarefas/types";
 import { fmtDuration } from "@/lib/tarefas/time";
 import {
   BetaPanel,
@@ -27,6 +32,7 @@ import { EtapasTimeline } from "./EtapasTimeline";
 import { OVERALL_STATUS_VIEW, fmtDateOnly } from "./labels";
 import { ProgressBar } from "./ProjetoPlanoCard";
 import { PortalVisibilityToggle } from "./PortalVisibilityToggle";
+import { ProjectClientControl } from "./ProjectClientControl";
 import { ProjetoHorasTab } from "./ProjetoHorasTab";
 import { ProjetoReunioes } from "./ProjetoReunioes";
 import { ProjetoRelatoriosTab } from "./ProjetoRelatoriosTab";
@@ -169,7 +175,15 @@ export function ProjetoDetalheView({
   const [newTask, setNewTask] = useState<{
     stageId: string | null;
     stageLabel: string;
+    /** Reteste (Rodada 4): tentativa anterior que pré-preenche o form. */
+    retestOf?: {
+      id: string;
+      title: string;
+      description: string | null;
+      checklist: ChecklistItem[];
+    };
   } | null>(null);
+  const [retestError, setRetestError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -215,6 +229,35 @@ export function ProjetoDetalheView({
       return res.ok ? null : j?.error || "Não foi possível alterar a tarefa.";
     } catch {
       return "Falha de conexão.";
+    }
+  }
+
+  /**
+   * "Criar reteste" (Rodada 4, §7): lê a tentativa anterior pela rota de
+   * sempre (descrição e checklist não vêm na linha da aba) e abre o
+   * formulário NORMAL pré-preenchido. Nada é gravado aqui — só ao salvar.
+   */
+  async function openRetest(task: ProjectTaskRowDTO, stage: StageWorkloadDTO) {
+    setRetestError(null);
+    try {
+      const res = await fetch(`/api/painel/tarefas/${task.id}`);
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j?.task) {
+        setRetestError(j?.error || "Não foi possível abrir a tentativa.");
+        return;
+      }
+      setNewTask({
+        stageId: stage.id,
+        stageLabel: stage.label,
+        retestOf: {
+          id: task.id,
+          title: j.task.title,
+          description: j.task.description ?? null,
+          checklist: j.task.checklist ?? [],
+        },
+      });
+    } catch {
+      setRetestError("Falha de conexão.");
     }
   }
 
@@ -271,19 +314,10 @@ export function ProjetoDetalheView({
 
   const p = detail.project;
   const status = OVERALL_STATUS_VIEW[p.overallStatus];
-  // Só exibição: o gate de verdade é o do servidor.
-  const currentStageId = detail.stages.find(
-    (s) => s.code === p.currentStage?.code,
-  )?.id;
-  const pendingRequiredTitles = detail.tasks
-    .filter(
-      (t) =>
-        t.projectPlanStageId === currentStageId &&
-        t.requiredForStageCompletion &&
-        !space.board.doneStatuses.includes(t.status) &&
-        t.status !== "CANCELLED",
-    )
-    .map((t) => t.title);
+  // Só exibição, mas calculada no SERVIDOR pela mesma função do gate
+  // (`stageGateBlockers` → `summarizeStageGate`, via resumo operacional):
+  // a tela nunca tem uma régua própria de "pendente" (Rodada 4, §3).
+  const pendingRequiredTitles = p.stageGate?.remaining?.titles ?? [];
 
   return (
     <PanelPage className="space-y-4">
@@ -310,6 +344,13 @@ export function ProjetoDetalheView({
                 <span className="text-navy-100/60">{p.currentStage.label}</span>
               )}
             </div>
+            <ProjectClientControl
+              key={p.client?.id ?? "sem-cliente"}
+              projectId={p.id}
+              client={p.client}
+              canEdit={isAdmin}
+              onChanged={load}
+            />
             {/* Rastreabilidade de ORIGEM — não é vínculo de correção. */}
             {detail.originTicket && (
               <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-navy-100/60">
@@ -427,6 +468,11 @@ export function ProjetoDetalheView({
             betaBugTrackedSeconds={detail.occurrenceHours.betaBugSeconds}
           />
         )}
+        {tab === "tarefas" && retestError && (
+          <p role="alert" className="mb-3 text-sm text-red-300">
+            {retestError}
+          </p>
+        )}
         {tab === "tarefas" && (
           <ProjetoTarefasTab
             stages={detail.stages}
@@ -437,6 +483,8 @@ export function ProjetoDetalheView({
             }
             canClassify={isAdmin}
             onClassify={classifyTask}
+            doneStatuses={space.board.doneStatuses}
+            onCreateRetest={openRetest}
           />
         )}
         {tab === "tickets" && <ProjetoTicketsTab tickets={detail.tickets} />}
@@ -456,7 +504,11 @@ export function ProjetoDetalheView({
             : undefined;
           return (
             <Modal
-              title={`Nova tarefa — ${newTask.stageLabel}`}
+              title={
+                newTask.retestOf
+                  ? `Reteste — ${newTask.stageLabel}`
+                  : `Nova tarefa — ${newTask.stageLabel}`
+              }
               onClose={() => setNewTask(null)}
             >
               <TarefaForm
@@ -475,6 +527,8 @@ export function ProjetoDetalheView({
                 projectPlanStageId={newTask.stageId ?? undefined}
                 projectPlanStageCode={stage?.code}
                 projectPlanStageLabel={stage?.label}
+                projectPlanClientName={p.client?.companyName}
+                retestOf={newTask.retestOf}
                 isAdmin={isAdmin}
                 accent={space.accent}
                 onCancel={() => setNewTask(null)}

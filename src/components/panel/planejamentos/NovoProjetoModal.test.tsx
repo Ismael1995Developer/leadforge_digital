@@ -19,6 +19,7 @@ const OPTIONS = {
   betaReserve: { defaultMinutes: 120, presetMinutes: [60, 120, 180, 240] },
   templates: [],
   defaultTemplateId: null,
+  clients: [],
 };
 
 const TEMPLATE = {

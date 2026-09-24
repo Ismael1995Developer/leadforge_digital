@@ -5,7 +5,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import type { Task, TimeExecutor } from "@prisma/client";
+import type { Task, TimeExecutor, ProjectPlanStageCode } from "@prisma/client";
 import {
   NotFoundError,
   ForbiddenError,
@@ -25,6 +25,7 @@ import {
 } from "./types";
 import type { TaskCreateInput, TaskUpdateInput } from "./validation";
 import { addTaskRecurrence } from "./recurrence";
+import { acquireTaskStatusLock } from "./status-lock";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getSchedule } from "@/lib/usuarios/repository";
 import { hmToMinutes } from "@/lib/usuarios/schedule";
@@ -41,6 +42,13 @@ import {
   maybeAdvanceProjectPlanToReview,
   acquireProjectPlanLock,
 } from "@/lib/planejamentos/repository";
+import {
+  STAGE_VERDICT_FROZEN_MESSAGE,
+  isStageVerdictFrozen,
+  retestEligibilityError,
+  stageCompletionVerdictError,
+  validateStageOutcome,
+} from "@/lib/planejamentos/stages";
 import { requiresClientForTask, resolveEffectiveWorkContext } from "./policy";
 import { executionBlockReason } from "@/lib/tickets/triage";
 
@@ -224,6 +232,116 @@ async function attachProjectPlanStageInfo(
 }
 
 /**
+ * Resolve `projectPlanClientName` em lote (Rodada 3, §4) — o cliente do
+ * PROJETO, nunca copiado pra Task. Um hop a mais que as irmãs (Task →
+ * ProjectPlan → Client), mas ainda uma query só: `ProjectPlan.client` já é
+ * `@relation` de verdade, então o `select` aninhado resolve os dois passos
+ * de uma vez, sem N+1. Como sempre lê o ProjectPlan ao vivo, uma troca de
+ * cliente no projeto aparece pra Task no próximo read — nunca fica
+ * desatualizado por ser cópia.
+ */
+async function attachProjectPlanClientInfo(
+  tasks: TaskDTO[],
+  tenantId: string,
+  space: string,
+): Promise<TaskDTO[]> {
+  const planIds = [
+    ...new Set(tasks.map((t) => t.projectPlanId).filter(Boolean)),
+  ] as string[];
+  if (planIds.length === 0) {
+    return tasks.map((t) => ({ ...t, projectPlanClientName: null }));
+  }
+  const plans = await prisma.projectPlan.findMany({
+    where: { id: { in: planIds }, tenantId, space, deletedAt: null },
+    select: { id: true, clientId: true },
+  });
+  const planById = new Map(plans.map((p) => [p.id, p]));
+  // Segundo hop escopado por tenant/space DE NOVO (defesa em profundidade,
+  // mesmo padrão de attachProjectPlanStageInfo) — um `select` aninhado
+  // (`client: { select: {...} } }` direto no findMany acima) resolveria o
+  // nome sem essa checagem: Prisma não filtra relação to-one por
+  // tenant/space, só a entidade raiz. Sem este segundo passo, um
+  // ProjectPlan.clientId inconsistente (dado legado, edição direta no
+  // banco) vazaria o nome de um Client de outro espaço.
+  const clientIds = [
+    ...new Set(plans.map((p) => p.clientId).filter(Boolean)),
+  ] as string[];
+  const clients = clientIds.length
+    ? await prisma.client.findMany({
+        where: { id: { in: clientIds }, tenantId, space, deletedAt: null },
+        select: { id: true, companyName: true },
+      })
+    : [];
+  const clientById = new Map(clients.map((c) => [c.id, c.companyName]));
+  return tasks.map((t) => {
+    const plan = t.projectPlanId ? planById.get(t.projectPlanId) : undefined;
+    const clientName = plan?.clientId
+      ? (clientById.get(plan.clientId) ?? null)
+      : null;
+    return { ...t, projectPlanClientName: clientName };
+  });
+}
+
+/**
+ * Cadeia de reteste (Rodada 4, §9) resolvida em lote — duas consultas no
+ * máximo, nunca N+1. `activeRetestTaskId`: o reteste VIGENTE desta
+ * tentativa (mesma definição do gate: obrigatório, não cancelado, não
+ * excluído, na mesma etapa) — é o que a tela usa para "Substituído por
+ * reteste" e para esconder "Criar reteste". `retestOfTaskTitle`: título da
+ * tentativa anterior, para a navegação de volta. Tenant/espaço sempre no
+ * filtro (soft-FK não tem @relation que escope sozinha).
+ */
+async function attachRetestInfo(
+  tasks: TaskDTO[],
+  tenantId: string,
+  space: string,
+): Promise<TaskDTO[]> {
+  const stagedIds = tasks
+    .filter((t) => t.projectPlanStageId && !t.ticketId)
+    .map((t) => t.id);
+  const parentIds = [
+    ...new Set(tasks.map((t) => t.retestOfTaskId).filter(Boolean)),
+  ] as string[];
+  const [children, parents] = await Promise.all([
+    stagedIds.length
+      ? prisma.task.findMany({
+          where: {
+            retestOfTaskId: { in: stagedIds },
+            tenantId,
+            space,
+            deletedAt: null,
+            requiredForStageCompletion: true,
+            status: { not: "CANCELLED" },
+          },
+          orderBy: { createdAt: "asc" },
+          select: { id: true, retestOfTaskId: true, projectPlanStageId: true },
+        })
+      : [],
+    parentIds.length
+      ? prisma.task.findMany({
+          where: { id: { in: parentIds }, tenantId, space },
+          select: { id: true, title: true },
+        })
+      : [],
+  ]);
+  const titleById = new Map(parents.map((p) => [p.id, p.title]));
+  return tasks.map((t) => {
+    const child = children.find(
+      (c) =>
+        c.retestOfTaskId === t.id &&
+        c.projectPlanStageId === t.projectPlanStageId,
+    );
+    return {
+      ...t,
+      activeRetestTaskId: child?.id ?? null,
+      retestOfTaskTitle: t.retestOfTaskId
+        ? (titleById.get(t.retestOfTaskId) ?? null)
+        : null,
+    };
+  });
+}
+
+/**
  * Resolve `ticketCode` em lote — `Task.ticketId` é soft-FK (sem `@relation`,
  * por decisão explícita do schema, igual a `contractId`/`proposalId`), então
  * NUNCA pode vir de um `include`. Mesmo formato de `attachDealTitles`,
@@ -357,26 +475,6 @@ function resetChecklistForNextOccurrence(checklist: unknown): ChecklistItem[] {
   return (checklist as ChecklistItem[])
     .filter((item) => item && typeof item.text === "string")
     .map((item) => ({ text: item.text, done: false }));
-}
-
-/**
- * Lock consultivo do Postgres por task (Fase 9) — mesmo padrão de
- * `acquireHumanTimerLock`/`withProposalInvoiceLock` (ver lib/propostas/
- * repository.ts): `pg_advisory_xact_lock`, dura só a transação corrente.
- * Serializa a decisão "esta chamada É a transição pra concluído" entre
- * requisições concorrentes na MESMA tarefa (duplo clique, mover 2x rápido) —
- * sem isso, duas chamadas podem ler `status` ainda não-concluído ao mesmo
- * tempo, cada uma achar que É a transição, e cada uma gerar sua própria
- * próxima ocorrência (recorrência duplicada). Namespace ("task-status:")
- * evita colisão de hash com o domínio de lock de horas.
- */
-async function acquireTaskStatusLock(
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-  taskId: string,
-): Promise<void> {
-  const key = `task-status:${tenantId}:${taskId}`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
 }
 
 /**
@@ -555,11 +653,19 @@ export async function getBoard(
     space.board.columns.map((c) => [c.status, [] as TaskDTO[]]),
   ) as TaskBoard;
   // Só agrupa em colunas conhecidas do espaço (status fora do board é ignorado).
-  const enriched = await attachProjectPlanStageInfo(
-    await attachTicketCodes(
-      await attachDealTitles(
-        await attachContactNames(
-          await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
+  const enriched = await attachRetestInfo(
+    await attachProjectPlanClientInfo(
+      await attachProjectPlanStageInfo(
+        await attachTicketCodes(
+          await attachDealTitles(
+            await attachContactNames(
+              await attachRoleAndDependencyInfo(rows.map(toTaskDTO), space),
+            ),
+            tenantId,
+            space.id,
+          ),
+          tenantId,
+          space.id,
         ),
         tenantId,
         space.id,
@@ -585,11 +691,22 @@ export async function getTask(
     include: includeClient,
   });
   if (!t) return null;
-  const [enriched] = await attachProjectPlanStageInfo(
-    await attachTicketCodes(
-      await attachDealTitles(
-        await attachContactNames(
-          await attachRoleAndDependencyInfo([toTaskDTO(t)], getSpace(space)),
+  const [enriched] = await attachRetestInfo(
+    await attachProjectPlanClientInfo(
+      await attachProjectPlanStageInfo(
+        await attachTicketCodes(
+          await attachDealTitles(
+            await attachContactNames(
+              await attachRoleAndDependencyInfo(
+                [toTaskDTO(t)],
+                getSpace(space),
+              ),
+            ),
+            tenantId,
+            space,
+          ),
+          tenantId,
+          space,
         ),
         tenantId,
         space,
@@ -813,6 +930,10 @@ async function resolveProjectPlanLink(
       projectName: string;
       projectPlanStageId: string | null;
       requiredForStageCompletion: boolean;
+      /** `code` da etapa vinculada (Rodada 3) — `null` sem etapa. Só pra
+       *  quem chama validar `stageOutcome` (validateStageOutcome); nunca
+       *  gravado direto, `Task.projectPlanStageId` continua a única coluna. */
+      stageCode: ProjectPlanStageCode | null;
     }
   | undefined
 > {
@@ -841,6 +962,7 @@ async function resolveProjectPlanLink(
       "Planejamento não está em andamento — não é possível vincular uma tarefa nova a ele agora.",
     );
   }
+  let stageCode: ProjectPlanStageCode | null = null;
   if (projectPlanStageId) {
     // A etapa precisa ser DESTE projeto, no mesmo tenant/espaço: um id de
     // etapa de outro projeto somaria horas e progresso no lugar errado.
@@ -852,11 +974,12 @@ async function resolveProjectPlanLink(
         space,
         deletedAt: null,
       },
-      select: { id: true },
+      select: { id: true, code: true },
     });
     if (!stage) {
       throw new BadRequestError("Etapa inválida: não pertence a este projeto.");
     }
+    stageCode = stage.code;
   }
   return {
     projectPlanId,
@@ -865,6 +988,7 @@ async function resolveProjectPlanLink(
     // Obrigatória só existe dentro de uma etapa (C2.2).
     requiredForStageCompletion:
       Boolean(projectPlanStageId) && requiredForStageCompletion === true,
+    stageCode,
   };
 }
 
@@ -972,6 +1096,98 @@ function resolveRecurrenceAnchor(
   return { recurrenceBaseDate: shouldReanchor ? effectiveDueDate : undefined };
 }
 
+/** `code` da etapa `stageId` (tenant/espaço conferidos) — `null` sem etapa. */
+async function resolveStageCode(
+  tx: Prisma.TransactionClient,
+  stageId: string | null,
+  tenantId: string,
+  space: string,
+): Promise<ProjectPlanStageCode | null> {
+  if (!stageId) return null;
+  const stage = await tx.projectPlanStage.findFirst({
+    where: { id: stageId, tenantId, space },
+    select: { code: true },
+  });
+  return stage?.code ?? null;
+}
+
+/**
+ * Reteste explícito (Rodada 4, §7-8): valida a tentativa ORIGINAL antes de
+ * criar a nova. Roda dentro da transação de `createTask`, DEPOIS de
+ * `resolveProjectPlanLink` já ter tomado `acquireProjectPlanLock` do
+ * projeto — duas criações concorrentes do reteste da mesma tentativa ficam
+ * em fila no MESMO lock (nenhum lock paralelo), e a segunda já enxerga o
+ * reteste commitado pela primeira e é recusada.
+ *
+ * A original precisa estar no MESMO tenant, espaço, projeto e etapa; ser de
+ * QA/Beta, concluída, sem APPROVED, e não ter reteste vigente (obrigatório,
+ * não cancelado, não excluído, na mesma etapa — a mesma definição de
+ * "vigente" que `stageGateBlockers` usa).
+ */
+async function assertRetestAllowed(
+  tx: Prisma.TransactionClient,
+  input: {
+    retestOfTaskId: string;
+    projectPlanId: string | null | undefined;
+    projectPlanStageId: string | null | undefined;
+    stageCode: ProjectPlanStageCode | null;
+  },
+  tenantId: string,
+  space: ReturnType<typeof getSpace>,
+): Promise<void> {
+  if (!input.projectPlanId || !input.projectPlanStageId) {
+    throw new BadRequestError(
+      "Reteste precisa do projeto e da etapa da tentativa original.",
+    );
+  }
+  const original = await tx.task.findFirst({
+    where: {
+      id: input.retestOfTaskId,
+      tenantId,
+      space: space.id,
+      deletedAt: null,
+    },
+    select: {
+      status: true,
+      stageOutcome: true,
+      ticketId: true,
+      projectPlanId: true,
+      projectPlanStageId: true,
+    },
+  });
+  if (!original) {
+    throw new BadRequestError(
+      "Tentativa original não encontrada neste espaço.",
+    );
+  }
+  if (original.projectPlanId !== input.projectPlanId) {
+    throw new BadRequestError("A tentativa original é de outro projeto.");
+  }
+  if (original.projectPlanStageId !== input.projectPlanStageId) {
+    throw new BadRequestError("O reteste precisa ficar na mesma etapa.");
+  }
+  const activeRetest = await tx.task.findFirst({
+    where: {
+      retestOfTaskId: input.retestOfTaskId,
+      tenantId,
+      space: space.id,
+      projectPlanStageId: input.projectPlanStageId,
+      deletedAt: null,
+      requiredForStageCompletion: true,
+      status: { not: "CANCELLED" },
+    },
+    select: { id: true },
+  });
+  const erro = retestEligibilityError({
+    stageCode: input.stageCode,
+    isDone: space.board.doneStatuses.includes(original.status),
+    stageOutcome: original.stageOutcome,
+    ticketId: original.ticketId,
+    hasActiveRetest: Boolean(activeRetest),
+  });
+  if (erro) throw new ConflictError(erro);
+}
+
 export async function createTask(
   input: TaskCreateInput &
     Partial<
@@ -1029,7 +1245,7 @@ export async function createTask(
   // que expõe projectPlanId a um valor vindo do client — por isso a mesma
   // validação roda sempre aqui, único lugar que cria Task.
   const t = await prisma.$transaction(async (tx) => {
-    const projectPlanLink = await resolveProjectPlanLink(
+    const resolvedLink = await resolveProjectPlanLink(
       tx,
       input.projectPlanId,
       tenantId,
@@ -1037,6 +1253,44 @@ export async function createTask(
       input.projectPlanStageId,
       input.requiredForStageCompletion,
     );
+    // `stageCode` é só pra validar `stageOutcome` abaixo — não é coluna de
+    // Task, nunca pode ir dentro do spread que vira `data` do create.
+    const { stageCode, ...projectPlanLink } = resolvedLink ?? {
+      stageCode: null,
+    };
+    if (input.stageOutcome !== undefined) {
+      const erro = validateStageOutcome(stageCode, input.stageOutcome);
+      if (erro) throw new BadRequestError(erro);
+    }
+    // Rodada 4, §7: reteste nasce obrigatório e sem veredito — nunca herda
+    // o resultado da tentativa anterior, nem aceita um vindo do body.
+    const isRetest = Boolean(input.retestOfTaskId);
+    if (input.retestOfTaskId) {
+      await assertRetestAllowed(
+        tx,
+        {
+          retestOfTaskId: input.retestOfTaskId,
+          projectPlanId: input.projectPlanId,
+          projectPlanStageId: input.projectPlanStageId,
+          stageCode,
+        },
+        tenantId,
+        space,
+      );
+    }
+    const retestOverride = isRetest
+      ? { requiredForStageCompletion: true, stageOutcome: "PENDING" as const }
+      : {};
+    // Rodada 4, §5: nascer já concluída também é concluir — Task
+    // obrigatória de QA/Beta precisa do veredito no mesmo create.
+    if (space.board.doneStatuses.includes(status)) {
+      const erro = stageCompletionVerdictError(
+        stageCode,
+        isRetest || Boolean(resolvedLink?.requiredForStageCompletion),
+        isRetest ? "PENDING" : input.stageOutcome,
+      );
+      if (erro) throw new BadRequestError(erro);
+    }
     // Nova tarefa entra no fim da coluna (dentro do espaço).
     const count = await tx.task.count({
       where: { tenantId, space: space.id, status, deletedAt: null },
@@ -1066,7 +1320,8 @@ export async function createTask(
         // Por último: sobrescreve qualquer projectPlanId/projectName vindos
         // do spread acima com os valores DERIVADOS/validados — nunca o
         // projectName que o client possa ter enviado no mesmo body.
-        ...(projectPlanLink ?? {}),
+        ...projectPlanLink,
+        ...retestOverride,
       },
       include: includeClient,
     });
@@ -1113,6 +1368,19 @@ export async function updateTask(
   if (input.assigneeId !== undefined) {
     await assertAssigneeInSpace(input.assigneeId, space.id);
   }
+  // `existing.projectPlanStageCode` (Rodada 2) é seguro de usar aqui sem
+  // relê-lo sob lock: `updateTask` nunca muda `projectPlanStageId` (fora do
+  // schema de update — ver comentário em updateTaskSchema/lib/tarefas/
+  // validation.ts), e o único outro caminho que muda essa coluna
+  // (classifyProjectTask, lib/planejamentos/repository.ts) já zera
+  // stageOutcome sozinho quando reclassifica pra etapa incompatível.
+  if (input.stageOutcome !== undefined) {
+    const erro = validateStageOutcome(
+      existing.projectPlanStageCode ?? null,
+      input.stageOutcome,
+    );
+    if (erro) throw new BadRequestError(erro);
+  }
 
   const { recurrenceBaseDate } = resolveRecurrenceAnchor(
     {
@@ -1153,7 +1421,13 @@ export async function updateTask(
     // concorrentes (duplo clique, mover 2x rápido, ou duas edições
     // distintas quase simultâneas) podem ler o estado ainda desatualizado
     // ao mesmo tempo. Ver acquireTaskStatusLock.
-    const lockNeeded = statusChanging || isMyFamily || requiresInvariantLock;
+    // Rodada 4: Task de etapa com veredito (QA/Beta) sempre relê sob lock —
+    // a imutabilidade do veredito concluído precisa do estado ATUAL.
+    const lockNeeded =
+      statusChanging ||
+      isMyFamily ||
+      requiresInvariantLock ||
+      Boolean(existing.projectPlanId);
     if (lockNeeded) await acquireTaskStatusLock(tx, tenantId, id);
     // Sob lock, relê o estado ATUAL completo (não o de `existing`, lido
     // antes da transação — pode já estar obsoleto) — inclui todos os
@@ -1170,6 +1444,9 @@ export async function updateTask(
             contractId: true,
             proposalId: true,
             workContext: true,
+            projectPlanStageId: true,
+            requiredForStageCompletion: true,
+            stageOutcome: true,
           },
         })
       : {
@@ -1180,6 +1457,9 @@ export async function updateTask(
           contractId: existing.contractId,
           proposalId: existing.proposalId,
           workContext: existing.workContext,
+          projectPlanStageId: existing.projectPlanStageId,
+          requiredForStageCompletion: existing.requiredForStageCompletion,
+          stageOutcome: existing.stageOutcome,
         };
 
     // Task concluída no MyFamily é somente leitura: nenhum update normal
@@ -1190,6 +1470,56 @@ export async function updateTask(
       throw new ConflictError(
         "Tarefa concluída é somente leitura — crie uma nova tarefa para trabalho adicional.",
       );
+    }
+
+    // Rodada 4, §5-6 — veredito de QA/Beta, em QUALQUER Space.
+    const currentStageCode =
+      current.projectPlanStageId === existing.projectPlanStageId
+        ? (existing.projectPlanStageCode ?? null)
+        : await resolveStageCode(
+            tx,
+            current.projectPlanStageId,
+            tenantId,
+            space.id,
+          );
+    const wasDone = space.board.doneStatuses.includes(current.status);
+    // A classificação pode ter mudado enquanto aguardávamos o lock.
+    if (input.stageOutcome !== undefined) {
+      const erro = validateStageOutcome(currentStageCode, input.stageOutcome);
+      if (erro) throw new BadRequestError(erro);
+    }
+    const willBeDone =
+      input.status !== undefined
+        ? space.board.doneStatuses.includes(input.status)
+        : wasDone;
+    const frozen = isStageVerdictFrozen({
+      stageCode: currentStageCode,
+      isDone: wasDone,
+      stageOutcome: current.stageOutcome,
+      required: current.requiredForStageCompletion,
+    });
+    if (frozen) {
+      // Evidência histórica: nem reabrir (o que liberaria reescrever o
+      // veredito), nem trocar o veredito. Reenviar o MESMO valor (o form
+      // reenvia tudo) passa; `null` e PENDING são o mesmo "sem resultado".
+      const sameOutcome =
+        input.stageOutcome === undefined ||
+        (input.stageOutcome ?? "PENDING") ===
+          (current.stageOutcome ?? "PENDING");
+      if (!willBeDone || !sameOutcome) {
+        throw new ConflictError(STAGE_VERDICT_FROZEN_MESSAGE);
+      }
+    } else if (willBeDone && !wasDone) {
+      // Concluir + veredito no MESMO update: vale o veredito enviado junto
+      // com o status, senão o já gravado.
+      const erro = stageCompletionVerdictError(
+        currentStageCode,
+        current.requiredForStageCompletion,
+        input.stageOutcome !== undefined
+          ? input.stageOutcome
+          : current.stageOutcome,
+      );
+      if (erro) throw new BadRequestError(erro);
     }
 
     // Sair da coluna inicial é o gesto que significa "comecei". Enquanto o
@@ -1294,6 +1624,8 @@ export async function updateTask(
         // INTERNAL/COMMERCIAL, mesmo se este PATCH nem tocou em
         // `workContext`/`clientId`.
         workContext: effectiveWorkContext,
+        // Veredito congelado nunca é regravado (nem null → PENDING).
+        ...(frozen ? { stageOutcome: current.stageOutcome } : {}),
         ...(completedAt !== undefined ? { completedAt } : {}),
         ...(startedAt !== undefined ? { startedAt } : {}),
         ...(recurrenceBaseDate !== undefined ? { recurrenceBaseDate } : {}),
@@ -1366,14 +1698,27 @@ export async function moveTask(
     ordered.splice(idx, 0, id);
 
     // Mesma proteção de updateTask (Fase 9) — ver acquireTaskStatusLock.
-    const lockNeeded = statusChanging || isMyFamily;
+    const lockNeeded =
+      statusChanging || isMyFamily || Boolean(moved.projectPlanId);
     if (lockNeeded) await acquireTaskStatusLock(tx, tenantId, id);
     const current = lockNeeded
       ? await tx.task.findUniqueOrThrow({
           where: { id },
-          select: { status: true, startedAt: true },
+          select: {
+            status: true,
+            startedAt: true,
+            projectPlanStageId: true,
+            requiredForStageCompletion: true,
+            stageOutcome: true,
+          },
         })
-      : { status: moved.status, startedAt: moved.startedAt };
+      : {
+          status: moved.status,
+          startedAt: moved.startedAt,
+          projectPlanStageId: moved.projectPlanStageId,
+          requiredForStageCompletion: moved.requiredForStageCompletion,
+          stageOutcome: moved.stageOutcome,
+        };
 
     // Mesma regra de somente-leitura de updateTask — inclusive um drag que
     // só reordenaria dentro da própria coluna concluída é rejeitado (a
@@ -1382,6 +1727,39 @@ export async function moveTask(
       throw new ConflictError(
         "Tarefa concluída é somente leitura — crie uma nova tarefa para trabalho adicional.",
       );
+    }
+
+    // Rodada 4, §5-6 — mesmas regras de updateTask. O arraste só muda
+    // status: concluir exige o veredito JÁ gravado (o form conclui com o
+    // veredito junto); reabrir uma QA/Beta de veredito congelado, nunca.
+    if (status !== current.status) {
+      const stageCode = await resolveStageCode(
+        tx,
+        current.projectPlanStageId,
+        tenantId,
+        space.id,
+      );
+      const wasDone = space.board.doneStatuses.includes(current.status);
+      const willBeDone = space.board.doneStatuses.includes(status);
+      if (
+        !willBeDone &&
+        isStageVerdictFrozen({
+          stageCode,
+          isDone: wasDone,
+          stageOutcome: current.stageOutcome,
+          required: current.requiredForStageCompletion,
+        })
+      ) {
+        throw new ConflictError(STAGE_VERDICT_FROZEN_MESSAGE);
+      }
+      if (willBeDone && !wasDone) {
+        const erro = stageCompletionVerdictError(
+          stageCode,
+          current.requiredForStageCompletion,
+          current.stageOutcome,
+        );
+        if (erro) throw new BadRequestError(erro);
+      }
     }
 
     // Arrastar o card para fora da coluna inicial é "comecei" — mesma

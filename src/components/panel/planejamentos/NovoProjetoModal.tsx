@@ -90,6 +90,8 @@ export function NovoProjetoModal({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [name, setName] = useState(initial?.name ?? "");
+  // Cliente opcional (Rodada 3) — "" = projeto interno, sem cliente.
+  const [clientId, setClientId] = useState("");
   const [objective, setObjective] = useState(initial?.objective ?? "");
   const [complexity, setComplexity] = useState<ProjectComplexity | "">("");
   const [startDate, setStartDate] = useState(() =>
@@ -215,6 +217,7 @@ export function NovoProjetoModal({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
+          clientId: clientId || undefined,
           objective: objective.trim() || undefined,
           complexity: complexity || undefined,
           startDate,
@@ -314,6 +317,25 @@ export function NovoProjetoModal({
               onChange={(e) => setName(e.target.value)}
               placeholder="Ex.: Integração B2B/B2C"
             />
+          </div>
+
+          <div>
+            <label htmlFor="novo-projeto-cliente" className={labelCls}>
+              Cliente
+            </label>
+            <select
+              id="novo-projeto-cliente"
+              className={inputCls}
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+            >
+              <option value="">Projeto interno (sem cliente)</option>
+              {options.clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.companyName}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>

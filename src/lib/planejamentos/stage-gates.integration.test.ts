@@ -21,7 +21,7 @@ import { prisma } from "@/lib/prisma";
 import { getSpace } from "@/lib/spaces/config";
 import * as spacesServer from "@/lib/spaces/server";
 import { BadRequestError, ConflictError, NotFoundError } from "@/lib/api";
-import { createTask } from "@/lib/tarefas/repository";
+import { createTask, updateTask } from "@/lib/tarefas/repository";
 import { getProjectOperationalSummary } from "./operational-summary";
 import {
   classifyProjectTask,
@@ -130,6 +130,72 @@ afterEach(async () => {
 });
 
 describe("gate de avanço", () => {
+  it.each(["QA", "BETA"] as const)(
+    "%s: resumo e avanço usam a mesma ponta do reteste",
+    async (code) => {
+      const plan = await novoProjeto();
+      await avancarAte(plan.id, code === "QA" ? "DEVELOPMENT" : "QA");
+      const stage = await etapa(plan.id, code);
+      const original = await createTask({
+        title: "Critério original",
+        projectPlanId: plan.id,
+        projectPlanStageId: stage.id,
+        requiredForStageCompletion: true,
+      });
+      taskIds.push(original.id);
+      await updateTask(original.id, {
+        status: "DONE",
+        stageOutcome: code === "QA" ? "REJECTED" : "CHANGES_REQUESTED",
+      });
+      const checkGate = async (
+        title: string,
+        reason: "rejected" | "changesRequested" | "open",
+      ) => {
+        const error = await completeProjectPlanStage(
+          plan.id,
+          code,
+          ACTOR,
+        ).catch((e) => e);
+        expect(error).toBeInstanceOf(StageGateBlockedError);
+        expect(error.remainingRequiredTasks).toMatchObject({
+          count: 1,
+          titles: [title],
+          stageCode: code,
+          breakdown: { [reason]: 1 },
+        });
+        const summary = await getProjectOperationalSummary({
+          projectPlanId: plan.id,
+          tenantId: TENANT_ID,
+          space: SPACE,
+        });
+        expect(summary!.card.stageGate?.remaining).toEqual(
+          error.remainingRequiredTasks,
+        );
+      };
+      await checkGate(
+        original.title,
+        code === "QA" ? "rejected" : "changesRequested",
+      );
+      const retest = await createTask({
+        title: "Reteste do critério",
+        projectPlanId: plan.id,
+        projectPlanStageId: stage.id,
+        retestOfTaskId: original.id,
+      });
+      taskIds.push(retest.id);
+      await checkGate(retest.title, "open");
+      await updateTask(retest.id, { status: "DONE", stageOutcome: "APPROVED" });
+      const summary = await getProjectOperationalSummary({
+        projectPlanId: plan.id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+      });
+      expect(summary!.card.stageGate?.requiredOpen).toBe(0);
+      await completeProjectPlanStage(plan.id, code, ACTOR);
+      expect((await etapa(plan.id, code)).status).toBe("DONE");
+    },
+  );
+
   it("bloqueia com obrigatória pendente e devolve contagem e títulos", async () => {
     const plan = await novoProjeto();
     await tarefa(plan.id, { stage: "BACKLOG", title: "Validar API" });
@@ -224,6 +290,9 @@ describe("gate de avanço", () => {
       requiredTotal: 3,
       requiredDone: 1,
       requiredOpen: 1,
+      // Rodada 4: o que trava, pela MESMA função do backend (sem detalhe
+      // por motivo fora de QA/Beta).
+      remaining: { count: 1, titles: [expect.any(String)] },
     });
   });
 });
@@ -460,6 +529,9 @@ describe("classificação manual de tarefa", () => {
     ).resolves.toEqual({
       projectPlanStageId: backlog.id,
       requiredForStageCompletion: true,
+      // Rodada 3: reset ao mudar de "sem etapa" pra "Backlog" — não havia
+      // veredito antes (Task nasceu sem etapa), então continua null.
+      stageOutcome: null,
     });
     await expect(
       completeProjectPlanStage(plan.id, "BACKLOG", ACTOR),
@@ -479,6 +551,9 @@ describe("classificação manual de tarefa", () => {
     ).resolves.toEqual({
       projectPlanStageId: null,
       requiredForStageCompletion: false,
+      // Rodada 3: tarefa nasceu em BACKLOG sem veredito (BACKLOG não aceita
+      // stageOutcome) — sair da etapa não tinha o que resetar.
+      stageOutcome: null,
     });
   });
 

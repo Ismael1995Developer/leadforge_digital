@@ -16,6 +16,7 @@ import { stripTicketTaskPrefix } from "@/lib/tickets/task-title";
 import {
   PRIORITY_LABELS,
   TASK_CATEGORY_LABELS,
+  TASK_STAGE_OUTCOME_LABELS,
   type Priority,
   type TaskDTO,
 } from "@/lib/tarefas/types";
@@ -27,6 +28,7 @@ import {
   isTaskOverdue,
 } from "@/lib/tarefas/board-filters";
 import { EXECUTOR_META } from "./executors";
+import { TASK_STAGE_OUTCOME_META } from "./stage-outcome";
 import type { SpaceId } from "@/lib/spaces/config";
 import { PROJECT_PLAN_STAGE_VISUAL } from "@/lib/planejamentos/stages";
 
@@ -158,7 +160,9 @@ export function TarefaCard({
 
       {(task.category ||
         (task.projectName && spaceId !== "myfamily") ||
-        (stageVisual && task.projectPlanStageLabel)) && (
+        (stageVisual && task.projectPlanStageLabel) ||
+        task.stageOutcome ||
+        task.activeRetestTaskId) && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-navy-100/50">
           {task.category && (
             <span className="rounded-full bg-white/5 px-2 py-0.5">
@@ -180,6 +184,31 @@ export function TarefaCard({
               className={`rounded-full px-2 py-0.5 font-medium ${stageVisual.badgeClassName}`}
             >
               {task.projectPlanStageLabel}
+            </span>
+          )}
+          {/* Chip do veredito estruturado (Rodada 3, §10) — só QA/Beta têm
+              `stageOutcome` não-nulo (validado no backend). Não substitui o
+              badge da fase acima: os dois convivem, um diz A FASE, o outro
+              diz O RESULTADO dela. Cor nunca é a única informação — o texto
+              (label) sempre acompanha. */}
+          {task.stageOutcome && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${TASK_STAGE_OUTCOME_META[task.stageOutcome].chip}`}
+            >
+              {(() => {
+                const Icon = TASK_STAGE_OUTCOME_META[task.stageOutcome].icon;
+                return <Icon className="h-3 w-3" aria-hidden />;
+              })()}
+              {TASK_STAGE_OUTCOME_LABELS[task.stageOutcome]}
+            </span>
+          )}
+          {/* Rodada 4, §9: tentativa com reteste vigente continua visível
+              como evidência — só avisa que não representa mais o critério. */}
+          {task.activeRetestTaskId && (
+            <span className="rounded-full bg-white/5 px-2 py-0.5 text-navy-100/60">
+              {task.projectPlanStageCode === "BETA"
+                ? "Nova homologação criada"
+                : "Substituído por reteste"}
             </span>
           )}
         </div>

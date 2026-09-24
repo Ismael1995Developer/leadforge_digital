@@ -17,6 +17,7 @@ import type {
   ProjectPlanStageCode,
   ProjectPlanStageStatus,
   ProjectPlanStatus,
+  TaskStageOutcome,
   TaskStatus,
   TicketBillingKind,
   TicketStatus,
@@ -30,6 +31,7 @@ import {
   currentStage,
   STAGE_ORDER,
   warrantyWindow,
+  type RemainingRequiredTasks,
   type StageSnapshot,
 } from "./stage-flow";
 
@@ -354,6 +356,9 @@ export interface ProjectStageGateDTO {
   requiredDone: number;
   /** > 0 = avanço bloqueado no backend. */
   requiredOpen: number;
+  /** O que trava, com títulos e detalhe de QA/Beta (Rodada 4) — saída de
+   *  `summarizeStageGate`, a MESMA que o backend devolve ao recusar. */
+  remaining?: RemainingRequiredTasks;
 }
 
 export interface ProjectProgressDTO {
@@ -401,6 +406,8 @@ export interface ProjectCardDTO {
   id: string;
   name: string;
   objective: string | null;
+  /** Cliente do projeto (Rodada 3) — `null` = projeto interno, sem cliente. */
+  client: { id: string; companyName: string } | null;
   origin: ProjectPlanOrigin;
   planStatus: ProjectPlanStatus;
   complexity: ProjectComplexity | null;
@@ -434,6 +441,12 @@ export interface ProjectTaskRowDTO {
   projectPlanStageId: string | null;
   /** Bloqueia a conclusão da etapa enquanto aberta (C2.2). */
   requiredForStageCompletion: boolean;
+  /** Veredito de QA/Beta (Rodada 3) — `null` fora dessas etapas. */
+  stageOutcome: TaskStageOutcome | null;
+  /** Tentativa anterior quando esta Task é um reteste (Rodada 4). */
+  retestOfTaskId: string | null;
+  /** Reteste VIGENTE desta tentativa — presente = substituída no gate. */
+  activeRetestTaskId: string | null;
 }
 
 export interface ProjectStageTransitionRowDTO {
@@ -513,6 +526,10 @@ export interface ProjectCreateOptionsDTO {
   templates: ProjectTemplateDTO[];
   /** Pré-selecionado: o padrão, ou o único ativo. */
   defaultTemplateId: string | null;
+  /** Clientes DESTE tenant/espaço (Rodada 3) — select opcional de "Novo
+   *  projeto". Lista vazia = espaço sem cliente cadastrado; projeto interno
+   *  continua uma opção válida. */
+  clients: { id: string; companyName: string }[];
 }
 
 /** Reunião que pode ser vinculada ao projeto (sem projeto, não cancelada). */

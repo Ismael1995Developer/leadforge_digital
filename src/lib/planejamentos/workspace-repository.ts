@@ -19,7 +19,11 @@ import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getPricingSettings } from "@/lib/precifica/repository";
 import { listProjectTemplates } from "./templates-repository";
 import type { ProjectPlanDTO } from "@/lib/reunioes/types";
-import { createProjectPlan, listProjectStageTransitions } from "./repository";
+import {
+  createProjectPlan,
+  listProjectStageTransitions,
+  assertClientBelongsToSpace,
+} from "./repository";
 import { getProjectOperationalSummaries } from "./operational-summary";
 import { currentStage } from "./stage-flow";
 import { preselectedTemplateId } from "./templates";
@@ -145,6 +149,8 @@ export async function getProjectWorkspaceDetail(
         dueDate: true,
         projectPlanStageId: true,
         requiredForStageCompletion: true,
+        stageOutcome: true,
+        retestOfTaskId: true,
         assignee: { select: { name: true } },
       },
     }),
@@ -184,6 +190,23 @@ export async function getProjectWorkspaceDetail(
       space: space.id,
     }),
   ]);
+
+  // Reteste vigente de cada tentativa (Rodada 4) — mesma definição do gate
+  // (`stageGateBlockers`): obrigatório, não cancelado, na mesma etapa. A
+  // lista acima já é a das planejadas não excluídas do projeto.
+  const activeRetestOf = new Map<string, string>();
+  for (const t of tasks) {
+    if (
+      t.retestOfTaskId &&
+      t.requiredForStageCompletion &&
+      t.status !== "CANCELLED"
+    ) {
+      const parent = tasks.find((p) => p.id === t.retestOfTaskId);
+      if (parent && parent.projectPlanStageId === t.projectPlanStageId) {
+        activeRetestOf.set(t.retestOfTaskId, t.id);
+      }
+    }
+  }
 
   const ticketTaskIds = tickets
     .map((t) => t.taskId)
@@ -236,6 +259,9 @@ export async function getProjectWorkspaceDetail(
       dueDate: t.dueDate ? t.dueDate.toISOString().slice(0, 10) : null,
       projectPlanStageId: t.projectPlanStageId,
       requiredForStageCompletion: t.requiredForStageCompletion,
+      stageOutcome: t.stageOutcome,
+      retestOfTaskId: t.retestOfTaskId,
+      activeRetestTaskId: activeRetestOf.get(t.id) ?? null,
     })),
     tickets: ticketRows,
     meetings: meetings.map((m) => ({
@@ -253,8 +279,16 @@ export async function getProjectWorkspaceDetail(
 /** Presets e limites do formulário — sempre da configuração do espaço. */
 export async function getProjectCreateOptions(): Promise<ProjectCreateOptionsDTO> {
   const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
   const settings = await getPricingSettings(space.id);
   const templates = await listProjectTemplates({ onlyActive: true });
+  // Clientes DESTE tenant/espaço, pro select opcional de "Novo projeto"
+  // (Rodada 3) — mesmo filtro de `assertClientBelongsToSpace`.
+  const clients = await prisma.client.findMany({
+    where: { tenantId, space: space.id, deletedAt: null },
+    select: { id: true, companyName: true },
+    orderBy: { companyName: "asc" },
+  });
   return {
     planning: {
       defaultMinutes: settings.planningDefaultMinutes,
@@ -268,6 +302,7 @@ export async function getProjectCreateOptions(): Promise<ProjectCreateOptionsDTO
     taskEstimateMaxMinutes: settings.taskEstimateMaxMinutes,
     templates,
     defaultTemplateId: preselectedTemplateId(templates),
+    clients,
   };
 }
 
@@ -327,10 +362,14 @@ export async function createProjectFromWorkspace(
     origin = "TICKET";
   }
 
+  // Rodada 3: cliente opcional, precisa ser DESTE tenant/espaço.
+  await assertClientBelongsToSpace(input.clientId, tenantId, space.id);
+
   try {
     return await createProjectPlan(
       {
         name: input.name,
+        clientId: input.clientId ?? null,
         objective: input.objective ?? null,
         complexity: input.complexity ?? null,
         startDate: new Date(`${input.startDate}T00:00:00.000Z`),
@@ -371,6 +410,51 @@ async function requireProjectInSpace(
     select: { id: true },
   });
   if (!plan) throw new NotFoundError("Projeto não encontrado");
+}
+
+/**
+ * Troca (ou remove) o cliente do projeto (Rodada 3, §3) — `clientId: null`
+ * é "virar projeto interno", tão válido quanto vincular um cliente de
+ * verdade. Mesmo formato de `setProjectTicketPortalVisibility`: ação
+ * narrow, um campo só, sem editor geral de projeto (que não existe hoje).
+ *
+ * Task vinculada NUNCA copia este valor — ela busca o cliente ao vivo pelo
+ * projeto (`attachProjectPlanClientInfo`, lib/tarefas/repository.ts), então
+ * o próximo read de qualquer Task deste projeto já reflete a troca sozinho.
+ */
+export async function updateProjectPlanClient(
+  projectPlanId: string,
+  clientId: string | null,
+  actorId?: string,
+): Promise<{ id: string; companyName: string } | null> {
+  const space = await requireProjectWorkspaceSpace();
+  const tenantId = await getCurrentTenantId();
+  await requireProjectInSpace(projectPlanId, tenantId, space.id);
+  await assertClientBelongsToSpace(clientId, tenantId, space.id);
+
+  await prisma.projectPlan.update({
+    where: { id: projectPlanId },
+    data: { clientId },
+  });
+
+  await logInfo({
+    scope: "planejamentos",
+    action: "project-plan-client-changed",
+    message: clientId
+      ? "Cliente do projeto alterado."
+      : "Projeto marcado como interno (sem cliente).",
+    tenantId,
+    space: space.id,
+    userId: actorId,
+    metadata: { projectPlanId, clientId },
+  });
+
+  if (!clientId) return null;
+  const client = await prisma.client.findFirst({
+    where: { id: clientId, tenantId, space: space.id, deletedAt: null },
+    select: { id: true, companyName: true },
+  });
+  return client;
 }
 
 /**

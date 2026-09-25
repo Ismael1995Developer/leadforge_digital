@@ -95,6 +95,10 @@ export type CommercialEventType =
   | "contract.client_activated"
   | "contract.cancelled"
   | "contract.expired"
+  // Cliente — 1ª ativação comercial (boas-vindas). Sem migration: type string.
+  | "client.welcome_sent"
+  | "client.welcome_skipped"
+  | "client.welcome_failed"
   // Cobrança
   | "billing.released"
   | "billing.blocked"

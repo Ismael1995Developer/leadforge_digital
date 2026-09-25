@@ -69,9 +69,32 @@ export const TICKET_OPENED_VARIABLES = TICKET_OPENED_VARIABLE_DEFS.map(
 export const BILLING_CHARGE_ISSUED_VARIABLES =
   BILLING_CHARGE_ISSUED_VARIABLE_DEFS.map((d) => d.key);
 
+/**
+ * Variáveis de `client.welcome` — só campos do cadastro/branding reais.
+ * Sem panelUrl: não há destino público único apropriado nesta etapa.
+ */
+export const CLIENT_WELCOME_VARIABLE_DEFS: readonly TemplateVariableDef[] = [
+  {
+    key: "client.companyName",
+    type: "TEXT",
+    label: "Nome / razão social do Client",
+  },
+  {
+    key: "client.contactName",
+    type: "TEXT",
+    label: "Nome do contato",
+  },
+  { key: "brand.name", type: "TEXT", label: "Nome da marca (Space)" },
+] as const;
+
+export const CLIENT_WELCOME_VARIABLES = CLIENT_WELCOME_VARIABLE_DEFS.map(
+  (d) => d.key,
+);
+
 const DEFS: Partial<Record<EmailEventKey, readonly TemplateVariableDef[]>> = {
   "ticket.opened": TICKET_OPENED_VARIABLE_DEFS,
   "billing.charge_issued": BILLING_CHARGE_ISSUED_VARIABLE_DEFS,
+  "client.welcome": CLIENT_WELCOME_VARIABLE_DEFS,
 };
 
 const PLACEHOLDER_RE = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;

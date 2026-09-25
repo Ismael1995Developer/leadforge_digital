@@ -36,6 +36,7 @@ import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
 import { getClient } from "@/lib/clientes/repository";
 import type { ClientDTO } from "@/lib/clientes/types";
 import { ensureKickoffTask } from "@/lib/clientes/kickoff";
+import { ensureClientWelcomeEmail } from "@/lib/clientes/welcome";
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { buildContractContent } from "./template";
 import { renderTemplate } from "./template-render";
@@ -1387,9 +1388,18 @@ export async function promoteClientOnContractSignature(
           metadata: { clientId: contract.clientId, contractId: contract.id },
         });
       } catch {
-        // logCritical nunca pode propagar — a ativação já aconteceu.
+        // logCritical nunca propaga.
       }
     }
+
+    // Boas-vindas (Etapa 11B): best-effort após ativação real — nunca desfaz ACTIVE.
+    await ensureClientWelcomeEmail({
+      tenantId: contract.tenantId,
+      space,
+      clientId: contract.clientId,
+      contractId: contract.id,
+      proposalId: contract.proposalId,
+    });
   }
 }
 

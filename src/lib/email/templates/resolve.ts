@@ -11,6 +11,7 @@
 import { isEmailEventKey, type EmailEventKey } from "@/lib/email/events";
 import { BadRequestError } from "@/lib/api";
 import { buildBillingChargeIssuedPreview } from "@/lib/email/preview-billing-charge-issued";
+import { buildClientWelcomePreview } from "@/lib/email/preview-client-welcome";
 import { logWarn } from "@/lib/observability/logger";
 import {
   listAllowedTemplateVariables,
@@ -93,6 +94,16 @@ async function renderSystemPreview(
       brandName = undefined;
     }
     const rendered = buildBillingChargeIssuedPreview(brandName);
+    return { subject: rendered.subject, html: rendered.html };
+  }
+  if (eventKey === "client.welcome") {
+    let brandName: string | undefined;
+    try {
+      brandName = getSpace(space).name;
+    } catch {
+      brandName = undefined;
+    }
+    const rendered = buildClientWelcomePreview(brandName);
     return { subject: rendered.subject, html: rendered.html };
   }
   throw new BadRequestError(

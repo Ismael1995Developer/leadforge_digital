@@ -32,6 +32,8 @@ export const EMAIL_EVENT_KEYS = [
   "contract.sent",
   "billing.charge_issued",
   "crm.deal_manual",
+  /** Cliente — 1ª ativação comercial (LEAD|NEGOTIATION → ACTIVE). */
+  "client.welcome",
 ] as const;
 
 export type EmailEventKey = (typeof EMAIL_EVENT_KEYS)[number];
@@ -46,7 +48,8 @@ export type EmailEventModule =
   | "propostas"
   | "contratos"
   | "cobranca"
-  | "crm";
+  | "crm"
+  | "clientes";
 
 export interface EmailEventMeta {
   status: EmailEventStatus;
@@ -71,7 +74,7 @@ export interface EmailEventMeta {
   ccClass: EmailCcClass;
   /** Motivo quando `ccClass === "NO_CC"` e AVAILABLE. */
   ccBlockedNote?: string;
-  /** Preview/template liberados: ticket.opened + billing.charge_issued (Etapa 10). */
+  /** Preview/template liberados: ticket.opened + billing + client.welcome. */
   previewSupported?: boolean;
 }
 
@@ -300,6 +303,21 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     replyToDescription: "Caixa EMAIL_FROM (legado — sem Reply-To explícito)",
     defaultSenderProfile: "CONTACT",
     ccClass: "SAFE_CC",
+  },
+  "client.welcome": {
+    status: "AVAILABLE",
+    module: "clientes",
+    group: "Cliente / Onboarding",
+    label: "Boas-vindas (ativação)",
+    description:
+      "E-mail de boas-vindas na primeira transição comercial LEAD/NEGOTIATION → ACTIVE. Não dispara em create/import/identity/onboarding.",
+    toRole: "cliente",
+    toDescription: "E-mail atual cadastrado do Client (Client.email)",
+    replyToDescription:
+      "Caixa humana CONTACT (Reply-To = From do perfil Contato)",
+    defaultSenderProfile: "CONTACT",
+    ccClass: "SAFE_CC",
+    previewSupported: true,
   },
 };
 

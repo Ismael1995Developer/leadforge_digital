@@ -1,5 +1,6 @@
 /**
- * Renderização para ENVIO REAL — ticket.opened (9B/9C) + billing.charge_issued (10).
+ * Renderização para ENVIO REAL — ticket.opened (9B/9C) + billing.charge_issued (10)
+ * + client.welcome (11B).
  *
  * Feature flag desligada → CODE_RENDERER, sem consulta a SpaceEmailTemplateOverride.
  * Feature ligada + override válido → STRING_TEMPLATE + wrap institucional.
@@ -12,11 +13,16 @@ import type { Ticket } from "@prisma/client";
 import type { TicketFormConfig } from "@/lib/tickets/form-config";
 import { renderTeamEmail, teamSubject } from "@/lib/tickets/email";
 import { chargeEmail, type ChargeEmailParams } from "@/lib/cobranca/emails";
+import {
+  welcomeEmail,
+  type WelcomeEmailParams,
+} from "@/lib/clientes/welcome-email";
 import { logWarn } from "@/lib/observability/logger";
 import { isEmailTemplateOverridesEnabled } from "@/lib/email/template-overrides-flag";
 import type { EmailTemplateMode, EmailTemplateSource } from "./resolve";
 import {
   renderBillingChargeIssuedStringTemplate,
+  renderClientWelcomeStringTemplate,
   renderTicketOpenedStringTemplate,
 } from "./render-override";
 import { lookupSpaceEmailTemplateOverride } from "./space-template-override";
@@ -36,6 +42,7 @@ export interface TicketOpenedDispatchRender {
 }
 
 export type BillingChargeIssuedDispatchRender = TicketOpenedDispatchRender;
+export type ClientWelcomeDispatchRender = TicketOpenedDispatchRender;
 
 function codeRenderer(
   ticket: Ticket,
@@ -68,10 +75,25 @@ function billingCodeRenderer(
   };
 }
 
+function welcomeCodeRenderer(
+  welcome: WelcomeEmailParams,
+  fallbackReason?: TemplateFallbackReason,
+): ClientWelcomeDispatchRender {
+  const rendered = welcomeEmail(welcome);
+  return {
+    source: "SYSTEM",
+    templateSource: "SYSTEM",
+    mode: "CODE_RENDERER",
+    subject: rendered.subject,
+    html: rendered.html,
+    ...(fallbackReason ? { fallbackReason } : {}),
+  };
+}
+
 function warnFallback(input: {
   tenantId: string;
   space: string;
-  eventKey: "ticket.opened" | "billing.charge_issued";
+  eventKey: "ticket.opened" | "billing.charge_issued" | "client.welcome";
   reason: TemplateFallbackReason;
   err?: unknown;
 }): void {
@@ -243,6 +265,83 @@ export async function renderBillingChargeIssuedForDispatch(input: {
       tenantId: input.tenantId,
       space: input.space,
       eventKey: "billing.charge_issued",
+      reason,
+      err,
+    });
+    return fallback(reason);
+  }
+}
+
+/** Resolve subject/html para client.welcome. Não chama sendEmail. */
+export async function renderClientWelcomeForDispatch(input: {
+  tenantId: string;
+  space: string;
+  welcome: WelcomeEmailParams;
+}): Promise<ClientWelcomeDispatchRender> {
+  const fallback = (reason?: TemplateFallbackReason) =>
+    welcomeCodeRenderer(input.welcome, reason);
+
+  if (!isEmailTemplateOverridesEnabled()) {
+    return fallback();
+  }
+
+  let lookup;
+  try {
+    lookup = await lookupSpaceEmailTemplateOverride({
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey: "client.welcome",
+    });
+  } catch (err) {
+    const reason: TemplateFallbackReason = "RESOLUTION_ERROR";
+    warnFallback({
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey: "client.welcome",
+      reason,
+      err,
+    });
+    return fallback(reason);
+  }
+
+  if (lookup.status === "NOT_FOUND") {
+    return fallback("OVERRIDE_NOT_FOUND");
+  }
+  if (lookup.status === "INACTIVE") {
+    return fallback("OVERRIDE_INACTIVE");
+  }
+  if (lookup.status === "EMPTY") {
+    const reason: TemplateFallbackReason = "INVALID_TEMPLATE";
+    warnFallback({
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey: "client.welcome",
+      reason,
+    });
+    return fallback(reason);
+  }
+
+  try {
+    const rendered = renderClientWelcomeStringTemplate({
+      space: input.space,
+      subjectTemplate: lookup.subjectTemplate,
+      bodyTemplate: lookup.bodyTemplate,
+      welcome: input.welcome,
+    });
+
+    return {
+      source: "SPACE_OVERRIDE",
+      templateSource: "SPACE_OVERRIDE",
+      mode: "STRING_TEMPLATE",
+      subject: rendered.subject,
+      html: rendered.body,
+    };
+  } catch (err) {
+    const reason = classifyTemplateFallbackError(err);
+    warnFallback({
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey: "client.welcome",
       reason,
       err,
     });

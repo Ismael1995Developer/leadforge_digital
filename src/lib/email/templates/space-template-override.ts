@@ -2,7 +2,7 @@
  * Persistência de SpaceEmailTemplateOverride — Etapa 9A+.
  *
  * Config/preview sempre disponíveis. Consumo no envio real (ticket.opened /
- * billing.charge_issued) depende de `EMAIL_TEMPLATE_OVERRIDES_ENABLED`
+ * billing.charge_issued / client.welcome) depende de `EMAIL_TEMPLATE_OVERRIDES_ENABLED`
  * (default off).
  */
 
@@ -20,10 +20,11 @@ import {
   sanitizeTransactionalEmailHtml,
 } from "./sanitize";
 
-/** Eventos com override de template liberado (9A+ / Etapa 10). */
+/** Eventos com override de template liberado (9A+ / Etapa 10–11). */
 const TEMPLATE_OVERRIDE_EVENTS = new Set<EmailEventKey>([
   "ticket.opened",
   "billing.charge_issued",
+  "client.welcome",
 ]);
 
 export function isTemplateOverrideSupported(eventKey: EmailEventKey): boolean {

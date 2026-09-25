@@ -12,6 +12,7 @@ import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import { saveUpload } from "@/lib/uploads/storage";
 import { triggerAutomationsByType } from "@/lib/automacoes/repository";
 import { DEAL_CREATED_AUTOMATION_TYPE } from "@/lib/automacoes/types";
+import { logCommercialEvent } from "@/lib/comercial/eventos";
 import type {
   OnboardingAnswers,
   OnboardingDocumentDTO,
@@ -140,7 +141,17 @@ export async function createOnboarding(
   // commit). Cria negócio como o "Novo lead" do CRM (createDeal), então
   // dispara a mesma automação (CRM Fase 6) — sem isso, onboarding era o
   // único caminho de criação de negócio sem nenhum aviso de automação.
+  // Paridade com createDeal: também registra deal.created na trilha
+  // comercial (sem SMTP novo nesta etapa).
   if (submission.dealId) {
+    await logCommercialEvent({
+      tenantId: TENANT_ID,
+      space,
+      type: "deal.created",
+      message: `Negócio "${submission.dealTitle ?? "Onboarding"}" criado${submission.clientName ? ` (${submission.clientName})` : ""} (onboarding).`,
+      dealId: submission.dealId,
+      userId,
+    });
     await triggerAutomationsByType(space, DEAL_CREATED_AUTOMATION_TYPE, {
       dealId: submission.dealId,
       title: submission.dealTitle,

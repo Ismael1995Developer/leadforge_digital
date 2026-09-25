@@ -25,6 +25,7 @@ import {
   resolveSitePackagePrice,
 } from "./repository";
 import { createContractedService } from "@/lib/clientes/servicos-contratados";
+import { ensureClientWelcomeEmail } from "@/lib/clientes/welcome";
 import { SITE_PACKAGE_CATEGORY_LABELS } from "./types";
 import { isSpaceId, DEFAULT_SPACE } from "@/lib/spaces/config";
 
@@ -170,10 +171,25 @@ export async function settleSitePackagePurchaseFromApprovedPayment(
   });
   const amount = pkg ? resolveSitePackagePrice(pkg) : null;
 
+  // Só LEAD/NEGOTIATION contam como 1ª ativação comercial (paridade com
+  // promoteClientOnContractSignature / wonTransition). PAUSED/CANCELLED
+  // podem ser reativados pelo pagamento, mas sem welcome.
+  const shouldWelcome =
+    client.status === "LEAD" || client.status === "NEGOTIATION";
+
   if (client.status !== "ACTIVE") {
     await prisma.client.update({
       where: { id: client.id },
       data: { status: "ACTIVE" },
+    });
+  }
+
+  if (shouldWelcome) {
+    const space = isSpaceId(client.space) ? client.space : DEFAULT_SPACE;
+    await ensureClientWelcomeEmail({
+      tenantId: TENANT_ID,
+      space,
+      clientId: client.id,
     });
   }
 

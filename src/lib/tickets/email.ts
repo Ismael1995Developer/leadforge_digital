@@ -384,9 +384,7 @@ export function renderTeamEmail(
          <a href="${esc(panelUrl)}" style="display:inline-block;background:${cfg.brand.color};color:#fff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 20px;border-radius:8px;">Abrir a triagem no painel</a>
        </p>`
     : "";
-  const inner = `
-    ${header(cfg, "Novo chamado para triar")}
-    <div style="background:#fff;padding:24px;border-radius:0 0 12px 12px;border:1px solid #e5e7eb;border-top:none;">
+  const content = `
       <table role="presentation" width="100%"><tr>
         <td style="font-weight:700;font-size:18px;color:#111827;">${esc(displayProtocol(t))}</td>
         <td style="text-align:right;font-size:12px;color:#6b7280;">Prioridade informada: <strong style="color:#111827;">${esc(PRIORITY_LABELS[t.priorityRequested ?? t.priority])}</strong></td>
@@ -398,7 +396,25 @@ export function renderTeamEmail(
       </table>
       ${detailsTable(t, cfg)}
       ${descriptionBlock(t, cfg.brand.color)}
-      ${cta}
+      ${cta}`;
+  return wrapTicketOpenedEmailFragment(cfg, content);
+}
+
+/**
+ * Layout/base institucional de `ticket.opened` (header + shell + rodapé).
+ * Usado pelo CODE_RENDERER e pelo override STRING_TEMPLATE (Etapa 9A):
+ * o admin edita só o fragmento de conteúdo; branding fica no código.
+ *
+ * `contentHtml` deve ser HTML já sanitizado (sem documento completo).
+ */
+export function wrapTicketOpenedEmailFragment(
+  cfg: TicketFormConfig,
+  contentHtml: string,
+): string {
+  const inner = `
+    ${header(cfg, "Novo chamado para triar")}
+    <div style="background:#fff;padding:24px;border-radius:0 0 12px 12px;border:1px solid #e5e7eb;border-top:none;">
+      ${contentHtml}
       <p style="margin:24px 0 0;font-size:11px;color:#9ca3af;text-align:center;">Triagem no painel do ${esc(cfg.brand.name)} · LeadForge OS</p>
     </div>`;
   return shell(inner);

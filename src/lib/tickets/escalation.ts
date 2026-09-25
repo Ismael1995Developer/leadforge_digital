@@ -66,6 +66,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email/sender";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
 import { logWarn } from "@/lib/observability/logger";
 import { getTicketForm } from "./form-config";
 import { createApprovalToken, supersedeOpenApprovalTokens } from "./approval";
@@ -296,8 +297,22 @@ export async function runTicketApprovalEscalationSweep(
           // Sem `try/catch`: uma falha aqui derruba a transação inteira, e é
           // exatamente o que se quer (ver o cabeçalho). O sender não lança —
           // devolve `success: false` —, então conferimos.
+          //
+          // Sem CC: o HTML inclui token/link de aprovação exclusivo do
+          // secundário (`ticket.approval_escalated`, ccDispatchSupported:false).
+          // senderProfile SUPPORT via registry — From alias, envelope intacto.
+          const dispatch = await resolveEmailDispatch({
+            eventKey: "ticket.approval_escalated",
+            tenantId: ticket.tenantId,
+            space: ticket.space,
+            to: secundario,
+            clientId: ticket.clientId,
+          });
           const envio = await sendEmail({
             to: secundario,
+            ...(dispatch.senderProfile
+              ? { senderProfile: dispatch.senderProfile }
+              : {}),
             subject: escalationSubject(ticket, emailForm),
             html: renderTriageEmail(ticket, emailForm, {
               approvalUrl: `${baseUrl()}/chamados/aprovacao?t=${token}`,

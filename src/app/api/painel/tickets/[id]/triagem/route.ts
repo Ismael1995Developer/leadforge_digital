@@ -27,6 +27,7 @@ import { requireTicketsAdmin, TICKETS_TENANT_ID } from "@/lib/tickets/scope";
 import { handleApiError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { sendEmail } from "@/lib/email";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
 import { prisma } from "@/lib/prisma";
 import { triageTicketSchema } from "@/lib/tickets/validation";
 import {
@@ -218,9 +219,24 @@ export async function POST(
       // `sendEmail` NÃO lança: devolve `{ success: false }`. Confiar só no
       // `try/catch` marcaria `emailSent = true` com o SMTP fora do ar — e a
       // tela, que existe para avisar da falha, diria que saiu.
+      //
+      // `ticket.approval_requested` NÃO recebe CC: o HTML carrega token/link
+      // de decisão exclusivo do aprovador (`ccDispatchSupported: false`).
       try {
+        // `ticket.approval_requested` NÃO recebe CC (token no HTML), mas
+        // resolve o senderProfile SUPPORT do registry.
+        const approvalDispatch = await resolveEmailDispatch({
+          eventKey: "ticket.approval_requested",
+          tenantId: row.tenantId,
+          space: row.space,
+          to: destinatario,
+          clientId: row.clientId,
+        });
         const enviado = await sendEmail({
           to: destinatario,
+          ...(approvalDispatch.senderProfile
+            ? { senderProfile: approvalDispatch.senderProfile }
+            : {}),
           subject: triageSubject(row, cfg),
           html: renderTriageEmail(row, cfg, {
             approvalUrl: result.approvalToken
@@ -235,8 +251,20 @@ export async function POST(
 
       if (aprovadorDiferente) {
         try {
+          // Cópia informativa SEM token — CC do Space é seguro aqui.
+          const copyDispatch = await resolveEmailDispatch({
+            eventKey: "ticket.approval_requester_copy",
+            tenantId: row.tenantId,
+            space: row.space,
+            to: row.requesterEmail,
+            clientId: row.clientId,
+          });
           const copia = await sendEmail({
             to: row.requesterEmail,
+            ...(copyDispatch.cc.length > 0 ? { cc: copyDispatch.cc } : {}),
+            ...(copyDispatch.senderProfile
+              ? { senderProfile: copyDispatch.senderProfile }
+              : {}),
             subject: triageSubject(row, cfg),
             html: renderTriageEmail(row, cfg, { pendingElsewhere: true }),
           });

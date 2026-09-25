@@ -45,6 +45,11 @@ export function EnviarEmailModal({
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copyPreview, setCopyPreview] = useState<{
+    cc: string[];
+    senderProfileLabel: string | null;
+  } | null>(null);
+  const [copyPreviewLoading, setCopyPreviewLoading] = useState(false);
   const idempotencyKey = useRef<string | null>(null);
 
   useEffect(() => {
@@ -143,6 +148,40 @@ export function EnviarEmailModal({
     setBody(resolveMessageTemplateBody(template.body, variables, context));
   }
 
+  async function openConfirm() {
+    setError(null);
+    setCopyPreview(null);
+    setCopyPreviewLoading(true);
+    setConfirming(true);
+    try {
+      const res = await fetch(
+        `/api/painel/crm/${dealId}/email?recipient=${encodeURIComponent(recipient.trim())}`,
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          json.error || "Não foi possível pré-visualizar cópias.",
+        );
+      }
+      setCopyPreview({
+        cc: Array.isArray(json.cc) ? json.cc : [],
+        senderProfileLabel:
+          typeof json.senderProfileLabel === "string"
+            ? json.senderProfileLabel
+            : null,
+      });
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Não foi possível pré-visualizar cópias.",
+      );
+      setConfirming(false);
+    } finally {
+      setCopyPreviewLoading(false);
+    }
+  }
+
   async function handleSend() {
     setSending(true);
     setError(null);
@@ -218,6 +257,35 @@ export function EnviarEmailModal({
               <div className="rounded-lg border border-white/10 bg-navy-950/50 p-4 text-sm">
                 <p className="text-xs text-navy-100/40">Destinatário</p>
                 <p className="text-white">{recipient}</p>
+                {copyPreviewLoading ? (
+                  <p className="mt-3 flex items-center gap-2 text-xs text-navy-100/40">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Carregando cópias…
+                  </p>
+                ) : (
+                  <>
+                    {copyPreview?.senderProfileLabel && (
+                      <>
+                        <p className="mt-3 text-xs text-navy-100/40">
+                          Remetente previsto
+                        </p>
+                        <p className="text-white">
+                          {copyPreview.senderProfileLabel}
+                        </p>
+                      </>
+                    )}
+                    <p className="mt-3 text-xs text-navy-100/40">Em cópia</p>
+                    {copyPreview && copyPreview.cc.length > 0 ? (
+                      <ul className="mt-1 list-inside list-disc text-navy-100/80">
+                        {copyPreview.cc.map((email) => (
+                          <li key={email}>{email}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-navy-100/50">Nenhuma</p>
+                    )}
+                  </>
+                )}
                 <p className="mt-3 text-xs text-navy-100/40">Assunto</p>
                 <p className="text-white">{subject}</p>
                 <p className="mt-3 text-xs text-navy-100/40">Mensagem</p>
@@ -341,10 +409,7 @@ export function EnviarEmailModal({
                 <button
                   type="button"
                   disabled={!ready}
-                  onClick={() => {
-                    setError(null);
-                    setConfirming(true);
-                  }}
+                  onClick={() => void openConfirm()}
                   className="rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   Revisar envio

@@ -95,6 +95,16 @@ describe("sendDealCommercialEmail", () => {
       await sendDealCommercialEmail(deal.id, input, "user-test", deps),
     ).toEqual({ duplicate: true });
     expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: input.recipient,
+        subject: input.subject,
+        senderProfile: "CONTACT",
+      }),
+    );
+    expect(
+      (send.mock.calls[0] as unknown as [{ replyTo?: string }])[0].replyTo,
+    ).toBeUndefined();
 
     const events = await prisma.commercialFlowEvent.findMany({
       where: { dealId: deal.id, type: "deal.email_sent" },
@@ -127,5 +137,48 @@ describe("sendDealCommercialEmail", () => {
       ),
     ).rejects.toThrow("Negócio não encontrado");
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("aplica CC do Space e preserva TO; senderProfile CONTACT", async () => {
+    const { deal } = await fixture();
+    const recipient = await prisma.emailCopyRecipient.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        name: "Cópia CRM",
+        email: `cc-crm-${randomUUID().slice(0, 8)}@mf.test`,
+        active: true,
+        events: { create: [{ eventKey: "crm.deal_manual" }] },
+      },
+    });
+    const send = vi.fn(async () => ({ success: true, messageId: "fake" }));
+    try {
+      await sendDealCommercialEmail(
+        deal.id,
+        {
+          recipient: "destino@exemplo.test",
+          subject: "Assunto",
+          body: "Mensagem",
+          idempotencyKey: randomUUID(),
+        },
+        "user-test",
+        {
+          ensureReady: async () => ({ ready: true as const }),
+          send,
+        },
+      );
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: "destino@exemplo.test",
+          senderProfile: "CONTACT",
+          cc: [recipient.email],
+        }),
+      );
+    } finally {
+      await prisma.emailCopyRecipientEvent.deleteMany({
+        where: { recipientId: recipient.id },
+      });
+      await prisma.emailCopyRecipient.delete({ where: { id: recipient.id } });
+    }
   });
 });

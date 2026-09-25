@@ -15,6 +15,19 @@ export const SPACE_COOKIE = "lf_space";
 
 export type SpaceId = "marketing" | "solar" | "myfamily" | "particular";
 
+/**
+ * Como a Central de E-mails trata destinatários de cópia neste Space.
+ * Vive no SpaceConfig estático — sem migration de tipo.
+ *
+ * - MULTI_CLIENT: vários Clients; recipients podem ser por Client (+ Space-wide).
+ * - DEDICATED_CLIENT: operação dedicada; recipients só no Space (clientId null).
+ * - NONE: sem Central de cópias (ex.: particular).
+ */
+export type ClientScope = "MULTI_CLIENT" | "DEDICATED_CLIENT" | "NONE";
+
+/** @deprecated Preferir `ClientScope` (Etapa 4B). */
+export type SpaceClientScope = ClientScope;
+
 export const SPACE_IDS: SpaceId[] = [
   "marketing",
   "solar",
@@ -46,6 +59,12 @@ export interface SpaceConfig {
   /** Letra do badge do espaço. */
   initial: string;
   accent: SpaceAccent;
+  /**
+   * Escopo de Client para a Central de E-mails (cópia / recipients).
+   * Independente de `showClients` — MyFamily pode exibir clientes e ainda
+   * ser DEDICATED_CLIENT para regras de CC.
+   */
+  clientScope: ClientScope;
   /** Exibe o módulo Clientes (nav, KPIs, vínculo de tarefa). Espaços internos
    *  (ex.: trabalho CLT) não têm carteira de clientes. */
   showClients: boolean;
@@ -207,6 +226,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       text: "text-orange-400",
       dot: "bg-orange-400",
     },
+    clientScope: "MULTI_CLIENT",
     showClients: true,
     showCommercial: true,
     showCrm: true,
@@ -266,6 +286,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       text: "text-cyan-400",
       dot: "bg-cyan-400",
     },
+    clientScope: "MULTI_CLIENT",
     showClients: true,
     showCommercial: true,
     // O board do espaço continua sendo o Kanban de engenharia solar
@@ -340,6 +361,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       text: "text-emerald-400",
       dot: "bg-emerald-400",
     },
+    clientScope: "DEDICATED_CLIENT",
     showClients: true,
     showCommercial: true,
     showCrm: true,
@@ -398,6 +420,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       text: "text-violet-400",
       dot: "bg-violet-400",
     },
+    clientScope: "NONE",
     showClients: false,
     showCommercial: false,
     showCrm: false,

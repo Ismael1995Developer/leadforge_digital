@@ -75,6 +75,7 @@ describe("EMAIL_EVENTS metadata 4B", () => {
       "ticket.priority_changed",
       "billing.charge_issued",
       "crm.deal_manual",
+      "client.welcome",
     ] as const;
     for (const key of safe) {
       expect(EMAIL_EVENTS[key].ccClass).toBe("SAFE_CC");
@@ -105,6 +106,9 @@ describe("EMAIL_EVENTS metadata 4B", () => {
       "CONTACT",
     );
     expect(EMAIL_EVENTS["crm.deal_manual"].ccClass).toBe("SAFE_CC");
+
+    expect(EMAIL_EVENTS["client.welcome"].defaultSenderProfile).toBe("CONTACT");
+    expect(EMAIL_EVENTS["client.welcome"].ccClass).toBe("SAFE_CC");
   });
 
   it("toda chave tem senderProfile e ccClass", () => {

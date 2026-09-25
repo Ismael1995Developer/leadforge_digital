@@ -19,6 +19,10 @@ import {
   type ChargeEmailParams,
 } from "@/lib/cobranca/emails";
 import {
+  wrapClientWelcomeEmailFragment,
+  type WelcomeEmailParams,
+} from "@/lib/clientes/welcome-email";
+import {
   previewTicketOpenedFixture,
   type TicketOpenedPreview,
 } from "@/lib/email/preview-ticket-opened";
@@ -26,6 +30,10 @@ import {
   buildBillingChargeIssuedVariableValues,
   previewBillingChargeIssuedFixture,
 } from "@/lib/email/preview-billing-charge-issued";
+import {
+  buildClientWelcomeVariableValues,
+  previewClientWelcomeFixture,
+} from "@/lib/email/preview-client-welcome";
 import type { EmailEventKey } from "@/lib/email/events";
 import { getSpace } from "@/lib/spaces/config";
 import {
@@ -185,7 +193,61 @@ export function renderBillingChargeIssuedStringTemplate(input: {
   };
 }
 
-/** Helpers tipados por eventKey — ticket.opened + billing.charge_issued. */
+/**
+ * Override STRING_TEMPLATE de `client.welcome`.
+ * Com `welcome` → envio real; sem → fixture de preview.
+ */
+export function renderClientWelcomeStringTemplate(input: {
+  space: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  welcome?: WelcomeEmailParams;
+}): RenderedStringTemplate {
+  assertEmailBodyIsFragment(input.bodyTemplate);
+
+  let welcome = input.welcome;
+  if (!welcome) {
+    welcome = previewClientWelcomeFixture();
+    try {
+      welcome = { ...welcome, brandName: getSpace(input.space).name };
+    } catch {
+      // Mantém brandName da fixture.
+    }
+  }
+
+  const values = buildClientWelcomeVariableValues(welcome);
+
+  let subject: string;
+  let fragment: string;
+  try {
+    subject = interpolateSubjectTemplate(
+      input.subjectTemplate,
+      "client.welcome",
+      values,
+    );
+    fragment = interpolateBodyTemplate(
+      input.bodyTemplate,
+      "client.welcome",
+      values,
+    );
+  } catch (err) {
+    if (err instanceof BadRequestError) throw err;
+    throw new BadRequestError(
+      err instanceof Error ? err.message : "Falha ao interpolar template.",
+    );
+  }
+
+  const final = sanitizeTransactionalEmailHtml(fragment);
+  const body = wrapClientWelcomeEmailFragment(welcome, final.html);
+
+  return {
+    subject,
+    body,
+    sanitizationStripped: final.stripped,
+  };
+}
+
+/** Helpers tipados por eventKey — ticket + billing + client.welcome. */
 export async function renderStringTemplateForPreview(input: {
   eventKey: EmailEventKey;
   space: string;
@@ -197,6 +259,9 @@ export async function renderStringTemplateForPreview(input: {
   }
   if (input.eventKey === "billing.charge_issued") {
     return renderBillingChargeIssuedStringTemplate(input);
+  }
+  if (input.eventKey === "client.welcome") {
+    return renderClientWelcomeStringTemplate(input);
   }
   throw new BadRequestError(
     "Renderização de override ainda não disponível para este evento.",

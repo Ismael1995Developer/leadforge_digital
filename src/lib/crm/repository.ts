@@ -66,6 +66,7 @@ import { sendMetaPurchaseForWonDeal } from "@/lib/tracking/crmPurchase";
 import { applyWonTransitionSideEffects } from "./wonTransition";
 import { logWarn, logCritical } from "@/lib/observability/logger";
 import { ensureKickoffTask } from "@/lib/clientes/kickoff";
+import { ensureClientWelcomeEmail } from "@/lib/clientes/welcome";
 import { RECOVERY_WINDOW_MS } from "./recovery-window";
 import { acquireStageTransitionLock } from "./stage-lock";
 import { isHttpUrl } from "@/utils/url";
@@ -2056,6 +2057,26 @@ async function ensureKickoffTaskAfterWon(
   }
 }
 
+/** Boas-vindas após 1ª ativação via Deal WON — best-effort, nunca desfaz WON/ACTIVE. */
+async function ensureWelcomeAfterClientActivated(
+  deal: {
+    id: string;
+    tenantId: string;
+    space: string;
+    clientId: string | null;
+  },
+  proposalId: string | undefined,
+): Promise<void> {
+  if (!deal.clientId) return;
+  await ensureClientWelcomeEmail({
+    tenantId: deal.tenantId,
+    space: deal.space,
+    clientId: deal.clientId,
+    dealId: deal.id,
+    proposalId,
+  });
+}
+
 /**
  * Move o negócio pra etapa "Ganho" (categoria WON) do pipeline atual, ao
  * final da coluna — mesmo cuidado do `moveDeal`, mas derivando o espaço do
@@ -2131,6 +2152,7 @@ export async function markDealWon(
     );
     if (wonResult.clientActivated) {
       await ensureKickoffTaskAfterWon(deal, proposalId);
+      await ensureWelcomeAfterClientActivated(deal, proposalId);
     }
     return;
   }
@@ -2192,6 +2214,7 @@ export async function markDealWon(
   });
   if (wonResult.clientActivated) {
     await ensureKickoffTaskAfterWon(deal, proposalId);
+    await ensureWelcomeAfterClientActivated(deal, proposalId);
   }
 }
 

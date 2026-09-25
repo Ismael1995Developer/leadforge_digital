@@ -9,8 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { getSpace, isSpaceId, type SpaceId } from "@/lib/spaces/config";
 import { getSpaceLogo } from "@/lib/marca/repository";
 import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
-import { sendEmail } from "@/lib/email/sender";
-import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import { sendAutomaticEmail } from "@/lib/email/automatic-delivery";
 import { resolveClientPrimaryEmail } from "@/lib/email/functional-recipients";
 import { renderPaymentConfirmedForDispatch } from "@/lib/email/templates/render-dispatch";
 import { logWarn } from "@/lib/observability/logger";
@@ -154,31 +153,33 @@ export async function notifyPaymentConfirmedAfterSettlement(
       paymentDate: brDate(paidAt),
     };
 
-    const dispatch = await resolveEmailDispatch({
-      eventKey: "billing.payment_confirmed",
-      tenantId: invoice.tenantId,
-      space: invoice.space,
-      to: email,
-      clientId: invoice.clientId,
-    });
-
     const rendered = await renderPaymentConfirmedForDispatch({
       tenantId: invoice.tenantId,
       space: invoice.space,
       receipt,
     });
 
-    const sent = await sendEmail({
+    const outcome = await sendAutomaticEmail({
+      eventKey: "billing.payment_confirmed",
+      tenantId: invoice.tenantId,
+      space: invoice.space,
+      idempotencyKey: `billing.payment_confirmed:${invoice.id}`,
+      eventOccurredAt: paidAt,
+      clientId: invoice.clientId,
       to: email,
       subject: rendered.subject,
       html: rendered.html,
-      ...(dispatch.senderProfile
-        ? { senderProfile: dispatch.senderProfile }
-        : {}),
-      ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+      revalidatePaidInvoiceId: invoice.id,
+      recipientHint: invoice.clientId
+        ? {
+            kind: "client_email",
+            clientId: invoice.clientId,
+            financePreferred: true,
+          }
+        : { kind: "fixed", to: email },
     });
 
-    if (!sent.success) {
+    if (outcome.kind === "FAILED") {
       void logWarn({
         scope: "cobranca",
         action: "payment-confirmed-email",

@@ -455,10 +455,16 @@ describe("POST /triagem — e-mails do pedido de autorização", () => {
     expect(body.emailSent).toBe(false);
     expect(body.requesterNotified).toBe(false);
     expect(body.ticket.triageState).toBe("AWAITING_CLIENT_APPROVAL");
-    // E o erro cru do SMTP nunca volta para a tela.
-    expect(JSON.stringify(body)).not.toMatch(
-      /535|authentication|Invalid login/i,
-    );
+    // Erro cru do SMTP nunca volta para a tela. Não usar `/535/` solto:
+    // `ticket.number` (inteiro) pode conter esses dígitos por acaso.
+    const leaked = JSON.stringify({
+      emailSent: body.emailSent,
+      requesterNotified: body.requesterNotified,
+      decision: body.decision,
+      error: body.error,
+      message: body.message,
+    });
+    expect(leaked).not.toMatch(/535|authentication|Invalid login/i);
   });
 
   it("falha no e-mail ao solicitante não desfaz a triagem nem o pedido ao aprovador", async () => {

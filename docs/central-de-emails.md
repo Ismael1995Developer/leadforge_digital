@@ -71,6 +71,7 @@ Hoje só `FINANCE` é ALLOWED (billing). Tickets mantêm regra própria
 | `project.review_requested` | equipe (abertura OS) | UPDATES | SAFE_CC | IN_REVIEW |
 | `project.approved` | equipe | UPDATES | SAFE_CC | APPROVED |
 | `project.stage_completed` | equipe | UPDATES | SAFE_CC | QA\|BETA\|WARRANTY |
+| `ticket.execution_completed` | solicitante | UPDATES | SAFE_CC | Parecer da Task; **não** encerra OS |
 
 ### Legados no registry (Etapa 15)
 
@@ -99,6 +100,41 @@ Sem novos crons / marketing.
 - TO: `resolveOpeningRecipients` (equipe do Space) — nunca Client.
 - Sem e-mails de Task / QA result / Beta result nesta etapa.
 
+### Ciclo de vida do projeto
+
+Etapas `BACKLOG → PLANNING → DEVELOPMENT → QA → BETA → WARRANTY → CLOSING`
+(`src/lib/planejamentos/`). Só projetos do ciclo novo (`betaDays`/
+`warrantyDays` gravados) têm os gates abaixo; legados avançam como antes.
+
+- BACKLOG → PLANNING: definição mínima (problema, objetivo, descrição,
+  escopo in/out, complexidade, estratégia).
+- PLANNING → DEVELOPMENT: aprovação `APPROVED` **na revisão corrente**
+  (`approval.revision === planningRevision`). Aprovar não inicia o
+  DEVELOPMENT sozinho.
+- Revisão: mudança material na definição, riscos, dependências ou Task
+  planejada (criar/excluir, estimativa, caminho crítico, etapa,
+  obrigatoriedade, título/descrição) chama `bumpPlanningRevision` sob o lock
+  do plano. Só em BACKLOG/PLANNING e fora de `DRAFT`; uma revisão por
+  operação; status/prazo/responsável não contam.
+- Link público (`/aprovar-planejamento/[token]`, `project.planning_approval_requested`):
+  token só como hash SHA-256, validade 14 dias, uso único; recusado se
+  expirado, substituído por solicitação mais nova, de revisão antiga ou se o
+  Client do projeto mudou. Pedir ajustes exige comentário.
+- Projeto sem Client: liberação interna, só admin.
+- Finanças estimadas (`summarizePlanningFinance`): horas = só Tasks; dias de
+  Beta/Garantia nunca viram horas; taxas fixas de Beta e de garantia
+  estendida (acima de 30 dias) somam em centavos. `executionValueCents`
+  fica `null` até a integração com o Precifica — sem preço/hora inventado
+  e sem Invoice automática.
+- Triagem de chamado vinculado a projeto em garantia mostra "Projeto em
+  garantia" (nome, início, fim previsto, dias) — só contexto.
+
+### Parecer da Task (`completionReport`)
+
+Relatório de conclusão da Task (`src/lib/tarefas/completion-report.ts`),
+usado no e-mail `ticket.execution_completed`. O chamado só resolve quando
+todas as Tasks vinculadas estão concluídas (`tickets/task-closure.ts`).
+
 ## Biblioteca visual (17)
 
 Helpers em `src/lib/email/layout/shell.ts` (navy `#0B1F66`, laranja `#F2531B`,
@@ -122,9 +158,75 @@ autoridade de entrega.
 | `…220000_email_copy_recipients` | EmailCopyRecipient |
 | `…230000_space_email_template_override` | SpaceEmailTemplateOverride |
 | `…240000_client_functional_email_recipient` | ClientFunctionalEmailRecipient |
+| `…180000_email_business_hours_queue` | EmailDeliveryQueue (fila horário comercial) |
 
 Aplicar só em `leadforge_test` / CI. Não migrar `leadforge_dev` nem produção
 nesta etapa. Event types de string (`CommercialFlowEvent`) não exigem migration.
+
+## Horário comercial (regra master)
+
+E-mails **automáticos externos** (Client / solicitante / aprovador) só saem
+SMTP dentro do expediente da empresa (`CompanyInfo` + feriados +
+`CompanyCalendarException` via `getTicketCalendar` /
+`tickets/business-calendar`). Fora da janela: fila persistente
+`EmailDeliveryQueue` (`WAITING` → cron `/api/cron/email-horario-comercial`).
+
+- Default externo: `BUSINESS_HOURS_ONLY` (`resolveDeliveryPolicy`).
+- Exceções explícitas no registry: `IMMEDIATE_ALLOWED`
+  (`ticket.approval_requested`, `ticket.approval_escalated`,
+  `project.planning_approval_requested`).
+- Internos: `INTERNAL_UNRESTRICTED` (equipe/admin) — sem fila.
+- TO/CC resolvidos no momento real do envio (`Client.email` /
+  FINANCE atual); `eventOccurredAt` ≠ `sentAt`.
+- Operação de negócio nunca bloqueia; só o SMTP externo espera.
+- Observabilidade: Configurações → E-mails → “Fila — horário comercial”.
+
+Entrada única: `sendAutomaticEmail` (`src/lib/email/automatic-delivery.ts`).
+Evento com horário: grava a linha da fila primeiro (unique
+`tenantId + space + idempotencyKey`) → SEND XOR QUEUE. Dentro do expediente
+a mesma chamada faz claim (CAS em `claimedAt`, lease 2 min) e envia; fora,
+fica `WAITING` com `scheduledFor` = próxima abertura. Reinício do processo
+não perde nada: o estado é só o banco.
+
+Worker (`processEmailDeliveryById`), nesta ordem, antes do SMTP:
+
+1. claim — dois workers no mesmo item: só um envia;
+2. revalidação do negócio: `invoice_active` (cobrança só com fatura ainda
+   `PENDING`; paga ou cancelada → `CANCELLED`) e `invoice_paid` (recibo só
+   com fatura ainda `PAID`);
+3. calendário de novo (`evaluateBusinessHours`, mesma fonte da decisão) —
+   feriado cadastrado depois reagenda;
+4. TO re-resolvido (`recipientHint`): `Client.email` atual; FINANCE =
+   destinatário funcional ?? `Client.email`; solicitante do chamado atual.
+
+Falha SMTP: `WAITING` + 15 min, até 5 tentativas; não desfaz o evento de
+negócio. Entrega é "pelo menos uma vez": SMTP aceito e queda antes de
+`markEmailDeliverySent` pode reenviar após o lease.
+
+### Política por evento externo automático (auditoria)
+
+| Política | Eventos |
+| --- | --- |
+| `BUSINESS_HOURS_ONLY` (pela fila) | `client.welcome`, `project.created`, `billing.charge_issued`, `billing.payment_confirmed`, `ticket.queue_entered`, `ticket.execution_started`, `ticket.execution_completed` |
+| `IMMEDIATE_ALLOWED` (explícito no registry) | `ticket.approval_requested`, `ticket.approval_escalated`, `project.planning_approval_requested` |
+| `INTERNAL_UNRESTRICTED` | `ticket.opened` (equipe), `project.review_requested`, `project.approved`, `project.stage_completed` e demais `toRole` de equipe/admin |
+| Manual (ação humana, fora da fila) | `proposal.sent`, `contract.sent` — tokens e NO_CC inalterados |
+
+A política vem só do registry (`resolveDeliveryPolicy`): nenhum chamador
+consegue se promover a imediato.
+
+### Pendências (não implementadas nesta fase)
+
+- `ticket.decision_approved|rejected|deferred`, `ticket.approval_requester_copy`
+  e `ticket.priority_changed` são `BUSINESS_HOURS_ONLY` no registry, mas
+  ainda enviam direto por `sendEmail` — migrar para `sendAutomaticEmail`
+  junto com os testes de rota.
+- Confirmação de abertura ao solicitante fora do horário: `ticket.opened` é
+  só da equipe; exige evento, template e ligação novos.
+- Emergência: nenhum bypass criado. Depende de um domínio de emergência
+  definido pelo negócio (quem declara, quais eventos, trilha).
+- UX de envio manual fora do horário (proposta/contrato): hoje sai na hora,
+  por decisão humana.
 
 ## Segurança
 

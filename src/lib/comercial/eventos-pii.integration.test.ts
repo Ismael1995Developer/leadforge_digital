@@ -18,6 +18,7 @@
 
 import { randomUUID } from "crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { describeEmailFailure } from "@/lib/email/test-message";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/spaces/server", async (importOriginal) => {
@@ -302,17 +303,18 @@ describe("hotfix PR9D (P2 remanescente) — billing.emission_failed nunca leva o
       },
     });
 
-    await expect(sendChargeEmail(invoice.id)).rejects.toThrow(smtpError);
+    await expect(sendChargeEmail(invoice.id)).rejects.toThrow(
+      describeEmailFailure(smtpError),
+    );
 
-    // A Invoice continua com o comportamento de falha correto (item 4 —
-    // fora de escopo alterar): `chargeError` guarda o detalhe pra
-    // diagnóstico do Financeiro, `chargeSentAt` nunca é setado.
+    // chargeError guarda a categoria acionável (sem PII do provedor);
+    // chargeSentAt nunca é setado.
     const invoiceAfter = await prisma.invoice.findUniqueOrThrow({
       where: { id: invoice.id },
     });
-    expect(invoiceAfter.chargeError).toBe(smtpError);
+    expect(invoiceAfter.chargeError).toBe(describeEmailFailure(smtpError));
     expect(invoiceAfter.chargeSentAt).toBeNull();
-
+    expect(invoiceAfter.chargeError).not.toContain(recipientEmail);
     const events = await prisma.commercialFlowEvent.findMany({
       where: { invoiceId: invoice.id, type: "billing.emission_failed" },
     });

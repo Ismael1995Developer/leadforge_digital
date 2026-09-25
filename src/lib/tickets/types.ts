@@ -118,8 +118,9 @@ export interface TicketDTO {
   status: TicketStatus;
   internalNotes: string | null;
   source: string;
-  /** Task 1:1 criada automaticamente (ou via "Criar tarefa" pro legado) —
-   *  null = chamado legado ainda sem tarefa vinculada. */
+  /** Task 1ª / principal criada automaticamente (ou via "Criar tarefa" pro
+   *  legado). Null = chamado legado ainda sem tarefa. Trabalho adicional
+   *  gera outras Tasks com o mesmo `ticketId` — ver `tasks` no detalhe. */
   taskId: string | null;
   createdAt: string; // ISO
   updatedAt: string; // ISO
@@ -210,13 +211,25 @@ export interface TicketAttachmentDTO {
 
 export interface TicketDetailDTO extends TicketDTO {
   client?: { id: string; companyName: string } | null;
+  /** Task principal (`Ticket.taskId`) — compatível com a UI antiga. */
   task: TicketTaskSummaryDTO | null;
+  /** Todas as Tasks vinculadas (`Task.ticketId`), mais recentes por último. */
+  tasks: TicketTaskSummaryDTO[];
   /** Fila e SLA de início (2C, etapa 6) — posição, classe, prazo e o
    *  relógio de 8 estados. Nunca inventa data: `slaStartDueAt` nulo quando
    *  não há SLA (legado ou calendário indisponível). */
   queueBlock: TicketQueueBlockDTO;
   /** Projeto que ESTE chamado originou — não é vínculo de correção. */
   originatedProject: { id: string; name: string } | null;
+  /** Projeto vinculado com garantia vigente agora — só contexto para a
+   *  triagem; a cobertura continua sendo decisão humana. */
+  projectWarranty: {
+    projectPlanId: string;
+    projectName: string;
+    startAt: string;
+    endAt: string;
+    days: number;
+  } | null;
   /** Evidências enviadas na abertura. Vazio quando não houve. */
   attachments: TicketAttachmentDTO[];
   /**

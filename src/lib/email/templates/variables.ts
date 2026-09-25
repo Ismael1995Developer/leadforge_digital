@@ -129,8 +129,25 @@ export const PROJECT_INTERNAL_VARIABLE_DEFS: readonly TemplateVariableDef[] = [
   },
 ] as const;
 
+/** Variáveis tipadas de `ticket.execution_completed` (preview / futuro override). */
+export const TICKET_EXECUTION_COMPLETED_VARIABLE_DEFS: readonly TemplateVariableDef[] =
+  [
+    { key: "ticket.protocol", type: "TEXT", label: "Protocolo do chamado" },
+    { key: "ticket.subject", type: "TEXT", label: "Assunto do chamado" },
+    { key: "task.title", type: "TEXT", label: "Título da tarefa" },
+    {
+      key: "task.completionReport",
+      type: "TEXT",
+      label: "Parecer da execução",
+    },
+    { key: "task.assigneeName", type: "TEXT", label: "Responsável" },
+    { key: "task.completedAt", type: "DATE", label: "Data/hora da conclusão" },
+    { key: "brand.name", type: "TEXT", label: "Nome da marca (Space)" },
+  ] as const;
+
 const DEFS: Partial<Record<EmailEventKey, readonly TemplateVariableDef[]>> = {
   "ticket.opened": TICKET_OPENED_VARIABLE_DEFS,
+  "ticket.execution_completed": TICKET_EXECUTION_COMPLETED_VARIABLE_DEFS,
   "billing.charge_issued": BILLING_CHARGE_ISSUED_VARIABLE_DEFS,
   "billing.payment_confirmed": BILLING_PAYMENT_CONFIRMED_VARIABLE_DEFS,
   "client.welcome": CLIENT_WELCOME_VARIABLE_DEFS,

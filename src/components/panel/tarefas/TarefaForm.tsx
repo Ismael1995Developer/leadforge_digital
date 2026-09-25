@@ -70,6 +70,8 @@ import { getSpace } from "@/lib/spaces/config";
 import type { KanbanColumn, SpaceAccent, SpaceId } from "@/lib/spaces/config";
 import { StartMeetingModal } from "@/components/panel/reunioes/StartMeetingModal";
 import type { MeetingDTO, MeetingTemplateDTO } from "@/lib/reunioes/types";
+import { Modal } from "@/components/panel/Modal";
+import { COMPLETION_REPORT_MAX } from "@/lib/tarefas/completion-report";
 
 interface ClientOption {
   id: string;
@@ -337,10 +339,19 @@ export function TarefaForm({
     : null;
 
   const [concluding, setConcluding] = useState(false);
+  const [showCompletionReportModal, setShowCompletionReportModal] =
+    useState(false);
+  const [completionReportDraft, setCompletionReportDraft] = useState("");
+  const [completionReportError, setCompletionReportError] = useState<
+    string | null
+  >(null);
   // C2.2: tarefa criada numa etapa do projeto nasce obrigatória para
   // concluir a etapa (desmarcável = tarefa auxiliar). O backend só grava
   // true quando a etapa é válida para o projeto.
   const [requiredForStage, setRequiredForStage] = useState(true);
+  const [isCritical, setIsCritical] = useState(initial?.isCritical ?? false);
+  const showCriticalToggle =
+    Boolean(effectiveProjectPlanId) && !initial?.ticketId;
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
@@ -561,6 +572,7 @@ export function TarefaForm({
       checklist,
       tags,
       estimatedMinutes: estimatedMinutes > 0 ? estimatedMinutes : null,
+      ...(showCriticalToggle ? { isCritical } : {}),
       category: values.category,
       departamento: values.departamento,
       projectName: values.projectName,
@@ -629,8 +641,10 @@ export function TarefaForm({
    * TaskActiveSession ativa (se houver), consolidar o tempo em
    * TaskTimeEntry, carimbar completedAt e (no MyFamily) travar a tarefa pra
    * somente-leitura — nada disso é decidido aqui no frontend.
+   *
+   * Task vinculada a Ticket: abre modal de parecer antes do PATCH.
    */
-  const handleConclude = async () => {
+  const submitConclude = async (completionReport?: string) => {
     if (!initial?.id || !doneStatuses?.length) return;
     setServerError(null);
     // Rodada 4, §5: em QA/Beta o veredito selecionado vai NO MESMO PATCH da
@@ -657,6 +671,7 @@ export function TarefaForm({
         body: JSON.stringify({
           status: doneStatuses[0],
           ...(verdict !== undefined ? { stageOutcome: verdict } : {}),
+          ...(completionReport !== undefined ? { completionReport } : {}),
         }),
       });
       if (!res.ok) {
@@ -666,6 +681,7 @@ export function TarefaForm({
         // (ver ConflictError em updateTask), a UI só reflete o estado atual
         // em vez de mostrar um erro assustador por algo que já deu certo.
         if (res.status === 409) {
+          setShowCompletionReportModal(false);
           onSuccess(initial);
           return;
         }
@@ -679,12 +695,45 @@ export function TarefaForm({
       // no servidor (stopTimerSession sem sessão ativa só devolve
       // stopped: false), então nunca duplica nem falha por já estar fechada.
       if (running) await timer.stop(initial.id);
+      setShowCompletionReportModal(false);
       onSuccess(json.task);
     } catch (e) {
       setServerError(e instanceof Error ? e.message : "Erro ao concluir");
+      setCompletionReportError(
+        e instanceof Error ? e.message : "Erro ao concluir",
+      );
     } finally {
       setConcluding(false);
     }
+  };
+
+  const handleConclude = async () => {
+    if (!initial?.id || !doneStatuses?.length) return;
+    if (initial.ticketId) {
+      setCompletionReportDraft("");
+      setCompletionReportError(null);
+      setShowCompletionReportModal(true);
+      return;
+    }
+    await submitConclude();
+  };
+
+  const handleConfirmCompletionReport = async () => {
+    const report = completionReportDraft.trim();
+    if (!report) {
+      setCompletionReportError(
+        "Informe o parecer da execução para concluir a tarefa vinculada ao chamado.",
+      );
+      return;
+    }
+    if (report.length > COMPLETION_REPORT_MAX) {
+      setCompletionReportError(
+        `Parecer muito longo (máx. ${COMPLETION_REPORT_MAX} caracteres).`,
+      );
+      return;
+    }
+    setCompletionReportError(null);
+    await submitConclude(report);
   };
 
   /**
@@ -1017,6 +1066,18 @@ export function TarefaForm({
                 onChange={(e) => setRequiredForStage(e.target.checked)}
               />
               Obrigatória para concluir a etapa
+            </label>
+          )}
+          {showCriticalToggle && (
+            <label className="flex items-center gap-2 text-sm text-navy-100/80 sm:col-span-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-amber-500"
+                checked={isCritical}
+                disabled={isConcluded}
+                onChange={(e) => setIsCritical(e.target.checked)}
+              />
+              Caminho crítico
             </label>
           )}
           {/* MyFamily: campo "Projeto" retirado da experiência (simplificação
@@ -1781,6 +1842,31 @@ export function TarefaForm({
         </p>
       )}
 
+      {isConcluded && initial?.completionReport?.trim() ? (
+        <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 px-4 py-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-300/80">
+            Parecer da execução
+          </p>
+          <p className="mt-2 whitespace-pre-wrap text-sm text-navy-100/90">
+            {initial.completionReport}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-navy-100/50">
+            {initial.completedAt ? (
+              <span>
+                Concluída em{" "}
+                {new Date(initial.completedAt).toLocaleString("pt-BR", {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                })}
+              </span>
+            ) : null}
+            {initial.assigneeName ? (
+              <span>Responsável: {initial.assigneeName}</span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex justify-end gap-3 pt-2">
         <button
           type="button"
@@ -1826,6 +1912,57 @@ export function TarefaForm({
           </button>
         )}
       </div>
+
+      {showCompletionReportModal && (
+        <Modal
+          title="Concluir tarefa"
+          onClose={() => {
+            if (concluding) return;
+            setShowCompletionReportModal(false);
+          }}
+          footer={
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={concluding}
+                onClick={() => setShowCompletionReportModal(false)}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-navy-100/60 transition-colors hover:text-white disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={concluding}
+                onClick={handleConfirmCompletionReport}
+                className="rounded-lg border border-emerald-400/40 px-4 py-2 text-sm font-semibold text-emerald-300 transition-colors hover:bg-emerald-400/10 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {concluding ? "Concluindo..." : "Concluir e registrar parecer"}
+              </button>
+            </div>
+          }
+        >
+          <label className="block text-sm font-medium text-navy-100/80">
+            Parecer da execução
+          </label>
+          <AutoResizeTextarea
+            value={completionReportDraft}
+            onChange={(e) => setCompletionReportDraft(e.target.value)}
+            maxLength={COMPLETION_REPORT_MAX}
+            minRows={4}
+            className="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-navy-100/40"
+            placeholder="Descreva de forma objetiva o que foi realizado…"
+            disabled={concluding}
+          />
+          <p className="mt-2 text-xs text-navy-100/50">
+            Descreva o que foi realizado. O solicitante recebe o parecer por
+            e-mail quando o chamado for resolvido (todas as tarefas vinculadas
+            concluídas) — não a cada tarefa.
+          </p>
+          {completionReportError ? (
+            <p className="mt-2 text-sm text-red-300">{completionReportError}</p>
+          ) : null}
+        </Modal>
+      )}
     </form>
   );
 }

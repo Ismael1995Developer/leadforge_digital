@@ -14,6 +14,8 @@ export const EMAIL_EVENT_KEYS = [
   "ticket.opened",
   "ticket.queue_entered",
   "ticket.execution_started",
+  /** Parecer da Task vinculada — não encerra a OS (`ticket.completed`). */
+  "ticket.execution_completed",
   "ticket.approval_requested",
   "ticket.approval_requester_copy",
   "ticket.approval_escalated",
@@ -40,6 +42,8 @@ export const EMAIL_EVENT_KEYS = [
   "project.review_requested",
   "project.approved",
   "project.stage_completed",
+  "project.created",
+  "project.planning_approval_requested",
   /** Legados — registry Etapa 15 (envio existente; CC/sender centralizados). */
   "auth.password_reset",
   "activity.missing_task",
@@ -86,6 +90,23 @@ export type EmailTemplateCapability =
   | "SYSTEM_ONLY"
   | "PREVIEW_ONLY";
 
+/**
+ * Política de entrega vs horário comercial da empresa (CompanyInfo).
+ * IMMEDIATE_ALLOWED só quando declarado explicitamente no registry.
+ */
+export type EmailDeliveryPolicy =
+  | "BUSINESS_HOURS_ONLY"
+  | "IMMEDIATE_ALLOWED"
+  | "INTERNAL_UNRESTRICTED";
+
+/** Papéis externos (Client / solicitante / aprovador) — default BUSINESS_HOURS. */
+const EXTERNAL_TO_ROLES = new Set([
+  "cliente",
+  "solicitante",
+  "aprovador",
+  "visitante",
+]);
+
 export interface EmailEventMeta {
   status: EmailEventStatus;
   module: EmailEventModule;
@@ -113,6 +134,12 @@ export interface EmailEventMeta {
   previewSupported?: boolean;
   /** Override/preview na UI — quando omitido, trata como SYSTEM_ONLY implícito. */
   templateCapability?: EmailTemplateCapability;
+  /**
+   * Entrega vs horário comercial. Omitido = default seguro:
+   * externo → BUSINESS_HOURS_ONLY; interno → INTERNAL_UNRESTRICTED.
+   * IMMEDIATE_ALLOWED nunca é inferido — só declaração explícita.
+   */
+  deliveryPolicy?: EmailDeliveryPolicy;
 }
 
 export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
@@ -154,6 +181,21 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     defaultSenderProfile: "UPDATES",
     ccClass: "SAFE_CC",
   },
+  "ticket.execution_completed": {
+    status: "AVAILABLE",
+    module: "tickets",
+    group: "Tickets / OS",
+    label: "Chamado resolvido (parecer)",
+    description:
+      "Parecer da execução enviado ao solicitante quando o chamado é resolvido (todas as tarefas vinculadas concluídas) — um e-mail por fechamento.",
+    toRole: "solicitante",
+    toDescription: "Solicitante do chamado (requesterEmail)",
+    replyToDescription: "Caixa UPDATES (EMAIL_FROM)",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "SAFE_CC",
+    previewSupported: true,
+    templateCapability: "PREVIEW_ONLY",
+  },
   "ticket.approval_requested": {
     status: "AVAILABLE",
     module: "tickets",
@@ -167,6 +209,8 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccBlockedNote:
       "CC não aplicado: o e-mail contém link/token de aprovação destinado só ao aprovador.",
     templateCapability: "SYSTEM_ONLY",
+    /** Token de ação — não pode aguardar segunda-feira. */
+    deliveryPolicy: "IMMEDIATE_ALLOWED",
   },
   "ticket.approval_requester_copy": {
     status: "AVAILABLE",
@@ -193,6 +237,7 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccBlockedNote:
       "CC não aplicado: o e-mail de escalonamento contém link/token de aprovação destinado só ao segundo aprovador.",
     templateCapability: "SYSTEM_ONLY",
+    deliveryPolicy: "IMMEDIATE_ALLOWED",
   },
   "ticket.decision_approved": {
     status: "AVAILABLE",
@@ -424,6 +469,38 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     previewSupported: true,
     templateCapability: "PREVIEW_ONLY",
   },
+  "project.created": {
+    status: "AVAILABLE",
+    module: "planejamentos",
+    group: "Projetos",
+    label: "Projeto criado",
+    description:
+      "Informa o Client que o projeto entrou em levantamento (BACKLOG). Sem planejamento técnico ainda.",
+    toRole: "cliente",
+    toDescription: "Client.email do projeto",
+    defaultSenderProfile: "CONTACT",
+    ccClass: "SAFE_CC",
+    previewSupported: true,
+    templateCapability: "FULL_OVERRIDE_ALLOWED",
+  },
+  "project.planning_approval_requested": {
+    status: "AVAILABLE",
+    module: "planejamentos",
+    group: "Projetos",
+    label: "Aprovação do planejamento",
+    description:
+      "Link/token para o Client aprovar ou solicitar ajustes no planejamento técnico — antes do Desenvolvimento. Distinto da revisão final (project.approved).",
+    toRole: "cliente",
+    toDescription: "Client.email do projeto",
+    defaultSenderProfile: "CONTACT",
+    ccClass: "NO_CC",
+    ccBlockedNote:
+      "CC não aplicado: o e-mail contém link/token de aprovação destinado só ao cliente.",
+    previewSupported: true,
+    templateCapability: "SYSTEM_ONLY",
+    /** Token de ação — não pode aguardar segunda-feira. */
+    deliveryPolicy: "IMMEDIATE_ALLOWED",
+  },
   "auth.password_reset": {
     status: "AVAILABLE",
     module: "auth",
@@ -626,4 +703,26 @@ export function listEmailEventsByGroup(): {
     map.set(meta.group, list);
   }
   return [...map.entries()].map(([group, events]) => ({ group, events }));
+}
+
+export const EMAIL_DELIVERY_POLICY_LABELS: Record<EmailDeliveryPolicy, string> =
+  {
+    BUSINESS_HOURS_ONLY: "Somente horário comercial",
+    IMMEDIATE_ALLOWED: "Imediato (exceção)",
+    INTERNAL_UNRESTRICTED: "Interno (sem fila comercial)",
+  };
+
+/**
+ * Política efetiva. IMMEDIATE_ALLOWED nunca é inventado pelo nome do evento —
+ * só declaração explícita no registry. Externos sem declaração → BUSINESS_HOURS.
+ */
+export function resolveDeliveryPolicy(key: EmailEventKey): EmailDeliveryPolicy {
+  const meta = EMAIL_EVENTS[key];
+  if (meta.deliveryPolicy) return meta.deliveryPolicy;
+  if (EXTERNAL_TO_ROLES.has(meta.toRole)) return "BUSINESS_HOURS_ONLY";
+  return "INTERNAL_UNRESTRICTED";
+}
+
+export function isBusinessHoursGated(key: EmailEventKey): boolean {
+  return resolveDeliveryPolicy(key) === "BUSINESS_HOURS_ONLY";
 }

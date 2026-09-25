@@ -17,8 +17,7 @@ import {
 import { getCompanyInfo } from "@/lib/empresa/repository";
 import { getSpaceLogo } from "@/lib/marca/repository";
 import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
-import { sendEmail } from "@/lib/email/sender";
-import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import { sendAutomaticEmail } from "@/lib/email/automatic-delivery";
 import { resolveClientPrimaryEmail } from "@/lib/email/functional-recipients";
 import { renderBillingChargeIssuedForDispatch } from "@/lib/email/templates/render-dispatch";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
@@ -252,48 +251,67 @@ export async function sendChargeEmail(
     link,
   };
 
-  const dispatch = await resolveEmailDispatch({
-    eventKey: "billing.charge_issued",
-    tenantId: inv.tenantId,
-    space: inv.space,
-    to: email,
-    clientId: inv.clientId,
-  });
-  // Template (Etapa 10): CODE_RENDERER por padrão; SPACE_OVERRIDE só com flag.
-  // Falha de template → CODE_RENDERER. Falha SMTP → comportamento financeiro atual.
-  // TO/CC/From/Reply-To NÃO vêm do template.
   const rendered = await renderBillingChargeIssuedForDispatch({
     tenantId: inv.tenantId,
     space: inv.space,
     charge,
   });
 
-  const sent = await sendEmail({
+  const idempotencyKey = `billing.charge_issued:${invoiceId}`;
+  const alreadyQueued = await prisma.emailDeliveryQueue.findUnique({
+    where: {
+      tenantId_space_idempotencyKey: {
+        tenantId: inv.tenantId,
+        space: inv.space,
+        idempotencyKey,
+      },
+    },
+    select: { id: true, status: true },
+  });
+  if (
+    alreadyQueued &&
+    (alreadyQueued.status === "WAITING" ||
+      alreadyQueued.status === "PROCESSING")
+  ) {
+    return { link, sentTo: email };
+  }
+  if (alreadyQueued?.status === "SENT") {
+    if (!inv.chargeSentAt) {
+      await prisma.invoice.update({
+        where: { id: invoiceId },
+        data: { chargeSentAt: new Date(), chargeError: null },
+      });
+    }
+    return { link, sentTo: email };
+  }
+
+  const outcome = await sendAutomaticEmail({
+    eventKey: "billing.charge_issued",
+    tenantId: inv.tenantId,
+    space: inv.space,
+    idempotencyKey,
+    eventOccurredAt: new Date(),
+    clientId: inv.clientId,
     to: email,
     subject: rendered.subject,
     html: rendered.html,
-    ...(dispatch.senderProfile
-      ? { senderProfile: dispatch.senderProfile }
-      : {}),
-    ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+    recipientHint: inv.clientId
+      ? {
+          kind: "client_email",
+          clientId: inv.clientId,
+          financePreferred: true,
+        }
+      : { kind: "fixed", to: email },
+    revalidateInvoiceId: invoiceId,
+    sideEffects: [{ kind: "mark_invoice_charge_sent", invoiceId }],
   });
-  if (!sent.success) {
+
+  if (outcome.kind === "FAILED") {
     const reason =
-      sent.error || "Não foi possível enviar o e-mail de cobrança.";
-    // Não grava chargeSentAt se o e-mail não saiu — assim o cron tenta de novo.
-    // Grava o motivo: sem isso, uma cobrança que nunca saiu ficava
-    // indistinguível de uma ainda não emitida (estado ERRO na visão de
-    // cobrança). Best-effort — o erro que importa é o que vai ser lançado.
+      outcome.error || "Não foi possível enviar o e-mail de cobrança.";
     await prisma.invoice
       .update({ where: { id: invoiceId }, data: { chargeError: reason } })
       .catch(() => undefined);
-    // Hotfix PR9D (P2 remanescente): `reason`/`sent.error` é o texto CRU
-    // devolvido pelo provedor SMTP (ex.: "550 Mailbox unavailable for
-    // <email@...>") — pode conter o próprio e-mail do destinatário. A
-    // timeline nunca persiste esse detalhe (mensagem genérica); `reason`
-    // continua indo pra `Invoice.chargeError` (diagnóstico de cobrança,
-    // item 4 — fora de escopo alterar) e pro erro lançado abaixo (o
-    // chamador — cron/painel — ainda recebe o detalhe de verdade).
     await logCommercialEvent({
       space: inv.space,
       type: "billing.emission_failed",
@@ -304,11 +322,31 @@ export async function sendChargeEmail(
     });
     throw new BadRequestError(reason);
   }
+
+  if (outcome.kind === "QUEUED") {
+    await prisma.invoice
+      .update({ where: { id: invoiceId }, data: { chargeError: null } })
+      .catch(() => undefined);
+    await logCommercialEvent({
+      space: inv.space,
+      type: "billing.emitted",
+      message: `Cobrança "${inv.description}" agendada para o horário comercial.`,
+      invoiceId,
+      contractId: inv.contractId,
+      proposalId: inv.proposalId,
+    });
+    return { link, sentTo: email };
+  }
+
+  if (outcome.kind === "SKIPPED") {
+    return { link, sentTo: email };
+  }
+
+  // SENT — sideEffect já seta chargeSentAt; reforça consistência.
   await prisma.invoice.update({
     where: { id: invoiceId },
     data: { chargeSentAt: new Date(), chargeError: null },
   });
-  // Hotfix PR9D (PII): nunca o e-mail do cliente na timeline comercial.
   await logCommercialEvent({
     space: inv.space,
     type: "billing.emitted",

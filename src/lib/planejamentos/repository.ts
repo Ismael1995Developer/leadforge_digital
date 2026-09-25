@@ -58,6 +58,17 @@ import {
   stageGateBlockers,
   summarizeStageGate,
 } from "./stage-flow";
+import {
+  BACKLOG_DEFINITION_REQUIRED_MESSAGE,
+  backlogDefinitionGaps,
+} from "./backlog-gate";
+import {
+  PLANNING_APPROVAL_REQUIRED_MESSAGE,
+  PLANNING_APPROVAL_REVISION_MISMATCH_MESSAGE,
+  planningApprovalAllowsDevelopment,
+  planningApprovalGateApplies,
+} from "./planning-approval-rules";
+import { planningRevisionBumpApplies } from "./planning-lifecycle";
 
 /**
  * Movida de `lib/reunioes/repository.ts` pra cá (Fase "Lifecycle
@@ -75,6 +86,7 @@ export function toProjectPlanDTO(p: ProjectPlan): ProjectPlanDTO {
     endDate: p.endDate.toISOString().slice(0, 10),
     reviewedAt: p.reviewedAt ? p.reviewedAt.toISOString() : null,
     completedAt: p.completedAt ? p.completedAt.toISOString() : null,
+    betaEndsAt: p.betaEndsAt ? p.betaEndsAt.toISOString() : null,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
     deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
@@ -132,6 +144,50 @@ export async function acquireProjectPlanLock(
 ): Promise<void> {
   const key = `project-plan:${tenantId}:${projectPlanId}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
+}
+
+/**
+ * Mudança material no planejamento (definição, riscos, dependências ou Task
+ * planejada): incrementa `planningRevision` e volta a aprovação para DRAFT —
+ * a aprovação da revision anterior deixa de liberar o DEVELOPMENT. Sob o
+ * lock do plano, na MESMA transação da escrita que a causou: responder o
+ * link concorrentemente serializa aqui e cai no revision mismatch.
+ * Só age em BACKLOG/PLANNING com algo já apresentado (ver
+ * `planningRevisionBumpApplies`) — alteração operacional após o
+ * DEVELOPMENT não mexe na aprovação.
+ */
+export async function bumpPlanningRevision(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  projectPlanId: string,
+): Promise<boolean> {
+  await acquireProjectPlanLock(tx, tenantId, projectPlanId);
+  const plan = await tx.projectPlan.findFirst({
+    where: { id: projectPlanId, tenantId, deletedAt: null },
+    select: { planningApprovalStatus: true },
+  });
+  if (!plan) return false;
+  const current = await tx.projectPlanStage.findFirst({
+    where: { projectPlanId, deletedAt: null, status: "IN_PROGRESS" },
+    orderBy: { position: "asc" },
+    select: { code: true },
+  });
+  if (
+    !planningRevisionBumpApplies({
+      currentStageCode: current?.code ?? null,
+      approvalStatus: plan.planningApprovalStatus,
+    })
+  ) {
+    return false;
+  }
+  await tx.projectPlan.update({
+    where: { id: projectPlanId },
+    data: {
+      planningRevision: { increment: 1 },
+      planningApprovalStatus: "DRAFT",
+    },
+  });
+  return true;
 }
 
 /** Etapas com veredito estruturado (QA/BETA), derivadas do mapa único. */
@@ -388,6 +444,12 @@ export interface CreateProjectPlanInput {
    *  antes de chegar aqui — mesmo padrão de `originTicketId`. */
   clientId?: string | null;
   objective?: string | null;
+  problemStatement?: string | null;
+  description?: string | null;
+  scopeIn?: string | null;
+  scopeOut?: string | null;
+  executionStrategy?: string | null;
+  initialEstimateMinutes?: number | null;
   complexity?: ProjectComplexity | null;
   startDate: Date;
   endDate: Date;
@@ -395,6 +457,11 @@ export interface CreateProjectPlanInput {
   planningMinutes?: number | null;
   /** Reserva de correção do Beta (minutos). Ausente = default. */
   betaReserveMinutes?: number | null;
+  betaActive?: boolean;
+  betaDays?: number | null;
+  betaMonitoringFeeCents?: number | null;
+  warrantyDays?: number | null;
+  extendedWarrantyFeeCents?: number | null;
   /**
    * Chamado que ORIGINOU o projeto (origin TICKET). Gravado no MESMO insert
    * do projeto e das etapas: nunca existe projeto de chamado sem a origem.
@@ -405,6 +472,7 @@ export interface CreateProjectPlanInput {
    * Tarefas iniciais (Fase C2.2) — CÓPIA já revisada pelo usuário, nunca uma
    * referência ao template: mudar o template depois não mexe neste projeto.
    * Cada uma nasce na etapa do seu `stageCode`.
+   * Na abertura nova (BACKLOG) preferir omitir — Tasks entram no PLANNING.
    */
   tasks?: readonly TemplateTaskInput[];
   /** Template de origem — referência histórica, sem vínculo vivo. */
@@ -468,10 +536,31 @@ export async function createProjectPlan(
         name: input.name,
         clientId: input.clientId ?? null,
         objective: input.objective ?? null,
+        problemStatement: input.problemStatement ?? null,
+        description: input.description ?? null,
+        scopeIn: input.scopeIn ?? null,
+        scopeOut: input.scopeOut ?? null,
+        executionStrategy: input.executionStrategy ?? null,
+        initialEstimateMinutes: input.initialEstimateMinutes ?? null,
         complexity: input.complexity ?? null,
         startDate: input.startDate,
         endDate: input.endDate,
         plannedEstimatedMinutes: planningMinutes,
+        // Ciclo novo: só quando o caller passa betaDays/warrantyDays
+        // (workspace). Meeting/testes legacy omitidos → gates não aplicam.
+        ...(input.betaActive !== undefined
+          ? { betaActive: input.betaActive }
+          : {}),
+        ...(input.betaDays !== undefined ? { betaDays: input.betaDays } : {}),
+        ...(input.betaMonitoringFeeCents !== undefined
+          ? { betaMonitoringFeeCents: input.betaMonitoringFeeCents }
+          : {}),
+        ...(input.warrantyDays !== undefined
+          ? { warrantyDays: input.warrantyDays }
+          : {}),
+        ...(input.extendedWarrantyFeeCents !== undefined
+          ? { extendedWarrantyFeeCents: input.extendedWarrantyFeeCents }
+          : {}),
         createdById: actorId ?? null,
         stages: {
           create: stages.map((stage) => ({
@@ -535,6 +624,19 @@ export async function createProjectPlan(
       sourceTemplateId: input.sourceTemplateId ?? null,
     },
   });
+
+  if (created.clientId) {
+    void import("./project-email-notify").then(({ notifyProjectCreated }) =>
+      notifyProjectCreated({
+        tenantId,
+        space,
+        projectPlanId: created.id,
+        projectName: created.name,
+        objective: created.objective,
+        clientId: created.clientId,
+      }),
+    );
+  }
 
   return toProjectPlanDTO(created);
 }
@@ -630,6 +732,77 @@ export async function completeProjectPlanStage(
       }
     }
 
+    // Gate BACKLOG → PLANNING: definição mínima (só projetos no ciclo novo —
+    // `warrantyDays`/`betaDays` gravados na criação). Legacy sem esses campos
+    // continua avançando como antes.
+    if (
+      decision.plan.completeCode === "BACKLOG" &&
+      (plan.warrantyDays != null || plan.betaDays != null)
+    ) {
+      const gaps = backlogDefinitionGaps({
+        problemStatement: plan.problemStatement,
+        objective: plan.objective,
+        description: plan.description,
+        scopeIn: plan.scopeIn,
+        scopeOut: plan.scopeOut,
+        complexity: plan.complexity,
+        executionStrategy: plan.executionStrategy,
+      });
+      if (gaps.length > 0) {
+        throw new BadRequestError(BACKLOG_DEFINITION_REQUIRED_MESSAGE);
+      }
+    }
+
+    // Gate PLANNING → DEVELOPMENT: aprovação do planejamento. Projetos
+    // legacy (sem warrantyDays/betaDays) e os já além de PLANNING não
+    // são bloqueados retroativamente.
+    if (
+      decision.plan.completeCode === "PLANNING" &&
+      (plan.warrantyDays != null || plan.betaDays != null)
+    ) {
+      const developmentStage = plan.stages.find(
+        (s) => s.code === "DEVELOPMENT",
+      );
+      const developmentAlreadyStarted = Boolean(
+        developmentStage &&
+          (developmentStage.status === "DONE" ||
+            developmentStage.status === "IN_PROGRESS" ||
+            developmentStage.startedAt),
+      );
+      if (
+        planningApprovalGateApplies({
+          hasClient: Boolean(plan.clientId),
+          completingCode: "PLANNING",
+          developmentAlreadyStarted,
+        })
+      ) {
+        const latestApproval = await tx.projectPlanningApproval.findFirst({
+          where: {
+            projectPlanId: planId,
+            tenantId,
+            space: space.id,
+            status: "APPROVED",
+            revision: plan.planningRevision,
+          },
+          orderBy: { respondedAt: "desc" },
+          select: { revision: true, status: true },
+        });
+        const ok = planningApprovalAllowsDevelopment({
+          hasClient: Boolean(plan.clientId),
+          planningRevision: plan.planningRevision,
+          approvalStatus: plan.planningApprovalStatus,
+          approvedRevision: latestApproval?.revision ?? null,
+        });
+        if (!ok) {
+          throw new ConflictError(
+            plan.planningApprovalStatus === "APPROVED"
+              ? PLANNING_APPROVAL_REVISION_MISMATCH_MESSAGE
+              : PLANNING_APPROVAL_REQUIRED_MESSAGE,
+          );
+        }
+      }
+    }
+
     const now = new Date();
     await tx.projectPlanStage.updateMany({
       where: { projectPlanId: planId, code: decision.plan.completeCode },
@@ -657,16 +830,24 @@ export async function completeProjectPlanStage(
       });
     }
 
+    // Congela garantia ao sair do Beta; ao ENTRAR no Beta calcula betaEndsAt.
+    const planUpdate: Prisma.ProjectPlanUpdateInput = {};
+    if (decision.plan.startsWarranty) {
+      planUpdate.warrantyDaysSnapshot =
+        plan.warrantyDaysSnapshot ??
+        plan.warrantyDays ??
+        settings.warrantyDefaultDays;
+    }
+    if (decision.plan.startCode === "BETA" && plan.betaActive !== false) {
+      const days = plan.betaDays && plan.betaDays > 0 ? plan.betaDays : 10;
+      planUpdate.betaEndsAt = new Date(
+        now.getTime() + days * 24 * 60 * 60 * 1000,
+      );
+    }
+
     const updated = await tx.projectPlan.update({
       where: { id: planId },
-      data: decision.plan.startsWarranty
-        ? // Congela os dias de garantia AGORA. `??` preserva um snapshot já
-          // existente, para o caso de o Beta ser reconcluído.
-          {
-            warrantyDaysSnapshot:
-              plan.warrantyDaysSnapshot ?? settings.warrantyDefaultDays,
-          }
-        : {},
+      data: planUpdate,
     });
 
     await tx.projectPlanStageTransition.create({
@@ -1072,6 +1253,9 @@ export async function classifyProjectTask(
         stageOutcome,
       },
     });
+    if (stageChanged || required !== task.requiredForStageCompletion) {
+      await bumpPlanningRevision(tx, tenantId, input.projectPlanId);
+    }
     await logInfo({
       scope: "planejamentos",
       action: "project-task-classified",

@@ -836,12 +836,12 @@ model Task {
   // proposalId/contractId — uma task de follow-up comercial não precisa
   // travar exclusão do Deal nem o inverso.
   dealId                     String?
-  // Chamado (Ticket) que gerou esta task automaticamente — soft-FK, mesmo
-  // padrão de contractId/proposalId/dealId, mas TAMBÉM único: defesa em
-  // profundidade pro 1:1 (junto de Ticket.taskId @unique e do advisory lock
-  // em ensureTicketTask) — nunca 2 Tasks conseguem apontar pro mesmo Ticket,
-  // mesmo que um bug futuro pule o lock.
-  ticketId                   String?            @unique
+  // Chamado (Ticket) que gerou esta task — soft-FK, mesmo padrão de
+  // contractId/proposalId/dealId. N:1: um chamado pode ter várias Tasks
+  // (trabalho adicional). `Ticket.taskId` aponta para a Task "principal"
+  // (a 1ª); o fechamento do chamado exige que TODAS as Tasks com este
+  // ticketId estejam concluídas/canceladas.
+  ticketId                   String?
   // ---- CRM Fase 4: tipo de atividade, follow-up e recorrência (§9-10) ----
   type                       TaskType           @default(TASK)
   // Contato do CRM envolvido (ex.: quem vai ser ligado/visitado). Soft-FK,
@@ -849,6 +849,13 @@ model Task {
   contactId                  String?
   // Resultado/observação de fechamento livre (qualquer tipo de atividade).
   outcome                    String?
+  // Parecer da execução ao concluir Task vinculada a Ticket — texto enviado
+  // ao solicitante quando o CHAMADO é resolvido (`ticket.execution_completed`),
+  // não a cada Task. Distinto de `outcome` (CRM) e de `stageOutcome` (QA/Beta).
+  // Imutável após DONE (MyFamily).
+  completionReport           String?
+  /// Caminho crítico do planejamento técnico — flag simples (sem motor CPM).
+  isCritical                 Boolean            @default(false)
   // Resultado estruturado — só relevante quando type = FOLLOW_UP (funil de
   // motivos, ver TarefasTab "concluir follow-up"). Enum próprio: os valores
   // do briefing (§10) são vocabulário fixo do funil comercial, não um
@@ -975,6 +982,7 @@ model Task {
   @@index([assigneeId])
   @@index([proposalId])
   @@index([dealId])
+  @@index([ticketId])
   @@index([tenantId, space, type, status])
   @@index([projectPlanId])
   @@index([projectPlanStageId])
@@ -4457,6 +4465,52 @@ model ProjectPlan {
   /// BETA, fonte única. Guardar a data nos dois lugares criaria divergência
   /// na primeira correção de etapa.
   warrantyDaysSnapshot    Int?
+
+  // ---- Definição do projeto (BACKLOG) — aditivo, nullable p/ legacy ----
+  /// Problema / dor que o projeto resolve. Distinto de `objective` (meta).
+  problemStatement   String?
+  /// Descrição ampliada do projeto (além do objective curto).
+  description        String?
+  /// Escopo incluído (o que será entregue).
+  scopeIn            String?
+  /// Fora do escopo (o que NÃO será entregue).
+  scopeOut           String?
+  /// Estratégia de execução (como vamos fazer).
+  executionStrategy  String?
+  /// Estimativa inicial em minutos (levantamento) — distinta das horas das
+  /// Tasks do PLANNING e de `plannedEstimatedMinutes` (horas da etapa PLANNING).
+  initialEstimateMinutes Int?
+
+  // ---- Planejamento técnico (PLANNING) ----
+  /// Plano de QA (texto de planejamento — NÃO substitui TaskStageOutcome).
+  qaPlan                 String?
+  /// Resumo textual do caminho crítico (sem motor CPM).
+  criticalPathSummary    String?
+  /// Beta = período de monitoramento (dias), NÃO horas de execução.
+  betaActive             Boolean @default(true)
+  betaDays               Int?
+  /// Valor fixo de monitoramento Beta, em centavos. Soma na estimativa
+  /// faturável; NÃO gera Invoice automático.
+  betaMonitoringFeeCents Int?
+  /// Fim previsto do Beta (calculado ao entrar na etapa BETA).
+  betaEndsAt             DateTime?
+  /// Dias de garantia desejados (antes do freeze). Default operacional = 30.
+  /// Ao concluir BETA, `warrantyDaysSnapshot` congela este valor (ou o default).
+  warrantyDays           Int?
+  /// Valor fixo de garantia estendida (além dos 30 dias padrão), centavos.
+  extendedWarrantyFeeCents Int?
+
+  /// Revisão do planejamento técnico. Sobe em mudança material.
+  /// Aprovação do Client só libera DEVELOPMENT se bater com este número.
+  planningRevision Int @default(1)
+
+  /// Conclusão do projeto (CLOSING) — distinto de Task.completionReport.
+  projectConclusion String?
+
+  /// Status da aprovação do PLANEJAMENTO (antes do DEVELOPMENT).
+  /// Distinto de `ProjectPlanStatus.APPROVED` (revisão FINAL do plano).
+  planningApprovalStatus ProjectPlanningApprovalStatus @default(DRAFT)
+
   /// Admin libera o projeto no select do portal PÚBLICO de chamados. Default
   /// false: nenhum projeto aparece para fora sem decisão explícita — e mesmo
   /// liberado, só aparece em Beta ou garantia válida.
@@ -4478,6 +4532,9 @@ model ProjectPlan {
   /// Chamados em que o solicitante INDICOU este projeto (pedido, não vínculo).
   requestedByTickets Ticket[]                     @relation("TicketRequestedProject")
   stageTransitions   ProjectPlanStageTransition[]
+  risks              ProjectPlanRisk[]
+  dependencies       ProjectPlanDependency[]
+  planningApprovals  ProjectPlanningApproval[]
 
   /// Template usado na CRIAÇÃO (Fase C2.2) — referência histórica, soft-FK.
   /// NÃO é vínculo vivo: mudar o template depois não altera este projeto, que
@@ -4656,6 +4713,113 @@ enum ProjectPlanStatus {
   IN_PROGRESS
   IN_REVIEW
   APPROVED
+}
+
+/// Aprovação do PLANEJAMENTO técnico (gate PLANNING → DEVELOPMENT).
+/// Distinto de `ProjectPlanStatus.APPROVED` (revisão FINAL do projeto).
+enum ProjectPlanningApprovalStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+}
+
+enum ProjectPlanRiskLevel {
+  LOW
+  LOW_MEDIUM
+  MEDIUM
+  MEDIUM_HIGH
+  HIGH
+}
+
+enum ProjectPlanDependencyType {
+  TOOL
+  ACCESS
+  EXTERNAL_SERVICE
+  PEOPLE
+  INFRASTRUCTURE
+  OTHER
+}
+
+/// Risco do planejamento técnico. Append/editável; soft delete.
+model ProjectPlanRisk {
+  id            String               @id @default(cuid())
+  tenantId      String               @default("leadforge")
+  space         String
+  projectPlanId String
+  title         String
+  probability   ProjectPlanRiskLevel
+  impact        ProjectPlanRiskLevel
+  mitigation    String?
+  contingencyPlan String?
+  position      Int                  @default(0)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  deletedAt     DateTime?
+
+  projectPlan ProjectPlan @relation(fields: [projectPlanId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, space, projectPlanId])
+}
+
+/// Dependência / ferramenta do planejamento técnico.
+model ProjectPlanDependency {
+  id            String                    @id @default(cuid())
+  tenantId      String                    @default("leadforge")
+  space         String
+  projectPlanId String
+  type          ProjectPlanDependencyType @default(OTHER)
+  name          String
+  description   String?
+  critical      Boolean                   @default(false)
+  position      Int                       @default(0)
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+  deletedAt     DateTime?
+
+  projectPlan ProjectPlan @relation(fields: [projectPlanId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, space, projectPlanId])
+}
+
+/// Uma revisão enviada para aprovação do Client (ou liberação interna).
+/// Histórico append-oriented: novas solicitações criam linha nova.
+model ProjectPlanningApproval {
+  id              String                        @id @default(cuid())
+  tenantId        String                        @default("leadforge")
+  space           String
+  projectPlanId   String
+  revision        Int
+  status          ProjectPlanningApprovalStatus @default(PENDING)
+  /// Snapshot sanitizado do que foi apresentado ao Client (JSON).
+  snapshot        Json?
+  requestedAt     DateTime                      @default(now())
+  requestedById   String?
+  respondedAt     DateTime?
+  clientComment   String?
+  /// Liberação interna (projeto sem Client) — admin.
+  internalRelease Boolean                       @default(false)
+
+  projectPlan ProjectPlan                   @relation(fields: [projectPlanId], references: [id], onDelete: Cascade)
+  tokens      ProjectPlanningApprovalToken[]
+
+  @@index([tenantId, space, projectPlanId])
+  @@index([projectPlanId, revision])
+}
+
+/// Token público de aprovação do planejamento — mesmo padrão de TicketApprovalToken
+/// (só hash no banco; token cru só no e-mail).
+model ProjectPlanningApprovalToken {
+  id         String    @id @default(cuid())
+  approvalId String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  approval ProjectPlanningApproval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+
+  @@index([approvalId])
 }
 
 /// De onde o projeto nasceu. Auditoria — nunca um segundo relacionamento: o
@@ -5770,4 +5934,52 @@ model ProspectScrapeJobEvent {
   createdAt DateTime @default(now())
 
   @@index([jobId, createdAt])
+}
+
+// ---------- Central de E-mails — fila fora do horário comercial ----------
+
+enum EmailDeliveryQueueStatus {
+  WAITING
+  PROCESSING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+/// Fila persistente de e-mails AUTOMÁTICOS externos adiados ao horário
+/// comercial da empresa (`CompanyInfo` + feriados + `CompanyCalendarException`).
+/// Sobrevive a restart. Claim por `claimedAt` (mesmo padrão de
+/// `TicketEmailDelivery`) — nunca só memória de processo.
+model EmailDeliveryQueue {
+  id       String @id @default(cuid())
+  tenantId String
+  space    String
+  eventKey String
+  clientId String?
+  ticketId String?
+
+  status          EmailDeliveryQueueStatus @default(WAITING)
+  scheduledFor    DateTime
+  /// Instantâneo do EVENTO de negócio (não o SMTP).
+  eventOccurredAt DateTime
+  /// Idempotência: 1 linha por (tenant, space, chave).
+  idempotencyKey  String
+
+  /// Snapshot sanitizado do conteúdo (subject/html/text/senderProfile) —
+  /// sem tokens/secrets. Timestamps do evento ficam no conteúdo.
+  payload       Json
+  /// Como re-resolver TO no envio: client_email | ticket_requester | fixed.
+  recipientHint Json
+
+  attempts  Int       @default(0)
+  lastError String?
+  claimedAt DateTime?
+  sentAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, space, idempotencyKey])
+  @@index([tenantId, space, status, scheduledFor])
+  @@index([status, scheduledFor])
 }

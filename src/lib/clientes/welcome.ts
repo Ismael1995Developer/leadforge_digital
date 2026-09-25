@@ -13,8 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { getSpace, isSpaceId, type SpaceId } from "@/lib/spaces/config";
 import { getSpaceLogo } from "@/lib/marca/repository";
 import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
-import { sendEmail } from "@/lib/email/sender";
-import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import { sendAutomaticEmail } from "@/lib/email/automatic-delivery";
 import { renderClientWelcomeForDispatch } from "@/lib/email/templates/render-dispatch";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logWarn } from "@/lib/observability/logger";
@@ -87,6 +86,7 @@ async function claimWelcomeSent(input: {
 
 export type EnsureClientWelcomeResult =
   | { status: "sent" }
+  | { status: "queued" }
   | { status: "skipped"; reason: "already_sent" | "no_email" | "not_active" }
   | { status: "failed" };
 
@@ -170,31 +170,29 @@ export async function ensureClientWelcomeEmail(input: {
       clientLogoUrl,
     };
 
-    const dispatch = await resolveEmailDispatch({
-      eventKey: "client.welcome",
-      tenantId: input.tenantId,
-      space,
-      to: email,
-      clientId: client.id,
-    });
-
     const rendered = await renderClientWelcomeForDispatch({
       tenantId: input.tenantId,
       space,
       welcome,
     });
 
-    const sent = await sendEmail({
+    const outcome = await sendAutomaticEmail({
+      eventKey: "client.welcome",
+      tenantId: input.tenantId,
+      space,
+      idempotencyKey: `client.welcome:${client.id}`,
+      eventOccurredAt: new Date(),
+      clientId: client.id,
       to: email,
       subject: rendered.subject,
       html: rendered.html,
-      ...(dispatch.senderProfile
-        ? { senderProfile: dispatch.senderProfile }
-        : {}),
-      ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+      recipientHint: {
+        kind: "client_email",
+        clientId: client.id,
+      },
     });
 
-    if (!sent.success) {
+    if (outcome.kind === "FAILED") {
       await logCommercialEvent({
         tenantId: input.tenantId,
         space,
@@ -216,7 +214,7 @@ export async function ensureClientWelcomeEmail(input: {
       return { status: "failed" };
     }
 
-    return { status: "sent" };
+    return { status: outcome.kind === "QUEUED" ? "queued" : "sent" };
   } catch (err) {
     try {
       await logCommercialEvent({

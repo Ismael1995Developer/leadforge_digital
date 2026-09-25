@@ -40,6 +40,13 @@ import { ProjetoTarefasTab } from "./ProjetoTarefasTab";
 import { ProjetoTicketsTab } from "./ProjetoTicketsTab";
 import { StageControl } from "./StageControl";
 import { StageHistory } from "./StageHistory";
+import {
+  ProjetoBetaLifecyclePanel,
+  ProjetoConclusaoPanel,
+  ProjetoDefinicaoPanel,
+  ProjetoGarantiaLifecyclePanel,
+  ProjetoPlanejamentoTecnicoPanel,
+} from "./ProjetoLifecyclePanels";
 
 export const PROJECT_TABS = [
   { id: "visao-geral", label: "Visão Geral" },
@@ -84,6 +91,8 @@ export function ProjetoVisaoGeral({
   isAdmin?: boolean;
 }) {
   const p = detail.project;
+  const stage = p.currentStage?.code;
+  const lc = detail.lifecycle;
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -127,8 +136,31 @@ export function ProjetoVisaoGeral({
       {/* O aviso aparece enquanto houver bug marcado ou reserva estourada,
           mesmo depois de o Beta terminar — o excedente não some sozinho. */}
       <HorasComplementaresAlert view={detail.complementaryHours} />
+
+      {lc && (stage === "BACKLOG" || stage === "PLANNING") && (
+        <ProjetoDefinicaoPanel
+          lifecycle={lc}
+          projectId={p.id}
+          isAdmin={isAdmin}
+          onRefresh={onMeetingsChanged}
+        />
+      )}
+      {lc &&
+        (stage === "PLANNING" || stage === "DEVELOPMENT" || stage === "QA") && (
+          <ProjetoPlanejamentoTecnicoPanel
+            lifecycle={lc}
+            project={p}
+            isAdmin={isAdmin}
+            onRefresh={onMeetingsChanged}
+          />
+        )}
       {p.currentStage?.code === "BETA" && <BetaPanel project={p} />}
+      {lc && stage === "BETA" && <ProjetoBetaLifecyclePanel lifecycle={lc} />}
       <GarantiaPanel project={p} occurrenceHours={detail.occurrenceHours} />
+      {lc && (stage === "WARRANTY" || stage === "BETA") && (
+        <ProjetoGarantiaLifecyclePanel lifecycle={lc} />
+      )}
+      {lc && stage === "CLOSING" && <ProjetoConclusaoPanel lifecycle={lc} />}
       <ProjetoReunioes
         projectId={p.id}
         meetings={detail.meetings}
@@ -138,7 +170,7 @@ export function ProjetoVisaoGeral({
 
       <StageHistory transitions={detail.transitions} stages={detail.stages} />
 
-      {p.objective && (
+      {p.objective && stage !== "BACKLOG" && stage !== "PLANNING" && (
         <div className="rounded-xl border border-white/10 bg-white/5 p-4">
           <p className="mb-1 text-[11px] uppercase tracking-wider text-navy-100/40">
             Objetivo

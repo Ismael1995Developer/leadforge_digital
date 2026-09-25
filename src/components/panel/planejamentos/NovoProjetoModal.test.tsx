@@ -91,10 +91,12 @@ describe("NovoProjetoModal", () => {
     expect(labels).toEqual(["2h", "3h", "4h", "5h", "Personalizado"]);
     expect(planejamento).toHaveValue("120");
 
-    fireEvent.change(screen.getByLabelText("Reserva Beta"), {
+    fireEvent.change(screen.getByLabelText("Reserva Beta (correção)"), {
       target: { value: "custom" },
     });
-    expect(screen.getByLabelText("Reserva Beta (horas)")).toBeVisible();
+    expect(
+      screen.getByLabelText("Reserva Beta (correção) (horas)"),
+    ).toBeVisible();
   });
 
   it("planejamento personalizado acima do limite bloqueia o envio", async () => {
@@ -166,44 +168,35 @@ describe("NovoProjetoModal", () => {
   });
 });
 
-describe("NovoProjetoModal — modelos (C2.2)", () => {
-  it("pré-seleciona o padrão, mostra prévia por etapa e total", async () => {
+describe("NovoProjetoModal — abertura BACKLOG (sem Tasks)", () => {
+  it("mostra campos de definição e não oferece modelo/tarefas", async () => {
     fetchMock.mockReturnValueOnce(respond({ options: WITH_TEMPLATE }));
     render(<NovoProjetoModal onClose={() => {}} onCreated={() => {}} />);
 
-    expect(await screen.findByLabelText("Modelo")).toHaveValue("tpl-1");
-    const previa = screen.getByRole("region", { name: "Prévia do projeto" });
-    expect(previa).toHaveTextContent("Desenvolvimento");
-    expect(previa).toHaveTextContent("8h");
-    expect(previa).toHaveTextContent("Testes internos / QA");
-    expect(previa).toHaveTextContent("3h");
-    // Planejamento (2h) + Beta (2h) das horas escolhidas + 8h + 3h.
-    expect(previa).toHaveTextContent("Total estimado");
-    expect(previa).toHaveTextContent("15h");
-    expect(previa).toHaveTextContent("Tarefas");
+    expect(await screen.findByLabelText("Problema")).toBeVisible();
+    expect(screen.getByLabelText("Escopo incluído")).toBeVisible();
+    expect(screen.getByLabelText("Fora do escopo")).toBeVisible();
+    expect(screen.getByLabelText("Estratégia de execução")).toBeVisible();
+    expect(screen.queryByLabelText("Modelo")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Revisar tarefas" }),
+    ).toBeNull();
+    expect(
+      screen.getByText(/Tasks do planejamento técnico entram na etapa/i),
+    ).toBeVisible();
   });
 
-  it("revisar tarefas altera só o projeto novo e vai no corpo da criação", async () => {
+  it("envia definição e templateId histórico, sem tasks no corpo", async () => {
     const onCreated = vi.fn();
     fetchMock.mockReturnValueOnce(respond({ options: WITH_TEMPLATE }));
     render(<NovoProjetoModal onClose={() => {}} onCreated={onCreated} />);
-    await screen.findByLabelText("Modelo");
-
-    fireEvent.click(screen.getByRole("button", { name: "Revisar tarefas" }));
-    fireEvent.change(
-      screen.getByLabelText("Título da tarefa 1 de Desenvolvimento"),
-      { target: { value: "Criar integração B2B" } },
-    );
-    fireEvent.change(
-      screen.getByLabelText("Horas da tarefa 1 de Desenvolvimento"),
-      { target: { value: "10" } },
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Remover Testes de ponta a ponta/ }),
-    );
+    await screen.findByLabelText("Problema");
 
     fireEvent.change(screen.getByLabelText("Nome"), {
       target: { value: "Portal B2B" },
+    });
+    fireEvent.change(screen.getByLabelText("Problema"), {
+      target: { value: "Estoque desalinhado" },
     });
     fireEvent.change(screen.getByLabelText("Prazo previsto"), {
       target: { value: "2026-12-01" },
@@ -218,25 +211,18 @@ describe("NovoProjetoModal — modelos (C2.2)", () => {
     )!;
     const body = JSON.parse(call[1].body);
     expect(body.templateId).toBe("tpl-1");
-    expect(body.tasks).toEqual([
-      {
-        stageCode: "DEVELOPMENT",
-        title: "Criar integração B2B",
-        estimatedMinutes: 600,
-        requiredForStageCompletion: true,
-      },
-    ]);
+    expect(body.problemStatement).toBe("Estoque desalinhado");
+    expect(body.tasks).toBeUndefined();
+    expect(body.betaDays).toBe(10);
+    expect(body.warrantyDays).toBe(30);
   });
 
-  it("sem modelo: cria projeto vazio, sem tarefas no corpo", async () => {
+  it("sem modelo padrão: cria sem templateId nem tasks", async () => {
     const onCreated = vi.fn();
-    fetchMock.mockReturnValueOnce(respond({ options: WITH_TEMPLATE }));
+    fetchMock.mockReturnValueOnce(respond({ options: OPTIONS }));
     render(<NovoProjetoModal onClose={() => {}} onCreated={onCreated} />);
-    await screen.findByLabelText("Modelo");
+    await screen.findByLabelText("Problema");
 
-    fireEvent.change(screen.getByLabelText("Modelo"), {
-      target: { value: "" },
-    });
     fireEvent.change(screen.getByLabelText("Nome"), {
       target: { value: "Projeto vazio" },
     });

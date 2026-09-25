@@ -155,6 +155,10 @@ export type CommercialEventType =
   // configuração — a entrada vale, o chamado fica sem SLA. É diferente de
   // "legado sem backfill" (D16), que nunca chega a entrar por gravação.
   | "ticket.queue_sla_unavailable"
+  // Parecer da Task vinculada ao Ticket — não encerra a OS.
+  | "ticket.execution_completed"
+  | "project.created"
+  | "project.planning_approval_requested"
   // Reclassificação de prioridade depois da entrada na fila (2C, etapa 5,
   // D9) — só admin, com motivo. De/para e o efeito no prazo (se algum) vão
   // no metadata; nunca PII.

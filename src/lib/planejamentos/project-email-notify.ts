@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { getSpace, isSpaceId, type SpaceId } from "@/lib/spaces/config";
 import { sendEmail } from "@/lib/email/sender";
 import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import { sendAutomaticEmail } from "@/lib/email/automatic-delivery";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logWarn } from "@/lib/observability/logger";
 import { getTicketForm } from "@/lib/tickets/form-config";
@@ -36,7 +37,9 @@ function projectPanelUrl(projectPlanId: string): string {
 type ProjectFlowEventType =
   | "project.review_requested"
   | "project.approved"
-  | "project.stage_completed";
+  | "project.stage_completed"
+  | "project.created"
+  | "project.planning_approval_requested";
 
 async function findFlowEvent(input: {
   tenantId: string;
@@ -304,4 +307,80 @@ export async function notifyProjectStageCompleted(input: {
       stageCode: input.stageCode,
     },
   });
+}
+
+/** E-mail ao Client quando o projeto é criado (BACKLOG). Sem Client = no-op. */
+export async function notifyProjectCreated(input: {
+  tenantId: string;
+  space: string;
+  projectPlanId: string;
+  projectName: string;
+  objective?: string | null;
+  clientId?: string | null;
+}): Promise<void> {
+  if (!input.clientId) return;
+  try {
+    const client = await prisma.client.findFirst({
+      where: {
+        id: input.clientId,
+        tenantId: input.tenantId,
+        space: input.space,
+        deletedAt: null,
+      },
+      select: { email: true },
+    });
+    const to = client?.email?.trim();
+    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return;
+
+    const claimed = await claimFlowEvent({
+      tenantId: input.tenantId,
+      space: input.space,
+      type: "project.created" as ProjectFlowEventType,
+      message: "E-mail de criação de projeto claimado.",
+      metadata: { projectPlanId: input.projectPlanId },
+    });
+    if (!claimed) return;
+
+    const space: SpaceId = isSpaceId(input.space) ? input.space : "marketing";
+    const { projectCreatedEmail } = await import("./project-lifecycle-emails");
+    const rendered = projectCreatedEmail({
+      brandName: getSpace(space).name,
+      projectName: input.projectName,
+      objective: input.objective,
+      panelUrl: projectPanelUrl(input.projectPlanId),
+    });
+    const outcome = await sendAutomaticEmail({
+      eventKey: "project.created",
+      tenantId: input.tenantId,
+      space: input.space,
+      idempotencyKey: `project.created:${input.projectPlanId}`,
+      eventOccurredAt: new Date(),
+      clientId: input.clientId,
+      to,
+      subject: rendered.subject,
+      html: rendered.html,
+      recipientHint: {
+        kind: "client_email",
+        clientId: input.clientId,
+      },
+    });
+    if (outcome.kind === "FAILED") {
+      await logWarn({
+        scope: "planejamentos",
+        action: "project-created-email",
+        message: "Falha SMTP em project.created — projeto preservado.",
+        tenantId: input.tenantId,
+        space: input.space,
+        metadata: { projectPlanId: input.projectPlanId },
+      });
+    }
+  } catch (err) {
+    await logWarn({
+      scope: "planejamentos",
+      action: "project-created-email",
+      message: "Exceção em project.created — projeto preservado.",
+      error: err,
+      metadata: { projectPlanId: input.projectPlanId },
+    }).catch(() => undefined);
+  }
 }

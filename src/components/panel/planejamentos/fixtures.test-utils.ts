@@ -130,6 +130,7 @@ export function makeDetail(
     tickets: [],
     meetings: [],
     transitions: [],
+    lifecycle: null,
     ...overrides,
   };
 }

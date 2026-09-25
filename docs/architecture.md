@@ -241,7 +241,8 @@ todas iterando espaços explicitamente por não terem sessão:
 
 `cobrancas`, `comercial-expiracao`, `comercial-reconciliacao`,
 `contratos-renovacao`, `crm-inatividade`, `distribuicao-socios`,
-`financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
+`email-horario-comercial` (fila `EmailDeliveryQueue`, global — ver
+`docs/central-de-emails.md`), `financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
 `postiz-dispatch`, `precos-recalculo`, `prospect-scrape-reaper`, `retencao`,
 `tarefas-atividade`, `tickets-aprovacao-escalonamento`, `tickets-fila-sla`,
 `wa-flows`.

@@ -1,20 +1,16 @@
 /**
  * ensureClientWelcomeEmail — unitário (mocks). Cobertura:
- * LEAD→ACTIVE envia 1×; ACTIVE→ACTIVE não; sem e-mail skip; CONTACT+SAFE_CC;
+ * LEAD→ACTIVE envia 1×; ACTIVE→ACTIVE não; sem e-mail skip; gate comercial;
  * TO = Client.email; falha SMTP não lança; claim impede duplicata.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
-const sendEmail = vi.hoisted(() =>
-  vi.fn().mockResolvedValue({ success: true, messageId: "m1" }),
-);
-const resolveEmailDispatch = vi.hoisted(() =>
+const sendAutomaticEmail = vi.hoisted(() =>
   vi.fn().mockResolvedValue({
-    cc: ["cc.space@preview.invalid"],
-    source: "recipients",
-    senderProfile: "CONTACT",
+    kind: "SENT",
+    result: { success: true, messageId: "m1" },
   }),
 );
 const renderWelcome = vi.hoisted(() =>
@@ -30,8 +26,7 @@ const logCommercialEvent = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
 );
 
-vi.mock("@/lib/email/sender", () => ({ sendEmail }));
-vi.mock("@/lib/email/resolve-dispatch", () => ({ resolveEmailDispatch }));
+vi.mock("@/lib/email/automatic-delivery", () => ({ sendAutomaticEmail }));
 vi.mock("@/lib/email/templates/render-dispatch", () => ({
   renderClientWelcomeForDispatch: renderWelcome,
 }));
@@ -79,14 +74,17 @@ describe("ensureClientWelcomeEmail", () => {
     vi.clearAllMocks();
     commercialFindFirst.mockResolvedValue(null);
     clientFindFirst.mockResolvedValue({ ...BASE_CLIENT });
-    sendEmail.mockResolvedValue({ success: true, messageId: "m1" });
+    sendAutomaticEmail.mockResolvedValue({
+      kind: "SENT",
+      result: { success: true, messageId: "m1" },
+    });
   });
 
   afterEach(() => {
     vi.clearAllMocks();
   });
 
-  it("ACTIVE com e-mail: CONTACT + SAFE_CC + TO = Client.email + 1 send", async () => {
+  it("ACTIVE com e-mail: TO = Client.email + 1 sendAutomaticEmail", async () => {
     const result = await ensureClientWelcomeEmail({
       tenantId: "leadforge",
       space: "marketing",
@@ -94,17 +92,16 @@ describe("ensureClientWelcomeEmail", () => {
       dealId: "deal-1",
     });
     expect(result).toEqual({ status: "sent" });
-    expect(resolveEmailDispatch).toHaveBeenCalledWith({
-      eventKey: "client.welcome",
-      tenantId: "leadforge",
-      space: "marketing",
-      to: "cliente@exemplo.invalid",
-      clientId: "client-a",
-    });
-    expect(sendEmail).toHaveBeenCalledTimes(1);
-    expect(sendEmail.mock.calls[0][0].to).toBe("cliente@exemplo.invalid");
-    expect(sendEmail.mock.calls[0][0].senderProfile).toBe("CONTACT");
-    expect(sendEmail.mock.calls[0][0].cc).toEqual(["cc.space@preview.invalid"]);
+    expect(sendAutomaticEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventKey: "client.welcome",
+        tenantId: "leadforge",
+        space: "marketing",
+        to: "cliente@exemplo.invalid",
+        clientId: "client-a",
+      }),
+    );
+    expect(sendAutomaticEmail).toHaveBeenCalledTimes(1);
     expect(commercialCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -123,7 +120,7 @@ describe("ensureClientWelcomeEmail", () => {
       clientId: "client-a",
     });
     expect(result).toEqual({ status: "skipped", reason: "already_sent" });
-    expect(sendEmail).not.toHaveBeenCalled();
+    expect(sendAutomaticEmail).not.toHaveBeenCalled();
   });
 
   it("Client sem e-mail → skip sem claim welcome_sent", async () => {
@@ -137,7 +134,7 @@ describe("ensureClientWelcomeEmail", () => {
       clientId: "client-a",
     });
     expect(result).toEqual({ status: "skipped", reason: "no_email" });
-    expect(sendEmail).not.toHaveBeenCalled();
+    expect(sendAutomaticEmail).not.toHaveBeenCalled();
     expect(logCommercialEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "client.welcome_skipped",
@@ -158,11 +155,14 @@ describe("ensureClientWelcomeEmail", () => {
       clientId: "client-a",
     });
     expect(result).toEqual({ status: "skipped", reason: "not_active" });
-    expect(sendEmail).not.toHaveBeenCalled();
+    expect(sendAutomaticEmail).not.toHaveBeenCalled();
   });
 
   it("falha SMTP → failed, não lança, ACTIVE preservado (caller)", async () => {
-    sendEmail.mockResolvedValue({ success: false, error: "smtp down" });
+    sendAutomaticEmail.mockResolvedValue({
+      kind: "FAILED",
+      error: "smtp down",
+    });
     const result = await ensureClientWelcomeEmail({
       tenantId: "leadforge",
       space: "marketing",
@@ -184,9 +184,20 @@ describe("ensureClientWelcomeEmail", () => {
       space: "solar",
       clientId: "client-a",
     });
-    expect(resolveEmailDispatch.mock.calls[0][0].to).toBe(
-      "novo@exemplo.invalid",
-    );
-    expect(sendEmail.mock.calls[0][0].to).toBe("novo@exemplo.invalid");
+    expect(sendAutomaticEmail.mock.calls[0][0].to).toBe("novo@exemplo.invalid");
+  });
+
+  it("fora do horário → queued (operação ok)", async () => {
+    sendAutomaticEmail.mockResolvedValue({
+      kind: "QUEUED",
+      queueId: "q1",
+      scheduledFor: "2026-09-28T11:00:00.000Z",
+    });
+    const result = await ensureClientWelcomeEmail({
+      tenantId: "leadforge",
+      space: "marketing",
+      clientId: "client-a",
+    });
+    expect(result).toEqual({ status: "queued" });
   });
 });

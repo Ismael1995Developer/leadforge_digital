@@ -39,6 +39,7 @@ import {
   type ProjectWorkspaceDetailDTO,
   type ProjectWorkspaceListDTO,
 } from "./workspace";
+import { loadProjectLifecycle } from "./planning-lifecycle-repository";
 
 /**
  * Espaço ativo com a área Projetos ligada — ou 404. Sem isso, a rota criaria
@@ -235,6 +236,17 @@ export async function getProjectWorkspaceDetail(
         }
       : null;
 
+  const plannedTaskMinutes = tasks.reduce(
+    (sum, t) => sum + (t.estimatedMinutes ?? 0),
+    0,
+  );
+  const lifecycle = await loadProjectLifecycle(
+    projectPlanId,
+    tenantId,
+    space.id,
+    plannedTaskMinutes,
+  );
+
   return {
     project: summary.card,
     originTicket,
@@ -263,6 +275,7 @@ export async function getProjectWorkspaceDetail(
       retestOfTaskId: t.retestOfTaskId,
       activeRetestTaskId: activeRetestOf.get(t.id) ?? null,
     })),
+    lifecycle,
     tickets: ticketRows,
     meetings: meetings.map((m) => ({
       id: m.id,
@@ -371,13 +384,27 @@ export async function createProjectFromWorkspace(
         name: input.name,
         clientId: input.clientId ?? null,
         objective: input.objective ?? null,
+        problemStatement: input.problemStatement ?? null,
+        description: input.description ?? null,
+        scopeIn: input.scopeIn ?? null,
+        scopeOut: input.scopeOut ?? null,
+        executionStrategy: input.executionStrategy ?? null,
+        initialEstimateMinutes: input.initialEstimateMinutes ?? null,
         complexity: input.complexity ?? null,
         startDate: new Date(`${input.startDate}T00:00:00.000Z`),
         endDate: new Date(`${input.endDate}T00:00:00.000Z`),
         planningMinutes: input.planningMinutes,
         betaReserveMinutes: input.betaReserveMinutes,
+        // Ativa gates do ciclo novo (BACKLOG/PLANNING approval).
+        betaDays: input.betaDays ?? 10,
+        warrantyDays: input.warrantyDays ?? 30,
+        betaMonitoringFeeCents: input.betaMonitoringFeeCents ?? null,
+        extendedWarrantyFeeCents: input.extendedWarrantyFeeCents ?? null,
+        betaActive: input.betaActive ?? true,
         originTicketId: input.ticketId ?? null,
         sourceTemplateId: input.templateId ?? null,
+        // Abertura em BACKLOG: a UI nova não envia tasks. Template/legado
+        // ainda pode enviar explicitamente.
         tasks: input.tasks,
       },
       origin,

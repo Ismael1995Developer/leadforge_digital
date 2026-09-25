@@ -156,6 +156,37 @@ async function renderSystemPreview(
     const rendered = buildProjectStageCompletedPreview(brandName);
     return { subject: rendered.subject, html: rendered.html };
   }
+  if (eventKey === "ticket.execution_completed") {
+    let brandName: string | undefined;
+    try {
+      brandName = getSpace(space).name;
+    } catch {
+      brandName = undefined;
+    }
+    const { buildTicketExecutionCompletedPreview } = await import(
+      "@/lib/tickets/preview-execution-completed"
+    );
+    const rendered = buildTicketExecutionCompletedPreview(brandName);
+    return { subject: rendered.subject, html: rendered.html };
+  }
+  if (
+    eventKey === "project.created" ||
+    eventKey === "project.planning_approval_requested"
+  ) {
+    let brandName: string | undefined;
+    try {
+      brandName = getSpace(space).name;
+    } catch {
+      brandName = undefined;
+    }
+    const { buildProjectCreatedPreview, buildProjectPlanningApprovalPreview } =
+      await import("@/lib/planejamentos/project-lifecycle-emails");
+    const rendered =
+      eventKey === "project.created"
+        ? buildProjectCreatedPreview(brandName)
+        : buildProjectPlanningApprovalPreview(brandName);
+    return { subject: rendered.subject, html: rendered.html };
+  }
   throw new BadRequestError(
     "Renderização de template ainda não disponível para este evento.",
   );

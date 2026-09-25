@@ -26,8 +26,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import { sendEmail } from "@/lib/email/sender";
-import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import { sendAutomaticEmail } from "@/lib/email/automatic-delivery";
 import { describeEmailFailure } from "@/lib/email/test-message";
 import { logWarn } from "@/lib/observability/logger";
 import { getTicketForm } from "./form-config";
@@ -141,47 +140,89 @@ export async function deliverQueueEnteredEmail(
   }
 
   let falha: string | null = null;
+  let deferred = false;
   try {
     const cfg = await brandedConfig(ticket.space, form, ticket.projectPlanId);
-    const dispatch = await resolveEmailDispatch({
+    const outcome = await sendAutomaticEmail({
       eventKey: "ticket.queue_entered",
       tenantId: ticket.tenantId,
       space: ticket.space,
-      to: ticket.requesterEmail,
+      idempotencyKey: `ticket.queue_entered:${ticketId}`,
+      eventOccurredAt: now,
       clientId: ticket.clientId,
-    });
-    const resultado = await sendEmail({
+      ticketId: ticket.id,
       to: ticket.requesterEmail,
-      ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
-      ...(dispatch.senderProfile
-        ? { senderProfile: dispatch.senderProfile }
-        : {}),
       subject: queueEnteredSubject(ticket, cfg),
       html: renderQueueEnteredEmail(ticket, cfg, {
         position: block.position,
         predictedStartAt: new Date(block.predictedStartAt),
       }),
+      recipientHint: {
+        kind: "ticket_requester",
+        ticketId: ticket.id,
+      },
+      sideEffects: [
+        {
+          kind: "finalize_ticket_email",
+          ticketId,
+          emailKind: "QUEUE_ENTERED",
+          attemptId: claim.attemptId,
+        },
+      ],
     });
-    // Sucesso é o que o SMTP CONFIRMOU — nunca "não deu erro, então deu certo".
-    if (resultado?.success !== true) {
-      falha = resultado?.error ?? "Falha no envio";
+    if (outcome.kind === "QUEUED") {
+      deferred = true;
+    } else if (outcome.kind === "FAILED") {
+      falha = outcome.error;
+    } else if (
+      outcome.kind === "SKIPPED" &&
+      outcome.reason === "already_sent"
+    ) {
+      return { outcome: "ALREADY_SENT" };
+    } else if (outcome.kind === "SKIPPED") {
+      falha = outcome.reason;
     }
   } catch (error) {
     falha = error instanceof Error ? error.message : String(error);
   }
 
-  if (falha === null) {
+  if (deferred) {
     await finalizar(
       {
-        status: "SENT",
-        sentAt: now,
+        status: "PENDING",
         attemptedAt: now,
-        attempts: { increment: 1 },
-        lastError: null,
+        lastError: "aguardando_horario_comercial",
         claimedAt: null,
       },
-      { finishedAt: now, outcome: "SENT" },
+      {
+        finishedAt: now,
+        outcome: "SKIPPED",
+        errorCategory: "aguardando_horario_comercial",
+      },
     );
+    return { outcome: "SENT" };
+  }
+
+  if (falha === null) {
+    // SMTP OK — sideEffect já finalizou TicketEmailDelivery quando gated;
+    // reforça SENT se o sideEffect não rodou (caminho legado).
+    const row = await prisma.ticketEmailDelivery.findUnique({
+      where: { ticketId_kind: { ticketId, kind: "QUEUE_ENTERED" } },
+      select: { status: true },
+    });
+    if (row?.status !== "SENT") {
+      await finalizar(
+        {
+          status: "SENT",
+          sentAt: now,
+          attemptedAt: now,
+          attempts: { increment: 1 },
+          lastError: null,
+          claimedAt: null,
+        },
+        { finishedAt: now, outcome: "SENT" },
+      );
+    }
     return { outcome: "SENT" };
   }
 
@@ -294,43 +335,84 @@ export async function deliverExecutionStartedEmail(
   }
 
   let falha: string | null = null;
+  let deferred = false;
   try {
     const cfg = await brandedConfig(ticket.space, form, ticket.projectPlanId);
-    const dispatch = await resolveEmailDispatch({
+    const outcome = await sendAutomaticEmail({
       eventKey: "ticket.execution_started",
       tenantId: ticket.tenantId,
       space: ticket.space,
-      to: ticket.requesterEmail,
+      idempotencyKey: `ticket.execution_started:${ticketId}`,
+      eventOccurredAt: now,
       clientId: ticket.clientId,
-    });
-    const resultado = await sendEmail({
+      ticketId: ticket.id,
       to: ticket.requesterEmail,
-      ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
-      ...(dispatch.senderProfile
-        ? { senderProfile: dispatch.senderProfile }
-        : {}),
       subject: executionStartedSubject(ticket, cfg),
       html: renderExecutionStartedEmail(ticket, cfg),
+      recipientHint: {
+        kind: "ticket_requester",
+        ticketId: ticket.id,
+      },
+      sideEffects: [
+        {
+          kind: "finalize_ticket_email",
+          ticketId,
+          emailKind: "EXECUTION_STARTED",
+          attemptId: claim.attemptId,
+        },
+      ],
     });
-    if (resultado?.success !== true) {
-      falha = resultado?.error ?? "Falha no envio";
+    if (outcome.kind === "QUEUED") {
+      deferred = true;
+    } else if (outcome.kind === "FAILED") {
+      falha = outcome.error;
+    } else if (
+      outcome.kind === "SKIPPED" &&
+      outcome.reason === "already_sent"
+    ) {
+      return { outcome: "ALREADY_SENT" };
+    } else if (outcome.kind === "SKIPPED") {
+      falha = outcome.reason;
     }
   } catch (error) {
     falha = error instanceof Error ? error.message : String(error);
   }
 
-  if (falha === null) {
+  if (deferred) {
     await finalizar(
       {
-        status: "SENT",
-        sentAt: now,
+        status: "PENDING",
         attemptedAt: now,
-        attempts: { increment: 1 },
-        lastError: null,
+        lastError: "aguardando_horario_comercial",
         claimedAt: null,
       },
-      { finishedAt: now, outcome: "SENT" },
+      {
+        finishedAt: now,
+        outcome: "SKIPPED",
+        errorCategory: "aguardando_horario_comercial",
+      },
     );
+    return { outcome: "SENT" };
+  }
+
+  if (falha === null) {
+    const row = await prisma.ticketEmailDelivery.findUnique({
+      where: { ticketId_kind: { ticketId, kind: "EXECUTION_STARTED" } },
+      select: { status: true },
+    });
+    if (row?.status !== "SENT") {
+      await finalizar(
+        {
+          status: "SENT",
+          sentAt: now,
+          attemptedAt: now,
+          attempts: { increment: 1 },
+          lastError: null,
+          claimedAt: null,
+        },
+        { finishedAt: now, outcome: "SENT" },
+      );
+    }
     return { outcome: "SENT" };
   }
 

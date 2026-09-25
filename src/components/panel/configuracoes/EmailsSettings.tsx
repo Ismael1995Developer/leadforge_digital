@@ -11,15 +11,18 @@ import {
   Save,
 } from "lucide-react";
 import {
+  EMAIL_DELIVERY_POLICY_LABELS,
   EMAIL_EVENTS,
   getEventSenderProfileLabel,
   isCcDispatchSupported,
   listEmailEventsByGroup,
+  resolveDeliveryPolicy,
   type EmailEventKey,
 } from "@/lib/email/events";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { EmailCopyRecipientsSettings } from "./EmailCopyRecipientsSettings";
 import { FunctionalPrimaryRecipientsSettings } from "./FunctionalPrimaryRecipientsSettings";
+import { EmailDeliveryQueuePanel } from "./EmailDeliveryQueuePanel";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40 disabled:opacity-50";
@@ -419,6 +422,8 @@ export function EmailsSettings({ space }: { space: SpaceConfig }) {
 
   return (
     <div className="space-y-4">
+      <EmailDeliveryQueuePanel />
+
       <FunctionalPrimaryRecipientsSettings
         clientScope={space.clientScope}
         spaceName={spaceName}
@@ -528,6 +533,16 @@ export function EmailsSettings({ space }: { space: SpaceConfig }) {
                     <dt className="text-navy-100/40">Remetente previsto</dt>
                     <dd className="text-navy-100/80">
                       {getEventSenderProfileLabel(selected)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-navy-100/40">Horário comercial</dt>
+                    <dd className="text-navy-100/80">
+                      {
+                        EMAIL_DELIVERY_POLICY_LABELS[
+                          resolveDeliveryPolicy(selected)
+                        ]
+                      }
                     </dd>
                   </div>
                   <div>

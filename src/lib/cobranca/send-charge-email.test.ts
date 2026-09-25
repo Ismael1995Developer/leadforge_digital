@@ -1,19 +1,15 @@
 /**
  * sendChargeEmail — TO = FINANCE ?? Client.email (Etapa 12), com fallback
- * legado quando Invoice.clientId é nulo.
+ * legado quando Invoice.clientId é nulo. Gate comercial via sendAutomaticEmail.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
-const sendEmail = vi.hoisted(() =>
-  vi.fn().mockResolvedValue({ success: true, messageId: "m1" }),
-);
-const resolveEmailDispatch = vi.hoisted(() =>
+const sendAutomaticEmail = vi.hoisted(() =>
   vi.fn().mockResolvedValue({
-    cc: ["cc.space@preview.invalid"],
-    source: "recipients",
-    senderProfile: "FINANCE",
+    kind: "SENT",
+    result: { success: true, messageId: "m1" },
   }),
 );
 const resolveClientPrimaryEmail = vi.hoisted(() =>
@@ -33,8 +29,7 @@ const renderBilling = vi.hoisted(() =>
   }),
 );
 
-vi.mock("@/lib/email/sender", () => ({ sendEmail }));
-vi.mock("@/lib/email/resolve-dispatch", () => ({ resolveEmailDispatch }));
+vi.mock("@/lib/email/automatic-delivery", () => ({ sendAutomaticEmail }));
 vi.mock("@/lib/email/functional-recipients", () => ({
   resolveClientPrimaryEmail,
 }));
@@ -64,12 +59,16 @@ vi.mock("@/lib/contratos/repository", () => ({
 
 const invoiceFindUnique = vi.hoisted(() => vi.fn());
 const invoiceUpdate = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+const queueFindUnique = vi.hoisted(() => vi.fn().mockResolvedValue(null));
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     invoice: {
       findUnique: invoiceFindUnique,
       update: invoiceUpdate,
+    },
+    emailDeliveryQueue: {
+      findUnique: queueFindUnique,
     },
   },
 }));
@@ -90,21 +89,21 @@ const BASE_INV = {
   contractId: "ctr-1",
   proposalId: null,
   shareToken: "tok-already",
+  chargeSentAt: null,
   client: { companyName: "Acme", email: "cliente@acme.test" },
 };
 
 beforeEach(() => {
-  sendEmail.mockClear();
-  resolveEmailDispatch.mockClear();
+  sendAutomaticEmail.mockClear();
   resolveClientPrimaryEmail.mockClear();
   renderBilling.mockClear();
   invoiceUpdate.mockClear();
+  queueFindUnique.mockReset();
+  queueFindUnique.mockResolvedValue(null);
   invoiceFindUnique.mockResolvedValue(BASE_INV);
-  sendEmail.mockResolvedValue({ success: true, messageId: "m1" });
-  resolveEmailDispatch.mockResolvedValue({
-    cc: ["cc.space@preview.invalid"],
-    source: "recipients",
-    senderProfile: "FINANCE",
+  sendAutomaticEmail.mockResolvedValue({
+    kind: "SENT",
+    result: { success: true, messageId: "m1" },
   });
   resolveClientPrimaryEmail.mockResolvedValue({
     email: "cliente@acme.test",
@@ -118,7 +117,7 @@ afterEach(() => {
 });
 
 describe("sendChargeEmail — Etapa 12 (FINANCE ?? Client.email + legado)", () => {
-  it("clientId + sem FINANCE → Client.email; From FINANCE; TO removível de CC", async () => {
+  it("clientId + sem FINANCE → Client.email via sendAutomaticEmail", async () => {
     const result = await sendChargeEmail("inv-1");
 
     expect(resolveClientPrimaryEmail).toHaveBeenCalledWith({
@@ -128,33 +127,24 @@ describe("sendChargeEmail — Etapa 12 (FINANCE ?? Client.email + legado)", () =
       purpose: "FINANCE",
     });
     expect(result.sentTo).toBe("cliente@acme.test");
-    expect(resolveEmailDispatch).toHaveBeenCalledWith(
+    expect(sendAutomaticEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         eventKey: "billing.charge_issued",
         to: "cliente@acme.test",
         clientId: "client-a",
-      }),
-    );
-    expect(sendEmail).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: "cliente@acme.test",
-        senderProfile: "FINANCE",
-        cc: ["cc.space@preview.invalid"],
+        revalidateInvoiceId: "inv-1",
       }),
     );
   });
 
-  it("clientId + FINANCE → TO funcional no dispatch (TO ∩ CC)", async () => {
+  it("clientId + FINANCE → TO funcional", async () => {
     resolveClientPrimaryEmail.mockResolvedValue({
       email: "financeiro@acme.test",
       source: "FUNCTIONAL",
       purpose: "FINANCE",
     });
     await sendChargeEmail("inv-1");
-    expect(sendEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ to: "financeiro@acme.test" }),
-    );
-    expect(resolveEmailDispatch).toHaveBeenCalledWith(
+    expect(sendAutomaticEmail).toHaveBeenCalledWith(
       expect.objectContaining({ to: "financeiro@acme.test" }),
     );
   });
@@ -168,7 +158,7 @@ describe("sendChargeEmail — Etapa 12 (FINANCE ?? Client.email + legado)", () =
     await expect(sendChargeEmail("inv-1")).rejects.toBeInstanceOf(
       BadRequestError,
     );
-    expect(sendEmail).not.toHaveBeenCalled();
+    expect(sendAutomaticEmail).not.toHaveBeenCalled();
   });
 
   it("sem clientId + TO legado válido → envia sem resolver functional", async () => {
@@ -180,14 +170,11 @@ describe("sendChargeEmail — Etapa 12 (FINANCE ?? Client.email + legado)", () =
     const result = await sendChargeEmail("inv-1");
     expect(resolveClientPrimaryEmail).not.toHaveBeenCalled();
     expect(result.sentTo).toBe("avulso@preview.invalid");
-    expect(resolveEmailDispatch).toHaveBeenCalledWith(
+    expect(sendAutomaticEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "avulso@preview.invalid",
         clientId: null,
       }),
-    );
-    expect(sendEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ to: "avulso@preview.invalid" }),
     );
   });
 
@@ -201,12 +188,12 @@ describe("sendChargeEmail — Etapa 12 (FINANCE ?? Client.email + legado)", () =
       BadRequestError,
     );
     expect(resolveClientPrimaryEmail).not.toHaveBeenCalled();
-    expect(sendEmail).not.toHaveBeenCalled();
+    expect(sendAutomaticEmail).not.toHaveBeenCalled();
   });
 
   it("falha SMTP: chargeError, sem chargeSentAt", async () => {
-    sendEmail.mockResolvedValue({
-      success: false,
+    sendAutomaticEmail.mockResolvedValue({
+      kind: "FAILED",
       error: "SMTP down",
     });
     await expect(sendChargeEmail("inv-1")).rejects.toBeInstanceOf(
@@ -217,6 +204,20 @@ describe("sendChargeEmail — Etapa 12 (FINANCE ?? Client.email + legado)", () =
         data: { chargeError: "SMTP down" },
       }),
     );
+    const successUpdates = invoiceUpdate.mock.calls.filter(
+      (c) => c[0]?.data && "chargeSentAt" in c[0].data,
+    );
+    expect(successUpdates).toHaveLength(0);
+  });
+
+  it("fora do horário → QUEUED sem chargeSentAt (operação ok)", async () => {
+    sendAutomaticEmail.mockResolvedValue({
+      kind: "QUEUED",
+      queueId: "q1",
+      scheduledFor: "2026-09-28T11:00:00.000Z",
+    });
+    const result = await sendChargeEmail("inv-1");
+    expect(result.sentTo).toBe("cliente@acme.test");
     const successUpdates = invoiceUpdate.mock.calls.filter(
       (c) => c[0]?.data && "chargeSentAt" in c[0].data,
     );

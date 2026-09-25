@@ -166,8 +166,13 @@ const taskObject = z.object({
     .max(100000)
     .optional()
     .nullable(),
+  /** Caminho crítico do planejamento técnico (Task de projeto). */
+  isCritical: z.boolean().optional(),
   // ---- CRM Fase 4: resultado, follow-up e recorrência (§9-10) ----
   outcome: optStr(2000),
+  // Parecer da execução (Task↔Ticket). Obrigatório no backend só na
+  // transição para DONE quando há ticketId — ver updateTask/moveTask.
+  completionReport: optStr(4000),
   // Veredito estruturado da fase (Rodada 3) — distinto de `outcome` (texto
   // livre). Aceito aqui em qualquer etapa; a restrição por etapa (só QA/
   // Beta, cada um com subconjunto próprio) é semântica — não dá pra validar

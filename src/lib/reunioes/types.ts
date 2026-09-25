@@ -175,6 +175,7 @@ export interface ProjectPlanDTO
     | "endDate"
     | "reviewedAt"
     | "completedAt"
+    | "betaEndsAt"
     | "createdAt"
     | "updatedAt"
     | "deletedAt"
@@ -183,6 +184,7 @@ export interface ProjectPlanDTO
   endDate: string;
   reviewedAt: string | null;
   completedAt: string | null;
+  betaEndsAt: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

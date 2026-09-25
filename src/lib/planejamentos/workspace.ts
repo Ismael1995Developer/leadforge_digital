@@ -27,6 +27,7 @@ import type {
 } from "@prisma/client";
 import type { BetaReserve } from "@/lib/tickets/project-link";
 import type { ProjectTemplateDTO } from "./templates";
+import type { ProjectLifecycleDTO } from "./planning-lifecycle";
 import {
   currentStage,
   STAGE_ORDER,
@@ -503,6 +504,11 @@ export interface ProjectWorkspaceDetailDTO {
   meetings: ProjectMeetingRowDTO[];
   /** Histórico de transições de etapa, mais recente primeiro (C2.2). */
   transitions: ProjectStageTransitionRowDTO[];
+  /**
+   * Definição BACKLOG + planejamento técnico (riscos, deps, fees, aprovação).
+   * Nullable só se o projeto sumir entre as queries (não esperado).
+   */
+  lifecycle: ProjectLifecycleDTO | null;
 }
 
 export interface ProjectWorkspaceListDTO {

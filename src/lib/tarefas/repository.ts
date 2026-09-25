@@ -41,7 +41,9 @@ import { logWarn } from "@/lib/observability/logger";
 import {
   maybeAdvanceProjectPlanToReview,
   acquireProjectPlanLock,
+  bumpPlanningRevision,
 } from "@/lib/planejamentos/repository";
+import { isMaterialTaskPlanningChange } from "@/lib/planejamentos/planning-lifecycle";
 import {
   STAGE_VERDICT_FROZEN_MESSAGE,
   isStageVerdictFrozen,
@@ -51,6 +53,13 @@ import {
 } from "@/lib/planejamentos/stages";
 import { requiresClientForTask, resolveEffectiveWorkContext } from "./policy";
 import { executionBlockReason } from "@/lib/tickets/triage";
+import { maybeResolveTicketWhenAllTasksDone } from "@/lib/tickets/resolve-when-tasks-done";
+import { notifyTicketExecutionCompleted } from "@/lib/tickets/execution-completed-notify";
+import {
+  COMPLETION_REPORT_KANBAN_MESSAGE,
+  COMPLETION_REPORT_REQUIRED_MESSAGE,
+  normalizeCompletionReport,
+} from "./completion-report";
 
 /** E-mail interno de revisão — só após commit; import dinâmico evita ciclo. */
 async function notifyProjectPlanReviewIfAdvanced(
@@ -445,7 +454,16 @@ async function assertTicketExecutionAllowed(
 
 /** Converte a entrada validada no shape do Prisma (datas + checklist JSON). */
 function toPrismaData(input: TaskCreateInput | TaskUpdateInput) {
-  const { dueDate, nextActionAt, checklist, ...rest } = input;
+  // `completionReport` só entra via ramo explícito de conclusão com Ticket
+  // (updateTask) — nunca pelo spread genérico.
+  const {
+    dueDate,
+    nextActionAt,
+    checklist,
+    completionReport: _omitReport,
+    ...rest
+  } = input;
+  void _omitReport;
   return {
     ...rest,
     ...(dueDate !== undefined
@@ -1350,6 +1368,11 @@ export async function createTask(
       include: includeClient,
     });
 
+    // Task planejada nova muda o plano apresentado ao Client.
+    if (created.projectPlanId && !created.ticketId) {
+      await bumpPlanningRevision(tx, tenantId, created.projectPlanId);
+    }
+
     // Achado de review do PR #230 (P2): a Task pode nascer JÁ concluída
     // (usuário escolhe um status "done" na própria criação) — completedAt já
     // foi carimbado acima, mas o gancho automático do lifecycle normalmente
@@ -1478,6 +1501,10 @@ export async function updateTask(
             projectPlanStageId: true,
             requiredForStageCompletion: true,
             stageOutcome: true,
+            title: true,
+            description: true,
+            estimatedMinutes: true,
+            isCritical: true,
           },
         })
       : {
@@ -1491,6 +1518,10 @@ export async function updateTask(
           projectPlanStageId: existing.projectPlanStageId,
           requiredForStageCompletion: existing.requiredForStageCompletion,
           stageOutcome: existing.stageOutcome,
+          title: existing.title,
+          description: existing.description,
+          estimatedMinutes: existing.estimatedMinutes,
+          isCritical: existing.isCritical,
         };
 
     // Task concluída no MyFamily é somente leitura: nenhum update normal
@@ -1523,6 +1554,22 @@ export async function updateTask(
       input.status !== undefined
         ? space.board.doneStatuses.includes(input.status)
         : wasDone;
+
+    // Parecer da execução — só na transição real para DONE com Ticket.
+    const concludingTicketTask =
+      Boolean(existing.ticketId) && willBeDone && !wasDone;
+    const completionReport = normalizeCompletionReport(input.completionReport);
+    if (input.completionReport !== undefined && !concludingTicketTask) {
+      throw new BadRequestError(
+        existing.ticketId && wasDone
+          ? "Parecer da execução é imutável após a conclusão."
+          : "Parecer da execução só é aceito ao concluir a tarefa vinculada ao chamado.",
+      );
+    }
+    if (concludingTicketTask && !completionReport) {
+      throw new BadRequestError(COMPLETION_REPORT_REQUIRED_MESSAGE);
+    }
+
     const frozen = isStageVerdictFrozen({
       stageCode: currentStageCode,
       isDone: wasDone,
@@ -1660,9 +1707,19 @@ export async function updateTask(
         ...(completedAt !== undefined ? { completedAt } : {}),
         ...(startedAt !== undefined ? { startedAt } : {}),
         ...(recurrenceBaseDate !== undefined ? { recurrenceBaseDate } : {}),
+        ...(concludingTicketTask && completionReport
+          ? { completionReport }
+          : {}),
       },
       include: includeClient,
     });
+    if (
+      updated.projectPlanId &&
+      !updated.ticketId &&
+      isMaterialTaskPlanningChange(current, updated)
+    ) {
+      await bumpPlanningRevision(tx, tenantId, updated.projectPlanId);
+    }
     // completedAt truthy = acabou de entrar num status concluído agora mesmo
     // (resolveCompletedAt só devolve Date novo nessa transição). Dentro da
     // MESMA transação do lock+update: ou a conclusão, o fechamento da sessão
@@ -1679,16 +1736,39 @@ export async function updateTask(
         );
       }
       await spawnNextTaskOccurrence(updated, tx);
+      let ticketJustResolved: { ticketId: string; closedAt: Date } | null =
+        null;
+      if (concludingTicketTask && completionReport && existing.ticketId) {
+        const r = await maybeResolveTicketWhenAllTasksDone(
+          tx,
+          existing.ticketId,
+          tenantId,
+          space.id,
+        );
+        if (r.resolved && r.closedAt) {
+          ticketJustResolved = {
+            ticketId: existing.ticketId,
+            closedAt: r.closedAt,
+          };
+        }
+      }
+      return { updated, ticketJustResolved };
     }
-    return updated;
+    return { updated, ticketJustResolved: null };
   });
   await notifyProjectPlanReviewIfAdvanced(
     advancedToReview,
     tenantId,
-    t.projectPlanId,
+    t.updated.projectPlanId,
   );
-  await syncFollowUpStatus(id, t.status);
-  return toTaskDTO(t);
+  if (t.ticketJustResolved) {
+    await notifyTicketExecutionCompleted(
+      t.ticketJustResolved.ticketId,
+      t.ticketJustResolved.closedAt,
+    );
+  }
+  await syncFollowUpStatus(id, t.updated.status);
+  return toTaskDTO(t.updated);
 }
 
 /** Move o card para `status` no índice `position` e renumera a coluna destino. */
@@ -1778,6 +1858,9 @@ export async function moveTask(
       );
       const wasDone = space.board.doneStatuses.includes(current.status);
       const willBeDone = space.board.doneStatuses.includes(status);
+      if (willBeDone && !wasDone && moved.ticketId) {
+        throw new BadRequestError(COMPLETION_REPORT_KANBAN_MESSAGE);
+      }
       if (
         !willBeDone &&
         isStageVerdictFrozen({
@@ -2774,6 +2857,19 @@ export async function softDeleteTask(id: string): Promise<void> {
     throw new ConflictError(
       "Tarefa concluída é histórico de execução e não pode ser excluída.",
     );
+  }
+
+  if (existing.projectPlanId && !existing.ticketId) {
+    const tenantId = await getCurrentTenantId();
+    const projectPlanId = existing.projectPlanId;
+    await prisma.$transaction(async (tx) => {
+      await tx.task.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      await bumpPlanningRevision(tx, tenantId, projectPlanId);
+    });
+    return;
   }
 
   await prisma.task.update({

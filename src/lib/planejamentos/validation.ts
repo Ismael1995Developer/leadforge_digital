@@ -159,6 +159,27 @@ export const createProjectWorkspaceSchema = z
       emptyToUndef,
       z.string().trim().max(4000).optional(),
     ),
+    problemStatement: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).optional(),
+    ),
+    description: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).optional(),
+    ),
+    scopeIn: z.preprocess(emptyToUndef, z.string().trim().max(8000).optional()),
+    scopeOut: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).optional(),
+    ),
+    executionStrategy: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).optional(),
+    ),
+    initialEstimateMinutes: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(0).max(100_000).optional(),
+    ),
     complexity: z.preprocess(emptyToUndef, z.enum(COMPLEXITY_CODES).optional()),
     startDate: dateOnly,
     endDate: dateOnly,
@@ -166,6 +187,23 @@ export const createProjectWorkspaceSchema = z
     // aqui só se barra o absurdo.
     planningMinutes: z.number().int().min(1).max(100_000),
     betaReserveMinutes: z.number().int().min(0).max(100_000),
+    betaDays: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(1).max(365).optional(),
+    ),
+    warrantyDays: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(1).max(730).optional(),
+    ),
+    betaMonitoringFeeCents: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(0).max(100_000_000).optional(),
+    ),
+    extendedWarrantyFeeCents: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(0).max(100_000_000).optional(),
+    ),
+    betaActive: z.boolean().optional(),
     /** Projeto a partir de um chamado — revalidado no tenant/espaço. */
     ticketId: z.preprocess(
       emptyToUndef,
@@ -176,7 +214,7 @@ export const createProjectWorkspaceSchema = z
       emptyToUndef,
       z.string().trim().min(1).max(64).optional(),
     ),
-    /** Tarefas já revisadas pelo usuário (podem diferir do modelo). */
+    /** Tarefas já revisadas — opcional na abertura (BACKLOG). */
     tasks: templateTasksSchema.optional(),
   })
   .strict()
@@ -247,4 +285,120 @@ export const ticketPortalVisibilitySchema = z
  *  nesta rota SEMPRE decide um valor, nunca "não mexe"). */
 export const updateProjectPlanClientSchema = z
   .object({ clientId: z.string().trim().min(1).max(64).nullable() })
+  .strict();
+
+const RISK_LEVELS = [
+  "LOW",
+  "LOW_MEDIUM",
+  "MEDIUM",
+  "MEDIUM_HIGH",
+  "HIGH",
+] as const;
+
+const DEPENDENCY_TYPES = [
+  "TOOL",
+  "ACCESS",
+  "EXTERNAL_SERVICE",
+  "PEOPLE",
+  "INFRASTRUCTURE",
+  "OTHER",
+] as const;
+
+/** PATCH definição / planejamento técnico (BACKLOG + PLANNING). */
+export const updatePlanningDefinitionSchema = z
+  .object({
+    problemStatement: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).nullable().optional(),
+    ),
+    objective: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(4000).nullable().optional(),
+    ),
+    description: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).nullable().optional(),
+    ),
+    scopeIn: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).nullable().optional(),
+    ),
+    scopeOut: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).nullable().optional(),
+    ),
+    executionStrategy: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).nullable().optional(),
+    ),
+    complexity: z.preprocess(
+      emptyToUndef,
+      z.enum(COMPLEXITY_CODES).nullable().optional(),
+    ),
+    qaPlan: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).nullable().optional(),
+    ),
+    criticalPathSummary: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(4000).nullable().optional(),
+    ),
+    betaActive: z.boolean().optional(),
+    betaDays: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(1).max(365).nullable().optional(),
+    ),
+    betaMonitoringFeeCents: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(0).max(100_000_000).nullable().optional(),
+    ),
+    warrantyDays: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(1).max(730).nullable().optional(),
+    ),
+    extendedWarrantyFeeCents: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(0).max(100_000_000).nullable().optional(),
+    ),
+    initialEstimateMinutes: z.preprocess(
+      emptyToUndef,
+      z.number().int().min(0).max(100_000).nullable().optional(),
+    ),
+    projectConclusion: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(8000).nullable().optional(),
+    ),
+  })
+  .strict();
+
+export type UpdatePlanningDefinitionBody = z.infer<
+  typeof updatePlanningDefinitionSchema
+>;
+
+export const createProjectRiskSchema = z
+  .object({
+    title: z.string().trim().min(2).max(500),
+    probability: z.enum(RISK_LEVELS),
+    impact: z.enum(RISK_LEVELS),
+    mitigation: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(4000).optional(),
+    ),
+    contingencyPlan: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(4000).optional(),
+    ),
+  })
+  .strict();
+
+export const createProjectDependencySchema = z
+  .object({
+    type: z.enum(DEPENDENCY_TYPES).default("OTHER"),
+    name: z.string().trim().min(1).max(200),
+    description: z.preprocess(
+      emptyToUndef,
+      z.string().trim().max(4000).optional(),
+    ),
+    critical: z.boolean().optional(),
+  })
   .strict();

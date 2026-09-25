@@ -256,6 +256,32 @@ export function TicketDetailModal({
             </div>
           )}
 
+          {detail?.projectWarranty && (
+            <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-4 text-sm">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-emerald-200">
+                Projeto em garantia
+              </p>
+              <p className="font-medium text-white">
+                {detail.projectWarranty.projectName}
+              </p>
+              <p className="mt-1 text-xs text-navy-100/70">
+                Início{" "}
+                {new Date(detail.projectWarranty.startAt).toLocaleDateString(
+                  "pt-BR",
+                )}{" "}
+                · fim previsto{" "}
+                {new Date(detail.projectWarranty.endAt).toLocaleDateString(
+                  "pt-BR",
+                )}{" "}
+                · {detail.projectWarranty.days} dias configurados
+              </p>
+              <p className="mt-1 text-[11px] text-navy-100/50">
+                Só contexto: a triagem decide se é garantia não faturável ou
+                trabalho faturável.
+              </p>
+            </div>
+          )}
+
           {/* Triagem — a decisão que trava ou libera o resto, inclusive a
             execução da Task vinculada. */}
           <TriagemBlock
@@ -323,33 +349,65 @@ export function TicketDetailModal({
             )}
           </div>
 
-          {/* Tarefa vinculada */}
+          {/* Tarefas vinculadas */}
           <div className="rounded-lg border border-white/10 bg-white/5 p-3">
             <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-100/40">
               <ListChecks className="h-3.5 w-3.5" />
-              Tarefa vinculada
+              Tarefas vinculadas
             </p>
             {loadingTask ? (
               <p className="text-sm text-navy-100/40">Carregando…</p>
-            ) : detail?.task ? (
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-white">
-                    {detail.task.title}
-                  </p>
-                  <p className="text-xs text-navy-100/50">
-                    {TASK_STATUS_LABELS[detail.task.status]} ·{" "}
-                    {detail.task.assigneeName ?? "sem responsável"} ·{" "}
-                    {fmtDuration(detail.task.trackedSeconds)} executadas
-                  </p>
-                </div>
-                <a
-                  href={`/dashboard/tarefas?taskId=${detail.task.id}`}
-                  className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 sm:self-auto"
-                >
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                  Abrir tarefa
-                </a>
+            ) : (detail?.tasks?.length ?? 0) > 0 || detail?.task ? (
+              <div className="space-y-3">
+                {(detail?.tasks?.length
+                  ? detail.tasks
+                  : detail?.task
+                    ? [detail.task]
+                    : []
+                ).map((tk) => (
+                  <div
+                    key={tk.id}
+                    className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-white">
+                        {tk.title}
+                      </p>
+                      <p className="text-xs text-navy-100/50">
+                        {TASK_STATUS_LABELS[tk.status]} ·{" "}
+                        {tk.assigneeName ?? "sem responsável"} ·{" "}
+                        {fmtDuration(tk.trackedSeconds)} executadas
+                      </p>
+                    </div>
+                    <a
+                      href={`/dashboard/tarefas?taskId=${tk.id}`}
+                      className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 sm:self-auto"
+                    >
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                      Abrir tarefa
+                    </a>
+                  </div>
+                ))}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={createTask}
+                    disabled={creatingTask}
+                    className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 disabled:opacity-50"
+                  >
+                    {creatingTask ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    Nova tarefa
+                  </button>
+                )}
+                <p className="text-xs text-navy-100/40">
+                  O chamado só fica resolvido quando todas as tarefas estiverem
+                  concluídas. O solicitante recebe o parecer por e-mail nesse
+                  momento.
+                </p>
               </div>
             ) : (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

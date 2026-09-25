@@ -46,9 +46,18 @@ describe("EMAIL_EVENTS metadata 4B", () => {
     expect(getEventSenderProfileLabel("ticket.opened")).toBe("Suporte");
   });
 
-  it("aprovação com token é NO_CC", () => {
+  it("aprovação com token é NO_CC + IMMEDIATE_ALLOWED", () => {
     expect(EMAIL_EVENTS["ticket.approval_requested"].ccClass).toBe("NO_CC");
     expect(EMAIL_EVENTS["ticket.approval_escalated"].ccClass).toBe("NO_CC");
+    expect(EMAIL_EVENTS["ticket.approval_requested"].deliveryPolicy).toBe(
+      "IMMEDIATE_ALLOWED",
+    );
+    expect(EMAIL_EVENTS["ticket.approval_escalated"].deliveryPolicy).toBe(
+      "IMMEDIATE_ALLOWED",
+    );
+    expect(
+      EMAIL_EVENTS["project.planning_approval_requested"].deliveryPolicy,
+    ).toBe("IMMEDIATE_ALLOWED");
     expect(isCcDispatchSupported("ticket.approval_requested")).toBe(false);
     expect(isCcDispatchSupported("ticket.approval_escalated")).toBe(false);
     expect(isCcDispatchSupported("ticket.approval_requester_copy")).toBe(true);
@@ -68,6 +77,7 @@ describe("EMAIL_EVENTS metadata 4B", () => {
       "ticket.opened",
       "ticket.queue_entered",
       "ticket.execution_started",
+      "ticket.execution_completed",
       "ticket.approval_requester_copy",
       "ticket.decision_approved",
       "ticket.decision_rejected",

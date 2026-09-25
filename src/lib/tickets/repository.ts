@@ -6,13 +6,14 @@
  * As demais operações (lista/triagem) rodam no painel e usam o espaço ativo do
  * cookie (getActiveSpaceId), com soft delete.
  *
- * Ticket → Task (evolução): todo chamado ganha UMA Task automaticamente, na
- * MESMA transação da criação do Ticket — se a Task falhar, o Ticket inteiro
- * não é persistido (rollback), nunca fica "parcialmente vinculado". Chamados
- * legados (criados antes desta evolução) ficam com `taskId: null` até
- * `ensureTicketTask` ser chamada (botão "Criar tarefa", admin) — essa função
- * é idempotente e segura sob concorrência (advisory lock + `Ticket.taskId`/
- * `Task.ticketId` únicos no banco, defesa em profundidade).
+ * Ticket → Task: todo chamado ganha UMA Task automaticamente na MESMA
+ * transação da criação. Trabalho adicional vira Task NOVA com o mesmo
+ * `ticketId` (`createAdditionalTicketTask`). O chamado só vai a RESOLVED
+ * quando todas as Tasks vinculadas estão concluídas/canceladas; o e-mail
+ * do parecer sai uma vez nesse fechamento.
+ *
+ * Chamados legados (sem `taskId`) ganham a 1ª via `ensureTicketTask`
+ * (idempotente, advisory lock + `Ticket.taskId` @unique).
  *
  * A Task NUNCA reaproveita `createTask` (lib/tarefas/repository.ts): aquela
  * função lê tenant/space do cookie/sessão ativa (`getActiveSpace()`/
@@ -94,6 +95,13 @@ import type { SlaClass } from "./queue";
 import { getTicketQueueBlock } from "./queue-repository";
 // O dono dos chamados: constante do servidor (ver `scope.ts`), nunca a sessão.
 import { TICKETS_TENANT_ID as TENANT_ID } from "./scope";
+import {
+  TICKET_CLOSE_REQUIRES_TASKS_DONE,
+  allTicketTasksAllowClose,
+  isTicketResolvedStatus,
+} from "./task-closure";
+import { notifyTicketExecutionCompleted } from "./execution-completed-notify";
+import { warrantyWindow } from "@/lib/planejamentos/stage-flow";
 
 /**
  * Dado de criação da Task 1:1 de um chamado — reaproveita tenant/space/
@@ -521,6 +529,94 @@ export async function ensureTicketTask(
 }
 
 /**
+ * Cria uma Task ADICIONAL vinculada ao chamado (trabalho extra após a 1ª).
+ * Se o chamado estiver RESOLVED/CLOSED, reabre para OPEN — há trabalho novo.
+ * Nunca sobrescreve `Ticket.taskId` se já houver principal.
+ */
+export async function createAdditionalTicketTask(
+  id: string,
+  actorId?: string,
+): Promise<TicketDTO> {
+  const space = await getActiveSpaceId();
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-task:${id}`})::bigint)`;
+
+    const ticket = await tx.ticket.findFirst({
+      where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+    });
+    if (!ticket) throw new NotFoundError("Chamado não encontrado");
+
+    const status = getSpace(ticket.space).board.defaultStatus;
+    const position = await tx.task.count({
+      where: {
+        tenantId: ticket.tenantId,
+        space: ticket.space,
+        status,
+        deletedAt: null,
+      },
+    });
+
+    const linkedCount = await tx.task.count({
+      where: {
+        ticketId: ticket.id,
+        tenantId: ticket.tenantId,
+        space: ticket.space,
+        deletedAt: null,
+      },
+    });
+
+    const baseTitle = ticketTaskTitle(ticket);
+    const title =
+      linkedCount === 0
+        ? baseTitle
+        : `${baseTitle} — tarefa ${linkedCount + 1}`;
+
+    const task = await tx.task.create({
+      data: {
+        ...ticketTaskCreateData(ticket, status, position),
+        title,
+        createdById: actorId ?? null,
+      },
+      select: { id: true },
+    });
+
+    const reopen = isTicketResolvedStatus(ticket.status);
+    const updated = await tx.ticket.update({
+      where: { id: ticket.id },
+      data: {
+        ...(ticket.taskId ? {} : { taskId: task.id }),
+        ...(reopen ? { status: "OPEN" } : {}),
+      },
+    });
+    return toTicketDTO(updated);
+  });
+}
+
+async function assertTicketTasksAllowClose(
+  tx: Prisma.TransactionClient | typeof prisma,
+  ticketId: string,
+  space: string,
+): Promise<void> {
+  const doneStatuses = getSpace(space).board.doneStatuses;
+  const tasks = await tx.task.findMany({
+    where: {
+      ticketId,
+      tenantId: TENANT_ID,
+      space,
+      deletedAt: null,
+    },
+    select: { status: true },
+  });
+  if (!allTicketTasksAllowClose(tasks, doneStatuses)) {
+    throw new ConflictError(TICKET_CLOSE_REQUIRES_TASKS_DONE);
+  }
+}
+
+/** Encerrados não ocupam exposição — o trabalho já saiu da fila. */
+const CLOSED_TICKET_STATUSES = ["RESOLVED", "CLOSED", "CANCELLED"] as const;
+
+/**
  * Estados que ocupam exposição: chamado faturável já triado e ainda em
  * aberto. PENDING_TRIAGE fica de fora porque nem tem estimativa; REJECTED
  * fica de fora porque não será executado.
@@ -536,9 +632,6 @@ const EXPOSURE_TRIAGE_STATES = [
   "APPROVED",
   "DEFERRED",
 ] as const;
-
-/** Encerrados não ocupam exposição — o trabalho já saiu da fila. */
-const CLOSED_TICKET_STATUSES = ["RESOLVED", "CLOSED", "CANCELLED"] as const;
 
 /**
  * Soma o valor ESTIMADO dos chamados faturáveis em aberto do espaço.
@@ -1130,28 +1223,59 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
   // só para alimentar o bloco de Fila e SLA abaixo (2C, etapa 6), a MESMA
   // consulta, sem uma segunda ida ao banco.
   let taskStartedAt: Date | null = null;
+
+  const linkedRows = await prisma.task.findMany({
+    where: {
+      ticketId: t.id,
+      tenantId: TENANT_ID,
+      space,
+      deletedAt: null,
+    },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      trackedSeconds: true,
+      startedAt: true,
+      assignee: { select: { name: true } },
+    },
+  });
+  const tasks: TicketTaskSummaryDTO[] = linkedRows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    assigneeName: row.assignee?.name ?? null,
+    trackedSeconds: row.trackedSeconds,
+  }));
+
   if (t.taskId) {
-    const row = await prisma.task.findUnique({
-      where: { id: t.taskId },
-      select: {
-        id: true,
-        title: true,
-        status: true,
-        trackedSeconds: true,
-        startedAt: true,
-        assignee: { select: { name: true } },
-      },
-    });
-    task = row
+    const primary =
+      linkedRows.find((r) => r.id === t.taskId) ??
+      (await prisma.task.findUnique({
+        where: { id: t.taskId },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          trackedSeconds: true,
+          startedAt: true,
+          assignee: { select: { name: true } },
+        },
+      }));
+    task = primary
       ? {
-          id: row.id,
-          title: row.title,
-          status: row.status,
-          assigneeName: row.assignee?.name ?? null,
-          trackedSeconds: row.trackedSeconds,
+          id: primary.id,
+          title: primary.title,
+          status: primary.status,
+          assigneeName: primary.assignee?.name ?? null,
+          trackedSeconds: primary.trackedSeconds,
         }
       : null;
-    taskStartedAt = row?.startedAt ?? null;
+    taskStartedAt = primary?.startedAt ?? null;
+  } else if (linkedRows[0]) {
+    task = tasks[0] ?? null;
+    taskStartedAt = linkedRows[0].startedAt;
   }
 
   // Projeto ORIGINADO por este chamado (≠ projeto de correção). Mesmo
@@ -1165,6 +1289,45 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
     },
     select: { id: true, name: true },
   });
+
+  // Garantia do projeto VINCULADO — mesma janela (`warrantyWindow`) que a
+  // elegibilidade do vínculo usa; aqui só informa, não classifica.
+  let projectWarranty: TicketDetailDTO["projectWarranty"] = null;
+  if (t.projectPlanId) {
+    const linked = await prisma.projectPlan.findFirst({
+      where: {
+        id: t.projectPlanId,
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        name: true,
+        warrantyDaysSnapshot: true,
+        stages: {
+          where: { code: "BETA", deletedAt: null },
+          select: { completedAt: true },
+        },
+      },
+    });
+    const janela = linked
+      ? warrantyWindow({
+          betaCompletedAt: linked.stages[0]?.completedAt ?? null,
+          warrantyDaysSnapshot: linked.warrantyDaysSnapshot,
+          now: new Date(),
+        })
+      : null;
+    if (linked && janela?.active && linked.warrantyDaysSnapshot != null) {
+      projectWarranty = {
+        projectPlanId: linked.id,
+        projectName: linked.name,
+        startAt: janela.startAt.toISOString(),
+        endAt: janela.endAt.toISOString(),
+        days: linked.warrantyDaysSnapshot,
+      };
+    }
+  }
 
   // Anexos da abertura. `filePath` fica de fora do DTO de propósito — ver
   // `TicketAttachmentDTO`: o caminho no volume é detalhe interno.
@@ -1202,8 +1365,10 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
     ...toTicketDTO(t),
     client,
     task,
+    tasks,
     queueBlock,
     originatedProject: originated,
+    projectWarranty,
     openingEmail: entrega
       ? {
           status: entrega.status,
@@ -1290,13 +1455,31 @@ export async function updateTicket(
   if (input.priority === undefined) {
     const existing = await prisma.ticket.findFirst({
       where: { id, tenantId: TENANT_ID, space, deletedAt: null },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     if (!existing) throw new NotFoundError("Chamado não encontrado");
+
+    if (
+      input.status &&
+      isTicketResolvedStatus(input.status) &&
+      !isTicketResolvedStatus(existing.status)
+    ) {
+      await assertTicketTasksAllowClose(prisma, id, space);
+    }
+
     const t = await prisma.ticket.update({
       where: { id },
       data: nonPriorityUpdateData(input),
     });
+
+    if (
+      input.status &&
+      isTicketResolvedStatus(input.status) &&
+      !isTicketResolvedStatus(existing.status)
+    ) {
+      await notifyTicketExecutionCompleted(id, t.updatedAt);
+    }
+
     return { ticket: toTicketDTO(t), priorityChange: null };
   }
 
@@ -1304,7 +1487,7 @@ export async function updateTicket(
   // Presença e tamanho mínimo já garantidos pelo Zod (`updateTicketSchema`).
   const reason = input.priorityChangeReason as string;
 
-  return prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
     // Concorrência (seção 5, `docs/tickets-2c-fila-sla.md`): o lock
     // serializa a sequência LEITURA → CÁLCULO → ESCRITA inteira, não só a
     // escrita final (que o Postgres já serializaria sozinho, mas tarde
@@ -1317,6 +1500,14 @@ export async function updateTicket(
     });
     if (!existing) throw new NotFoundError("Chamado não encontrado");
 
+    if (
+      input.status &&
+      isTicketResolvedStatus(input.status) &&
+      !isTicketResolvedStatus(existing.status)
+    ) {
+      await assertTicketTasksAllowClose(tx, id, space);
+    }
+
     // Idempotência: o mesmo valor já gravado não é uma MUDANÇA — duplo
     // clique ou reenvio do formulário não geram reclassificação nem trilha,
     // e nem pagam a leitura do calendário.
@@ -1325,7 +1516,15 @@ export async function updateTicket(
         where: { id },
         data: nonPriorityUpdateData(input),
       });
-      return { ticket: toTicketDTO(t), priorityChange: null };
+      return {
+        ticket: toTicketDTO(t),
+        priorityChange: null as PriorityChangeOutcome | null,
+        justResolved:
+          Boolean(input.status) &&
+          isTicketResolvedStatus(input.status as string) &&
+          !isTicketResolvedStatus(existing.status),
+        closedAt: t.updatedAt,
+      };
     }
 
     const now = new Date();
@@ -1374,9 +1573,23 @@ export async function updateTicket(
         slaClass: reclass.slaClass,
         slaStartDueAt: reclass.slaStartDueAt,
         calendarUnavailable: reclass.calendarUnavailable,
-      },
+      } satisfies PriorityChangeOutcome,
+      justResolved:
+        Boolean(input.status) &&
+        isTicketResolvedStatus(input.status as string) &&
+        !isTicketResolvedStatus(existing.status),
+      closedAt: t.updatedAt,
     };
   });
+
+  if (outcome.justResolved) {
+    await notifyTicketExecutionCompleted(id, outcome.closedAt);
+  }
+
+  return {
+    ticket: outcome.ticket,
+    priorityChange: outcome.priorityChange,
+  };
 }
 
 export async function softDeleteTicket(id: string): Promise<void> {

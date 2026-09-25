@@ -78,6 +78,7 @@ export async function POST(req: NextRequest) {
         to,
         subject: TEST_EMAIL_SUBJECT,
         html: renderTestEmail(agora),
+        senderProfile: "CONTACT",
       });
       if (!resultado.success) {
         throw new Error(resultado.error ?? "Falha no envio");

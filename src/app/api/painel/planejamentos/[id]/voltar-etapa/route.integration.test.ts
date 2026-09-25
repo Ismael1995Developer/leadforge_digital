@@ -19,6 +19,15 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+  return {
+    ...actual,
+    sendEmail: vi
+      .fn()
+      .mockResolvedValue({ success: false, error: "sem SMTP em teste" }),
+  };
+});
 
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";

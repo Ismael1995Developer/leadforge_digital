@@ -19,6 +19,7 @@ import {
 } from "@/lib/email/events";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { EmailCopyRecipientsSettings } from "./EmailCopyRecipientsSettings";
+import { FunctionalPrimaryRecipientsSettings } from "./FunctionalPrimaryRecipientsSettings";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40 disabled:opacity-50";
@@ -418,6 +419,11 @@ export function EmailsSettings({ space }: { space: SpaceConfig }) {
 
   return (
     <div className="space-y-4">
+      <FunctionalPrimaryRecipientsSettings
+        clientScope={space.clientScope}
+        spaceName={spaceName}
+      />
+
       <EmailCopyRecipientsSettings
         clientScope={space.clientScope}
         spaceName={spaceName}
@@ -429,7 +435,8 @@ export function EmailsSettings({ space }: { space: SpaceConfig }) {
         <p className="mt-1 text-xs text-navy-100/40">
           Abaixo: configuração por evento (CC legado continua como fallback
           quando não há destinatário na matriz acima). Destinatário principal
-          segue a regra de negócio de cada evento.
+          segue a regra de negócio de cada evento (billing pode usar FINANCE
+          funcional ?? e-mail do cadastro).
         </p>
       </div>
 

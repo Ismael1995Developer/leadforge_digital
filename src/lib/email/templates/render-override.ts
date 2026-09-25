@@ -19,6 +19,10 @@ import {
   type ChargeEmailParams,
 } from "@/lib/cobranca/emails";
 import {
+  wrapPaymentConfirmedEmailFragment,
+  type PaymentConfirmedEmailParams,
+} from "@/lib/cobranca/payment-confirmed-renderer";
+import {
   wrapClientWelcomeEmailFragment,
   type WelcomeEmailParams,
 } from "@/lib/clientes/welcome-email";
@@ -30,6 +34,10 @@ import {
   buildBillingChargeIssuedVariableValues,
   previewBillingChargeIssuedFixture,
 } from "@/lib/email/preview-billing-charge-issued";
+import {
+  buildBillingPaymentConfirmedVariableValues,
+  previewPaymentConfirmedFixture,
+} from "@/lib/email/preview-billing-payment-confirmed";
 import {
   buildClientWelcomeVariableValues,
   previewClientWelcomeFixture,
@@ -194,6 +202,60 @@ export function renderBillingChargeIssuedStringTemplate(input: {
 }
 
 /**
+ * Override STRING_TEMPLATE de `billing.payment_confirmed`.
+ * Com `receipt` → envio real; sem → fixture de preview.
+ */
+export function renderPaymentConfirmedStringTemplate(input: {
+  space: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  receipt?: PaymentConfirmedEmailParams;
+}): RenderedStringTemplate {
+  assertEmailBodyIsFragment(input.bodyTemplate);
+
+  let receipt = input.receipt;
+  if (!receipt) {
+    receipt = previewPaymentConfirmedFixture();
+    try {
+      receipt = { ...receipt, brandName: getSpace(input.space).name };
+    } catch {
+      // Mantém brandName da fixture.
+    }
+  }
+
+  const values = buildBillingPaymentConfirmedVariableValues(receipt);
+
+  let subject: string;
+  let fragment: string;
+  try {
+    subject = interpolateSubjectTemplate(
+      input.subjectTemplate,
+      "billing.payment_confirmed",
+      values,
+    );
+    fragment = interpolateBodyTemplate(
+      input.bodyTemplate,
+      "billing.payment_confirmed",
+      values,
+    );
+  } catch (err) {
+    if (err instanceof BadRequestError) throw err;
+    throw new BadRequestError(
+      err instanceof Error ? err.message : "Falha ao interpolar template.",
+    );
+  }
+
+  const final = sanitizeTransactionalEmailHtml(fragment);
+  const body = wrapPaymentConfirmedEmailFragment(receipt, final.html);
+
+  return {
+    subject,
+    body,
+    sanitizationStripped: final.stripped,
+  };
+}
+
+/**
  * Override STRING_TEMPLATE de `client.welcome`.
  * Com `welcome` → envio real; sem → fixture de preview.
  */
@@ -259,6 +321,9 @@ export async function renderStringTemplateForPreview(input: {
   }
   if (input.eventKey === "billing.charge_issued") {
     return renderBillingChargeIssuedStringTemplate(input);
+  }
+  if (input.eventKey === "billing.payment_confirmed") {
+    return renderPaymentConfirmedStringTemplate(input);
   }
   if (input.eventKey === "client.welcome") {
     return renderClientWelcomeStringTemplate(input);

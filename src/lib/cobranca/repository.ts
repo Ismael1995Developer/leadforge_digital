@@ -19,6 +19,7 @@ import { getSpaceLogo } from "@/lib/marca/repository";
 import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 import { sendEmail } from "@/lib/email/sender";
 import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import { resolveClientPrimaryEmail } from "@/lib/email/functional-recipients";
 import { renderBillingChargeIssuedForDispatch } from "@/lib/email/templates/render-dispatch";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
@@ -36,6 +37,7 @@ import {
 } from "./gate";
 import type { CobrancaView, BillingCycleResult } from "./types";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
+import { notifyPaymentConfirmedAfterSettlement } from "@/lib/cobranca/payment-confirmed-email";
 
 const TENANT_ID = "leadforge";
 
@@ -193,10 +195,28 @@ export async function sendChargeEmail(
   // Sem assinatura, sem cobrança — vale mesmo se a fatura já existir (ex.:
   // contrato assinado e depois cancelado, ou fatura criada antes desta regra).
   await assertContractBillable(inv.contractId);
-  const email = inv.client?.email?.trim();
+
+  // TO principal:
+  // - com clientId → FINANCE funcional ?? Client.email (Etapa 12);
+  // - sem clientId → mecanismo legado (e-mail da relação Invoice.client),
+  //   sem inferir Client e sem destinatário funcional.
+  let email: string | undefined;
+  if (inv.clientId) {
+    const primary = await resolveClientPrimaryEmail({
+      tenantId: inv.tenantId,
+      space: inv.space,
+      clientId: inv.clientId,
+      purpose: "FINANCE",
+    });
+    email = primary.email?.trim() || undefined;
+  } else {
+    email = inv.client?.email?.trim() || undefined;
+  }
   if (!email) {
     throw new BadRequestError(
-      "O cliente não tem e-mail cadastrado para receber a cobrança",
+      inv.clientId
+        ? "O cliente não tem e-mail cadastrado (nem destinatário financeiro) para receber a cobrança"
+        : "O cliente não tem e-mail cadastrado para receber a cobrança",
     );
   }
 
@@ -513,6 +533,13 @@ export async function afterInvoiceSettled(
       }
     }
   }
+
+  // Recibo de pagamento (Etapa 14) — best-effort; nunca propaga.
+  try {
+    await notifyPaymentConfirmedAfterSettlement(inv, paidAt);
+  } catch {
+    // notifyPaymentConfirmedAfterSettlement já engole falhas internas.
+  }
 }
 
 /**
@@ -740,7 +767,7 @@ export async function setClientBillingBlock(
 /**
  * Ciclo de cobrança de um espaço (chamado pelo cron):
  * (a) envia o link das faturas a receber cujo vencimento chegou (dentro de
- *     CHARGE_LEAD_DAYS) e que ainda não foram cobradas (cliente com e-mail);
+ *     CHARGE_LEAD_DAYS) e que ainda não foram cobradas;
  * (b) bloqueia o cliente de faturas vencidas há mais de 15 dias.
  */
 export async function runBillingCycle(
@@ -751,6 +778,8 @@ export async function runBillingCycle(
   const blockLimit = addDays(today, -BILLING_BLOCK_GRACE_DAYS);
 
   // (a) Enviar cobranças pendentes com vencimento próximo/chegado.
+  // clientId obrigatório: TO = FINANCE ?? Client.email (sem inferir Client).
+  // Não exige Client.email preenchido — destinatário funcional cobre o gap.
   const toCharge = await prisma.invoice.findMany({
     where: {
       tenantId: TENANT_ID,
@@ -760,7 +789,7 @@ export async function runBillingCycle(
       deletedAt: null,
       chargeSentAt: null,
       dueDate: { lte: chargeLimit },
-      client: { is: { email: { not: null } } },
+      clientId: { not: null },
     },
     select: { id: true, contractId: true },
   });

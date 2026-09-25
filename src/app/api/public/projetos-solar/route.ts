@@ -157,12 +157,14 @@ export async function POST(req: NextRequest) {
         to: inp.email,
         subject: "Solicitação de projeto recebida — Ultratech Sistemas",
         html: clientConfirmationEmail(inp, result),
+        senderProfile: "CONTACT",
       }),
       sendEmail({
         to: ULTRATECH_EMAIL,
         replyTo: inp.email,
         subject: `Nova solicitação de microgeração — ${inp.nome}`,
         html: ultratechNotificationEmail(inp, result),
+        senderProfile: "SUPPORT",
       }),
     ]).catch(() => {});
 

@@ -155,6 +155,7 @@ async function runForSpace(
         subject: retentionSubject(meta, items.length),
         html,
         text: renderRetentionText(items, meta),
+        senderProfile: "UPDATES",
       });
     }
   } catch {

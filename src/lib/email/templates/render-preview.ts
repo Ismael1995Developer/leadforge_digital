@@ -46,9 +46,14 @@ export async function buildEventEmailPreview(input: {
   draft?: { subjectTemplate: string; bodyTemplate: string };
 }): Promise<EventEmailPreview> {
   const meta = EMAIL_EVENTS[input.eventKey];
-  if (!meta.previewSupported || !isTemplateOverrideSupported(input.eventKey)) {
+  if (!meta.previewSupported) {
     throw new BadRequestError(
       "Preview disponível apenas para eventos com suporte nesta etapa.",
+    );
+  }
+  if (input.draft && !isTemplateOverrideSupported(input.eventKey)) {
+    throw new BadRequestError(
+      "Override de template ainda não disponível para este evento.",
     );
   }
 
@@ -57,7 +62,9 @@ export async function buildEventEmailPreview(input: {
       eventKey: input.eventKey,
       tenantId: input.tenantId,
       space: input.space,
-      draft: input.draft,
+      draft: isTemplateOverrideSupported(input.eventKey)
+        ? input.draft
+        : undefined,
     }),
     getSpaceEmailEventConfig(input.tenantId, input.space, input.eventKey),
   ]);

@@ -194,6 +194,7 @@ export async function sendEditorialReminders(): Promise<{
         to: admin.email,
         subject: `Lembrete: ${items.length} post(s) agendado(s) para ${dateLabel}`,
         html,
+        senderProfile: "UPDATES",
       });
       if (result.success) sent++;
       else errors++;
@@ -226,6 +227,7 @@ export async function sendEditorialReminders(): Promise<{
       to: user.email,
       subject: `Lembrete: ${items.length} post(s) agendado(s) para ${dateLabel}`,
       html,
+      senderProfile: "UPDATES",
     });
     if (result.success) emailsSent++;
     else errors++;

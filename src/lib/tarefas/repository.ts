@@ -52,6 +52,30 @@ import {
 import { requiresClientForTask, resolveEffectiveWorkContext } from "./policy";
 import { executionBlockReason } from "@/lib/tickets/triage";
 
+/** E-mail interno de revisão — só após commit; import dinâmico evita ciclo. */
+async function notifyProjectPlanReviewIfAdvanced(
+  advanced: boolean,
+  tenantId: string,
+  projectPlanId: string | null | undefined,
+): Promise<void> {
+  if (!advanced || !projectPlanId) return;
+  const plan = await prisma.projectPlan.findFirst({
+    where: { id: projectPlanId, tenantId, deletedAt: null },
+    select: { id: true, name: true, space: true, reviewedAt: true },
+  });
+  if (!plan?.reviewedAt) return;
+  const { notifyProjectReviewRequested } = await import(
+    "@/lib/planejamentos/project-email-notify"
+  );
+  void notifyProjectReviewRequested({
+    tenantId,
+    space: plan.space,
+    projectPlanId: plan.id,
+    projectName: plan.name,
+    reviewedAt: plan.reviewedAt,
+  });
+}
+
 type TaskWithClient = Task & {
   client?: { companyName: string } | null;
   assignee?: { name: string } | null;
@@ -1333,20 +1357,26 @@ export async function createTask(
     // Sem isto, um plano cuja única pendência nasce e morre "DONE" no mesmo
     // create nunca disparava a revisão. Mesmo mecanismo de sempre, nenhuma
     // contagem de pendências duplicada.
+    let advancedToReview = false;
     if (
       created.projectPlanId &&
       space.board.doneStatuses.includes(created.status)
     ) {
-      await maybeAdvanceProjectPlanToReview(
+      advancedToReview = await maybeAdvanceProjectPlanToReview(
         tx,
         tenantId,
         created.projectPlanId,
       );
     }
 
-    return created;
+    return { task: created, advancedToReview };
   });
-  return toTaskDTO(t);
+  await notifyProjectPlanReviewIfAdvanced(
+    t.advancedToReview,
+    tenantId,
+    t.task.projectPlanId,
+  );
+  return toTaskDTO(t.task);
 }
 
 export async function updateTask(
@@ -1414,6 +1444,7 @@ export async function updateTask(
   // sob lock, usando sempre `current` (nunca `existing`).
   const requiresInvariantLock = space.requireClientForOperationalTasks === true;
 
+  let advancedToReview = false;
   const t = await prisma.$transaction(async (tx) => {
     // Lock quando o status está de fato mudando (Fase 9) OU sempre no
     // MyFamily (ver nota acima) OU sempre que o espaço exige Client em
@@ -1641,7 +1672,7 @@ export async function updateTask(
     if (completedAt) {
       await closeActiveSessionOnConclusion(tx, id);
       if (updated.projectPlanId) {
-        await maybeAdvanceProjectPlanToReview(
+        advancedToReview = await maybeAdvanceProjectPlanToReview(
           tx,
           tenantId,
           updated.projectPlanId,
@@ -1651,6 +1682,11 @@ export async function updateTask(
     }
     return updated;
   });
+  await notifyProjectPlanReviewIfAdvanced(
+    advancedToReview,
+    tenantId,
+    t.projectPlanId,
+  );
   await syncFollowUpStatus(id, t.status);
   return toTaskDTO(t);
 }
@@ -1672,6 +1708,7 @@ export async function moveTask(
   // MyFamily (Integridade da Execução de Task) — mesma regra de updateTask:
   // ver nota lá sobre por que precisa do lock mesmo sem mudança de status.
   const isMyFamily = space.id === "myfamily";
+  let advancedToReview = false;
   const result = await prisma.$transaction(async (tx) => {
     // Lock da coluna DE DESTINO antes de ler a ordem atual — fecha a janela
     // que causava "Record to update not found" sob concorrência real (ver
@@ -1800,7 +1837,7 @@ export async function moveTask(
     if (completedAt) {
       await closeActiveSessionOnConclusion(tx, id);
       if (updated.projectPlanId) {
-        await maybeAdvanceProjectPlanToReview(
+        advancedToReview = await maybeAdvanceProjectPlanToReview(
           tx,
           tenantId,
           updated.projectPlanId,
@@ -1808,8 +1845,17 @@ export async function moveTask(
       }
       await spawnNextTaskOccurrence(updated, tx);
     }
-    return { completedAt, status: updated.status };
+    return {
+      completedAt,
+      status: updated.status,
+      projectPlanId: updated.projectPlanId,
+    };
   });
+  await notifyProjectPlanReviewIfAdvanced(
+    advancedToReview,
+    tenantId,
+    result.projectPlanId,
+  );
   await syncFollowUpStatus(id, result.status);
 }
 

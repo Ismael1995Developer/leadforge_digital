@@ -120,6 +120,7 @@ export async function POST(request: NextRequest) {
             subject: `Nova Mensagem de Contato: ${contactData.servico || "Sem categoria"}`,
             html: emailTemplates.contactForm(contactData),
             replyTo: contactData.email,
+            senderProfile: "CONTACT",
           });
           emailSent = adminResult.success;
           if (!adminResult.success) {
@@ -146,6 +147,7 @@ export async function POST(request: NextRequest) {
             html: emailTemplates.contactConfirmation({
               nome: contactData.nome,
             }),
+            senderProfile: "CONTACT",
           });
         } catch (err) {
           console.error(

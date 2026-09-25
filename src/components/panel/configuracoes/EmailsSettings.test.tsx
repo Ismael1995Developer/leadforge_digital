@@ -162,12 +162,13 @@ describe("EmailsSettings", () => {
   it("mostra o Space ativo e lista o registry", async () => {
     mockApis();
     render(<EmailsSettings space={space} />);
-    expect(await screen.findByText("MyFamily")).toBeVisible();
+    expect(await screen.findByText("Space ativo")).toBeVisible();
+    expect(screen.getAllByText("MyFamily").length).toBeGreaterThan(0);
     expect(screen.getByText(/Destinatários em cópia/i)).toBeVisible();
     expect(screen.getByText(/Remetente previsto/i)).toBeVisible();
-    expect(screen.getByText("Suporte")).toBeVisible();
-    expect(screen.getByText(/Cópia \(CC\)/i)).toBeVisible();
-    expect(screen.getByText("Permitido")).toBeVisible();
+    expect(screen.getAllByText("Suporte").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Cópia \(CC\)/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Permitido").length).toBeGreaterThan(0);
     expect(screen.getByText("DEDICATED_CLIENT")).toBeVisible();
     expect(
       screen.getByRole("navigation", { name: /Eventos de e-mail/i }),

@@ -15,6 +15,15 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("c22-stage-gates"),
 }));
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+  return {
+    ...actual,
+    sendEmail: vi
+      .fn()
+      .mockResolvedValue({ success: false, error: "sem SMTP em teste" }),
+  };
+});
 
 import type { ProjectPlanStageCode, TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";

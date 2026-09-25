@@ -8,10 +8,20 @@
  * Envio real: `render*ForDispatch` respeita feature flag.
  */
 
-import { isEmailEventKey, type EmailEventKey } from "@/lib/email/events";
+import {
+  EMAIL_EVENTS,
+  isEmailEventKey,
+  type EmailEventKey,
+} from "@/lib/email/events";
 import { BadRequestError } from "@/lib/api";
 import { buildBillingChargeIssuedPreview } from "@/lib/email/preview-billing-charge-issued";
+import { buildBillingPaymentConfirmedPreview } from "@/lib/email/preview-billing-payment-confirmed";
 import { buildClientWelcomePreview } from "@/lib/email/preview-client-welcome";
+import {
+  buildProjectApprovedPreview,
+  buildProjectReviewRequestedPreview,
+  buildProjectStageCompletedPreview,
+} from "@/lib/email/preview-project";
 import { logWarn } from "@/lib/observability/logger";
 import {
   listAllowedTemplateVariables,
@@ -96,6 +106,16 @@ async function renderSystemPreview(
     const rendered = buildBillingChargeIssuedPreview(brandName);
     return { subject: rendered.subject, html: rendered.html };
   }
+  if (eventKey === "billing.payment_confirmed") {
+    let brandName: string | undefined;
+    try {
+      brandName = getSpace(space).name;
+    } catch {
+      brandName = undefined;
+    }
+    const rendered = buildBillingPaymentConfirmedPreview(brandName);
+    return { subject: rendered.subject, html: rendered.html };
+  }
   if (eventKey === "client.welcome") {
     let brandName: string | undefined;
     try {
@@ -104,6 +124,36 @@ async function renderSystemPreview(
       brandName = undefined;
     }
     const rendered = buildClientWelcomePreview(brandName);
+    return { subject: rendered.subject, html: rendered.html };
+  }
+  if (eventKey === "project.review_requested") {
+    let brandName: string | undefined;
+    try {
+      brandName = getSpace(space).name;
+    } catch {
+      brandName = undefined;
+    }
+    const rendered = buildProjectReviewRequestedPreview(brandName);
+    return { subject: rendered.subject, html: rendered.html };
+  }
+  if (eventKey === "project.approved") {
+    let brandName: string | undefined;
+    try {
+      brandName = getSpace(space).name;
+    } catch {
+      brandName = undefined;
+    }
+    const rendered = buildProjectApprovedPreview(brandName);
+    return { subject: rendered.subject, html: rendered.html };
+  }
+  if (eventKey === "project.stage_completed") {
+    let brandName: string | undefined;
+    try {
+      brandName = getSpace(space).name;
+    } catch {
+      brandName = undefined;
+    }
+    const rendered = buildProjectStageCompletedPreview(brandName);
     return { subject: rendered.subject, html: rendered.html };
   }
   throw new BadRequestError(
@@ -124,6 +174,10 @@ export async function resolveEmailTemplate(
   const eventKey = input.eventKey;
 
   if (!isTemplateOverrideSupported(eventKey)) {
+    // Preview CODE_RENDERER sem override (ex.: project.* PREVIEW_ONLY).
+    if (EMAIL_EVENTS[eventKey].previewSupported) {
+      return systemResolved(eventKey);
+    }
     throw new BadRequestError(
       "Template transacional ainda não disponível para este evento.",
     );

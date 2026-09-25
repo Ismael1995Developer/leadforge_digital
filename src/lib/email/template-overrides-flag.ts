@@ -32,7 +32,8 @@ export function parseEmailTemplateOverridesFlag(
 }
 
 /**
- * true → envio real de ticket.opened / billing.charge_issued / client.welcome
+ * true → envio real de ticket.opened / billing.charge_issued /
+ * billing.payment_confirmed / client.welcome
  * pode usar SPACE_OVERRIDE.
  * false → sempre CODE_RENDERER, sem query de override.
  */

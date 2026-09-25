@@ -14,6 +14,10 @@ import type { TicketFormConfig } from "@/lib/tickets/form-config";
 import { renderTeamEmail, teamSubject } from "@/lib/tickets/email";
 import { chargeEmail, type ChargeEmailParams } from "@/lib/cobranca/emails";
 import {
+  paymentConfirmedEmail,
+  type PaymentConfirmedEmailParams,
+} from "@/lib/cobranca/payment-confirmed-renderer";
+import {
   welcomeEmail,
   type WelcomeEmailParams,
 } from "@/lib/clientes/welcome-email";
@@ -23,6 +27,7 @@ import type { EmailTemplateMode, EmailTemplateSource } from "./resolve";
 import {
   renderBillingChargeIssuedStringTemplate,
   renderClientWelcomeStringTemplate,
+  renderPaymentConfirmedStringTemplate,
   renderTicketOpenedStringTemplate,
 } from "./render-override";
 import { lookupSpaceEmailTemplateOverride } from "./space-template-override";
@@ -43,6 +48,7 @@ export interface TicketOpenedDispatchRender {
 
 export type BillingChargeIssuedDispatchRender = TicketOpenedDispatchRender;
 export type ClientWelcomeDispatchRender = TicketOpenedDispatchRender;
+export type PaymentConfirmedDispatchRender = TicketOpenedDispatchRender;
 
 function codeRenderer(
   ticket: Ticket,
@@ -90,10 +96,29 @@ function welcomeCodeRenderer(
   };
 }
 
+function paymentConfirmedCodeRenderer(
+  receipt: PaymentConfirmedEmailParams,
+  fallbackReason?: TemplateFallbackReason,
+): PaymentConfirmedDispatchRender {
+  const rendered = paymentConfirmedEmail(receipt);
+  return {
+    source: "SYSTEM",
+    templateSource: "SYSTEM",
+    mode: "CODE_RENDERER",
+    subject: rendered.subject,
+    html: rendered.html,
+    ...(fallbackReason ? { fallbackReason } : {}),
+  };
+}
+
 function warnFallback(input: {
   tenantId: string;
   space: string;
-  eventKey: "ticket.opened" | "billing.charge_issued" | "client.welcome";
+  eventKey:
+    | "ticket.opened"
+    | "billing.charge_issued"
+    | "billing.payment_confirmed"
+    | "client.welcome";
   reason: TemplateFallbackReason;
   err?: unknown;
 }): void {
@@ -342,6 +367,83 @@ export async function renderClientWelcomeForDispatch(input: {
       tenantId: input.tenantId,
       space: input.space,
       eventKey: "client.welcome",
+      reason,
+      err,
+    });
+    return fallback(reason);
+  }
+}
+
+/** Resolve subject/html para billing.payment_confirmed. Não chama sendEmail. */
+export async function renderPaymentConfirmedForDispatch(input: {
+  tenantId: string;
+  space: string;
+  receipt: PaymentConfirmedEmailParams;
+}): Promise<PaymentConfirmedDispatchRender> {
+  const fallback = (reason?: TemplateFallbackReason) =>
+    paymentConfirmedCodeRenderer(input.receipt, reason);
+
+  if (!isEmailTemplateOverridesEnabled()) {
+    return fallback();
+  }
+
+  let lookup;
+  try {
+    lookup = await lookupSpaceEmailTemplateOverride({
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey: "billing.payment_confirmed",
+    });
+  } catch (err) {
+    const reason: TemplateFallbackReason = "RESOLUTION_ERROR";
+    warnFallback({
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey: "billing.payment_confirmed",
+      reason,
+      err,
+    });
+    return fallback(reason);
+  }
+
+  if (lookup.status === "NOT_FOUND") {
+    return fallback("OVERRIDE_NOT_FOUND");
+  }
+  if (lookup.status === "INACTIVE") {
+    return fallback("OVERRIDE_INACTIVE");
+  }
+  if (lookup.status === "EMPTY") {
+    const reason: TemplateFallbackReason = "INVALID_TEMPLATE";
+    warnFallback({
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey: "billing.payment_confirmed",
+      reason,
+    });
+    return fallback(reason);
+  }
+
+  try {
+    const rendered = renderPaymentConfirmedStringTemplate({
+      space: input.space,
+      subjectTemplate: lookup.subjectTemplate,
+      bodyTemplate: lookup.bodyTemplate,
+      receipt: input.receipt,
+    });
+
+    return {
+      source: "SPACE_OVERRIDE",
+      templateSource: "SPACE_OVERRIDE",
+      mode: "STRING_TEMPLATE",
+      subject: rendered.subject,
+      html: rendered.body,
+    };
+  } catch (err) {
+    const reason = classifyTemplateFallbackError(err);
+    warnFallback({
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey: "billing.payment_confirmed",
       reason,
       err,
     });

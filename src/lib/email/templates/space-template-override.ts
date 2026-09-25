@@ -2,7 +2,7 @@
  * Persistência de SpaceEmailTemplateOverride — Etapa 9A+.
  *
  * Config/preview sempre disponíveis. Consumo no envio real (ticket.opened /
- * billing.charge_issued / client.welcome) depende de `EMAIL_TEMPLATE_OVERRIDES_ENABLED`
+ * billing.charge_issued / billing.payment_confirmed / client.welcome) depende de `EMAIL_TEMPLATE_OVERRIDES_ENABLED`
  * (default off).
  */
 
@@ -24,6 +24,7 @@ import {
 const TEMPLATE_OVERRIDE_EVENTS = new Set<EmailEventKey>([
   "ticket.opened",
   "billing.charge_issued",
+  "billing.payment_confirmed",
   "client.welcome",
 ]);
 

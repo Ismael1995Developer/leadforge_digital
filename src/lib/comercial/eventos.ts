@@ -99,6 +99,9 @@ export type CommercialEventType =
   | "client.welcome_sent"
   | "client.welcome_skipped"
   | "client.welcome_failed"
+  // Destinatário principal funcional (Central Etapa 12) — sem PII de e-mail.
+  | "client.functional_email_set"
+  | "client.functional_email_cleared"
   // Cobrança
   | "billing.released"
   | "billing.blocked"
@@ -106,6 +109,14 @@ export type CommercialEventType =
   | "billing.emission_failed"
   | "billing.cancelled"
   | "billing.cancel_failed"
+  /** Recibo após liquidação — idempotência por invoiceId (Etapa 14). */
+  | "billing.payment_confirmed_sent"
+  // Projetos (Etapa 13B) — avisos internos; metadata sem PII.
+  | "project.review_requested"
+  | "project.approved"
+  | "project.stage_completed"
+  | "project.review_skipped"
+  | "project.email_failed"
   // PR9B (settlement unificado webhook × manual): a baixa manual usa o
   // MESMO claim condicional (PENDING → PAID) e a MESMA orquestração
   // pós-pagamento do webhook (`afterInvoiceSettled`, cobranca/repository.ts)

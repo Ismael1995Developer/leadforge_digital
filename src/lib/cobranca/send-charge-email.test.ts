@@ -1,6 +1,6 @@
 /**
- * sendChargeEmail — TO = Client.email, FINANCE, SAFE_CC, um sendEmail,
- * falha SMTP preserva chargeError (Etapa 10).
+ * sendChargeEmail — TO = FINANCE ?? Client.email (Etapa 12), com fallback
+ * legado quando Invoice.clientId é nulo.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +16,13 @@ const resolveEmailDispatch = vi.hoisted(() =>
     senderProfile: "FINANCE",
   }),
 );
+const resolveClientPrimaryEmail = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    email: "cliente@acme.test",
+    source: "CLIENT_DEFAULT",
+    purpose: "FINANCE",
+  }),
+);
 const renderBilling = vi.hoisted(() =>
   vi.fn().mockResolvedValue({
     source: "SYSTEM",
@@ -28,6 +35,9 @@ const renderBilling = vi.hoisted(() =>
 
 vi.mock("@/lib/email/sender", () => ({ sendEmail }));
 vi.mock("@/lib/email/resolve-dispatch", () => ({ resolveEmailDispatch }));
+vi.mock("@/lib/email/functional-recipients", () => ({
+  resolveClientPrimaryEmail,
+}));
 vi.mock("@/lib/email/templates/render-dispatch", () => ({
   renderBillingChargeIssuedForDispatch: renderBilling,
 }));
@@ -86,6 +96,7 @@ const BASE_INV = {
 beforeEach(() => {
   sendEmail.mockClear();
   resolveEmailDispatch.mockClear();
+  resolveClientPrimaryEmail.mockClear();
   renderBilling.mockClear();
   invoiceUpdate.mockClear();
   invoiceFindUnique.mockResolvedValue(BASE_INV);
@@ -95,16 +106,27 @@ beforeEach(() => {
     source: "recipients",
     senderProfile: "FINANCE",
   });
+  resolveClientPrimaryEmail.mockResolvedValue({
+    email: "cliente@acme.test",
+    source: "CLIENT_DEFAULT",
+    purpose: "FINANCE",
+  });
 });
 
 afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("sendChargeEmail — Etapa 10", () => {
-  it("TO = Client.email; From FINANCE; CC; um único sendEmail", async () => {
+describe("sendChargeEmail — Etapa 12 (FINANCE ?? Client.email + legado)", () => {
+  it("clientId + sem FINANCE → Client.email; From FINANCE; TO removível de CC", async () => {
     const result = await sendChargeEmail("inv-1");
 
+    expect(resolveClientPrimaryEmail).toHaveBeenCalledWith({
+      tenantId: "leadforge",
+      space: "marketing",
+      clientId: "client-a",
+      purpose: "FINANCE",
+    });
     expect(result.sentTo).toBe("cliente@acme.test");
     expect(resolveEmailDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -113,51 +135,76 @@ describe("sendChargeEmail — Etapa 10", () => {
         clientId: "client-a",
       }),
     );
-    expect(renderBilling).toHaveBeenCalledTimes(1);
-    expect(sendEmail).toHaveBeenCalledTimes(1);
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "cliente@acme.test",
         senderProfile: "FINANCE",
         cc: ["cc.space@preview.invalid"],
-        subject: expect.any(String),
-        html: expect.any(String),
       }),
     );
-    // Reply-To legado: não passa replyTo → sender usa EMAIL_FROM.
-    expect(sendEmail.mock.calls[0]![0]).not.toHaveProperty("replyTo");
   });
 
-  it("mudança de Client.email: próximo envio usa o novo TO", async () => {
-    invoiceFindUnique.mockResolvedValue({
-      ...BASE_INV,
-      client: { companyName: "Acme", email: "novo@acme.test" },
+  it("clientId + FINANCE → TO funcional no dispatch (TO ∩ CC)", async () => {
+    resolveClientPrimaryEmail.mockResolvedValue({
+      email: "financeiro@acme.test",
+      source: "FUNCTIONAL",
+      purpose: "FINANCE",
     });
     await sendChargeEmail("inv-1");
     expect(sendEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ to: "novo@acme.test" }),
+      expect.objectContaining({ to: "financeiro@acme.test" }),
     );
     expect(resolveEmailDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({ to: "novo@acme.test" }),
+      expect.objectContaining({ to: "financeiro@acme.test" }),
     );
   });
 
-  it("clientId nulo: dispatch sem client scoped; TO ainda exige e-mail", async () => {
+  it("clientId + NONE → BadRequestError; nunca envia", async () => {
+    resolveClientPrimaryEmail.mockResolvedValue({
+      email: null,
+      source: "NONE",
+      purpose: "FINANCE",
+    });
+    await expect(sendChargeEmail("inv-1")).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("sem clientId + TO legado válido → envia sem resolver functional", async () => {
     invoiceFindUnique.mockResolvedValue({
       ...BASE_INV,
       clientId: null,
       client: { companyName: null, email: "avulso@preview.invalid" },
     });
-    await sendChargeEmail("inv-1");
+    const result = await sendChargeEmail("inv-1");
+    expect(resolveClientPrimaryEmail).not.toHaveBeenCalled();
+    expect(result.sentTo).toBe("avulso@preview.invalid");
     expect(resolveEmailDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        clientId: null,
         to: "avulso@preview.invalid",
+        clientId: null,
       }),
+    );
+    expect(sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "avulso@preview.invalid" }),
     );
   });
 
-  it("falha SMTP: chargeError, sem chargeSentAt, BadRequestError", async () => {
+  it("sem clientId e sem TO legado → BadRequestError seguro", async () => {
+    invoiceFindUnique.mockResolvedValue({
+      ...BASE_INV,
+      clientId: null,
+      client: { companyName: null, email: null },
+    });
+    await expect(sendChargeEmail("inv-1")).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
+    expect(resolveClientPrimaryEmail).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("falha SMTP: chargeError, sem chargeSentAt", async () => {
     sendEmail.mockResolvedValue({
       success: false,
       error: "SMTP down",

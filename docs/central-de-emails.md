@@ -1,149 +1,135 @@
 # Central de E-mails — documentação técnica
 
-Mapa da fundação implementada até a Etapa 11B (`client.welcome`).
-Complementa `docs/architecture.md` (linha SMTP / `src/lib/email`). Não
-substitui o README legado de envio (`src/lib/email/README.md` /
-`doc/CONFIGURACAO_EMAIL.md`).
+Mapa da fundação até a Etapa 17 (projetos, financeiro ampliado, legados,
+templates e biblioteca visual). Complementa `docs/architecture.md`
+(linha SMTP / `src/lib/email`). Não substitui o README legado
+(`src/lib/email/README.md` / `doc/CONFIGURACAO_EMAIL.md`).
 
-## O que a Central controla (hoje)
+## Arquitetura
 
-Por Space (sempre com `tenantId` + `space`):
+Por Space (sempre `tenantId` + `space`):
 
 | Capacidade | Persistência / código |
 | --- | --- |
-| Destinatários de **CC** reutilizáveis | `EmailCopyRecipient` + `EmailCopyRecipientEvent` |
-| CC legado por evento (fallback) | `SpaceEmailEventConfig` |
-| Perfil de From (aliases fechados) | registry `events.ts` → `senderProfile` → `sender.ts` |
+| Destinatários de **CC** | `EmailCopyRecipient` + `EmailCopyRecipientEvent` |
+| Destinatário **principal funcional** por Client | `ClientFunctionalEmailRecipient` |
+| CC legado por evento | `SpaceEmailEventConfig` |
+| From (aliases fechados) | `events.ts` → `senderProfile` → `sender.ts` |
 | Política de cópia | `ccClass`: `SAFE_CC` \| `NO_CC` |
-| Override de template | `SpaceEmailTemplateOverride` — `ticket.opened`, `billing.charge_issued`, `client.welcome` |
-| Feature flag de override no envio real | `EMAIL_TEMPLATE_OVERRIDES_ENABLED` |
+| Override de template | `SpaceEmailTemplateOverride` + flag `EMAIL_TEMPLATE_OVERRIDES_ENABLED` |
+| Layout visual compartilhado | `src/lib/email/layout/shell.ts` (`emailShell`, `emailButton`, `emailInfoRow`) |
 
-A Central **não** substitui o destinatário principal (**TO**). TO continua
-vindo da regra de negócio de cada fluxo (caller + `resolveEmailDispatch`
-só resolve CC + `senderProfile`).
+A Central **não** substitui TO de forma genérica. Templates nunca controlam
+TO/CC/BCC/From/Reply-To/headers/attachments/SMTP.
 
-## Regra de destinatário — eventos direcionados a Client
+### Tenant
 
-Para eventos comerciais cujo TO é o cliente cadastrado
-(`proposal.sent`, `contract.sent`, `billing.charge_issued`, `client.welcome`,
-e equivalentes futuros que usem o Client):
+`tenantId` permanece estruturalmente no sistema (queries e escopo).
+Hardening operacional single-tenant (`leadforge`) é **projeto futuro separado**.
+Nesta fundação: preservar filtros `tenantId` + `space`; não remover tenant.
 
-1. **DEFAULT TO** = e-mail **atual** do cadastro do `Client`
-   (`Client.email` no momento do envio).
-2. Se `Client.email` mudar, **envios futuros** usam o novo endereço.
-   Não há “congelamento” do TO na Central.
-3. A Central **não** substitui esse TO principal.
-4. A Central **pode** configurar, conforme política do evento:
-   - CC (`SAFE_CC` apenas);
-   - `senderProfile` (aliases fechados);
-   - template / demais políticas permitidas pelo registry.
+### Spaces / Client
 
-`crm.deal_manual` é exceção consciente: TO = e-mail informado pelo operador
-na confirmação (não o Client automaticamente).
-
-### `client.welcome` (Etapa 11B)
-
-- **Gatilho:** primeira transição comercial `LEAD|NEGOTIATION → ACTIVE`
-  (`promoteClientOnContractSignature`, `markDealWon` quando
-  `clientActivated`, checkout de pacote site quando status pré-conversão).
-- **NÃO dispara em:** create/import/identity/onboarding/PATCH manual /
-  Client já ACTIVE / reconciliação de kickoff.
-- **Idempotência:** `CommercialFlowEvent` type `client.welcome_sent` +
-  `metadata.clientId` (sem migration). Barreira principal = `updateMany`
-  condicional. Sem índice único no schema — corrida extrema sem unique
-  index documentada; contrato × Deal WON já serializa via status.
-- **SMTP falho:** não reverte ACTIVE / contrato / Deal WON.
-- **senderProfile:** CONTACT · **ccClass:** SAFE_CC · **Reply-To:** caixa
-  humana CONTACT (From do perfil; sem Reply-To explícito separado).
-
-### Futuro (não implementado)
-
-Poderão existir destinatários funcionais por finalidade, por exemplo:
-
-- `FINANCE`
-- `PROPOSALS`
-- `CONTRACTS`
-- `MARKETING` / newsletter
-
-Regra futura pretendida (genérica):
-
-```text
-recipient específico da finalidade  ??  Client.email
-```
-
-#### Extensão futura — e-mail financeiro do Client
-
-Para `billing.charge_issued` (e demais cobranças), o ponto de extensão
-pretendido **não altera o TO atual**:
-
-```text
-financeRecipient ?? Client.email
-```
-
-Hoje: TO = `Client.email` no momento do envio (`sendChargeEmail`).
-Não há campo `financialEmail` / recipient FINANCE no schema.
-Não criar migration nem mudar TO nesta etapa.
-
-Não implementar destinatários funcionais nesta etapa.
-
-### Tickets — domínio próprio (não aplicar a regra Client)
-
-**Não** aplicar a regra “TO = Client.email” genericamente aos Tickets.
-
-Tickets mantêm destinatário definido pelo próprio domínio:
-
-| Papel | Exemplos |
+| Space | clientScope |
 | --- | --- |
-| Equipe | `ticket.opened` (config de notificação / formulário) |
-| Solicitante | fila, execução, decisões, prioridade, cópia de aprovação |
-| Aprovador | `ticket.approval_requested`, escalonamento |
+| marketing / solar | MULTI_CLIENT |
+| myfamily | DEDICATED_CLIENT |
+| particular | NONE |
 
-Reply-To pode ser distinto do TO (ex.: abertura: TO = equipe, Reply-To =
-solicitante).
+Regra Client (quando finalidade ALLOWED):
 
-## Segurança (contratos estáveis)
+```text
+functionalRecipient ?? Client.email atual
+```
 
-- Escopo: toda leitura/escrita filtra `tenantId` + `space` (+ `clientId`
-  quando o recipient é client-scoped).
-- Eventos com token / poder de ação: `NO_CC` (aprovação, proposta, contrato).
-- Template não controla recipients, headers, SMTP nem envelope.
-- From só via aliases fechados / `EMAIL_FROM` — nunca From arbitrário da UI.
-- HTML de override sanitizado (`sanitize-html`); variáveis tipadas.
-- Flag `EMAIL_TEMPLATE_OVERRIDES_ENABLED`: default **false**; só a string
-  `"true"` (trim, case-insensitive) habilita. Preview/config não dependem
-  da flag. Não ativar em ambiente real nesta etapa.
-- SMTP real bloqueado em teste/dev sem autorização (`smtp-guard`).
+Hoje só `FINANCE` é ALLOWED (billing). Tickets mantêm regra própria
+(equipe / solicitante / aprovador).
 
-## Onboarding × N8N (auditoria 11B)
+## templateCapability
 
-`createOnboarding` dispara `triggerAutomationsByType(..., "deal-created", …)`
-→ `triggerWebhook` HTTP para workflows N8N cadastrados. **No repositório**
-só há o disparo do webhook + payload (ids/títulos) — **não** há envio de
-e-mail SMTP no código LeadForge para esse hook. O que o workflow externo
-faz (e-mail, Slack, etc.) **não é comprovável** só pelo repo.
+| Valor | Significado |
+| --- | --- |
+| `FULL_OVERRIDE_ALLOWED` | Preview + Space override (sob flag) |
+| `PREVIEW_ONLY` | Preview CODE_RENDERER; sem override STRING ainda |
+| `SYSTEM_ONLY` | Sem override; token/ação sensível |
 
-Paridade Etapa 11B: também `logCommercialEvent("deal.created")` (trilha),
-sem SMTP novo. Sem e-mail `onboarding.submitted` ao Client nesta etapa.
+**SYSTEM_ONLY:** `auth.password_reset`, `proposal.sent`, `contract.sent`,
+`ticket.approval_requested`, `ticket.approval_escalated`.
 
-## Migrations desta fundação
+## Eventos principais
+
+### Já integrados (envio real)
+
+| eventKey | TO | Sender | CC | Notas |
+| --- | --- | --- | --- | --- |
+| `ticket.opened` | equipe | SUPPORT | SAFE_CC | Override FULL |
+| `billing.charge_issued` | FINANCE ?? Client.email | FINANCE | SAFE_CC | Link `/cobranca/[token]` |
+| `billing.payment_confirmed` | FINANCE ?? Client.email | FINANCE | SAFE_CC | Recibo; sem link |
+| `proposal.sent` / `contract.sent` | Client / signatário | PROPOSALS | NO_CC | SYSTEM_ONLY |
+| `crm.deal_manual` | digitado | CONTACT | SAFE_CC | |
+| `client.welcome` | Client.email | CONTACT | SAFE_CC | 1ª ACTIVE |
+| `project.review_requested` | equipe (abertura OS) | UPDATES | SAFE_CC | IN_REVIEW |
+| `project.approved` | equipe | UPDATES | SAFE_CC | APPROVED |
+| `project.stage_completed` | equipe | UPDATES | SAFE_CC | QA\|BETA\|WARRANTY |
+
+### Legados no registry (Etapa 15)
+
+`auth.password_reset` (NO_REPLY, NO_CC), `activity.missing_task`,
+`retention.archived`, `editorial.reminder`, `report.manual`,
+`jornada.report`, `site.contact`, `site.notification`,
+`intake.solar_*`, `intake.ultratech_*`, `email.settings_test`.
+
+Envios existentes preservados; `senderProfile` aplicado onde seguro.
+Sem novos crons / marketing.
+
+### Financeiro — não implementados (auditoria 14A)
+
+| Candidato | Classificação |
+| --- | --- |
+| `billing.due_soon` | DO_NOT_CREATE (sobreposição com `CHARGE_LEAD_DAYS`) |
+| `billing.overdue` | NEEDS_DECISION (sem cron de reminder; risco de spam) |
+| `billing.blocked` / `unblocked` | IN_APP_ONLY |
+| `billing.cancelled` | NEEDS_DECISION (colisão com trilha gateway) |
+
+## Projetos (13B)
+
+- Gatilhos: `maybeAdvanceProjectPlanToReview`, `approveProjectPlan`,
+  `completeProjectPlanStage` (só `stage.code` QA/BETA/WARRANTY).
+- Idempotência: `CommercialFlowEvent` (`project.*` + metadata).
+- TO: `resolveOpeningRecipients` (equipe do Space) — nunca Client.
+- Sem e-mails de Task / QA result / Beta result nesta etapa.
+
+## Biblioteca visual (17)
+
+Helpers em `src/lib/email/layout/shell.ts` (navy `#0B1F66`, laranja `#F2531B`,
+600px). Usados pelos templates de projeto; cobranca/welcome mantêm shell
+compatível.
+
+**React Email:** não adotado — HTML string + helpers existentes bastam;
+evitar dependência e reescrita dos templates.
+
+## Feature flag
+
+`EMAIL_TEMPLATE_OVERRIDES_ENABLED` (default false): só afeta envio real dos
+eventos FULL_OVERRIDE. Falha de template → CODE_RENDERER; SMTP continua
+autoridade de entrega.
+
+## Migrations
 
 | Migration | Conteúdo |
 | --- | --- |
-| `20260924210000_space_email_event_config` | `SpaceEmailEventConfig` |
-| `20260924220000_email_copy_recipients` | `EmailCopyRecipient` / `Event` + índices parciais `space_wide_email_uidx` / `client_email_uidx` |
-| `20260924230000_space_email_template_override` | `SpaceEmailTemplateOverride` |
-
-Etapa 11B: **nenhuma migration nova** (`client.welcome_sent` reutiliza
-`CommercialFlowEvent.type` string).
+| `…210000_space_email_event_config` | SpaceEmailEventConfig |
+| `…220000_email_copy_recipients` | EmailCopyRecipient |
+| `…230000_space_email_template_override` | SpaceEmailTemplateOverride |
+| `…240000_client_functional_email_recipient` | ClientFunctionalEmailRecipient |
 
 Aplicar só em `leadforge_test` / CI. Não migrar `leadforge_dev` nem produção
-neste checkpoint.
+nesta etapa. Event types de string (`CommercialFlowEvent`) não exigem migration.
 
-## Módulos de código
+## Segurança
 
-- Registry / políticas: `src/lib/email/events.ts`
-- Resolução de dispatch: `src/lib/email/resolve-dispatch.ts`
-- Destinatários CC: `src/lib/email/copy-recipients.ts`
-- Templates: `src/lib/email/templates/*`
-- Welcome: `src/lib/clientes/welcome.ts`, `welcome-email.ts`
-- UI painel: `src/components/panel/configuracoes/EmailsSettings.tsx`
+- Escopo tenant + space (+ clientId quando houver).
+- Token / poder de ação → NO_CC + SYSTEM_ONLY quando aplicável.
+- From fechado por aliases; Reply-To explícito só quando o domínio define.
+- smtp-guard bloqueia SMTP real em teste.
+- Sem PII de e-mail em `CommercialFlowEvent`.

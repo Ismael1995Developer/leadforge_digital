@@ -68,6 +68,8 @@ export async function POST(req: NextRequest) {
       to: user.email,
       subject: "Redefinição de senha — LeadForge OS",
       html: resetEmailHtml(link),
+      // Central: auth.password_reset — From NO_REPLY; sem CC (token no corpo).
+      senderProfile: "NO_REPLY",
     });
 
     return generic;

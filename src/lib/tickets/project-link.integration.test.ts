@@ -14,6 +14,16 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
+// completeProjectPlanStage pode disparar project.stage_completed (QA/BETA/WARRANTY).
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+  return {
+    ...actual,
+    sendEmail: vi
+      .fn()
+      .mockResolvedValue({ success: false, error: "sem SMTP em teste" }),
+  };
+});
 
 import { prisma } from "@/lib/prisma";
 import { getSpace } from "@/lib/spaces/config";

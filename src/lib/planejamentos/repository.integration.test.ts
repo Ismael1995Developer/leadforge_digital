@@ -27,6 +27,16 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
     getActiveSpace: vi.fn().mockResolvedValue(getSpace("myfamily")),
   };
 });
+// Etapa 13B: IN_REVIEW / APPROVED disparam e-mail interno — mock evita smtp-guard.
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+  return {
+    ...actual,
+    sendEmail: vi
+      .fn()
+      .mockResolvedValue({ success: false, error: "sem SMTP em teste" }),
+  };
+});
 // Mesma razão de repository.timer.integration.test.ts: evita o import
 // dinâmico de `getCurrentTenantId` colidir sob chamadas concorrentes.
 vi.mock("@/lib/tenant/context", () => ({

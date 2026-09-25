@@ -146,7 +146,12 @@ async function processNotification(
     meuDiaUrl: meuDiaUrl(),
   });
 
-  const result = await sendEmail({ to: user.email, subject, html });
+  const result = await sendEmail({
+    to: user.email,
+    subject,
+    html,
+    senderProfile: "UPDATES",
+  });
   if (result.success) {
     await markDeliverySent(delivery.id);
     return "sent";

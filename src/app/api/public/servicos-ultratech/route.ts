@@ -98,12 +98,14 @@ export async function POST(req: NextRequest) {
         to: inp.email,
         subject: `Solicitação de ${result.servicoLabel} recebida — Ultratech Sistemas`,
         html: servicoClientConfirmationEmail(inp, result),
+        senderProfile: "CONTACT",
       }),
       sendEmail({
         to: ULTRATECH_EMAIL,
         replyTo: inp.email,
         subject: `Novo lead de ${result.servicoLabel} — ${inp.nome}`,
         html: servicoUltratechNotificationEmail(inp, result),
+        senderProfile: "SUPPORT",
       }),
     ]).catch(() => {});
 

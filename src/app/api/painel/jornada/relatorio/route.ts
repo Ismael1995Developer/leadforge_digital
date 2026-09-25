@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
       subject: reportSubject(dto, meta),
       html: renderJornadaReportHtml(dto, meta),
       text: renderJornadaReportText(dto, meta),
+      senderProfile: "UPDATES",
     });
 
     if (!result.success) {

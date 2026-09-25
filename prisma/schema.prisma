@@ -569,6 +569,8 @@ model Client {
   brand                 ClientBrand?
   tickets               Ticket[]
   emailCopyRecipients   EmailCopyRecipient[]
+  /// Destinatário principal por finalidade (Central Etapa 12) — distinto de CC.
+  functionalEmailRecipients ClientFunctionalEmailRecipient[]
   /// Projetos (ProjectPlan) deste cliente — opcional, Rodada 3. Distinto de
   /// `projects` acima (`Project`, Kanban de engenharia do espaço solar —
   /// outro domínio, sem relação nenhuma com ProjectPlan).
@@ -3606,6 +3608,33 @@ model SpaceEmailTemplateOverride {
 
   @@unique([tenantId, space, eventKey])
   @@index([tenantId, space])
+}
+
+/// Destinatário PRINCIPAL funcional por Client + finalidade (Central Etapa 12).
+/// Distinto de EmailCopyRecipient (CC). Um ativo/configurado por
+/// (tenantId, space, clientId, purpose). `purpose` é string do registry em
+/// código — novas finalidades não exigem migration de enum.
+model ClientFunctionalEmailRecipient {
+  id       String  @id @default(cuid())
+  tenantId String
+  space    String
+  clientId String
+  /// Chave do registry (`lib/email/functional-purposes.ts`).
+  purpose  String
+  email    String
+  name     String?
+  active   Boolean @default(true)
+
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, space, clientId, purpose])
+  @@index([tenantId, space, clientId])
+  @@index([tenantId, space, purpose])
 }
 
 /// Destinatário reutilizável de cópia (CC) — Central de E-mails, Etapa 5.

@@ -96,6 +96,7 @@ export async function upsertSolarPlanPayment(
         to: client.email,
         subject: "Pagamento confirmado — Ultratech Sistemas",
         html: planoPaymentConfirmationEmail(emailData),
+        senderProfile: "FINANCE",
       }),
       sendEmail({
         to: ULTRATECH_EMAIL,
@@ -105,6 +106,7 @@ export async function upsertSolarPlanPayment(
           email: client.email,
           clientId: client.id,
         }),
+        senderProfile: "SUPPORT",
       }),
     ]).catch(() => {});
   }

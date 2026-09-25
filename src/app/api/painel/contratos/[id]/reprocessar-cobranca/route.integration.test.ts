@@ -34,6 +34,15 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
     getActiveSpace: vi.fn(),
   };
 });
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+  return {
+    ...actual,
+    sendEmail: vi
+      .fn()
+      .mockResolvedValue({ success: false, error: "sem SMTP em teste" }),
+  };
+});
 
 // Falha injetada seletivamente por lineType, controlada por teste — evita a
 // dança doMock/resetModules/reimport (que reseta também os mocks acima) só

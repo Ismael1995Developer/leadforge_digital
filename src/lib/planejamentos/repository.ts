@@ -202,14 +202,14 @@ export async function maybeAdvanceProjectPlanToReview(
   tx: Prisma.TransactionClient,
   tenantId: string,
   projectPlanId: string,
-): Promise<void> {
+): Promise<boolean> {
   await acquireProjectPlanLock(tx, tenantId, projectPlanId);
 
   const plan = await tx.projectPlan.findFirst({
     where: { id: projectPlanId, tenantId, deletedAt: null },
     select: { status: true, space: true },
   });
-  if (!plan || plan.status !== "IN_PROGRESS") return;
+  if (!plan || plan.status !== "IN_PROGRESS") return false;
 
   const doneStatuses = getSpace(plan.space as SpaceId).board.doneStatuses;
   const [statusGroups, taskCount] = await Promise.all([
@@ -220,7 +220,7 @@ export async function maybeAdvanceProjectPlanToReview(
     }),
     tx.task.count({ where: { projectPlanId, deletedAt: null } }),
   ]);
-  if (taskCount === 0) return; // plano sem tarefas — nada a revisar ainda
+  if (taskCount === 0) return false; // plano sem tarefas — nada a revisar ainda
 
   const { done, cancelled } = summarizeTaskStatuses(
     statusGroups,
@@ -228,7 +228,7 @@ export async function maybeAdvanceProjectPlanToReview(
     taskCount,
   );
   const pending = planPendingCount(taskCount, done, cancelled);
-  if (pending > 0 || done === 0) return;
+  if (pending > 0 || done === 0) return false;
   // Rodada 4, §11: "tudo concluído" não basta em QA/Beta — concluída sem
   // resultado, reprovada ou com ajustes ainda trava. Ficar em IN_PROGRESS é
   // o que permite criar o reteste (Task nova só entra em plano em
@@ -239,7 +239,7 @@ export async function maybeAdvanceProjectPlanToReview(
     projectPlanId,
     plan.space as SpaceId,
   );
-  if (verdictBlockers.length > 0) return;
+  if (verdictBlockers.length > 0) return false;
 
   await tx.projectPlan.update({
     where: { id: projectPlanId },
@@ -253,6 +253,7 @@ export async function maybeAdvanceProjectPlanToReview(
     space: plan.space,
     metadata: { projectPlanId, taskCount, doneCount: done },
   });
+  return true;
 }
 
 /**
@@ -268,7 +269,7 @@ export async function approveProjectPlan(
   const tenantId = await getCurrentTenantId();
   const space = await getActiveSpace();
 
-  return prisma.$transaction(async (tx) => {
+  const approved = await prisma.$transaction(async (tx) => {
     await acquireProjectPlanLock(tx, tenantId, id);
     const plan = await tx.projectPlan.findFirst({
       where: { id, tenantId, space: space.id, deletedAt: null },
@@ -315,6 +316,17 @@ export async function approveProjectPlan(
     });
     return toProjectPlanDTO(updated);
   });
+
+  void import("./project-email-notify").then(({ notifyProjectApproved }) =>
+    notifyProjectApproved({
+      tenantId,
+      space: space.id,
+      projectPlanId: approved.id,
+      projectName: approved.name,
+    }),
+  );
+
+  return approved;
 }
 
 /**
@@ -537,6 +549,8 @@ export interface CompleteStageResult {
   startedCode: ProjectPlanStageCode | null;
   /** Janela de garantia, quando a conclusão do Beta acabou de iniciá-la. */
   warrantyStartedAt: Date | null;
+  /** Momento em que a etapa concluída foi gravada (idempotência de e-mail). */
+  stageCompletedAt: Date;
 }
 
 /**
@@ -560,7 +574,7 @@ export async function completeProjectPlanStage(
   const space = await getActiveSpace();
   const settings = await getPricingSettings(space.id);
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await acquireProjectPlanLock(tx, tenantId, planId);
 
     const plan = await tx.projectPlan.findFirst({
@@ -688,8 +702,29 @@ export async function completeProjectPlanStage(
       completedCode: decision.plan.completeCode,
       startedCode: decision.plan.startCode,
       warrantyStartedAt: decision.plan.startsWarranty ? now : null,
+      stageCompletedAt: now,
     };
   });
+
+  if (
+    result.completedCode === "QA" ||
+    result.completedCode === "BETA" ||
+    result.completedCode === "WARRANTY"
+  ) {
+    void import("./project-email-notify").then(
+      ({ notifyProjectStageCompleted }) =>
+        notifyProjectStageCompleted({
+          tenantId,
+          space: space.id,
+          projectPlanId: result.plan.id,
+          projectName: result.plan.name,
+          stageCode: result.completedCode,
+          completedAt: result.stageCompletedAt,
+        }),
+    );
+  }
+
+  return result;
 }
 
 // ---------------------------------------------------------------------------

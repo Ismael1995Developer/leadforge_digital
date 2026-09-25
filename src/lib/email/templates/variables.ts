@@ -69,6 +69,32 @@ export const TICKET_OPENED_VARIABLES = TICKET_OPENED_VARIABLE_DEFS.map(
 export const BILLING_CHARGE_ISSUED_VARIABLES =
   BILLING_CHARGE_ISSUED_VARIABLE_DEFS.map((d) => d.key);
 
+/** Variáveis de `billing.payment_confirmed` — recibo sem link. */
+export const BILLING_PAYMENT_CONFIRMED_VARIABLE_DEFS: readonly TemplateVariableDef[] =
+  [
+    {
+      key: "client.companyName",
+      type: "TEXT",
+      label: "Nome / razão social do Client",
+    },
+    {
+      key: "billing.description",
+      type: "TEXT",
+      label: "Descrição / referência da fatura",
+    },
+    { key: "billing.amount", type: "MONEY", label: "Valor (BRL formatado)" },
+    { key: "billing.dueDate", type: "DATE", label: "Vencimento (dd/mm/aaaa)" },
+    {
+      key: "payment.date",
+      type: "DATE",
+      label: "Data do pagamento (dd/mm/aaaa)",
+    },
+    { key: "brand.name", type: "TEXT", label: "Nome da marca (Space)" },
+  ] as const;
+
+export const BILLING_PAYMENT_CONFIRMED_VARIABLES =
+  BILLING_PAYMENT_CONFIRMED_VARIABLE_DEFS.map((d) => d.key);
+
 /**
  * Variáveis de `client.welcome` — só campos do cadastro/branding reais.
  * Sem panelUrl: não há destino público único apropriado nesta etapa.
@@ -91,10 +117,30 @@ export const CLIENT_WELCOME_VARIABLES = CLIENT_WELCOME_VARIABLE_DEFS.map(
   (d) => d.key,
 );
 
+/** Variáveis dos avisos internos de projeto (Etapa 13B). */
+export const PROJECT_INTERNAL_VARIABLE_DEFS: readonly TemplateVariableDef[] = [
+  { key: "project.name", type: "TEXT", label: "Nome do projeto" },
+  { key: "brand.name", type: "TEXT", label: "Nome da marca (Space)" },
+  { key: "panelUrl", type: "URL", label: "URL do projeto no painel" },
+  {
+    key: "project.stageCode",
+    type: "TEXT",
+    label: "Código da etapa (QA|BETA|WARRANTY)",
+  },
+] as const;
+
 const DEFS: Partial<Record<EmailEventKey, readonly TemplateVariableDef[]>> = {
   "ticket.opened": TICKET_OPENED_VARIABLE_DEFS,
   "billing.charge_issued": BILLING_CHARGE_ISSUED_VARIABLE_DEFS,
+  "billing.payment_confirmed": BILLING_PAYMENT_CONFIRMED_VARIABLE_DEFS,
   "client.welcome": CLIENT_WELCOME_VARIABLE_DEFS,
+  "project.review_requested": PROJECT_INTERNAL_VARIABLE_DEFS.filter(
+    (d) => d.key !== "project.stageCode",
+  ),
+  "project.approved": PROJECT_INTERNAL_VARIABLE_DEFS.filter(
+    (d) => d.key !== "project.stageCode",
+  ),
+  "project.stage_completed": PROJECT_INTERNAL_VARIABLE_DEFS,
 };
 
 const PLACEHOLDER_RE = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;

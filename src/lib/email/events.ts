@@ -31,9 +31,29 @@ export const EMAIL_EVENT_KEYS = [
   "proposal.sent",
   "contract.sent",
   "billing.charge_issued",
+  /** Recibo após liquidação da fatura (sem link de pagamento). */
+  "billing.payment_confirmed",
   "crm.deal_manual",
   /** Cliente — 1ª ativação comercial (LEAD|NEGOTIATION → ACTIVE). */
   "client.welcome",
+  /** Projetos — Etapa 13B (avisos internos à equipe). */
+  "project.review_requested",
+  "project.approved",
+  "project.stage_completed",
+  /** Legados — registry Etapa 15 (envio existente; CC/sender centralizados). */
+  "auth.password_reset",
+  "activity.missing_task",
+  "retention.archived",
+  "editorial.reminder",
+  "report.manual",
+  "jornada.report",
+  "site.contact",
+  "site.notification",
+  "intake.solar_client",
+  "intake.solar_team",
+  "intake.ultratech_client",
+  "intake.ultratech_team",
+  "email.settings_test",
 ] as const;
 
 export type EmailEventKey = (typeof EMAIL_EVENT_KEYS)[number];
@@ -49,7 +69,22 @@ export type EmailEventModule =
   | "contratos"
   | "cobranca"
   | "crm"
-  | "clientes";
+  | "clientes"
+  | "planejamentos"
+  | "auth"
+  | "sistema"
+  | "site"
+  | "editorial"
+  | "relatorios"
+  | "atividades"
+  | "retencao"
+  | "intake";
+
+/** Capacidade de template transacional na Central (Etapa 15). */
+export type EmailTemplateCapability =
+  | "FULL_OVERRIDE_ALLOWED"
+  | "SYSTEM_ONLY"
+  | "PREVIEW_ONLY";
 
 export interface EmailEventMeta {
   status: EmailEventStatus;
@@ -76,6 +111,8 @@ export interface EmailEventMeta {
   ccBlockedNote?: string;
   /** Preview/template liberados: ticket.opened + billing + client.welcome. */
   previewSupported?: boolean;
+  /** Override/preview na UI — quando omitido, trata como SYSTEM_ONLY implícito. */
+  templateCapability?: EmailTemplateCapability;
 }
 
 export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
@@ -92,6 +129,7 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     defaultSenderProfile: "SUPPORT",
     ccClass: "SAFE_CC",
     previewSupported: true,
+    templateCapability: "FULL_OVERRIDE_ALLOWED",
   },
   "ticket.queue_entered": {
     status: "AVAILABLE",
@@ -128,6 +166,7 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccClass: "NO_CC",
     ccBlockedNote:
       "CC não aplicado: o e-mail contém link/token de aprovação destinado só ao aprovador.",
+    templateCapability: "SYSTEM_ONLY",
   },
   "ticket.approval_requester_copy": {
     status: "AVAILABLE",
@@ -153,6 +192,7 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccClass: "NO_CC",
     ccBlockedNote:
       "CC não aplicado: o e-mail de escalonamento contém link/token de aprovação destinado só ao segundo aprovador.",
+    templateCapability: "SYSTEM_ONLY",
   },
   "ticket.decision_approved": {
     status: "AVAILABLE",
@@ -261,6 +301,7 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccClass: "NO_CC",
     ccBlockedNote:
       "CC bloqueado: o link /proposta/[token] permite visualizar e aceitar/recusar a proposta — poder de ação exclusivo do destinatário.",
+    templateCapability: "SYSTEM_ONLY",
   },
   "contract.sent": {
     status: "AVAILABLE",
@@ -276,6 +317,7 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccClass: "NO_CC",
     ccBlockedNote:
       "CC bloqueado: o link /contrato/[token] permite assinar o contrato — poder de ação exclusivo do signatário.",
+    templateCapability: "SYSTEM_ONLY",
   },
   "billing.charge_issued": {
     status: "AVAILABLE",
@@ -290,6 +332,23 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     defaultSenderProfile: "FINANCE",
     ccClass: "SAFE_CC",
     previewSupported: true,
+    templateCapability: "FULL_OVERRIDE_ALLOWED",
+  },
+  "billing.payment_confirmed": {
+    status: "AVAILABLE",
+    module: "cobranca",
+    group: "Cobrança",
+    label: "Pagamento confirmado",
+    description:
+      "Recibo automático enviado ao cliente após a liquidação da fatura (sem link de pagamento).",
+    toRole: "cliente",
+    toDescription:
+      "Destinatário financeiro funcional (FINANCE) ou e-mail cadastrado do Client",
+    replyToDescription: "Caixa EMAIL_FROM (legado — sem Reply-To explícito)",
+    defaultSenderProfile: "FINANCE",
+    ccClass: "SAFE_CC",
+    previewSupported: true,
+    templateCapability: "FULL_OVERRIDE_ALLOWED",
   },
   "crm.deal_manual": {
     status: "AVAILABLE",
@@ -318,6 +377,211 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     defaultSenderProfile: "CONTACT",
     ccClass: "SAFE_CC",
     previewSupported: true,
+    templateCapability: "FULL_OVERRIDE_ALLOWED",
+  },
+  "project.review_requested": {
+    status: "AVAILABLE",
+    module: "planejamentos",
+    group: "Projetos",
+    label: "Projeto em revisão",
+    description:
+      "Aviso interno quando o ProjectPlan entra efetivamente em IN_REVIEW.",
+    toRole: "equipe",
+    toDescription:
+      "Equipe do Space (mesmo destino de abertura de OS / resolveOpeningRecipients)",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "SAFE_CC",
+    previewSupported: true,
+    templateCapability: "PREVIEW_ONLY",
+  },
+  "project.approved": {
+    status: "AVAILABLE",
+    module: "planejamentos",
+    group: "Projetos",
+    label: "Projeto aprovado",
+    description:
+      "Aviso interno quando o ProjectPlan é aprovado explicitamente.",
+    toRole: "equipe",
+    toDescription:
+      "Equipe do Space (mesmo destino de abertura de OS / resolveOpeningRecipients)",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "SAFE_CC",
+    previewSupported: true,
+    templateCapability: "PREVIEW_ONLY",
+  },
+  "project.stage_completed": {
+    status: "AVAILABLE",
+    module: "planejamentos",
+    group: "Projetos",
+    label: "Etapa QA/Beta/Garantia concluída",
+    description:
+      "Aviso interno ao concluir etapa com code QA, BETA ou WARRANTY.",
+    toRole: "equipe",
+    toDescription:
+      "Equipe do Space (mesmo destino de abertura de OS / resolveOpeningRecipients)",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "SAFE_CC",
+    previewSupported: true,
+    templateCapability: "PREVIEW_ONLY",
+  },
+  "auth.password_reset": {
+    status: "AVAILABLE",
+    module: "auth",
+    group: "Autenticação",
+    label: "Redefinição de senha",
+    description:
+      "Link de redefinição de senha do painel (token de uso único no corpo).",
+    toRole: "usuario",
+    toDescription: "E-mail cadastrado do usuário que solicitou a redefinição",
+    defaultSenderProfile: "NO_REPLY",
+    ccClass: "NO_CC",
+    ccBlockedNote:
+      "CC bloqueado: o e-mail contém token de redefinição de senha.",
+    templateCapability: "SYSTEM_ONLY",
+  },
+  "activity.missing_task": {
+    status: "AVAILABLE",
+    module: "atividades",
+    group: "Atividades / Meu dia",
+    label: "Tarefa ociosa (lembrete)",
+    description:
+      "Aviso ao colaborador quando há tarefa parada no Meu dia por tempo configurado.",
+    toRole: "colaborador",
+    toDescription: "E-mail do usuário dono da notificação",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "SAFE_CC",
+  },
+  "retention.archived": {
+    status: "AVAILABLE",
+    module: "retencao",
+    group: "Retenção / Arquivamento",
+    label: "Relatório de arquivamento",
+    description:
+      "Resumo interno após arquivar cards concluídos além do prazo de retenção.",
+    toRole: "equipe",
+    toDescription: "Caixa administrativa (EMAIL_FROM / config SMTP)",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "SAFE_CC",
+  },
+  "editorial.reminder": {
+    status: "AVAILABLE",
+    module: "editorial",
+    group: "Calendário editorial",
+    label: "Lembrete de posts",
+    description:
+      "Lembrete de publicações agendadas e feriados próximos para a equipe de mídia.",
+    toRole: "equipe",
+    toDescription: "Usuários de mídia social ou admins ativos",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "SAFE_CC",
+  },
+  "report.manual": {
+    status: "AVAILABLE",
+    module: "relatorios",
+    group: "Relatórios",
+    label: "Relatório manual (painel)",
+    description:
+      "Envio de relatório gerado no painel para destinatários escolhidos pelo operador.",
+    toRole: "destinatario",
+    toDescription: "E-mails informados na ação de envio",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "SAFE_CC",
+  },
+  "jornada.report": {
+    status: "AVAILABLE",
+    module: "relatorios",
+    group: "Relatórios",
+    label: "Relatório de jornada",
+    description:
+      "Resumo de jornada de trabalho enviado pelo painel (colaborador ou consolidado).",
+    toRole: "destinatario",
+    toDescription: "E-mail informado no formulário de envio",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "SAFE_CC",
+  },
+  "site.contact": {
+    status: "AVAILABLE",
+    module: "site",
+    group: "Site / Formulários",
+    label: "Confirmação de contato",
+    description:
+      "Confirmação automática ao visitante após enviar o formulário de contato.",
+    toRole: "visitante",
+    toDescription: "E-mail informado no formulário",
+    defaultSenderProfile: "CONTACT",
+    ccClass: "SAFE_CC",
+  },
+  "site.notification": {
+    status: "AVAILABLE",
+    module: "site",
+    group: "Site / Formulários",
+    label: "Aviso interno de contato",
+    description:
+      "Notificação à equipe quando um novo contato chega pelo site (Reply-To = visitante).",
+    toRole: "equipe",
+    toDescription: "EMAIL_ADMIN ou caixa configurada",
+    defaultSenderProfile: "CONTACT",
+    ccClass: "SAFE_CC",
+  },
+  "intake.solar_client": {
+    status: "AVAILABLE",
+    module: "intake",
+    group: "Intake / Solar",
+    label: "Confirmação — projeto solar",
+    description:
+      "Confirmação ao solicitante após intake de microgeração (Ultratech).",
+    toRole: "solicitante",
+    toDescription: "E-mail informado no formulário",
+    defaultSenderProfile: "CONTACT",
+    ccClass: "SAFE_CC",
+  },
+  "intake.solar_team": {
+    status: "AVAILABLE",
+    module: "intake",
+    group: "Intake / Solar",
+    label: "Aviso interno — projeto solar",
+    description:
+      "Notificação à Ultratech sobre nova solicitação de microgeração.",
+    toRole: "equipe",
+    toDescription: "Caixa Ultratech configurada no intake",
+    defaultSenderProfile: "SUPPORT",
+    ccClass: "SAFE_CC",
+  },
+  "intake.ultratech_client": {
+    status: "AVAILABLE",
+    module: "intake",
+    group: "Intake / Ultratech",
+    label: "Confirmação — serviço elétrico",
+    description:
+      "Confirmação ao solicitante após intake de serviço elétrico Ultratech.",
+    toRole: "solicitante",
+    toDescription: "E-mail informado no formulário",
+    defaultSenderProfile: "CONTACT",
+    ccClass: "SAFE_CC",
+  },
+  "intake.ultratech_team": {
+    status: "AVAILABLE",
+    module: "intake",
+    group: "Intake / Ultratech",
+    label: "Aviso interno — serviço elétrico",
+    description: "Notificação à Ultratech sobre novo lead de serviço elétrico.",
+    toRole: "equipe",
+    toDescription: "Caixa Ultratech configurada no intake",
+    defaultSenderProfile: "SUPPORT",
+    ccClass: "SAFE_CC",
+  },
+  "email.settings_test": {
+    status: "AVAILABLE",
+    module: "sistema",
+    group: "Sistema / Configurações",
+    label: "Teste de SMTP (admin)",
+    description:
+      "E-mail de diagnóstico enviado pela tela Configurações > E-mails > Teste.",
+    toRole: "admin",
+    toDescription: "Endereço informado pelo administrador no teste",
+    defaultSenderProfile: "CONTACT",
+    ccClass: "NO_CC",
+    ccBlockedNote: "Ferramenta de diagnóstico — sem CC.",
   },
 };
 

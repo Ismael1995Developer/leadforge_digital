@@ -89,6 +89,7 @@ export async function POST(req: NextRequest) {
       }),
       text: renderReportEmailText(snapshot, { senderName, message }),
       attachments,
+      senderProfile: "UPDATES",
     });
 
     const trail = {

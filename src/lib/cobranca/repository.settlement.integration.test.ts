@@ -38,6 +38,17 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
     getActiveSpace: vi.fn().mockResolvedValue({ id: "marketing" }),
   };
 });
+// afterInvoiceSettled dispara billing.payment_confirmed — sem mock o
+// smtp-guard registra tentativa e o afterEach global falha.
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+  return {
+    ...actual,
+    sendEmail: vi
+      .fn()
+      .mockResolvedValue({ success: false, error: "sem SMTP em teste" }),
+  };
+});
 
 vi.mock("@/lib/contratos/repository", async (importOriginal) => {
   const actual =

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { chargeEmail } from "./emails";
+import {
+  chargeEmail,
+  chargeEmailBodyFragment,
+  wrapBillingChargeIssuedEmailFragment,
+} from "./emails";
 
 const BASE = {
   brandName: "LeadForge Digital",
@@ -15,6 +19,13 @@ describe("chargeEmail", () => {
     const { subject, html } = chargeEmail(BASE);
     expect(subject).toContain("Cobrança");
     expect(html).toContain(BASE.link);
+  });
+
+  it("wrap + fragmento = chargeEmail byte-a-byte (CODE_RENDERER)", () => {
+    const full = chargeEmail(BASE);
+    const fragment = chargeEmailBodyFragment(BASE);
+    const wrapped = wrapBillingChargeIssuedEmailFragment(BASE, fragment);
+    expect(wrapped).toBe(full.html);
   });
 
   describe("co-branding (identidade visual por cliente)", () => {

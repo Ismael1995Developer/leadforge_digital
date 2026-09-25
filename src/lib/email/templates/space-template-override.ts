@@ -1,8 +1,9 @@
 /**
  * Persistência de SpaceEmailTemplateOverride — Etapa 9A+.
  *
- * Config/preview sempre disponíveis. Consumo no envio real de `ticket.opened`
- * depende de `EMAIL_TEMPLATE_OVERRIDES_ENABLED` (default off).
+ * Config/preview sempre disponíveis. Consumo no envio real (ticket.opened /
+ * billing.charge_issued) depende de `EMAIL_TEMPLATE_OVERRIDES_ENABLED`
+ * (default off).
  */
 
 import { prisma } from "@/lib/prisma";
@@ -19,8 +20,11 @@ import {
   sanitizeTransactionalEmailHtml,
 } from "./sanitize";
 
-/** Eventos com override de template liberado nesta etapa. */
-const TEMPLATE_OVERRIDE_EVENTS = new Set<EmailEventKey>(["ticket.opened"]);
+/** Eventos com override de template liberado (9A+ / Etapa 10). */
+const TEMPLATE_OVERRIDE_EVENTS = new Set<EmailEventKey>([
+  "ticket.opened",
+  "billing.charge_issued",
+]);
 
 export function isTemplateOverrideSupported(eventKey: EmailEventKey): boolean {
   return TEMPLATE_OVERRIDE_EVENTS.has(eventKey);

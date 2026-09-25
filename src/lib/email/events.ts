@@ -71,7 +71,7 @@ export interface EmailEventMeta {
   ccClass: EmailCcClass;
   /** Motivo quando `ccClass === "NO_CC"` e AVAILABLE. */
   ccBlockedNote?: string;
-  /** Nesta etapa só `ticket.opened` tem preview. */
+  /** Preview/template liberados: ticket.opened + billing.charge_issued (Etapa 10). */
   previewSupported?: boolean;
 }
 
@@ -286,6 +286,7 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     replyToDescription: "Caixa EMAIL_FROM (legado — sem Reply-To explícito)",
     defaultSenderProfile: "FINANCE",
     ccClass: "SAFE_CC",
+    previewSupported: true,
   },
   "crm.deal_manual": {
     status: "AVAILABLE",

@@ -32,7 +32,7 @@ export function parseEmailTemplateOverridesFlag(
 }
 
 /**
- * true → envio real de ticket.opened pode usar SPACE_OVERRIDE.
+ * true → envio real de ticket.opened / billing.charge_issued pode usar SPACE_OVERRIDE.
  * false → sempre CODE_RENDERER, sem query de override.
  */
 export function isEmailTemplateOverridesEnabled(): boolean {

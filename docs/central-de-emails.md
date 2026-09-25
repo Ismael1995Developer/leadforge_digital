@@ -1,8 +1,9 @@
 # Central de E-mails — documentação técnica
 
-Mapa da fundação implementada até a Etapa 9C. Complementa
-`docs/architecture.md` (linha SMTP / `src/lib/email`). Não substitui o
-README legado de envio (`src/lib/email/README.md` / `doc/CONFIGURACAO_EMAIL.md`).
+Mapa da fundação implementada até a Etapa 10 (`billing.charge_issued`).
+Complementa `docs/architecture.md` (linha SMTP / `src/lib/email`). Não
+substitui o README legado de envio (`src/lib/email/README.md` /
+`doc/CONFIGURACAO_EMAIL.md`).
 
 ## O que a Central controla (hoje)
 
@@ -14,7 +15,7 @@ Por Space (sempre com `tenantId` + `space`):
 | CC legado por evento (fallback) | `SpaceEmailEventConfig` |
 | Perfil de From (aliases fechados) | registry `events.ts` → `senderProfile` → `sender.ts` |
 | Política de cópia | `ccClass`: `SAFE_CC` \| `NO_CC` |
-| Override de template (piloto `ticket.opened`) | `SpaceEmailTemplateOverride` |
+| Override de template | `SpaceEmailTemplateOverride` — `ticket.opened`, `billing.charge_issued` |
 | Feature flag de override no envio real | `EMAIL_TEMPLATE_OVERRIDES_ENABLED` |
 
 A Central **não** substitui o destinatário principal (**TO**). TO continua
@@ -49,13 +50,26 @@ Poderão existir destinatários funcionais por finalidade, por exemplo:
 - `CONTRACTS`
 - `MARKETING` / newsletter
 
-Regra futura pretendida:
+Regra futura pretendida (genérica):
 
 ```text
 recipient específico da finalidade  ??  Client.email
 ```
 
-Não implementar nesta etapa.
+#### Extensão futura — e-mail financeiro do Client
+
+Para `billing.charge_issued` (e demais cobranças), o ponto de extensão
+pretendido **não altera o TO atual**:
+
+```text
+financeRecipient ?? Client.email
+```
+
+Hoje: TO = `Client.email` no momento do envio (`sendChargeEmail`).
+Não há campo `financialEmail` / recipient FINANCE no schema.
+Não criar migration nem mudar TO nesta etapa.
+
+Não implementar destinatários funcionais nesta etapa.
 
 ### Tickets — domínio próprio (não aplicar a regra Client)
 

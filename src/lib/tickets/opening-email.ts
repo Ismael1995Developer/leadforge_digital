@@ -75,12 +75,12 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { sendEmail } from "@/lib/email/sender";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
 import { describeEmailFailure } from "@/lib/email/test-message";
 import { logWarn } from "@/lib/observability/logger";
 import { getSpaceLogo } from "@/lib/marca/repository";
 import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 import { getTicketForm, type TicketFormConfig } from "./form-config";
-import { renderTeamEmail, teamSubject } from "./email";
 import { resolveOpeningRecipients } from "./notification-config";
 import {
   claimTicketEmailAttempt,
@@ -507,15 +507,46 @@ export async function deliverOpeningEmail(
   }
 
   let falha: string | null = null;
+  let templateSource: "SYSTEM" | "SPACE_OVERRIDE" = "SYSTEM";
+  let templateMode: "CODE_RENDERER" | "STRING_TEMPLATE" = "CODE_RENDERER";
   try {
     const cfg = await brandedConfig(ticket.space, form, ticket.projectPlanId);
+    // CC por Space (Central de E-mails, Etapa 2). Sem config → []. TO e
+    // replyTo continuam exclusivos desta regra de negócio.
+    const dispatch = await resolveEmailDispatch({
+      eventKey: "ticket.opened",
+      tenantId: ticket.tenantId,
+      space: ticket.space,
+      to: destinatarios.to,
+      clientId: ticket.clientId,
+    });
+    // Template: CODE_RENDERER ou SPACE_OVERRIDE (feature flag, Etapa 9B/9C).
+    // Qualquer falha de personalização cai no renderer padrão — uma vez.
+    // SMTP/Delivery/retry ficam intactos depois desta resolução.
+    // Retry resolve o template de novo (sem snapshot na Delivery).
+    const { renderTicketOpenedForDispatch } = await import(
+      "@/lib/email/templates/render-dispatch"
+    );
+    const rendered = await renderTicketOpenedForDispatch({
+      tenantId: ticket.tenantId,
+      space: ticket.space,
+      ticket,
+      cfg,
+      panelUrl: ticketPanelUrl(ticket.id),
+    });
+    templateSource = rendered.templateSource;
+    templateMode = rendered.mode;
     const resultado = await sendEmail({
       to: destinatarios.to,
+      ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+      ...(dispatch.senderProfile
+        ? { senderProfile: dispatch.senderProfile }
+        : {}),
       // Responder ao aviso responde ao SOLICITANTE — é a conveniência que o
       // e-mail da equipe sempre teve. O solicitante nunca é destinatário.
       replyTo: ticket.requesterEmail,
-      subject: teamSubject(ticket, cfg),
-      html: renderTeamEmail(ticket, cfg, ticketPanelUrl(ticket.id)),
+      subject: rendered.subject,
+      html: rendered.html,
     });
     // Sucesso é o que o SMTP CONFIRMOU. `undefined`/`{ success: false }` são
     // falha — nunca "não deu erro, então deu certo".
@@ -564,7 +595,12 @@ export async function deliverOpeningEmail(
     tenantId: ticket.tenantId,
     space: ticket.space,
     // Sem destinatário, sem assunto, sem o erro cru.
-    metadata: { ticketId, attempts: gravado.attempts },
+    metadata: {
+      ticketId,
+      attempts: gravado.attempts,
+      templateSource,
+      templateMode,
+    },
   });
   return { outcome: "FAILED", message: categoria };
 }

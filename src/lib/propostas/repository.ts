@@ -85,6 +85,7 @@ import {
   getAmbiguityResolutionCandidates,
 } from "./proposal-selection";
 import { sendEmail, ensureEmailTransportReady } from "@/lib/email";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
 import { proposalEmail } from "./emails";
 
 const TENANT_ID = "leadforge";
@@ -2699,8 +2700,23 @@ export async function sendProposalByEmail(
         resend: mode === "resend",
       });
 
+      const dispatch = await resolveEmailDispatch({
+        eventKey: "proposal.sent",
+        tenantId: TENANT_ID,
+        space,
+        to: email,
+        clientId: fresh.clientId,
+      });
       const sendResult = warmup.ready
-        ? await sendEmail({ to: email, subject, html })
+        ? await sendEmail({
+            to: email,
+            subject,
+            html,
+            ...(dispatch.senderProfile
+              ? { senderProfile: dispatch.senderProfile }
+              : {}),
+            ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+          })
         : { success: false as const, error: warmup.error };
       if (!sendResult.success) {
         return {

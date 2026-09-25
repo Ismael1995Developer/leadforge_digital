@@ -26,11 +26,21 @@ import { deliverQueueEnteredEmail } from "@/lib/tickets/queue-email";
 import { getTicketForm } from "@/lib/tickets/form-config";
 import { decisionSubject, renderDecisionEmail } from "@/lib/tickets/email";
 import { sendEmail } from "@/lib/email";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import type { EmailEventKey } from "@/lib/email/events";
 import { notifyTicketTeamSafe } from "@/lib/tickets/notifications";
 import { brandedConfig } from "@/lib/tickets/opening-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function decisionEventKey(
+  decision: "APPROVED" | "REJECTED" | "DEFERRED",
+): EmailEventKey {
+  if (decision === "APPROVED") return "ticket.decision_approved";
+  if (decision === "REJECTED") return "ticket.decision_rejected";
+  return "ticket.decision_deferred";
+}
 
 function clientIp(req: NextRequest): string {
   const fwd = req.headers.get("x-forwarded-for");
@@ -159,8 +169,20 @@ export async function POST(req: NextRequest) {
         : null;
     if (row && cfg) {
       try {
+        const eventKey = decisionEventKey(result.decision);
+        const dispatch = await resolveEmailDispatch({
+          eventKey,
+          tenantId: row.tenantId,
+          space: row.space,
+          to: row.requesterEmail,
+          clientId: row.clientId,
+        });
         await sendEmail({
           to: row.requesterEmail,
+          ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+          ...(dispatch.senderProfile
+            ? { senderProfile: dispatch.senderProfile }
+            : {}),
           subject: decisionSubject(row, cfg),
           html: renderDecisionEmail(row, cfg, {
             decision: result.decision,

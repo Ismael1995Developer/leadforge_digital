@@ -27,6 +27,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email/sender";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
 import { describeEmailFailure } from "@/lib/email/test-message";
 import { logWarn } from "@/lib/observability/logger";
 import { getTicketForm } from "./form-config";
@@ -142,8 +143,19 @@ export async function deliverQueueEnteredEmail(
   let falha: string | null = null;
   try {
     const cfg = await brandedConfig(ticket.space, form, ticket.projectPlanId);
+    const dispatch = await resolveEmailDispatch({
+      eventKey: "ticket.queue_entered",
+      tenantId: ticket.tenantId,
+      space: ticket.space,
+      to: ticket.requesterEmail,
+      clientId: ticket.clientId,
+    });
     const resultado = await sendEmail({
       to: ticket.requesterEmail,
+      ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+      ...(dispatch.senderProfile
+        ? { senderProfile: dispatch.senderProfile }
+        : {}),
       subject: queueEnteredSubject(ticket, cfg),
       html: renderQueueEnteredEmail(ticket, cfg, {
         position: block.position,
@@ -284,8 +296,19 @@ export async function deliverExecutionStartedEmail(
   let falha: string | null = null;
   try {
     const cfg = await brandedConfig(ticket.space, form, ticket.projectPlanId);
+    const dispatch = await resolveEmailDispatch({
+      eventKey: "ticket.execution_started",
+      tenantId: ticket.tenantId,
+      space: ticket.space,
+      to: ticket.requesterEmail,
+      clientId: ticket.clientId,
+    });
     const resultado = await sendEmail({
       to: ticket.requesterEmail,
+      ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+      ...(dispatch.senderProfile
+        ? { senderProfile: dispatch.senderProfile }
+        : {}),
       subject: executionStartedSubject(ticket, cfg),
       html: renderExecutionStartedEmail(ticket, cfg),
     });

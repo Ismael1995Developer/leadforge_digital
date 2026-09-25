@@ -12,6 +12,11 @@ import {
   sendEmail,
   type EmailResult,
 } from "@/lib/email/sender";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import {
+  EMAIL_SENDER_PROFILE_LABELS,
+  type EmailSenderProfile,
+} from "@/lib/email/sender-profile";
 import { escapeHtml } from "@/lib/shared/html";
 import {
   BadRequestError,
@@ -30,6 +35,42 @@ export interface DealCommercialEmailInput {
 export interface DealCommercialEmailDeps {
   ensureReady?: typeof ensureEmailTransportReady;
   send?: (options: Parameters<typeof sendEmail>[0]) => Promise<EmailResult>;
+  resolveDispatch?: typeof resolveEmailDispatch;
+}
+
+/** Prévia de CC/remetente para a tela de confirmação — sem SMTP. */
+export async function previewDealCommercialEmailDispatch(
+  dealId: string,
+  recipient: string,
+): Promise<{
+  cc: string[];
+  senderProfile: EmailSenderProfile | null;
+  senderProfileLabel: string | null;
+}> {
+  const [tenantId, space] = await Promise.all([
+    getCurrentTenantId(),
+    getActiveSpaceId(),
+  ]);
+  const deal = await prisma.deal.findFirst({
+    where: { id: dealId, tenantId, space, deletedAt: null },
+    select: { id: true, clientId: true },
+  });
+  if (!deal) throw new NotFoundError("Negócio não encontrado");
+
+  const dispatch = await resolveEmailDispatch({
+    eventKey: "crm.deal_manual",
+    tenantId,
+    space,
+    to: recipient,
+    clientId: deal.clientId,
+  });
+  return {
+    cc: dispatch.cc,
+    senderProfile: dispatch.senderProfile,
+    senderProfileLabel: dispatch.senderProfile
+      ? EMAIL_SENDER_PROFILE_LABELS[dispatch.senderProfile]
+      : null,
+  };
 }
 
 function baseUrl(): string {
@@ -141,10 +182,21 @@ export async function sendDealCommercialEmail(
       });
       if (prior) return { duplicate: true };
 
+      const dispatch = await (deps.resolveDispatch ?? resolveEmailDispatch)({
+        eventKey: "crm.deal_manual",
+        tenantId,
+        space,
+        to: input.recipient,
+        clientId: deal.clientId,
+      });
       const result = await (deps.send ?? sendEmail)({
         to: input.recipient,
         subject: input.subject,
         html,
+        ...(dispatch.senderProfile
+          ? { senderProfile: dispatch.senderProfile }
+          : {}),
+        ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
       });
       if (result.success !== true) {
         throw new ServiceUnavailableError(

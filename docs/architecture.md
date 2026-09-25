@@ -308,7 +308,7 @@ em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em
 | Google Analytics | analytics | `src/lib/tracking` |
 | Postiz Cloud | provider opcional de publicação social | `src/lib/social-publications/postiz-*` |
 | Anthropic (Claude) | geração de conteúdo e sugestões | `src/lib/ai` |
-| SMTP / Nodemailer | e-mail transacional | `src/lib/email` |
+| SMTP / Nodemailer | e-mail transacional + Central de E-mails por Space | `src/lib/email` — ver `docs/central-de-emails.md` |
 | Cloudflare Turnstile | anti-bot em formulários públicos | `src/lib/turnstile.ts` |
 | Google Places | enriquecimento de dados | prospect/diagnóstico |
 
@@ -339,7 +339,8 @@ Domínios de apoio: `precifica` (motor de preço, custo/hora, margens, SLA),
 `clientes`, `onboarding`, `empresa`, `arquivos`, `documentos`, `acessos`,
 `automacoes`, `tickets`, `reunioes`, `templates`, `cupons`, `prospect`,
 `ferramentas`, `diagnostico`, `marca`, `seo`, `uploads`, `security`,
-`rate-limit`.
+`rate-limit`, `email` (envio SMTP + Central de E-mails — CC, aliases,
+templates; `docs/central-de-emails.md`).
 
 Os domínios comerciais se encadeiam num fluxo único, registrado em trilha
 (`logCommercialEvent`): **proposta → contrato → cobrança**, com o CRM à margem

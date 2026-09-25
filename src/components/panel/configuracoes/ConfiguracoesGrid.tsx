@@ -16,6 +16,7 @@ import {
   ListChecks,
   ListOrdered,
   Mail,
+  Mails,
   Plug,
   ShieldAlert,
   ShieldCheck,
@@ -54,6 +55,7 @@ import { CrmCatalogSettings } from "./CrmCatalogSettings";
 import { CrmGoalsSettings } from "./CrmGoalsSettings";
 import { ProjectTemplatesSettings } from "./ProjectTemplatesSettings";
 import { EmailTesteSettings } from "./EmailTesteSettings";
+import { EmailsSettings } from "./EmailsSettings";
 import { TicketsAprovacaoSettings } from "./TicketsAprovacaoSettings";
 import { TicketsAvisosSettings } from "./TicketsAvisosSettings";
 import { TicketsSlaSettings } from "./TicketsSlaSettings";
@@ -84,6 +86,15 @@ interface Feature {
  */
 function buildAdminFeatures(space: SpaceConfig): Feature[] {
   return [
+    {
+      key: "emails",
+      icon: Mails,
+      iconColor: "text-sky-300",
+      title: "E-mails",
+      description:
+        "CCs por evento de e-mail neste Space. O destinatário principal continua sendo definido pela regra de negócio; eventos reservados aparecem só para referência.",
+      render: () => <EmailsSettings space={space} />,
+    },
     {
       key: "email-teste",
       icon: Mail,

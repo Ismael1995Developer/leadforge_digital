@@ -19,6 +19,7 @@ import type { SpaceId } from "@/lib/spaces/config";
 import { getSpaceLogo } from "@/lib/marca/repository";
 import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 import { sendEmail } from "@/lib/email/sender";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logCritical, logError } from "@/lib/observability/logger";
 import { gateway } from "@/lib/pagamentos";
@@ -728,7 +729,24 @@ export async function sendContract(
     resend: opts.resend,
   });
 
-  const sent = await sendEmail({ to: email as string, subject, html });
+  // NO_CC: o HTML inclui link de assinatura (/contrato/[token]).
+  // senderProfile PROPOSALS via registry — From alias; envelope intacto.
+  const dispatch = await resolveEmailDispatch({
+    eventKey: "contract.sent",
+    tenantId: contract.tenantId,
+    space: contract.space,
+    to: email as string,
+    clientId: contract.clientId,
+  });
+  const sent = await sendEmail({
+    to: email as string,
+    subject,
+    html,
+    ...(dispatch.senderProfile
+      ? { senderProfile: dispatch.senderProfile }
+      : {}),
+    ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+  });
   if (!sent.success) {
     // Hotfix PR9D (P2 remanescente): `sent.error` é o texto CRU devolvido
     // pelo provedor SMTP (ex.: "550 Recipient rejected <email@...>") — pode

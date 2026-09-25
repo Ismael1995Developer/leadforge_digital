@@ -218,7 +218,7 @@ describe("sendEmail — transporte falso injetado", () => {
     expect(r).toEqual({ success: true, messageId: "<falso-1@teste>" });
     expect(t.sendMail).toHaveBeenCalledWith(
       expect.objectContaining({
-        from: "LeadForge <contato@provedor-falso.test>",
+        from: { name: "LeadForge", address: "contato@provedor-falso.test" },
         to: "a@cliente.test, b@cliente.test",
         subject: "Assunto",
         text: "Olá & tchau",
@@ -376,6 +376,156 @@ describe("instância da aplicação num teste — a trava vale sem mock nenhum",
     expect(takeSmtpGuardAttempts()).toEqual([
       { layer: "transport", target: "127.0.0.1:1" },
     ]);
+  });
+});
+
+describe("sendEmail — senderProfile / From header (Etapa 6)", () => {
+  const ALIAS_ENV_KEYS = [
+    "EMAIL_ALIAS_CONTACT",
+    "EMAIL_ALIAS_UPDATES",
+    "EMAIL_ALIAS_FINANCE",
+    "EMAIL_ALIAS_NO_REPLY",
+    "EMAIL_ALIAS_PROPOSALS",
+    "EMAIL_ALIAS_SUPPORT",
+  ] as const;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const key of ALIAS_ENV_KEYS) delete process.env[key];
+  });
+
+  it.each([
+    ["SUPPORT", "EMAIL_ALIAS_SUPPORT", "suporte@lf.test", "LeadForge Suporte"],
+    [
+      "UPDATES",
+      "EMAIL_ALIAS_UPDATES",
+      "atualizacoes@lf.test",
+      "LeadForge Atualizações",
+    ],
+    [
+      "FINANCE",
+      "EMAIL_ALIAS_FINANCE",
+      "financeiro@lf.test",
+      "LeadForge Financeiro",
+    ],
+    [
+      "PROPOSALS",
+      "EMAIL_ALIAS_PROPOSALS",
+      "propostas@lf.test",
+      "LeadForge Propostas",
+    ],
+    ["CONTACT", "EMAIL_ALIAS_CONTACT", "contato@lf.test", "LeadForge Digital"],
+    [
+      "NO_REPLY",
+      "EMAIL_ALIAS_NO_REPLY",
+      "no-reply@lf.test",
+      "LeadForge Digital",
+    ],
+  ] as const)(
+    "%s resolve alias no From (objeto name/address)",
+    async (profile, envKey, address, displayName) => {
+      process.env[envKey] = address;
+      const t = transporteFalso();
+      await senderCom(t).sendEmail({
+        to: "a@cliente.test",
+        subject: "s",
+        html: "h",
+        senderProfile: profile,
+      });
+      const mail = vi.mocked(t.sendMail).mock.calls[0][0];
+      expect(mail.from).toEqual({ name: displayName, address });
+      expect(mail).not.toHaveProperty("envelope");
+      expect(JSON.stringify(mail)).not.toContain(CONFIG.auth.pass);
+      expect(JSON.stringify(mail)).not.toContain(CONFIG.auth.user);
+    },
+  );
+
+  it("SUPPORT + replyTo explícito: From alias; Reply-To não vira o alias", async () => {
+    process.env.EMAIL_ALIAS_SUPPORT = "suporte@lf.test";
+    const t = transporteFalso();
+    await senderCom(t).sendEmail({
+      to: "a@cliente.test",
+      subject: "s",
+      html: "h",
+      senderProfile: "SUPPORT",
+      replyTo: "solicitante@x.test",
+    });
+    expect(t.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: { name: "LeadForge Suporte", address: "suporte@lf.test" },
+        replyTo: "solicitante@x.test",
+      }),
+    );
+    expect(vi.mocked(t.sendMail).mock.calls[0][0]).not.toHaveProperty(
+      "envelope",
+    );
+  });
+
+  it("alias ausente → EMAIL_FROM da config; replyTo legado = from.address", async () => {
+    const t = transporteFalso();
+    await senderCom(t).sendEmail({
+      to: "a@cliente.test",
+      subject: "s",
+      html: "h",
+      senderProfile: "UPDATES",
+    });
+    expect(t.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: {
+          name: "LeadForge",
+          address: "contato@provedor-falso.test",
+        },
+        replyTo: "contato@provedor-falso.test",
+      }),
+    );
+  });
+
+  it("profile inválido → From legado; sem envelope; sem from livre no body", async () => {
+    const t = transporteFalso();
+    await senderCom(t).sendEmail({
+      to: "a@cliente.test",
+      subject: "s",
+      html: "h",
+      senderProfile: "SPOOF" as never,
+    });
+    expect(t.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: {
+          name: "LeadForge",
+          address: "contato@provedor-falso.test",
+        },
+      }),
+    );
+    expect(vi.mocked(t.sendMail).mock.calls[0][0]).not.toHaveProperty(
+      "envelope",
+    );
+  });
+});
+
+describe("sendEmail — anti header injection (checkpoint Central)", () => {
+  it("recusa subject com CR/LF antes do transporte", async () => {
+    const t = transporteFalso();
+    const r = await senderCom(t).sendEmail({
+      to: "a@cliente.test",
+      subject: "Assunto\r\nBcc: evil@x.test",
+      html: "<p>ok</p>",
+    });
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/Assunto inválido/);
+    expect(t.sendMail).not.toHaveBeenCalled();
+  });
+
+  it("recusa replyTo com CR/LF antes do transporte", async () => {
+    const t = transporteFalso();
+    const r = await senderCom(t).sendEmail({
+      to: "a@cliente.test",
+      subject: "ok",
+      html: "<p>ok</p>",
+      replyTo: "a@x.test\nBcc: evil@y.test",
+    });
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/Reply-To inválido/);
+    expect(t.sendMail).not.toHaveBeenCalled();
   });
 });
 

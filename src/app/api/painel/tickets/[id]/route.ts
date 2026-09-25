@@ -14,6 +14,7 @@ import { ForbiddenError, handleApiError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email/sender";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
 import {
   getTicket,
   logTicketEvent,
@@ -114,8 +115,19 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           const form = getTicketForm(row.space);
           if (form) {
             const cfg = await brandedConfig(row.space, form, row.projectPlanId);
+            const dispatch = await resolveEmailDispatch({
+              eventKey: "ticket.priority_changed",
+              tenantId: row.tenantId,
+              space: row.space,
+              to: row.requesterEmail,
+              clientId: row.clientId,
+            });
             await sendEmail({
               to: row.requesterEmail,
+              ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+              ...(dispatch.senderProfile
+                ? { senderProfile: dispatch.senderProfile }
+                : {}),
               subject: priorityChangedSubject(row, cfg),
               html: renderPriorityChangedEmail(row, cfg, {
                 slaClass: slaClassAtual,

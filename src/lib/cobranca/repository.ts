@@ -18,6 +18,7 @@ import { getCompanyInfo } from "@/lib/empresa/repository";
 import { getSpaceLogo } from "@/lib/marca/repository";
 import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 import { sendEmail } from "@/lib/email/sender";
+import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
@@ -231,7 +232,22 @@ export async function sendChargeEmail(
     link,
   });
 
-  const sent = await sendEmail({ to: email, subject, html });
+  const dispatch = await resolveEmailDispatch({
+    eventKey: "billing.charge_issued",
+    tenantId: inv.tenantId,
+    space: inv.space,
+    to: email,
+    clientId: inv.clientId,
+  });
+  const sent = await sendEmail({
+    to: email,
+    subject,
+    html,
+    ...(dispatch.senderProfile
+      ? { senderProfile: dispatch.senderProfile }
+      : {}),
+    ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+  });
   if (!sent.success) {
     const reason =
       sent.error || "Não foi possível enviar o e-mail de cobrança.";

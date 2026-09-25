@@ -5,6 +5,12 @@ import { assertLocalSendingAllowed, assertRealSmtpAllowed } from "./smtp-guard";
 import { EMPRESA } from "@/lib/site";
 import { escapeHtml } from "@/lib/shared/html";
 import { sanitizeMessage } from "@/lib/observability/sanitize";
+import {
+  formatSenderFromHeader,
+  isEmailSenderProfile,
+  sanitizeFromDisplayName,
+  type EmailSenderProfile,
+} from "./sender-profile";
 
 /**
  * Tipos para envio de e-mail
@@ -14,7 +20,19 @@ export interface EmailOptions {
   subject: string;
   html?: string;
   text?: string;
+  /**
+   * Reply-To explícito do caller. Se omitido, mantém o comportamento legado:
+   * cai no endereço de `EMAIL_FROM` (caixa autenticada), NÃO no alias From.
+   * Assim `ticket.opened` (solicitante) e demais callers sem replyTo não
+   * herdam o alias automaticamente.
+   */
   replyTo?: string;
+  /**
+   * Perfil fechado do registry — resolve o header From (alias).
+   * Nunca passar endereço livre; profile inválido é ignorado com fallback
+   * para `EMAIL_FROM` da config.
+   */
+  senderProfile?: EmailSenderProfile;
   cc?: string | string[];
   bcc?: string | string[];
   attachments?: Array<{
@@ -29,6 +47,11 @@ export interface EmailResult {
   success: boolean;
   messageId?: string;
   error?: string;
+}
+
+/** Cabeçalhos SMTP não podem carregar CR/LF (header injection). */
+function hasHeaderInjection(value: string | undefined): boolean {
+  return value != null && /[\r\n]/.test(value);
 }
 
 /**
@@ -105,6 +128,46 @@ function smtpErrorCodes(error: unknown): {
     ...(typeof code === "string" ? { code } : {}),
     ...(typeof responseCode === "number" ? { responseCode } : {}),
   };
+}
+
+/**
+ * Header From a partir do profile fechado, ou EMAIL_FROM da config.
+ * Devolve objeto address/name (Nodemailer) — sem concatenar header à mão.
+ * Profile inválido/ausente → From legado (sem falhar o envio).
+ * Nunca define envelope; só o header From.
+ */
+export function resolveFromHeader(
+  profile: EmailSenderProfile | undefined,
+  config: EmailConfig,
+): { name: string; address: string } {
+  const legacy = {
+    name: sanitizeFromDisplayName(config.from.name) || config.from.name,
+    address: config.from.address,
+  };
+  if (!profile || !isEmailSenderProfile(profile)) {
+    return legacy;
+  }
+  try {
+    // Preferir o From já resolvido pela config do sender (testes injetam
+    // getConfig). Alias ausente → config.from, não re-ler env à parte.
+    const formatted = formatSenderFromHeader({
+      profile,
+      fallbackDisplayName: config.from.name,
+      env: {
+        ...process.env,
+        EMAIL_FROM: config.from.address,
+      },
+    });
+    if (!formatted.fromAliasEnv) {
+      // Sem endereço no log — só o profile que caiu no fallback.
+      console.warn(
+        `[email] alias ausente para profile=${profile}; usando EMAIL_FROM`,
+      );
+    }
+    return { name: formatted.displayName, address: formatted.address };
+  } catch {
+    return legacy;
+  }
 }
 
 /**
@@ -187,17 +250,34 @@ class EmailSender {
    * Enviar e-mail
    */
   async sendEmail(options: EmailOptions): Promise<EmailResult> {
+    if (hasHeaderInjection(options.subject)) {
+      return {
+        success: false,
+        error: "Assunto inválido: não pode conter quebra de linha",
+      };
+    }
+    if (hasHeaderInjection(options.replyTo)) {
+      return {
+        success: false,
+        error: "Reply-To inválido: não pode conter quebra de linha",
+      };
+    }
+
     let config: EmailConfig | null = null;
     try {
       const transporter = await this.getTransporter();
       config = this.getConfig();
 
+      const fromHeader = resolveFromHeader(options.senderProfile, config);
+
       const mailOptions: SendMailOptions = {
-        from: `${config.from.name} <${config.from.address}>`,
+        from: fromHeader,
         to: Array.isArray(options.to) ? options.to.join(", ") : options.to,
         subject: options.subject,
         html: options.html,
         text: options.text || this.htmlToText(options.html || ""),
+        // Reply-To explícito do caller; senão caixa EMAIL_FROM (legado),
+        // nunca o alias From — ver comentário em EmailOptions.replyTo.
         replyTo: options.replyTo || config.from.address,
         cc: options.cc
           ? Array.isArray(options.cc)

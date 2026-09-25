@@ -568,6 +568,7 @@ model Client {
   billableRates         BillableRate[]
   brand                 ClientBrand?
   tickets               Ticket[]
+  emailCopyRecipients   EmailCopyRecipient[]
   /// Projetos (ProjectPlan) deste cliente — opcional, Rodada 3. Distinto de
   /// `projects` acima (`Project`, Kanban de engenharia do espaço solar —
   /// outro domínio, sem relação nenhuma com ProjectPlan).
@@ -3558,6 +3559,90 @@ model TicketNotificationConfig {
   updatedAt   DateTime @updatedAt
 
   @@unique([tenantId, space])
+}
+
+/// CC por evento de e-mail, escopado por tenant + Space.
+/// Sem linha = comportamento legado do evento (sem CC).
+/// Nunca compartilhada entre Spaces. Override de template fica em
+/// `SpaceEmailTemplateOverride` (Etapa 9A) — não misturar nesta tabela.
+model SpaceEmailEventConfig {
+  id       String @id @default(cuid())
+  tenantId String
+  space    String
+  /// Chave do registry (`lib/email/events.ts`) — nunca texto livre na escrita.
+  eventKey String
+
+  /// Até 2 na UI; array no banco. Vazio = sem CC.
+  ccEmails String[] @default([])
+
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, space, eventKey])
+  @@index([tenantId, space])
+}
+
+/// Override de template transacional por Space — Central de E-mails, Etapa 9A+.
+/// Sem linha (ou `active=false`) = CODE_RENDERER do sistema.
+/// Defaults NÃO são copiados para o banco. Consumo no envio real de
+/// `ticket.opened` depende de EMAIL_TEMPLATE_OVERRIDES_ENABLED (default off).
+model SpaceEmailTemplateOverride {
+  id              String  @id @default(cuid())
+  tenantId        String
+  space           String
+  /// Chave do registry (`lib/email/events.ts`) — nunca texto livre na escrita.
+  eventKey        String
+  /// Assunto em texto puro com placeholders {{allowlisted}}.
+  subjectTemplate String
+  /// Corpo HTML já sanitizado na gravação (política transacional).
+  bodyTemplate    String
+  active          Boolean @default(true)
+
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, space, eventKey])
+  @@index([tenantId, space])
+}
+
+/// Destinatário reutilizável de cópia (CC) — Central de E-mails, Etapa 5.
+/// `clientId` nulo = válido para todo o Space; preenchido = só aquele Client.
+/// Unicidade de e-mail por escopo é enforced por índices parciais na migration
+/// (PostgreSQL trata NULL como distinto em @@unique simples).
+model EmailCopyRecipient {
+  id       String  @id @default(cuid())
+  tenantId String
+  space    String
+  /// null = Space-wide (DEDICATED ou equipe interna em MULTI_CLIENT).
+  clientId String?
+  name     String
+  email    String
+  active   Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events EmailCopyRecipientEvent[]
+  client Client? @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, space, clientId])
+  @@index([tenantId, space, email])
+}
+
+/// EventKey marcado na matriz (checkbox). Sem linha = false.
+model EmailCopyRecipientEvent {
+  id          String @id @default(cuid())
+  recipientId String
+  /// Chave do registry (`lib/email/events.ts`).
+  eventKey    String
+
+  recipient EmailCopyRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([recipientId, eventKey])
+  @@index([eventKey])
 }
 
 enum TicketEmailKind {

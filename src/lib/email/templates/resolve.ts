@@ -1,0 +1,202 @@
+/**
+ * Resolução de template transacional — Etapa 9A/9B.
+ *
+ * Override ativo/válido → SPACE_OVERRIDE (STRING_TEMPLATE).
+ * Senão → SYSTEM / CODE_RENDERER (renderer TypeScript autoritativo).
+ *
+ * Preview/config: sempre pode resolver override (9A).
+ * Envio real: `renderTicketOpenedForDispatch` respeita feature flag (9B).
+ */
+
+import { isEmailEventKey, type EmailEventKey } from "@/lib/email/events";
+import { BadRequestError } from "@/lib/api";
+import { buildTicketOpenedPreview } from "@/lib/email/preview-ticket-opened";
+import { logWarn } from "@/lib/observability/logger";
+import {
+  listAllowedTemplateVariables,
+  TICKET_OPENED_VARIABLES,
+} from "./variables";
+import { findActiveTemplateOverride } from "./space-template-override";
+import { renderStringTemplateForPreview } from "./render-override";
+
+export type EmailTemplateSource = "SYSTEM" | "SPACE_OVERRIDE";
+
+export type EmailTemplateMode = "CODE_RENDERER" | "STRING_TEMPLATE";
+
+export interface ResolveEmailTemplateInput {
+  eventKey: string;
+  tenantId: string;
+  space: string;
+  /**
+   * Rascunho (preview UI) — não persiste; se válido, trata como SPACE_OVERRIDE.
+   * Usado só em preview; envio real ignora.
+   */
+  draft?: {
+    subjectTemplate: string;
+    bodyTemplate: string;
+  };
+}
+
+export interface ResolvedEmailTemplate {
+  eventKey: EmailEventKey;
+  source: EmailTemplateSource;
+  mode: EmailTemplateMode;
+  subjectTemplate: string | null;
+  bodyTemplate: string | null;
+  allowedVariables: readonly string[];
+  sourceLabel: "Padrão do sistema" | "Personalizado para este Space";
+}
+
+export interface RenderedEmailTemplate {
+  eventKey: EmailEventKey;
+  source: EmailTemplateSource;
+  sourceLabel: "Padrão do sistema" | "Personalizado para este Space";
+  subject: string;
+  body: string;
+  allowedVariables: readonly string[];
+  sanitizationStripped?: boolean;
+}
+
+function systemResolved(eventKey: EmailEventKey): ResolvedEmailTemplate {
+  return {
+    eventKey,
+    source: "SYSTEM",
+    mode: "CODE_RENDERER",
+    subjectTemplate: null,
+    bodyTemplate: null,
+    allowedVariables: listAllowedTemplateVariables(eventKey),
+    sourceLabel: "Padrão do sistema",
+  };
+}
+
+/**
+ * Resolve metadados do template.
+ * Override inválido/inativo → fallback CODE_RENDERER.
+ */
+export async function resolveEmailTemplate(
+  input: ResolveEmailTemplateInput,
+): Promise<ResolvedEmailTemplate> {
+  if (!isEmailEventKey(input.eventKey)) {
+    throw new BadRequestError("Evento de e-mail desconhecido.");
+  }
+  const eventKey = input.eventKey;
+
+  if (eventKey !== "ticket.opened") {
+    throw new BadRequestError(
+      "Template transacional ainda não disponível para este evento.",
+    );
+  }
+
+  const allowedVariables = listAllowedTemplateVariables(eventKey);
+
+  if (input.draft?.subjectTemplate && input.draft?.bodyTemplate) {
+    return {
+      eventKey,
+      source: "SPACE_OVERRIDE",
+      mode: "STRING_TEMPLATE",
+      subjectTemplate: input.draft.subjectTemplate,
+      bodyTemplate: input.draft.bodyTemplate,
+      allowedVariables,
+      sourceLabel: "Personalizado para este Space",
+    };
+  }
+
+  try {
+    const override = await findActiveTemplateOverride({
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey,
+    });
+    if (override) {
+      return {
+        eventKey,
+        source: "SPACE_OVERRIDE",
+        mode: "STRING_TEMPLATE",
+        subjectTemplate: override.subjectTemplate,
+        bodyTemplate: override.bodyTemplate,
+        allowedVariables,
+        sourceLabel: "Personalizado para este Space",
+      };
+    }
+  } catch (err) {
+    void logWarn({
+      scope: "email.template",
+      action: "resolve_override_fallback",
+      message: "Falha ao resolver override — usando CODE_RENDERER.",
+      error: err instanceof Error ? err : undefined,
+    });
+  }
+
+  return systemResolved(eventKey);
+}
+
+/**
+ * Resolve + renderiza subject/body (preview / biblioteca).
+ * SYSTEM → renderer de produção.
+ * SPACE_OVERRIDE → fragmento tipado + sanitize + layout institucional.
+ */
+export async function renderEmailTemplate(
+  input: ResolveEmailTemplateInput,
+): Promise<RenderedEmailTemplate> {
+  const resolved = await resolveEmailTemplate(input);
+
+  if (resolved.eventKey === "ticket.opened" && resolved.source === "SYSTEM") {
+    const rendered = await buildTicketOpenedPreview(input.space);
+    return {
+      eventKey: resolved.eventKey,
+      source: resolved.source,
+      sourceLabel: resolved.sourceLabel,
+      subject: rendered.subject,
+      body: rendered.html,
+      allowedVariables: resolved.allowedVariables,
+    };
+  }
+
+  if (
+    resolved.eventKey === "ticket.opened" &&
+    resolved.source === "SPACE_OVERRIDE" &&
+    resolved.subjectTemplate &&
+    resolved.bodyTemplate
+  ) {
+    try {
+      const rendered = await renderStringTemplateForPreview({
+        eventKey: resolved.eventKey,
+        space: input.space,
+        subjectTemplate: resolved.subjectTemplate,
+        bodyTemplate: resolved.bodyTemplate,
+      });
+      return {
+        eventKey: resolved.eventKey,
+        source: resolved.source,
+        sourceLabel: resolved.sourceLabel,
+        subject: rendered.subject,
+        body: rendered.body,
+        allowedVariables: resolved.allowedVariables,
+        sanitizationStripped: rendered.sanitizationStripped,
+      };
+    } catch (err) {
+      void logWarn({
+        scope: "email.template",
+        action: "render_override_fallback",
+        message: "Override inválido no render — fallback para CODE_RENDERER.",
+        error: err instanceof Error ? err : undefined,
+      });
+      const rendered = await buildTicketOpenedPreview(input.space);
+      return {
+        eventKey: resolved.eventKey,
+        source: "SYSTEM",
+        sourceLabel: "Padrão do sistema",
+        subject: rendered.subject,
+        body: rendered.html,
+        allowedVariables: resolved.allowedVariables,
+        sanitizationStripped: true,
+      };
+    }
+  }
+
+  throw new BadRequestError(
+    "Renderização de template ainda não disponível para este evento.",
+  );
+}
+
+export type TicketOpenedVariable = (typeof TICKET_OPENED_VARIABLES)[number];

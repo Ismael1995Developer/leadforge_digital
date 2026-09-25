@@ -44,6 +44,10 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { sendEmail } from "@/lib/email";
+import {
+  clearSpaceEmailEventConfig,
+  saveSpaceEmailEventConfig,
+} from "@/lib/email/space-event-config";
 import { getSpace } from "@/lib/spaces/config";
 import { setBillableRate } from "@/lib/jornada/finance/repository";
 import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
@@ -62,7 +66,6 @@ const COLABORADOR = {
 
 const ticketIds: string[] = [];
 const taskIds: string[] = [];
-let seq = 80_000;
 
 const TRIAGEM = {
   priority: "HIGH",
@@ -110,13 +113,16 @@ async function novoChamado(space: string = SPACE) {
     select: { id: true },
   });
   taskIds.push(task.id);
-  seq += 1;
+  const number =
+    Math.floor(Date.now() % 900_000_000) +
+    Math.floor(Math.random() * 100_000) +
+    100_000_000;
   const ticket = await prisma.ticket.create({
     data: {
       tenantId: TENANT_ID,
       space,
-      number: seq,
-      code: `TR-${seq}`,
+      number,
+      code: `TR-${number}`,
       type: "suporte",
       requesterName: "Solicitante",
       requesterEmail: `req-${randomUUID()}@example.test`,
@@ -316,6 +322,65 @@ describe("POST /triagem — e-mails do pedido de autorização", () => {
     );
     expect(html(1)).not.toContain("Aprovar execução");
     expect(html(1)).not.toContain("aprovacao?t=");
+  });
+
+  it("CC do Space: aprovador NUNCA recebe CC; cópia ao solicitante pode", async () => {
+    await configurar(true);
+    // approval_requested é bloqueado na API/serviço — grava direto para
+    // provar que o dispatch ainda assim não amplia o e-mail com token.
+    await prisma.spaceEmailEventConfig.upsert({
+      where: {
+        tenantId_space_eventKey: {
+          tenantId: TENANT_ID,
+          space: SPACE,
+          eventKey: "ticket.approval_requested",
+        },
+      },
+      create: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        eventKey: "ticket.approval_requested",
+        ccEmails: ["nao-deve-receber@x.test"],
+      },
+      update: { ccEmails: ["nao-deve-receber@x.test"] },
+    });
+    await saveSpaceEmailEventConfig(
+      TENANT_ID,
+      SPACE,
+      "ticket.approval_requester_copy",
+      { ccEmails: ["copia-ok@x.test"] },
+    );
+
+    const ticket = await novoChamado();
+    const res = await postTriagem(ticket.id, FATURAVEL);
+    expect(res.status).toBe(200);
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+
+    const aprovadorCall = vi.mocked(sendEmail).mock.calls[0][0];
+    expect(aprovadorCall.to).toBe(APROVADOR);
+    expect(aprovadorCall.cc).toBeUndefined();
+    expect(aprovadorCall.senderProfile).toBe("SUPPORT");
+    expect(String(aprovadorCall.html)).toContain("aprovacao?t=");
+
+    const copiaCall = vi.mocked(sendEmail).mock.calls[1][0];
+    expect(copiaCall.cc).toEqual(["copia-ok@x.test"]);
+    expect(copiaCall.senderProfile).toBe("UPDATES");
+    expect(String(copiaCall.html)).not.toContain("aprovacao?t=");
+
+    await prisma.spaceEmailEventConfig.deleteMany({
+      where: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        eventKey: {
+          in: ["ticket.approval_requested", "ticket.approval_requester_copy"],
+        },
+      },
+    });
+    await clearSpaceEmailEventConfig(
+      TENANT_ID,
+      SPACE,
+      "ticket.approval_requester_copy",
+    ).catch(() => undefined);
   });
 
   it("a cópia ao solicitante NUNCA anuncia liberação enquanto há aval pendente", async () => {

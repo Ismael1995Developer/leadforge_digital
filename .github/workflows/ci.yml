@@ -79,9 +79,14 @@ jobs:
         run: npx prisma migrate deploy
 
       - name: Build da aplicação
+        # next build (fase "Checking validity of types") estoura o heap
+        # padrão (~2 GB) neste monólito — OOM no merge #342. Runner tem ~7 GB;
+        # 6144 deixa margem pro Postgres do job. Mesmo teto usado no make check
+        # local quando o build falhou por SIGABRT/heap.
         run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: 1
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Rodar testes (Vitest)
         # As suítes de integração compartilham o Postgres efêmero deste job.

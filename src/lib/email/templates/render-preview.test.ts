@@ -58,7 +58,7 @@ describe("resolveEmailTemplate", () => {
     expect(r.allowedVariables.length).toBeGreaterThan(0);
   });
 
-  it("eventKey inválido / sem piloto falha", async () => {
+  it("eventKey inválido falha; proposal ainda sem piloto de template", async () => {
     await expect(
       resolveEmailTemplate({
         eventKey: "nao.existe",
@@ -68,11 +68,29 @@ describe("resolveEmailTemplate", () => {
     ).rejects.toThrow(/desconhecido/i);
     await expect(
       resolveEmailTemplate({
-        eventKey: "billing.charge_issued",
+        eventKey: "proposal.sent",
         tenantId: "leadforge",
         space: "myfamily",
       }),
     ).rejects.toThrow(/ainda não disponível/i);
+  });
+});
+
+describe("resolveEmailTemplate — billing.charge_issued", () => {
+  it("billing → SYSTEM / CODE_RENDERER", async () => {
+    const r = await resolveEmailTemplate({
+      eventKey: "billing.charge_issued",
+      tenantId: "leadforge",
+      space: "marketing",
+    });
+    expect(r).toMatchObject({
+      eventKey: "billing.charge_issued",
+      source: "SYSTEM",
+      mode: "CODE_RENDERER",
+      subjectTemplate: null,
+      bodyTemplate: null,
+    });
+    expect(r.allowedVariables).toContain("billing.link");
   });
 });
 

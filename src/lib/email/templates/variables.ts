@@ -35,13 +35,43 @@ export const TICKET_OPENED_VARIABLE_DEFS: readonly TemplateVariableDef[] = [
   { key: "panelUrl", type: "URL", label: "URL do painel (CTA)" },
 ] as const;
 
+/**
+ * Variáveis de `billing.charge_issued` — só campos do domínio real.
+ * Invoice não tem `number`; a referência textual é `description`.
+ */
+export const BILLING_CHARGE_ISSUED_VARIABLE_DEFS: readonly TemplateVariableDef[] =
+  [
+    {
+      key: "client.companyName",
+      type: "TEXT",
+      label: "Nome / razão social do Client",
+    },
+    {
+      key: "billing.description",
+      type: "TEXT",
+      label: "Descrição / referência da fatura",
+    },
+    { key: "billing.amount", type: "MONEY", label: "Valor (BRL formatado)" },
+    { key: "billing.dueDate", type: "DATE", label: "Vencimento (dd/mm/aaaa)" },
+    {
+      key: "billing.link",
+      type: "URL",
+      label: "Link público de pagamento (https)",
+    },
+    { key: "brand.name", type: "TEXT", label: "Nome da marca (Space)" },
+  ] as const;
+
 /** Compat Etapa 8 — lista de chaves. */
 export const TICKET_OPENED_VARIABLES = TICKET_OPENED_VARIABLE_DEFS.map(
   (d) => d.key,
 );
 
+export const BILLING_CHARGE_ISSUED_VARIABLES =
+  BILLING_CHARGE_ISSUED_VARIABLE_DEFS.map((d) => d.key);
+
 const DEFS: Partial<Record<EmailEventKey, readonly TemplateVariableDef[]>> = {
   "ticket.opened": TICKET_OPENED_VARIABLE_DEFS,
+  "billing.charge_issued": BILLING_CHARGE_ISSUED_VARIABLE_DEFS,
 };
 
 const PLACEHOLDER_RE = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;

@@ -1,23 +1,27 @@
 /**
- * Resolução de template transacional — Etapa 9A/9B.
+ * Resolução de template transacional — Etapa 9A/9B + Etapa 10 (billing).
  *
  * Override ativo/válido → SPACE_OVERRIDE (STRING_TEMPLATE).
  * Senão → SYSTEM / CODE_RENDERER (renderer TypeScript autoritativo).
  *
  * Preview/config: sempre pode resolver override (9A).
- * Envio real: `renderTicketOpenedForDispatch` respeita feature flag (9B).
+ * Envio real: `render*ForDispatch` respeita feature flag.
  */
 
 import { isEmailEventKey, type EmailEventKey } from "@/lib/email/events";
 import { BadRequestError } from "@/lib/api";
-import { buildTicketOpenedPreview } from "@/lib/email/preview-ticket-opened";
+import { buildBillingChargeIssuedPreview } from "@/lib/email/preview-billing-charge-issued";
 import { logWarn } from "@/lib/observability/logger";
 import {
   listAllowedTemplateVariables,
   TICKET_OPENED_VARIABLES,
 } from "./variables";
-import { findActiveTemplateOverride } from "./space-template-override";
+import {
+  findActiveTemplateOverride,
+  isTemplateOverrideSupported,
+} from "./space-template-override";
 import { renderStringTemplateForPreview } from "./render-override";
+import { getSpace } from "@/lib/spaces/config";
 
 export type EmailTemplateSource = "SYSTEM" | "SPACE_OVERRIDE";
 
@@ -69,6 +73,33 @@ function systemResolved(eventKey: EmailEventKey): ResolvedEmailTemplate {
   };
 }
 
+async function renderSystemPreview(
+  eventKey: EmailEventKey,
+  space: string,
+): Promise<{ subject: string; html: string }> {
+  if (eventKey === "ticket.opened") {
+    // Dinâmico: evita puxar opening-email/@/auth no caminho de billing.
+    const { buildTicketOpenedPreview } = await import(
+      "@/lib/email/preview-ticket-opened"
+    );
+    const rendered = await buildTicketOpenedPreview(space);
+    return { subject: rendered.subject, html: rendered.html };
+  }
+  if (eventKey === "billing.charge_issued") {
+    let brandName: string | undefined;
+    try {
+      brandName = getSpace(space).name;
+    } catch {
+      brandName = undefined;
+    }
+    const rendered = buildBillingChargeIssuedPreview(brandName);
+    return { subject: rendered.subject, html: rendered.html };
+  }
+  throw new BadRequestError(
+    "Renderização de template ainda não disponível para este evento.",
+  );
+}
+
 /**
  * Resolve metadados do template.
  * Override inválido/inativo → fallback CODE_RENDERER.
@@ -81,7 +112,7 @@ export async function resolveEmailTemplate(
   }
   const eventKey = input.eventKey;
 
-  if (eventKey !== "ticket.opened") {
+  if (!isTemplateOverrideSupported(eventKey)) {
     throw new BadRequestError(
       "Template transacional ainda não disponível para este evento.",
     );
@@ -140,8 +171,8 @@ export async function renderEmailTemplate(
 ): Promise<RenderedEmailTemplate> {
   const resolved = await resolveEmailTemplate(input);
 
-  if (resolved.eventKey === "ticket.opened" && resolved.source === "SYSTEM") {
-    const rendered = await buildTicketOpenedPreview(input.space);
+  if (resolved.source === "SYSTEM") {
+    const rendered = await renderSystemPreview(resolved.eventKey, input.space);
     return {
       eventKey: resolved.eventKey,
       source: resolved.source,
@@ -153,7 +184,6 @@ export async function renderEmailTemplate(
   }
 
   if (
-    resolved.eventKey === "ticket.opened" &&
     resolved.source === "SPACE_OVERRIDE" &&
     resolved.subjectTemplate &&
     resolved.bodyTemplate
@@ -181,7 +211,10 @@ export async function renderEmailTemplate(
         message: "Override inválido no render — fallback para CODE_RENDERER.",
         error: err instanceof Error ? err : undefined,
       });
-      const rendered = await buildTicketOpenedPreview(input.space);
+      const rendered = await renderSystemPreview(
+        resolved.eventKey,
+        input.space,
+      );
       return {
         eventKey: resolved.eventKey,
         source: "SYSTEM",

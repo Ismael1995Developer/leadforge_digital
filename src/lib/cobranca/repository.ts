@@ -19,6 +19,7 @@ import { getSpaceLogo } from "@/lib/marca/repository";
 import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 import { sendEmail } from "@/lib/email/sender";
 import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import { renderBillingChargeIssuedForDispatch } from "@/lib/email/templates/render-dispatch";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
@@ -33,7 +34,6 @@ import {
   assertInvoiceBillable,
   checkContractBillingGate,
 } from "./gate";
-import { chargeEmail } from "./emails";
 import type { CobrancaView, BillingCycleResult } from "./types";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
@@ -221,7 +221,7 @@ export async function sendChargeEmail(
     ? `${baseUrl()}/api/public/clientes/${inv.clientId}/logo`
     : null;
 
-  const { subject, html } = chargeEmail({
+  const charge = {
     brandName,
     spaceLogoUrl,
     clientName: inv.client?.companyName ?? null,
@@ -230,7 +230,7 @@ export async function sendChargeEmail(
     amount: Number(inv.amount),
     dueDate: brDate(inv.dueDate),
     link,
-  });
+  };
 
   const dispatch = await resolveEmailDispatch({
     eventKey: "billing.charge_issued",
@@ -239,10 +239,19 @@ export async function sendChargeEmail(
     to: email,
     clientId: inv.clientId,
   });
+  // Template (Etapa 10): CODE_RENDERER por padrão; SPACE_OVERRIDE só com flag.
+  // Falha de template → CODE_RENDERER. Falha SMTP → comportamento financeiro atual.
+  // TO/CC/From/Reply-To NÃO vêm do template.
+  const rendered = await renderBillingChargeIssuedForDispatch({
+    tenantId: inv.tenantId,
+    space: inv.space,
+    charge,
+  });
+
   const sent = await sendEmail({
     to: email,
-    subject,
-    html,
+    subject: rendered.subject,
+    html: rendered.html,
     ...(dispatch.senderProfile
       ? { senderProfile: dispatch.senderProfile }
       : {}),

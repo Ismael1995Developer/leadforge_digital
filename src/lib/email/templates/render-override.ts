@@ -1,11 +1,10 @@
 /**
- * Renderização de template STRING (override) — Etapa 9A/9B.
+ * Renderização de template STRING (override) — Etapa 9A/9B + Etapa 10.
  *
  * bodyTemplate = FRAGMENTO de conteúdo.
- * Layout/header/branding = wrapTicketOpenedEmailFragment (código).
+ * Layout/header/branding = wrap* (código).
  *
- * Com ticket/cfg/panelUrl → envio real (9B).
- * Sem → fixture de preview (9A).
+ * Com dados reais → envio; sem → fixture de preview.
  */
 
 import type { Ticket } from "@prisma/client";
@@ -16,10 +15,19 @@ import {
 } from "@/lib/tickets/form-config";
 import { wrapTicketOpenedEmailFragment } from "@/lib/tickets/email";
 import {
+  wrapBillingChargeIssuedEmailFragment,
+  type ChargeEmailParams,
+} from "@/lib/cobranca/emails";
+import {
   previewTicketOpenedFixture,
   type TicketOpenedPreview,
 } from "@/lib/email/preview-ticket-opened";
+import {
+  buildBillingChargeIssuedVariableValues,
+  previewBillingChargeIssuedFixture,
+} from "@/lib/email/preview-billing-charge-issued";
 import type { EmailEventKey } from "@/lib/email/events";
+import { getSpace } from "@/lib/spaces/config";
 import {
   interpolateBodyTemplate,
   interpolateSubjectTemplate,
@@ -123,19 +131,76 @@ export async function renderTicketOpenedStringTemplate(input: {
   };
 }
 
-/** Helpers tipados por eventKey — somente ticket.opened nesta etapa. */
+/**
+ * Override STRING_TEMPLATE de `billing.charge_issued`.
+ * Com `charge` → envio real; sem → fixture de preview.
+ */
+export function renderBillingChargeIssuedStringTemplate(input: {
+  space: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  charge?: ChargeEmailParams;
+}): RenderedStringTemplate {
+  assertEmailBodyIsFragment(input.bodyTemplate);
+
+  let charge = input.charge;
+  if (!charge) {
+    charge = previewBillingChargeIssuedFixture();
+    try {
+      charge = { ...charge, brandName: getSpace(input.space).name };
+    } catch {
+      // Mantém brandName da fixture.
+    }
+  }
+
+  const values = buildBillingChargeIssuedVariableValues(charge);
+
+  let subject: string;
+  let fragment: string;
+  try {
+    subject = interpolateSubjectTemplate(
+      input.subjectTemplate,
+      "billing.charge_issued",
+      values,
+    );
+    fragment = interpolateBodyTemplate(
+      input.bodyTemplate,
+      "billing.charge_issued",
+      values,
+    );
+  } catch (err) {
+    if (err instanceof BadRequestError) throw err;
+    throw new BadRequestError(
+      err instanceof Error ? err.message : "Falha ao interpolar template.",
+    );
+  }
+
+  const final = sanitizeTransactionalEmailHtml(fragment);
+  const body = wrapBillingChargeIssuedEmailFragment(charge, final.html);
+
+  return {
+    subject,
+    body,
+    sanitizationStripped: final.stripped,
+  };
+}
+
+/** Helpers tipados por eventKey — ticket.opened + billing.charge_issued. */
 export async function renderStringTemplateForPreview(input: {
   eventKey: EmailEventKey;
   space: string;
   subjectTemplate: string;
   bodyTemplate: string;
 }): Promise<RenderedStringTemplate> {
-  if (input.eventKey !== "ticket.opened") {
-    throw new BadRequestError(
-      "Renderização de override ainda não disponível para este evento.",
-    );
+  if (input.eventKey === "ticket.opened") {
+    return renderTicketOpenedStringTemplate(input);
   }
-  return renderTicketOpenedStringTemplate(input);
+  if (input.eventKey === "billing.charge_issued") {
+    return renderBillingChargeIssuedStringTemplate(input);
+  }
+  throw new BadRequestError(
+    "Renderização de override ainda não disponível para este evento.",
+  );
 }
 
 /** Export para testes — fixture + valores. */

@@ -1,5 +1,5 @@
 /**
- * Preview unificado — Etapa 9A.
+ * Preview unificado — Etapa 9A + Etapa 10 (billing.charge_issued).
  * Usa renderEmailTemplate (SYSTEM = renderer; SPACE_OVERRIDE = string sanitizada).
  * Nunca chama sendEmail.
  */
@@ -11,6 +11,7 @@ import {
 } from "@/lib/email/events";
 import { getSpaceEmailEventConfig } from "@/lib/email/space-event-config";
 import { BadRequestError } from "@/lib/api";
+import { isTemplateOverrideSupported } from "./space-template-override";
 import { renderEmailTemplate, type EmailTemplateSource } from "./resolve";
 import type { TemplateVariableDef } from "./variables";
 import { listTemplateVariableDefs } from "./variables";
@@ -45,15 +46,9 @@ export async function buildEventEmailPreview(input: {
   draft?: { subjectTemplate: string; bodyTemplate: string };
 }): Promise<EventEmailPreview> {
   const meta = EMAIL_EVENTS[input.eventKey];
-  if (!meta.previewSupported) {
+  if (!meta.previewSupported || !isTemplateOverrideSupported(input.eventKey)) {
     throw new BadRequestError(
       "Preview disponível apenas para eventos com suporte nesta etapa.",
-    );
-  }
-
-  if (input.eventKey !== "ticket.opened") {
-    throw new BadRequestError(
-      "Preview disponível apenas para o aviso de abertura da OS nesta etapa.",
     );
   }
 

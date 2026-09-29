@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { Quote, TrendingUp, Building2 } from "lucide-react";
+import { Quote, Building2 } from "lucide-react";
 import {
   DEPOIMENTOS_FLOW,
   CASES_AGENCIA_SLUGS,
@@ -101,12 +101,8 @@ export async function ProvaSocial() {
                 <p className="mt-2 text-sm leading-relaxed text-gray-600">
                   {c.resumo}
                 </p>
-                {c.resultado && (
-                  <div className="mt-4 flex items-start gap-2 rounded-lg bg-cyan-50 p-3 text-sm font-semibold text-cyan-900">
-                    <TrendingUp className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                    {c.resultado}
-                  </div>
-                )}
+                {/* `c.resultado` não é exibido: nenhuma métrica tem fonte,
+                    período e autorização registrados. */}
               </div>
             ))}
           </div>

@@ -68,8 +68,7 @@ export function ProcessSection() {
               </span>
             </div>
             <h2 className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6 bg-gradient-to-r from-white via-cyan-100 to-orange-100 bg-clip-text text-transparent">
-              Processo claro e
-              <br />
+              Processo claro e <br />
               <span className="bg-gradient-to-r from-cyan-300 via-orange-300 to-orange-300 bg-clip-text text-transparent">
                 previsível
               </span>

@@ -56,7 +56,7 @@ const faqs = [
   {
     question: "Posso contratar só um serviço, sem o pacote completo?",
     answer:
-      "Sim. Além dos pacotes (Presença, Crescimento e Operação Digital), você pode contratar serviços avulsos como landing page, setup de anúncios, Google Meu Negócio ou automação de atendimento.",
+      "Sim. Além dos pacotes mensais, você pode contratar serviços avulsos como landing page, setup de anúncios, Google Meu Negócio ou automação de atendimento.",
   },
 ];
 

@@ -477,8 +477,7 @@ export async function CrmWhatsappIaBody({
               <PlanosPricing sitePackages={sitePackages} />
 
               <p className="mx-auto mt-8 max-w-2xl text-center text-sm text-gray-500">
-                Todos os planos partem de R$24 por usuário/mês mais os módulos
-                do plano. Usuários adicionais R$24/mês cada. Sem fidelidade.
+                Consulte nos planos os valores e as condições de contratação.
               </p>
             </Container>
           </ScrollReveal>

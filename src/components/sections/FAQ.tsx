@@ -94,7 +94,10 @@ export function FAQ() {
         return (
           <Card key={globalIndex} className="overflow-hidden">
             <button
+              type="button"
               onClick={() => toggleItem(globalIndex)}
+              aria-expanded={openItems.includes(globalIndex)}
+              aria-controls={`faq-resposta-${globalIndex}`}
               className="w-full p-6 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
             >
               <div className="flex items-center justify-between">
@@ -110,6 +113,7 @@ export function FAQ() {
             </button>
 
             <div
+              id={`faq-resposta-${globalIndex}`}
               className={cn(
                 "overflow-hidden transition-all duration-300",
                 openItems.includes(globalIndex)

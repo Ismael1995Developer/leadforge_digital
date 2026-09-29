@@ -55,4 +55,18 @@ describe("Projects (portfólio público)", () => {
       expect(container.textContent).not.toContain(project.resultado);
     }
   });
+
+  it("aceita outro título e pode omitir a stack técnica (home)", () => {
+    const stack = DEMO_LANDING_PAGES[0].stack.slice(0, 4).join(" · ");
+
+    const { container, unmount } = render(<Projects />);
+    expect(container.textContent).toContain(stack);
+    unmount();
+
+    render(<Projects title="Outro título" showStack={false} />);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Outro título" }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(stack);
+  });
 });

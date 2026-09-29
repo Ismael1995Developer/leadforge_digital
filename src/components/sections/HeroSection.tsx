@@ -5,6 +5,7 @@ import { Card, CardContent } from "../../components/ui/Card";
 import { Target, Globe, Workflow, Search, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { LeadCtaButton } from "../shared/LeadCtaButton";
+import { EMPRESA } from "@/lib/site";
 
 const pillars = [
   {
@@ -52,17 +53,17 @@ export function HeroSection() {
           </span>
 
           <h1 className="mb-6 text-4xl font-extrabold leading-tight text-white sm:text-5xl lg:text-6xl">
-            Marketing, automação e sites inteligentes para{" "}
+            Mais contatos e atendimento organizado para{" "}
             <span className="bg-gradient-to-r from-orange-400 to-orange-500 bg-clip-text text-transparent">
-              pequenos negócios venderem com mais organização
+              pequenos negócios de {EMPRESA.endereco.cidade} e região
             </span>
           </h1>
 
           <p className="mx-auto mb-8 max-w-2xl text-lg text-navy-100/80 sm:text-xl">
-            A LeadForge Digital une tráfego pago, presença digital, CRM,
-            automação e desenvolvimento web para transformar atendimento,
-            captação de leads e processos comerciais em uma operação mais
-            eficiente.
+            A LeadForge Digital ajuda salões, clínicas, escritórios de
+            advocacia, pet shops e comércio local a serem encontrados na
+            internet, receberem mais pedidos de orçamento e responderem cada
+            cliente sem perder conversas. Atendimento presencial e remoto.
           </p>
 
           <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
@@ -70,7 +71,7 @@ export function HeroSection() {
               origin="HeroSection"
               className="inline-flex w-full items-center justify-center rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-8 py-3 text-lg font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] sm:w-auto"
             >
-              Solicitar diagnóstico digital
+              Conversar com a equipe
               <ArrowRight className="ml-2 h-5 w-5" />
             </LeadCtaButton>
             <Button
@@ -79,9 +80,14 @@ export function HeroSection() {
               className="w-full border-white/30 px-8 text-lg text-white hover:bg-white/10 sm:w-auto"
               asChild
             >
-              <Link href="/#solucoes">Conhecer soluções</Link>
+              <Link href="/diagnostico">Diagnóstico automático do site</Link>
             </Button>
           </div>
+          <p className="mx-auto mt-4 max-w-xl text-sm text-navy-100/70">
+            A conversa abre um formulário curto e a equipe responde. O
+            diagnóstico analisa o endereço do seu site e mostra o resultado na
+            hora.
+          </p>
         </div>
 
         <div className="mx-auto mt-16 grid max-w-6xl gap-6 sm:grid-cols-2 lg:grid-cols-4">

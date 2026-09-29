@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Container } from "../../components/ui/Container";
@@ -98,7 +99,7 @@ export function Contact() {
           </p>
         </div>
 
-        <div className="grid lg:grid-cols-2 gap-12">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
           {/* Formulário */}
           <Card>
             <CardHeader>
@@ -122,7 +123,7 @@ export function Contact() {
               )}
 
               <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-                <div className="grid sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label
                       htmlFor="nome"
@@ -166,7 +167,7 @@ export function Contact() {
                   </div>
                 </div>
 
-                <div className="grid sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label
                       htmlFor="telefone"
@@ -265,6 +266,16 @@ export function Contact() {
                     </>
                   )}
                 </Button>
+                <p className="text-center text-xs text-zinc-500 dark:text-zinc-400">
+                  Os dados enviados são tratados conforme a nossa{" "}
+                  <Link
+                    href="/politicas/privacidade"
+                    className="font-medium underline hover:text-zinc-700 dark:hover:text-zinc-200"
+                  >
+                    Política de Privacidade
+                  </Link>
+                  .
+                </p>
               </form>
             </CardContent>
           </Card>

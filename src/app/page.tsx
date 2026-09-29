@@ -44,14 +44,14 @@ export default async function HomePage() {
       <main>
         <HeroSection />
         <Publico />
-        <WhatsAppIaSection />
-        <BioGeneratorSection />
         <MarketingSection />
         <DesenvolvimentoSection />
         <BeyondWebsiteSection />
+        <Projects showStack={false} />
         <Pacotes sitePackages={sitePackages} />
+        <WhatsAppIaSection />
+        <BioGeneratorSection />
         <ProcessSection />
-        <Projects />
         <FAQ />
         <Contact />
       </main>

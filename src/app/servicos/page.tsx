@@ -70,17 +70,17 @@ const SERVICOS = [
     paraQuem: "Para quem quer autonomia para publicar conteúdo.",
   },
   {
-    nome: "CRM com IA no WhatsApp",
+    nome: "LeadForge Flow: CRM com IA no WhatsApp",
     path: "/crm-whatsapp-ia",
     resumo:
-      "WhatsApp, inteligência artificial e CRM em uma só plataforma: a IA atende e qualifica os leads e o funil se organiza sozinho.",
+      "Produto próprio da LeadForge Digital: WhatsApp, inteligência artificial e CRM em uma só plataforma. A IA atende e qualifica os leads e o funil se organiza sozinho.",
     paraQuem: "Para quem perde venda por demorar a responder no WhatsApp.",
   },
   {
-    nome: "Diagnóstico digital gratuito",
+    nome: "Diagnóstico automático do site",
     path: "/diagnostico",
     resumo:
-      "Análise instantânea do seu site: segurança, velocidade, SEO, adaptação ao celular e canais de contato, com nota de 0 a 100.",
+      "Ferramenta gratuita que analisa o seu site na hora: segurança, velocidade, SEO, adaptação ao celular e canais de contato, com nota de 0 a 100. Não substitui a conversa com a equipe.",
     paraQuem: "Para quem quer saber o que melhorar antes de contratar algo.",
   },
 ] as const;
@@ -133,7 +133,8 @@ export default function ServicosPage() {
               pago e SEO), <strong className="text-white">converter</strong>{" "}
               (sites e landing pages) e{" "}
               <strong className="text-white">atender</strong> (CRM, WhatsApp com
-              IA e automação). Escolha por onde começar.
+              IA e automação), com atendimento presencial e remoto. Escolha por
+              onde começar.
             </p>
 
             <div className="pt-2">
@@ -145,7 +146,7 @@ export default function ServicosPage() {
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-7 py-3.5 font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
               >
                 <MessageCircle className="h-5 w-5" aria-hidden="true" />
-                Falar sobre meu projeto
+                Falar com a equipe no WhatsApp
               </MetaContactLink>
             </div>
           </Container>
@@ -173,7 +174,7 @@ export default function ServicosPage() {
                       {servico.paraQuem}
                     </p>
                     <span className="inline-flex items-center gap-1 text-sm font-semibold text-navy-600 dark:text-cyan-400">
-                      Ver detalhes de {servico.nome.toLowerCase()}
+                      Ver detalhes: {servico.nome}
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </span>
                   </Link>

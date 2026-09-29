@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { Container } from "../ui/Container";
 import { Section } from "../ui/Section";
@@ -78,6 +79,19 @@ function ProjectImage({
     );
   }
 
+  if (src.startsWith("/")) {
+    return (
+      <Image
+        src={src}
+        alt={titulo}
+        fill
+        sizes="(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw"
+        className="object-cover object-top transition-transform duration-500 group-hover:scale-105"
+        onError={() => setErrored(true)}
+      />
+    );
+  }
+
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -90,17 +104,23 @@ function ProjectImage({
   );
 }
 
-export function Projects() {
+export function Projects({
+  title = "Portfólio e demonstrações",
+  showStack = true,
+}: {
+  title?: string;
+  showStack?: boolean;
+} = {}) {
   return (
     <Section id="cases" background="muted" className="pt-32">
       <Container>
         <div className="mb-20 text-center">
           <h2 className="mb-6 text-3xl font-bold text-zinc-900 dark:text-white sm:text-4xl">
-            Portfólio e projetos
+            {title}
           </h2>
           <p className="mx-auto max-w-3xl text-xl leading-relaxed text-zinc-600 dark:text-zinc-400">
-            Conheça trabalhos publicados e landing pages demonstrativas por
-            nicho.
+            Conheça trabalhos publicados e landing pages demonstrativas. As
+            demonstrações representam empresas fictícias.
           </p>
         </div>
 
@@ -138,7 +158,7 @@ export function Projects() {
                 </p>
               </CardHeader>
               <CardContent className="flex flex-grow flex-col pt-0">
-                {card.stack.length > 0 && (
+                {showStack && card.stack.length > 0 && (
                   <p className="mb-4 text-xs text-zinc-600 dark:text-zinc-300">
                     {card.stack.slice(0, 4).join(" · ")}
                   </p>

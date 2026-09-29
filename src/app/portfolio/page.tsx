@@ -13,18 +13,18 @@ const PAGE_PATH = "/portfolio";
 
 export const metadata: Metadata = {
   // A marca é anexada pelo template do layout raiz — não repetir aqui.
-  title: "Portfólio: Sites, Campanhas e Automações",
+  title: "Portfólio e demonstrações",
   description:
-    "Projetos da LeadForge Digital: sites e landing pages, campanhas de tráfego pago e automações de atendimento entregues para pequenos negócios da Serra Gaúcha.",
+    "Conheça trabalhos publicados e landing pages demonstrativas da LeadForge Digital. As demonstrações representam empresas fictícias.",
   alternates: { canonical: PAGE_PATH },
   openGraph: {
     type: "website",
     locale: "pt_BR",
     siteName: EMPRESA.nome,
     url: PAGE_PATH,
-    title: "Portfólio: Sites, Campanhas e Automações | LeadForge Digital",
+    title: "Portfólio e demonstrações | LeadForge Digital",
     description:
-      "Sites e landing pages, campanhas de tráfego pago e automações entregues pela LeadForge Digital.",
+      "Conheça trabalhos publicados e landing pages demonstrativas. As demonstrações representam empresas fictícias.",
     images: ["/og-image.jpg"],
   },
 };
@@ -47,19 +47,18 @@ export default function PortfolioPage() {
             />
 
             <h1 className="max-w-4xl text-3xl font-extrabold leading-tight text-white sm:text-4xl lg:text-5xl">
-              Portfólio: projetos e demonstrações da LeadForge Digital
+              Portfólio e demonstrações
             </h1>
 
             <p className="max-w-3xl text-lg leading-relaxed text-navy-100/85">
-              Sites institucionais, landing pages, campanhas de tráfego pago e
-              automações de atendimento desenvolvidos para pequenos negócios de{" "}
-              {EMPRESA.endereco.cidade} e da Serra Gaúcha. Veja abaixo trabalhos
-              publicados e landing pages demonstrativas por nicho.
+              Sites institucionais, landing pages e automações de atendimento
+              para pequenos negócios de {EMPRESA.endereco.cidade} e da Serra
+              Gaúcha.
             </p>
           </Container>
         </Section>
 
-        <Projects />
+        <Projects title="Sites publicados e landing pages demonstrativas" />
         <Contact />
       </main>
       <Footer />

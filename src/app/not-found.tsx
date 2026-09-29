@@ -29,7 +29,7 @@ export default function NotFound() {
               href="/#contato"
               className="rounded-lg border border-white/30 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/10"
             >
-              Solicitar diagnóstico
+              Falar com a equipe
             </Link>
           </div>
         </div>

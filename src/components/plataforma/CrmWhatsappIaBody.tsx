@@ -231,14 +231,16 @@ export async function CrmWhatsappIaBody({
                 </span>
 
                 <h1 className="mb-5 text-4xl font-extrabold leading-tight text-white sm:text-5xl">
-                  <span className="text-green-400">WhatsApp Oficial</span> + IA
-                  + CRM para vender mais sem perder o controle do atendimento
+                  <span className="text-green-400">{PLATAFORMA.nome}</span>:
+                  WhatsApp Oficial, IA e CRM para vender mais sem perder o
+                  controle do atendimento
                 </h1>
 
                 <p className="mb-7 text-lg leading-relaxed text-navy-100/80">
-                  Centralize o WhatsApp, automatize atendimentos com IA,
-                  organize seus leads no CRM e conecte suas conversões às
-                  campanhas da Meta em uma única operação.
+                  O {PLATAFORMA.nome} é o produto da LeadForge Digital para
+                  atendimento. Centralize o WhatsApp, automatize atendimentos
+                  com IA, organize seus leads no CRM e conecte suas conversões
+                  às campanhas da Meta em uma única operação.
                 </p>
 
                 <div className="flex flex-col gap-3 sm:flex-row">

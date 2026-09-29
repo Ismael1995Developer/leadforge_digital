@@ -135,10 +135,11 @@ export function LeadDialog({
         {/* Cabeçalho */}
         <div className="bg-gradient-to-r from-orange-500 to-orange-400 px-6 py-5 text-white">
           <h2 id="lead-dialog-title" className="text-xl font-bold">
-            Solicitar diagnóstico
+            Conversar com a equipe
           </h2>
           <p className="mt-1 text-sm text-white/90">
-            Conte rapidamente sobre o seu negócio. Respondemos em até 24h.
+            Conte rapidamente sobre o seu negócio. Uma pessoa da equipe responde
+            em até 24h.
           </p>
         </div>
 

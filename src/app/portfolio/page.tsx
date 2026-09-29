@@ -47,14 +47,14 @@ export default function PortfolioPage() {
             />
 
             <h1 className="max-w-4xl text-3xl font-extrabold leading-tight text-white sm:text-4xl lg:text-5xl">
-              Portfólio: projetos entregues pela LeadForge Digital
+              Portfólio: projetos e demonstrações da LeadForge Digital
             </h1>
 
             <p className="max-w-3xl text-lg leading-relaxed text-navy-100/85">
               Sites institucionais, landing pages, campanhas de tráfego pago e
               automações de atendimento desenvolvidos para pequenos negócios de{" "}
-              {EMPRESA.endereco.cidade} e da Serra Gaúcha. Veja abaixo o tipo de
-              projeto que a LeadForge entrega.
+              {EMPRESA.endereco.cidade} e da Serra Gaúcha. Veja abaixo trabalhos
+              publicados e landing pages demonstrativas por nicho.
             </p>
           </Container>
         </Section>

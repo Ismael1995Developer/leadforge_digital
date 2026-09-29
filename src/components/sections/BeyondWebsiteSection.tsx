@@ -74,8 +74,7 @@ export function BeyondWebsiteSection() {
               </span>
             </div>
             <h2 className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6 bg-gradient-to-r from-white via-orange-100 to-cyan-100 bg-clip-text text-transparent">
-              Agência com visão de
-              <br />
+              Agência com visão de <br />
               <span className="bg-gradient-to-r from-orange-300 via-cyan-300 to-cyan-300 bg-clip-text text-transparent">
                 crescimento digital
               </span>

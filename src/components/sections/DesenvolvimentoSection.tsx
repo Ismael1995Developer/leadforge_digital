@@ -40,6 +40,7 @@ export function DesenvolvimentoSection() {
     slug === "site-wordpress" || slug === "site-nextjs";
   const isRecommended = (slug: string) => slug === "site-nextjs";
   const isNew = (slug: string) => slug === "autoridade-local-360";
+  const hasCornerBadge = (slug: string) => isNew(slug) || isPopular(slug);
 
   return (
     <Section background="muted">
@@ -60,7 +61,7 @@ export function DesenvolvimentoSection() {
           </p>
         </div>
 
-        <div className="mb-12 grid gap-8 md:grid-cols-3">
+        <div className="mb-12 grid gap-8 md:grid-cols-2 xl:grid-cols-3">
           {services.desenvolvimento.map((service) => (
             <Card
               key={service.slug}
@@ -71,48 +72,42 @@ export function DesenvolvimentoSection() {
                   : "border border-slate-200 bg-white hover:border-navy-300 hover:shadow-md"
               }`}
             >
-              {/* Recomendado: centrado no topo (destaque visual diferenciado) */}
-              {isRecommended(service.slug) && !isNew(service.slug) && (
-                <div className="absolute -top-3 left-1/2 z-10 -translate-x-1/2">
-                  <Badge className="bg-gradient-to-r from-cyan-500 to-navy-500 px-3 py-1 text-xs text-white">
-                    <Star className="mr-1 inline h-3 w-3" />
-                    Recomendado
-                  </Badge>
-                </div>
-              )}
-              {/* Popular / Novo: canto superior direito, flutuando acima da
-                  borda do card (mesmo tratamento do badge "Recomendado") para
-                  nunca sobrepor o título, mesmo em títulos longos. */}
-              {(isNew(service.slug) ||
-                (isPopular(service.slug) && !isRecommended(service.slug))) && (
+              {/* Novo / Recomendado / Popular: canto superior direito,
+                  flutuando acima da borda do card para nunca sobrepor o
+                  título, mesmo em títulos longos. */}
+              {hasCornerBadge(service.slug) && (
                 <div className="absolute -top-3 right-4 z-10">
-                  {isNew(service.slug) && (
+                  {isNew(service.slug) ? (
                     <Badge className="bg-gradient-to-r from-cyan-500 to-cyan-600 px-3 py-1 text-xs text-white">
                       <Sparkles className="mr-1 inline h-3 w-3" />
                       Novo
                     </Badge>
+                  ) : isRecommended(service.slug) ? (
+                    <Badge className="bg-gradient-to-r from-cyan-500 to-navy-500 px-3 py-1 text-xs text-white">
+                      <Star className="mr-1 inline h-3 w-3" />
+                      Recomendado
+                    </Badge>
+                  ) : (
+                    <Badge className="bg-gradient-to-r from-orange-500 to-orange-400 px-3 py-1 text-xs text-white">
+                      <TrendingUp className="mr-1 inline h-3 w-3" />
+                      Popular
+                    </Badge>
                   )}
-                  {isPopular(service.slug) &&
-                    !isRecommended(service.slug) &&
-                    !isNew(service.slug) && (
-                      <Badge className="bg-gradient-to-r from-orange-500 to-orange-400 px-3 py-1 text-xs text-white">
-                        <TrendingUp className="mr-1 inline h-3 w-3" />
-                        Popular
-                      </Badge>
-                    )}
                 </div>
               )}
 
               <CardHeader className="relative pb-4 text-center">
+                {/* Ícones à esquerda em todos os cards: o canto direito é do
+                    selo, e centralizados colidem com ele nos cards estreitos. */}
                 {service.slug === "autoridade-local-360" ? (
-                  <div className="absolute -top-4 left-1/2 z-10 -translate-x-1/2 transform">
+                  <div className="absolute -top-4 left-4 z-10">
                     <div className="flex items-center justify-center gap-2">
                       <MapPin className="h-6 w-6 text-orange-500" />
                       <Target className="h-6 w-6 text-cyan-500" />
                     </div>
                   </div>
                 ) : service.tecnologias ? (
-                  <div className="absolute -top-4 left-1/2 z-10 -translate-x-1/2 transform">
+                  <div className="absolute -top-4 left-4 z-10">
                     <TechIcons technologies={service.tecnologias} />
                   </div>
                 ) : null}

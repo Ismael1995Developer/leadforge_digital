@@ -19,7 +19,6 @@ export default function robots(): MetadataRoute.Robots {
           "/recuperar-senha",
           "/redefinir-senha",
           "/pagamento/",
-          "/_next/static/chunks/",
         ],
       },
     ],

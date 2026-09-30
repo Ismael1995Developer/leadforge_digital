@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := ship
 
-.PHONY: ship check agent-status agent-summary agent-review agent-bench check-agent local-init local-up local-down local-status local-logs local-migrate-test test-prospect
+.PHONY: ship check check-estatico check-testes check-build agent-status agent-summary agent-review agent-bench check-agent local-init local-up local-down local-status local-logs local-migrate-test test-prospect
 
 ## ship: roda format, typecheck, lint, test e build; se tudo passar, pede a
 ## mensagem de commit e envia pro GitHub. Se algo falhar, grava o relatório
@@ -9,8 +9,23 @@ ship:
 	@bash scripts/ship.sh
 
 ## check: mesma checagem completa do "ship", mas nunca commita/envia (dry run).
+## Para na primeira fase que falhar (estatico -> testes -> build).
 check:
 	@bash scripts/ship.sh --check
+
+## Fases isoladas para validação intermediária; nunca commitam e não
+## substituem o "check" completo antes de commit/push/deploy.
+## check-estatico: prisma generate, format, typecheck e lint.
+check-estatico:
+	@bash scripts/ship.sh --stage=estatico
+
+## check-testes: vitest serial (exige TEST_DATABASE_URL _test/_ci).
+check-testes:
+	@bash scripts/ship.sh --stage=testes
+
+## check-build: next build.
+check-build:
+	@bash scripts/ship.sh --stage=build
 
 ## Orquestração local: FILES contém 1 ou 2 caminhos explícitos, sem globs.
 agent-status:

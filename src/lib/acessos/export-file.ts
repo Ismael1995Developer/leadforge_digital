@@ -29,7 +29,10 @@ function registrarFormato(): void {
 }
 
 /** Planilha XLSX em memória, a partir da matriz já neutralizada. */
-export function buildWorkbook(rows: string[][], sheetName = "Cofre"): Buffer {
+export function buildWorkbook(
+  rows: Array<Array<string | number>>,
+  sheetName = "Cofre",
+): Buffer {
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   // Largura confortável por coluna — puramente cosmético, não altera dado.
   sheet["!cols"] = rows[0]?.map(() => ({ wch: 26 }));

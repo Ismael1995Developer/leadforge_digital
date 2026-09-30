@@ -265,6 +265,10 @@ export interface TaskDTO
     | "completedAt"
     | "startedAt"
     | "recurrenceBaseDate"
+    // Decisão do Financeiro (adicional autorizado em projeto HYBRID) — não
+    // pertence ao Kanban; lida em lib/faturamento-horas/billing-model.ts.
+    | "additionalBillingAuthorizedAt"
+    | "additionalBillingAuthorizedById"
   > {
   dueDate: string | null;
   nextActionAt: string | null;

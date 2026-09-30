@@ -1,0 +1,757 @@
+/**
+ * Relatórios do fechamento por horas.
+ *
+ * Mesma coleta do fechamento (`collect.ts`), então relatório e cobrança nunca
+ * divergem sobre o que é hora faturável. Três números que não se confundem:
+ * - REALIZADO: segundos de TaskTimeEntry HUMAN no período;
+ * - A FATURAR: faturável que ainda não está em fechamento ativo;
+ * - FATURADO: linhas CONGELADAS de fechamentos FINALIZED/INVOICED (o
+ *   snapshot, não um recálculo com a taxa de hoje).
+ * ESTIMADO (Task/Ticket.estimatedMinutes) aparece só na comparação — nunca
+ * é somado a hora trabalhada nem cobrado.
+ *
+ * Custo e margem só com `canSeeCost`, e margem só quando TODA hora do recorte
+ * tem custo/hora configurado: margem com custo parcial pareceria maior do que
+ * é.
+ */
+
+import type { Prisma, TicketBillingKind } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import {
+  collectFeeItems,
+  collectTimeItems,
+  type CollectFilters,
+} from "./collect";
+import { currentMonthPeriod, resolveBillingPeriod } from "./period";
+import { getBusinessHours } from "@/lib/empresa/repository";
+import type {
+  CollectedFeeItem,
+  CollectedTimeItem,
+  ExclusionReason,
+  HourlyBillingScope,
+} from "./types";
+
+export interface ReportFilters {
+  startDate: string;
+  endDate: string;
+  clientId?: string;
+  projectPlanId?: string;
+  ticketId?: string;
+  userId?: string;
+}
+
+export interface HoursSummary {
+  totalSeconds: number;
+  projectSeconds: number;
+  ticketSeconds: number;
+  billableSeconds: number;
+  nonBillableSeconds: number;
+  excludedSeconds: number;
+  excluded: Array<{ reason: ExclusionReason; seconds: number; count: number }>;
+  /**
+   * Realizado em projeto FIXED_PRICE: entra no total e no custo, mas não em
+   * `excludedSeconds` — não há o que revisar, a receita vem do preço fechado.
+   */
+  fixedPriceSeconds: number;
+}
+
+export interface FinanceSummary {
+  /** Valor faturável do realizado no período, à taxa aplicável. */
+  billableAmountCents: number;
+  projectAmountCents: number;
+  ticketAmountCents: number;
+  fixedFeesAmountCents: number;
+  /** Faturável ainda fora de qualquer fechamento ativo. */
+  toBillAmountCents: number;
+  /** Em rascunho (DRAFT) — ainda pode mudar. */
+  draftAmountCents: number;
+  /** Snapshot de fechamentos FINALIZED/INVOICED. */
+  billedAmountCents: number;
+  /** `null` sem permissão de custo. */
+  laborCostCents: number | null;
+  /** Horas sem custo/hora configurado — margem não é calculada se > 0. */
+  secondsWithoutCost: number | null;
+  /**
+   * Valor faturável − custo das horas cobráveis por hora. Horas FIXED_PRICE
+   * ficam fora dos dois lados: a receita delas vem do preço fechado.
+   */
+  marginCents: number | null;
+}
+
+export interface UserHoursRow {
+  userId: string | null;
+  name: string;
+  totalSeconds: number;
+  billableSeconds: number;
+  nonBillableSeconds: number;
+  amountCents: number;
+  laborCostCents: number | null;
+}
+
+export interface ProjectReportRow {
+  projectPlanId: string;
+  name: string;
+  clientName: string | null;
+  estimatedMinutes: number;
+  actualSeconds: number;
+  actualAllTimeSeconds: number;
+  billableSeconds: number;
+  /** Horas NÃO faturáveis de chamados vinculados (garantia, Beta…). */
+  linkedTicketNonBillableSeconds: number;
+  amountCents: number;
+  fixedFeesAmountCents: number;
+  rates: number[];
+}
+
+export interface TicketReportRow {
+  ticketId: string;
+  label: string;
+  clientName: string | null;
+  billingKind: TicketBillingKind;
+  estimatedMinutes: number | null;
+  actualSeconds: number;
+  actualAllTimeSeconds: number;
+  billableSeconds: number;
+  hourlyRateCents: number | null;
+  amountCents: number;
+}
+
+export interface ClientReportRow {
+  clientId: string;
+  name: string;
+  projectSeconds: number;
+  ticketSeconds: number;
+  nonBillableSeconds: number;
+  billableAmountCents: number;
+  toBillAmountCents: number;
+  billedAmountCents: number;
+}
+
+export interface EstimateRow {
+  kind: "PROJECT" | "TICKET";
+  id: string;
+  label: string;
+  estimatedMinutes: number;
+  actualSeconds: number;
+  /** actual − estimado, em segundos. */
+  differenceSeconds: number;
+  /** null quando não há estimativa (divisão por zero). */
+  differencePercent: number | null;
+}
+
+export interface HourlyReport {
+  periodStartDate: string;
+  periodEndDate: string;
+  timezone: string;
+  canSeeCost: boolean;
+  hours: HoursSummary;
+  finance: FinanceSummary;
+  byUser: UserHoursRow[];
+  byProject: ProjectReportRow[];
+  byTicket: TicketReportRow[];
+  byClient: ClientReportRow[];
+  estimateVsActual: EstimateRow[];
+}
+
+interface SnapshotLine {
+  sourceType: string;
+  sourceId: string;
+  clientId: string;
+  amountCents: number;
+  billable: boolean;
+  runStatus: string;
+}
+
+/** Linhas ativas (não liberadas) cujo trabalho caiu no período. */
+async function loadActiveLines(
+  scope: HourlyBillingScope,
+  f: CollectFilters,
+): Promise<SnapshotLine[]> {
+  const where: Prisma.BillingLineWhereInput = {
+    tenantId: scope.tenantId,
+    space: scope.space,
+    releasedAt: null,
+    sourceOccurredAt: { gte: f.periodStart, lt: f.periodEnd },
+    ...(f.clientId ? { clientId: f.clientId } : {}),
+    ...(f.projectPlanId ? { projectPlanId: f.projectPlanId } : {}),
+    ...(f.ticketId ? { ticketId: f.ticketId } : {}),
+    ...(f.userId ? { performedById: f.userId } : {}),
+  };
+  const rows = await prisma.billingLine.findMany({
+    where,
+    select: {
+      sourceType: true,
+      sourceId: true,
+      clientId: true,
+      amountCents: true,
+      billable: true,
+      billingRun: { select: { status: true } },
+    },
+  });
+  return rows.map((r) => ({
+    sourceType: r.sourceType,
+    sourceId: r.sourceId,
+    clientId: r.clientId,
+    amountCents: r.amountCents,
+    billable: r.billable,
+    runStatus: r.billingRun.status,
+  }));
+}
+
+function pct(actual: number, estimated: number): number | null {
+  if (estimated <= 0) return null;
+  return Math.round(((actual - estimated) / estimated) * 1000) / 10;
+}
+
+interface AggregateInput {
+  canSeeCost: boolean;
+  timeItems: CollectedTimeItem[];
+  feeItems: CollectedFeeItem[];
+  lines: SnapshotLine[];
+}
+
+/** Agregação PURA — separada da leitura para ser testável sem banco. */
+export function aggregateHours(input: AggregateInput): {
+  hours: HoursSummary;
+  finance: FinanceSummary;
+} {
+  const hours: HoursSummary = {
+    totalSeconds: 0,
+    projectSeconds: 0,
+    ticketSeconds: 0,
+    billableSeconds: 0,
+    nonBillableSeconds: 0,
+    excludedSeconds: 0,
+    excluded: [],
+    fixedPriceSeconds: 0,
+  };
+  const excluded = new Map<
+    ExclusionReason,
+    { seconds: number; count: number }
+  >();
+  let projectAmount = 0;
+  let ticketAmount = 0;
+  let toBill = 0;
+  let laborCost = 0;
+  let secondsWithoutCost = 0;
+  let fixedPriceCost = 0;
+  let fixedPriceWithoutCost = 0;
+
+  for (const item of input.timeItems) {
+    const p = item.priced;
+    const seconds = p.workedSeconds + p.unclassifiedSeconds;
+    hours.totalSeconds += seconds;
+    if (item.sourceType === "PROJECT_TIME") hours.projectSeconds += seconds;
+    else hours.ticketSeconds += seconds;
+    if (p.laborCostCents == null) secondsWithoutCost += seconds;
+    else laborCost += p.laborCostCents;
+
+    if (p.status === "EXCLUDED" && p.exclusionReason === "FIXED_PRICE") {
+      hours.fixedPriceSeconds += seconds;
+      if (p.laborCostCents == null) fixedPriceWithoutCost += seconds;
+      else fixedPriceCost += p.laborCostCents;
+      continue;
+    }
+    if (p.status === "EXCLUDED") {
+      hours.excludedSeconds += seconds;
+      const reason = p.exclusionReason as ExclusionReason;
+      const acc = excluded.get(reason) ?? { seconds: 0, count: 0 };
+      acc.seconds += seconds;
+      acc.count += 1;
+      excluded.set(reason, acc);
+      continue;
+    }
+    if (p.status === "NON_BILLABLE") {
+      hours.nonBillableSeconds += p.workedSeconds;
+      continue;
+    }
+    hours.billableSeconds += p.workedSeconds;
+    const amount = p.amountCents ?? 0;
+    if (item.sourceType === "PROJECT_TIME") projectAmount += amount;
+    else ticketAmount += amount;
+    if (!item.claimedRunId) toBill += amount;
+  }
+  hours.excluded = Array.from(excluded, ([reason, v]) => ({ reason, ...v }));
+
+  let fees = 0;
+  for (const fee of input.feeItems) {
+    fees += fee.amountCents;
+    if (!fee.claimedRunId) toBill += fee.amountCents;
+  }
+
+  let draft = 0;
+  let billed = 0;
+  for (const line of input.lines) {
+    if (!line.billable) continue;
+    if (line.runStatus === "DRAFT") draft += line.amountCents;
+    else if (line.runStatus === "FINALIZED" || line.runStatus === "INVOICED") {
+      billed += line.amountCents;
+    }
+  }
+
+  const billableAmount = projectAmount + ticketAmount + fees;
+  const marginSeconds = hours.totalSeconds - hours.fixedPriceSeconds;
+  const marginWithoutCost = secondsWithoutCost - fixedPriceWithoutCost;
+  return {
+    hours,
+    finance: {
+      billableAmountCents: billableAmount,
+      projectAmountCents: projectAmount,
+      ticketAmountCents: ticketAmount,
+      fixedFeesAmountCents: fees,
+      toBillAmountCents: toBill,
+      draftAmountCents: draft,
+      billedAmountCents: billed,
+      laborCostCents: input.canSeeCost ? laborCost : null,
+      secondsWithoutCost: input.canSeeCost ? secondsWithoutCost : null,
+      marginCents:
+        input.canSeeCost && marginWithoutCost === 0 && marginSeconds > 0
+          ? billableAmount - (laborCost - fixedPriceCost)
+          : null,
+    },
+  };
+}
+
+async function periodFilters(
+  scope: HourlyBillingScope,
+  f: ReportFilters,
+): Promise<{
+  filters: CollectFilters;
+  startDate: string;
+  endDate: string;
+  timezone: string;
+}> {
+  const { timezone } = await getBusinessHours();
+  const period = resolveBillingPeriod(f.startDate, f.endDate, timezone);
+  return {
+    filters: {
+      tenantId: scope.tenantId,
+      space: scope.space,
+      periodStart: period.periodStart,
+      periodEnd: period.periodEnd,
+      clientId: f.clientId,
+      projectPlanId: f.projectPlanId,
+      ticketId: f.ticketId,
+      userId: f.userId,
+    },
+    startDate: period.periodStartDate,
+    endDate: period.periodEndDate,
+    timezone,
+  };
+}
+
+/** Horas HUMAN de todo o histórico, por Task (para o "realizado total"). */
+async function allTimeSecondsByTask(
+  scope: HourlyBillingScope,
+  taskIds: string[],
+): Promise<Map<string, number>> {
+  if (!taskIds.length) return new Map();
+  const rows = await prisma.taskTimeEntry.groupBy({
+    by: ["taskId"],
+    where: {
+      tenantId: scope.tenantId,
+      space: scope.space,
+      executor: "HUMAN",
+      taskId: { in: taskIds },
+    },
+    _sum: { seconds: true },
+  });
+  return new Map(rows.map((r) => [r.taskId, r._sum.seconds ?? 0]));
+}
+
+export async function getHourlyReport(
+  scope: HourlyBillingScope,
+  f: ReportFilters,
+): Promise<HourlyReport> {
+  const { filters, startDate, endDate, timezone } = await periodFilters(
+    scope,
+    f,
+  );
+  const [timeItems, feeItems, lines] = await Promise.all([
+    collectTimeItems(prisma, filters),
+    collectFeeItems(prisma, filters),
+    loadActiveLines(scope, filters),
+  ]);
+  const { hours, finance } = aggregateHours({
+    canSeeCost: scope.canSeeCost,
+    timeItems,
+    feeItems,
+    lines,
+  });
+
+  // ---- nomes (uma consulta por entidade) ----
+  const userIds = [
+    ...new Set(timeItems.map((i) => i.performedById).filter(Boolean)),
+  ] as string[];
+  const clientIds = [
+    ...new Set(
+      [
+        ...timeItems.map((i) => i.clientId),
+        ...feeItems.map((i) => i.clientId),
+        ...lines.map((l) => l.clientId),
+      ].filter(Boolean),
+    ),
+  ] as string[];
+  const planIds = [
+    ...new Set(
+      [
+        ...timeItems.map((i) => i.projectPlanId ?? i.ticketProjectPlanId),
+        ...feeItems.map((i) => i.projectPlanId),
+      ].filter(Boolean),
+    ),
+  ] as string[];
+  const ticketIds = [
+    ...new Set(timeItems.map((i) => i.ticketId).filter(Boolean)),
+  ] as string[];
+
+  const [users, clients, plans, tickets] = await Promise.all([
+    userIds.length
+      ? prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([]),
+    clientIds.length
+      ? prisma.client.findMany({
+          where: {
+            id: { in: clientIds },
+            tenantId: scope.tenantId,
+            space: scope.space,
+          },
+          select: { id: true, companyName: true },
+        })
+      : Promise.resolve([]),
+    planIds.length
+      ? prisma.projectPlan.findMany({
+          where: {
+            id: { in: planIds },
+            tenantId: scope.tenantId,
+            space: scope.space,
+          },
+          select: { id: true, name: true, clientId: true },
+        })
+      : Promise.resolve([]),
+    ticketIds.length
+      ? prisma.ticket.findMany({
+          where: {
+            id: { in: ticketIds },
+            tenantId: scope.tenantId,
+            space: scope.space,
+          },
+          select: {
+            id: true,
+            code: true,
+            protocol: true,
+            clientId: true,
+            billingKind: true,
+            estimatedMinutes: true,
+            hourlyRateCentsSnapshot: true,
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+  const userName = new Map(users.map((u) => [u.id, u.name]));
+  const clientName = new Map(clients.map((c) => [c.id, c.companyName]));
+
+  // Estimativa e realizado total, por Task de projeto e de chamado.
+  const [planTasks, ticketTasks] = await Promise.all([
+    plans.length
+      ? prisma.task.findMany({
+          where: {
+            tenantId: scope.tenantId,
+            space: scope.space,
+            projectPlanId: { in: plans.map((p) => p.id) },
+            ticketId: null,
+            deletedAt: null,
+          },
+          select: { id: true, projectPlanId: true, estimatedMinutes: true },
+        })
+      : Promise.resolve([]),
+    tickets.length
+      ? prisma.task.findMany({
+          where: {
+            tenantId: scope.tenantId,
+            space: scope.space,
+            ticketId: { in: tickets.map((t) => t.id) },
+          },
+          select: { id: true, ticketId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const allTime = await allTimeSecondsByTask(scope, [
+    ...planTasks.map((t) => t.id),
+    ...ticketTasks.map((t) => t.id),
+  ]);
+
+  // ---- por colaborador ----
+  const byUserMap = new Map<string, UserHoursRow>();
+  for (const item of timeItems) {
+    const key = item.performedById ?? "—";
+    const row = byUserMap.get(key) ?? {
+      userId: item.performedById,
+      name: item.performedById
+        ? (userName.get(item.performedById) ?? "Usuário removido")
+        : "Sem executor",
+      totalSeconds: 0,
+      billableSeconds: 0,
+      nonBillableSeconds: 0,
+      amountCents: 0,
+      laborCostCents: scope.canSeeCost ? 0 : null,
+    };
+    const p = item.priced;
+    row.totalSeconds += p.workedSeconds + p.unclassifiedSeconds;
+    if (p.status === "BILLABLE") {
+      row.billableSeconds += p.workedSeconds;
+      row.amountCents += p.amountCents ?? 0;
+    } else if (p.status === "NON_BILLABLE") {
+      row.nonBillableSeconds += p.workedSeconds;
+    }
+    if (row.laborCostCents != null && p.laborCostCents != null) {
+      row.laborCostCents += p.laborCostCents;
+    }
+    byUserMap.set(key, row);
+  }
+
+  // ---- por projeto ----
+  const projectRows = new Map<string, ProjectReportRow>();
+  for (const plan of plans) {
+    const tasks = planTasks.filter((t) => t.projectPlanId === plan.id);
+    projectRows.set(plan.id, {
+      projectPlanId: plan.id,
+      name: plan.name,
+      clientName: plan.clientId
+        ? (clientName.get(plan.clientId) ?? null)
+        : null,
+      estimatedMinutes: tasks.reduce(
+        (s, t) => s + (t.estimatedMinutes ?? 0),
+        0,
+      ),
+      actualSeconds: 0,
+      actualAllTimeSeconds: tasks.reduce(
+        (s, t) => s + (allTime.get(t.id) ?? 0),
+        0,
+      ),
+      billableSeconds: 0,
+      linkedTicketNonBillableSeconds: 0,
+      amountCents: 0,
+      fixedFeesAmountCents: 0,
+      rates: [],
+    });
+  }
+  for (const item of timeItems) {
+    const p = item.priced;
+    if (item.sourceType === "PROJECT_TIME" && item.projectPlanId) {
+      const row = projectRows.get(item.projectPlanId);
+      if (!row) continue;
+      row.actualSeconds += p.workedSeconds + p.unclassifiedSeconds;
+      if (p.status === "BILLABLE") {
+        row.billableSeconds += p.workedSeconds;
+        row.amountCents += p.amountCents ?? 0;
+        if (p.rateCents != null && !row.rates.includes(p.rateCents))
+          row.rates.push(p.rateCents);
+      }
+    } else if (item.ticketProjectPlanId && p.status === "NON_BILLABLE") {
+      const row = projectRows.get(item.ticketProjectPlanId);
+      if (row) row.linkedTicketNonBillableSeconds += p.workedSeconds;
+    }
+  }
+  for (const fee of feeItems) {
+    const row = projectRows.get(fee.projectPlanId);
+    if (row) row.fixedFeesAmountCents += fee.amountCents;
+  }
+
+  // ---- por chamado ----
+  const ticketRows = new Map<string, TicketReportRow>();
+  for (const t of tickets) {
+    const tasks = ticketTasks.filter((x) => x.ticketId === t.id);
+    ticketRows.set(t.id, {
+      ticketId: t.id,
+      label: t.protocol ?? t.code,
+      clientName: t.clientId ? (clientName.get(t.clientId) ?? null) : null,
+      billingKind: t.billingKind,
+      estimatedMinutes: t.estimatedMinutes,
+      actualSeconds: 0,
+      actualAllTimeSeconds: tasks.reduce(
+        (s, x) => s + (allTime.get(x.id) ?? 0),
+        0,
+      ),
+      billableSeconds: 0,
+      hourlyRateCents: t.hourlyRateCentsSnapshot,
+      amountCents: 0,
+    });
+  }
+  for (const item of timeItems) {
+    if (item.sourceType !== "TICKET_TIME" || !item.ticketId) continue;
+    const row = ticketRows.get(item.ticketId);
+    if (!row) continue;
+    const p = item.priced;
+    row.actualSeconds += p.workedSeconds + p.unclassifiedSeconds;
+    if (p.status === "BILLABLE") {
+      row.billableSeconds += p.workedSeconds;
+      row.amountCents += p.amountCents ?? 0;
+    }
+  }
+
+  // ---- por cliente ----
+  const clientRows = new Map<string, ClientReportRow>();
+  const clientRow = (id: string): ClientReportRow => {
+    let row = clientRows.get(id);
+    if (!row) {
+      row = {
+        clientId: id,
+        name: clientName.get(id) ?? "Cliente removido",
+        projectSeconds: 0,
+        ticketSeconds: 0,
+        nonBillableSeconds: 0,
+        billableAmountCents: 0,
+        toBillAmountCents: 0,
+        billedAmountCents: 0,
+      };
+      clientRows.set(id, row);
+    }
+    return row;
+  };
+  for (const item of timeItems) {
+    if (!item.clientId) continue;
+    const row = clientRow(item.clientId);
+    const p = item.priced;
+    const seconds = p.workedSeconds + p.unclassifiedSeconds;
+    if (item.sourceType === "PROJECT_TIME") row.projectSeconds += seconds;
+    else row.ticketSeconds += seconds;
+    if (p.status === "NON_BILLABLE") row.nonBillableSeconds += p.workedSeconds;
+    if (p.status === "BILLABLE") {
+      row.billableAmountCents += p.amountCents ?? 0;
+      if (!item.claimedRunId) row.toBillAmountCents += p.amountCents ?? 0;
+    }
+  }
+  for (const fee of feeItems) {
+    if (!fee.clientId) continue;
+    const row = clientRow(fee.clientId);
+    row.billableAmountCents += fee.amountCents;
+    if (!fee.claimedRunId) row.toBillAmountCents += fee.amountCents;
+  }
+  for (const line of lines) {
+    if (!line.billable) continue;
+    if (line.runStatus === "FINALIZED" || line.runStatus === "INVOICED") {
+      clientRow(line.clientId).billedAmountCents += line.amountCents;
+    }
+  }
+
+  // ---- estimado × realizado (histórico inteiro do item) ----
+  const estimateVsActual: EstimateRow[] = [
+    ...[...projectRows.values()].map((r) => ({
+      kind: "PROJECT" as const,
+      id: r.projectPlanId,
+      label: r.name,
+      estimatedMinutes: r.estimatedMinutes,
+      actualSeconds: r.actualAllTimeSeconds,
+      differenceSeconds: r.actualAllTimeSeconds - r.estimatedMinutes * 60,
+      differencePercent: pct(r.actualAllTimeSeconds, r.estimatedMinutes * 60),
+    })),
+    ...[...ticketRows.values()].map((r) => {
+      const est = r.estimatedMinutes ?? 0;
+      return {
+        kind: "TICKET" as const,
+        id: r.ticketId,
+        label: r.label,
+        estimatedMinutes: est,
+        actualSeconds: r.actualAllTimeSeconds,
+        differenceSeconds: r.actualAllTimeSeconds - est * 60,
+        differencePercent: pct(r.actualAllTimeSeconds, est * 60),
+      };
+    }),
+  ];
+
+  const bySeconds = <
+    T extends { totalSeconds?: number; actualSeconds?: number },
+  >(
+    a: T,
+    b: T,
+  ) =>
+    (b.totalSeconds ?? b.actualSeconds ?? 0) -
+    (a.totalSeconds ?? a.actualSeconds ?? 0);
+
+  return {
+    periodStartDate: startDate,
+    periodEndDate: endDate,
+    timezone,
+    canSeeCost: scope.canSeeCost,
+    hours,
+    finance,
+    byUser: [...byUserMap.values()].sort(bySeconds),
+    byProject: [...projectRows.values()].sort(bySeconds),
+    byTicket: [...ticketRows.values()].sort(bySeconds),
+    byClient: [...clientRows.values()].sort(
+      (a, b) => b.billableAmountCents - a.billableAmountCents,
+    ),
+    estimateVsActual,
+  };
+}
+
+export interface HourlyDashboardCards {
+  periodStartDate: string;
+  periodEndDate: string;
+  totalSeconds: number;
+  billableSeconds: number;
+  nonBillableSeconds: number;
+  /** Horas que não entram em cobrança (sem classificação, sem taxa…). */
+  excludedSeconds: number;
+  toBillAmountCents: number;
+  billedAmountCents: number;
+  draftRuns: number;
+  /** Finalizados ainda sem cobrança gerada. */
+  finalizedAwaitingInvoice: number;
+}
+
+/** Cards do mês local corrente. */
+export async function getHourlyDashboardCards(
+  scope: HourlyBillingScope,
+  now: Date = new Date(),
+): Promise<HourlyDashboardCards> {
+  const { timezone } = await getBusinessHours();
+  const period = currentMonthPeriod(now, timezone);
+  const filters: CollectFilters = {
+    tenantId: scope.tenantId,
+    space: scope.space,
+    periodStart: period.periodStart,
+    periodEnd: period.periodEnd,
+  };
+  const [timeItems, feeItems, lines, draftRuns, finalizedAwaitingInvoice] =
+    await Promise.all([
+      collectTimeItems(prisma, filters),
+      collectFeeItems(prisma, filters),
+      loadActiveLines(scope, filters),
+      prisma.billingRun.count({
+        where: {
+          tenantId: scope.tenantId,
+          space: scope.space,
+          status: "DRAFT",
+        },
+      }),
+      prisma.billingRun.count({
+        where: {
+          tenantId: scope.tenantId,
+          space: scope.space,
+          status: "FINALIZED",
+        },
+      }),
+    ]);
+  const { hours, finance } = aggregateHours({
+    canSeeCost: false,
+    timeItems,
+    feeItems,
+    lines,
+  });
+  return {
+    periodStartDate: period.periodStartDate,
+    periodEndDate: period.periodEndDate,
+    totalSeconds: hours.totalSeconds,
+    billableSeconds: hours.billableSeconds,
+    nonBillableSeconds: hours.nonBillableSeconds,
+    excludedSeconds: hours.excludedSeconds,
+    toBillAmountCents: finance.toBillAmountCents,
+    billedAmountCents: finance.billedAmountCents,
+    draftRuns,
+    finalizedAwaitingInvoice,
+  };
+}

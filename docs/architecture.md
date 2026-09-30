@@ -242,7 +242,8 @@ todas iterando espaços explicitamente por não terem sessão:
 `cobrancas`, `comercial-expiracao`, `comercial-reconciliacao`,
 `contratos-renovacao`, `crm-inatividade`, `distribuicao-socios`,
 `email-horario-comercial` (fila `EmailDeliveryQueue`, global — ver
-`docs/central-de-emails.md`), `financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
+`docs/central-de-emails.md`), `fechamento-horas` (só rascunho — ver
+`docs/financeiro-horas.md`), `financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
 `postiz-dispatch`, `precos-recalculo`, `prospect-scrape-reaper`, `retencao`,
 `tarefas-atividade`, `tickets-aprovacao-escalonamento`, `tickets-fila-sla`,
 `wa-flows`.
@@ -325,6 +326,7 @@ e registrados na trilha.
 | **Propostas** | `src/lib/propostas` | gerador de proposta com itens congelados, versionamento, link público, aceite auditado (IP/UA/versão), aprovação de margem |
 | **Contratos** | `src/lib/contratos` | gerado a partir da proposta aceita: template + cláusulas por serviço, assinatura auditada, prazo, renovação, ativação de serviços e tarefas |
 | **Financeiro** | `src/lib/financeiro` | contas a receber/pagar, recorrência, cobranças, distribuição de lucro, dashboard financeiro |
+| **Fechamento por horas** | `src/lib/faturamento-horas` | apuração de horas REALIZADAS (projeto × chamado, faturável × não faturável) em `BillingRun`/`BillingLine` com snapshot de taxa, idempotência no banco, relatórios e exportação; a fatura só nasce por ação explícita — ver `docs/financeiro-horas.md` |
 | **Tarefas/Jornada** | `src/lib/tarefas`, `src/lib/jornada` | Kanban de tarefas com SLA, dependências, checklists e apontamento de tempo; jornada de trabalho e relatórios |
 | **WhatsApp** | `src/lib/whatsapp` | inbox multiatendimento, departamentos, respostas rápidas, fluxos, sincronização com o gateway |
 | **Campanhas** | `src/lib/campanhas` | tráfego pago: orçamento, metas, diário, monitoramento e relatório |

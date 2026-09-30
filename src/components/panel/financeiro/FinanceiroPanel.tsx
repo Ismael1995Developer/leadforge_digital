@@ -19,6 +19,7 @@ import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
 import { DistribuicaoModal } from "./DistribuicaoModal";
 import { CobrancasView } from "./CobrancasView";
+import { FaturamentoHorasView } from "./FaturamentoHorasView";
 import {
   INVOICE_STATUS_LABELS,
   INVOICE_LINE_TYPE_LABELS,
@@ -84,9 +85,9 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [generating, setGenerating] = useState(false);
   const [genMsg, setGenMsg] = useState<string | null>(null);
   const [showDistribuicao, setShowDistribuicao] = useState(false);
-  const [viewMode, setViewMode] = useState<"lancamentos" | "cobrancas">(
-    "lancamentos",
-  );
+  const [viewMode, setViewMode] = useState<
+    "lancamentos" | "cobrancas" | "horas"
+  >("lancamentos");
   const [payoutMsg, setPayoutMsg] = useState<string | null>(null);
   const [chargingId, setChargingId] = useState<string | null>(null);
   const [chargeMsg, setChargeMsg] = useState<string | null>(null);
@@ -180,7 +181,13 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   };
   const remove = async (id: string) => {
     setEditing(null);
-    await fetch(`/api/painel/financeiro/${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/painel/financeiro/${id}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => null);
+      flashCharge(j?.error || "Não foi possível excluir o lançamento.");
+    }
     fetchData();
   };
 
@@ -545,7 +552,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
 
       {space.showClients && (
         <div className="mb-4 flex gap-2 border-b border-white/10">
-          {(["lancamentos", "cobrancas"] as const).map((v) => (
+          {(["lancamentos", "cobrancas", "horas"] as const).map((v) => (
             <button
               key={v}
               type="button"
@@ -556,13 +563,19 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
                   : "border-transparent text-navy-100/50 hover:text-white"
               }`}
             >
-              {v === "lancamentos" ? "Lançamentos" : "Cobranças"}
+              {v === "lancamentos"
+                ? "Lançamentos"
+                : v === "cobrancas"
+                  ? "Cobranças"
+                  : "Horas"}
             </button>
           ))}
         </div>
       )}
 
-      {viewMode === "cobrancas" ? (
+      {viewMode === "horas" ? (
+        <FaturamentoHorasView />
+      ) : viewMode === "cobrancas" ? (
         <CobrancasView />
       ) : (
         <>

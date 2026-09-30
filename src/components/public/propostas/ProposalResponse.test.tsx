@@ -92,6 +92,30 @@ describe("ProposalResponse — resumo antes do aceite (Fase 9)", () => {
     ).toBeInTheDocument();
   });
 
+  it("proposta vencida: explica a data de validade e não oferece aceite", () => {
+    const proposal = {
+      ...baseProposal([], 700),
+      status: "EXPIRED" as const,
+      validUntil: "2026-09-30T00:00:00.000Z",
+    };
+    render(
+      <ProposalResponse
+        proposal={proposal}
+        company={COMPANY}
+        token="token-1"
+      />,
+    );
+
+    expect(screen.getByText("Proposta expirada")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /era válida até 30\/09\/2026 e o prazo de validade expirou/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /aceitar/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /recusar/i })).toBeNull();
+  });
+
   it("proposta 100% recorrente (sem avulso): não mostra a linha extra", () => {
     const items: ProposalItem[] = [
       {

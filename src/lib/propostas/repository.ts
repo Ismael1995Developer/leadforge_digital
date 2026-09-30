@@ -17,10 +17,13 @@ import {
   canTransition,
   computeFinalTotal,
   defaultValidUntil,
+  isAwaitingAcceptance,
   isExpired,
+  minValidUntilAt,
   splitProposalAmounts,
   ProposalNotInExpectedStatusError,
 } from "./status";
+import { getBusinessHours } from "@/lib/empresa/repository";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace, isSpaceId } from "@/lib/spaces/config";
 import type { SpaceId } from "@/lib/spaces/config";
@@ -1551,12 +1554,32 @@ export async function ensureAcceptedProposalArtifacts(
   }
 }
 
+/**
+ * Condição de "ainda no prazo" para o claim de status da resposta pública,
+ * avaliada no instante da escrita: quem checou a validade antes pode chegar
+ * ao `updateMany` depois de o último dia terminar.
+ */
+function stillValidWhere(
+  validityTimeZone: string | undefined,
+): Prisma.ProposalWhereInput {
+  if (!validityTimeZone) return {};
+  return {
+    OR: [
+      { validUntil: null },
+      { validUntil: { gte: minValidUntilAt(new Date(), validityTimeZone) } },
+    ],
+  };
+}
+
 export async function updateProposal(
   id: string,
   input: ProposalUpdateInput,
   userId?: string,
   spaceOverride?: SpaceId,
   auditData?: ProposalAcceptAudit,
+  /** Fuso da empresa; quando informado, a mudança de status só grava se a
+   *  proposta ainda estiver no prazo (aceite/recusa pública). */
+  validityTimeZone?: string,
 ): Promise<ProposalDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
   const existing = await getProposal(id, space);
@@ -1767,7 +1790,11 @@ export async function updateProposal(
         let updated: ProposalWithRelations;
         if (input.status !== undefined) {
           const claim = await tx.proposal.updateMany({
-            where: { id, status: existing.status },
+            where: {
+              id,
+              status: existing.status,
+              ...stillValidWhere(validityTimeZone),
+            },
             data,
           });
           if (claim.count === 0) {
@@ -1812,7 +1839,11 @@ export async function updateProposal(
     );
   } else if (input.status !== undefined) {
     const claim = await prisma.proposal.updateMany({
-      where: { id, status: existing.status },
+      where: {
+        id,
+        status: existing.status,
+        ...stillValidWhere(validityTimeZone),
+      },
       data,
     });
     if (claim.count === 0) {
@@ -3244,12 +3275,11 @@ export async function findAmbiguousExpirationEffectsCandidates(params: {
 export async function markExpiredIfPastDue(
   proposal: ProposalDTO,
 ): Promise<ProposalDTO> {
-  if (
-    !isExpired(proposal.validUntil) ||
-    !canTransition(proposal.status, "EXPIRED")
-  ) {
+  if (!proposal.validUntil || !canTransition(proposal.status, "EXPIRED")) {
     return proposal;
   }
+  const { timezone } = await getBusinessHours();
+  if (!isExpired(proposal.validUntil, new Date(), timezone)) return proposal;
   const expired = await expireProposalById(
     proposal.id,
     proposal.space as SpaceId,
@@ -3326,6 +3356,9 @@ export async function renegotiateRejectedProposal(
   );
 }
 
+export const PROPOSAL_EXPIRED_MESSAGE =
+  "Esta proposta não está mais disponível porque o prazo de validade expirou. Peça um novo envio à nossa equipe.";
+
 /**
  * Aceite/recusa público auditado (§13) — valida a transição de estado antes
  * de aplicar, captura IP/user-agent/versão vigente no momento e, no aceite,
@@ -3344,16 +3377,15 @@ export async function acceptOrDeclineProposal(
 ): Promise<ProposalDTO> {
   const proposal = await getProposalByShareToken(shareToken);
   if (!proposal) throw new NotFoundError("Proposta não encontrada");
+  const { timezone } = await getBusinessHours();
 
   // Validade vencida vale mesmo que ninguém tenha marcado a proposta como
   // EXPIRADA ainda: quem transiciona o status é a página pública ou a rotina
   // agendada, e entre um e outro havia uma janela em que uma proposta fora do
   // prazo ainda podia ser aceita — e aceite gera contrato.
-  if (isExpired(proposal.validUntil)) {
+  if (isExpired(proposal.validUntil, new Date(), timezone)) {
     await markExpiredIfPastDue(proposal);
-    throw new BadRequestError(
-      "Esta proposta expirou e não pode mais ser respondida. Peça um novo envio à nossa equipe.",
-    );
+    throw new BadRequestError(PROPOSAL_EXPIRED_MESSAGE);
   }
 
   const targetStatus: ProposalStatus =
@@ -3389,27 +3421,45 @@ export async function acceptOrDeclineProposal(
     }
     throw new BadRequestError(
       proposal.status === "EXPIRED"
-        ? "Esta proposta expirou e não pode mais ser respondida."
+        ? PROPOSAL_EXPIRED_MESSAGE
         : "Esta proposta já foi respondida e não pode ser alterada.",
     );
   }
 
   const space = isSpaceId(proposal.space) ? proposal.space : "marketing";
-  return updateProposal(
-    proposal.id,
-    { status: targetStatus },
-    undefined,
-    space,
-    action === "ACCEPT"
-      ? {
-          acceptedAt: new Date(),
-          acceptedIp: audit.ip,
-          acceptedUserAgent: audit.userAgent,
-          acceptedVersion: proposal.version,
-          paymentMethod: audit.paymentMethod,
-        }
-      : undefined,
-  );
+  try {
+    return await updateProposal(
+      proposal.id,
+      { status: targetStatus },
+      undefined,
+      space,
+      action === "ACCEPT"
+        ? {
+            acceptedAt: new Date(),
+            acceptedIp: audit.ip,
+            acceptedUserAgent: audit.userAgent,
+            acceptedVersion: proposal.version,
+            paymentMethod: audit.paymentMethod,
+          }
+        : undefined,
+      timezone,
+    );
+  } catch (err) {
+    // O prazo pode terminar entre a checagem acima e o claim condicional
+    // (que também exige validade). Se a proposta segue sem resposta, ou a
+    // rotina de expiração venceu a corrida, a causa real é o prazo.
+    if (isExpired(proposal.validUntil, new Date(), timezone)) {
+      const fresh = await getProposalByShareToken(shareToken);
+      if (
+        fresh &&
+        (isAwaitingAcceptance(fresh.status) || fresh.status === "EXPIRED")
+      ) {
+        await markExpiredIfPastDue(fresh);
+        throw new BadRequestError(PROPOSAL_EXPIRED_MESSAGE);
+      }
+    }
+    throw err;
+  }
 }
 
 /**

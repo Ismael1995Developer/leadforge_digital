@@ -330,7 +330,7 @@ describe("expireProposalById — helper autoritativo compartilhado (PR 8, item 3
       dealId: deal.id,
       status: "SENT",
       isCurrent: true,
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
     await createProposalFollowUps(proposal.id);
 
@@ -388,7 +388,7 @@ describe("expireProposalById — helper autoritativo compartilhado (PR 8, item 3
       dealId: deal.id,
       status: "SENT",
       isCurrent: false,
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
 
     const expired = await expireProposalById(alternativa.id, SPACE);
@@ -424,7 +424,7 @@ describe("expireProposalById — helper autoritativo compartilhado (PR 8, item 3
       dealId: deal.id,
       status: "SENT",
       isCurrent: false,
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
 
     const expired = await expireProposalById(ambigua.id, SPACE);
@@ -442,7 +442,7 @@ describe("expireProposalById — helper autoritativo compartilhado (PR 8, item 3
     const proposal = await createTestProposal({
       clientId: client.id,
       status: "SENT",
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
 
     const [first, second] = await Promise.all([
@@ -542,7 +542,7 @@ describe("Página pública × cron convergem na MESMA regra (PR 8, item 3)", () 
       clientId: client.id,
       dealId: deal.id,
       status: "SENT",
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
 
     const panelProposal = await getProposal(proposal.id, SPACE);
@@ -572,7 +572,7 @@ describe("Página pública × cron convergem na MESMA regra (PR 8, item 3)", () 
       clientId: client.id,
       dealId: deal.id,
       status: "SENT",
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
     await createProposalFollowUps(proposal.id);
 
@@ -731,7 +731,7 @@ describe("expireProposalById — lease de claim dos efeitos (hotfix final PR 8, 
     const proposal = await createTestProposal({
       clientId: client.id,
       status: "SENT",
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
 
     const before = await prisma.proposal.findUniqueOrThrow({
@@ -775,7 +775,7 @@ describe("expireProposalById — lease de claim dos efeitos (hotfix final PR 8, 
     const proposal = await createTestProposal({
       clientId: client.id,
       status: "SENT",
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
 
     const result = await expireProposalByIdMocked(proposal.id, SPACE);
@@ -870,7 +870,7 @@ describe("expireProposalById — lease de claim dos efeitos (hotfix final PR 8, 
     const proposal = await createTestProposal({
       clientId: client.id,
       status: "SENT",
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
 
     // Worker A: reivindica a lease pelo caminho normal e fica PRESO dentro
@@ -2001,7 +2001,7 @@ describe("Estado final da cadeia #274→#277 — regra autoritativa de reparo vi
       dealId: deal.id,
       status: "SENT",
       isCurrent: true,
-      validUntil: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() - 3 * 86_400_000),
     });
 
     await runExpirationSweep();

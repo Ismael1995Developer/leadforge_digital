@@ -160,11 +160,20 @@ export function ProposalResponse({
   }
 
   if (status === "EXPIRED") {
+    const lastValidDay = proposal.validUntil
+      ? new Date(proposal.validUntil).toLocaleDateString("pt-BR", {
+          timeZone: "UTC",
+        })
+      : null;
     return (
       <ResponseScreen
         icon={<Clock className="h-20 w-20 text-amber-500" />}
         title="Proposta expirada"
-        message="O prazo de validade desta proposta já passou. Fale com a nossa equipe para receber uma nova."
+        message={
+          lastValidDay
+            ? `Esta proposta era válida até ${lastValidDay} e o prazo de validade expirou. Fale com a nossa equipe para receber uma nova.`
+            : "O prazo de validade desta proposta já passou. Fale com a nossa equipe para receber uma nova."
+        }
         accent="slate"
         company={company}
       />

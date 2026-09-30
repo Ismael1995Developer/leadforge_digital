@@ -40,6 +40,13 @@ pronta pra importar (domínio de produção `https://leadforgedigital.com.br` em
 funciona hoje (chame com `curl`/Postman ou monte o node HTTP Request manualmente no N8N seguindo o
 padrão dos outros 7, enquanto o arquivo não existe).
 
+**Expiração comercial (2026-09-30):** `POST /api/cron/comercial-expiracao`, de hora em hora
+(`0 * * * *`), workflow [`workflows/comercial-expiracao.json`](workflows/comercial-expiracao.json).
+Grava `EXPIRED` nas propostas SENT/VIEWED cujo último dia de validade ("Válida até", inclusivo,
+no fuso de `CompanyInfo.timezone`) já terminou e cancela contratos sem assinatura em 48h. Sem ela,
+o status só muda quando alguém abre o link ou tenta responder — o bloqueio do aceite não depende
+dela, mas listagem, CRM e relatórios sim.
+
 **Nota de auditoria (2026-08-27):** além das 2 acima, os crons `comercial-expiracao`,
 `crm-inatividade` e `notificacoes-email` também existem em código
 (`src/app/api/cron/`) e não estão nesta lista nem têm workflow — gap pré-existente,

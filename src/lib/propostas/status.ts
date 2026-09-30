@@ -12,6 +12,7 @@ import {
   type ProposalItem,
 } from "./types";
 import { BadRequestError } from "@/lib/api-errors";
+import { zonedDate } from "@/lib/usuarios/classify-hours";
 
 /**
  * Transições permitidas a partir de cada estado. Só se aplica aos fluxos
@@ -75,14 +76,33 @@ export function isAwaitingAcceptance(status: ProposalStatus): boolean {
   return status === "SENT" || status === "VIEWED";
 }
 
-/** true quando `validUntil` já passou. Sem validade definida, nunca expira. */
+/** Mesmo default de `CompanyInfo.timezone`; o servidor passa o fuso gravado. */
+export const DEFAULT_PROPOSAL_TIME_ZONE = "America/Sao_Paulo";
+
+/**
+ * Menor `validUntil` que ainda vale em `now`: o dia de hoje no fuso da
+ * empresa, codificado como data pura (meia-noite UTC). `validUntil` é a data
+ * de calendário do campo "Válida até" — gravada como `new Date("AAAA-MM-DD")`
+ * e exibida sempre com `timeZone: "UTC"` —, e o último dia é inclusivo:
+ * "válida até 30/09" vale o dia 30 inteiro no fuso da empresa e vence ao
+ * começar o dia 01/10 nesse fuso, nunca às 21h do dia 29 (meia-noite UTC).
+ * Também serve de condição SQL (`validUntil >= isto`) para o claim do aceite.
+ */
+export function minValidUntilAt(now: Date, timeZone: string): Date {
+  const { year, month, day } = zonedDate(now, timeZone);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+/** true quando o último dia de validade já terminou no fuso da empresa.
+ *  Sem validade definida, nunca expira. */
 export function isExpired(
   validUntil: Date | string | null,
   now: Date = new Date(),
+  timeZone: string = DEFAULT_PROPOSAL_TIME_ZONE,
 ): boolean {
   if (!validUntil) return false;
   const d = typeof validUntil === "string" ? new Date(validUntil) : validUntil;
-  return d.getTime() < now.getTime();
+  return d.getTime() < minValidUntilAt(now, timeZone).getTime();
 }
 
 const PIX_DISCOUNT = 0.05;

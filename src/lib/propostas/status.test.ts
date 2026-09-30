@@ -4,6 +4,7 @@ import {
   defaultValidUntil,
   isAwaitingAcceptance,
   isExpired,
+  minValidUntilAt,
   computeFinalTotal,
   splitProposalAmounts,
   PROPOSAL_VALIDITY_DAYS,
@@ -90,6 +91,85 @@ describe("isExpired — validade da proposta (§13)", () => {
 
   it("aceita Date além de string", () => {
     expect(isExpired(new Date("2020-01-01"))).toBe(true);
+  });
+});
+
+describe("isExpired — 'Válida até' é inclusivo no fuso da empresa", () => {
+  // Como o formulário grava: `new Date("2026-09-30")` = meia-noite UTC.
+  const validUntil = new Date("2026-09-30");
+  const SP = "America/Sao_Paulo";
+
+  it("sem validade não expira em nenhum momento", () => {
+    expect(isExpired(null, new Date("2099-01-01T00:00:00Z"), SP)).toBe(false);
+  });
+
+  it("data futura continua válida", () => {
+    expect(isExpired(validUntil, new Date("2026-09-25T12:00:00Z"), SP)).toBe(
+      false,
+    );
+  });
+
+  it("continua válida durante todo o último dia local (inclusive 21h de 29/09, que já é 30/09 em UTC)", () => {
+    // 29/09 21:00 BRT = 30/09 00:00Z — a regra antiga já expirava aqui.
+    expect(isExpired(validUntil, new Date("2026-09-30T00:00:00Z"), SP)).toBe(
+      false,
+    );
+    // 30/09 00:00 BRT
+    expect(isExpired(validUntil, new Date("2026-09-30T03:00:00Z"), SP)).toBe(
+      false,
+    );
+    // 30/09 23:59:59.999 BRT
+    expect(
+      isExpired(validUntil, new Date("2026-10-01T02:59:59.999Z"), SP),
+    ).toBe(false);
+  });
+
+  it("expira ao começar o dia seguinte no fuso local", () => {
+    // 01/10 00:00 BRT
+    expect(isExpired(validUntil, new Date("2026-10-01T03:00:00Z"), SP)).toBe(
+      true,
+    );
+  });
+
+  it("usa o fuso informado, não o UTC do servidor", () => {
+    const now = new Date("2026-10-01T01:00:00Z"); // 30/09 22h BRT, 01/10 em UTC
+    expect(isExpired(validUntil, now, SP)).toBe(false);
+    expect(isExpired(validUntil, now, "UTC")).toBe(true);
+    // Fuso a leste: 01/10 10:00 em Tóquio já é o dia seguinte.
+    expect(isExpired(validUntil, now, "Asia/Tokyo")).toBe(true);
+  });
+
+  it("validade com horário (padrão de 7 dias) vale até o fim do dia exibido", () => {
+    // Exibida como 08/10 (as telas formatam em UTC).
+    const withTime = new Date("2026-10-08T01:30:00Z");
+    expect(isExpired(withTime, new Date("2026-10-09T02:59:00Z"), SP)).toBe(
+      false,
+    );
+    expect(isExpired(withTime, new Date("2026-10-09T03:00:00Z"), SP)).toBe(
+      true,
+    );
+  });
+
+  it("o padrão sem fuso explícito é America/Sao_Paulo", () => {
+    expect(isExpired(validUntil, new Date("2026-10-01T02:00:00Z"))).toBe(false);
+    expect(isExpired(validUntil, new Date("2026-10-01T03:00:00Z"))).toBe(true);
+  });
+});
+
+describe("minValidUntilAt — condição SQL equivalente a isExpired", () => {
+  it("é o dia local de hoje codificado como meia-noite UTC", () => {
+    expect(
+      minValidUntilAt(
+        new Date("2026-10-01T02:59:59Z"),
+        "America/Sao_Paulo",
+      ).toISOString(),
+    ).toBe("2026-09-30T00:00:00.000Z");
+    expect(
+      minValidUntilAt(
+        new Date("2026-10-01T03:00:00Z"),
+        "America/Sao_Paulo",
+      ).toISOString(),
+    ).toBe("2026-10-01T00:00:00.000Z");
   });
 });
 

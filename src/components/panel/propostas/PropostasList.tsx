@@ -12,6 +12,7 @@ import {
 import { deriveCanonicalProposal } from "@/lib/propostas/proposal-selection";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import type { ComercialTabStat } from "@/lib/comercial/types";
+import { fmtDate } from "@/lib/financeiro/format";
 import { PanelPage } from "@/components/panel/PanelPage";
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -58,6 +59,7 @@ const STATUS_CLS: Record<string, string> = {
   SENT: "bg-cyan-500/15 text-cyan-300",
   ACCEPTED: "bg-emerald-500/15 text-emerald-300",
   REJECTED: "bg-red-500/15 text-red-300",
+  EXPIRED: "bg-amber-500/15 text-amber-300",
 };
 
 export function PropostasList({
@@ -175,6 +177,11 @@ export function PropostasList({
                       >
                         {PROPOSAL_STATUS_LABELS[p.status]}
                       </span>
+                      {p.status === "EXPIRED" && p.validUntil && (
+                        <span className="mt-1 block text-[11px] text-navy-100/40">
+                          Válida até {fmtDate(p.validUntil)}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}

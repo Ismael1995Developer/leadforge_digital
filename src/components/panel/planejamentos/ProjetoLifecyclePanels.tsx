@@ -7,6 +7,10 @@
 
 import { useState, type ReactNode } from "react";
 import type { ProjectLifecycleDTO } from "@/lib/planejamentos/planning-lifecycle";
+import {
+  planningEstimateRows,
+  PLANNING_ESTIMATE_NOTICE,
+} from "@/lib/planejamentos/planning-finance";
 import type { ProjectCardDTO } from "@/lib/planejamentos/workspace";
 import type { UpdatePlanningDefinitionBody } from "@/lib/planejamentos/validation";
 import {
@@ -531,25 +535,24 @@ export function ProjetoPlanejamentoTecnicoPanel({
             Resumo financeiro estimado
           </p>
           <ul className="mt-1 space-y-0.5 text-navy-100/80">
-            <li>
-              Horas estimadas: {hoursFromMinutes(lifecycle.plannedTaskMinutes)}
-            </li>
-            <li>
-              Monitoramento Beta:{" "}
-              {centsBrl(lifecycle.finance.betaMonitoringFeeCents)}
-            </li>
-            <li>
-              Garantia estendida:{" "}
-              {centsBrl(lifecycle.finance.extendedWarrantyFeeCents)}
-            </li>
-            <li className="font-semibold text-white">
-              Valor faturável estimado:{" "}
-              {centsBrl(lifecycle.finance.estimatedBillableCents)}
-            </li>
+            {planningEstimateRows(lifecycle.finance).map((r) => (
+              <li
+                key={r.label}
+                className={r.total ? "pt-1 font-semibold text-white" : ""}
+              >
+                {r.label}: {r.value}
+              </li>
+            ))}
           </ul>
+          {lifecycle.finance.projectHourlyRateCents == null && (
+            <p className="mt-2 text-[11px] text-amber-200">
+              Configure a Hora de Projeto em Configurações → Precificação →
+              Operação para calcular a execução estimada.
+            </p>
+          )}
           <p className="mt-2 text-[11px] text-navy-100/40">
-            Dias de Beta/Garantia não entram como horas. Estimativa — não gera
-            fatura.
+            {PLANNING_ESTIMATE_NOTICE} Dias de Beta/Garantia não entram como
+            horas. O valor enviado ao cliente fica congelado na revisão.
           </p>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">

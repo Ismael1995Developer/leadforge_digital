@@ -53,7 +53,6 @@ function textToList(value: string, multiplier = 1): number[] | null {
 }
 
 interface FormState {
-  hourlyRateBRL: string;
   exposureLimitBRL: string;
   triageSlaHours: string;
   triagePresetHours: string;
@@ -68,9 +67,8 @@ interface FormState {
   warrantyPresetDays: string;
 }
 
-function toForm(s: PricingSettingsDTO, rateCents: number | null): FormState {
+function toForm(s: PricingSettingsDTO): FormState {
   return {
-    hourlyRateBRL: rateCents == null ? "" : String(rateCents / 100),
     exposureLimitBRL: String(s.ticketOpenExposureLimitCents / 100),
     triageSlaHours: String(s.ticketTriageSlaHours),
     triagePresetHours: listToText(s.ticketTriagePresetHours),
@@ -246,7 +244,7 @@ export function ValoresPadrao() {
     <Group
       icon={Coins}
       title="Valores padrão"
-      description="Hora de Projeto e Hora de Chamado são independentes. Vazio ou 0 = não configurado (vale o valor/hora legado do espaço)."
+      description="Hora de Projeto e Hora de Chamado são independentes: cada uma vale só para o seu tipo de trabalho."
     >
       <Field
         id="op-project-rate"
@@ -307,20 +305,14 @@ export function OperacaoTab() {
   const load = () => {
     setLoading(true);
     setLoadError(null);
-    Promise.all([
-      fetch("/api/painel/precifica/settings").then((r) =>
-        r.ok ? r.json() : null,
-      ),
-      fetch("/api/painel/jornada/financeiro/faturavel").then((r) =>
-        r.ok ? r.json() : null,
-      ),
-    ])
-      .then(([s, f]) => {
+    fetch("/api/painel/precifica/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
         if (!s?.settings) {
           setLoadError("Não foi possível carregar as configurações.");
           return;
         }
-        setForm(toForm(s.settings, f?.rate?.billableCentsPerHour ?? null));
+        setForm(toForm(s.settings));
       })
       .catch(() => setLoadError(NETWORK_MESSAGE))
       .finally(() => setLoading(false));
@@ -378,15 +370,6 @@ export function OperacaoTab() {
       return;
     }
 
-    const rateBRL =
-      form.hourlyRateBRL.trim() === ""
-        ? null
-        : Number(form.hourlyRateBRL.replace(",", "."));
-    if (rateBRL != null && (!Number.isFinite(rateBRL) || rateBRL <= 0)) {
-      setError("O valor/hora precisa ser maior que zero.");
-      return;
-    }
-
     setSaving(true);
     try {
       const res = await fetch("/api/painel/precifica/settings", {
@@ -410,31 +393,7 @@ export function OperacaoTab() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(describeApiError(json));
 
-      // Valor/hora é outro recurso (BillableRate, com vigência própria): só
-      // grava quando o admin digitou algo, e nunca some junto do resto.
-      if (rateBRL != null) {
-        const rateRes = await fetch(
-          "/api/painel/jornada/financeiro/faturavel",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              scope: "SPACE",
-              billableCentsPerHour: Math.round(rateBRL * 100),
-              effectiveFrom: new Date().toISOString(),
-            }),
-          },
-        );
-        const rateJson = await rateRes.json().catch(() => ({}));
-        if (!rateRes.ok) {
-          throw new Error(
-            rateJson.error ||
-              "Configurações salvas, mas o valor/hora não pôde ser gravado.",
-          );
-        }
-      }
-
-      setForm(toForm(json.settings, rateBRL == null ? null : rateBRL * 100));
+      setForm(toForm(json.settings));
       setSaved(true);
       setTimeout(() => setSaved(false), 4000);
     } catch (e) {
@@ -478,18 +437,9 @@ export function OperacaoTab() {
 
       <Group
         icon={Coins}
-        title="Valor/hora e exposição"
-        description="Base de cálculo dos chamados faturáveis deste espaço."
+        title="Exposição de chamados"
+        description="Teto de chamados faturáveis em aberto neste espaço."
       >
-        <Field
-          id="op-rate"
-          label="Valor/hora do espaço (legado)"
-          value={form.hourlyRateBRL}
-          onChange={(v) => set("hourlyRateBRL", v)}
-          suffix="R$/h"
-          placeholder="não configurado"
-          hint="Usado só quando a Hora de Projeto ou a Hora de Chamado não estiver configurada."
-        />
         <Field
           id="op-exposure"
           label="Limite de chamados abertos"

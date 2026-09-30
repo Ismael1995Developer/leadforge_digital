@@ -16,7 +16,11 @@ import {
   type ProjectLifecycleDTO,
   type ProjectRiskDTO,
 } from "./planning-lifecycle";
-import { summarizePlanningFinance } from "./planning-finance";
+import {
+  buildPlanningEstimate,
+  type PlanningEstimate,
+} from "./planning-finance";
+import { resolveProjectDefaultRate } from "@/lib/faturamento-horas/project-rate";
 
 async function scope() {
   const tenantId = await getCurrentTenantId();
@@ -401,17 +405,12 @@ export async function loadProjectLifecycle(
   });
   if (!plan) return null;
 
-  const finance = summarizePlanningFinance({
-    // Sem taxa horária confiável ligada a este resumo (Precifica): fees
-    // entram; valor de execução fica null — nunca um preço/hora inventado.
-    executionValueCents: 0,
+  const finance = await estimatePlanning(
+    prisma,
+    { tenantId, space: spaceId },
+    plan,
     plannedTaskMinutes,
-    betaActive: plan.betaActive,
-    betaDays: plan.betaDays,
-    betaMonitoringFeeCents: plan.betaMonitoringFeeCents,
-    warrantyDays: plan.warrantyDays,
-    extendedWarrantyFeeCents: plan.extendedWarrantyFeeCents,
-  });
+  );
 
   return {
     problemStatement: plan.problemStatement,
@@ -435,15 +434,52 @@ export async function loadProjectLifecycle(
     projectConclusion: plan.projectConclusion,
     risks: plan.risks,
     dependencies: plan.dependencies,
-    plannedTaskMinutes: finance.executionMinutes,
-    finance: {
-      executionValueCents: null,
-      betaMonitoringFeeCents: finance.betaMonitoringFeeCents,
-      extendedWarrantyFeeCents: finance.extendedWarrantyFeeCents,
-      estimatedBillableCents:
-        finance.betaMonitoringFeeCents + finance.extendedWarrantyFeeCents > 0
-          ? finance.estimatedBillableCents
-          : null,
-    },
+    plannedTaskMinutes: finance.plannedMinutes,
+    finance,
   };
+}
+
+/**
+ * Minutos estimados das Tasks PLANEJADAS (sem as de chamado) — mesmo recorte
+ * do detalhe do projeto. Nunca tempo realizado.
+ */
+export async function plannedTaskMinutesFor(
+  db: Prisma.TransactionClient | typeof prisma,
+  scope: { tenantId: string; space: string; projectPlanId: string },
+): Promise<number> {
+  const agg = await db.task.aggregate({
+    where: {
+      projectPlanId: scope.projectPlanId,
+      tenantId: scope.tenantId,
+      space: scope.space,
+      deletedAt: null,
+      ticketId: null,
+    },
+    _sum: { estimatedMinutes: true },
+  });
+  return agg._sum.estimatedMinutes ?? 0;
+}
+
+/** Horas estimadas × Hora de Projeto + fees — ver `buildPlanningEstimate`. */
+export async function estimatePlanning(
+  db: Prisma.TransactionClient | typeof prisma,
+  scope: { tenantId: string; space: string },
+  plan: {
+    betaActive: boolean;
+    betaDays: number | null;
+    betaMonitoringFeeCents: number | null;
+    warrantyDays: number | null;
+    extendedWarrantyFeeCents: number | null;
+  },
+  plannedMinutes: number,
+): Promise<PlanningEstimate> {
+  return buildPlanningEstimate({
+    plannedMinutes,
+    projectRate: await resolveProjectDefaultRate(db, scope),
+    betaActive: plan.betaActive,
+    betaDays: plan.betaDays,
+    betaMonitoringFeeCents: plan.betaMonitoringFeeCents,
+    warrantyDays: plan.warrantyDays,
+    extendedWarrantyFeeCents: plan.extendedWarrantyFeeCents,
+  });
 }

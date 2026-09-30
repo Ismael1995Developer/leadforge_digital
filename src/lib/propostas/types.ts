@@ -31,7 +31,7 @@ export const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
   VIEWED: "Visualizada (aguardando aceite)",
   ACCEPTED: "Aceita",
   REJECTED: "Recusada",
-  EXPIRED: "Expirada",
+  EXPIRED: "Vencida",
   COMPLETED: "Concluída",
   CANCELLED: "Cancelada",
 };

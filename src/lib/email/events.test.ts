@@ -77,7 +77,7 @@ describe("EMAIL_EVENTS metadata 4B", () => {
       "ticket.opened",
       "ticket.queue_entered",
       "ticket.execution_started",
-      "ticket.execution_completed",
+      "ticket.contested",
       "ticket.approval_requester_copy",
       "ticket.decision_approved",
       "ticket.decision_rejected",
@@ -92,6 +92,19 @@ describe("EMAIL_EVENTS metadata 4B", () => {
       expect(EMAIL_EVENTS[key].defaultSenderProfile).toBeTruthy();
       expect(isCcDispatchSupported(key)).toBe(true);
     }
+  });
+
+  it("encerramento 2D: e-mails com token ao solicitante são NO_CC", () => {
+    for (const key of [
+      "ticket.closure_confirmation_requested",
+      "ticket.completed",
+    ] as const) {
+      expect(EMAIL_EVENTS[key].status).toBe("AVAILABLE");
+      expect(EMAIL_EVENTS[key].ccClass).toBe("NO_CC");
+      expect(EMAIL_EVENTS[key].defaultSenderProfile).toBe("UPDATES");
+      expect(isCcDispatchSupported(key)).toBe(false);
+    }
+    expect(EMAIL_EVENTS["ticket.execution_completed"].status).toBe("RESERVED");
   });
 
   it("comerciais Etapa 7: profiles e NO_CC onde há poder de ação", () => {

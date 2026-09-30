@@ -227,6 +227,31 @@ export const clientDecisionSchema = z.object({
 });
 
 /**
+ * Resposta do solicitante ao pedido de confirmação (2D). Só o formato: o
+ * motivo obrigatório da contestação e os limites são de `closure.ts`.
+ */
+export const closureResponseSchema = z.object({
+  token: z.string().trim().min(32).max(200),
+  action: z.enum(["ACCEPT", "CONTEST"]),
+  reason: z.string().max(2000).optional().nullable(),
+});
+
+/** Avaliação do atendimento (2D) — nota inteira 1–5, comentário opcional. */
+export const closureFeedbackSchema = z.object({
+  token: z.string().trim().min(32).max(200),
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().max(2000).optional().nullable(),
+});
+
+/** Decisão do gestor sobre o encerramento (2D). Justificativa: `closure.ts`. */
+export const closureManagerDecisionSchema = z
+  .object({
+    decision: z.enum(["CONFIRM_REOPEN", "CLOSE"]),
+    justification: z.string().max(2000).optional().nullable(),
+  })
+  .strict();
+
+/**
  * Metas de SLA da fila (D1) e capacidade de atendimento (D12) —
  * `TicketQueueSettings`, tabela isolada da Precifica de propósito (D21: não
  * ampliar `PricingSettings`). 1–30 dias úteis cobre de "no mesmo dia" a

@@ -34,6 +34,11 @@
  *    3.2, que é o mais propenso a vencer esquecido. `dedupKey` inclui
  *    `slaStartDueAt` (`notifications.ts`): reclassificar o prazo gera uma
  *    ocorrência NOVA automaticamente, sem código extra aqui.
+ * 5. **Encerramento automático (2D).** Pedido de confirmação entregue e sem
+ *    manifestação no prazo fecha como `NO_REQUESTER_RESPONSE`
+ *    (`closure-repository.ts`: lock do chamado + CAS por ciclo). Roda logo
+ *    depois dos alertas de SLA; o aviso ao solicitante vai pela fila de
+ *    horário comercial.
  *
  * **D16 — chamado legado nunca gera aviso.** Chamado sem `queueEnteredAt`
  * (liberado antes da 2C) nunca entra nos candidatos de `QUEUE_ENTERED` (a
@@ -102,6 +107,8 @@ import {
   deliverQueueEnteredEmail,
 } from "./queue-email";
 import { notifyTicketTeamSafe } from "./notifications";
+import { autoCloseCycle, listAutoCloseCandidates } from "./closure-repository";
+import { sendClosureCompletedEmail } from "./closure-notify";
 
 /** Teto por ciclo — mesmo valor e motivo de `escalation.ts`. */
 export const DEFAULT_BATCH_LIMIT = 100;
@@ -158,7 +165,12 @@ export interface QueueSweepResult {
   slaAtRiskNotified: number;
   slaBreachedNotified: number;
 
+  /** Encerramento automático (2D): pedidos de confirmação vencidos. */
+  autoCloseChecked: number;
+  autoClosed: number;
+
   /** Só no modo simulação. */
+  wouldAutoClose?: number;
   wouldSendQueueEntered?: number;
   wouldSendExecutionStarted?: number;
   wouldNotifyAtRisk?: number;
@@ -299,6 +311,8 @@ export async function runTicketQueueSweep(
     executionStartedFailed: 0,
     slaAtRiskNotified: 0,
     slaBreachedNotified: 0,
+    autoCloseChecked: 0,
+    autoClosed: 0,
   };
 
   // ---- 1. Alertas de SLA no sino — AT_RISK / BREACHED, por espaço ----
@@ -371,6 +385,31 @@ export async function runTicketQueueSweep(
     if (dryRun) {
       result.wouldNotifyAtRisk = wouldAtRisk;
       result.wouldNotifyBreached = wouldBreached;
+    }
+  }
+
+  // ---- 1b. Encerramento automático: confirmação sem manifestação no prazo ----
+  // A transição é banco (lock + CAS por ciclo — duas varreduras simultâneas
+  // fecham UMA vez); o aviso ao solicitante passa pela fila de horário
+  // comercial e nunca desfaz o encerramento.
+  if (semOrcamento()) {
+    result.partial = true;
+  } else {
+    const candidatos = await listAutoCloseCandidates(now, batchLimit);
+    if (dryRun) {
+      result.wouldAutoClose = candidatos.length;
+    } else {
+      for (const cycleId of candidatos) {
+        if (semOrcamento()) {
+          result.partial = true;
+          break;
+        }
+        result.autoCloseChecked++;
+        const closed = await autoCloseCycle(cycleId, now);
+        if (!closed.closed) continue;
+        result.autoClosed++;
+        await sendClosureCompletedEmail(cycleId, { now });
+      }
     }
   }
 

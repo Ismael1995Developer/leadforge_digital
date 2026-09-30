@@ -15,6 +15,7 @@ import {
   markEmailDeliveryFailed,
   rescheduleEmailDelivery,
   cancelEmailDelivery,
+  ACTION_TOKEN_PLACEHOLDER,
   type EmailQueuePayload,
   type EmailQueueRecipientHint,
 } from "./delivery-queue";
@@ -30,6 +31,7 @@ function asPayload(raw: unknown): EmailQueuePayload {
     senderProfile: p?.senderProfile as EmailSenderProfile | undefined,
     replyTo: p?.replyTo,
     revalidate: p?.revalidate,
+    actionToken: p?.actionToken,
     sideEffects: Array.isArray(p?.sideEffects) ? p.sideEffects : undefined,
   };
 }
@@ -65,6 +67,13 @@ async function runSideEffects(
         },
         { finishedAt: now, outcome: "SENT" },
       ).catch(() => undefined);
+    } else if (effect.kind === "mark_ticket_closure_delivered") {
+      const { markClosureConfirmationDelivered } = await import(
+        "@/lib/tickets/closure-delivery"
+      );
+      await markClosureConfirmationDelivered(effect.cycleId, now).catch(
+        () => undefined,
+      );
     }
   }
 }
@@ -81,6 +90,15 @@ export async function revalidateStillValid(
   payload: EmailQueuePayload,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (!payload.revalidate) return { ok: true };
+  if (
+    payload.revalidate.kind === "ticket_closure_awaiting" ||
+    payload.revalidate.kind === "ticket_closure_closed"
+  ) {
+    const { revalidateClosureEmail } = await import(
+      "@/lib/tickets/closure-delivery"
+    );
+    return revalidateClosureEmail(payload.revalidate);
+  }
   const inv = await prisma.invoice.findFirst({
     where: { id: payload.revalidate.invoiceId },
     select: { status: true, deletedAt: true },
@@ -139,12 +157,27 @@ export async function processEmailDeliveryById(
       })
     : { cc: [] as string[], senderProfile: payload.senderProfile };
 
+  let html = payload.html;
+  let text = payload.text;
+  if (payload.actionToken) {
+    const { issueTicketActionToken } = await import(
+      "@/lib/tickets/closure-delivery"
+    );
+    const token = await issueTicketActionToken(payload.actionToken, now);
+    if (!token) {
+      await cancelEmailDelivery(id, "action_token_unavailable", now);
+      return "cancelled";
+    }
+    html = html?.split(ACTION_TOKEN_PLACEHOLDER).join(token);
+    text = text?.split(ACTION_TOKEN_PLACEHOLDER).join(token);
+  }
+
   try {
     const result = await sendEmail({
       to,
       subject: payload.subject,
-      html: payload.html,
-      text: payload.text,
+      html,
+      text,
       replyTo: payload.replyTo,
       ...(dispatch.senderProfile || payload.senderProfile
         ? {

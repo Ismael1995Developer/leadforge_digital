@@ -25,7 +25,8 @@ export const RATE_SOURCE_LABEL: Record<string, string> = {
   CONTRACT: "Contrato",
   CLIENT: "Cliente",
   USER_SPACE: "Colaborador",
-  SPACE: "Padrão do espaço",
+  PROJECT_DEFAULT: "Hora de Projeto (padrão)",
+  SPACE: "Valor/hora do espaço (legado)",
   FIXED_FEE: "Valor fixo",
   NONE: "—",
 };

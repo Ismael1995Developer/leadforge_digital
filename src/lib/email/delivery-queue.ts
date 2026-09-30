@@ -22,7 +22,29 @@ export type EmailQueueSideEffect =
       ticketId: string;
       emailKind: "QUEUE_ENTERED" | "EXECUTION_STARTED" | "OPENING";
       attemptId: string;
-    };
+    }
+  /** 2D: o pedido de confirmação saiu — o prazo de manifestação conta daqui. */
+  | { kind: "mark_ticket_closure_delivered"; cycleId: string };
+
+/**
+ * Token de ação emitido NO ENVIO, nunca antes: o HTML guardado na fila leva
+ * só `ACTION_TOKEN_PLACEHOLDER`, e o worker troca pelo token recém-emitido
+ * (cujo hash é o único registro persistido). Um dump da fila não contém link
+ * que aceite, conteste ou avalie nada.
+ */
+export type EmailQueueActionToken = {
+  kind: "ticket_closure" | "ticket_feedback";
+  cycleId: string;
+};
+
+export const ACTION_TOKEN_PLACEHOLDER = "__LF_ACTION_TOKEN__";
+
+export type EmailQueueRevalidate =
+  | { kind: "invoice_active" | "invoice_paid"; invoiceId: string }
+  /** Pedido de confirmação: só enquanto o ciclo ainda aguarda resposta. */
+  | { kind: "ticket_closure_awaiting"; cycleId: string }
+  /** Aviso de encerramento: só enquanto o chamado segue fechado por ESTE ciclo. */
+  | { kind: "ticket_closure_closed"; cycleId: string };
 
 export type EmailQueuePayload = {
   subject: string;
@@ -32,12 +54,11 @@ export type EmailQueuePayload = {
   replyTo?: string;
   /**
    * Revalidação antes do SMTP: `invoice_active` (cobrança só com a fatura
-   * ainda PENDING) e `invoice_paid` (recibo só com a fatura ainda PAID).
+   * ainda PENDING), `invoice_paid` (recibo só com a fatura ainda PAID) e os
+   * do ciclo de encerramento dos Tickets (2D).
    */
-  revalidate?: {
-    kind: "invoice_active" | "invoice_paid";
-    invoiceId: string;
-  };
+  revalidate?: EmailQueueRevalidate;
+  actionToken?: EmailQueueActionToken;
   /** Efeitos após SMTP OK (chargeSentAt, TicketEmailDelivery, etc.). */
   sideEffects?: EmailQueueSideEffect[];
 };

@@ -29,6 +29,8 @@ import {
   EXPIRATION_EFFECTS_LEASE_MS,
 } from "@/lib/propostas/repository";
 import { expireOverdueRecoveryDeals } from "@/lib/crm/repository";
+import { getBusinessHours } from "@/lib/empresa/repository";
+import { minValidUntilAt } from "@/lib/propostas/status";
 
 const TENANT_ID = "leadforge";
 
@@ -69,6 +71,8 @@ export async function runExpirationSweep(
   // uma Proposal cuja lease outro worker ainda segura de verdade. NUNCA
   // seleciona EXPIRED já processadas (`expirationEffectsAppliedAt`
   // não-nulo) — não varre indefinidamente o que já foi resolvido.
+  // Último dia de validade inclusivo, no fuso da empresa (`isExpired`).
+  const { timezone } = await getBusinessHours();
   const staleProposals = await prisma.proposal.findMany({
     where: {
       tenantId: TENANT_ID,
@@ -76,7 +80,7 @@ export async function runExpirationSweep(
       OR: [
         {
           status: { in: ["SENT", "VIEWED"] },
-          validUntil: { not: null, lt: now },
+          validUntil: { not: null, lt: minValidUntilAt(now, timezone) },
         },
         {
           status: "EXPIRED",

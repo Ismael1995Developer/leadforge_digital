@@ -54,7 +54,7 @@ import {
 import { requiresClientForTask, resolveEffectiveWorkContext } from "./policy";
 import { executionBlockReason } from "@/lib/tickets/triage";
 import { maybeResolveTicketWhenAllTasksDone } from "@/lib/tickets/resolve-when-tasks-done";
-import { notifyTicketExecutionCompleted } from "@/lib/tickets/execution-completed-notify";
+import { sendClosureConfirmationEmail } from "@/lib/tickets/closure-notify";
 import {
   COMPLETION_REPORT_KANBAN_MESSAGE,
   COMPLETION_REPORT_REQUIRED_MESSAGE,
@@ -1743,8 +1743,7 @@ export async function updateTask(
         );
       }
       await spawnNextTaskOccurrence(updated, tx);
-      let ticketJustResolved: { ticketId: string; closedAt: Date } | null =
-        null;
+      let ticketJustResolved: { closureCycleId: string } | null = null;
       if (concludingTicketTask && completionReport && existing.ticketId) {
         const r = await maybeResolveTicketWhenAllTasksDone(
           tx,
@@ -1752,11 +1751,8 @@ export async function updateTask(
           tenantId,
           space.id,
         );
-        if (r.resolved && r.closedAt) {
-          ticketJustResolved = {
-            ticketId: existing.ticketId,
-            closedAt: r.closedAt,
-          };
+        if (r.resolved && r.closure) {
+          ticketJustResolved = { closureCycleId: r.closure.cycleId };
         }
       }
       return { updated, ticketJustResolved };
@@ -1769,10 +1765,7 @@ export async function updateTask(
     t.updated.projectPlanId,
   );
   if (t.ticketJustResolved) {
-    await notifyTicketExecutionCompleted(
-      t.ticketJustResolved.ticketId,
-      t.ticketJustResolved.closedAt,
-    );
+    await sendClosureConfirmationEmail(t.ticketJustResolved.closureCycleId);
   }
   await syncFollowUpStatus(id, t.updated.status);
   return toTaskDTO(t.updated);

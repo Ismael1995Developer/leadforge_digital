@@ -54,12 +54,22 @@ Faturamento por horas, com trilha `PROJECT_UPDATED`.
 | Chamado faturável | `Ticket.hourlyRateCentsSnapshot` | congelada na triagem — o valor que o solicitante viu |
 | Chamado não faturável (Beta, garantia, cortesia) | — | hora contada, valor zero, motivo na linha |
 | Chamado sem decisão (`PENDING`) | — | excluído até a triagem decidir |
-| Projeto | `BillableRate` | Tarefa > Contrato > Cliente > Colaborador > Espaço, vigente no instante da entrada |
+| Projeto | `BillableRate` → `PricingSettings.projectHourlyRateCents` → `BillableRate` SPACE | Tarefa > Contrato > Cliente > Colaborador (vigentes no instante da entrada) > **Hora de Projeto** (`PROJECT_DEFAULT`) > valor/hora do espaço legado (`SPACE`) |
 
-Não existe hoje uma taxa padrão **diferente** para projeto e para chamado no
-nível do espaço: o chamado já tem a sua (snapshot) e o projeto usa a
-hierarquia de `BillableRate`. Uma taxa "padrão de projeto" separada exigiria
-campo novo e decisão de produto — ficou como pendência.
+**Valores padrão independentes** (Configurações → Precificação → Operação →
+"Valores padrão", gravados com `requireFinance("write")` em
+`PUT /api/painel/financeiro/faturamento-horas/configuracao`), em centavos,
+por tenant + espaço:
+
+- **Hora de Projeto** — último nível da hierarquia de projeto. Nunca usada em
+  chamado.
+- **Hora de Chamado** — sugerida na triagem e congelada em
+  `Ticket.hourlyRateCentsSnapshot`. Nunca usada em projeto; o fechamento só lê
+  o snapshot.
+
+Null ou 0 = não configurado: vale o `BillableRate` SPACE legado, como antes.
+A Hora de Projeto não tem vigência: prévias e rascunhos recalculados usam o
+valor atual; linhas `FINALIZED`/`INVOICED` e snapshots de chamado nunca mudam.
 
 Faturável sem taxa é **excluído** (`NO_RATE`), nunca cobrado a R$ 0.
 

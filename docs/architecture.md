@@ -259,7 +259,7 @@ versionado **desativado** (`"active": false`) em `docs/n8n/workflows/`.
 | Cron | O que faz | Idempotência |
 | --- | --- | --- |
 | `tickets-aprovacao-escalonamento` (2B) | encaminha ao 2º aprovador quem o principal não respondeu no prazo congelado na emissão | compare-and-swap no token e em `approvalEscalatedAt`; e-mail DENTRO da transação (tudo-ou-nada) |
-| `tickets-fila-sla` (2C) | alertas de SLA no sino, `QUEUE_ENTERED` de adiados que chegaram à data, `EXECUTION_STARTED` por `Task.startedAt` | `dedupKey` único em `Notification`; reserva por CAS em `TicketEmailDelivery`, teto de 3 tentativas |
+| `tickets-fila-sla` (2C) | alertas de SLA no sino, encerramento automático sem resposta do solicitante (2D), `QUEUE_ENTERED` de adiados que chegaram à data, `EXECUTION_STARTED` por `Task.startedAt` | `dedupKey` único em `Notification`; reserva por CAS em `TicketEmailDelivery`, teto de 3 tentativas; encerramento por advisory lock + CAS no ciclo |
 
 **Ordem das fases em `tickets-fila-sla`:** os alertas de SLA rodam ANTES das
 fases de e-mail, e cedem a vez em metade do orçamento. O motivo é concreto: o
@@ -293,6 +293,32 @@ serve só a disponibilidade e controle de horas trabalhadas.
 Cuidado ao ler `approval-deadline.ts`: "48 horas úteis" numa janela de 10h/dia
 são 4,8 DIAS de expediente, não dois. Foi para não herdar essa ambiguidade que
 a fila da 2C conta em dias úteis.
+
+### Encerramento do chamado (2D)
+
+Tarefa concluída não encerra o chamado. Com todas as tarefas em `DONE` e o
+parecer (`Task.completionReport`), o chamado vai a `RESOLVED` ("Aguardando
+confirmação") e abre um `TicketClosureCycle`. O solicitante confirma
+(`CLOSED`, `REQUESTER_ACCEPTED`) ou contesta: o MESMO protocolo reabre como
+`URGENT`, com a prioridade anterior e o prazo de 24h úteis gravados no ciclo.
+O gestor confirma a reabertura ou encerra com justificativa. Sem resposta em
+48h úteis, o `tickets-fila-sla` encerra (`NO_REQUESTER_RESPONSE`).
+
+- Um ciclo por rodada, com índice único parcial (um só `AWAITING_REQUESTER`
+ por chamado). Nenhuma flag irreversível no `Ticket`, e o histórico das rodadas
+ fica nos ciclos e em `CommercialFlowEvent`.
+- Prazos no calendário da empresa (`businessDeadline`, 1 dia útil = 24h). O
+ prazo de 48h só começa na entrega do e-mail (`deliveredAt`); sem entrega,
+ não há encerramento automático.
+- Tokens de confirmação e de avaliação: só o hash é gravado, vinculado a
+ ciclo, com uso único e expiração. O token é emitido no envio, e cada tentativa
+ gira o hash.
+- E-mails `ticket.closure_confirmation_requested` e `ticket.completed` são
+ `NO_CC` e `BUSINESS_HOURS_ONLY` (fila `EmailDeliveryQueue`). O aviso interno
+ `ticket.contested` é `SAFE_CC`, sem token.
+- Código: `src/lib/tickets/closure*.ts`, rotas públicas `api/chamados/
+ encerramento|avaliacao`, decisão do gestor em
+ `api/painel/tickets/[id]/encerramento`.
 
 O agendamento é externo (workflows do n8n em `docs/n8n/workflows/`). Publicação
 em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em

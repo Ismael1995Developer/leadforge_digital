@@ -57,9 +57,36 @@ export const reportSectionSchema = z.enum([
 
 export const exportFormatSchema = z.enum(["csv", "xlsx"]).default("csv");
 
-export const monthlyDraftSettingSchema = z.object({
-  enabled: z.boolean(),
-});
+/** Centavos por hora; null limpa o valor (volta a "não configurado"). */
+const defaultRateCents = z
+  .number()
+  .int("Use centavos inteiros")
+  .min(0, "O valor/hora não pode ser negativo")
+  .max(100_000_000, "Valor/hora acima do limite suportado")
+  .nullable();
+
+/**
+ * Configuração do fechamento por horas do espaço. Campo ausente = não mexe.
+ * `.strict()`: tenant e espaço vêm da sessão (requireFinance), nunca do body.
+ */
+export const hourlyBillingSettingsSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    projectHourlyRateCents: defaultRateCents.optional(),
+    ticketHourlyRateCents: defaultRateCents.optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.enabled !== undefined ||
+      v.projectHourlyRateCents !== undefined ||
+      v.ticketHourlyRateCents !== undefined,
+    { message: "Nada para alterar." },
+  );
+
+export type HourlyBillingSettingsInput = z.infer<
+  typeof hourlyBillingSettingsSchema
+>;
 
 export const projectBillingListSchema = z.object({ clientId: id });
 

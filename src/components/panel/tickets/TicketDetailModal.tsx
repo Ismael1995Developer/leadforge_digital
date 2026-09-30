@@ -35,6 +35,7 @@ import { TicketAttachments } from "./TicketAttachments";
 import { OpeningEmailStatus } from "./OpeningEmailStatus";
 import { QueueBlock } from "./QueueBlock";
 import { TicketPriorityReclass } from "./TicketPriorityReclass";
+import { ClosureBlock } from "./ClosureBlock";
 
 /** onClose inerte enquanto um modal filho está aberto por cima. */
 const ignoreClose = () => {};
@@ -148,6 +149,21 @@ export function TicketDetailModal({
   ]
     .filter(Boolean)
     .join(" — ");
+
+  /** Depois de uma decisão de encerramento: o status do select precisa
+   *  acompanhar o servidor, senão "Salvar" reenviaria o status antigo. */
+  async function reloadAfterClosure() {
+    const full = await fetch(`/api/painel/tickets/${ticket.id}`);
+    if (full.ok) {
+      const json = await full.json();
+      if (json.ticket) {
+        setDetail(json.ticket);
+        setLiveTicket(json.ticket);
+        setStatus(json.ticket.status);
+      }
+    }
+    onChanged();
+  }
 
   async function save() {
     setSaving(true);
@@ -307,6 +323,16 @@ export function TicketDetailModal({
             />
           )}
 
+          {detail && (
+            <ClosureBlock
+              ticketId={ticket.id}
+              status={detail.status}
+              cycles={detail.closureCycles ?? []}
+              isAdmin={isAdmin}
+              onDecided={reloadAfterClosure}
+            />
+          )}
+
           {/* Dados do solicitante */}
           <div className="grid gap-2 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
             {detail?.client && (
@@ -404,9 +430,9 @@ export function TicketDetailModal({
                   </button>
                 )}
                 <p className="text-xs text-navy-100/40">
-                  O chamado só fica resolvido quando todas as tarefas estiverem
-                  concluídas. O solicitante recebe o parecer por e-mail nesse
-                  momento.
+                  Com todas as tarefas concluídas, o solicitante recebe o
+                  parecer e confirma a conclusão ou pede correção. Tarefa
+                  concluída não encerra o chamado.
                 </p>
               </div>
             ) : (
@@ -464,8 +490,12 @@ export function TicketDetailModal({
                 value={status}
                 onChange={(e) => setStatus(e.target.value as TicketStatus)}
               >
-                {TICKET_STATUSES.map((s) => (
-                  <option key={s} value={s}>
+                {/* CLOSED só pelo fluxo de encerramento: aparece apenas
+                    como valor atual, nunca como escolha. */}
+                {TICKET_STATUSES.filter(
+                  (s) => s !== "CLOSED" || status === "CLOSED",
+                ).map((s) => (
+                  <option key={s} value={s} disabled={s === "CLOSED"}>
                     {TICKET_STATUS_LABELS[s]}
                   </option>
                 ))}

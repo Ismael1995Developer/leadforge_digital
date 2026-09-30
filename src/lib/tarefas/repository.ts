@@ -91,8 +91,15 @@ type TaskWithClient = Task & {
 };
 
 export function toTaskDTO(t: TaskWithClient): TaskDTO {
+  const {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    additionalBillingAuthorizedAt,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    additionalBillingAuthorizedById,
+    ...rest
+  } = t;
   return {
-    ...t,
+    ...rest,
     checklist: Array.isArray(t.checklist)
       ? (t.checklist as unknown as ChecklistItem[])
       : [],

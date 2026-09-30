@@ -90,6 +90,14 @@ export function InvoiceForm({
   onCancel: () => void;
 }) {
   const isEdit = Boolean(initial);
+  // Fatura de fechamento por horas: valor/tipo/cliente/recorrência são o
+  // snapshot do fechamento. Os campos saem da tela (os valores originais
+  // seguem no formulário) e o servidor recusa mudança de qualquer forma.
+  const lockedByRun = Boolean(initial?.billingRunId);
+  const statusOptions =
+    lockedByRun && initial?.status !== "CANCELLED"
+      ? INVOICE_STATUSES.filter((s) => s !== "CANCELLED")
+      : INVOICE_STATUSES;
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
 
@@ -174,25 +182,47 @@ export function InvoiceForm({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="type">
-            Tipo
-          </label>
-          <select id="type" className={inputCls} {...register("type")}>
-            {INVOICE_TYPES.map((t) => (
-              <option key={t} value={t} className="bg-navy-950">
-                {INVOICE_TYPE_LABELS[t]}
-              </option>
-            ))}
-          </select>
+      {lockedByRun && initial && (
+        <div className="rounded-lg border border-cyan-400/20 bg-cyan-500/5 p-3 text-xs text-cyan-100/80">
+          <p className="font-medium text-cyan-200">
+            Gerada por fechamento por horas
+          </p>
+          <p className="mt-1">
+            {INVOICE_TYPE_LABELS[initial.type]} de R${" "}
+            {formatCurrencyValue(initial.amount)}
+            {initial.clientName ? ` — ${initial.clientName}` : ""}. Valor, tipo,
+            cliente e recorrência vêm do fechamento congelado e não são
+            editáveis aqui. Para desfazer, use “Estornar” em Faturamento por
+            horas.
+          </p>
         </div>
+      )}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {!lockedByRun && (
+          <div>
+            <label className={labelCls} htmlFor="type">
+              Tipo
+            </label>
+            <select id="type" className={inputCls} {...register("type")}>
+              {INVOICE_TYPES.map((t) => (
+                <option key={t} value={t} className="bg-navy-950">
+                  {INVOICE_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div>
           <label className={labelCls} htmlFor="status">
             Status
           </label>
-          <select id="status" className={inputCls} {...register("status")}>
-            {INVOICE_STATUSES.map((s) => (
+          <select
+            id="status"
+            className={inputCls}
+            disabled={lockedByRun && initial?.status === "CANCELLED"}
+            {...register("status")}
+          >
+            {statusOptions.map((s) => (
               <option key={s} value={s} className="bg-navy-950">
                 {INVOICE_STATUS_LABELS[s]}
               </option>
@@ -219,13 +249,15 @@ export function InvoiceForm({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <CurrencyField
-          control={control}
-          name="amount"
-          label="Valor (R$)"
-          required
-          error={errors.amount?.message}
-        />
+        {!lockedByRun && (
+          <CurrencyField
+            control={control}
+            name="amount"
+            label="Valor (R$)"
+            required
+            error={errors.amount?.message}
+          />
+        )}
         <div>
           <label className={labelCls} htmlFor="dueDate">
             Vencimento *
@@ -244,7 +276,7 @@ export function InvoiceForm({
         </div>
       </div>
 
-      {showClientField && (
+      {showClientField && !lockedByRun && (
         <div>
           <label className={labelCls} htmlFor="clientId">
             Cliente
@@ -296,14 +328,16 @@ export function InvoiceForm({
         </select>
       </div>
 
-      <label className="flex items-center gap-2 text-sm text-navy-100/70">
-        <input
-          type="checkbox"
-          className="h-4 w-4 accent-orange-500"
-          {...register("recurring")}
-        />
-        Cobrança recorrente
-      </label>
+      {!lockedByRun && (
+        <label className="flex items-center gap-2 text-sm text-navy-100/70">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-orange-500"
+            {...register("recurring")}
+          />
+          Cobrança recorrente
+        </label>
+      )}
 
       {showPostponeOptions && (
         <div className="rounded-lg border border-orange-400/20 bg-orange-500/5 p-3">

@@ -38,6 +38,12 @@ export const AUDIT_TYPES = [
   "TICKET_TRIAGED",
   "TICKET_APPROVED",
   "TICKET_REJECTED",
+  // Fechamento por horas (lib/faturamento-horas)
+  "BILLING_RUN_CREATED",
+  "BILLING_RUN_RECALCULATED",
+  "BILLING_RUN_FINALIZED",
+  "BILLING_RUN_CANCELLED",
+  "BILLING_RUN_INVOICED",
   // Relatórios e configuração
   "REPORT_SENT",
   "REPORT_EXPORTED",
@@ -57,6 +63,7 @@ export const AUDIT_MODULES = [
   "tarefas",
   "planejamentos",
   "tickets",
+  "financeiro",
   "relatorios",
   "configuracoes",
   "acessos",
@@ -87,6 +94,11 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   TICKET_TRIAGED: "Chamado triado",
   TICKET_APPROVED: "Chamado aprovado",
   TICKET_REJECTED: "Chamado rejeitado",
+  BILLING_RUN_CREATED: "Fechamento por horas gerado",
+  BILLING_RUN_RECALCULATED: "Fechamento por horas recalculado",
+  BILLING_RUN_FINALIZED: "Fechamento por horas finalizado",
+  BILLING_RUN_CANCELLED: "Fechamento por horas cancelado",
+  BILLING_RUN_INVOICED: "Cobrança gerada a partir do fechamento",
   REPORT_SENT: "Relatório enviado",
   REPORT_EXPORTED: "Relatório exportado",
   SETTINGS_CHANGED: "Configuração alterada",
@@ -113,6 +125,7 @@ export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
     "estimatedMinutes",
     "projectPlanStageId",
     "requiredForStageCompletion",
+    "additionalBillingAuthorized",
   ],
   ProjectPlan: [
     "name",
@@ -121,6 +134,7 @@ export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
     "startDate",
     "endDate",
     "plannedEstimatedMinutes",
+    "billingModel",
   ],
   Ticket: [
     "status",
@@ -136,6 +150,14 @@ export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
     "taskEstimateMaxMinutes",
     "betaReserveDefaultMinutes",
     "warrantyDefaultDays",
+    "hourlyBillingMonthlyDraft",
+  ],
+  BillingRun: [
+    "status",
+    "totalAmountCents",
+    "invoiceId",
+    "invoiceStatus",
+    "cancelReason",
   ],
 };
 

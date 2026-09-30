@@ -21,6 +21,10 @@ export type { FinanceScope } from "./types";
 import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
 import { systemFinanceTenantId } from "./tenant";
 import { applySensitiveScope, isSensitiveInvoice } from "./sensitive";
+import {
+  assertBillingRunInvoiceEditable,
+  assertBillingRunInvoiceRemovable,
+} from "./billing-run-invoice";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
 import { logError, logWarn } from "@/lib/observability/logger";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
@@ -185,6 +189,7 @@ export async function createInvoice(
         | "userSpaceRoleId"
         | "contractId"
         | "isInitialCharge"
+        | "billingRunId"
       >
     >,
   userId?: string,
@@ -272,6 +277,7 @@ export async function updateInvoice(
   // salário conhecendo o id vira "não encontrado", não uma edição silenciosa.
   const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
+  assertBillingRunInvoiceEditable(existing, input);
   const i = await prisma.invoice.update({
     where: { id },
     data: toPrismaData(input) as Prisma.InvoiceUncheckedUpdateInput,
@@ -417,6 +423,9 @@ export async function postponeInvoice(
 ): Promise<InvoiceDTO> {
   const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
+  // Adiar volta a fatura para PENDING — numa de fechamento cancelada, isso
+  // a reativaria.
+  assertBillingRunInvoiceEditable(existing, { status: "PENDING" });
   const i = await prisma.invoice.update({
     where: { id },
     data: {
@@ -440,6 +449,7 @@ export async function softDeleteInvoice(
 ): Promise<void> {
   const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
+  assertBillingRunInvoiceRemovable(existing);
   await prisma.invoice.update({
     where: { id },
     data: { deletedAt: new Date() },

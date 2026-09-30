@@ -543,38 +543,39 @@ model Client {
   updatedAt             DateTime          @updatedAt
   deletedAt             DateTime? // soft delete (nunca apagar histórico)
 
-  tasks                 Task[]
-  deals                 Deal[]
-  meetings              Meeting[]
-  crmContacts           CrmContact[]
-  proposals             Proposal[]
-  invoices              Invoice[]
-  tools                 Tool[]
-  accesses              ClientAccess[]
-  projects              Project[]
-  projectDocuments      ProjectDocument[]
-  adCampaigns           AdCampaign[]
-  adBudgets             AdBudget[]
-  adGoals               AdGoals?
-  onboardingSubmissions OnboardingSubmission[]
-  contentPosts          ContentPost[]
-  contracts             Contract[]
-  integrations          ClientIntegration[]
-  contractedServices    ContractedService[]
-  featureEntitlements   ClientFeatureEntitlement[]
-  editorialPlans        EditorialPlan[]
-  editorialPlanItems    EditorialPlanItem[]        @relation("EditorialPlanItemClient")
-  clientDocuments       ClientDocument[]
-  billableRates         BillableRate[]
-  brand                 ClientBrand?
-  tickets               Ticket[]
-  emailCopyRecipients   EmailCopyRecipient[]
+  tasks                     Task[]
+  deals                     Deal[]
+  meetings                  Meeting[]
+  crmContacts               CrmContact[]
+  proposals                 Proposal[]
+  invoices                  Invoice[]
+  tools                     Tool[]
+  accesses                  ClientAccess[]
+  projects                  Project[]
+  projectDocuments          ProjectDocument[]
+  adCampaigns               AdCampaign[]
+  adBudgets                 AdBudget[]
+  adGoals                   AdGoals?
+  onboardingSubmissions     OnboardingSubmission[]
+  contentPosts              ContentPost[]
+  contracts                 Contract[]
+  integrations              ClientIntegration[]
+  contractedServices        ContractedService[]
+  featureEntitlements       ClientFeatureEntitlement[]
+  editorialPlans            EditorialPlan[]
+  editorialPlanItems        EditorialPlanItem[]              @relation("EditorialPlanItemClient")
+  clientDocuments           ClientDocument[]
+  billableRates             BillableRate[]
+  brand                     ClientBrand?
+  tickets                   Ticket[]
+  emailCopyRecipients       EmailCopyRecipient[]
   /// Destinatário principal por finalidade (Central Etapa 12) — distinto de CC.
   functionalEmailRecipients ClientFunctionalEmailRecipient[]
   /// Projetos (ProjectPlan) deste cliente — opcional, Rodada 3. Distinto de
   /// `projects` acima (`Project`, Kanban de engenharia do espaço solar —
   /// outro domínio, sem relação nenhuma com ProjectPlan).
-  projectPlans          ProjectPlan[]
+  projectPlans              ProjectPlan[]
+  billingRuns               BillingRun[]
 
   @@index([tenantId, space, status])
 }
@@ -799,74 +800,74 @@ enum SocialPublicationEventType {
 // ---------- TAREFAS / KANBAN (LeadForge OS — Fase 1) ----------
 // Núcleo do "sair do ClickUp": quadro Kanban + próxima ação obrigatória.
 model Task {
-  id                         String             @id @default(cuid())
-  tenantId                   String             @default("leadforge")
-  space                      String             @default("marketing") // espaço de trabalho: marketing | solar
-  title                      String
-  description                String?
-  clientId                   String?
-  status                     TaskStatus         @default(BACKLOG)
-  priority                   Priority           @default(MEDIUM)
-  dueDate                    DateTime?
-  nextAction                 String? // "próxima ação obrigatória"
-  nextActionAt               DateTime?
-  checklist                  Json? // [{ text, done, completedById?, completedByName?, completedAt? }]
-  tags                       String[]           @default([]) // etiquetas livres (busca/filtro na Kanban)
-  estimatedMinutes           Int? // tempo estimado em minutos
-  trackedSeconds             Int                @default(0) // tempo executado acumulado em segundos
-  position                   Int                @default(0) // ordem dentro da coluna (drag-and-drop)
-  assigneeId                 String? // colaborador responsável pela tarefa (vínculo de usuário)
+  id                              String             @id @default(cuid())
+  tenantId                        String             @default("leadforge")
+  space                           String             @default("marketing") // espaço de trabalho: marketing | solar
+  title                           String
+  description                     String?
+  clientId                        String?
+  status                          TaskStatus         @default(BACKLOG)
+  priority                        Priority           @default(MEDIUM)
+  dueDate                         DateTime?
+  nextAction                      String? // "próxima ação obrigatória"
+  nextActionAt                    DateTime?
+  checklist                       Json? // [{ text, done, completedById?, completedByName?, completedAt? }]
+  tags                            String[]           @default([]) // etiquetas livres (busca/filtro na Kanban)
+  estimatedMinutes                Int? // tempo estimado em minutos
+  trackedSeconds                  Int                @default(0) // tempo executado acumulado em segundos
+  position                        Int                @default(0) // ordem dentro da coluna (drag-and-drop)
+  assigneeId                      String? // colaborador responsável pela tarefa (vínculo de usuário)
   // Quando a tarefa entrou num status "concluído" do espaço (Kanban) —
   // permite ocultar concluídas antigas (+30 dias) sem apagar nada; limpo se
   // ela voltar para um status ativo. Registros concluídos ANTES desta coluna
   // existir não têm valor aqui — a UI cai para `updatedAt` nesse caso.
-  completedAt                DateTime?
+  completedAt                     DateTime?
   // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
-  teamRoleId                 String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
-  dependsOnId                String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
-  slaHours                   Int? // prazo informativo de atendimento
-  approvalType               ApprovalType       @default(NONE)
-  contractId                 String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
+  teamRoleId                      String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
+  dependsOnId                     String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável
+  slaHours                        Int? // prazo informativo de atendimento
+  approvalType                    ApprovalType       @default(NONE)
+  contractId                      String? // origem: gerada pela ativação automática ao assinar este contrato (soft-FK, também usado pra idempotência)
   // Origem alternativa (2026-07-23): serviço avulso (proposta SEM recorrência)
   // liberado ao pagar a cobrança de 24h — não gera contrato, então a ativação
   // é chaveada por esta proposta (soft-FK + idempotência), igual ao contractId.
-  proposalId                 String?
+  proposalId                      String?
   // Negócio do CRM ao qual esta atividade pertence (CRM Fase 1 — aba
   // "Tarefas" do detalhe do negócio). Soft-FK, mesmo padrão de
   // proposalId/contractId — uma task de follow-up comercial não precisa
   // travar exclusão do Deal nem o inverso.
-  dealId                     String?
+  dealId                          String?
   // Chamado (Ticket) que gerou esta task — soft-FK, mesmo padrão de
   // contractId/proposalId/dealId. N:1: um chamado pode ter várias Tasks
   // (trabalho adicional). `Ticket.taskId` aponta para a Task "principal"
   // (a 1ª); o fechamento do chamado exige que TODAS as Tasks com este
   // ticketId estejam concluídas/canceladas.
-  ticketId                   String?
+  ticketId                        String?
   // ---- CRM Fase 4: tipo de atividade, follow-up e recorrência (§9-10) ----
-  type                       TaskType           @default(TASK)
+  type                            TaskType           @default(TASK)
   // Contato do CRM envolvido (ex.: quem vai ser ligado/visitado). Soft-FK,
   // mesmo padrão de dealId — uma task não trava exclusão de contato.
-  contactId                  String?
+  contactId                       String?
   // Resultado/observação de fechamento livre (qualquer tipo de atividade).
-  outcome                    String?
+  outcome                         String?
   // Parecer da execução ao concluir Task vinculada a Ticket — texto enviado
   // ao solicitante quando o CHAMADO é resolvido (`ticket.execution_completed`),
   // não a cada Task. Distinto de `outcome` (CRM) e de `stageOutcome` (QA/Beta).
   // Imutável após DONE (MyFamily).
-  completionReport           String?
+  completionReport                String?
   /// Caminho crítico do planejamento técnico — flag simples (sem motor CPM).
-  isCritical                 Boolean            @default(false)
+  isCritical                      Boolean            @default(false)
   // Resultado estruturado — só relevante quando type = FOLLOW_UP (funil de
   // motivos, ver TarefasTab "concluir follow-up"). Enum próprio: os valores
   // do briefing (§10) são vocabulário fixo do funil comercial, não um
   // catálogo configurável como Tag/Objeção/MotivoDePerda.
-  followUpResult             FollowUpResult?
+  followUpResult                  FollowUpResult?
   // Recorrência da atividade — enum PRÓPRIO (não o `Recurrence` de
   // faturamento): follow-up comercial pede cadência diária/semanal, que o
   // motor de meses (addMonths/monthsForCadence) não expressa. Ao concluir
   // uma task com `recurrence` setado, uma próxima ocorrência é gerada
   // automaticamente (mesmo padrão de spawnNextOccurrence do Financeiro).
-  recurrence                 TaskRecurrence?
+  recurrence                      TaskRecurrence?
   // Âncora IMUTÁVEL da recorrência (Fase 9 — rotinas operacionais):
   // dia-da-semana + horário (DAILY/WEEKLY/BIWEEKLY) e dia-do-mês + horário
   // (MONTHLY) são todos derivados deste único campo, nunca recalculados a
@@ -876,21 +877,21 @@ model Task {
   // Setado quando a recorrência é criada/reconfigurada (dueDate vigente
   // nesse momento) e copiado sem alteração pra cada ocorrência seguinte —
   // nunca aceito direto do client (ver addTaskRecurrence/spawnNextTaskOccurrence).
-  recurrenceBaseDate         DateTime?
+  recurrenceBaseDate              DateTime?
   // Lembrete antecipado (minutos antes de `dueDate`) — consumido pelo radar
   // do "Meu Dia" (lib/dashboard/radar.ts), não é notificação push.
-  remindBeforeMinutes        Int?
+  remindBeforeMinutes             Int?
   // ---- Fase 8.4: Tarefa como unidade operacional ----
   // Classificação do TIPO DE TRABALHO (vocabulário fixo, igual TaskType/
   // Priority) — distinto de `type` (natureza da atividade: ligação, reunião,
   // follow-up...) e de `departamento` (QUEM/qual time — reaproveita
   // UserSpaceRole.departamentos, não é enum Prisma porque aquele catálogo já
   // vive como string[] configurável em lib/vinculos/types.ts).
-  category                   TaskCategory?
+  category                        TaskCategory?
   // Valor controlado pelo catálogo DEPARTAMENTOS (lib/vinculos/types.ts —
   // mesmo usado em UserSpaceRole.departamentos) — String simples porque o
   // catálogo de origem também é string[], não enum Prisma; validado no Zod.
-  departamento               String?
+  departamento                    String?
   // Agrupamento leve por projeto — NÃO é FK para o model `Project` (esse é
   // outro domínio: Kanban de engenharia elétrica do espaço solar, com
   // flow/stage/serviceType próprios, usado SÓ quando showProjects=true).
@@ -899,14 +900,14 @@ model Task {
   // necessidade de agrupamento/rótulo. String simples é a menor representação
   // segura: se um dia existir uma entidade Project genérica pra esses
   // espaços, os valores distintos aqui viram o backfill natural.
-  projectName                String?
+  projectName                     String?
   // Plano de projeto gerado a partir de uma Reunião (Evolução Reuniões
   // MyFamily) — soft-FK pro novo model `ProjectPlan` abaixo, mesmo padrão de
   // contractId/proposalId/dealId (sem @relation Prisma, não único: N
   // tarefas por plano). Quando presente, `projectName` também é preenchido
   // com `ProjectPlan.name` pra manter o agrupamento visível nos lugares que
   // já leem `projectName` (card do Kanban, filtros), sem exigir UI nova.
-  projectPlanId              String?
+  projectPlanId                   String?
   // Etapa do projeto a que esta tarefa PLANEJADA pertence (Fase C) — soft-FK,
   // mesma convenção de `projectPlanId` logo acima. É o que permite somar
   // estimado × executado POR ETAPA sem guardar total redundante em lugar
@@ -914,12 +915,12 @@ model Task {
   // que não é de projeto. NUNCA preenchido para a Task de um chamado: Ticket
   // relacionado não vira tarefa planejada (ver docs — o progresso do projeto
   // não pode mudar porque alguém abriu um chamado).
-  projectPlanStageId         String?
+  projectPlanStageId              String?
   // Fase C2.2: tarefa PLANEJADA que bloqueia a conclusão da etapa. Default
   // false de propósito — tarefa antiga nunca passa a travar etapa sozinha;
   // quem marca true é o template e a criação explícita na etapa. Tarefa de
   // chamado nunca bloqueia (o gate exige ticketId nulo).
-  requiredForStageCompletion Boolean            @default(false)
+  requiredForStageCompletion      Boolean            @default(false)
   // Veredito estruturado da fase (Rodada 3) — INDEPENDENTE de `status`.
   // Task QA com status=DONE e stageOutcome=REJECTED é um estado válido e
   // esperado: o TRABALHO de testar terminou, o TESTE reprovou. Nunca
@@ -933,7 +934,7 @@ model Task {
   // (createTask/updateTask), nunca só na UI. Ao reclassificar a Task para
   // outra etapa (`classifyProjectTask`), este campo é zerado — nunca
   // carrega "QA aprovado" pra dentro do Beta.
-  stageOutcome               TaskStageOutcome?
+  stageOutcome                    TaskStageOutcome?
   // Reteste explícito (Rodada 4): esta Task é a nova tentativa do MESMO
   // critério de QA/Beta que `retestOfTaskId` representava. Soft-FK (sem
   // @relation), mesmo padrão de `projectPlanId`/`ticketId`: a tentativa
@@ -941,15 +942,20 @@ model Task {
   // histórica. O gate só considera a PONTA vigente de cada cadeia (ver
   // `stageGateBlockers` em lib/planejamentos/stage-flow.ts); a existência
   // do reteste, sozinha, nunca libera a etapa.
-  retestOfTaskId             String?
+  retestOfTaskId                  String?
   // Complexidade de REFERÊNCIA da tarefa (Fase C2.2): copiada na criação a
   // partir do modelo/complexidade do projeto. `estimatedMinutes` continua
   // sendo a decisão final — este campo só registra de onde veio a sugestão.
-  complexity                 ProjectComplexity?
+  complexity                      ProjectComplexity?
+  // Projeto HYBRID: tarefa autorizada pelo Financeiro como ADICIONAL ao
+  // escopo fechado — só as horas dela entram no fechamento por horas.
+  // Ignorado nas demais modalidades. Null = não autorizada.
+  additionalBillingAuthorizedAt   DateTime?
+  additionalBillingAuthorizedById String?
   // Reunião de origem desta tarefa ("Gerar ações da reunião" — Evolução
   // MyFamily), soft-FK igual às demais origens automáticas acima. Não
   // único: uma reunião pode gerar N tarefas (itens "own"/"group").
-  meetingId                  String?
+  meetingId                       String?
   // PR12 — classificação explícita de PARA QUEM/QUAL CONTEXTO é o trabalho
   // (distinta de `category`, que responde "que TIPO de trabalho"):
   // INTERNAL (sem cliente), COMMERCIAL (pré-venda, ligado a um Deal/Proposal
@@ -960,16 +966,16 @@ model Task {
   // editável. Uma Task com `contractId` é SEMPRE tratada como
   // CLIENT_OPERATIONAL no código (server-side), independente do valor
   // aqui — nunca confiar neste campo sozinho pra Tasks de contrato.
-  workContext                TaskWorkContext?
+  workContext                     TaskWorkContext?
   // Quando a tarefa efetivamente entrou em andamento pela 1ª vez (saiu do
   // status inicial do Kanban do espaço) — nunca sobrescrito depois (mesmo
   // padrão de won't-overwrite do checklist.completedAt). null = nunca saiu
   // do status inicial.
-  startedAt                  DateTime?
-  createdById                String?
-  createdAt                  DateTime           @default(now())
-  updatedAt                  DateTime           @updatedAt
-  deletedAt                  DateTime?
+  startedAt                       DateTime?
+  createdById                     String?
+  createdAt                       DateTime           @default(now())
+  updatedAt                       DateTime           @updatedAt
+  deletedAt                       DateTime?
 
   client        Client?            @relation(fields: [clientId], references: [id])
   assignee      User?              @relation("TaskAssignee", fields: [assigneeId], references: [id])
@@ -1286,6 +1292,125 @@ model BillableRate {
   @@index([tenantId, space, scope, contractId, effectiveFrom])
   @@index([tenantId, space, scope, clientId, effectiveFrom])
   @@index([tenantId, space, scope, userId, effectiveFrom])
+}
+
+// ---------- FECHAMENTO POR HORAS (lib/faturamento-horas) ----------
+// Transforma trabalho REALIZADO (TaskTimeEntry) e taxas fixas do projeto em
+// uma apuração por Client e período. Nunca usa estimativa como hora faturada.
+// Calcular (BillingRun) é separado de emitir (Invoice): a fatura só nasce por
+// ação explícita sobre um fechamento FINALIZED.
+
+enum BillingRunStatus {
+  DRAFT // apuração editável: pode ser recalculada
+  FINALIZED // snapshot congelado: linhas, taxas e total não mudam mais
+  INVOICED // virou Invoice (Invoice.billingRunId)
+  CANCELLED // descartado; as fontes voltam a ficar disponíveis
+}
+
+enum BillingRunOrigin {
+  MANUAL // botão "Gerar fechamento"
+  MONTHLY_AUTO // cron mensal (PricingSettings.hourlyBillingMonthlyDraft)
+}
+
+enum BillingLineSource {
+  PROJECT_TIME // TaskTimeEntry de Task de projeto (sourceId = TaskTimeEntry.id)
+  TICKET_TIME // TaskTimeEntry de Task de chamado (sourceId = TaskTimeEntry.id)
+  BETA_MONITORING_FEE // taxa fixa de monitoramento Beta (sourceId = ProjectPlan.id)
+  EXTENDED_WARRANTY_FEE // taxa fixa de garantia estendida (sourceId = ProjectPlan.id)
+}
+
+model BillingRun {
+  id       String @id @default(cuid())
+  tenantId String
+  space    String
+  clientId String
+
+  /// Período em datas LOCAIS (YYYY-MM-DD, inclusivas) no fuso abaixo, e os
+  /// instantes equivalentes [periodStart, periodEnd) usados na consulta.
+  periodStartDate String
+  periodEndDate   String
+  timezone        String
+  periodStart     DateTime
+  periodEnd       DateTime
+
+  status BillingRunStatus @default(DRAFT)
+  origin BillingRunOrigin @default(MANUAL)
+
+  /// Totais do snapshot — recalculados só enquanto DRAFT. Centavos/segundos.
+  projectSeconds       Int @default(0)
+  ticketSeconds        Int @default(0)
+  nonBillableSeconds   Int @default(0)
+  projectAmountCents   Int @default(0)
+  ticketAmountCents    Int @default(0)
+  fixedFeesAmountCents Int @default(0)
+  totalAmountCents     Int @default(0)
+
+  /// Fatura gerada a partir deste fechamento (soft FK). `Invoice.billingRunId`
+  /// `@unique` é quem garante 1 fatura por fechamento.
+  invoiceId String? @unique
+
+  createdById   String?
+  finalizedAt   DateTime?
+  finalizedById String?
+  invoicedAt    DateTime?
+  invoicedById  String?
+  cancelledAt   DateTime?
+  cancelledById String?
+  cancelReason  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Restrict: Client nunca é hard-deletado; fechamento é histórico financeiro.
+  client Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  lines  BillingLine[]
+
+  @@index([tenantId, space, clientId, periodStart])
+  @@index([tenantId, space, status])
+}
+
+model BillingLine {
+  id           String            @id @default(cuid())
+  billingRunId String
+  tenantId     String
+  space        String
+  clientId     String
+  sourceType   BillingLineSource
+  sourceId     String
+
+  // Contexto desnormalizado para detalhe e relatório (soft FKs).
+  projectPlanId String?
+  ticketId      String?
+  taskId        String?
+  performedById String?
+  description   String
+
+  /// Tempo classificado da entrada (hora normal + extra). Null em taxa fixa.
+  workedSeconds     Int?
+  /// Taxa CONGELADA no momento da apuração. Null em taxa fixa.
+  hourlyRateCents   Int?
+  /// De onde veio a taxa: TICKET_TRIAGE, TASK, CONTRACT, CLIENT, USER_SPACE,
+  /// SPACE ou FIXED_FEE.
+  rateSource        String
+  quantity          Int      @default(1)
+  amountCents       Int
+  billable          Boolean
+  /// Motivo quando não faturável (ex.: NON_BILLABLE_WARRANTY).
+  nonBillableReason String?
+  sourceOccurredAt  DateTime
+
+  /// Preenchido quando o fechamento é CANCELADO: a linha fica como histórico
+  /// e a fonte volta a poder ser faturada. O índice único parcial
+  /// (tenantId, sourceType, sourceId) WHERE releasedAt IS NULL — só na
+  /// migration — impede a mesma fonte em dois fechamentos ativos, inclusive
+  /// sob concorrência.
+  releasedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  billingRun BillingRun @relation(fields: [billingRunId], references: [id], onDelete: Restrict)
+
+  @@index([billingRunId])
+  @@index([tenantId, sourceType, sourceId])
+  @@index([tenantId, space, clientId, sourceOccurredAt])
 }
 
 // Status do Kanban. As colunas exibidas por espaço são definidas em
@@ -2686,6 +2811,10 @@ model Invoice {
   userSpaceRoleId    String? // origem: vínculo (salário CLT/Terceiro ou distribuição de lucro Sócio) — soft FK, sem @relation
   contractId         String? // origem: Contrato (setup/mensalidade na criação, renovação depois) — soft FK, sem @relation
   lineType           InvoiceLineType? // classificação comercial da linha (Fase 9 — §16); null = genérica (ferramenta, folha, distribuição de lucro)
+  // Origem: fechamento por horas FINALIZED que gerou esta fatura (soft FK,
+  // sem @relation). `@unique` é a trava de idempotência: um fechamento vira
+  // no máximo uma fatura, mesmo com duplo clique ou duas abas.
+  billingRunId       String?             @unique
   // Fase 9-PR2 (Client Activation/Conversion): true SOMENTE nas linhas que
   // compõem a obrigação inicial da venda — setada apenas na criação, pelas
   // duas chamadas de createInvoice dentro de syncProposalInvoiceUnlocked
@@ -3663,7 +3792,7 @@ model EmailCopyRecipient {
   updatedAt DateTime @updatedAt
 
   events EmailCopyRecipientEvent[]
-  client Client? @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client Client?                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, space, clientId])
   @@index([tenantId, space, email])
@@ -4468,37 +4597,45 @@ model ProjectPlan {
 
   // ---- Definição do projeto (BACKLOG) — aditivo, nullable p/ legacy ----
   /// Problema / dor que o projeto resolve. Distinto de `objective` (meta).
-  problemStatement   String?
+  problemStatement       String?
   /// Descrição ampliada do projeto (além do objective curto).
-  description        String?
+  description            String?
   /// Escopo incluído (o que será entregue).
-  scopeIn            String?
+  scopeIn                String?
   /// Fora do escopo (o que NÃO será entregue).
-  scopeOut           String?
+  scopeOut               String?
   /// Estratégia de execução (como vamos fazer).
-  executionStrategy  String?
+  executionStrategy      String?
   /// Estimativa inicial em minutos (levantamento) — distinta das horas das
   /// Tasks do PLANNING e de `plannedEstimatedMinutes` (horas da etapa PLANNING).
   initialEstimateMinutes Int?
 
   // ---- Planejamento técnico (PLANNING) ----
   /// Plano de QA (texto de planejamento — NÃO substitui TaskStageOutcome).
-  qaPlan                 String?
+  qaPlan                   String?
   /// Resumo textual do caminho crítico (sem motor CPM).
-  criticalPathSummary    String?
+  criticalPathSummary      String?
   /// Beta = período de monitoramento (dias), NÃO horas de execução.
-  betaActive             Boolean @default(true)
-  betaDays               Int?
+  betaActive               Boolean   @default(true)
+  betaDays                 Int?
   /// Valor fixo de monitoramento Beta, em centavos. Soma na estimativa
   /// faturável; NÃO gera Invoice automático.
-  betaMonitoringFeeCents Int?
+  betaMonitoringFeeCents   Int?
   /// Fim previsto do Beta (calculado ao entrar na etapa BETA).
-  betaEndsAt             DateTime?
+  betaEndsAt               DateTime?
   /// Dias de garantia desejados (antes do freeze). Default operacional = 30.
   /// Ao concluir BETA, `warrantyDaysSnapshot` congela este valor (ou o default).
-  warrantyDays           Int?
+  warrantyDays             Int?
   /// Valor fixo de garantia estendida (além dos 30 dias padrão), centavos.
   extendedWarrantyFeeCents Int?
+
+  /// Modalidade de cobrança — decide se as HORAS do projeto (e as taxas
+  /// fixas de Beta/garantia) entram no fechamento por horas. NULÁVEL de
+  /// propósito: `null` = ninguém decidiu ainda, e nada do projeto é cobrado
+  /// por hora até o Financeiro escolher (projeto legado nunca ganha cobrança
+  /// nova sozinho). Nunca inferida de BillableRate. Horas de chamados
+  /// vinculados seguem a triagem do chamado, não este campo.
+  billingModel ProjectPlanBillingModel?
 
   /// Revisão do planejamento técnico. Sobe em mudança material.
   /// Aprovação do Client só libera DEVELOPMENT se bater com este número.
@@ -4514,14 +4651,14 @@ model ProjectPlan {
   /// Admin libera o projeto no select do portal PÚBLICO de chamados. Default
   /// false: nenhum projeto aparece para fora sem decisão explícita — e mesmo
   /// liberado, só aparece em Beta ou garantia válida.
-  ticketPortalVisible     Boolean            @default(false)
+  ticketPortalVisible Boolean   @default(false)
   /// Referência OPACA exibida no portal no lugar do id interno. Gerada quando
   /// o projeto é liberado pela primeira vez; estável depois.
-  ticketPortalRef         String?            @unique
-  createdById             String?
-  createdAt               DateTime           @default(now())
-  updatedAt               DateTime           @updatedAt
-  deletedAt               DateTime?
+  ticketPortalRef     String?   @unique
+  createdById         String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
 
   stages             ProjectPlanStage[]
   /// N reuniões → 1 projeto. Substitui o `meetingId @unique` de mão única.
@@ -4544,6 +4681,13 @@ model ProjectPlan {
   @@index([tenantId, space])
   @@index([tenantId, space, status])
   @@index([tenantId, space, clientId])
+}
+
+// Como o projeto é cobrado (ver ProjectPlan.billingModel):
+enum ProjectPlanBillingModel {
+  HOURLY // horas faturáveis do projeto entram no fechamento por horas
+  FIXED_PRICE // receita pelo preço fechado (proposta/contrato); horas só em realizado/custo
+  HYBRID // escopo fechado + só tarefas autorizadas como adicionais entram no fechamento
 }
 
 // Fase C2.2 — trilha de transições de etapa do projeto (avanço, retorno com
@@ -4743,19 +4887,19 @@ enum ProjectPlanDependencyType {
 
 /// Risco do planejamento técnico. Append/editável; soft delete.
 model ProjectPlanRisk {
-  id            String               @id @default(cuid())
-  tenantId      String               @default("leadforge")
-  space         String
-  projectPlanId String
-  title         String
-  probability   ProjectPlanRiskLevel
-  impact        ProjectPlanRiskLevel
-  mitigation    String?
+  id              String               @id @default(cuid())
+  tenantId        String               @default("leadforge")
+  space           String
+  projectPlanId   String
+  title           String
+  probability     ProjectPlanRiskLevel
+  impact          ProjectPlanRiskLevel
+  mitigation      String?
   contingencyPlan String?
-  position      Int                  @default(0)
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
-  deletedAt     DateTime?
+  position        Int                  @default(0)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  deletedAt       DateTime?
 
   projectPlan ProjectPlan @relation(fields: [projectPlanId], references: [id], onDelete: Cascade)
 
@@ -4800,7 +4944,7 @@ model ProjectPlanningApproval {
   /// Liberação interna (projeto sem Client) — admin.
   internalRelease Boolean                       @default(false)
 
-  projectPlan ProjectPlan                   @relation(fields: [projectPlanId], references: [id], onDelete: Cascade)
+  projectPlan ProjectPlan                    @relation(fields: [projectPlanId], references: [id], onDelete: Cascade)
   tokens      ProjectPlanningApprovalToken[]
 
   @@index([tenantId, space, projectPlanId])
@@ -5264,6 +5408,11 @@ model PricingSettings {
   /// Janela de garantia após o encerramento do Beta, em dias. Default 30.
   warrantyDefaultDays Int   @default(30)
   warrantyPresetDays  Int[] @default([15, 30, 60, 90])
+
+  /// Fechamento por horas: o cron diário cria, no mês seguinte, um RASCUNHO
+  /// por Client com trabalho faturável do mês anterior. Só rascunho — nunca
+  /// finaliza nem emite fatura. Desligado por padrão.
+  hourlyBillingMonthlyDraft Boolean @default(false)
 
   updatedById String?
   updatedAt   DateTime @updatedAt
@@ -5951,7 +6100,7 @@ enum EmailDeliveryQueueStatus {
 /// Sobrevive a restart. Claim por `claimedAt` (mesmo padrão de
 /// `TicketEmailDelivery`) — nunca só memória de processo.
 model EmailDeliveryQueue {
-  id       String @id @default(cuid())
+  id       String  @id @default(cuid())
   tenantId String
   space    String
   eventKey String

@@ -126,6 +126,15 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
     make check   # prisma generate + prettier + typecheck + lint + testes + build (não commita)
     make ship    # o mesmo; passando tudo, pede a mensagem de commit e envia
 
+    make check-estatico  # só prisma generate + prettier + typecheck + lint (~2-3 min)
+    make check-testes    # só vitest serial (~11 min; exige TEST_DATABASE_URL)
+    make check-build     # só next build (~5 min)
+
+- `check` e `ship` rodam as fases em ordem (estático → testes → build) e param
+  na primeira fase que falhar. As fases isoladas servem para validação
+  intermediária e nunca commitam; não substituem o `make check` completo antes
+  de commit, push ou deploy.
+
 - Use sempre o Makefile para verificar e para subir ao GitHub — uma vez antes
   de commit relevante, push ou deploy, não a cada correção. Frequência,
   repetição e dispensa para mudança só de documentação:

@@ -12,10 +12,12 @@ import type {
   TicketBillingKind,
   TicketProjectLinkState,
   ProjectPlanStageCode,
+  TicketClosureReason,
 } from "@prisma/client";
 import type { TicketQueueBlockDTO } from "./queue-repository";
+import type { TicketClosureCycleDTO } from "./closure-repository";
 
-export type { TicketQueueBlockDTO };
+export type { TicketQueueBlockDTO, TicketClosureCycleDTO };
 
 export type {
   Priority,
@@ -63,8 +65,10 @@ export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
   OPEN: "Aberto",
   IN_PROGRESS: "Em atendimento",
   WAITING: "Aguardando",
-  RESOLVED: "Resolvido",
-  CLOSED: "Fechado",
+  // 2D: RESOLVED é "execução concluída, aguardando o solicitante"; CLOSED só
+  // pelo fluxo de encerramento (aceite, prazo vencido ou decisão do gestor).
+  RESOLVED: "Aguardando confirmação",
+  CLOSED: "Encerrado",
   CANCELLED: "Cancelado",
 };
 
@@ -176,6 +180,11 @@ export interface TicketDTO {
   billingKind: TicketBillingKind;
   /** Marcador de excedente da reserva do Beta — nunca uma cobrança. */
   complementaryHoursRequired: boolean;
+
+  // ---- Encerramento (2D) ----
+  /** Quando o chamado foi fechado (ISO) — só com `status = CLOSED`. */
+  closedAt: string | null;
+  closureReason: TicketClosureReason | null;
 }
 
 /** Resumo leve da Task vinculada — só o que a "Tarefa vinculada" do detalhe
@@ -237,6 +246,8 @@ export interface TicketDetailDTO extends TicketDTO {
    * registrada (chamado anterior a este registro existir).
    */
   openingEmail: TicketOpeningEmailDTO | null;
+  /** Ciclos de encerramento (2D), do mais antigo ao mais recente. */
+  closureCycles: TicketClosureCycleDTO[];
 }
 
 /** Desfecho do e-mail de abertura — sem destinatário, sem erro cru. */

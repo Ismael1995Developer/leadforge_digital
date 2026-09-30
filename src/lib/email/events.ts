@@ -14,8 +14,12 @@ export const EMAIL_EVENT_KEYS = [
   "ticket.opened",
   "ticket.queue_entered",
   "ticket.execution_started",
-  /** Parecer da Task vinculada — não encerra a OS (`ticket.completed`). */
+  /** Parecer da Task vinculada — substituído na 2D pelo pedido de confirmação. */
   "ticket.execution_completed",
+  /** 2D: parecer + botões de aceite/contestação (token) ao solicitante. */
+  "ticket.closure_confirmation_requested",
+  /** 2D: aviso interno de contestação à equipe (sem token). */
+  "ticket.contested",
   "ticket.approval_requested",
   "ticket.approval_requester_copy",
   "ticket.approval_escalated",
@@ -26,8 +30,9 @@ export const EMAIL_EVENT_KEYS = [
   /** Só sino hoje — e-mail fica para decisão futura. */
   "ticket.sla_at_risk",
   "ticket.sla_breached",
-  /** Reservados até 2D / automações novas — sem consumidor. */
+  /** 2D: aviso de encerramento (aceite, prazo vencido ou gestor) + avaliação. */
   "ticket.completed",
+  /** Reservado — sem consumidor. */
   "ticket.client_response",
   /** Comerciais — Etapa 7 (envios reais já existentes). */
   "proposal.sent",
@@ -182,19 +187,48 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccClass: "SAFE_CC",
   },
   "ticket.execution_completed": {
-    status: "AVAILABLE",
+    status: "RESERVED",
     module: "tickets",
     group: "Tickets / OS",
     label: "Chamado resolvido (parecer)",
     description:
-      "Parecer da execução enviado ao solicitante quando o chamado é resolvido (todas as tarefas vinculadas concluídas) — um e-mail por fechamento.",
+      "Parecer da execução enviado ao solicitante quando o chamado era resolvido.",
     toRole: "solicitante",
     toDescription: "Solicitante do chamado (requesterEmail)",
-    replyToDescription: "Caixa UPDATES (EMAIL_FROM)",
+    reservedNote:
+      "Substituído por “Confirmação de conclusão”, que leva o mesmo parecer com os botões de aceite e correção — sem dois e-mails no mesmo momento.",
     defaultSenderProfile: "UPDATES",
-    ccClass: "SAFE_CC",
+    ccClass: "NO_CC",
     previewSupported: true,
     templateCapability: "PREVIEW_ONLY",
+  },
+  "ticket.closure_confirmation_requested": {
+    status: "AVAILABLE",
+    module: "tickets",
+    group: "Tickets / OS",
+    label: "Confirmação de conclusão",
+    description:
+      "Parecer da execução com os botões “Confirmar conclusão” e “Solicitar correção”, enviado quando todas as tarefas do chamado são concluídas. O prazo de manifestação (2 dias úteis) conta da entrega.",
+    toRole: "solicitante",
+    toDescription: "Solicitante do chamado (requesterEmail)",
+    defaultSenderProfile: "UPDATES",
+    ccClass: "NO_CC",
+    ccBlockedNote:
+      "CC não aplicado: o e-mail contém link/token que aceita ou contesta a conclusão, destinado só ao solicitante.",
+    templateCapability: "SYSTEM_ONLY",
+  },
+  "ticket.contested": {
+    status: "AVAILABLE",
+    module: "tickets",
+    group: "Tickets / OS",
+    label: "Contestação do solicitante",
+    description:
+      "Aviso interno quando o solicitante pede correção: o mesmo chamado é reaberto com prioridade urgente.",
+    toRole: "equipe",
+    toDescription: "Equipe configurada para abertura da OS",
+    defaultSenderProfile: "SUPPORT",
+    ccClass: "SAFE_CC",
+    templateCapability: "SYSTEM_ONLY",
   },
   "ticket.approval_requested": {
     status: "AVAILABLE",
@@ -309,16 +343,19 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccClass: "NO_CC",
   },
   "ticket.completed": {
-    status: "RESERVED",
+    status: "AVAILABLE",
     module: "tickets",
     group: "Tickets / OS",
-    label: "OS concluída",
-    description: "Aviso futuro de encerramento da OS.",
+    label: "OS encerrada",
+    description:
+      "Aviso de encerramento ao solicitante — com o motivo real (confirmação, prazo vencido sem manifestação ou decisão do gestor) e o link de avaliação.",
     toRole: "solicitante",
     toDescription: "Solicitante do chamado",
-    reservedNote: "Reservado para fluxo de encerramento futuro",
     defaultSenderProfile: "UPDATES",
     ccClass: "NO_CC",
+    ccBlockedNote:
+      "CC não aplicado: o e-mail contém o link/token de avaliação do atendimento, destinado só ao solicitante.",
+    templateCapability: "SYSTEM_ONLY",
   },
   "ticket.client_response": {
     status: "RESERVED",

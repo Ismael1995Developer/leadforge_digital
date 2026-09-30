@@ -47,7 +47,9 @@ export type TicketNotificationEvent =
    * que move o prazo gera um alerta NOVO, nunca reaproveita o antigo.
    */
   | { kind: "sla_at_risk"; slaStartDueAt: Date }
-  | { kind: "sla_breached"; slaStartDueAt: Date };
+  | { kind: "sla_breached"; slaStartDueAt: Date }
+  /** 2D: o solicitante pediu correção — o MESMO chamado foi reaberto. */
+  | { kind: "closure_contested"; occurredAt: Date };
 
 /**
  * Tipos gravados em `Notification.type`. Mesmos nomes da trilha comercial
@@ -74,6 +76,8 @@ function typeOf(event: TicketNotificationEvent): string {
       return "ticket.sla_at_risk";
     case "sla_breached":
       return "ticket.sla_breached";
+    case "closure_contested":
+      return "ticket.requester_contested";
   }
 }
 
@@ -166,6 +170,12 @@ function textOf(
         title: `SLA vencido — ${os}`,
         message:
           "O prazo para iniciar o atendimento venceu sem que a execução tivesse começado.",
+      };
+    case "closure_contested":
+      return {
+        title: `Contestação recebida — ${os}`,
+        message:
+          "O solicitante pediu correção e o chamado foi reaberto com prioridade urgente. O motivo está registrado na OS.",
       };
   }
 }

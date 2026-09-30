@@ -13,8 +13,10 @@ import {
 } from "./events";
 import {
   enqueueEmailDelivery,
+  type EmailQueueActionToken,
   type EmailQueuePayload,
   type EmailQueueRecipientHint,
+  type EmailQueueRevalidate,
   type EmailQueueSideEffect,
 } from "./delivery-queue";
 import { describeEmailFailure } from "./test-message";
@@ -50,6 +52,13 @@ export type SendAutomaticEmailInput = {
   revalidateInvoiceId?: string;
   /** Recibo: fatura deixou de estar PAID antes do envio → CANCELLED. */
   revalidatePaidInvoiceId?: string;
+  /** Revalidação de outro domínio (ex.: ciclo de encerramento de Ticket). */
+  revalidate?: EmailQueueRevalidate;
+  /**
+   * Token emitido no envio (ver `EmailQueueActionToken`). Exige a fila: só
+   * eventos BUSINESS_HOURS_ONLY passam pelo worker que faz a troca.
+   */
+  actionToken?: EmailQueueActionToken;
   now?: Date;
 };
 
@@ -109,26 +118,32 @@ export async function sendAutomaticEmail(
     text: input.text,
     senderProfile: input.senderProfile,
     replyTo: input.replyTo,
-    ...(input.revalidateInvoiceId
-      ? {
-          revalidate: {
-            kind: "invoice_active" as const,
-            invoiceId: input.revalidateInvoiceId,
-          },
-        }
-      : input.revalidatePaidInvoiceId
+    ...(input.revalidate
+      ? { revalidate: input.revalidate }
+      : input.revalidateInvoiceId
         ? {
             revalidate: {
-              kind: "invoice_paid" as const,
-              invoiceId: input.revalidatePaidInvoiceId,
+              kind: "invoice_active" as const,
+              invoiceId: input.revalidateInvoiceId,
             },
           }
-        : {}),
+        : input.revalidatePaidInvoiceId
+          ? {
+              revalidate: {
+                kind: "invoice_paid" as const,
+                invoiceId: input.revalidatePaidInvoiceId,
+              },
+            }
+          : {}),
+    ...(input.actionToken ? { actionToken: input.actionToken } : {}),
     ...(input.sideEffects?.length ? { sideEffects: input.sideEffects } : {}),
   };
 
   // Interno / IMMEDIATE_ALLOWED: SMTP direto (claim do chamador, se houver).
   if (!isBusinessHoursGated(input.eventKey)) {
+    if (input.actionToken) {
+      return { kind: "SKIPPED", reason: "action_token_requires_queue" };
+    }
     return flushSend(input, hint, now);
   }
 

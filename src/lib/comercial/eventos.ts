@@ -162,7 +162,19 @@ export type CommercialEventType =
   // Reclassificação de prioridade depois da entrada na fila (2C, etapa 5,
   // D9) — só admin, com motivo. De/para e o efeito no prazo (se algum) vão
   // no metadata; nunca PII.
-  | "ticket.priority_changed";
+  | "ticket.priority_changed"
+  // Encerramento (2D) — um evento por transição do ciclo de confirmação,
+  // gravado na MESMA transação da mudança. `cycle` no metadata identifica o
+  // ciclo; nunca token, nunca e-mail do solicitante.
+  | "ticket.closure_confirmation_requested"
+  | "ticket.closure_superseded"
+  | "ticket.requester_accepted"
+  | "ticket.requester_contested"
+  | "ticket.reopened"
+  | "ticket.manager_decision"
+  | "ticket.auto_closed"
+  | "ticket.closed"
+  | "ticket.feedback_received";
 
 export interface CommercialEventInput {
   tenantId?: string;
@@ -251,6 +263,33 @@ export async function logCommercialEvent(
   } catch (err) {
     console.error("[comercial] falha ao registrar evento do fluxo:", err);
   }
+}
+
+/**
+ * Mesmo evento, gravado DENTRO de uma transação — para quando a trilha é
+ * parte da transição (a transição e o seu registro existem juntos ou nenhum
+ * dos dois). Diferente de `logCommercialEvent`, LANÇA: engolir um erro no
+ * meio de uma transação do Postgres a deixaria abortada em silêncio.
+ */
+export async function recordCommercialEventTx(
+  tx: Prisma.TransactionClient,
+  input: CommercialEventInput & { tenantId: string },
+): Promise<void> {
+  await tx.commercialFlowEvent.create({
+    data: {
+      tenantId: input.tenantId,
+      space: input.space,
+      type: input.type,
+      message: input.message,
+      dealId: input.dealId ?? null,
+      proposalId: input.proposalId ?? null,
+      contractId: input.contractId ?? null,
+      invoiceId: input.invoiceId ?? null,
+      ticketId: input.ticketId ?? null,
+      metadata: sanitizeMetadata(input.metadata),
+      createdById: input.userId ?? null,
+    },
+  });
 }
 
 export interface CommercialFlowEventDTO {

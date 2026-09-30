@@ -35,7 +35,10 @@ import { displayProtocol, nextProtocol } from "./protocol";
 import { canPreview, safeContentType } from "./attachment-serving";
 import { deleteUpload, saveUpload } from "@/lib/uploads/storage";
 import { resolveBillableRate } from "@/lib/jornada/finance/repository";
-import { logCommercialEvent } from "@/lib/comercial/eventos";
+import {
+  logCommercialEvent,
+  recordCommercialEventTx,
+} from "@/lib/comercial/eventos";
 import {
   decideExposure,
   estimatedAmountCents,
@@ -100,7 +103,13 @@ import {
   allTicketTasksAllowClose,
   isTicketResolvedStatus,
 } from "./task-closure";
-import { notifyTicketExecutionCompleted } from "./execution-completed-notify";
+import {
+  applyManualStatusTransition,
+  listTicketClosureCycles,
+  lockTicketClosure,
+  supersedeAwaitingClosure,
+} from "./closure-repository";
+import { sendClosureConfirmationEmail } from "./closure-notify";
 import { warrantyWindow } from "@/lib/planejamentos/stage-flow";
 
 /**
@@ -197,6 +206,8 @@ export function toTicketDTO(t: Ticket): TicketDTO {
     projectLinkDecisionAt: t.projectLinkDecisionAt
       ? t.projectLinkDecisionAt.toISOString()
       : null,
+    closedAt: t.closedAt ? t.closedAt.toISOString() : null,
+    closureReason: t.closureReason,
     projectLinkReason: t.projectLinkReason,
     projectStageCodeAtLink: t.projectStageCodeAtLink,
     workKind: t.workKind,
@@ -582,11 +593,39 @@ export async function createAdditionalTicketTask(
     });
 
     const reopen = isTicketResolvedStatus(ticket.status);
+    if (reopen) {
+      // Trabalho novo antes da resposta do solicitante: o pedido aberto deixa
+      // de valer; de CLOSED, o encerramento anterior sai da projeção (o ciclo
+      // continua no histórico).
+      await lockTicketClosure(tx, ticket.id);
+      if (ticket.status === "RESOLVED") {
+        await supersedeAwaitingClosure(tx, ticket, {
+          reason: "NEW_TASK",
+          actorId,
+        });
+      } else {
+        await recordCommercialEventTx(tx, {
+          tenantId: ticket.tenantId,
+          space: ticket.space,
+          ticketId: ticket.id,
+          type: "ticket.reopened",
+          message: `Chamado ${ticket.code} reaberto pela equipe: nova tarefa.`,
+          userId: actorId ?? null,
+          metadata: {
+            code: ticket.code,
+            source: "INTERNAL",
+            reason: "NEW_TASK",
+          },
+        });
+      }
+    }
     const updated = await tx.ticket.update({
       where: { id: ticket.id },
       data: {
         ...(ticket.taskId ? {} : { taskId: task.id }),
-        ...(reopen ? { status: "OPEN" } : {}),
+        ...(reopen
+          ? { status: "OPEN", closedAt: null, closureReason: null }
+          : {}),
       },
     });
     return toTicketDTO(updated);
@@ -1360,6 +1399,7 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
   // 8 estados. `t` já carrega tudo que o bloco precisa do próprio chamado
   // (a query acima não usa `select`, então vem com TODAS as colunas).
   const queueBlock = await getTicketQueueBlock(t, taskStartedAt);
+  const closureCycles = await listTicketClosureCycles(t);
 
   return {
     ...toTicketDTO(t),
@@ -1390,6 +1430,7 @@ export async function getTicket(id: string): Promise<TicketDetailDTO | null> {
       createdAt: a.createdAt.toISOString(),
       canPreview: canPreview(a.fileName),
     })),
+    closureCycles,
   };
 }
 
@@ -1442,13 +1483,19 @@ export interface UpdateTicketResult {
  * padrão de `triageTicket`/`decideTicketProjectLink`, que também confiam no
  * guard do chamador e não repetem a checagem de papel no repositório.
  *
- * **Sem `priority` no input, o caminho é EXATAMENTE o de antes da etapa 5**:
- * sem transação, sem lock, sem leitura de calendário — só o `UPDATE` direto,
- * como sempre foi.
+ * **Sem `priority` e sem troca de status, o caminho é EXATAMENTE o de antes
+ * da etapa 5**: sem transação, sem lock, sem leitura de calendário — só o
+ * `UPDATE` direto, como sempre foi.
+ *
+ * **Troca de status (2D)** roda em transação sob `lockTicketClosure`:
+ * RESOLVED abre o pedido de confirmação ao solicitante (exige tarefas
+ * concluídas e parecer), sair de RESOLVED supera o pedido aberto, e CLOSED
+ * nunca é aceito por aqui — encerrar é aceite, prazo ou decisão do gestor.
  */
 export async function updateTicket(
   id: string,
   input: UpdateTicketInput,
+  actorId?: string | null,
 ): Promise<UpdateTicketResult> {
   const space = await getActiveSpaceId();
 
@@ -1459,28 +1506,46 @@ export async function updateTicket(
     });
     if (!existing) throw new NotFoundError("Chamado não encontrado");
 
-    if (
-      input.status &&
-      isTicketResolvedStatus(input.status) &&
-      !isTicketResolvedStatus(existing.status)
-    ) {
-      await assertTicketTasksAllowClose(prisma, id, space);
+    if (!input.status || input.status === existing.status) {
+      // Sem `status`: fora do lock, regravar o mesmo valor poderia desfazer
+      // uma transição concorrente (ex.: aceite do solicitante fechando agora).
+      const t = await prisma.ticket.update({
+        where: { id },
+        data: nonPriorityUpdateData({ ...input, status: undefined }),
+      });
+      return { ticket: toTicketDTO(t), priorityChange: null };
     }
 
-    const t = await prisma.ticket.update({
-      where: { id },
-      data: nonPriorityUpdateData(input),
+    const nextStatus = input.status;
+    const outcome = await prisma.$transaction(async (tx) => {
+      await lockTicketClosure(tx, id);
+      const fresh = await tx.ticket.findFirst({
+        where: { id, tenantId: TENANT_ID, space, deletedAt: null },
+      });
+      if (!fresh) throw new NotFoundError("Chamado não encontrado");
+      if (
+        isTicketResolvedStatus(nextStatus) &&
+        !isTicketResolvedStatus(fresh.status)
+      ) {
+        await assertTicketTasksAllowClose(tx, id, space);
+      }
+      const transition = await applyManualStatusTransition(
+        tx,
+        fresh,
+        nextStatus,
+        { actorId, now: new Date() },
+      );
+      const t = await tx.ticket.update({
+        where: { id },
+        data: { ...nonPriorityUpdateData(input), ...transition.data },
+      });
+      return { t, opened: transition.opened };
     });
 
-    if (
-      input.status &&
-      isTicketResolvedStatus(input.status) &&
-      !isTicketResolvedStatus(existing.status)
-    ) {
-      await notifyTicketExecutionCompleted(id, t.updatedAt);
+    if (outcome.opened) {
+      await sendClosureConfirmationEmail(outcome.opened.cycleId);
     }
-
-    return { ticket: toTicketDTO(t), priorityChange: null };
+    return { ticket: toTicketDTO(outcome.t), priorityChange: null };
   }
 
   const newPriority = input.priority;
@@ -1494,6 +1559,9 @@ export async function updateTicket(
     // demais — a segunda transação já teria calculado a reclassificação em
     // cima de um estado que ainda não incluía a primeira).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-sla:${id}`})::bigint)`;
+    // Troca de status junto: mesma serialização do caminho sem prioridade
+    // (sempre DEPOIS de `ticket-sla:` — ordem fixa entre os dois locks).
+    if (input.status) await lockTicketClosure(tx, id);
 
     const existing = await tx.ticket.findFirst({
       where: { id, tenantId: TENANT_ID, space, deletedAt: null },
@@ -1507,6 +1575,12 @@ export async function updateTicket(
     ) {
       await assertTicketTasksAllowClose(tx, id, space);
     }
+    const transition = input.status
+      ? await applyManualStatusTransition(tx, existing, input.status, {
+          actorId,
+          now: new Date(),
+        })
+      : { data: {}, opened: null };
 
     // Idempotência: o mesmo valor já gravado não é uma MUDANÇA — duplo
     // clique ou reenvio do formulário não geram reclassificação nem trilha,
@@ -1514,16 +1588,12 @@ export async function updateTicket(
     if (existing.priority === newPriority) {
       const t = await tx.ticket.update({
         where: { id },
-        data: nonPriorityUpdateData(input),
+        data: { ...nonPriorityUpdateData(input), ...transition.data },
       });
       return {
         ticket: toTicketDTO(t),
         priorityChange: null as PriorityChangeOutcome | null,
-        justResolved:
-          Boolean(input.status) &&
-          isTicketResolvedStatus(input.status as string) &&
-          !isTicketResolvedStatus(existing.status),
-        closedAt: t.updatedAt,
+        opened: transition.opened,
       };
     }
 
@@ -1561,6 +1631,7 @@ export async function updateTicket(
             }
           : {}),
         ...nonPriorityUpdateData(input),
+        ...transition.data,
       },
     });
 
@@ -1574,16 +1645,12 @@ export async function updateTicket(
         slaStartDueAt: reclass.slaStartDueAt,
         calendarUnavailable: reclass.calendarUnavailable,
       } satisfies PriorityChangeOutcome,
-      justResolved:
-        Boolean(input.status) &&
-        isTicketResolvedStatus(input.status as string) &&
-        !isTicketResolvedStatus(existing.status),
-      closedAt: t.updatedAt,
+      opened: transition.opened,
     };
   });
 
-  if (outcome.justResolved) {
-    await notifyTicketExecutionCompleted(id, outcome.closedAt);
+  if (outcome.opened) {
+    await sendClosureConfirmationEmail(outcome.opened.cycleId);
   }
 
   return {

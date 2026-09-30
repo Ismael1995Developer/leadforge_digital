@@ -24,11 +24,14 @@ describe("completionReport — normalização", () => {
 });
 
 describe("ticket.execution_completed — renderer", () => {
-  it("registry: UPDATES + SAFE_CC + preview", () => {
+  it("registry: RESERVADO (2D) — substituído pela confirmação de conclusão", () => {
     const m = EMAIL_EVENTS["ticket.execution_completed"];
-    expect(m.status).toBe("AVAILABLE");
+    expect(m.status).toBe("RESERVED");
     expect(m.defaultSenderProfile).toBe("UPDATES");
-    expect(m.ccClass).toBe("SAFE_CC");
+    expect(m.ccClass).toBe("NO_CC");
+    const novo = EMAIL_EVENTS["ticket.closure_confirmation_requested"];
+    expect(novo.status).toBe("AVAILABLE");
+    expect(novo.ccClass).toBe("NO_CC");
     expect(m.previewSupported).toBe(true);
     expect(m.templateCapability).toBe("PREVIEW_ONLY");
   });

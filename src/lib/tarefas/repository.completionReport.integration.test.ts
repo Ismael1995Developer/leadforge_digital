@@ -7,6 +7,9 @@
  *
 
  * Regra: e-mail só quando o Ticket vai a RESOLVED (todas as Tasks fechadas).
+ * Desde a 2D o parecer viaja no pedido de confirmação da conclusão
+ * (`ticket.closure_confirmation_requested`, fila de horário comercial —
+ * sempre aberta nos testes, ver `vitest.setup.ts`).
 
  */
 
@@ -104,11 +107,11 @@ afterEach(async () => {
     }
 
     await prisma.commercialFlowEvent.deleteMany({
-      where: {
-        type: "ticket.execution_completed",
+      where: { ticketId: { in: kIds } },
+    });
 
-        ticketId: { in: kIds },
-      },
+    await prisma.emailDeliveryQueue.deleteMany({
+      where: { ticketId: { in: kIds } },
     });
 
     await prisma.taskActiveSession.deleteMany({
@@ -284,7 +287,7 @@ describe("completionReport — Task↔Ticket", () => {
 
     expect(html).toContain("Segunda feita.");
 
-    expect(html.toLowerCase()).toContain("resolvido");
+    expect(html).toContain("Confirmar conclusão");
   });
 
   it("6. bloquear fechar Ticket com Task aberta", async () => {
@@ -318,7 +321,9 @@ describe("completionReport — Task↔Ticket", () => {
 
     expect(arg.senderProfile).toBe("UPDATES");
 
-    expect(arg.subject).toMatch(/resolvido/i);
+    expect(arg.subject).toMatch(/Confirme a conclusão do chamado/);
+
+    expect(arg.cc).toBeUndefined();
 
     expect(arg.html).toContain("Correção aplicada.");
   });

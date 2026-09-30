@@ -36,6 +36,12 @@ describe("resolveDeliveryPolicy", () => {
     expect(resolveDeliveryPolicy("ticket.execution_completed")).toBe(
       "BUSINESS_HOURS_ONLY",
     );
+    expect(resolveDeliveryPolicy("ticket.closure_confirmation_requested")).toBe(
+      "BUSINESS_HOURS_ONLY",
+    );
+    expect(resolveDeliveryPolicy("ticket.completed")).toBe(
+      "BUSINESS_HOURS_ONLY",
+    );
     expect(resolveDeliveryPolicy("project.created")).toBe(
       "BUSINESS_HOURS_ONLY",
     );
@@ -59,6 +65,7 @@ describe("resolveDeliveryPolicy", () => {
       "INTERNAL_UNRESTRICTED",
     );
     expect(isBusinessHoursGated("ticket.opened")).toBe(false);
+    expect(isBusinessHoursGated("ticket.contested")).toBe(false);
   });
 
   it("evento comum não se auto-marca como exceção pelo nome", () => {

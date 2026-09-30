@@ -70,7 +70,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       );
     }
 
-    const result = await updateTicket(id, parsed.data);
+    const result = await updateTicket(id, parsed.data, me.id);
 
     // Trilha da reclassificação (D9) — depois do commit, best-effort: falha
     // aqui nunca desfaz a mudança já gravada. Nunca PII: só código do

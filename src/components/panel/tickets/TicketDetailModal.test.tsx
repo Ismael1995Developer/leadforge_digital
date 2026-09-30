@@ -83,6 +83,8 @@ function ticket(overrides: Partial<TicketDTO> = {}): TicketDTO {
     workKind: null,
     billingKind: "NON_BILLABLE_OTHER",
     complementaryHoursRequired: false,
+    closedAt: null,
+    closureReason: null,
     ...overrides,
   };
 }

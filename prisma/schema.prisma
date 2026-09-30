@@ -3467,8 +3467,17 @@ model Ticket {
   /// limiar mudar quando alguém editasse o calendário.
   slaStartTargetMinutes Int?
 
+  // ---------------- Encerramento (Fase 2D) ----------------
+  /// Projeção do ciclo de encerramento que FECHOU o chamado (`status =
+  /// CLOSED`). A verdade — quem respondeu, quando, com que prazo — mora em
+  /// `TicketClosureCycle`; aqui fica só o que a listagem precisa sem join.
+  /// Limpos quando o chamado sai de CLOSED.
+  closedAt      DateTime?
+  closureReason TicketClosureReason?
+
   approvalTokens TicketApprovalToken[]
   attachments    TicketAttachment[]
+  closureCycles  TicketClosureCycle[]
 
   // Task 1:1 criada automaticamente na abertura do chamado (soft-FK -> Task,
   // mesmo padrão de Task.contractId/proposalId — sem @relation). `@unique`
@@ -3666,6 +3675,102 @@ enum TicketStatus {
   RESOLVED // resolvido (aguardando confirmação/fechamento)
   CLOSED // fechado
   CANCELLED // cancelado/inválido
+}
+
+/// Um pedido de confirmação ao solicitante (2D). Um chamado pode ter vários:
+/// execução → confirmação → contestação → nova execução → nova confirmação.
+/// Nenhuma linha é apagada nem reescrita depois do desfecho — é o histórico
+/// que a 2E vai ler.
+///
+/// Invariante no BANCO (índice parcial na migration): no máximo UM ciclo
+/// `AWAITING_REQUESTER` por chamado.
+model TicketClosureCycle {
+  id       String @id @default(cuid())
+  tenantId String
+  space    String
+  ticketId String
+  ticket   Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  /// 1, 2, 3… por chamado.
+  cycle  Int
+  status TicketClosureCycleStatus @default(AWAITING_REQUESTER)
+
+  /// Pareceres (`Task.completionReport`) exatamente como foram apresentados
+  /// ao solicitante NESTE ciclo — snapshot, não um segundo campo de parecer:
+  /// a fonte continua sendo a Task, mas o ciclo 1 não pode mudar de conteúdo
+  /// quando o ciclo 2 trouxer tarefas novas.
+  reportSnapshot Json
+
+  requestedAt   DateTime  @default(now())
+  requestedById String? // soft-FK — nulo quando a conclusão veio do Kanban sem ator
+  /// Quando o e-mail com os botões saiu de fato (fila de horário comercial).
+  /// Nulo = ainda não entregue: o encerramento automático NUNCA roda sem ele.
+  deliveredAt   DateTime?
+  /// Prazo de manifestação (2 dias úteis do calendário da empresa, contados
+  /// da entrega). Nulo = calendário indisponível — nunca um prazo inventado.
+  deadlineAt    DateTime?
+
+  /// SHA-256 do token de aceite/contestação. Emitido só no instante do envio
+  /// (o bruto nunca é persistido, nem na fila de e-mail). Uso único: o ciclo
+  /// deixa de estar AWAITING ao ser respondido.
+  tokenHash     String?   @unique
+  tokenIssuedAt DateTime?
+
+  respondedAt DateTime?
+
+  /// Contestação: motivo obrigatório, texto do solicitante (escapado ao exibir).
+  contestReason    String?
+  /// Prioridade antes de a contestação forçar URGENT.
+  previousPriority Priority?
+  reopenedAt       DateTime?
+  /// SLA da reabertura: 1 dia útil (a mesma leitura D1 da fila — "24h úteis").
+  reopenSlaDueAt   DateTime?
+
+  managerDecision      TicketManagerDecision?
+  managerDecisionAt    DateTime?
+  managerDecisionById  String? // soft-FK
+  managerJustification String?
+
+  closedAt      DateTime?
+  closureReason TicketClosureReason?
+
+  /// Avaliação (1–5) do ciclo que encerrou o chamado. Token próprio, separado
+  /// do de aceite; também só o hash.
+  feedbackTokenHash     String?   @unique
+  feedbackTokenIssuedAt DateTime?
+  feedbackRating        Int?
+  feedbackComment       String?
+  feedbackAt            DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([ticketId, cycle])
+  @@index([tenantId, space, ticketId])
+  /// Encerramento automático: aguardando + prazo vencido.
+  @@index([status, deadlineAt])
+}
+
+enum TicketClosureCycleStatus {
+  AWAITING_REQUESTER // parecer enviado, aguardando aceite ou contestação
+  ACCEPTED // solicitante confirmou — chamado encerrado
+  CONTESTED // solicitante pediu correção — o MESMO chamado foi reaberto
+  AUTO_CLOSED // prazo venceu sem manifestação — chamado encerrado
+  MANAGER_CLOSED // gestor encerrou com justificativa
+  SUPERSEDED // a equipe reabriu antes da resposta (tarefa nova / status manual)
+}
+
+/// Por que o chamado foi encerrado. Motivos DISTINTOS de propósito: "sem
+/// resposta" nunca pode ser contado como aceite num relatório.
+enum TicketClosureReason {
+  REQUESTER_ACCEPTED
+  NO_REQUESTER_RESPONSE
+  MANAGER_DECISION
+}
+
+enum TicketManagerDecision {
+  CONFIRM_REOPEN // gestor confirma a reabertura pedida na contestação
+  CLOSE // gestor encerra com justificativa
 }
 
 /// Estado COMERCIAL do chamado — eixo separado de `TicketStatus` (andamento

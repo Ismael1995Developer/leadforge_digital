@@ -480,7 +480,7 @@ export function TriagemBlock({
         <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
           <Settings2 className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
           <p className="text-xs text-amber-200">
-            Configure o valor/hora da MyFamily em{" "}
+            Configure a Hora de Chamado em{" "}
             <Link
               href="/dashboard/configuracoes"
               className="underline hover:text-white"

@@ -5519,6 +5519,14 @@ model PricingSettings {
   /// finaliza nem emite fatura. Desligado por padrão.
   hourlyBillingMonthlyDraft Boolean @default(false)
 
+  /// Valores padrão por hora, em centavos, independentes entre si. Null =
+  /// não configurado. Projeto: último nível da hierarquia de taxa (depois de
+  /// tarefa, contrato, cliente e colaborador), antes do BillableRate SPACE
+  /// legado. Chamado: sugerido na triagem e congelado em
+  /// Ticket.hourlyRateCentsSnapshot — nunca recalculado depois.
+  projectHourlyRateCents Int?
+  ticketHourlyRateCents  Int?
+
   updatedById String?
   updatedAt   DateTime @updatedAt
 

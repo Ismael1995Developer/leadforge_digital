@@ -841,6 +841,70 @@ export async function setMonthlyDraftSetting(
   return enabled;
 }
 
+// ---------------------------------------------------------------------------
+// Valores padrão por hora (Hora de Projeto × Hora de Chamado)
+// ---------------------------------------------------------------------------
+
+export interface DefaultHourlyRates {
+  projectHourlyRateCents: number | null;
+  ticketHourlyRateCents: number | null;
+}
+
+export async function getDefaultHourlyRates(
+  scope: Pick<HourlyBillingScope, "tenantId" | "space">,
+): Promise<DefaultHourlyRates> {
+  const row = await prisma.pricingSettings.findUnique({
+    where: { tenantId_space: { tenantId: scope.tenantId, space: scope.space } },
+    select: { projectHourlyRateCents: true, ticketHourlyRateCents: true },
+  });
+  return {
+    projectHourlyRateCents: row?.projectHourlyRateCents ?? null,
+    ticketHourlyRateCents: row?.ticketHourlyRateCents ?? null,
+  };
+}
+
+/**
+ * Grava só os campos presentes (`undefined` = não mexe; `null` = limpa).
+ * Vale para registros NOVOS: chamado triado guarda snapshot e linha de
+ * fechamento guarda a taxa — nada daqui reprecifica o que já foi gravado.
+ */
+export async function setDefaultHourlyRates(
+  scope: Pick<HourlyBillingScope, "tenantId" | "space">,
+  actor: BillingActor,
+  input: Partial<DefaultHourlyRates>,
+): Promise<DefaultHourlyRates> {
+  await getPricingSettings(scope.space, scope.tenantId);
+  const before = await getDefaultHourlyRates(scope);
+  const data: Partial<DefaultHourlyRates> = {};
+  if (input.projectHourlyRateCents !== undefined) {
+    data.projectHourlyRateCents = input.projectHourlyRateCents;
+  }
+  if (input.ticketHourlyRateCents !== undefined) {
+    data.ticketHourlyRateCents = input.ticketHourlyRateCents;
+  }
+  const changes = (Object.keys(data) as Array<keyof DefaultHourlyRates>)
+    .filter((field) => data[field] !== before[field])
+    .map((field) => ({ field, from: before[field], to: data[field] ?? null }));
+  if (!changes.length) return before;
+
+  const saved = await prisma.pricingSettings.update({
+    where: { tenantId_space: { tenantId: scope.tenantId, space: scope.space } },
+    data: { ...data, updatedById: actor.id },
+    select: { projectHourlyRateCents: true, ticketHourlyRateCents: true },
+  });
+  await recordActivity({
+    tenantId: scope.tenantId,
+    userId: actor.id,
+    actorName: actor.name ?? null,
+    space: scope.space,
+    type: "SETTINGS_CHANGED",
+    module: "financeiro",
+    entity: "PricingSettings",
+    changes,
+  });
+  return saved;
+}
+
 export interface MonthlyDraftResult {
   space: string;
   skipped: "disabled" | "no-clients" | null;

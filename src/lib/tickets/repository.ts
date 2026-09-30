@@ -35,6 +35,7 @@ import { displayProtocol, nextProtocol } from "./protocol";
 import { canPreview, safeContentType } from "./attachment-serving";
 import { deleteUpload, saveUpload } from "@/lib/uploads/storage";
 import { resolveBillableRate } from "@/lib/jornada/finance/repository";
+import { configuredDefaultRateCents } from "@/lib/faturamento-horas/pricing";
 import {
   logCommercialEvent,
   recordCommercialEventTx,
@@ -797,9 +798,24 @@ export interface TriageTicketResult {
 export class MissingHourlyRateError extends BadRequestError {
   constructor() {
     super(
-      "Configure o valor/hora da MyFamily em Configurações → Precificação antes de concluir a triagem como faturável.",
+      "Configure a Hora de Chamado (valor/hora do chamado) em Configurações → Precificação → Operação antes de concluir a triagem como faturável.",
     );
   }
+}
+
+/**
+ * Valor/hora que a triagem sugere e congela: a Hora de Chamado do espaço e,
+ * só sem ela, o BillableRate SPACE legado. Nunca a Hora de Projeto — são
+ * padrões independentes. Null = nada configurado.
+ */
+export async function resolveTicketHourlyRateCents(
+  space: string,
+  ticketHourlyRateCents: number | null,
+): Promise<number | null> {
+  const configured = configuredDefaultRateCents(ticketHourlyRateCents);
+  if (configured != null) return configured;
+  const legacy = await resolveBillableRate({ space, at: new Date() });
+  return legacy?.rate.billableCentsPerHour ?? null;
 }
 
 /**
@@ -866,9 +882,11 @@ export async function triageTicket(
     // esquecimento de cadastro é pior do que recusar a operação.
     let hourlyRateCents: number | null = null;
     if (billable) {
-      const resolved = await resolveBillableRate({ space, at: new Date() });
-      if (!resolved) throw new MissingHourlyRateError();
-      hourlyRateCents = resolved.rate.billableCentsPerHour;
+      hourlyRateCents = await resolveTicketHourlyRateCents(
+        space,
+        settings.ticketHourlyRateCents,
+      );
+      if (hourlyRateCents == null) throw new MissingHourlyRateError();
     }
 
     const amountCents = hourlyRateCents

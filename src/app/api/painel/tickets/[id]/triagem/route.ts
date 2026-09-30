@@ -34,6 +34,7 @@ import {
   triageTicket,
   logTicketEvent,
   openTicketExposureCents,
+  resolveTicketHourlyRateCents,
 } from "@/lib/tickets/repository";
 import {
   isImmediateQueueEntry,
@@ -41,7 +42,6 @@ import {
 } from "@/lib/tickets/queue-entry";
 import { deliverQueueEnteredEmail } from "@/lib/tickets/queue-email";
 import { getPricingSettings } from "@/lib/precifica/repository";
-import { resolveBillableRate } from "@/lib/jornada/finance/repository";
 import { getTicketForm } from "@/lib/tickets/form-config";
 import { renderTriageEmail, triageSubject } from "@/lib/tickets/email";
 import { APPROVAL_REASON_LABELS } from "@/lib/tickets/approval-mode";
@@ -73,12 +73,15 @@ export async function GET(
     // DELE aqui, enquanto a decisão real (triageTicket, no POST) já usa o
     // `leadforge` fixo — a prévia mentiria sobre o que vai valer de verdade.
     const settings = await getPricingSettings(space, TICKETS_TENANT_ID);
-    const resolved = await resolveBillableRate({ space, at: new Date() });
+    const hourlyRateCents = await resolveTicketHourlyRateCents(
+      space,
+      settings.ticketHourlyRateCents,
+    );
     const exposure = await openTicketExposureCents(prisma, space, id);
 
     return NextResponse.json({
       preview: {
-        hourlyRateCents: resolved?.rate.billableCentsPerHour ?? null,
+        hourlyRateCents,
         currentExposureCents: exposure,
         limitCents: settings.ticketOpenExposureLimitCents,
         estimatePresetMinutes: settings.ticketEstimatePresetMinutes,

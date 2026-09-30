@@ -34,6 +34,7 @@ import {
   applyClientDecision,
   createTicket,
   openTicketExposureCents,
+  resolveTicketHourlyRateCents,
   triageTicket,
 } from "./repository";
 import { hashApprovalToken, peekApprovalToken } from "./approval";
@@ -324,6 +325,97 @@ describe("snapshot da taxa e da estimativa", () => {
         billable: true,
       }),
     ).rejects.toBeInstanceOf(ConflictError);
+  });
+});
+
+async function definirValoresPadrao(data: {
+  projectHourlyRateCents?: number | null;
+  ticketHourlyRateCents?: number | null;
+}) {
+  await prisma.pricingSettings.update({
+    where: { tenantId_space: { tenantId: TENANT_ID, space: SPACE } },
+    data,
+  });
+}
+
+describe("Hora de Chamado × Hora de Projeto", () => {
+  afterEach(async () => {
+    await definirValoresPadrao({
+      projectHourlyRateCents: null,
+      ticketHourlyRateCents: null,
+    });
+  });
+
+  it("chamado novo recebe a Hora de Chamado na triagem (não a de Projeto nem a legada)", async () => {
+    await definirValoresPadrao({
+      projectHourlyRateCents: 15000,
+      ticketHourlyRateCents: 20000,
+    });
+    await configurarValorHora(9000);
+    const ticket = await novoChamado();
+
+    const r = await triageTicket(ticket.id, {
+      ...TRIAGEM_BASE,
+      estimatedMinutes: 90,
+      billable: true,
+    });
+
+    expect(r.ticket.hourlyRateCentsSnapshot).toBe(20000);
+    expect(r.ticket.estimatedAmountCents).toBe(30000);
+  });
+
+  it("alterar a Hora de Chamado depois não muda o snapshot antigo; o chamado novo usa o valor novo", async () => {
+    await definirValoresPadrao({ ticketHourlyRateCents: 20000 });
+    const antigo = await novoChamado();
+    await triageTicket(antigo.id, {
+      ...TRIAGEM_BASE,
+      estimatedMinutes: 60,
+      billable: true,
+    });
+
+    await definirValoresPadrao({ ticketHourlyRateCents: 30000 });
+    const novo = await novoChamado();
+    const r = await triageTicket(novo.id, {
+      ...TRIAGEM_BASE,
+      estimatedMinutes: 60,
+      billable: true,
+    });
+
+    const relido = await prisma.ticket.findUniqueOrThrow({
+      where: { id: antigo.id },
+    });
+    expect(relido.hourlyRateCentsSnapshot).toBe(20000);
+    expect(relido.estimatedAmountCents).toBe(20000);
+    expect(r.ticket.hourlyRateCentsSnapshot).toBe(30000);
+  });
+
+  it("Hora de Projeto sozinha nunca vale para chamado", async () => {
+    await removerValorHora();
+    await definirValoresPadrao({ projectHourlyRateCents: 15000 });
+    const ticket = await novoChamado();
+
+    await expect(
+      triageTicket(ticket.id, {
+        ...TRIAGEM_BASE,
+        estimatedMinutes: 60,
+        billable: true,
+      }),
+    ).rejects.toThrow(/Hora de Chamado/);
+    expect(await resolveTicketHourlyRateCents(SPACE, null)).toBeNull();
+  });
+
+  it("sem Hora de Chamado (null ou 0), vale o valor/hora legado do espaço", async () => {
+    await definirValoresPadrao({ ticketHourlyRateCents: 0 });
+    const ticket = await novoChamado();
+
+    const r = await triageTicket(ticket.id, {
+      ...TRIAGEM_BASE,
+      estimatedMinutes: 60,
+      billable: true,
+    });
+
+    expect(r.ticket.hourlyRateCentsSnapshot).toBe(RATE_CENTS);
+    expect(await resolveTicketHourlyRateCents(SPACE, null)).toBe(RATE_CENTS);
   });
 });
 

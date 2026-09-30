@@ -155,6 +155,147 @@ function Group({
 const NETWORK_MESSAGE =
   "Sem resposta do servidor. Verifique a conexão e tente de novo.";
 
+const RATES_API = "/api/painel/financeiro/faturamento-horas/configuracao";
+
+function centsToBRL(cents: number | null): string {
+  return cents == null ? "" : (cents / 100).toFixed(2).replace(".", ",");
+}
+/** "1.234,56" / "150" / "150.5" → centavos. Vazio = null; ilegível = NaN. */
+function brlToCents(value: string): number | null {
+  const v = value.trim().replace(/\s|R\$/g, "");
+  if (v === "") return null;
+  const normalized = v.includes(",")
+    ? v.replace(/\./g, "").replace(",", ".")
+    : v;
+  const n = Number(normalized);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN;
+}
+
+/**
+ * Hora de Projeto × Hora de Chamado: padrões independentes, gravados pelo
+ * Financeiro (`requireFinance`), fora do "Salvar" da operação — permissão e
+ * recurso diferentes.
+ */
+export function ValoresPadrao() {
+  const [project, setProject] = useState("");
+  const [ticket, setTicket] = useState("");
+  const [state, setState] = useState<"loading" | "ready" | "denied" | "error">(
+    "loading",
+  );
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch(RATES_API)
+      .then(async (r) => {
+        if (r.status === 401 || r.status === 403) return setState("denied");
+        if (!r.ok) return setState("error");
+        const j = await r.json();
+        setProject(centsToBRL(j.projectHourlyRateCents));
+        setTicket(centsToBRL(j.ticketHourlyRateCents));
+        setState("ready");
+      })
+      .catch(() => setState("error"));
+  }, []);
+
+  async function save() {
+    setError(null);
+    setSaved(false);
+    const projectHourlyRateCents = brlToCents(project);
+    const ticketHourlyRateCents = brlToCents(ticket);
+    if (
+      Number.isNaN(projectHourlyRateCents) ||
+      Number.isNaN(ticketHourlyRateCents)
+    ) {
+      setError("Use um valor em reais maior ou igual a zero. Ex.: 150,00");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch(RATES_API, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectHourlyRateCents, ticketHourlyRateCents }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(describeApiError(json));
+      setProject(centsToBRL(json.projectHourlyRateCents));
+      setTicket(centsToBRL(json.ticketHourlyRateCents));
+      setSaved(true);
+      setTimeout(() => setSaved(false), 4000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : NETWORK_MESSAGE);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (state === "loading") return null;
+  if (state === "denied" || state === "error") {
+    return (
+      <p className="rounded-xl border border-white/10 bg-white/5 p-4 text-xs text-navy-100/50">
+        {state === "denied"
+          ? "Valores padrão por hora: disponível só para quem opera o Financeiro deste espaço."
+          : "Não foi possível carregar os valores padrão por hora."}
+      </p>
+    );
+  }
+
+  return (
+    <Group
+      icon={Coins}
+      title="Valores padrão"
+      description="Hora de Projeto e Hora de Chamado são independentes. Vazio ou 0 = não configurado (vale o valor/hora legado do espaço)."
+    >
+      <Field
+        id="op-project-rate"
+        label="Hora de Projeto"
+        value={project}
+        onChange={setProject}
+        suffix="R$/hora"
+        placeholder="não configurado"
+        hint="Valor padrão usado quando não houver taxa mais específica."
+      />
+      <Field
+        id="op-ticket-rate"
+        label="Hora de Chamado"
+        value={ticket}
+        onChange={setTicket}
+        suffix="R$/hora"
+        placeholder="não configurado"
+        hint="Valor padrão sugerido/congelado na triagem do chamado."
+      />
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300 sm:col-span-2"
+        >
+          {error}
+        </div>
+      )}
+      <div className="flex items-center gap-3 sm:col-span-2">
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving}
+          className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-navy-950 transition-colors hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {saving ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Check className="h-4 w-4" />
+          )}
+          Salvar valores padrão
+        </button>
+        {saved && (
+          <span className="text-xs text-emerald-300">Valores salvos!</span>
+        )}
+      </div>
+    </Group>
+  );
+}
+
 export function OperacaoTab() {
   const [form, setForm] = useState<FormState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -333,6 +474,8 @@ export function OperacaoTab() {
         nunca reprecifica nem reagenda o que já passou.
       </p>
 
+      <ValoresPadrao />
+
       <Group
         icon={Coins}
         title="Valor/hora e exposição"
@@ -340,12 +483,12 @@ export function OperacaoTab() {
       >
         <Field
           id="op-rate"
-          label="Valor/hora do espaço"
+          label="Valor/hora do espaço (legado)"
           value={form.hourlyRateBRL}
           onChange={(v) => set("hourlyRateBRL", v)}
           suffix="R$/h"
           placeholder="não configurado"
-          hint="Sem ele, a triagem não pode concluir um chamado como faturável."
+          hint="Usado só quando a Hora de Projeto ou a Hora de Chamado não estiver configurada."
         />
         <Field
           id="op-exposure"

@@ -31,6 +31,9 @@ export type RateSource =
   | "CONTRACT"
   | "CLIENT"
   | "USER_SPACE"
+  /** `PricingSettings.projectHourlyRateCents` — Hora de Projeto do espaço. */
+  | "PROJECT_DEFAULT"
+  /** BillableRate SPACE legado: só quando a Hora de Projeto não existe. */
   | "SPACE"
   | "FIXED_FEE"
   /** Linha não faturável: nenhuma taxa aplicada. */

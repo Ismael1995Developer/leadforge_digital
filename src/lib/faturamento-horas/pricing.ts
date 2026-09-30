@@ -33,6 +33,17 @@ import type {
 /** Teto de uma coluna Int do Postgres — valor acima disso é recusado. */
 export const MAX_DB_INT = 2_147_483_647;
 
+/**
+ * Valor padrão por hora (Hora de Projeto / Hora de Chamado) que vale como
+ * taxa. Null ou 0 = não configurado: segue para o próximo nível, porque taxa
+ * zero nunca cobra (ver NO_RATE) e congelar R$ 0 num chamado seria pior.
+ */
+export function configuredDefaultRateCents(
+  cents: number | null | undefined,
+): number | null {
+  return cents != null && cents > 0 ? cents : null;
+}
+
 export interface TimeEntryFact {
   sourceType: TimeSourceType;
   seconds: number;

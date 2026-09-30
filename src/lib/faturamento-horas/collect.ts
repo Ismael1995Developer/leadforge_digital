@@ -15,8 +15,10 @@
  * cobrança com motivo (ver `priceTimeEntry`).
  *
  * Taxa de PROJETO: hierarquia de `jornada/finance/repository.ts:
- * resolveBillableRate` (Task > Contract > Client > User+Space > Space),
- * resolvida em LOTE no instante de cada entrada. Taxa de CHAMADO: o snapshot
+ * resolveBillableRate` (Task > Contract > Client > User+Space), resolvida em
+ * LOTE no instante de cada entrada; depois a Hora de Projeto do espaço
+ * (`PricingSettings.projectHourlyRateCents`) e, só sem ela, o BillableRate
+ * SPACE legado. A Hora de Chamado nunca entra aqui. Taxa de CHAMADO: o snapshot
  * `Ticket.hourlyRateCentsSnapshot` congelado na triagem — o valor/hora que o
  * solicitante viu no e-mail.
  */
@@ -24,7 +26,11 @@
 import type { Prisma, BillingLineSource } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isRateActiveAt } from "@/lib/jornada/finance/repository";
-import { priceTimeEntry, feeAmountsFor } from "./pricing";
+import {
+  configuredDefaultRateCents,
+  priceTimeEntry,
+  feeAmountsFor,
+} from "./pricing";
 import type {
   CollectedFeeItem,
   CollectedTimeItem,
@@ -288,7 +294,7 @@ export async function collectTimeItems(
   if (performerIds.length)
     rateScopes.push({ scope: "USER_SPACE", userId: { in: performerIds } });
 
-  const [billableRates, laborRates] = await Promise.all([
+  const [billableRates, laborRates, settings] = await Promise.all([
     projectEntries.length
       ? db.billableRate.findMany({
           where: { tenantId: f.tenantId, space: f.space, OR: rateScopes },
@@ -305,7 +311,16 @@ export async function collectTimeItems(
           orderBy: { effectiveFrom: "desc" },
         })
       : Promise.resolve([]),
+    projectEntries.length
+      ? db.pricingSettings.findUnique({
+          where: { tenantId_space: { tenantId: f.tenantId, space: f.space } },
+          select: { projectHourlyRateCents: true },
+        })
+      : Promise.resolve(null),
   ]);
+  const projectDefaultCents = configuredDefaultRateCents(
+    settings?.projectHourlyRateCents,
+  );
   const byTask = groupBy(
     billableRates.filter((r) => r.scope === "TASK"),
     (r) => r.taskId,
@@ -346,12 +361,17 @@ export async function collectTimeItems(
           ? findActive(byUser.get(r.e.performedById), at)
           : null,
       ],
-      ["SPACE", findActive(spaceRates, at)],
     ];
     for (const [source, row] of levels) {
       if (row) return { cents: row.billableCentsPerHour, source };
     }
-    return null;
+    if (projectDefaultCents != null) {
+      return { cents: projectDefaultCents, source: "PROJECT_DEFAULT" };
+    }
+    const legacy = findActive(spaceRates, at);
+    return legacy
+      ? { cents: legacy.billableCentsPerHour, source: "SPACE" }
+      : null;
   }
 
   const claims = await activeClaims(

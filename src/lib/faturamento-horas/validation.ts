@@ -79,7 +79,10 @@ const defaultRateCents = z
  */
 export const hourlyBillingSettingsSchema = z
   .object({
+    /** Rascunho mensal automático. */
     enabled: z.boolean().optional(),
+    /** Com o rascunho, também finaliza e lança a conta a receber. */
+    autoInvoice: z.boolean().optional(),
     projectHourlyRateCents: defaultRateCents.optional(),
     ticketHourlyRateCents: defaultRateCents.optional(),
   })
@@ -87,6 +90,7 @@ export const hourlyBillingSettingsSchema = z
   .refine(
     (v) =>
       v.enabled !== undefined ||
+      v.autoInvoice !== undefined ||
       v.projectHourlyRateCents !== undefined ||
       v.ticketHourlyRateCents !== undefined,
     { message: "Nada para alterar." },

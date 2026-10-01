@@ -37,7 +37,7 @@ import {
   invoiceBillingRun,
   previewBillingRun,
   recalculateBillingRun,
-  setMonthlyDraftSetting,
+  setMonthlyCloseSetting,
 } from "./repository";
 import { getHourlyReport } from "./reports";
 import {
@@ -553,7 +553,7 @@ describe("fatura: só por ação explícita", () => {
     });
     expect(off.skipped).toBe("disabled");
 
-    await setMonthlyDraftSetting(scope, actor, true);
+    await setMonthlyCloseSetting(scope, actor, { draft: true });
     const first = await generateMonthlyDrafts({
       tenantId: TENANT,
       space: SPACE,
@@ -579,6 +579,128 @@ describe("fatura: só por ação explícita", () => {
     expect(
       await prisma.emailDeliveryQueue.count({ where: { tenantId: TENANT } }),
     ).toBe(0);
+  });
+
+  it("fechar e lançar: o mês fecha sozinho, somando projeto e chamado numa conta a receber", async () => {
+    const now = new Date("2026-10-01T12:00:00Z"); // 01/10 09:00 em São Paulo
+    // Lançar sozinho liga o rascunho junto.
+    expect(
+      await setMonthlyCloseSetting(scope, actor, { autoInvoice: true }),
+    ).toEqual({ draft: true, autoInvoice: true });
+
+    const first = await generateMonthlyDrafts({
+      tenantId: TENANT,
+      space: SPACE,
+      now,
+    });
+    expect(first).toMatchObject({
+      created: 2,
+      finalized: 2,
+      invoiced: 2,
+      pending: 0,
+    });
+
+    const runs = await prisma.billingRun.findMany({
+      where: { tenantId: TENANT },
+    });
+    expect(runs).toHaveLength(2);
+    const invoices = await prisma.invoice.findMany({
+      where: { tenantId: TENANT },
+    });
+    expect(invoices).toHaveLength(2);
+    for (const run of runs) {
+      expect(run).toMatchObject({
+        status: "INVOICED",
+        origin: "MONTHLY_AUTO",
+        finalizedById: null,
+        invoicedById: null,
+      });
+      const invoice = invoices.find((i) => i.billingRunId === run.id)!;
+      expect(invoice).toMatchObject({
+        id: run.invoiceId,
+        type: "RECEIVABLE",
+        status: "PENDING",
+        clientId: run.clientId,
+        space: SPACE,
+      });
+      expect(Math.round(Number(invoice.amount) * 100)).toBe(
+        run.totalAmountCents,
+      );
+      expect(invoice.dueDate.toISOString().slice(0, 10)).toBe("2026-10-11");
+    }
+    const runA = runs.find((r) => r.clientId === fx.clientA)!;
+    expect(runA.ticketSeconds).toBe(HOUR);
+    expect(runA.projectSeconds).toBeGreaterThan(0);
+    expect(runA.totalAmountCents).toBe(
+      runA.projectAmountCents +
+        runA.ticketAmountCents +
+        runA.fixedFeesAmountCents,
+    );
+
+    const again = await generateMonthlyDrafts({
+      tenantId: TENANT,
+      space: SPACE,
+      now,
+    });
+    expect(again).toMatchObject({ created: 0, invoiced: 0 });
+    expect(await prisma.invoice.count({ where: { tenantId: TENANT } })).toBe(2);
+    expect(
+      await prisma.emailDeliveryQueue.count({ where: { tenantId: TENANT } }),
+    ).toBe(0);
+
+    // Desligar o rascunho desliga o lançamento — nada fica ligado escondido.
+    expect(
+      await setMonthlyCloseSetting(scope, actor, { draft: false }),
+    ).toEqual({ draft: false, autoInvoice: false });
+  });
+
+  it("fechar e lançar não finaliza rascunho que já existia", async () => {
+    const now = new Date("2026-10-01T12:00:00Z");
+    await setMonthlyCloseSetting(scope, actor, { draft: true });
+    await generateMonthlyDrafts({ tenantId: TENANT, space: SPACE, now });
+
+    await setMonthlyCloseSetting(scope, actor, { autoInvoice: true });
+    const later = await generateMonthlyDrafts({
+      tenantId: TENANT,
+      space: SPACE,
+      now: new Date("2026-10-02T12:00:00Z"),
+    });
+    expect(later).toMatchObject({ created: 0, finalized: 0, invoiced: 0 });
+    const runs = await prisma.billingRun.findMany({
+      where: { tenantId: TENANT },
+    });
+    expect(runs.every((r) => r.status === "DRAFT")).toBe(true);
+    expect(await prisma.invoice.count({ where: { tenantId: TENANT } })).toBe(0);
+  });
+
+  it("fechar e lançar: cliente bloqueado fica finalizado e pendente, os demais seguem", async () => {
+    await prisma.client.update({
+      where: { id: fx.clientB },
+      data: { billingBlocked: true, billingBlockedAt: new Date() },
+    });
+    await setMonthlyCloseSetting(scope, actor, { autoInvoice: true });
+    const result = await generateMonthlyDrafts({
+      tenantId: TENANT,
+      space: SPACE,
+      now: new Date("2026-10-01T12:00:00Z"),
+    });
+    expect(result).toMatchObject({
+      created: 2,
+      finalized: 2,
+      invoiced: 1,
+      pending: 1,
+    });
+
+    const runB = await prisma.billingRun.findFirstOrThrow({
+      where: { tenantId: TENANT, clientId: fx.clientB },
+    });
+    expect(runB.status).toBe("FINALIZED");
+    expect(runB.invoiceId).toBeNull();
+    const invoices = await prisma.invoice.findMany({
+      where: { tenantId: TENANT },
+      select: { clientId: true },
+    });
+    expect(invoices).toEqual([{ clientId: fx.clientA }]);
   });
 });
 
@@ -702,7 +824,7 @@ describe("modalidade de cobrança do projeto", () => {
       seconds: 2.5 * HOUR,
     });
 
-    await setMonthlyDraftSetting(scope, actor, true);
+    await setMonthlyCloseSetting(scope, actor, { draft: true });
     await generateMonthlyDrafts({
       tenantId: TENANT,
       space: SPACE,

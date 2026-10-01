@@ -29,6 +29,7 @@ import { BadRequestError, ConflictError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import { getTicketForm } from "./form-config";
+import { resolveDedicatedClientId } from "./dedicated-client";
 import { ticketTaskTitle } from "./task-title";
 import { getPricingSettings } from "@/lib/precifica/repository";
 import { displayProtocol, nextProtocol } from "./protocol";
@@ -288,6 +289,15 @@ export async function createTicket(
       );
     }
     linkedClientId = matches[0].id;
+  }
+  // Espaço dedicado (MyFamily): sem e-mail cadastrado, o chamado é do único
+  // Client ativo do espaço — sem ele, as horas nunca chegam ao fechamento.
+  if (!linkedClientId) {
+    linkedClientId = await resolveDedicatedClientId(
+      prisma,
+      TENANT_ID,
+      input.space,
+    );
   }
 
   const subject =

@@ -28,6 +28,7 @@ import { prisma } from "@/lib/prisma";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { NotFoundError } from "@/lib/api";
 import { createTicket, ensureTicketTask } from "./repository";
+import { resolveDedicatedClientId } from "./dedicated-client";
 import { getTask } from "@/lib/tarefas/repository";
 import type { PublicTicketInput } from "./validation";
 
@@ -230,6 +231,85 @@ describe("createTicket — vínculo de cliente por configuração do portal", ()
     createdTicketIds.push(ticket.id);
     createdTaskIds.push(ticket.taskId as string);
     expect(ticket.clientId).toBeNull();
+  });
+});
+
+describe("createTicket — espaço dedicado vincula o único cliente ativo", () => {
+  async function myfamilyClient(
+    status: "ACTIVE" | "PAUSED",
+    deleted = false,
+  ): Promise<string> {
+    const client = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        companyName: `MyFamily ${randomUUID()}`,
+        status,
+        deletedAt: deleted ? new Date() : null,
+      },
+      select: { id: true },
+    });
+    createdClientIds.push(client.id);
+    return client.id;
+  }
+
+  beforeEach(async () => {
+    expect(
+      await prisma.client.count({
+        where: {
+          tenantId: TENANT_ID,
+          space: SPACE,
+          status: "ACTIVE",
+          deletedAt: null,
+        },
+      }),
+      "banco de teste com cliente ativo de sobra no MyFamily — limpe antes",
+    ).toBe(0);
+  });
+
+  it("um cliente ativo: o chamado e a Task nascem dele", async () => {
+    const clientId = await myfamilyClient("ACTIVE");
+    // Pausado e removido não contam: continua sendo um único ativo.
+    await myfamilyClient("PAUSED");
+    await myfamilyClient("ACTIVE", true);
+
+    const { ticket } = await createTicket(minimalInput());
+    createdTicketIds.push(ticket.id);
+    createdTaskIds.push(ticket.taskId as string);
+
+    expect(ticket.clientId).toBe(clientId);
+    const task = await prisma.task.findUniqueOrThrow({
+      where: { id: ticket.taskId as string },
+      select: { clientId: true },
+    });
+    expect(task.clientId).toBe(clientId);
+  });
+
+  it("dois clientes ativos é ambíguo: o chamado abre sem cliente", async () => {
+    await myfamilyClient("ACTIVE");
+    await myfamilyClient("ACTIVE");
+
+    const { ticket } = await createTicket(minimalInput());
+    createdTicketIds.push(ticket.id);
+    createdTaskIds.push(ticket.taskId as string);
+    expect(ticket.clientId).toBeNull();
+  });
+
+  it("espaço multi-cliente nunca usa a regra do dedicado, mesmo com um só cliente", async () => {
+    const tenantId = TENANT_ID;
+    const client = await prisma.client.create({
+      data: {
+        tenantId,
+        space: "solar",
+        companyName: `Cliente único ${randomUUID()}`,
+        status: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    createdClientIds.push(client.id);
+    expect(await resolveDedicatedClientId(prisma, tenantId, "solar")).toBe(
+      null,
+    );
   });
 });
 

@@ -242,8 +242,8 @@ todas iterando espaços explicitamente por não terem sessão:
 `cobrancas`, `comercial-expiracao`, `comercial-reconciliacao`,
 `contratos-renovacao`, `crm-inatividade`, `distribuicao-socios`,
 `email-horario-comercial` (fila `EmailDeliveryQueue`, global — ver
-`docs/central-de-emails.md`), `fechamento-horas` (só rascunho — ver
-`docs/financeiro-horas.md`), `financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
+`docs/central-de-emails.md`), `fechamento-horas` (rascunho e, se ligado,
+lançamento da conta a receber — ver `docs/financeiro-horas.md`), `financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
 `postiz-dispatch`, `precos-recalculo`, `prospect-scrape-reaper`, `retencao`,
 `tarefas-atividade`, `tickets-aprovacao-escalonamento`, `tickets-fila-sla`,
 `wa-flows`.

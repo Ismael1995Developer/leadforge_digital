@@ -1,10 +1,10 @@
 /**
- * POST /api/cron/fechamento-horas — rascunho mensal automático do fechamento
- * por horas: para cada espaço com a opção ligada (Financeiro → Horas), cria
- * no máximo UM BillingRun DRAFT por cliente com valor a cobrar no mês local
- * anterior. Nunca finaliza, nunca gera fatura, nunca envia e-mail — isso
- * continua sendo ação humana no painel. Idempotente: rodar de novo no mesmo
- * mês não duplica (ver `generateMonthlyDrafts`).
+ * POST /api/cron/fechamento-horas — fechamento mensal automático por horas:
+ * para cada espaço com a opção ligada (Financeiro → Horas), cria no máximo UM
+ * BillingRun por cliente com valor a cobrar no mês local anterior. Só com
+ * "fechar e lançar" ligado ele também finaliza esse fechamento e lança a
+ * conta a receber; senão para em DRAFT. Nunca envia e-mail. Idempotente:
+ * rodar de novo no mesmo mês não duplica (ver `generateMonthlyDrafts`).
  *
  * Mesma proteção dos demais crons (`x-cron-secret` = CRON_SECRET; 503 sem o
  * segredo). Acionar pelo N8N no início do mês (ex.: dia 1, 06:00).

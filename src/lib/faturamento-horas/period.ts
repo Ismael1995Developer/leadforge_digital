@@ -101,6 +101,28 @@ export function previousMonthPeriod(
   );
 }
 
+/**
+ * Prazo da conta a receber de um fechamento, em dias a partir de hoje: o
+ * vencimento do lançamento automático e o padrão sugerido no "Gerar cobrança"
+ * manual. Isomórfico — a tela importa daqui.
+ */
+export const MONTHLY_INVOICE_DUE_DAYS = 10;
+
+/** Data LOCAL (YYYY-MM-DD) `days` dias depois de hoje, no fuso da empresa. */
+export function localDateAfter(
+  now: Date,
+  timezone: string,
+  days: number,
+): string {
+  const today = zonedDate(now, timezone);
+  const d = new Date(Date.UTC(today.year, today.month - 1, today.day + days));
+  return formatLocalDate(
+    d.getUTCFullYear(),
+    d.getUTCMonth() + 1,
+    d.getUTCDate(),
+  );
+}
+
 /** Mês local corrente até hoje (cards "Este mês"). */
 export function currentMonthPeriod(now: Date, timezone: string): BillingPeriod {
   const today = zonedDate(now, timezone);

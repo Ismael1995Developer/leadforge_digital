@@ -14,6 +14,11 @@ import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logWarn } from "@/lib/observability/logger";
 import { acquireProjectPlanLock } from "./repository";
 import { projectPlanningApprovalEmail } from "./project-lifecycle-emails";
+import {
+  estimatePlanning,
+  plannedTaskMinutesFor,
+} from "./planning-lifecycle-repository";
+import type { PlanningEstimate } from "./planning-finance";
 
 const TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -82,6 +87,19 @@ export async function requestPlanningApproval(
       );
     }
 
+    // Estimativa congelada nesta revisão: é o valor que o Client aprova.
+    // Mudar a Hora de Projeto depois não reescreve este snapshot.
+    const estimate = await estimatePlanning(
+      tx,
+      { tenantId, space: space.id },
+      plan,
+      await plannedTaskMinutesFor(tx, {
+        tenantId,
+        space: space.id,
+        projectPlanId,
+      }),
+    );
+
     const approval = await tx.projectPlanningApproval.create({
       data: {
         tenantId,
@@ -102,6 +120,7 @@ export async function requestPlanningApproval(
           betaDays: plan.betaDays,
           warrantyDays: plan.warrantyDays,
           revision: plan.planningRevision,
+          estimate: { ...estimate },
         },
       },
     });
@@ -142,6 +161,7 @@ export async function requestPlanningApproval(
       publicToken,
       clientEmail: plan.client?.email?.trim() ?? null,
       plan,
+      estimate,
     };
   });
 
@@ -155,8 +175,7 @@ export async function requestPlanningApproval(
         projectName: result.plan.name,
         approvalUrl: `${baseUrl()}/aprovar-planejamento/${result.publicToken}`,
         objective: result.plan.objective,
-        betaDays: result.plan.betaDays,
-        warrantyDays: result.plan.warrantyDays,
+        estimate: result.estimate,
       });
       const outcome = await sendAutomaticEmail({
         eventKey: "project.planning_approval_requested",
@@ -203,6 +222,63 @@ export async function requestPlanningApproval(
   return {
     approvalId: result.approvalId,
     publicToken: null, // nunca devolver token cru à API do painel
+  };
+}
+
+export type PlanningApprovalPreview =
+  | {
+      state: "OPEN";
+      brandName: string;
+      projectName: string;
+      revision: number;
+      /** Null em solicitações anteriores ao snapshot da estimativa. */
+      estimate: PlanningEstimate | null;
+    }
+  | { state: "UNAVAILABLE" };
+
+function snapshotEstimate(snapshot: unknown): PlanningEstimate | null {
+  const e = (snapshot as { estimate?: Partial<PlanningEstimate> } | null)
+    ?.estimate;
+  if (!e || typeof e.plannedMinutes !== "number") return null;
+  return e as PlanningEstimate;
+}
+
+/**
+ * O que a página pública mostra: SÓ o snapshot congelado no envio, nunca um
+ * recálculo. Sem distinguir inválido/usado/expirado/respondido (não vaza
+ * estado a quem só tem um token qualquer). Não consome o token.
+ */
+export async function getPlanningApprovalPreview(
+  token: string,
+): Promise<PlanningApprovalPreview> {
+  if (!/^[a-f0-9]{64}$/.test(token)) return { state: "UNAVAILABLE" };
+  const row = await prisma.projectPlanningApprovalToken.findUnique({
+    where: { tokenHash: hashToken(token) },
+    select: {
+      usedAt: true,
+      expiresAt: true,
+      approval: {
+        select: { space: true, status: true, revision: true, snapshot: true },
+      },
+    },
+  });
+  if (
+    !row ||
+    row.usedAt ||
+    row.expiresAt.getTime() < Date.now() ||
+    row.approval.status !== "PENDING"
+  ) {
+    return { state: "UNAVAILABLE" };
+  }
+  const snapshot = row.approval.snapshot as { name?: string } | null;
+  return {
+    state: "OPEN",
+    brandName: isSpaceId(row.approval.space)
+      ? getSpace(row.approval.space).name
+      : "LeadForge",
+    projectName: snapshot?.name ?? "Projeto",
+    revision: row.approval.revision,
+    estimate: snapshotEstimate(row.approval.snapshot),
   };
 }
 

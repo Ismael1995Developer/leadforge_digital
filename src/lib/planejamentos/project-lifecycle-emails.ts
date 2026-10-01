@@ -9,6 +9,12 @@ import {
   NAVY,
 } from "@/lib/email/layout/shell";
 import { escapeHtml } from "@/lib/shared/html";
+import {
+  buildPlanningEstimate,
+  planningEstimateRows,
+  PLANNING_ESTIMATE_NOTICE,
+  type PlanningEstimate,
+} from "./planning-finance";
 
 function wrap(title: string, inner: string): string {
   return emailShell("", title, inner);
@@ -69,9 +75,8 @@ export function projectPlanningApprovalEmail(params: {
   projectName: string;
   approvalUrl: string;
   objective?: string | null;
-  estimatedHoursLabel?: string | null;
-  betaDays?: number | null;
-  warrantyDays?: number | null;
+  /** Estimativa congelada no snapshot da aprovação — nunca recalculada aqui. */
+  estimate: PlanningEstimate;
 }): { subject: string; html: string } {
   const project = escapeHtml(params.projectName.trim());
   const brand = escapeHtml(params.brandName.trim());
@@ -79,6 +84,16 @@ export function projectPlanningApprovalEmail(params: {
   const objective = params.objective?.trim()
     ? escapeHtml(params.objective.trim())
     : "—";
+  const estimateRows = planningEstimateRows(params.estimate)
+    .map((r) =>
+      emailInfoRow(
+        r.label,
+        r.total
+          ? `<strong>${escapeHtml(r.value)}</strong>`
+          : escapeHtml(r.value),
+      ),
+    )
+    .join("");
   const inner = `
     <p style="font-size:15px;">Olá!</p>
     <p style="font-size:14px;line-height:1.6;">
@@ -86,21 +101,14 @@ export function projectPlanningApprovalEmail(params: {
       (${brand}) está pronto para a sua análise.
     </p>
     ${infoTable(
-      emailInfoRow("Projeto", project) +
-        emailInfoRow("Objetivo", objective) +
-        (params.estimatedHoursLabel
-          ? emailInfoRow(
-              "Horas estimadas",
-              escapeHtml(params.estimatedHoursLabel),
-            )
-          : "") +
-        (params.betaDays
-          ? emailInfoRow("Beta (monitoramento)", `${params.betaDays} dias`)
-          : "") +
-        (params.warrantyDays
-          ? emailInfoRow("Garantia", `${params.warrantyDays} dias`)
-          : ""),
+      emailInfoRow("Projeto", project) + emailInfoRow("Objetivo", objective),
     )}
+    <p style="font-size:13px;font-weight:bold;margin:16px 0 0;">Resumo financeiro estimado</p>
+    ${infoTable(estimateRows)}
+    <p style="font-size:12px;color:#888;line-height:1.6;">
+      ${escapeHtml(PLANNING_ESTIMATE_NOTICE)} Dias de Beta e de garantia não
+      contam como horas.
+    </p>
     <p style="font-size:14px;line-height:1.6;">
       Você pode <strong>aprovar</strong> o planejamento ou
       <strong>solicitar ajustes</strong> (com comentário).
@@ -135,8 +143,14 @@ export function buildProjectPlanningApprovalPreview(brandName?: string) {
     projectName: "Integração de estoque (demo)",
     approvalUrl: "https://example.test/aprovar-planejamento/preview-token",
     objective: "Automatizar a sincronização entre ERP e e-commerce.",
-    estimatedHoursLabel: "40 h",
-    betaDays: 10,
-    warrantyDays: 30,
+    estimate: buildPlanningEstimate({
+      plannedMinutes: 24 * 60,
+      projectRate: { cents: 3000, source: "PROJECT_DEFAULT" },
+      betaActive: true,
+      betaDays: 10,
+      betaMonitoringFeeCents: 10000,
+      warrantyDays: 30,
+      extendedWarrantyFeeCents: null,
+    }),
   });
 }

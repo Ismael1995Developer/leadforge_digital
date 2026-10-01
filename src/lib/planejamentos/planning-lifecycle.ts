@@ -9,6 +9,7 @@ import type {
   ProjectPlanRiskLevel,
   ProjectPlanningApprovalStatus,
 } from "@prisma/client";
+import type { PlanningEstimate } from "./planning-finance";
 
 export const MATERIAL_PLANNING_FIELDS = [
   "problemStatement",
@@ -170,10 +171,5 @@ export type ProjectLifecycleDTO = {
   dependencies: ProjectDependencyDTO[];
   /** Soma das estimativas das Tasks planejadas (minutos). */
   plannedTaskMinutes: number;
-  finance: {
-    executionValueCents: number | null;
-    betaMonitoringFeeCents: number;
-    extendedWarrantyFeeCents: number;
-    estimatedBillableCents: number | null;
-  };
+  finance: PlanningEstimate;
 };

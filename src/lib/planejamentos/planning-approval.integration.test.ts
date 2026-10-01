@@ -34,9 +34,15 @@ import {
 } from "@/lib/tarefas/repository";
 import { completeProjectPlanStage, createProjectPlan } from "./repository";
 import {
+  getPlanningApprovalPreview,
   requestPlanningApproval,
   respondPlanningApproval,
 } from "./planning-approval";
+import { updatePlanningDefinition } from "./planning-lifecycle-repository";
+import {
+  planningEstimateRows,
+  type PlanningEstimate,
+} from "./planning-finance";
 
 const TENANT_ID = "c-planning-approval";
 const SPACE = "myfamily";
@@ -152,6 +158,143 @@ afterEach(async () => {
   if (c.length) await prisma.client.deleteMany({ where: { id: { in: c } } });
   await prisma.commercialFlowEvent.deleteMany({
     where: { tenantId: TENANT_ID },
+  });
+  await prisma.billableRate.deleteMany({ where: { tenantId: TENANT_ID } });
+  await prisma.pricingSettings.deleteMany({ where: { tenantId: TENANT_ID } });
+});
+
+async function taxas(rates: {
+  projectHourlyRateCents?: number | null;
+  ticketHourlyRateCents?: number | null;
+}) {
+  await prisma.pricingSettings.upsert({
+    where: { tenantId_space: { tenantId: TENANT_ID, space: SPACE } },
+    create: { tenantId: TENANT_ID, space: SPACE, ...rates },
+    update: rates,
+  });
+}
+
+async function estimativaDoSnapshot(planId: string, revision?: number) {
+  const approval = await prisma.projectPlanningApproval.findFirstOrThrow({
+    where: { projectPlanId: planId, ...(revision ? { revision } : {}) },
+    orderBy: { requestedAt: "desc" },
+  });
+  return (approval.snapshot as unknown as { estimate: PlanningEstimate })
+    .estimate;
+}
+
+const norm = (s: string) => s.replace(/\s+/g, " ");
+
+function htmlDoUltimoEmail(): string {
+  return norm(String(vi.mocked(sendEmail).mock.calls.at(-1)?.[0].html ?? ""));
+}
+
+describe("estimativa do planejamento — horas × Hora de Projeto + fees", () => {
+  it("R$ 30/h × 24 h + Beta R$ 100 = R$ 820, igual no snapshot, e-mail e página", async () => {
+    await taxas({ projectHourlyRateCents: 3000, ticketHourlyRateCents: 9900 });
+    const plan = await projetoEmPlanejamento();
+    await taskPlanejada(plan.id, 24 * 60);
+
+    const token = await solicitar(plan.id);
+
+    const e = await estimativaDoSnapshot(plan.id);
+    expect(e).toMatchObject({
+      plannedMinutes: 1440,
+      projectHourlyRateCents: 3000,
+      rateSource: "PROJECT_DEFAULT",
+      estimatedExecutionValueCents: 72000,
+      betaDays: 10,
+      betaMonitoringFeeCents: 10000,
+      warrantyDays: 30,
+      extendedWarrantyFeeCents: 0,
+      estimatedTotalCents: 82000,
+    });
+
+    const html = htmlDoUltimoEmail();
+    for (const row of planningEstimateRows(e)) {
+      expect(html).toContain(norm(row.value));
+    }
+    expect(html).toContain("R$ 820,00");
+    expect(html).toContain("não gera fatura automaticamente");
+
+    const preview = await getPlanningApprovalPreview(token);
+    expect(preview.state).toBe("OPEN");
+    if (preview.state !== "OPEN") return;
+    expect(preview.estimate).toEqual(e);
+    // Ler a página não consome o link.
+    await respondPlanningApproval({ token, decision: "APPROVE" });
+  });
+
+  it("a Hora de Chamado nunca entra na estimativa do Projeto", async () => {
+    await taxas({ projectHourlyRateCents: null, ticketHourlyRateCents: 9900 });
+    const plan = await projetoEmPlanejamento();
+    await taskPlanejada(plan.id, 24 * 60);
+
+    await solicitar(plan.id);
+
+    const e = await estimativaDoSnapshot(plan.id);
+    expect(e.projectHourlyRateCents).toBeNull();
+    expect(e.estimatedExecutionValueCents).toBeNull();
+    expect(e.estimatedTotalCents).toBeNull();
+  });
+
+  it("sem Hora de Projeto, usa o valor/hora legado do espaço (interno)", async () => {
+    await prisma.billableRate.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        scope: "SPACE",
+        billableCentsPerHour: 5000,
+        effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+      },
+    });
+    const plan = await projetoEmPlanejamento();
+    await taskPlanejada(plan.id, 24 * 60);
+
+    await solicitar(plan.id);
+
+    const e = await estimativaDoSnapshot(plan.id);
+    expect(e.rateSource).toBe("SPACE");
+    expect(e.estimatedExecutionValueCents).toBe(24 * 5000);
+    expect(e.estimatedTotalCents).toBe(24 * 5000 + 10000);
+  });
+
+  it("Hora de Projeto alterada depois da aprovação não muda o snapshot antigo", async () => {
+    await taxas({ projectHourlyRateCents: 3000 });
+    const plan = await projetoEmPlanejamento();
+    await taskPlanejada(plan.id, 24 * 60);
+    await aprovar(plan.id);
+    const { planningRevision } = await revisao(plan.id);
+
+    await taxas({ projectHourlyRateCents: 9000 });
+
+    const e = await estimativaDoSnapshot(plan.id, planningRevision);
+    expect(e.projectHourlyRateCents).toBe(3000);
+    expect(e.estimatedTotalCents).toBe(82000);
+    expect((await revisao(plan.id)).planningApprovalStatus).toBe("APPROVED");
+  });
+
+  it("mudança material de preço (fee Beta) exige nova revisão e nova aprovação", async () => {
+    await taxas({ projectHourlyRateCents: 3000 });
+    const plan = await projetoEmPlanejamento();
+    await taskPlanejada(plan.id, 24 * 60);
+    const antigo = await solicitar(plan.id);
+    const r0 = (await revisao(plan.id)).planningRevision;
+
+    await updatePlanningDefinition(plan.id, { betaMonitoringFeeCents: 20000 });
+
+    expect(await revisao(plan.id)).toEqual({
+      planningRevision: r0 + 1,
+      planningApprovalStatus: "DRAFT",
+    });
+    await expect(
+      respondPlanningApproval({ token: antigo, decision: "APPROVE" }),
+    ).rejects.toThrow(/alterado depois do envio/);
+
+    await solicitar(plan.id);
+    const e = await estimativaDoSnapshot(plan.id, r0 + 1);
+    expect(e.betaMonitoringFeeCents).toBe(20000);
+    expect(e.estimatedTotalCents).toBe(72000 + 20000);
   });
 });
 

@@ -4,6 +4,8 @@
  * Não gera Invoice — só estimativa.
  */
 
+import { brl } from "@/lib/financeiro/format";
+
 export interface PlanningFinanceInput {
   /** Valor de execução derivado das Tasks (centavos). */
   executionValueCents: number;
@@ -60,4 +62,122 @@ export function summarizePlanningFinance(
     betaDaysDoNotAffectHours: true,
     warrantyDaysDoNotAffectHours: true,
   };
+}
+
+/** De onde veio a Hora de Projeto usada na estimativa. */
+export type ProjectRateSource = "PROJECT_DEFAULT" | "SPACE";
+
+/**
+ * Estimativa comercial do planejamento — o MESMO objeto alimenta o painel, o
+ * snapshot da aprovação, o e-mail e a página pública. Quem exibe só formata;
+ * ninguém recalcula. Nunca usa tempo realizado e nunca gera fatura.
+ */
+export interface PlanningEstimate {
+  plannedMinutes: number;
+  /** Null = Hora de Projeto não configurada: execução e total ficam null. */
+  projectHourlyRateCents: number | null;
+  rateSource: ProjectRateSource | null;
+  estimatedExecutionValueCents: number | null;
+  betaActive: boolean;
+  betaDays: number | null;
+  betaMonitoringFeeCents: number;
+  warrantyDays: number;
+  extendedWarrantyFeeCents: number;
+  estimatedTotalCents: number | null;
+}
+
+/** minutos estimados × taxa/hora ÷ 60, arredondado ao centavo. */
+export function estimateExecutionValueCents(
+  plannedMinutes: number,
+  hourlyRateCents: number,
+): number {
+  return Math.round((Math.max(0, plannedMinutes) * hourlyRateCents) / 60);
+}
+
+export function buildPlanningEstimate(input: {
+  plannedMinutes: number;
+  projectRate: { cents: number; source: ProjectRateSource } | null;
+  betaActive: boolean;
+  betaDays: number | null;
+  betaMonitoringFeeCents: number | null;
+  warrantyDays: number | null;
+  extendedWarrantyFeeCents: number | null;
+}): PlanningEstimate {
+  const minutes = Math.max(0, input.plannedMinutes);
+  const execution = input.projectRate
+    ? estimateExecutionValueCents(minutes, input.projectRate.cents)
+    : null;
+  const summary = summarizePlanningFinance({
+    executionValueCents: execution ?? 0,
+    plannedTaskMinutes: minutes,
+    betaActive: input.betaActive,
+    betaDays: input.betaDays,
+    betaMonitoringFeeCents: input.betaMonitoringFeeCents,
+    warrantyDays: input.warrantyDays,
+    extendedWarrantyFeeCents: input.extendedWarrantyFeeCents,
+  });
+  return {
+    plannedMinutes: minutes,
+    projectHourlyRateCents: input.projectRate?.cents ?? null,
+    rateSource: input.projectRate?.source ?? null,
+    estimatedExecutionValueCents: execution,
+    betaActive: input.betaActive,
+    betaDays: input.betaActive ? input.betaDays : null,
+    betaMonitoringFeeCents: summary.betaMonitoringFeeCents,
+    warrantyDays: input.warrantyDays ?? STANDARD_WARRANTY_DAYS,
+    extendedWarrantyFeeCents: summary.extendedWarrantyFeeCents,
+    estimatedTotalCents:
+      execution == null ? null : summary.estimatedBillableCents,
+  };
+}
+
+export const PLANNING_ESTIMATE_NOTICE =
+  "Estimativa comercial — não gera fatura automaticamente.";
+
+export interface PlanningEstimateRow {
+  label: string;
+  value: string;
+  total?: boolean;
+}
+
+function hoursLabel(minutes: number): string {
+  const h = Math.round((minutes / 60) * 10) / 10;
+  return `${String(h).replace(".", ",")} h`;
+}
+
+/**
+ * Linhas exibidas no painel, no e-mail e na página pública — só formatação
+ * de um `PlanningEstimate` já calculado.
+ */
+export function planningEstimateRows(
+  e: PlanningEstimate,
+): PlanningEstimateRow[] {
+  const money = (cents: number | null) =>
+    cents == null ? "—" : brl.format(cents / 100);
+  return [
+    { label: "Horas estimadas", value: hoursLabel(e.plannedMinutes) },
+    {
+      label: "Valor/hora de Projeto",
+      value:
+        e.projectHourlyRateCents == null
+          ? "não configurado"
+          : money(e.projectHourlyRateCents),
+    },
+    {
+      label: "Execução estimada",
+      value: money(e.estimatedExecutionValueCents),
+    },
+    {
+      label: "Beta",
+      value: e.betaActive ? `${e.betaDays ?? "—"} dias` : "inativo",
+    },
+    { label: "Monitoramento Beta", value: money(e.betaMonitoringFeeCents) },
+    { label: "Garantia", value: `${e.warrantyDays} dias` },
+    { label: "Garantia estendida", value: money(e.extendedWarrantyFeeCents) },
+    {
+      label: "Valor total estimado",
+      value: money(e.estimatedTotalCents),
+      total: true,
+    },
+  ];
 }

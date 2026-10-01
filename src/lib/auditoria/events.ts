@@ -151,6 +151,7 @@ export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
     "betaReserveDefaultMinutes",
     "warrantyDefaultDays",
     "hourlyBillingMonthlyDraft",
+    "hourlyBillingMonthlyAutoInvoice",
   ],
   BillingRun: [
     "status",

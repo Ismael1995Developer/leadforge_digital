@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_PERIOD_DAYS,
+  MONTHLY_INVOICE_DUE_DAYS,
   currentMonthPeriod,
+  localDateAfter,
   previousMonthPeriod,
   resolveBillingPeriod,
 } from "./period";
@@ -73,5 +75,25 @@ describe("mês anterior / corrente", () => {
     const p = currentMonthPeriod(new Date("2026-09-29T15:00:00.000Z"), SP);
     expect(p.periodStartDate).toBe("2026-09-01");
     expect(p.periodEndDate).toBe("2026-09-29");
+  });
+});
+
+describe("localDateAfter — vencimento do lançamento automático", () => {
+  it(`em 01/10 local vence ${MONTHLY_INVOICE_DUE_DAYS} dias depois`, () => {
+    const now = new Date("2026-10-01T09:00:00.000Z");
+    expect(localDateAfter(now, SP, MONTHLY_INVOICE_DUE_DAYS)).toBe(
+      "2026-10-11",
+    );
+  });
+
+  it("conta a partir do dia LOCAL, não do UTC (00:10Z ainda é 30/09 em SP)", () => {
+    const now = new Date("2026-10-01T00:10:00.000Z");
+    expect(localDateAfter(now, SP, 10)).toBe("2026-10-10");
+  });
+
+  it("vira mês e ano pelo calendário", () => {
+    expect(localDateAfter(new Date("2026-12-28T15:00:00.000Z"), SP, 10)).toBe(
+      "2027-01-07",
+    );
   });
 });

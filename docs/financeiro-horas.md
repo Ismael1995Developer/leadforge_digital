@@ -17,6 +17,12 @@ cada arquivo; aqui fica o "por quê" e o que ficou de fora.
   entram (já são cobertas por contrato/mensalidade).
 - Cliente: sempre o do projeto (`ProjectPlan.clientId`) ou do chamado
   (`Ticket.clientId`), lido ao vivo. Sem cliente → excluída (`NO_CLIENT`).
+- Chamado de espaço dedicado (MyFamily): o portal não exige e-mail
+  cadastrado, então o chamado nasce vinculado ao **único** cliente ativo do
+  espaço (`lib/tickets/dedicated-client.ts`). Zero ou dois ou mais clientes
+  ativos = sem vínculo, e a hora cai em `NO_CLIENT`. Chamados abertos antes
+  disso: `scripts/backfill-ticket-dedicated-client.ts` (relatório por
+  padrão; `--apply --confirm-database=<nome>` grava).
 - Task apagada (soft delete) continua contando: a hora foi trabalhada, e a
   Jornada também a conta. O rascunho existe para revisar isso antes de
   finalizar.
@@ -85,13 +91,15 @@ acima de 30 dias). Dias de Beta/garantia nunca viram horas.
 
 ## Ciclo e imutabilidade
 
-`prévia` (nada grava) → `DRAFT` → `FINALIZED` → `INVOICED` (ação explícita).
+`prévia` (nada grava) → `DRAFT` → `FINALIZED` → `INVOICED` (ação explícita
+ou lançamento automático do cron, abaixo).
 `DRAFT` e `FINALIZED` podem ser cancelados; `FINALIZED` exige motivo.
 
 - **DRAFT**: pode ser recalculado (hora lançada depois, taxa corrigida).
 - **FINALIZED**: linhas, taxas e total congelados. Nada no código edita.
-- **INVOICED**: a fatura existe em Cobranças e aponta para o fechamento
-  (`Invoice.billingRunId`, único). Sai daqui só pelo **estorno**.
+- **INVOICED**: a conta a receber existe em Lançamentos (e em Cobranças) e
+  aponta para o fechamento (`Invoice.billingRunId`, único). Sai daqui só pelo
+  **estorno**.
 
 ### Fatura gerada por fechamento
 
@@ -141,12 +149,24 @@ Um fechamento finalizado não é reaberto. Os caminhos são:
 - `Invoice.billingRunId` único: replay e duplo clique em "Gerar cobrança"
   reconciliam para a mesma fatura.
 
-## Rascunho mensal automático
+## Fechamento mensal automático
 
-`POST /api/cron/fechamento-horas` (N8N, dia 1). Desligado por padrão
-(`PricingSettings.hourlyBillingMonthlyDraft`). Cria no máximo um `DRAFT` por
-cliente com valor a cobrar no mês local anterior; nunca finaliza, nunca
-cobra, nunca envia e-mail. Um rascunho automático cancelado não é recriado.
+`POST /api/cron/fechamento-horas` (N8N, dia 1). Duas opções por espaço, as
+duas desligadas por padrão:
+
+1. **Rascunho** (`PricingSettings.hourlyBillingMonthlyDraft`): cria no máximo
+   um `DRAFT` por cliente com valor a cobrar no mês local anterior.
+2. **Fechar e lançar** (`hourlyBillingMonthlyAutoInvoice`, decisão do
+   proprietário em 2026-10-01): o fechamento que o cron **acabou de criar**
+   também é finalizado e vira conta a receber `PENDING`, vencendo em
+   `MONTHLY_INVOICE_DUE_DAYS` (10) dias. Sem revisão humana. Só vale com o
+   rascunho ligado; desligar o rascunho desliga esta também.
+
+Nunca envia e-mail. Um fechamento automático cancelado não é recriado. O cron
+não empurra adiante o que já existia: um rascunho que alguém está revisando
+não é finalizado por baixo dele. Se finalizar ou lançar falhar (ex.: cliente
+bloqueado por inadimplência), o fechamento fica como está — rascunho ou "A
+faturar" nos cards — e a falha vai para o log (`monthly-auto-invoice`).
 
 ## Fuso
 
@@ -155,9 +175,9 @@ O período é escolhido em datas locais (fuso de `CompanyInfo.timezone`) e vira
 
 ## E-mail
 
-Nada neste módulo envia e-mail. Gerar cobrança cria a conta a receber
-`PENDING`; o envio continua no fluxo de Cobranças, sujeito à regra de horário
-comercial já existente.
+Nada neste módulo envia e-mail. Gerar cobrança (manual ou automática) cria a
+conta a receber `PENDING`; o envio continua no fluxo de Cobranças, sujeito à
+regra de horário comercial já existente.
 
 ## Riscos conhecidos
 

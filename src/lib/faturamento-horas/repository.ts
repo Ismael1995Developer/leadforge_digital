@@ -20,8 +20,10 @@
  * trabalhada, se ainda não fechado, ou é coletada por um fechamento novo que
  * cubra aquela data) — ver docs/financeiro-horas.md.
  *
- * Fatura (Invoice) nunca nasce sozinha: só `invoiceBillingRun`, por ação de
- * quem tem `requireFinance("write")`. Nada aqui envia e-mail.
+ * Fatura (Invoice) só nasce por `invoiceBillingRun`: por ação de quem tem
+ * `requireFinance("write")`, ou pelo cron mensal quando o espaço ligou o
+ * lançamento automático (`hourlyBillingMonthlyAutoInvoice`) — e aí só para o
+ * fechamento que o próprio cron acabou de criar. Nada aqui envia e-mail.
  */
 
 import { Prisma } from "@prisma/client";
@@ -42,6 +44,8 @@ import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import type { FinanceAccess } from "@/lib/financeiro/authz";
 import { collectFeeItems, collectTimeItems, type Db } from "./collect";
 import {
+  MONTHLY_INVOICE_DUE_DAYS,
+  localDateAfter,
   previousMonthPeriod,
   resolveBillingPeriod,
   type BillingPeriod,
@@ -809,22 +813,69 @@ export async function getMonthlyDraftSetting(
   return row?.hourlyBillingMonthlyDraft ?? false;
 }
 
-export async function setMonthlyDraftSetting(
+/** Com o rascunho ligado, o cron também finaliza e lança a conta a receber? */
+export async function getMonthlyAutoInvoiceSetting(
+  scope: Pick<HourlyBillingScope, "tenantId" | "space">,
+): Promise<boolean> {
+  const row = await prisma.pricingSettings.findUnique({
+    where: { tenantId_space: { tenantId: scope.tenantId, space: scope.space } },
+    select: {
+      hourlyBillingMonthlyDraft: true,
+      hourlyBillingMonthlyAutoInvoice: true,
+    },
+  });
+  return Boolean(
+    row?.hourlyBillingMonthlyDraft && row.hourlyBillingMonthlyAutoInvoice,
+  );
+}
+
+/**
+ * Grava o modo do fechamento mensal. As duas opções andam juntas: lançar
+ * sozinho liga o rascunho, e desligar o rascunho desliga o lançamento — nunca
+ * sobra "lançar" ligado e invisível atrás de um rascunho desligado.
+ */
+export async function setMonthlyCloseSetting(
   scope: HourlyBillingScope,
   actor: BillingActor,
-  enabled: boolean,
-): Promise<boolean> {
+  input: { draft?: boolean; autoInvoice?: boolean },
+): Promise<{ draft: boolean; autoInvoice: boolean }> {
   if (getSpace(scope.space).clientScope === "NONE") {
     throw new BadRequestError("Este espaço não tem clientes para fechar.");
   }
   // Garante a linha com os defaults da Precificação antes de gravar.
   await getPricingSettings(scope.space, scope.tenantId);
-  const before = await getMonthlyDraftSetting(scope);
+  const row = await prisma.pricingSettings.findUniqueOrThrow({
+    where: { tenantId_space: { tenantId: scope.tenantId, space: scope.space } },
+    select: {
+      hourlyBillingMonthlyDraft: true,
+      hourlyBillingMonthlyAutoInvoice: true,
+    },
+  });
+  let draft = input.draft ?? row.hourlyBillingMonthlyDraft;
+  let autoInvoice = input.autoInvoice ?? row.hourlyBillingMonthlyAutoInvoice;
+  if (input.autoInvoice === true) draft = true;
+  if (!draft) autoInvoice = false;
+
   await prisma.pricingSettings.update({
     where: { tenantId_space: { tenantId: scope.tenantId, space: scope.space } },
-    data: { hourlyBillingMonthlyDraft: enabled },
+    data: {
+      hourlyBillingMonthlyDraft: draft,
+      hourlyBillingMonthlyAutoInvoice: autoInvoice,
+    },
   });
-  if (before !== enabled) {
+  const changes = [
+    {
+      field: "hourlyBillingMonthlyDraft",
+      from: row.hourlyBillingMonthlyDraft,
+      to: draft,
+    },
+    {
+      field: "hourlyBillingMonthlyAutoInvoice",
+      from: row.hourlyBillingMonthlyAutoInvoice,
+      to: autoInvoice,
+    },
+  ].filter((c) => c.from !== c.to);
+  if (changes.length) {
     await recordActivity({
       tenantId: scope.tenantId,
       userId: actor.id,
@@ -833,12 +884,10 @@ export async function setMonthlyDraftSetting(
       type: "SETTINGS_CHANGED",
       module: "financeiro",
       entity: "PricingSettings",
-      changes: [
-        { field: "hourlyBillingMonthlyDraft", from: before, to: enabled },
-      ],
+      changes,
     });
   }
-  return enabled;
+  return { draft, autoInvoice };
 }
 
 // ---------------------------------------------------------------------------
@@ -913,12 +962,25 @@ export interface MonthlyDraftResult {
   created: number;
   existing: number;
   failed: number;
+  /** Lançamento automático: fechamentos finalizados e com conta a receber. */
+  finalized: number;
+  invoiced: number;
+  /** Criados nesta execução que pararam antes do lançamento (ver log). */
+  pending: number;
 }
 
+const SYSTEM_ACTOR: BillingActor = { id: null, name: "Sistema" };
+
 /**
- * Cria, no máximo, UM rascunho automático por Client para o mês local
- * anterior. Só DRAFT: finalizar e cobrar continuam sendo ação humana. Um
- * rascunho automático cancelado não é recriado pelo cron (quem cancelou
+ * Cria, no máximo, UM fechamento automático por Client para o mês local
+ * anterior. Com só o rascunho ligado, para em DRAFT e finalizar/cobrar seguem
+ * humanos. Com o lançamento automático ligado, o fechamento CRIADO NESTA
+ * execução também é finalizado e vira conta a receber (Invoice PENDING, sem
+ * e-mail, vencendo em `MONTHLY_INVOICE_DUE_DAYS`). Nada que já existia é
+ * empurrado adiante: um rascunho que alguém está revisando não é finalizado
+ * por baixo dele.
+ *
+ * Um fechamento automático cancelado não é recriado pelo cron (quem cancelou
  * decidiu); o fechamento manual continua disponível.
  */
 export async function generateMonthlyDrafts(params: {
@@ -934,6 +996,9 @@ export async function generateMonthlyDrafts(params: {
     created: 0,
     existing: 0,
     failed: 0,
+    finalized: 0,
+    invoiced: 0,
+    pending: 0,
   };
   if (getSpace(params.space).clientScope === "NONE") {
     return { ...base, skipped: "no-clients" };
@@ -941,10 +1006,11 @@ export async function generateMonthlyDrafts(params: {
   if (!(await getMonthlyDraftSetting(params))) {
     return { ...base, skipped: "disabled" };
   }
-  const period = previousMonthPeriod(
-    params.now ?? new Date(),
-    await companyTimezone(),
-  );
+  const autoInvoice = await getMonthlyAutoInvoiceSetting(params);
+  const now = params.now ?? new Date();
+  const timezone = await companyTimezone();
+  const period = previousMonthPeriod(now, timezone);
+  const dueDate = localDateAfter(now, timezone, MONTHLY_INVOICE_DUE_DAYS);
   const result = {
     ...base,
     periodStartDate: period.periodStartDate,
@@ -983,15 +1049,16 @@ export async function generateMonthlyDrafts(params: {
   }
 
   for (const clientId of candidates) {
+    let run: BillingRunDTO | null;
     try {
-      const run = await createBillingRun(
+      run = await createBillingRun(
         scope,
         {
           clientId,
           startDate: period.periodStartDate,
           endDate: period.periodEndDate,
         },
-        { id: null, name: "Sistema" },
+        SYSTEM_ACTOR,
         {
           origin: "MONTHLY_AUTO",
           skipIfMonthlyExists: true,
@@ -1011,6 +1078,36 @@ export async function generateMonthlyDrafts(params: {
         tenantId: params.tenantId,
         space: params.space,
         metadata: { clientId, periodStartDate: period.periodStartDate },
+        error,
+      });
+      continue;
+    }
+    if (!run || !autoInvoice) continue;
+
+    // Finalizar e lançar são etapas SEGUINTES: falhar aqui (cliente bloqueado
+    // por inadimplência, fechamento cancelado no meio) deixa o fechamento
+    // apurado como pendência à vista — "Rascunhos" ou "A faturar" nos cards —
+    // em vez de desfazer o que foi coletado. As duas funções já são
+    // idempotentes e registram a auditoria com o ator "Sistema".
+    try {
+      await finalizeBillingRun(scope, run.id, SYSTEM_ACTOR);
+      result.finalized += 1;
+      await invoiceBillingRun(scope, run.id, SYSTEM_ACTOR, { dueDate });
+      result.invoiced += 1;
+    } catch (error) {
+      result.pending += 1;
+      await logWarn({
+        scope: "faturamento-horas",
+        action: "monthly-auto-invoice",
+        message:
+          "Fechamento mensal criado, mas não foi finalizado/lançado — ficou pendente para revisão manual.",
+        tenantId: params.tenantId,
+        space: params.space,
+        metadata: {
+          clientId,
+          billingRunId: run.id,
+          periodStartDate: period.periodStartDate,
+        },
         error,
       });
     }

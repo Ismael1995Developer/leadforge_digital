@@ -24,6 +24,7 @@ import {
   SOURCE_LABEL,
   BILLING_KIND_LABEL,
 } from "@/lib/faturamento-horas/labels";
+import { MONTHLY_INVOICE_DUE_DAYS } from "@/lib/faturamento-horas/period";
 import type {
   BillingPreviewDTO,
   BillingRunDTO,
@@ -104,6 +105,7 @@ async function readError(res: Response, fallback: string): Promise<string> {
 export function FaturamentoHorasView() {
   const [cards, setCards] = useState<HourlyDashboardCards | null>(null);
   const [monthlyDraft, setMonthlyDraft] = useState(false);
+  const [monthlyAutoInvoice, setMonthlyAutoInvoice] = useState(false);
   const [supported, setSupported] = useState(true);
   const [tab, setTab] = useState<"fechamentos" | "relatorios">("fechamentos");
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(
@@ -122,6 +124,7 @@ export function FaturamentoHorasView() {
     const j = await res.json();
     setCards(j.cards);
     setMonthlyDraft(j.monthlyDraft);
+    setMonthlyAutoInvoice(j.monthlyAutoInvoice);
     setSupported(j.supported);
   }, []);
 
@@ -133,22 +136,48 @@ export function FaturamentoHorasView() {
       .catch(() => {});
   }, [loadSummary]);
 
-  const toggleMonthly = async (enabled: boolean) => {
+  const saveMonthly = async (
+    body: { enabled: boolean } | { autoInvoice: boolean },
+    message: string,
+  ) => {
     const res = await fetch(`${API}/configuracao`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled }),
+      body: JSON.stringify(body),
     });
     if (res.ok) {
-      setMonthlyDraft(enabled);
-      flash(
-        enabled
-          ? "Rascunho mensal ligado: todo início de mês nasce um DRAFT por cliente com horas a cobrar."
-          : "Rascunho mensal desligado.",
-      );
+      const j = await res.json();
+      setMonthlyDraft(j.monthlyDraft);
+      setMonthlyAutoInvoice(j.monthlyAutoInvoice);
+      flash(message);
     } else {
       flash(await readError(res, "Não foi possível alterar."), true);
     }
+  };
+
+  const toggleMonthly = (enabled: boolean) =>
+    saveMonthly(
+      { enabled },
+      enabled
+        ? "Fechamento mensal ligado: todo início de mês nasce um rascunho por cliente com horas a cobrar."
+        : "Fechamento mensal automático desligado.",
+    );
+
+  const toggleAutoInvoice = (enabled: boolean) => {
+    if (
+      enabled &&
+      !window.confirm(
+        "Todo início de mês o fechamento será finalizado e lançado como conta a receber, sem revisão. Continuar?",
+      )
+    ) {
+      return;
+    }
+    return saveMonthly(
+      { autoInvoice: enabled },
+      enabled
+        ? "Lançamento automático ligado: o mês fecha sozinho e a conta a receber aparece em Lançamentos."
+        : "Lançamento automático desligado: o fechamento mensal para em rascunho.",
+    );
   };
 
   if (!supported) {
@@ -198,16 +227,33 @@ export function FaturamentoHorasView() {
         <Card label="Rascunhos" value={String(cards?.draftRuns ?? "—")} />
       </div>
 
-      <label className="flex items-center gap-2 text-sm text-navy-100/70">
-        <input
-          type="checkbox"
-          checked={monthlyDraft}
-          onChange={(e) => toggleMonthly(e.target.checked)}
-          className="h-4 w-4 accent-orange-500"
-        />
-        Gerar rascunho mensal automático (só DRAFT — finalizar e cobrar
-        continuam manuais)
-      </label>
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 text-sm text-navy-100/70">
+          <input
+            type="checkbox"
+            checked={monthlyDraft}
+            onChange={(e) => toggleMonthly(e.target.checked)}
+            className="h-4 w-4 accent-orange-500"
+          />
+          Gerar fechamento mensal automático (dia 1º, um por cliente com horas a
+          cobrar)
+        </label>
+        <label
+          className={`ml-6 flex items-center gap-2 text-sm ${
+            monthlyDraft ? "text-navy-100/70" : "text-navy-100/30"
+          }`}
+        >
+          <input
+            type="checkbox"
+            checked={monthlyAutoInvoice}
+            disabled={!monthlyDraft}
+            onChange={(e) => toggleAutoInvoice(e.target.checked)}
+            className="h-4 w-4 accent-orange-500"
+          />
+          Fechar e lançar sozinho: finaliza e cria a conta a receber em
+          Lançamentos (vence em {MONTHLY_INVOICE_DUE_DAYS} dias, sem e-mail)
+        </label>
+      </div>
 
       {msg && (
         <p
@@ -885,7 +931,7 @@ function RunDetail({
   const [busy, setBusy] = useState(false);
   const [dueDate, setDueDate] = useState(() => {
     const d = new Date();
-    d.setDate(d.getDate() + 10);
+    d.setDate(d.getDate() + MONTHLY_INVOICE_DUE_DAYS);
     return isoDay(d);
   });
 
@@ -999,7 +1045,7 @@ function RunDetail({
               onClick={() =>
                 action(
                   "cobranca",
-                  "Conta a receber criada em Cobranças (nenhum e-mail enviado).",
+                  "Conta a receber lançada em Lançamentos (nenhum e-mail enviado).",
                   { dueDate },
                 )
               }

@@ -5515,9 +5515,13 @@ model PricingSettings {
   warrantyPresetDays  Int[] @default([15, 30, 60, 90])
 
   /// Fechamento por horas: o cron diário cria, no mês seguinte, um RASCUNHO
-  /// por Client com trabalho faturável do mês anterior. Só rascunho — nunca
-  /// finaliza nem emite fatura. Desligado por padrão.
-  hourlyBillingMonthlyDraft Boolean @default(false)
+  /// por Client com trabalho faturável do mês anterior. Desligado por padrão.
+  hourlyBillingMonthlyDraft       Boolean @default(false)
+  /// Com o rascunho mensal ligado, o cron também FINALIZA o fechamento que
+  /// acabou de criar e lança a conta a receber (Invoice PENDING, sem e-mail)
+  /// — o mês fecha sem revisão humana. Só vale junto com o de cima;
+  /// desligado por padrão (decisão do proprietário, 2026-10-01).
+  hourlyBillingMonthlyAutoInvoice Boolean @default(false)
 
   /// Valores padrão por hora, em centavos, independentes entre si. Null =
   /// não configurado. Projeto: último nível da hierarquia de taxa (depois de

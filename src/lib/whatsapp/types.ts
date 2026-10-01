@@ -228,6 +228,8 @@ export interface WaMessage {
   quotedType?: WaMessageType;
   /** `true` quando apagada (localmente ou revogada para todos). */
   deleted?: boolean;
+  /** Quando quem enviou editou o texto (epoch em segundos) — exibe "editada". */
+  editedAt?: number;
   reactions?: WaReaction[];
   linkPreview?: WaLinkPreview;
   /** Preenchidos só em `type: "location"` recebida depois do suporte a geo no gateway — ausentes em mensagens antigas. */

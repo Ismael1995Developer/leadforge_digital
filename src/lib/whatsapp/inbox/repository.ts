@@ -20,6 +20,7 @@ import type {
 import { resolveTenantIdForChannelAccount } from "@/lib/tenant/context";
 import { getDefaultDepartment } from "../departments/repository";
 import { normalizeDepartment } from "../departments/slug";
+import { isGroupJid } from "../ui";
 import { slaOnInbound, slaOnOutbound } from "./sla";
 
 /**
@@ -570,8 +571,11 @@ export async function touchInboxOnMessage(
     });
   }
 
+  // Ausência é resposta a UMA pessoa: em grupo ela sairia para todos os
+  // participantes (a resposta automática do gateway já ignora grupos).
   if (
     !incoming ||
+    isGroupJid(message.chatId) ||
     Date.now() - messageAt.getTime() > RECENT_INBOUND_WINDOW_MS
   ) {
     return null;

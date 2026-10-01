@@ -74,6 +74,19 @@ const RESTART_REQUIRED_DELAY_MS = 250;
 // Cache de foto de perfil — evita bater no WhatsApp a cada render da lista.
 const AVATAR_TTL_MS = 30 * 60 * 1000;
 
+// `proto.Message.ProtocolMessage.Type` e `WebMessageInfo.StubType` do WAProto
+// em número: o Baileys é mockado inteiro nos testes, então o enum não está
+// disponível em tempo de teste.
+const PROTOCOL_REVOKE = 0;
+const PROTOCOL_MESSAGE_EDIT = 14;
+/** Entregue antes de o WhatsApp conseguir decifrar — o conteúdo vem depois. */
+const STUB_CIPHERTEXT = 2;
+/** Campos de `Message` que acompanham o conteúdo mas não são mensagem. */
+const NON_CONTENT_FIELDS = new Set([
+  "messageContextInfo",
+  "senderKeyDistributionMessage",
+]);
+
 /**
  * Códigos de desconexão que NÃO devem entrar em reconexão automática: repetir
  * não muda o resultado e só gera loop (e parece abuso pro WhatsApp). Cada um
@@ -839,6 +852,26 @@ export class WaSession {
       return;
     }
 
+    // Apagar para todos e edição chegam como `protocolMessage` no mesmo
+    // `messages.upsert` (e no histórico). Não são mensagem nova: sem este
+    // desvio viravam uma linha "Mensagem não suportada" — que ainda contava
+    // como mensagem do cliente e reabria conversa encerrada no atendimento —
+    // e a mensagem original seguia intacta na tela.
+    const content = unwrapContent(msg.message);
+    if (content?.protocolMessage) {
+      this.ingestProtocolMessage(jid, msg, content.protocolMessage, live);
+      return;
+    }
+    if (!hasDisplayableContent(msg, content)) {
+      // Envelope sem nada para mostrar (evento de grupo, distribuição de
+      // chave, chamada perdida…): mesma família do fantasma acima.
+      logger.debug(
+        { session: this.id, jid, messageId: msg.key?.id, live },
+        "envelope sem conteúdo exibível ignorado",
+      );
+      return;
+    }
+
     const fromMe = Boolean(msg.key?.fromMe);
     const id =
       msg.key?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -894,6 +927,19 @@ export class WaSession {
     this.cacheRaw(id, msg);
     const isNew = this.store.addMessage(waMsg);
     if (!isNew) {
+      // Mesma mensagem, agora decifrada: o WhatsApp entregou antes um
+      // placeholder com este id. Sem a troca, ela ficava "Mensagem não
+      // suportada" para sempre. Não conta de novo como não lida nem dispara
+      // automação — o placeholder já contou.
+      const resolved = this.store.replacePlaceholder(waMsg);
+      if (resolved) {
+        logger.debug(
+          { session: this.id, jid, messageId: id, type, live },
+          "placeholder substituído pela mensagem decifrada",
+        );
+        this.publishMessageUpdate(resolved, live);
+        return;
+      }
       // Reentrega do WhatsApp (reconexão, backfill sobreposto) — o
       // `@@unique([chatRowId, waMessageId])`/dedupe do store já barrou, isto é
       // só visibilidade pra confirmar que não virou duplicata visível.
@@ -947,6 +993,67 @@ export class WaSession {
       this.syncClient.enqueueMessage(waMsg);
       this.syncClient.enqueueChat(stored);
     }
+  }
+
+  /** Aplica apagar para todos / edição; os demais tipos não são mensagem. */
+  private ingestProtocolMessage(
+    jid: string,
+    msg: WAMessage,
+    protocol: ProtocolContent,
+    live: boolean,
+  ): void {
+    const targetId = protocol.key?.id;
+    if (!targetId) return;
+    let updated: WaMessage | undefined;
+    if (protocol.type === PROTOCOL_REVOKE) {
+      updated = this.store.markDeleted(jid, targetId);
+    } else if (
+      protocol.type === PROTOCOL_MESSAGE_EDIT &&
+      protocol.editedMessage
+    ) {
+      const { text } = extractContent({
+        ...msg,
+        message: protocol.editedMessage,
+      } as WAMessage);
+      const editedAt =
+        Math.floor(toNum(protocol.timestampMs) / 1000) ||
+        toNum(msg.messageTimestamp) ||
+        Math.floor(Date.now() / 1000);
+      updated = this.store.editMessage(jid, targetId, text, editedAt);
+    } else {
+      return;
+    }
+    if (!updated) {
+      // Alvo fora do cache (mais antigo que o limite por conversa).
+      logger.debug(
+        { session: this.id, jid, targetMessageId: targetId, live },
+        "mensagem alvo de apagar/editar não encontrada no store",
+      );
+      return;
+    }
+    this.publishMessageUpdate(updated, live);
+  }
+
+  /**
+   * Publica a mudança de uma mensagem já conhecida: ao vivo vai pro SSE (que
+   * também alimenta o Postgres); histórico vai direto pro sync. Se ela é a
+   * última da conversa, a prévia da lista acompanha.
+   */
+  private publishMessageUpdate(updated: WaMessage, live: boolean): void {
+    if (live) this.emit({ type: "message", message: updated });
+    else this.syncClient.enqueueMessage(updated);
+
+    const chat = this.store.getChat(updated.chatId);
+    const last = this.store.getMessages(updated.chatId, 1)[0];
+    if (!chat || last?.id !== updated.id) return;
+    const stored = this.store.upsertChat({
+      ...chat,
+      lastText: updated.deleted
+        ? "🚫 Mensagem apagada"
+        : updated.text || placeholderFor(updated.type),
+    });
+    if (live) this.emit({ type: "chat", chat: stored });
+    else this.syncClient.enqueueChat(stored);
   }
 
   /** Status de entrega/leitura (✓✓) de uma mensagem que já enviamos. */
@@ -2007,6 +2114,46 @@ export function extractContent(msg: WAMessage): {
     };
   }
   return { text: "", type: "other" };
+}
+
+type MessageContent = NonNullable<WAMessage["message"]>;
+type ProtocolContent = NonNullable<MessageContent["protocolMessage"]>;
+
+/**
+ * Tira os envelopes que só embrulham o conteúdo (temporária, visualização
+ * única, editada) — mesma lista do `normalizeMessageContent` do Baileys, que
+ * não dá para importar aqui: os testes mockam o pacote inteiro.
+ */
+function unwrapContent(
+  m: MessageContent | null | undefined,
+): MessageContent | undefined {
+  let content = m ?? undefined;
+  for (let i = 0; i < 5 && content; i++) {
+    const inner =
+      content.ephemeralMessage?.message ??
+      content.viewOnceMessage?.message ??
+      content.viewOnceMessageV2?.message ??
+      content.viewOnceMessageV2Extension?.message ??
+      content.editedMessage?.message;
+    if (!inner) break;
+    content = inner;
+  }
+  return content;
+}
+
+/**
+ * Há algo para mostrar? Sem conteúdo, só o placeholder de mensagem ainda não
+ * decifrada vale (ele ganha o conteúdo depois); com conteúdo, precisa de ao
+ * menos um campo além dos que só acompanham a mensagem.
+ */
+function hasDisplayableContent(
+  msg: WAMessage,
+  content: MessageContent | undefined,
+): boolean {
+  if (!content) return msg.messageStubType === STUB_CIPHERTEXT;
+  return Object.entries(content).some(
+    ([field, value]) => value != null && !NON_CONTENT_FIELDS.has(field),
+  );
 }
 
 /**

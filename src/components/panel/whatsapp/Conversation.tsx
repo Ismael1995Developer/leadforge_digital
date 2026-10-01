@@ -433,6 +433,11 @@ function DaySeparator({ timestamp }: { timestamp: number }) {
  */
 function sameMessage(a: WaMessage, b: WaMessage): boolean {
   return (
+    // Texto/tipo mudam quando o placeholder ganha o conteúdo decifrado ou
+    // quando quem enviou edita — sem isto o polling não percebia nenhum dos dois.
+    a.type === b.type &&
+    a.text === b.text &&
+    a.editedAt === b.editedAt &&
     a.ackStatus === b.ackStatus &&
     Boolean(a.deleted) === Boolean(b.deleted) &&
     JSON.stringify(a.reactions ?? []) === JSON.stringify(b.reactions ?? [])
@@ -713,6 +718,9 @@ function Bubble({
             message.fromMe ? "text-white/60" : "text-navy-100/40",
           )}
         >
+          {message.editedAt && !message.deleted && (
+            <span className="italic">editada ·</span>
+          )}
           {formatStamp(message.timestamp)}
           {message.fromMe && message.failed ? (
             onRetry ? (
